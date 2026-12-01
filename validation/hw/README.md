@@ -49,9 +49,13 @@ evidence in one line, the entry's sha256). The ledger itself (`data/state/bringu
 
 - A recipe with `status: hw_validated` needs `validation/hw/<recipe_id>.yaml` that validates, is reviewed
   (`reviewer` and `reviewed_on` set), has `result: pass`, lists hardware runs (`H...`) and whose `recipe_sha256`
-  equals the definition digest of the current recipe file. The digest covers what the recipe measures (roles,
-  parameters, quality, analyses, kind, version) and leaves out `status`, `provenance` and `card`, so the promotion
-  itself does not invalidate the record while any change to the measurement does.
+  equals the definition digest of the current recipe file. The digest is the sha256 of the file's parsed YAML
+  content without the keys `status`, `provenance` and `card`, written as canonical JSON (keys sorted, no whitespace,
+  UTF-8). It covers what the recipe measures (roles, parameters, quality, analyses, kind, version; also title and
+  device types), so any change of those values invalidates the record, while the promotion itself, the card link,
+  comments, formatting and key order do not. It is computed from the file, not from the code's recipe schema: a
+  field added to the schema with a default leaves the digest of an unchanged recipe file, and so its record, valid.
+  A schema default that a recipe file leaves out is code, not recipe content, and outside the digest.
 - Every file here must be such a reviewed record (or this README); a draft, a failing record, an unknown recipe
   or a misnamed file is a problem.
 - The hardware suite (`tests/hardware/test_records.py`) also needs every passing stage record of schema version 2 to

@@ -22,9 +22,8 @@ import pytest
 import yaml
 
 from b1500_test_agent.analysis.dataset import find_run
-from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.catalog.registry import RecipeEntry, RecipeRegistry
 from b1500_test_agent.models.bringup import ProbeReport
-from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.hardware.records import (
@@ -54,19 +53,19 @@ SELF_TEST = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "system.self_
 CONTACT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "basic.contact_resistor")
 SIM_RUN = "S20261119T080000Z-0a1b"
 MISSING_RUN = "H20261119T080000Z-0a1b"
-RECIPES: dict[str, Recipe] = {}
+RECIPES: dict[str, RecipeEntry] = {}
 
 
-def recipes() -> dict[str, Recipe]:
+def recipes() -> dict[str, RecipeEntry]:
     if not RECIPES:
         registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
-        RECIPES.update({recipe_id: registry.get(recipe_id) for recipe_id in registry.ids()})
+        RECIPES.update({recipe_id: registry.entry(recipe_id) for recipe_id in registry.ids()})
     return RECIPES
 
 
-def digest(recipe: Recipe) -> str:
+def digest(entry: RecipeEntry) -> str:
     """Stand-in for the schema's digest function: the check compares whatever digest the schema defines."""
-    return recipe.sha256
+    return entry.recipe.sha256
 
 
 @dataclass
@@ -125,9 +124,9 @@ def draft(name: str = "L4-mosfet.idvg.yaml") -> RecordFile:
 
 
 def recipe_record(station: Station, **changes: object) -> RecordView:
-    recipe = recipes()["mosfet.idvg"]
-    view = RecordView(stage="L4", recipe_id=recipe.id, recipe_sha256=digest(recipe), runs=(station.idvg,),
-                      result="pass", reviewer="A. Reviewer", evidence={station.idvg: recipe.sha256})
+    entry = recipes()["mosfet.idvg"]
+    view = RecordView(stage="L4", recipe_id=entry.recipe.id, recipe_sha256=digest(entry), runs=(station.idvg,),
+                      result="pass", reviewer="A. Reviewer", evidence={station.idvg: entry.recipe.sha256})
     return replace(view, **changes)  # type: ignore[arg-type]
 
 
@@ -172,7 +171,7 @@ def test_a_recipe_record_lists_its_runs_and_pins_the_current_recipe(station: Sta
 def test_the_recorded_recipe_file_digest_must_be_the_manifest_s(station: Station) -> None:
     found = problems(recipe_record(station, evidence={station.idvg: "f" * 64}), draft(), station.archive)
     assert found == [(f"run {station.idvg}: the record copied recipe file sha256 ffffffffffff..., the manifest says "
-                     f"{recipes()['mosfet.idvg'].sha256[:12]}...")]
+                     f"{recipes()['mosfet.idvg'].recipe.sha256[:12]}...")]
 
 
 def copy_archive(station: Station, tmp_path: Path) -> tuple[RunArchive, Path]:
@@ -366,8 +365,10 @@ def review(draft_path: Path, folder: Path) -> Path:
 def test_the_binding_reads_wp63_records(wp63: types.ModuleType, tmp_path: Path) -> None:
     schema = load_schema()
     assert isinstance(schema, RecordSchema) and tuple(wp63.STAGE_ORDER) == STAGE_IDS
-    recipe = recipes()["basic.contact_resistor"]
-    assert schema.recipe_sha256(recipe) == wp63.recipe_definition_sha256(recipe) != recipe.sha256
+    entry = recipes()["basic.contact_resistor"]
+    recipe = entry.recipe
+    assert schema.recipe_sha256(entry) == wp63.recipe_definition_sha256(entry.definition) == entry.definition_sha256
+    assert schema.recipe_sha256(entry) != recipe.sha256
     world = with_stage_files(make_visa_world(tmp_path / "w"))
     try:
         service = world.service(world.bus(CONTACT["scenario"]))
@@ -377,7 +378,7 @@ def test_the_binding_reads_wp63_records(wp63: types.ModuleType, tmp_path: Path) 
         view = schema.view(read_record(path), file)
         assert (view.stage, view.recipe_id, view.runs, view.reviewer, view.result) == (
             "L2", "basic.contact_resistor", (run_id,), "", "pass")
-        assert view.recipe_sha256 == schema.recipe_sha256(recipe) and view.evidence == {run_id: recipe.sha256}
+        assert view.recipe_sha256 == schema.recipe_sha256(entry) and view.evidence == {run_id: recipe.sha256}
         assert view.schema_version == 2 and view.steps == {}  # v2.1 drafts: schema 2 (no ledger in this world)
         archive = RunArchive(world.data)
         assert check_file(file, schema, archive=archive, recipes=recipes(), repo_root=world.root) == []

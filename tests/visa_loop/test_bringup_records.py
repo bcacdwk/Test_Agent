@@ -22,7 +22,7 @@ import yaml
 from b1500_test_agent import bringup
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.sim import WgfmuErrorFault
-from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord, recipe_definition_sha256
+from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.unit.flex_fixtures import load_fixture
 from tests.visa_loop.helpers import CORRECTION_CASES, MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
@@ -72,9 +72,10 @@ def test_record_drafts_a_recipe_record_from_hardware_runs(stages: VisaWorld) -> 
     assert text.startswith("# DRAFT hardware validation record")
     record = ValidationRecord.model_validate(yaml.safe_load(text))
     assert record == draft.record
-    recipe = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT).get("basic.contact_resistor")
+    entry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT).entry("basic.contact_resistor")
+    recipe = entry.recipe
     assert (record.recipe_id, record.recipe_version, record.recipe_sha256) == (
-        "basic.contact_resistor", recipe.version, recipe_definition_sha256(recipe))
+        "basic.contact_resistor", recipe.version, entry.definition_sha256)
     assert record.runs == [run_id] and record.backend == "visa" and record.reviewer == "" and not record.reviewed
     assert record.evidence[0].recipe_file_sha256 == recipe.sha256 and record.evidence[0].cleanup == "lop"
     assert record.station.idn.startswith("Keysight Technologies,B1500A") and record.dut.instance == "R100k-A"

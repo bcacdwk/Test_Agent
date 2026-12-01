@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import pytest
 
+from b1500_test_agent.catalog.registry import RecipeEntry
 from b1500_test_agent.config import ConfigBundle
-from b1500_test_agent.models.recipe import Recipe
 from tests.hardware.records import (
     RecordFile,
     RecordInvalid,
@@ -44,7 +44,7 @@ def files(hw_config: ConfigBundle) -> list[RecordFile]:
 
 @pytest.mark.parametrize("stage", STAGES)
 def test_stage_records(stage: str, files: list[RecordFile], record_schema: RecordSchema | None,
-                       run_archive: RunArchive, recipes: dict[str, Recipe], hw_config: ConfigBundle) -> None:
+                       run_archive: RunArchive, recipes: dict[str, RecipeEntry], hw_config: ConfigBundle) -> None:
     mine = [f for f in files if stage_of(f.path) == stage]
     if not mine:
         pytest.skip(f"no record of stage {stage} yet (validation/hw/, work/bringup/records/)")

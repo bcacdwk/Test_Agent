@@ -18,8 +18,8 @@ Checks of one record (``record_problems``), all read-only:
    (not simulated), a run of the record's recipe (recipe records); the files the manifest lists still have their
    sha256 (the archive is the evidence); the recipe file digest a record copied per run (``evidence``) equals the
    manifest's;
-3. a recipe record's ``recipe_sha256`` equals the definition digest of the current recipe (the schema's digest
-   function), so the record still describes the recipe as it is;
+3. a recipe record's ``recipe_sha256`` equals the definition digest of the current recipe file (the schema's
+   digest function over the registry entry's parsed mapping), so the record still describes the recipe as it is;
 4. a record that claims ``pass``: every run's cleanup was verified with ``LOP?`` and latched no fault, and every
    ``LOP?`` positive control taken (manifest ``cleanup.positive_control``, WP6.2) passed. Stage L1's stage record
    (the zero check) also needs a run with a passing positive control, and each of its runs that measured values
@@ -55,10 +55,10 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.analysis.dataset import find_run, load_manifest
+from b1500_test_agent.catalog.registry import RecipeEntry
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.errors import B1500Error
 from b1500_test_agent.models.bringup import ProbeReport
-from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.run import RunManifest
 
 SCHEMA_MODULE = "b1500_test_agent.models.validation"
@@ -205,9 +205,10 @@ class RecordSchema:
                           evidence=evidence, probe=getattr(record, "probe", None), review_problems=review,
                           schema_version=getattr(record, "schema_version", 1), steps=steps)
 
-    def recipe_sha256(self, recipe: Recipe) -> str:
-        """The digest a recipe record's ``recipe_sha256`` must equal (WP6.3: the recipe's definition digest)."""
-        return str(self.module.recipe_definition_sha256(recipe))
+    def recipe_sha256(self, entry: RecipeEntry) -> str:
+        """The digest a recipe record's ``recipe_sha256`` must equal: the schema's definition digest of the recipe
+        file's parsed mapping (``RecipeEntry.definition``)."""
+        return str(self.module.recipe_definition_sha256(entry.definition))
 
 
 def load_schema() -> RecordSchema | None:
@@ -382,8 +383,8 @@ def _step_problems(view: RecordView, stage_steps: Mapping[str, Sequence[str]]) -
             "`uv run b1500 bringup done`, then draft the stage record again)")]
 
 
-def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, recipes: Mapping[str, Recipe],
-                    digest: Callable[[Recipe], str], repo_root: Path,
+def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, recipes: Mapping[str, RecipeEntry],
+                    digest: Callable[[RecipeEntry], str], repo_root: Path,
                     stage_steps: Mapping[str, Sequence[str]] | None = None) -> list[str]:
     """Checks 2-7 of the module docstring for one validated record; empty when it holds."""
     problems: list[str] = []
@@ -413,8 +414,9 @@ def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, 
     return problems
 
 
-def check_file(file: RecordFile, schema: RecordSchema | None, *, archive: RunArchive, recipes: Mapping[str, Recipe],
-               repo_root: Path, stage_steps: Mapping[str, Sequence[str]] | None = None) -> list[str]:
+def check_file(file: RecordFile, schema: RecordSchema | None, *, archive: RunArchive,
+               recipes: Mapping[str, RecipeEntry], repo_root: Path,
+               stage_steps: Mapping[str, Sequence[str]] | None = None) -> list[str]:
     """All checks of one record file, each problem prefixed with the file (``stage_steps``: ``required_steps`` of
     the repository, for check 7)."""
     try:

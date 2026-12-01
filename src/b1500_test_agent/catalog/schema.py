@@ -2,7 +2,9 @@
 
 The recipe schema itself is ``models.recipe.Recipe`` (shared with the rules and the service); this module turns a
 YAML file under ``recipes/`` into a ``Recipe`` (``sha256`` = digest of the raw file bytes, computed here and never
-written in the file) and defines the kind interface's value types:
+written in the file) and its parsed mapping as written (``parse_recipe_file``: the input of the definition digest
+``models.validation.recipe_definition_sha256``, which must not depend on the schema) and defines the kind
+interface's value types:
 
 - ``CompiledKindPlan``: what ``MeasurementKind.compile`` returns (pure): the per-channel envelope (with the switch
   routes it may set), the size estimate, the exact FLEX preview, the kind's JSON program that ``acquire`` executes
@@ -16,6 +18,7 @@ expression language (decision 14).
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -52,6 +55,7 @@ __all__ = [
     "RecipeSummary",
     "RoleSpec",
     "parse_recipe",
+    "parse_recipe_file",
     "recipe_sha256",
     "setting_value",
 ]
@@ -109,6 +113,16 @@ def parse_recipe(raw: bytes, *, source: str) -> Recipe:
         RecipeFileError: On YAML errors, a non-mapping top level, a ``sha256`` key in the file, or schema errors
             (one problem per field, including ``$param`` references that do not resolve).
     """
+    return parse_recipe_file(raw, source=source)[0]
+
+
+def parse_recipe_file(raw: bytes, *, source: str) -> tuple[Recipe, dict[str, Any]]:
+    """Parse one recipe file like ``parse_recipe``: the ``Recipe`` and the file's parsed YAML mapping as written (a
+    copy of its own, sharing no object with the model; the input of ``recipe_definition_sha256``).
+
+    Raises:
+        RecipeFileError: As ``parse_recipe``; a file that does not validate gives no mapping.
+    """
     try:
         data = load_yaml(raw)
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
@@ -117,8 +131,9 @@ def parse_recipe(raw: bytes, *, source: str) -> Recipe:
         raise RecipeFileError(source, ["the top level must be a mapping"])
     if "sha256" in data:
         raise RecipeFileError(source, ["sha256 is computed at load and must not be written in the file"])
+    definition = copy.deepcopy(data)
     try:
-        return Recipe.model_validate({**data, "sha256": recipe_sha256(raw)})
+        return Recipe.model_validate({**data, "sha256": recipe_sha256(raw)}), definition
     except ValidationError as exc:
         problems = []
         for err in exc.errors(include_url=False, include_input=False):

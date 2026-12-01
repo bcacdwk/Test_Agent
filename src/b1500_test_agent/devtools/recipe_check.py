@@ -7,8 +7,9 @@ record found.
 
 **Promotion rule.** ``hw_validated`` ⇔ a reviewed hardware record: a recipe with ``status: hw_validated`` needs
 ``validation/hw/<recipe_id>.yaml`` that validates as ``ValidationRecord``, is reviewed (``reviewer`` and
-``reviewed_on``), passed (``result: pass``), lists hardware runs only (``H…``) and pins the current recipe
-(``recipe_sha256`` = ``recipe_definition_sha256`` of the loaded recipe, ``models/validation.py``). Every file in
+``reviewed_on``), passed (``result: pass``), lists hardware runs only (``H…``) and pins the current recipe file
+(``recipe_sha256`` = the registry entry's ``definition_sha256``: ``recipe_definition_sha256`` of the file's parsed
+mapping, ``models/validation.py``; a schema change does not move it). Every file in
 ``validation/hw/`` must be such a reviewed record (recipe record ``<recipe_id>.yaml`` of a registered recipe, or stage
 record ``stage-<stage>.yaml``) or the folder's ``README.md``. A reviewed record of a recipe that is not
 ``hw_validated`` yet is a note (promotion pending), as is a stale one (the recipe changed since); for an
@@ -25,12 +26,7 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.models.common import StrictModel, ValidationStatus
-from b1500_test_agent.models.validation import (
-    VALIDATION_DIR,
-    ValidationRecord,
-    recipe_definition_sha256,
-    reviewed_record_problems,
-)
+from b1500_test_agent.models.validation import VALIDATION_DIR, ValidationRecord, reviewed_record_problems
 from b1500_test_agent.paths import Paths
 
 README = "README.md"
@@ -110,9 +106,9 @@ def promotion_problems(registry: RecipeRegistry, records: dict[str, ValidationRe
         if row.key is not None and "." in row.key and row.key not in known:
             problems.append(f"{row.path}: no registered recipe {row.key}")
     for recipe_id in registry.ids():
-        recipe = registry.get(recipe_id)
+        entry = registry.entry(recipe_id)
+        recipe, digest = entry.recipe, entry.definition_sha256
         record = records.get(recipe_id)
-        digest = recipe_definition_sha256(recipe)
         if recipe.status == "hw_validated":
             if record is None:
                 problems.append(f"{registry.source(recipe_id)}: status hw_validated without a reviewed record "

@@ -16,11 +16,16 @@ commits it. ``b1500 dev recipe-check`` enforces the promotion rule (7.2): status
 passing recipe record with ``H…`` runs whose ``recipe_sha256`` equals ``recipe_definition_sha256`` of the current
 recipe.
 
-**Definition digest.** ``recipe_definition_sha256`` hashes what a recipe measures: the parsed recipe without
-``status``, ``provenance`` and ``card`` (the fields a promotion edits) and without the file digest. Comments and
-formatting do not count; any change to roles, parameters, quality, analyses, kind or version does, so a promotion
-stays valid exactly as long as the validated measurement is unchanged. Each run of a record also keeps the raw file
-digest of its manifest (``RecordRun.recipe_file_sha256``).
+**Definition digest.** ``recipe_definition_sha256`` hashes what a recipe file says it measures: the canonical JSON
+of the file's parsed YAML mapping (``RecipeEntry.definition`` of the recipe registry) without the top-level keys
+``status``, ``provenance`` and ``card`` (the keys a promotion edits). Comments, formatting, quoting and key order do
+not count; any change to the value of another key does (roles, parameters, quality, analyses, kind, version, title,
+device types, confirm reasons), so a promotion stays valid exactly as long as the validated recipe file is
+unchanged. The digest reads the file, not the ``Recipe`` model, so it does not depend on the code's recipe schema:
+a field added to ``Recipe``, ``RoleSpec`` or ``ParamSpec`` with a default leaves the digest of every unchanged file,
+and with it every reviewed record, valid. The other side of that: a schema default that a file leaves out is code,
+not part of the digest; a recipe that must pin such a value writes the key out. Each run of a record also keeps the
+raw file digest of its manifest (``RecordRun.recipe_file_sha256``).
 
 **Steps and the step ledger** (v2.1 plan §4.1). ``.agents/skills/b1500-bringup/steps.yaml`` (``StepsFile``) lists
 every step in execution order: the deployment group ``D1``… (session 0), the session start ``R1``… and end ``E1``…
@@ -39,14 +44,15 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-from typing import Annotated, Final, Literal, get_args
+from collections.abc import Mapping
+from typing import Annotated, Any, Final, Literal, get_args
 
 from pydantic import AwareDatetime, Field, JsonValue, model_validator
 
 from b1500_test_agent.models.analysis import ExtractionResult, Identifier, QualityReport, RunId
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.common import Backend, ResultEnvelope, Sha256Hex, StrictModel
-from b1500_test_agent.models.recipe import Recipe, RecipeId
+from b1500_test_agent.models.recipe import RecipeId
 from b1500_test_agent.models.run import RunManifest, RunOutcome
 
 StageId = Literal["S0", "L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10"]
@@ -96,7 +102,8 @@ DEFERRAL_ITEMS: Final = range(1, 15)
 """The numbered hardware deferrals of blueprint v2 7.6 (items 1-14) that ``StepSpec.items`` may name."""
 
 DEFINITION_EXCLUDED: Final[frozenset[str]] = frozenset({"status", "provenance", "card", "sha256"})
-"""Recipe fields left out of ``recipe_definition_sha256`` (the fields a promotion edits, and the file digest)."""
+"""Top-level recipe keys left out of ``recipe_definition_sha256``: the keys a promotion edits, and the file digest
+(computed at load; a recipe file never holds it)."""
 
 QuantityName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")]
 """A recorded quantity: an extraction quantity (``resistance``, ``vth``), ``noise_<column>`` (quality noise of a
@@ -576,11 +583,21 @@ RECORD_KEYS: Final[tuple[str, ...]] = tuple(ValidationRecord.model_fields)
 """Top-level keys of a record (and of ``b1500-bringup/records/_TEMPLATE.yaml``), in order."""
 
 
-def recipe_definition_sha256(recipe: Recipe) -> str:
-    """sha256 of the recipe's measurement definition (module docstring): canonical JSON of the parsed recipe
-    without ``DEFINITION_EXCLUDED``."""
-    data = recipe.model_dump(mode="json", exclude=set(DEFINITION_EXCLUDED))
-    text = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def recipe_definition_sha256(definition: Mapping[str, Any]) -> str:
+    """sha256 of a recipe's measurement definition (module docstring): the UTF-8 bytes of the canonical JSON (keys
+    sorted, no whitespace, non-ASCII kept, finite numbers only) of ``definition``, the recipe file's parsed YAML
+    mapping (``RecipeEntry.definition``), without the top-level keys ``DEFINITION_EXCLUDED``.
+
+    Raises:
+        TypeError: ``definition`` is not a mapping (a ``Recipe`` is not: its dump follows the schema, the digest
+            must follow the file), or it holds a value JSON cannot express (a recipe that validates holds none).
+        ValueError: It holds a non-finite number (a recipe that validates holds none).
+    """
+    if not isinstance(definition, Mapping):
+        raise TypeError(f"recipe_definition_sha256 takes the recipe file's parsed mapping (RecipeEntry.definition), "
+                        f"not {type(definition).__name__}")
+    body = {key: value for key, value in definition.items() if key not in DEFINITION_EXCLUDED}
+    text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

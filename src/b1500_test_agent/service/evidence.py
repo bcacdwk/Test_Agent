@@ -9,8 +9,8 @@ file.
   carry (``audit_facts``) and the files whose sha256 no longer matches the manifest (evidence edited after the run).
 - ``probe_facts``: a probe record ``work/bringup/probe-<UTC>.json`` (``probe``/``latest`` = the newest one) with its
   raw answers parsed the same way, plus the WGFMU library's file version (``wgfmu_version``) when the probe read it.
-- ``recipe_facts``: the current recipe file's version, raw digest and definition digest
-  (``models.validation.recipe_definition_sha256``).
+- ``recipe_facts``: the current recipe file's version, raw digest and definition digest (the registry entry's
+  ``definition_sha256``: ``models.validation.recipe_definition_sha256`` of the file's parsed mapping).
 - ``parse_exchange``: one answer → ``CapturedExchange`` (fixture kind from the query mnemonic and, for ``*LRN?`` and
   ``CORRL?``, its arguments; ``expect`` in the shape of the driver parser, or one point per FMT 1/5 data element). A
   query without a fixture kind gives ``None``; an answer the parser rejects keeps the parser's message in
@@ -89,7 +89,6 @@ from b1500_test_agent.models.validation import (
     ProbeFacts,
     RecipeFacts,
     RunFacts,
-    recipe_definition_sha256,
 )
 from b1500_test_agent.transport.wgfmu.api import C_FUNCTIONS
 
@@ -424,6 +423,7 @@ def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
 
 def recipe_facts(svc: B1500Service, bundle: ConfigBundle, recipe_id: str) -> RecipeFacts:
     """The current recipe file of ``recipe_id`` (raises ``UnknownRecipeError``)."""
-    recipe = svc.executor.registry(bundle).get(recipe_id)
+    entry = svc.executor.registry(bundle).entry(recipe_id)
+    recipe = entry.recipe
     return RecipeFacts(recipe_id=recipe_id, version=recipe.version, file_sha256=recipe.sha256,
-                       definition_sha256=recipe_definition_sha256(recipe), status=recipe.status)
+                       definition_sha256=entry.definition_sha256, status=recipe.status)

@@ -17,10 +17,9 @@ from collections.abc import Iterator
 
 import pytest
 
-from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.catalog.registry import RecipeEntry, RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.models.bringup import ProbeReport
-from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.hardware import support
 from tests.hardware.records import RecordSchema, RunArchive, load_schema
@@ -106,10 +105,11 @@ def record_schema() -> RecordSchema | None:
 
 
 @pytest.fixture(scope="session")
-def recipes(hw_config: ConfigBundle) -> dict[str, Recipe]:
-    """The current recipes (``recipes/``), by id."""
+def recipes(hw_config: ConfigBundle) -> dict[str, RecipeEntry]:
+    """The current recipes (``recipes/``) by id: registry entries (the recipe and its file's parsed mapping, which
+    the definition digest reads)."""
     registry = RecipeRegistry.load(hw_config.paths.recipes_dir, repo_root=hw_config.paths.repo_root)
-    return {recipe_id: registry.get(recipe_id) for recipe_id in registry.ids()}
+    return {recipe_id: registry.entry(recipe_id) for recipe_id in registry.ids()}
 
 
 @pytest.fixture(scope="session")

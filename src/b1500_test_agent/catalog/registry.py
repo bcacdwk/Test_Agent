@@ -11,6 +11,10 @@ a validated status on a kind that has no simulator code path, and ``file`` param
 readable CSV of at most ``FILE_PARAM_MAX_BYTES`` in the waveform library (``recipes/waveforms/``). Recipes with
 schema errors are left out of the registry; the others load even when the tree has other problems.
 
+``entry(recipe_id)`` also keeps the file's parsed YAML mapping (``definition``) and its definition digest
+(``definition_sha256``, what a hardware validation record pins; ``models/validation.py``), taken from the file, not
+from the ``Recipe`` model, so a schema change does not move it.
+
 ``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for ``backend``. The status
 (``draft · sim_validated · hw_validated``, blueprint v2 7.2) is always the recipe's own; R-REC-01 blocks a plan whose
 recipe is not runnable on the backend.
@@ -21,13 +25,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.catalog.kinds import MeasurementKind, default_kinds, implemented_on
-from b1500_test_agent.catalog.schema import RECIPE_SUFFIX, RecipeFileError, parse_recipe, recipe_sha256
+from b1500_test_agent.catalog.schema import RECIPE_SUFFIX, RecipeFileError, parse_recipe_file, recipe_sha256
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.recipe import FILE_PARAM_MAX_BYTES, Recipe, RecipeSummary
+from b1500_test_agent.models.validation import recipe_definition_sha256
 
 WAVEFORMS_DIR = "waveforms"
 """The committed waveform library ``recipes/waveforms/`` (``file`` parameters ``recipes/waveforms/<name>.csv``)."""
@@ -39,11 +45,19 @@ class UnknownRecipeError(InvalidInputError):
 
 @dataclass(frozen=True)
 class RecipeEntry:
-    """A loaded recipe and its file (``source`` is repository-relative, POSIX separators)."""
+    """A loaded recipe and its file (``source`` is repository-relative, POSIX separators); ``definition`` is the
+    file's parsed YAML mapping as loaded (read-only)."""
 
     recipe: Recipe
     path: Path
     source: str
+    definition: Mapping[str, Any]
+
+    @property
+    def definition_sha256(self) -> str:
+        """The recipe's definition digest (``recipe_definition_sha256`` of ``definition``): what a hardware
+        validation record pins."""
+        return recipe_definition_sha256(self.definition)
 
 
 def _display(path: Path, repo_root: Path) -> str:
@@ -88,7 +102,7 @@ class RecipeRegistry:
         for path in files:
             source = _display(path, repo_root)
             try:
-                recipe = parse_recipe(path.read_bytes(), source=source)
+                recipe, definition = parse_recipe_file(path.read_bytes(), source=source)
             except OSError as exc:
                 problems.append(f"{source}: cannot read: {exc}")
                 continue
@@ -99,7 +113,7 @@ class RecipeRegistry:
             if recipe.id in entries:
                 problems.append(f"{source}: duplicate recipe id {recipe.id} (also {entries[recipe.id].source})")
                 continue
-            entries[recipe.id] = RecipeEntry(recipe=recipe, path=path, source=source)
+            entries[recipe.id] = RecipeEntry(recipe=recipe, path=path, source=source, definition=definition)
         return cls(root, kinds, repo_root, entries, problems, _fingerprint(root))
 
     def reload_if_changed(self) -> RecipeRegistry:

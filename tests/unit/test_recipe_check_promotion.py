@@ -17,9 +17,8 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.catalog.schema import parse_recipe
+from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.recipe_check import check_recipes, format_report
-from b1500_test_agent.models.validation import recipe_definition_sha256
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,8 +34,8 @@ def _tree(tmp_path: Path) -> Path:
 
 
 def _digest(root: Path) -> str:
-    raw = (root / "recipes" / RECIPE).read_bytes()
-    return recipe_definition_sha256(parse_recipe(raw, source=RECIPE))
+    """The definition digest recipe-check compares (the registry entry's)."""
+    return RecipeRegistry.load(root / "recipes", repo_root=root).entry("basic.contact_resistor").definition_sha256
 
 
 def _record(digest: str, **changes: Any) -> dict[str, Any]:

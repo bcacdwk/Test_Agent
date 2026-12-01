@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from b1500_test_agent.catalog.schema import parse_recipe
+from b1500_test_agent.catalog.schema import parse_recipe_file
 from b1500_test_agent.models.validation import (
     RECORD_KEYS,
     STAGE_ORDER,
@@ -99,15 +99,20 @@ def test_record_invariants() -> None:
     assert len(problems) == 3 and "named basic.contact_resistor.yaml" in problems[0]
 
 
+def _definition_digest(text: str) -> str:
+    return recipe_definition_sha256(parse_recipe_file(text.encode(), source="x")[1])
+
+
 def test_definition_digest_ignores_status_provenance_card_and_comments() -> None:
+    """More in ``tests/unit/test_recipe_digest.py`` (schema independence, every key, the encoding)."""
     raw = (ROOT / "recipes" / "mosfet" / "idvg.yaml").read_text(encoding="utf-8")
-    base = recipe_definition_sha256(parse_recipe(raw.encode(), source="x"))
+    base = _definition_digest(raw)
     promoted = ("# promoted\n" + raw).replace("status: sim_validated", "status: hw_validated").replace(
         "validation_runs: []", f"validation_runs: [{H}]").replace(
         "card: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md", "card: null")
-    assert recipe_definition_sha256(parse_recipe(promoted.encode(), source="x")) == base
+    assert _definition_digest(promoted) == base
     changed = raw.replace("default: 0.05", "default: 0.1", 1)
-    assert changed != raw and recipe_definition_sha256(parse_recipe(changed.encode(), source="x")) != base
+    assert changed != raw and _definition_digest(changed) != base
 
 
 def test_template_keys_are_the_record_fields() -> None:

@@ -20,7 +20,9 @@ control back once the run has started (``RunJob.started``: lock taken, pre-execu
 (refused, busy, failed before starting); the interpreter waits for the worker at exit, so a started run always
 completes its cleanup unless the process is killed (then the next transaction's in-flight recovery does it). One
 active run per instrument across processes is the instrument lock's job; ``Runner`` refuses a second run of the same
-process at once (``busy``) instead of letting it wait for the lock.
+process at once (``busy``) instead of letting it wait for the lock. The stop request this process wrote for a run
+(``RunJob.stop_request``) is withdrawn when the worker ends without having honoured it, so no request outlives the
+run it was addressed to.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from b1500_test_agent.models.plan import RunProgress
+from b1500_test_agent.models.run import AbortRequest
 from b1500_test_agent.session.abort import AbortWatch, RunCancelled
 
 RunMode = Literal["sync", "async"]
@@ -130,6 +133,8 @@ class RunControl:
         """The newest progress (read by other threads: ``station_status``, ``get_run`` of this process)."""
         self.checkpoints = 0
         self.write_failures = 0
+        self.finished = False
+        """True once ``finish`` has recorded the final progress (the executor finishes a run that skipped it)."""
 
     @property
     def records_progress(self) -> bool:
@@ -216,6 +221,7 @@ class RunControl:
             self._flush_rows(warn)
         else:
             self._buffer = []
+        self.finished = True
         return self.latest
 
     def _flush_rows(self, warn: Warn | None) -> None:
@@ -281,6 +287,9 @@ class RunJob:
     result: Any = None
     error: BaseException | None = None
     thread: threading.Thread | None = None
+    stop_request: AbortRequest | None = None
+    """The abort request this process wrote for the run (``request_stop``), written once."""
+    _stop_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
     def progress(self) -> RunProgress | None:
@@ -303,6 +312,19 @@ class RunJob:
     def wait(self, timeout_s: float | None) -> bool:
         """Block until the worker has finished (cleanup and archive included); True when it has."""
         return self.finished.wait(timeout_s)
+
+    def request_stop(self, write: Callable[[], AbortRequest]) -> tuple[AbortRequest | None, bool]:
+        """This process's stop request for the run: written by ``write`` the first time (a failed write raises and is
+        tried again by the next call), then kept (``stop_request``). Returns the request and whether this call wrote
+        it; ``(None, False)`` once the run has ended (nothing is written then). The worker's end withdraws an
+        unhonoured request under the same lock, so a request written while the run ends never stays behind."""
+        with self._stop_lock:
+            if self.finished.is_set():
+                return None, False
+            if self.stop_request is not None:
+                return self.stop_request, False
+            self.stop_request = write()
+            return self.stop_request, True
 
     def describe(self) -> str:
         """``run <id> (<done>/<total>)`` or ``run <id> (starting)``."""
@@ -344,9 +366,23 @@ class Runner:
                     job.error = exc
                     log.error("run %s ended with %s: %s", job.run_id, type(exc).__name__, exc)
                 finally:
-                    job.finished.set()
+                    with job._stop_lock:
+                        _withdraw(job)
+                        job.finished.set()
 
             job.thread = threading.Thread(target=target, name=f"b1500-run-{job.run_id}", daemon=False)
             self._job = job
             job.thread.start()
         return job
+
+
+def _withdraw(job: RunJob) -> None:
+    """Remove the stop request this process wrote for ``job`` if the run did not honour it (it ended first); a request
+    the run consumed is gone already. Never raises an ``Exception``."""
+    request = job.stop_request
+    if request is None:
+        return
+    try:
+        job.control.abort.file.withdraw(request.id)
+    except Exception as exc:  # noqa: BLE001 - a stale request names this run only; later runs ignore it
+        log.warning("run %s: the stop request was not withdrawn: %s", job.run_id, exc)

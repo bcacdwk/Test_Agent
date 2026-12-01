@@ -30,7 +30,6 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent import fsio
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import CleanupReport, CleanupStep, FaultRecord
 from b1500_test_agent.models.sim import IgnoreDz
@@ -57,6 +56,7 @@ from tests.safety.helpers import (
     acquire,
     assert_cleanup_order,
     assert_global_invariant,
+    block_publishing,
     make_harness,
 )
 
@@ -76,22 +76,9 @@ def own_marker(state_dir: Path, scenario: str = "nmos_basic") -> Path:
 
 @pytest.fixture
 def fault_json_unwritable(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[bool], None]]:
-    """``fault.json`` cannot be published: every ``os.replace``/``os.rename``/``os.link`` onto that name raises
-    ``PermissionError`` (the Windows retry budget is shortened so the test stays fast). Call the returned function with
-    ``False`` to make the disk work again."""
-    blocked = {"on": True}
-
-    def guarded(original: Callable[..., Any]) -> Callable[..., Any]:
-        def call(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
-            if blocked["on"] and Path(dst).name == "fault.json":
-                raise PermissionError(13, "fault.json is held open by another program", str(dst))
-            return original(src, dst, *args, **kwargs)
-        return call
-
-    for name in ("replace", "rename", "link"):
-        monkeypatch.setattr(os, name, guarded(getattr(os, name)))
-    monkeypatch.setattr(fsio, "RETRY_BUDGET_S", 0.05)
-    yield lambda on: blocked.__setitem__("on", on)
+    """``fault.json`` cannot be published (``block_publishing``: every ``os.replace``/``os.rename``/``os.link`` onto
+    that name raises ``PermissionError``). Call the returned function with ``False`` to make the disk work again."""
+    yield block_publishing(monkeypatch)
 
 
 def sources(state_dir: Path) -> int:
@@ -261,6 +248,26 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
         assert len(restore) == 1 and restore[0].ok and "restored to on" in restore[0].detail
     assert auto_calibration(tmp_path) is True
     assert not marker_files(tmp_path) and sources(tmp_path) == sourced
+
+
+def test_a_held_latch_leaves_the_auto_calibration_state_to_the_kept_marker(
+        tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
+    """The marker that stays carries the state (its recovery restores it), so the held latch, once it reaches the
+    disk, carries none: after a fault clear nothing restores it a second time."""
+    crash(tmp_path)
+    h = make_harness(tmp_path)
+    h.sim.inject(IgnoreDz(channels=[GATE]))
+    with pytest.raises(CleanupUnverified), h.transaction(run=False, intent="next"):
+        pytest.fail("the body must not run")  # pragma: no cover
+    held = h.session.fault_latch.get()
+    assert held is not None and held.auto_calibration is None
+    kept = read_inflight(own_marker(tmp_path))
+    assert kept is not None and kept.auto_calibration_before == "on"
+    fault_json_unwritable(False)
+    with pytest.raises(FaultLatched), h.transaction():  # the held latch reaches the disk first
+        pytest.fail("a sourcing transaction must not start")  # pragma: no cover
+    on_disk = FaultRecord.model_validate_json((tmp_path / "fault.json").read_text(encoding="utf-8"))
+    assert on_disk.run_id == RUN_ID and on_disk.auto_calibration is None
 
 
 def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Path) -> None:
@@ -511,7 +518,7 @@ def test_r4_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: P
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))
 
-    def interrupted(self: FaultLatch, reason: str, run_id: str | None) -> Any:
+    def interrupted(self: FaultLatch, reason: str, run_id: str | None, **kwargs: Any) -> Any:
         raise KeyboardInterrupt("Ctrl-C while fault.json is written")
 
     monkeypatch.setattr(FaultLatch, "write", interrupted)

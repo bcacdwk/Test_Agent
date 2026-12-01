@@ -146,6 +146,7 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | OD30-1 | Live acceptance for v3 | resolved — (a) with S15 ★ × 3 on both harnesses (owner, 2026-11-27): free checks, S1 × 1 and S15 ★ × 3 on both, in WP30.20 | plan-v3.md §8 |
 | OD30-2 | When to push `main` | resolved — (c) after every WP (owner, 2026-11-27); once a lab clone exists, only at phase ends | plan-v3.md §8 |
 | OD30-3 | Where analysis applicability lives | resolved — (b) the registry keeps the recipe lists, a documented one-line edit per new recipe; no WP30.10a (owner, 2026-11-27) | plan-v3.md §8 |
+| OD30-4 | Auto-calibration after an unverified recovery | resolved — the fault latch record keeps the pre-crash setting, `fault clear` stays state-only, the next verified transaction restores it (owner, 2026-12-01); done in WP30.6, also for a run's own unverified cleanup | plan-v3.md §8 |
 | D30-1 | Sequential WPs in the main checkout on `main`, one commit per WP; compact rows in `progress-v3.md`; `progress.md` frozen | resolved (plan, 2026-11-27) | plan-v3.md §9 |
 | D30-2 | v3 ids `WP30.n`, `OD30-n`, `D30-n`; the plan committed as `docs/design/plan-v3.md` in WP30.1 | resolved (plan, 2026-11-27); done in WP30.1 | plan-v3.md §9 |
 | D30-3 | History stays in `docs/design/`; the roadmap's result tables move to `design/history.md` | resolved (plan, 2026-11-27); WP30.18 | plan-v3.md §9 |

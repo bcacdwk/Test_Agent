@@ -23,7 +23,12 @@ blueprint 2.6 docstring:
 ``run`` never raises to adapters (except a ``KeyboardInterrupt``/``SystemExit``, re-raised after the run folder is
 finalized as ``aborted``); every outcome is a ``RunSummary``. The run folder is created right before the
 transaction so that the lock, the snapshot and the cleanup I/O are in the run's ``audit.jsonl``; when the
-transaction is refused before anything was recorded (instrument busy, fault latched) the empty folder is removed.
+transaction is refused before anything was recorded (instrument busy, fault latched), or anything fails before the
+transaction, the empty folder is removed. Every run that reached its transaction is archived: when step 6 itself
+raises or is interrupted (a second Ctrl-C included), ``_finish_failed`` (``catalog/running.py``) still writes the
+manifest (``aborted`` for an interrupt, else ``failed`` or ``cancelled``, with the cleanup report and the error), the
+index line and the final progress, and the interrupt is raised only afterwards. A stop requested while the run
+started (the CLI's Ctrl-C, ``safe_shutdown``) cancels it right before its kind, so nothing is sourced.
 
 Asynchronous runs (blueprint v2 2.6; ``plan.mode == "async"``, set by the planner above
 ``policy.run_limits.max_sync_run_s``): steps 4-6 run on a non-daemon worker thread (``session.Runner``) and ``run``
@@ -32,7 +37,10 @@ pre-execute rules passed (a refusal before that is returned as for a synchronous
 the kind (R-CAL-02; the cleanup restores the state read by ``*LRN? 31``), records ``progress.json``/``partial.csv`` at
 the kind's checkpoints and stops at the next checkpoint when an abort is requested (``safe_shutdown`` from any
 process, the MCP server's shutdown hook, the CLI's Ctrl-C): outcome ``cancelled`` after the verified cleanup, the
-rows acquired so far in ``partial.csv``. Every run, synchronous too, polls the abort file at its checkpoints. One
+rows acquired so far in ``partial.csv``. An interrupt while ``run`` waits for the run to start (the CLI's Ctrl-C
+during the lock wait, recovery, snapshot and rules) first asks the run to stop (``RunningRuns._stop_starting``), so
+the non-daemon worker never runs the plan unattended; the CLI then follows it to its ``cancelled`` end. Every run,
+synchronous too, polls the abort file at its checkpoints and once more right before its kind starts. One
 run at a time per process (a second request is ``busy`` at once) and per instrument (the lock). A run whose process
 died is finalized as ``aborted`` by the transaction that recovers its in-flight marker (``Session.on_recovery``).
 The auto-calibration state is read (``*LRN? 31``) before the pre-execute rules of every run (R-CAL-01, R-CAL-02),
@@ -41,6 +49,7 @@ and for a plan that uses an MFCMU its correction state (``CORRST?``, ``ADJ?``; R
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import logging
@@ -77,7 +86,7 @@ from b1500_test_agent.catalog.planner import (
     config_hashes,
 )
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.running import ActiveRun, RunningRuns
+from b1500_test_agent.catalog.running import ActiveRun, RunningRuns, progress_state
 from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.config import ConfigBundle, ConfigLoader
 from b1500_test_agent.driver.errors import DriverError
@@ -163,6 +172,12 @@ class _RunState:
     refused: bool = False
     correction_notes: list[str] = field(default_factory=list)
     wgfmu_phases: list[str] = field(default_factory=list)
+    measuring: bool = False
+    """True once the kind started (``kind.acquire``)."""
+    outcome: RunOutcome | None = None
+    """The outcome step 6 decided (its final progress state)."""
+    interrupt: BaseException | None = None
+    """The first interrupt of the run or its step 6 (re-raised by a synchronous run once it is archived)."""
 
 
 @dataclass
@@ -291,11 +306,15 @@ class Executor(RunningRuns):
         return session.fault_latch.get(), unrecovered
 
     def _calibration(self, bundle: ConfigBundle) -> CalibrationState:
+        """The newest completed self-calibration of the archive (``RunStore.latest`` skips malformed index lines)."""
         entry = RunStore(bundle.paths.runs_dir).latest(SELF_CAL_RECIPE, backend=bundle.backend)
         if entry is None:
             return CalibrationState()
-        return CalibrationState(last_self_calibration=datetime.fromisoformat(str(entry["finished_at"])),
-                                last_self_calibration_run=str(entry["run_id"]))
+        try:
+            return CalibrationState(last_self_calibration=datetime.fromisoformat(str(entry["finished_at"])),
+                                    last_self_calibration_run=str(entry["run_id"]))
+        except ValueError:  # pydantic's ValidationError included: R-CAL-01 then says none is recorded
+            return CalibrationState()
 
     # -- plan -------------------------------------------------------------------------------------------------------
 
@@ -479,19 +498,27 @@ class Executor(RunningRuns):
                          "run_confirmed_plan" if client.adapter == "mcp" else "cli --confirm"))
         try:
             self.runner.start(job, lambda on_started: self._transact(run, on_started=on_started))
+            job.wait_started(self.lock_timeout_s + START_MARGIN_S)
         except RunnerBusy as exc:
             folder.discard()
             return self._busy_summary(bundle, plan.plan_id, self._job_run(exc.job, bundle))
-        job.wait_started(self.lock_timeout_s + START_MARGIN_S)
+        except BaseException as exc:  # an interrupt (Ctrl-C of b1500 run) while the run starts
+            if job.thread is None or job.thread.ident is None:
+                folder.discard()  # no worker started: nothing was recorded
+            else:
+                self._stop_starting(job, exc)
+            raise
         if not job.started.is_set() and job.done:  # refused, busy or failed before the run started
             if isinstance(job.result, RunSummary):
                 return job.result
             error = job.error
             if error is not None and not isinstance(error, Exception):
                 raise error
+            kept = folder.path.is_dir()  # a failure before the transaction removed the empty folder
             return self._summary(bundle, plan.plan_id, ok=False, status="error", outcome="failed",
-                                 error_code="internal", run_id=folder.run_id,
-                                 message=f"run {folder.run_id} ended before it started: "
+                                 error_code="internal", run_id=folder.run_id if kept else None,
+                                 message=f"run {folder.run_id} ended before it started"
+                                         f"{'' if kept else ' (nothing was sent)'}: "
                                          f"{type(error).__name__ if error else 'no result'}: {error}")
         paths = bundle.paths
         return RunSummary(
@@ -520,12 +547,17 @@ class Executor(RunningRuns):
         called once the pre-execute rules passed (and, asynchronously, auto-calibration is off)."""
         checked, bundle, session, folder = run.checked, run.bundle, run.session, run.folder
         plan, kind = checked.plan, checked.kind
-        calibration = self._calibration(bundle)
-        planner = self._planner(bundle, checked.registry)
         state = _RunState()
-        tx = session.transaction(intent=f"run {plan.recipe_id} ({plan.plan_id})", envelope=plan.envelope,
-                                 run=folder, lock_timeout_s=self.lock_timeout_s, plan_id=plan.plan_id,
-                                 control=run.control)
+        try:
+            calibration = self._calibration(bundle)
+            planner = self._planner(bundle, checked.registry)
+            tx = session.transaction(intent=f"run {plan.recipe_id} ({plan.plan_id})", envelope=plan.envelope,
+                                     run=folder, lock_timeout_s=self.lock_timeout_s, plan_id=plan.plan_id,
+                                     control=run.control)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                folder.discard()  # nothing was recorded or sent: no empty run folder stays behind
+            raise
         t0 = time.monotonic()
         try:
             with tx:
@@ -551,11 +583,13 @@ class Executor(RunningRuns):
                 if state.pre_report.tier == "blocked":
                     state.refused = True
                 else:
+                    run.control.check_abort()  # a stop asked for while the run started: cancelled, nothing sourced
                     if plan.mode == "async":
                         tx.suspend_auto_calibration(auto)
                         run.control.begin(total=_checkpoint_total(kind, plan))
                     if on_started is not None:
                         on_started()
+                    state.measuring = True
                     state.raw = kind.acquire(tx, plan)
         except (InstrumentBusy, FaultLatched) as exc:
             if folder.is_empty():
@@ -574,18 +608,16 @@ class Executor(RunningRuns):
             state.error = exc
         except BaseException as exc:  # noqa: BLE001 - recorded in the run; interrupts re-raised after finalize
             state.error = exc
+            if not isinstance(exc, Exception):
+                state.interrupt = exc
         transaction_s = time.monotonic() - t0
         state.wgfmu_phases = tx.wgfmu_phases
         cleanup = tx.cleanup
         if isinstance(state.error, CleanupUnverified):
             cleanup = state.error.report
-        if isinstance(state.error, RunCancelled):
-            self._cancelled(run, state.error, cleanup)
-        summary = self._finish(checked, bundle, folder, state, cleanup, confirmed_summary=run.confirmed_summary,
-                               dut_instance=run.dut_instance, client=run.client, started=run.started,
-                               transaction_s=transaction_s, control=run.control)
-        if state.error is not None and not isinstance(state.error, Exception) and on_started is None:
-            raise state.error  # a synchronous run re-raises the interrupt; a worker records it (outcome aborted)
+        summary = self._finish(run, state, cleanup, transaction_s=transaction_s)
+        if state.interrupt is not None and on_started is None:
+            raise state.interrupt  # a synchronous run re-raises it once archived; a worker records it (aborted)
         return summary
 
     def _cancelled(self, run: _RunContext, exc: RunCancelled, cleanup: CleanupReport | None) -> None:
@@ -608,15 +640,32 @@ class Executor(RunningRuns):
 
     # -- step 6 -----------------------------------------------------------------------------------------------------
 
-    def _finish(self, checked: _Checked, bundle: ConfigBundle, folder: RunFolder, state: _RunState,
-                cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
-                client: ClientInfo, started: datetime, transaction_s: float,
-                control: RunControl | None = None) -> RunSummary:
-        plan, recipe, kind = checked.plan, checked.recipe, checked.kind
+    def _finish(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None, *,
+                transaction_s: float) -> RunSummary:
+        """Step 6 (``_finish_run``) such that no started run stays unarchived: whatever it raises, an interrupt
+        included, ``_finish_failed`` (``catalog/running.py``) archives the run, and the final progress is recorded
+        in every case, so ``progress.json`` never stays ``running``."""
+        try:
+            if isinstance(state.error, RunCancelled):
+                self._cancelled(run, state.error, cleanup)
+            return self._finish_run(run.checked, run.bundle, run.folder, state, cleanup,
+                                    confirmed_summary=run.confirmed_summary, dut_instance=run.dut_instance,
+                                    client=run.client, started=run.started, transaction_s=transaction_s,
+                                    control=run.control)
+        except BaseException as exc:  # noqa: BLE001 - archived first; an interrupt is re-raised by _transact
+            return self._finish_failed(run, state, cleanup, exc, transaction_s)
+        finally:
+            if not run.control.finished:
+                self._final_progress(run.control, progress_state(state.outcome), run.folder.run_id)
+
+    def _manifest(self, checked: _Checked, bundle: ConfigBundle, folder: RunFolder, state: _RunState,
+                  cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
+                  client: ClientInfo, started: datetime) -> RunManifest:
+        """The run's manifest before step 6 decides its outcome (``completed``; no timings yet)."""
+        plan, recipe = checked.plan, checked.recipe
         backend = bundle.backend
-        registry = self.registry(bundle)  # once per finalize: each call hashes every recipe file to see a change
         reports = [checked.report] + ([state.pre_report] if state.pre_report is not None else [])
-        manifest = RunManifest(
+        return RunManifest(
             run_id=folder.run_id, plan=plan, plan_hash=plan.plan_hash, recipe_id=recipe.id,
             recipe_version=recipe.version, recipe_sha=recipe.sha256,
             recipe_status=recipe.status, backend=backend,
@@ -633,6 +682,16 @@ class Executor(RunningRuns):
                 f"WGFMU phase {i}: GPIB link {how} while the WGFMU library had its own session (ATV-14)"
                 for i, how in enumerate(state.wgfmu_phases, 1)],
         )
+
+    def _finish_run(self, checked: _Checked, bundle: ConfigBundle, folder: RunFolder, state: _RunState,
+                    cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
+                    client: ClientInfo, started: datetime, transaction_s: float,
+                    control: RunControl | None = None) -> RunSummary:
+        plan, recipe, kind = checked.plan, checked.recipe, checked.kind
+        backend = bundle.backend
+        registry = self.registry(bundle)  # once per finalize: each call hashes every recipe file to see a change
+        manifest = self._manifest(checked, bundle, folder, state, cleanup, confirmed_summary=confirmed_summary,
+                                  dut_instance=dut_instance, client=client, started=started)
         error_code: ErrorCode | None = None
         message = ""
         quality: QualityReport | None = None
@@ -646,7 +705,10 @@ class Executor(RunningRuns):
             at = f" at {progress.done}/{progress.total}" if progress is not None else ""
             verified = cleanup.verified if cleanup is not None else "not run"
             message = (f"cancelled{at} by an abort request ({state.error.request.reason}); cleanup {verified}; the "
-                       "rows acquired before the cancel are in partial.csv (partial data, no data.csv)")
+                       "rows acquired before the cancel are in partial.csv (partial data, no data.csv)"
+                       if state.measuring else
+                       f"cancelled before the measurement started by an abort request ({state.error.request.reason}"
+                       f"); cleanup {verified}; nothing was measured or sourced")
         elif state.error is not None:
             exc = state.error
             outcome = "aborted" if not isinstance(exc, Exception) else (
@@ -693,13 +755,9 @@ class Executor(RunningRuns):
         quality_findings = (self._engine(bundle).quality(counts, recipe=recipe,
                                                          recipe_source=registry.source(recipe.id))
                             if quality is not None else [])
+        state.outcome = outcome
         if control is not None:
-            final = {"completed": "completed", "completed_with_flags": "completed", "cancelled": "cancelled"}
-            try:
-                control.finish(final.get(outcome, "failed"),  # type: ignore[arg-type]
-                               warn=lambda what, exc: log.warning("run %s: %s: %s", folder.run_id, what, exc))
-            except Exception as exc:  # noqa: BLE001 - the manifest still records the outcome
-                log.warning("run %s: final progress not written: %s", folder.run_id, exc)
+            self._final_progress(control, progress_state(outcome), folder.run_id)
         folder.audit.emit(AuditEvent.now("run_status", backend, run=folder.run_id, data={
             "outcome": outcome, "error_code": error_code, "verdict": quality.verdict if quality else None,
             "cleanup": cleanup.verified if cleanup else None}))

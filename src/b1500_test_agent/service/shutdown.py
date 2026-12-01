@@ -159,9 +159,13 @@ class B1500Admin:
                                     fault=session.fault_latch.get(), cleanup=report,
                                     next_steps=[("fix the cause on the station (see the reasons), then run "
                                                 "b1500 fault clear again")])
+        restore = record.auto_calibration
+        handed_on = "" if restore is None else (
+            f"; auto-calibration ({restore.before} before the run) is restored by the next transaction on "
+            f"{restore.resource} whose cleanup is verified")
         return FaultClearResult(ok=True, status="ok", **envelope, cleared=True, cleanup=report, fault=None,
                                 message=f"fault latch cleared by {by} after a verified safe shutdown "
-                                        f"({report.verified}); it was: {clip(record.reason, 300)}")
+                                        f"({report.verified}); it was: {clip(record.reason, 300)}{handed_on}")
 
     def lock_status(self) -> LockStatus:
         """The instrument lock holder, this resource's in-flight marker (and the other markers of the data folder),

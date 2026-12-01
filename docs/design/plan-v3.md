@@ -415,6 +415,16 @@ explicit registries, `lint-skills` as a whole.
   rule 6), against a 68-file migration of every recipe digest; reversible later. Choose (a) if lab-side recipe
   variants without code edits matter to you.
 
+**OD30-4 — Auto-calibration after an unverified recovery (added 2026-12-01, raised by WP30.4).** After an unverified
+recovery the fault latch is on disk, the in-flight marker goes and auto-calibration stays off (`CM 0`); nothing
+restored the pre-crash setting once the human had cleared the latch.
+- **Owner answer (2026-12-01):** after an unverified recovery the fault latch record keeps the pre-crash
+  auto-calibration setting; after the human's `fault clear`, the next normal (verified) transaction restores it.
+  `fault clear` itself stays state-only (it sends no instrument command).
+- Implemented in WP30.6 (`FaultRecord.auto_calibration`; the clear hands it on as
+  `data/state/autocal-restore-<resource>.json`; restored once, never while a fault is latched). The same rule covers
+  an asynchronous run's own unverified cleanup, which left auto-calibration off in the same way.
+
 ## 9. Decided here (veto if you disagree)
 
 - **D30-1** Sequential WPs in the main checkout on `main`, no branch/worktree, one commit per WP; log

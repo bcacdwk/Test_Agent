@@ -46,7 +46,10 @@ path handles like any other exception: full cleanup, verified. ``suspend_auto_ca
 ``CM 0`` and makes the cleanup restore the state read before the run (``restore`` step after the verification;
 skipped when the cleanup could not verify the outputs). The in-flight marker records that state first
 (``auto_calibration_before``), so when the process dies mid-run (a harness that kills the MCP server, WP7.7) the next
-transaction's recovery cleanup restores it too (WP11.1; bring-up L9 ``autocal_restored`` after the kill drill). A
+transaction's recovery cleanup restores it too (WP11.1; bring-up L9 ``autocal_restored`` after the kill drill). When
+that cleanup (the run's own or the recovery) cannot verify the safe state, the state stays off and the fault latch
+keeps it (``FaultRecord.auto_calibration``); after ``b1500 fault clear`` the first transaction on the resource whose
+cleanup is verified while no fault is latched restores it in one more ``restore`` step (``session/fault.py``). A
 recovery cleanup of a stale in-flight marker is reported to ``Session.on_recovery`` for every crashed transaction it
 stands for (the executor finalizes each orphaned run folder); until then the recovering transaction's own marker lists
 them (``InflightMarker.recovering``), so a crash during the recovery loses no run.
@@ -80,7 +83,14 @@ from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend, JsonScalar
 from b1500_test_agent.models.plan import CompiledEnvelope
 from b1500_test_agent.models.routing import Route, SwitchSpec, SwitchState
-from b1500_test_agent.models.run import CleanupReport, CleanupStep, LockHolder, PositiveControl
+from b1500_test_agent.models.run import (
+    AutoCalibrationRestore,
+    AutoCalibrationState,
+    CleanupReport,
+    CleanupStep,
+    LockHolder,
+    PositiveControl,
+)
 from b1500_test_agent.models.station import InstrumentError, LiveState, channel_slot
 from b1500_test_agent.session.cleanup import run_cleanup, sim_instrument, spgu_installed
 from b1500_test_agent.session.fault import (
@@ -88,6 +98,8 @@ from b1500_test_agent.session.fault import (
     FaultLatched,
     PositiveControlFailed,
     latch_not_written,
+    read_restore,
+    restore_path,
 )
 from b1500_test_agent.session.inflight import (
     InflightMarker,
@@ -174,9 +186,12 @@ def _codes_text(codes: dict[int, str]) -> str:
 # -- Transaction ------------------------------------------------------------------------------------------------------
 
 
-def _on_off(state: bool | None) -> Literal["on", "off", "unknown"]:
+def _on_off(state: bool | None) -> AutoCalibrationState:
     """An auto-calibration state as the marker and the audit spell it."""
     return "unknown" if state is None else ("on" if state else "off")
+
+
+_SWITCH = {"on": True, "off": False}
 
 
 def _scalar(value: object) -> JsonScalar:
@@ -250,9 +265,11 @@ class Transaction:
         """The hardware ``LOP?`` positive control of this transaction (``lop_positive_control``), if one ran."""
         self._auto_calibration_suspended = False
         self._holder: LockHolder | None = None
-        self._pending_restore: Literal["on", "off", "unknown"] | None = None
+        self._pending_restore: AutoCalibrationState | None = None
         """A crashed transaction's auto-calibration state not restored yet: carried in this transaction's marker until
         the recovery restored it, so a crash during the recovery itself does not lose it."""
+        self._latched_restore: AutoCalibrationState | None = None
+        """The auto-calibration state the fault latch this transaction wrote keeps for after a fault clear."""
         self._state_saved_at: float | None = None
         self._wgfmu: WgfmuLink | None = None
 
@@ -434,8 +451,8 @@ class Transaction:
             self._cleanup_done = True
             run = f", run {previous.run}" if previous.run else ""
             reason = f"inflight recovery unverified (stale transaction {previous.tx}{run})"
-            report = self.recovery = self.cleanup = self._defer(lambda: self._latch(report, reason, previous.run),
-                                                                report)
+            report = self.recovery = self.cleanup = self._defer(
+                lambda: self._latch(report, reason, previous.run, previous.auto_calibration_before), report)
             report = self.recovery = self.cleanup = self._defer(
                 lambda: self._restore_previous_auto_calibration(previous, report), report)
             self._defer(lambda: self._notify_recovery(previous, report), None)
@@ -464,13 +481,19 @@ class Transaction:
                 self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": crashed.run},
                            error=f"{type(exc).__name__}: {exc}")
 
-    def _latch(self, report: CleanupReport, reason: str, run_id: str | None) -> CleanupReport:
-        """Step 7: write the fault latch for an unverified cleanup (``latched_fault``). When ``fault.json`` cannot be
-        written the latch is held by this process, ``latch_error`` says why and the marker stays (``_settle_marker``);
-        the report never claims a latch that is not on disk."""
+    def _latch(self, report: CleanupReport, reason: str, run_id: str | None,
+               restore: AutoCalibrationState | None = None) -> CleanupReport:
+        """Step 7: write the fault latch for an unverified cleanup (``latched_fault``), keeping ``restore``, the
+        auto-calibration state the cleanup cannot put back (``FaultRecord.auto_calibration``). When ``fault.json``
+        cannot be written the latch is held by this process, ``latch_error`` says why and the marker stays
+        (``_settle_marker``); the report never claims a latch that is not on disk."""
         latch = self._session.fault_latch
-        write = latch.write(reason, run_id)
+        kept = None if restore is None else AutoCalibrationRestore(resource=self._session.transport.resource,
+                                                                    before=restore, run_id=run_id)
+        write = latch.write(reason, run_id, auto_calibration=kept)
         self._latch_durable = write.durable
+        if write.durable and not write.already_latched:
+            self._latched_restore = restore
         if write.durable:
             report = report.model_copy(update={"latched_fault": True})
         else:
@@ -565,20 +588,24 @@ class Transaction:
         suspended (its marker's ``auto_calibration_before``); nothing when it had not."""
         if previous.auto_calibration_before is None:
             return report
-        before = {"on": True, "off": False}.get(previous.auto_calibration_before)
-        return self._restore_auto_calibration(report, before, recovery=True)
+        before = _SWITCH.get(previous.auto_calibration_before)
+        return self._restore_auto_calibration(report, before, source="recovery of the crashed run")
 
     def _restore_auto_calibration(self, report: CleanupReport, before: bool | None = None, *,
-                                  recovery: bool = False) -> CleanupReport:
+                                  source: str | None = None) -> CleanupReport:
         """The ``restore`` step: put the auto-calibration switch back as it was before the run (only after a verified
-        cleanup; an unverified one leaves it off, the safer state while a human investigates). ``recovery``: the run
-        was another (crashed) transaction's, ``before`` is from its marker."""
-        if not recovery:
+        cleanup; an unverified one leaves it off, the safer state while a human investigates, and the fault latch
+        keeps it for after a fault clear). ``source`` names whose state ``before`` is when it is not this
+        transaction's own run (a crashed transaction's marker, a cleared fault latch); it prefixes the detail."""
+        if source is None:
             before = self.auto_calibration_before
         attempt = max((s.attempt for s in report.steps), default=1)
         error: str | None = None
         if report.verified == "unverified":
             ok, detail = False, "skipped: cleanup unverified; auto-calibration stays off (CM 0)"
+            if self._latched_restore is not None:
+                detail += (f"; the fault latch keeps the state to restore ({self._latched_restore}) for the first "
+                           "verified transaction after a fault clear")
         elif before is None:
             ok, detail = True, "auto-calibration state before the run unknown; left off (CM 0, initial setting)"
         elif not before:
@@ -591,8 +618,8 @@ class Transaction:
             except Exception as exc:  # noqa: BLE001 - recorded; the outputs are already verified off
                 ok, detail = False, f"{command} failed ({type(exc).__name__}: {exc}); auto-calibration stays off"
                 error = detail
-        if recovery:
-            detail = f"recovery of the crashed run: {detail}"
+        if source is not None:
+            detail = f"{source}: {detail}"
         step = CleanupStep(step="restore", ok=ok, attempt=attempt, detail=detail[:_DETAIL_LIMIT])
         self._emit("cleanup_step", {"step": "restore", "ok": ok, "attempt": attempt, "detail": step.detail},
                    error=error)
@@ -715,17 +742,19 @@ class Transaction:
         if outcome.deferred is not None:
             self._deferred.append(outcome.deferred)
         report = self.cleanup = outcome.report
+        previous = self.previous_marker
         if report.verified == "unverified":
             reason = (f"safe shutdown unverified ({self.intent})" if self.mode == "shutdown"
                       else f"cleanup unverified after '{self.intent}' (transaction {self.tx_id})")
             if self.positive_control is not None and not self.positive_control.ok:
                 reason += f"; LOP? positive control failed: {self.positive_control.detail} (v1 ATV-1)"
-            report = self.cleanup = self._defer(lambda: self._latch(report, reason, self.run_id), report)
+            restore = (_on_off(self.auto_calibration_before) if self._auto_calibration_suspended else
+                       previous.auto_calibration_before if self.mode == "shutdown" and previous is not None else None)
+            report = self.cleanup = self._defer(lambda: self._latch(report, reason, self.run_id, restore), report)
         else:
             self._emit("cleanup_verified", {"method": report.verified, "errors": len(report.errors)})
         if self._auto_calibration_suspended:
             report = self.cleanup = self._defer(lambda: self._restore_auto_calibration(report), report)
-        previous = self.previous_marker
         if self.mode == "shutdown" and previous is not None:
             report = self.cleanup = self._defer(lambda: self._restore_previous_auto_calibration(previous, report),
                                                 report)
@@ -733,6 +762,29 @@ class Transaction:
             self._defer(lambda: self._notify_recovery(previous, report), None)
             if report.verified != "unverified":
                 self._unrecovered = None
+        if self.mode == "transaction" and report.verified != "unverified" and self._unrecovered is None:
+            report = self.cleanup = self._defer(lambda: self._restore_after_fault_clear(report), report)
+
+    def _restore_after_fault_clear(self, report: CleanupReport) -> CleanupReport:
+        """The auto-calibration state a cleared fault latch handed on for this resource (``session/fault.py``): put
+        back by this verified cleanup while no fault is latched, then the file goes, so it is restored once (a failed
+        ``CM 1`` keeps it for the next verified transaction)."""
+        session = self._session
+        resource = session.transport.resource
+        path = restore_path(session.state_dir, resource)
+        waiting = read_restore(path, resource)
+        if waiting is None or session.fault_latch.get() is not None:
+            return report
+        run = f", run {waiting.run_id}" if waiting.run_id else ""
+        report = self._restore_auto_calibration(report, _SWITCH.get(waiting.before),
+                                                source=f"after the fault clear ({waiting.before} before{run})")
+        if report.steps[-1].ok:
+            try:
+                remove_file(path)
+            except OSError as exc:  # the next verified transaction restores it again (the same CM state)
+                self._emit("checkpoint", {"label": "auto_calibration_restore_kept"},
+                           error=f"{type(exc).__name__}: {exc}")
+        return report
 
     def _emit_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
         data: dict[str, object] = {"previous_tx": previous.tx, "previous_run": previous.run,

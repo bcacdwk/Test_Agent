@@ -121,12 +121,32 @@ class CleanupReport(StrictModel):
     stays, so every process recovers first. ``None`` when the latch was written or not needed."""
 
 
+AutoCalibrationState = Literal["on", "off", "unknown"]
+"""An auto-calibration switch state as markers, latch records and the audit spell it (``unknown``: not read)."""
+
+
+class AutoCalibrationRestore(StrictModel):
+    """The auto-calibration state a cleanup could not put back because it could not verify the safe state: ``before``
+    is the switch as read (``*LRN? 31``) before the run turned it off (``CM 0``, R-CAL-02), on the instrument
+    ``resource``, for run ``run_id``. The fault latch keeps it (``FaultRecord.auto_calibration``); ``b1500 fault
+    clear`` hands it to ``<state_dir>/autocal-restore-<resource slug>.json`` (a state file, no instrument command),
+    and the first transaction on that resource whose cleanup is verified while no fault is latched restores it, once
+    (``session/fault.py``)."""
+
+    resource: str = Field(min_length=1)
+    before: AutoCalibrationState
+    run_id: RunId | None = None
+
+
 class FaultRecord(StrictModel):
-    """Contents of ``<state_dir>/fault.json`` while the fault latch is set; every sourcing path then refuses."""
+    """Contents of ``<state_dir>/fault.json`` while the fault latch is set; every sourcing path then refuses.
+    ``auto_calibration``: the auto-calibration state the unverified cleanup that set the latch could not restore (an
+    asynchronous run's own cleanup, or the recovery of a crashed one), handed on by ``b1500 fault clear``."""
 
     reason: str = Field(min_length=1)
     run_id: RunId | None = None
     set_at: AwareDatetime
+    auto_calibration: AutoCalibrationRestore | None = None
 
 
 class AbortRequest(StrictModel):

@@ -15,6 +15,13 @@ holds open past the write retry), the latch is held in memory by this ``FaultLat
 while no file exists, so this process keeps refusing sourcing, and ``flush`` (at the start of every transaction) and
 every later write try to put it on disk. The transaction that could not write it also keeps its in-flight marker,
 so every process runs a recovery cleanup before anything else (``session/transaction.py``).
+
+The auto-calibration state an unverified cleanup could not restore (``CM 0`` stays, the safer state while a human
+investigates) is kept in the latch record (``FaultRecord.auto_calibration``). ``clear`` hands it to
+``<state_dir>/autocal-restore-<resource slug>.json`` (``restore_path``; a state file, no instrument command), and the
+first transaction on that resource whose cleanup is verified while no fault is latched restores it and removes the
+file. A latch held in memory never carries it (the in-flight marker that stays does), and a fault latched already
+keeps its record (the first cause): a later cause's state is then not carried and auto-calibration stays off.
 """
 
 from __future__ import annotations
@@ -32,12 +39,35 @@ from b1500_test_agent.errors import B1500Error
 from b1500_test_agent.fsio import atomic_write_json, remove_file
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import Backend, ErrorCode
-from b1500_test_agent.models.run import CleanupReport, FaultRecord, PositiveControl
+from b1500_test_agent.models.run import AutoCalibrationRestore, CleanupReport, FaultRecord, PositiveControl
+from b1500_test_agent.session.lock import resource_slug
 from b1500_test_agent.transport.audit import AuditSink
 
 OUTPUT_OFF_STATES: frozenset[str] = frozenset({"00", "off"})
 """``CleanupReport.outputs_after`` values meaning output off at 0 V: ``LOP?`` code ``00`` (hardware) or ``off``
 (simulator state)."""
+RESTORE_PREFIX = "autocal-restore-"
+
+
+def restore_path(state_dir: Path, resource: str) -> Path:
+    """``<state_dir>/autocal-restore-<resource slug>.json``: the auto-calibration state a cleared fault latch handed
+    on for ``resource`` (the slug of its instrument lock)."""
+    return Path(state_dir) / f"{RESTORE_PREFIX}{resource_slug(resource)}.json"
+
+
+def read_restore(path: Path, resource: str) -> AutoCalibrationRestore | None:
+    """The auto-calibration state waiting at ``path`` for ``resource``, ``None`` without one. A file that cannot be
+    read or is not a record counts as state ``unknown`` (restoring it leaves auto-calibration off, the safe side)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):  # unreadable, or bytes that are not UTF-8
+        return AutoCalibrationRestore(resource=resource, before="unknown")
+    try:
+        return AutoCalibrationRestore.model_validate_json(text)
+    except (ValueError, ValidationError):
+        return AutoCalibrationRestore(resource=resource, before="unknown")
 
 
 def latch_not_written(error: str) -> str:
@@ -179,12 +209,15 @@ class FaultLatch:
             first = str(exc).splitlines()[0]
             return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=datetime.now(UTC))
 
-    def write(self, reason: str, run_id: str | None) -> LatchWrite:
+    def write(self, reason: str, run_id: str | None, *,
+              auto_calibration: AutoCalibrationRestore | None = None) -> LatchWrite:
         """Latch a fault without auditing it (``announce`` audits; ``set`` does both). A fault already latched keeps
         its record (the first cause), and a latch this process holds is written first, as the first cause. When
-        ``fault.json`` cannot be written the latch is held by this process (``held``) and the result carries the
-        error. Never raises an ``Exception``."""
-        record = FaultRecord(reason=reason.strip() or "unspecified fault", run_id=run_id, set_at=datetime.now(UTC))
+        ``fault.json`` cannot be written the latch is held by this process (``held``, without ``auto_calibration``:
+        the in-flight marker that then stays carries that state) and the result carries the error. Never raises an
+        ``Exception``."""
+        record = FaultRecord(reason=reason.strip() or "unspecified fault", run_id=run_id, set_at=datetime.now(UTC),
+                             auto_calibration=auto_calibration)
         already = self._held is not None
         if os.path.lexists(self.path):  # whatever the file holds counts as latched (get)
             self._held = None
@@ -196,7 +229,8 @@ class FaultLatch:
             already = True  # another process latched meanwhile: its record is the first cause
         except Exception as exc:  # noqa: BLE001 - disk, permission or sharing error: held in memory and reported
             if self._held is None:
-                self._held, self._held_error = record, f"{type(exc).__name__}: {exc}"
+                self._held = record.model_copy(update={"auto_calibration": None})
+                self._held_error = f"{type(exc).__name__}: {exc}"
             return LatchWrite(record, already_latched=already, error=exc)
         self._held = None
         return LatchWrite(record, already_latched=already)
@@ -241,13 +275,14 @@ class FaultLatch:
 
     def clear(self, *, by: str, shutdown: CleanupReport) -> None:
         """Clear the latch (the file and a latch this process holds) with the report of a safe shutdown run just
-        before (``Session.safe_shutdown``).
+        before (``Session.safe_shutdown``). An auto-calibration state the latch record kept is handed on first
+        (``restore_path``, module docstring); no instrument command is sent here.
 
         Does nothing when no fault is latched.
 
         Raises:
             FaultClearRefused: Unless the shutdown is verified, all outputs are off at 0 V and ``ERRX?`` was read
-                and empty.
+                and empty, or when the auto-calibration state could not be handed on (the latch then stays).
         """
         record = self.get()
         if record is None:
@@ -255,8 +290,17 @@ class FaultLatch:
         reasons = clear_refusals(shutdown)
         if reasons:
             raise FaultClearRefused(reasons)
+        restore = record.auto_calibration
+        if restore is not None:
+            try:
+                atomic_write_json(restore_path(self.path.parent, restore.resource), restore.model_dump(mode="json"))
+            except (OSError, ValueError) as exc:
+                why = (f"the auto-calibration state to restore ({restore.before} on {restore.resource}) could not "
+                       f"be kept ({type(exc).__name__}: {exc}); nothing was cleared, run fault clear again")
+                raise FaultClearRefused([why]) from exc
         remove_file(self.path)
         self._held = None
         self.audit.emit(AuditEvent.now("fault_cleared", self.backend, run=record.run_id, data={
             "by": by, "reason": record.reason, "set_at": record.set_at.isoformat(), "verified": shutdown.verified,
+            "auto_calibration": None if restore is None else f"{restore.before} on {restore.resource}",
         }))

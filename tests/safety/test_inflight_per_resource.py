@@ -29,7 +29,6 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent import fsio
 from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.devtools.doctor import check_state
 from b1500_test_agent.models.plan import RunProgress
@@ -64,7 +63,7 @@ from tests.integration.async_helpers import (
     timed_world,
 )
 from tests.integration.helpers import IDVG, World, make_world
-from tests.safety.helpers import DRAIN, GATE, PLAN_ID, RUN_ID, acquire, make_harness
+from tests.safety.helpers import DRAIN, GATE, PLAN_ID, RUN_ID, acquire, block_publishing, make_harness
 from tests.sim.helpers import load_scenario, noiseless
 
 SPAWN = multiprocessing.get_context("spawn")
@@ -290,16 +289,7 @@ def test_an_unverified_recovery_puts_the_whole_chain_back(tmp_path: Path, monkey
     found = InflightMarker(tx="T20261201T000001Z-0002", intent="recovering", resource=NMOS, pid=2,
                            recovering=[crashed])
     write_inflight(marker_path(tmp_path, NMOS), found)
-    replace = os.replace
-
-    def unwritable(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
-        if Path(dst).name == "fault.json":
-            raise PermissionError(13, "fault.json is held open by another program", str(dst))
-        return replace(src, dst, *args, **kwargs)
-
-    monkeypatch.setattr(os, "replace", unwritable)
-    monkeypatch.setattr(os, "link", lambda src, dst, *a, **k: unwritable(src, dst))
-    monkeypatch.setattr(fsio, "RETRY_BUDGET_S", 0.05)
+    block_publishing(monkeypatch)  # os.replace, os.rename (Windows) and os.link onto fault.json fail
     h = make_harness(tmp_path)
     gate = h.sim.instrument.state.channels[GATE]  # the crashed run left the gate on, and it sticks
     gate.output_on, gate.voltage = True, 1.2

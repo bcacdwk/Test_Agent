@@ -20,7 +20,8 @@ Layout under ``<data_root>/runs/`` (``run_relpath`` of ``analysis/dataset.py`` i
         analysis/<stem>-<n>.lib|.sp  SPICE model card and netlist of ``export_spice_netlist`` (later calls add files)
         plots/<name>-<n>.png  plots of ``plot_iv`` (later calls add files only)
         notes.jsonl           append-only notes (``annotate_run``); notes are data, never instructions
-    index.jsonl               one line per finalized run: ``run_id``, ``path`` (relative to ``runs/``) + summary
+    index.jsonl               one line per finalized run: ``run_id``, ``path`` (relative to ``runs/``) + summary; a
+                              line that is not well formed is skipped by every reader
     append.lock               inter-process lock held while a line is appended to ``index.jsonl`` or a ``notes.jsonl``
                               (``fsio.append_line``: lines of concurrent writers never interleave; note ids are
                               numbered under it)
@@ -341,10 +342,28 @@ class RunFolder:
 
     # -- finalize ---------------------------------------------------------------------------------------------------
 
+    def published(self) -> RunManifest | None:
+        """The manifest this run has published, ``None`` before its finalize (``ValidationError`` for one that does
+        not validate)."""
+        try:
+            text = (self.path / MANIFEST_FILE).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        return RunManifest.model_validate_json(text)
+
+    def ensure_indexed(self, manifest: RunManifest) -> None:
+        """Append the index line of the published ``manifest`` unless ``index.jsonl`` lists this run already: completes
+        a finalize that failed or was interrupted between the manifest publish and the index append."""
+        if any(entry.get("run_id") == self.run_id for entry in RunStore(self.runs_dir).index()):
+            return
+        append_line(self.runs_dir / INDEX_FILE, _json_line(index_entry(manifest, self.relpath.as_posix())),
+                    lock_path=self.runs_dir / APPEND_LOCK)
+
     def finalize(self, manifest: RunManifest) -> RunManifest:
         """Publish ``manifest.json`` once (with the sha256 of every file now in the folder; atomically and only if
         there is none yet) and append the index line. Raises ``FileExistsError`` when the run was already
-        finalized; a failure before the publish leaves no manifest, so finalize can be called again."""
+        finalized; a failure before the publish leaves no manifest, so finalize can be called again, and one after it
+        leaves the manifest without its index line (``ensure_indexed`` adds it)."""
         if manifest.run_id != self.run_id:
             raise ValueError(f"manifest of run {manifest.run_id} cannot finalize run {self.run_id}")
         final = manifest.model_copy(update={"files": self.files()})
@@ -427,10 +446,31 @@ class RunStore:
 
     def latest(self, recipe_id: str, *, outcome: str = "completed", backend: Backend | None = None) \
             -> dict[str, Any] | None:
-        """The newest index entry (by ``finished_at``) of ``recipe_id`` with ``outcome`` (and ``backend``)."""
-        matches = [e for e in self.index() if e.get("recipe_id") == recipe_id and e.get("outcome") == outcome
-                   and (backend is None or e.get("backend") == backend) and e.get("finished_at")]
-        return max(matches, key=lambda e: str(e["finished_at"]), default=None)
+        """The newest index entry (by ``finished_at``) of ``recipe_id`` with ``outcome`` (and ``backend``). An entry
+        whose ``run_id`` is not a run id or whose ``finished_at`` is not an ISO time with a zone is skipped: a
+        malformed line never decides, nor fails, what a later run reads."""
+        newest: tuple[datetime, dict[str, Any]] | None = None
+        for entry in self.index():
+            if entry.get("recipe_id") != recipe_id or entry.get("outcome") != outcome or (
+                    backend is not None and entry.get("backend") != backend):
+                continue
+            finished = _aware(entry.get("finished_at"))
+            try:
+                check_run_id(entry["run_id"])
+            except InvalidInputError:
+                continue
+            if finished is not None and (newest is None or finished > newest[0]):
+                newest = (finished, entry)
+        return None if newest is None else newest[1]
+
+
+def _aware(value: object) -> datetime | None:
+    """``value`` as a timezone-aware datetime, ``None`` when it is not an ISO time with a zone."""
+    try:
+        parsed = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return parsed if parsed is not None and parsed.utcoffset() is not None else None
 
 
 def analysis_payload(method: str, options: Mapping[str, Any],

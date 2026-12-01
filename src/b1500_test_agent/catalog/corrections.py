@@ -142,8 +142,9 @@ def record_run(store: CorrectionStore, *, plan: PlanRecord, raw: RawAcquisition 
                cleanup: CleanupReport | None, completed: bool, run_id: str, now: datetime,
                station: StationProfile) -> CorrectionChanges:
     """Steps 2 and 3 of the module docstring after a run's transaction; ``completed`` = the run acquired without an
-    error and the kind reported success. Store problems become notes (never an exception: the run is already
-    archived)."""
+    error and the kind reported success. Store problems (a ``B1500Error``, or an ``OSError`` such as a store file a
+    sync client or virus scanner holds open) become notes, never an exception: the run is measured and cleaned up,
+    and the next run's ``CORRST?``/``ADJ?`` reading reconciles the store with the instrument before it runs."""
     changes = CorrectionChanges()
     try:
         if plan.kind == CORRECTION_KIND and raw is not None:
@@ -161,6 +162,8 @@ def record_run(store: CorrectionStore, *, plan: PlanRecord, raw: RawAcquisition 
                                      f"{CORRECTION_CARD})")
     except B1500Error as exc:
         changes.notes.append(f"correction store not updated: {exc}")
+    except OSError as exc:
+        changes.notes.append(f"correction store not updated: {type(exc).__name__}: {exc}")
     return changes
 
 

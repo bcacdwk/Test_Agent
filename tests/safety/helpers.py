@@ -196,6 +196,29 @@ def acquire(tx: Transaction, hook: HookTransport) -> RawBlock:
     return block
 
 
+def block_publishing(monkeypatch: Any, name: str = "fault.json") -> Callable[[bool], None]:
+    """Make the state file ``name`` impossible to publish, as a file a sync client or virus scanner holds open: every
+    ``os.replace``, ``os.rename`` and ``os.link`` onto that name raises ``PermissionError``. ``fsio`` publishes with
+    any of the three (an exclusive write: ``os.rename`` on Windows, ``os.link`` elsewhere; a plain write:
+    ``os.replace``), so all three are blocked on every OS; the Windows retry budget is shortened so the test stays
+    fast. Call the returned function with ``False`` to make the disk work again."""
+    from b1500_test_agent import fsio
+
+    blocked = {"on": True}
+
+    def guarded(original: Callable[..., Any]) -> Callable[..., Any]:
+        def call(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
+            if blocked["on"] and Path(dst).name == name:
+                raise PermissionError(13, f"{name} is held open by another program", str(dst))
+            return original(src, dst, *args, **kwargs)
+        return call
+
+    for attr in ("replace", "rename", "link"):
+        monkeypatch.setattr(os, attr, guarded(getattr(os, attr)))
+    monkeypatch.setattr(fsio, "RETRY_BUDGET_S", 0.05)
+    return lambda on: blocked.__setitem__("on", on)
+
+
 # -- invariant checks -------------------------------------------------------------------------------------------------
 
 

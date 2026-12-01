@@ -24,8 +24,9 @@ module.
 
 An asynchronous plan (blueprint v2 2.6) stays in the foreground: ``run`` prints a progress line (stderr) at every
 checkpoint until the run ends and then the final result; Ctrl-C asks the run to stop (abort file) and keeps waiting
-for its verified cleanup (a second Ctrl-C only repeats that the cleanup is running). ``b1500 shutdown`` from another
-terminal cancels a run of any process (CLI or MCP server).
+for its verified cleanup (a second Ctrl-C only repeats that the cleanup is running, or writes the request when the
+first could not), also when it lands while the run starts. ``b1500 shutdown`` from another terminal cancels a run
+of any process (CLI or MCP server).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from __future__ import annotations
 import getpass
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -374,26 +376,83 @@ def progress_line(progress: RunProgress) -> str:
             f"s{eta}" + (f"; {values}" if values else ""))
 
 
-def follow_run(service: B1500Service, started: RunSummary) -> RunSummary:
-    """Keep an asynchronous run in the foreground: progress lines on stderr until it ends, Ctrl-C = cancel (the
-    verified cleanup still runs to the end); returns the run's final result."""
-    run_id = started.run_id or ""
-    say = (lambda text: typer.echo(text, err=True))
-    eta = f" (~{started.eta_s:.0f} s)" if started.eta_s is not None else ""
-    say(f"{_flag(started)}run {run_id} runs asynchronously{eta}; progress follows; Ctrl-C cancels it (the cleanup "
-        "is always completed)")
-    cancelling = False
+def _say(text: str) -> None:
+    typer.echo(text, err=True)
+
+
+def _stop_requested(service: B1500Service, run_id: str) -> bool:
+    """Whether this process's run ``run_id`` has its stop request written (or is over)."""
+    job = service.executor.runner.last()
+    return job is None or job.run_id != run_id or job.done or job.stop_request is not None
+
+
+def _ctrl_c(service: B1500Service, run_id: str, told: bool) -> bool:
+    """One Ctrl-C while the run is followed: ask it to stop (``stop_runs`` writes the request once; after a failed
+    write the next Ctrl-C writes it) and say what happens; a Ctrl-C pressed again meanwhile is absorbed. Returns
+    whether the operator has been told that the run is cancelling."""
+    try:
+        try:
+            service.stop_runs("operator Ctrl-C (cli)", wait_s=0)
+        except KeyboardInterrupt:
+            pass  # a fast second Ctrl-C inside the request: the state below decides
+        if not _stop_requested(service, run_id):
+            _say("Ctrl-C: the stop request could not be written yet; press Ctrl-C again to retry (the run goes on "
+                 "until then)")
+        elif not told:
+            _say("Ctrl-C: cancelling the run; waiting for its verified cleanup (this can take one segment)")
+            return True
+        else:
+            _say("the cleanup is still running; please wait")
+    except KeyboardInterrupt:
+        pass
+    return told
+
+
+def _follow(service: B1500Service, run_id: str, *, told: bool = False) -> RunSummary | None:
+    """Follow this process's run ``run_id`` to its end (progress lines on stderr); every Ctrl-C meanwhile is
+    ``_ctrl_c`` (the verified cleanup still runs to the end). ``None`` when it is not this process's run."""
     while True:
         try:
-            final = service.follow_run(run_id, on_progress=lambda p: say(progress_line(p)))
-            return final if final is not None else started
+            return service.follow_run(run_id, on_progress=lambda p: _say(progress_line(p)))
         except KeyboardInterrupt:
-            if not cancelling:
-                cancelling = True
-                say("Ctrl-C: cancelling the run; waiting for its verified cleanup (this can take one segment)")
-                service.stop_runs("operator Ctrl-C (cli)", wait_s=0)
-            else:
-                say("the cleanup is still running; please wait")
+            told = _ctrl_c(service, run_id, told)
+
+
+def follow_run(service: B1500Service, started: RunSummary) -> RunSummary:
+    """Keep an asynchronous run in the foreground: progress lines on stderr until it ends, Ctrl-C = cancel (the
+    verified cleanup still runs to the end; a Ctrl-C whose stop request could not be written is retried by the
+    next one); returns the run's final result."""
+    run_id = started.run_id or ""
+    eta = f" (~{started.eta_s:.0f} s)" if started.eta_s is not None else ""
+    _say(f"{_flag(started)}run {run_id} runs asynchronously{eta}; progress follows; Ctrl-C cancels it (the cleanup "
+         "is always completed)")
+    final = _follow(service, run_id)
+    return final if final is not None else started
+
+
+def start_run(service: B1500Service, start: Callable[[], RunSummary]) -> RunSummary:
+    """``start()`` (``run_plan`` or ``run_confirmed_plan``) with an asynchronous run kept in the foreground
+    (``follow_run``). A Ctrl-C while the run starts has already asked it to stop (the executor writes the request
+    before the interrupt reaches here): the run is followed to its verified, ``cancelled`` end and that result is
+    returned; an interrupt before any run started goes on."""
+    before = service.executor.runner.last()
+    try:
+        result = start()
+    except KeyboardInterrupt:
+        job = service.executor.runner.last()
+        if job is None or job is before:
+            raise
+        told = job.stop_request is not None
+        _say(f"Ctrl-C while the run was starting: run {job.run_id} "
+             + ("was asked to stop before measuring; waiting for its verified cleanup" if told else
+                "could not be asked to stop yet; press Ctrl-C again to cancel it"))
+        final = _follow(service, job.run_id, told=told)
+        if final is None:
+            raise
+        return final
+    if result.outcome == "running" and result.run_id:
+        result = follow_run(service, result)
+    return result
 
 
 def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | None, as_json: bool) -> None:
@@ -424,9 +483,9 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
                              message="not confirmed by the operator; nothing was run")
         emit(aborted, as_json, [])
         return
-    result = service.run_confirmed_plan(plan_id=plan_id, summary=checked.summary, dut_instance=dut_instance)
-    if result.outcome == "running" and result.run_id:
-        result = follow_run(service, result)
+    summary = checked.summary
+    result = start_run(service, lambda: service.run_confirmed_plan(plan_id=plan_id, summary=summary,
+                                                                   dut_instance=dut_instance))
     emit(result, as_json, run_lines(result))
 
 
@@ -443,9 +502,7 @@ def run_command(
     if confirm:
         _confirm_and_run(service, plan_id, dut_instance, as_json)
         return
-    result = service.run_plan(plan_id=plan_id, dut_instance=dut_instance)
-    if result.outcome == "running" and result.run_id:
-        result = follow_run(service, result)
+    result = start_run(service, lambda: service.run_plan(plan_id=plan_id, dut_instance=dut_instance))
     emit(result, as_json, run_lines(result))
 
 

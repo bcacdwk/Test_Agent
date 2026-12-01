@@ -376,7 +376,10 @@ never "the latch is set"), the process holds the latch in memory and refuses sou
 `fault.json` at its next transaction or `safe_shutdown` once the disk allows, and the marker stays, so every process
 runs the recovery first and refuses while that cannot verify (after an unverified recovery the crashed transaction's
 own marker goes back, with its run and auto-calibration state). The latch of an unverified recovery names the
-crashed run. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
+crashed run. The latch record also keeps the auto-calibration state an unverified cleanup could not restore (the
+recovery's or an asynchronous run's own; `CM 0` stays meanwhile): `b1500 fault clear` only hands it on (a state file,
+no instrument command), and the first transaction on that instrument whose cleanup is verified while no fault is
+latched restores it, once. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
 the cleanup, the latch and the release have run.
 A crash mid-run leaves an in-flight marker; the next transaction runs the recovery cleanup first. The instrument
 lock is an OS file lock, released automatically when its process dies. Marker and lock are per instrument resource

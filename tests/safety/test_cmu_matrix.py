@@ -34,6 +34,7 @@ from b1500_test_agent.models.sim import (
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified, Transaction
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from b1500_test_agent.transport.sim.state import CommandRecord
 from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
@@ -108,7 +109,7 @@ def assert_cmu_invariant(h: Harness) -> None:
         assert {"DZ", "CL"} <= after, f"DZ/CL missing after the last source command: {sorted(after)}"
         h.sim.instrument.assert_safe()  # every channel off at 0 V; the MFCMU also at AC 0 V rms
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
-    assert not (h.state_dir / "inflight.json").exists()
+    assert not marker_files(h.state_dir)
     assert_cleanup_order(events)
     assert [e.ev for e in events].count("lock_released") == 1
     reads = [e.resp for e in events if e.ev == "read" and e.error is None]

@@ -13,6 +13,7 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.session import AbortFile, Transaction
+from b1500_test_agent.session.inflight import marker_files
 from tests.integration.async_helpers import IDVD_LONG, timed_world
 from tests.integration.helpers import make_world
 from tests.sim.helpers import load_scenario
@@ -68,6 +69,6 @@ def test_async_run_on_visa_stops_at_a_checkpoint(world: VisaWorld, monkeypatch: 
     final = service.follow_run(run_id)
     assert final is not None and (final.outcome, final.cleanup_verified) == ("cancelled", "lop")
     assert sum(r.mnemonic == "XE" for r in bus.instrument.command_log) == 3
-    assert not (world.state_dir / "abort.json").exists() and not (world.state_dir / "inflight.json").exists()
+    assert not (world.state_dir / "abort.json").exists() and not marker_files(world.state_dir)
     bus.instrument.assert_safe()
     assert bus.lock_is_free()

@@ -254,7 +254,7 @@ class Executor(RunningRuns):
                                     switches=bundle.planning_station().switches)
             if previous is not None:  # a latch this process holds (fault.json unwritable) outlives the rebuild
                 self._session.fault_latch.adopt(previous.fault_latch)
-            self._session.on_recovery = functools.partial(self._finalize_orphan, bundle)
+            self._session.on_recovery = functools.partial(self._finalize_orphan, bundle, self._session)
             self._session_key = key
         return self._session
 
@@ -283,7 +283,9 @@ class Executor(RunningRuns):
         return RulesEngine(bundle, clock=self._clock)
 
     def _fault_state(self, session: Session) -> tuple[Any, bool]:
-        """Latched fault and whether a stale inflight marker waits for recovery (file reads only, no I/O)."""
+        """Latched fault (one for every resource of the state folder) and whether a stale in-flight marker of this
+        session's resource waits for recovery (R-FAULT-01; another resource's marker is that resource's; file reads
+        only, no I/O)."""
         marker = session.inflight()
         unrecovered = marker is not None and not session.lock.is_held()
         return session.fault_latch.get(), unrecovered

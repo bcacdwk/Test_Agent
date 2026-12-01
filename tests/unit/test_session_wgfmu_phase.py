@@ -15,6 +15,7 @@ import pytest
 from b1500_test_agent.driver.wgfmu import WgfmuSafeStateFailed
 from b1500_test_agent.models.sim import WgfmuDisconnectFails, WgfmuDllMissing, WgfmuErrorFault
 from b1500_test_agent.session import CleanupUnverified, read_inflight
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportClosed
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
@@ -243,8 +244,8 @@ def test_a_crash_inside_a_phase_is_recovered_by_the_next_transaction(tmp_path: P
     child.start()
     child.join(60)
     assert ready.is_set() and child.exitcode == 5
-    assert read_inflight(tmp_path / "inflight.json") is not None
     h = make_wg_harness(tmp_path)
+    assert read_inflight(h.session.inflight_path) is not None
     with h.transaction(run=False, intent="after the crash") as tx:
         assert tx.recovery is not None and tx.recovery.verified == "sim_state"
         assert "wgfmu" in [s.step for s in tx.recovery.steps]
@@ -258,7 +259,7 @@ def test_a_crash_inside_a_phase_is_recovered_by_the_next_transaction(tmp_path: P
     assert_lock_windows(events)
     assert h.library.session is None
     h.sim.instrument.assert_safe()
-    assert h.session.fault_latch.get() is None and not (tmp_path / "inflight.json").exists()
+    assert h.session.fault_latch.get() is None and not marker_files(tmp_path)
 
 
 def test_without_recovery_the_crashed_phase_would_not_verify(tmp_path: Path) -> None:

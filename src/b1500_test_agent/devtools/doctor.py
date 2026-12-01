@@ -9,8 +9,9 @@ and AC envelopes of the DUT terminals sources without compliance and the MFCMU c
 profiles on backend visa, the load standard when the policy requires it; ``check_local_config``); ``data/`` writable
 and free space; clone path
 length (WARN above 80 characters on Windows); clone or data folder inside a synced folder (WARN: OneDrive, Dropbox,
-iCloud, macOS ``CloudStorage``; their handles can outlast the Windows write retry of ``fsio``); stale inflight marker
-or latched fault; skills mirror
+iCloud, macOS ``CloudStorage``; their handles can outlast the Windows write retry of ``fsio``); latched fault and
+every in-flight marker of the state folder (one per resource, a legacy ``inflight.json``; WARN while one is stale);
+skills mirror
 (``.claude/skills/`` = the generated copy of ``.agents/skills/``: FAIL on drift, WARN when there is no skill); harness
 files (the committed ``.claude/settings.json``, Codex rules, guard hook and
 examples wired as blueprint 5.4 says; each generated ``.codex/config.toml`` / ``.mcp.json`` free of drift, both on
@@ -61,9 +62,8 @@ from b1500_test_agent.models.routing import rsu_smu_inputs
 from b1500_test_agent.models.station import PinMap, Settings, StationProfile, cmu_side, switch_target
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.service import TOOL_NAMES
-from b1500_test_agent.session import read_inflight
 from b1500_test_agent.session.fault import FaultLatch
-from b1500_test_agent.session.lock import InstrumentLock
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.audit import NullAuditSink
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
 
@@ -395,26 +395,29 @@ def check_synced_folder(paths: Paths, environ: Mapping[str, str]) -> DoctorCheck
 
 
 def check_state(bundle: ConfigBundle | None, paths: Paths) -> DoctorCheck:
+    """The fault latch (FAIL while set) and every in-flight marker of the state folder, each named with its
+    resource, run and state: ``running`` while its resource's lock is held, else ``stale`` (WARN): the next
+    transaction on that resource recovers it (or ``b1500 shutdown`` with that resource configured); a legacy
+    ``inflight.json`` that names no resource is recovered by none, a human checks the instrument and removes it."""
     state_dir = bundle.paths.state_dir if bundle is not None else paths.state_dir
     fault = FaultLatch(state_dir, audit=NullAuditSink(), backend=bundle.backend if bundle else "sim").get()
+    markers = marker_files(state_dir)
+    listed = "; ".join(m.describe(state_dir) for m in markers)
     if fault is not None:
+        also = f"; in-flight markers: {listed}" if markers else ""
         return _check("state", "FAIL", f"fault latched since {fault.set_at.isoformat()}: {fault.reason} (a human "
-                                       "reviews it, then b1500 fault clear)")
-    marker = read_inflight(state_dir / "inflight.json")
-    if marker is not None:
-        held = False
-        if bundle is not None:
-            resource = (f"SIM::{bundle.settings.sim.scenario}" if bundle.backend == "sim"
-                        else bundle.settings.visa.resource)
-            try:
-                held = InstrumentLock(state_dir, resource).is_held()
-            except ValueError:
-                held = False
-        if not held:
-            return _check("state", "WARN", f"stale inflight marker of {marker.intent!r}: the next transaction "
-                                           "recovers it (or run b1500 shutdown)")
-        return _check("state", "PASS", f"a transaction is running ({marker.intent})")
-    return _check("state", "PASS", "no fault latched, no inflight marker")
+                                       f"reviews it, then b1500 fault clear){also}")
+    if not markers:
+        return _check("state", "PASS", "no fault latched, no inflight marker")
+    stale = [m for m in markers if not m.running(state_dir)]
+    if not stale:
+        return _check("state", "PASS", f"a transaction is running: {listed}")
+    advice = [("the next transaction on its resource recovers a stale marker (or b1500 shutdown with that resource "
+               "configured)")]
+    if any(m.owner is None for m in stale):
+        advice.append("one that names no resource is recovered by none: check the instrument it came from, then "
+                      "delete that file")
+    return _check("state", "WARN", f"in-flight markers: {listed} ({'; '.join(advice)})")
 
 
 def check_skills_mirror(repo_root: Path) -> DoctorCheck:

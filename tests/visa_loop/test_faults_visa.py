@@ -28,6 +28,7 @@ from b1500_test_agent.models.sim import (
 )
 from b1500_test_agent.models.station import Settings
 from b1500_test_agent.session import CleanupUnverified, Session
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.base import BusLocked, TransportError, TransportTimeout
 from b1500_test_agent.transport.factory import make_bus
@@ -136,7 +137,7 @@ def test_bus_locked_refuses_the_transaction_before_any_command(tmp_path: Path) -
         pytest.fail("the body must not run")  # pragma: no cover
     assert bus.instrument.command_log == [] and tx.cleanup is None
     assert h.session.fault_latch.get() is None and h.session.lock.holder() is None
-    assert not (h.state_dir / "inflight.json").exists()
+    assert not marker_files(h.state_dir)
     assert [e.ev for e in h.events() if e.ev.startswith(("bus_", "lock_"))] == [
         "lock_acquired", "bus_open", "bus_lock", "bus_close", "lock_released"]
     assert all(s.closed for s in bus.sessions) and bus.lock_is_free()

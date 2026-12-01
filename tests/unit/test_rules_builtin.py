@@ -159,7 +159,7 @@ CASES: list[Case] = [
          partial(context, live=live_state(), fault=FaultRecord(reason="cleanup_unverified", set_at=T0)),
          (F("block", "cleanup_unverified", "no latched fault", "data/state/fault.json"),), "pre_execute"),
     Case("fault-inflight", "R-FAULT-01", partial(context, inflight_unrecovered=True),
-         (F("block", True, False, "data/state/inflight.json"),)),
+         (F("block", True, False, "data/state/inflight-*.json"),)),
     # R-REC-01
     Case("rec-ok-sim", "R-REC-01", context),
     Case("rec-ok-visa-hw-validated", "R-REC-01", partial(context, backend="visa", rec=recipe(status="hw_validated"))),

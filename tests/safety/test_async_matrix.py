@@ -32,6 +32,7 @@ import pytest
 
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.session import AbortFile, InstrumentLock, read_inflight
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from tests.integration.async_helpers import (
     IDVD_LONG,
     SCENARIO,
@@ -194,7 +195,7 @@ def test_kill_during_a_run_and_the_next_transaction_recovers(world: World) -> No
     # its python.exe child dies with it through a job object, but after the launcher (WP6.5: once on
     # windows-latest the lock was still held right after ``wait``), so wait for that before reading what it left.
     wait_for(lambda: InstrumentLock(world.state_dir, f"SIM::{SCENARIO}").holder() is None, timeout_s=30)
-    marker = read_inflight(world.state_dir / "inflight.json")
+    marker = read_inflight(marker_path(world.state_dir, f"SIM::{SCENARIO}"))
     assert marker is not None and marker.run == run_id and marker.adapter == "cli"
     assert manifest_of(world, run_id) is None
     assert sim_state_safe(world) != []  # the residual: outputs stay on until the next transaction
@@ -211,7 +212,7 @@ def test_kill_during_a_run_and_the_next_transaction_recovers(world: World) -> No
     progress = progress_of(world, run_id)
     assert progress is not None and progress.state == "failed" and progress.done >= 2
     assert sim_state_safe(world) == []
-    assert not (world.state_dir / "inflight.json").exists()
+    assert not marker_files(world.state_dir)
 
 
 # -- MCP server shutdown during a run --------------------------------------------------------------------------------

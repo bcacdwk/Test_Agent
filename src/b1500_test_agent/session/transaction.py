@@ -3,9 +3,11 @@
 ``__enter__``: a fault latch this process holds is written if it can be now (``FaultLatch.flush``), fault-latch
 check (a sourcing transaction refuses with ``fault_latched``, zero I/O), instrument lock,
 bus open + exclusive lock (blueprint v2 2.4: per transaction; ``BusLocked`` when another client holds the bus, zero
-I/O, marker untouched), simulator state load, ``<state_dir>/inflight.json``; if a previous marker is still there its
-transaction never finished (crash), so a recovery cleanup runs first (``AB``, ``DZ``, ``CL``, verify; audit
-``recovery_cleanup``); then a baseline ``ERRX?`` drain. The body uses ``tx.driver``, guarded by an ``OutputGuard``
+I/O, marker untouched), simulator state load, the resource's in-flight marker ``<state_dir>/inflight-<resource
+slug>.json`` (``session/inflight.py``); if a previous marker of the resource is still there (or a legacy
+``inflight.json`` that names it) its transaction never finished (crash), so a recovery cleanup runs first (``AB``,
+``DZ``, ``CL``, verify; audit ``recovery_cleanup``); then a baseline ``ERRX?`` drain. Markers of other resources in
+the same state folder are never read, recovered or removed. The body uses ``tx.driver``, guarded by an ``OutputGuard``
 of the plan's envelope (no envelope: no guard, so every source operation refuses).
 
 ``__exit__`` runs for ANY exit, ``BaseException`` and ``EnvelopeViolation`` included: 1-6 the cleanup sequence of
@@ -18,7 +20,7 @@ Each step runs to its end: what is raised meanwhile (a second Ctrl-C during an a
 lock is released, also in a recovery. The marker goes only after a verified cleanup or a latch written to
 ``fault.json``; when the latch cannot be written this process holds it (``FaultLatch.held``, sourcing refused), the
 report says so (``latch_error``, ``latched_fault`` false) and the marker stays (an unrecovered crashed transaction's
-own marker put back: its run and auto-calibration state), so every process recovers first.
+own marker put back: its run and auto-calibration state), so every process on this resource recovers first.
 The original exception is never suppressed (a deferred one becomes a note on it). When the body succeeded,
 ``__exit__`` raises a deferred exception or interrupt, else ``CleanupUnverified`` if the cleanup is unverified.
 
@@ -45,8 +47,9 @@ path handles like any other exception: full cleanup, verified. ``suspend_auto_ca
 skipped when the cleanup could not verify the outputs). The in-flight marker records that state first
 (``auto_calibration_before``), so when the process dies mid-run (a harness that kills the MCP server, WP7.7) the next
 transaction's recovery cleanup restores it too (WP11.1; bring-up L9 ``autocal_restored`` after the kill drill). A
-recovery cleanup of a stale in-flight marker is reported to ``Session.on_recovery`` (the executor finalizes the
-orphaned run folder).
+recovery cleanup of a stale in-flight marker is reported to ``Session.on_recovery`` for every crashed transaction it
+stands for (the executor finalizes each orphaned run folder); until then the recovering transaction's own marker lists
+them (``InflightMarker.recovering``), so a crash during the recovery loses no run.
 
 ``LOP?`` positive control (blueprint v2 10.2 row 6.2; v1 ATV-1, ATV-23): on hardware a kind calls
 ``lop_positive_control(channels)`` right after ``CN`` (outputs on at 0 V, before any level): ``LOP?`` must report a
@@ -86,7 +89,14 @@ from b1500_test_agent.session.fault import (
     PositiveControlFailed,
     latch_not_written,
 )
-from b1500_test_agent.session.inflight import InflightMarker, new_tx_id, read_inflight, write_inflight
+from b1500_test_agent.session.inflight import (
+    InflightMarker,
+    crashed_markers,
+    merge_markers,
+    new_tx_id,
+    read_inflight,
+    write_inflight,
+)
 from b1500_test_agent.session.raw_capture import RawCapture
 from b1500_test_agent.session.routes import apply_phase, cleanup_scope, read_states
 from b1500_test_agent.session.wgfmu_phase import WgfmuLink, WgfmuPhase
@@ -176,8 +186,8 @@ def _scalar(value: object) -> JsonScalar:
 
 
 class Transaction:
-    """__enter__: fault-latch check, lock, write <state_dir>/inflight.json, recover if a previous inflight marker
-    exists (AB, DZ, CL, verify), baseline ERRX drain. Body uses tx.driver (guarded).
+    """__enter__: fault-latch check, lock, write <state_dir>/inflight-<resource slug>.json, recover if a previous
+    inflight marker of the resource exists (AB, DZ, CL, verify), baseline ERRX drain. Body uses tx.driver (guarded).
     __exit__ runs for ANY exit incl. BaseException/EnvelopeViolation: 1 AB if XE issued and not complete
     (sent alone; on timeout device_clear then AB) 2 DZ (2b declared switches to rest, WP9.2) 3 CL 4 ERRX drain
     5 verify outputs off (LOP? on hw, sim_state on sim) and switches at rest 6 on any step error: device_clear, retry
@@ -226,6 +236,9 @@ class Transaction:
         self._latch_durable = False
         self._unrecovered: InflightMarker | None = None
         """A crashed transaction's marker found at ``__enter__`` whose recovery has not been verified yet."""
+        self._legacy_left = False
+        """A legacy ``inflight.json`` naming this resource was recovered (its transactions are listed in this
+        transaction's marker) but could not be removed yet."""
         self._deferring = False
         self._deferred: list[BaseException] = []
         """What the exit (or a recovery) caught while it ran its steps to their end; re-raised afterwards."""
@@ -339,10 +352,14 @@ class Transaction:
             self._release(save_state=False)
             raise
         try:
-            self.previous_marker = self._unrecovered = read_inflight(session.inflight_path)
+            legacy = session.legacy_marker()
+            self.previous_marker = self._unrecovered = merge_markers(read_inflight(session.inflight_path), legacy)
             if self.previous_marker is not None:
                 self._pending_restore = self.previous_marker.auto_calibration_before
             self._write_marker(holder)
+            if legacy is not None:  # its transactions are in this transaction's marker now
+                self._legacy_left = True
+                self._remove_legacy()
             if self.mode == "transaction":
                 if self.previous_marker is not None:
                     self._recover(self.previous_marker)
@@ -355,14 +372,26 @@ class Transaction:
         return self
 
     def _write_marker(self, holder: LockHolder) -> None:
+        """This transaction's marker; while a crashed transaction's recovery is not verified it lists the crashed
+        markers (``recovering``) and carries their auto-calibration state to restore."""
         self._holder = holder
         restore = _on_off(self.auto_calibration_before) if self._auto_calibration_suspended else self._pending_restore
+        recovering = [] if self._unrecovered is None else crashed_markers(self._unrecovered)
         marker = InflightMarker(tx=self.tx_id, run=self.run_id, intent=self.intent, plan_id=self.plan_id,
                                 resource=self._session.transport.resource, backend=self._session.backend,
                                 pid=holder.pid, host=holder.host, adapter=holder.adapter, since=holder.since,
-                                auto_calibration_before=restore)
+                                auto_calibration_before=restore, recovering=recovering)
         write_inflight(self._session.inflight_path, marker)
         self._marker_written = True
+
+    def _remove_legacy(self) -> None:
+        """Remove the recovered legacy ``inflight.json`` (its transactions are in this resource's marker); a failure
+        is audited and retried when the marker is settled."""
+        try:
+            remove_file(self._session.legacy_inflight_path)
+            self._legacy_left = False
+        except OSError as exc:
+            self._emit("checkpoint", {"label": "legacy_marker_remove_failed"}, error=f"{type(exc).__name__}: {exc}")
 
     def _spgu_hint(self) -> bool | None:
         """Whether an HV-SPGU is installed, from the inventory this transaction's driver or the session's last
@@ -413,23 +442,27 @@ class Transaction:
             what = "fault latched" if report.latched_fault else latch_not_written(report.latch_error or "unknown")
             return CleanupUnverified(report, f"inflight recovery could not verify the safe state; {what}")
         report = self.recovery = self._defer(lambda: self._restore_previous_auto_calibration(previous, report), report)
-        if self._pending_restore is not None and self._holder is not None:
-            self._pending_restore = None  # restored: this transaction's own marker no longer carries it
-            self._write_marker(self._holder)
         self._defer(lambda: self._notify_recovery(previous, report), None)
         self._unrecovered = None
+        if self._holder is not None:  # recovered, restored and handed over: this transaction's marker drops them
+            self._pending_restore = None
+            self._write_marker(self._holder)
         return None
 
     def _notify_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
-        """Hand a recovery to ``Session.on_recovery`` (the executor finalizes the orphaned run); never raises."""
+        """Hand a recovery to ``Session.on_recovery`` once per crashed transaction with a run (the found marker and
+        those it was recovering; the executor finalizes each orphaned run); never raises an ``Exception``."""
         hook = self._session.on_recovery
-        if hook is None or previous.run is None:
+        if hook is None:
             return
-        try:
-            hook(previous, report)
-        except Exception as exc:  # noqa: BLE001 - archiving an orphan must never stop a recovery
-            self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": previous.run},
-                       error=f"{type(exc).__name__}: {exc}")
+        for crashed in crashed_markers(previous):
+            if crashed.run is None:
+                continue
+            try:
+                hook(crashed, report)
+            except Exception as exc:  # noqa: BLE001 - archiving an orphan must never stop a recovery
+                self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": crashed.run},
+                           error=f"{type(exc).__name__}: {exc}")
 
     def _latch(self, report: CleanupReport, reason: str, run_id: str | None) -> CleanupReport:
         """Step 7: write the fault latch for an unverified cleanup (``latched_fault``). When ``fault.json`` cannot be
@@ -702,9 +735,13 @@ class Transaction:
                 self._unrecovered = None
 
     def _emit_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
-        self._emit("recovery_cleanup", {"previous_tx": previous.tx, "previous_run": previous.run,
-                                        "previous_pid": previous.pid, "previous_intent": previous.intent,
-                                        "verified": report.verified})
+        data: dict[str, object] = {"previous_tx": previous.tx, "previous_run": previous.run,
+                                   "previous_pid": previous.pid, "previous_intent": previous.intent,
+                                   "verified": report.verified}
+        earlier = crashed_markers(previous)[1:]  # a transaction that crashed while it recovered these
+        if earlier:
+            data["also_recovered"] = ", ".join(m.tx + (f" (run {m.run})" if m.run else "") for m in earlier)
+        self._emit("recovery_cleanup", data)
 
     def _release(self, *, save_state: bool) -> None:
         """Step 8: save the simulator state, settle the in-flight marker (``_settle_marker``), unlock and close the bus,
@@ -734,11 +771,15 @@ class Transaction:
                 self._emit("checkpoint", {"label": "save_state_failed"}, error=f"{type(exc).__name__}: {exc}")
 
     def _settle_marker(self) -> None:
-        """Remove the in-flight marker only after a verified cleanup (with any crashed transaction found at the start
-        recovered) or a fault latch written to ``fault.json``. Otherwise it stays: the crashed transaction's own
-        marker goes back in place when its recovery was not verified, so the next transaction of any process
-        recovers it (its run, plan and auto-calibration state included)."""
+        """Remove this resource's in-flight marker only after a verified cleanup (with any crashed transaction found
+        at the start recovered) or a fault latch written to ``fault.json``. Otherwise it stays: the crashed
+        transaction's own marker goes back in place when its recovery was not verified, so the next transaction of
+        any process on this resource recovers it (its run, plan, auto-calibration state and the transactions it was
+        recovering included). A recovered legacy ``inflight.json`` goes in every case (its transactions are in this
+        resource's marker)."""
         path = self._session.inflight_path
+        if self._legacy_left:
+            self._remove_legacy()
         cleanup = self.cleanup
         verified = cleanup is not None and cleanup.verified != "unverified" and self._unrecovered is None
         if verified or self._latch_durable:

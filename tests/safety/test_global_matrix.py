@@ -154,7 +154,7 @@ MUTATIONS: dict[str, tuple[str, Callable[[gm.GlobalHarness], object], str]] = {
     "wgfmu_connect_outside_the_plan": ("waveform", lambda h: h.spy.calls.append(("connect", (302,))),
                                        "outside the plan"),
     "raw_block_not_handed_over": ("staircase", lambda h: h.run.raw.pop(), "not handed to the run"),
-    "marker_left_behind": ("staircase", lambda h: (h.state_dir / "inflight.json").write_text("{}", encoding="utf-8"),
+    "marker_left_behind": ("staircase", lambda h: h.session.inflight_path.write_text("{}", encoding="utf-8"),
                            "in-flight marker"),
 }
 """A clean run, then one violation planted after the fact: the check must fail on each, for that reason."""

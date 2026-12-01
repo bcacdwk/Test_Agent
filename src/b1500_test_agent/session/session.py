@@ -15,13 +15,16 @@ inside the transaction's audit binding), so no process holds the VISA session or
 the lock is taken and released per transaction. ``session_open`` is audited once per process (first open); the
 ``bus_*`` events of every open/lock/unlock/close go to the transaction's sink.
 
-``state_dir`` layout (blueprint 2.7): ``locks/`` (``InstrumentLock``), ``fault.json`` (``FaultLatch``),
-``inflight.json`` (``Transaction``), ``abort.json`` (``session/abort.py``, v2 2.6), ``sim/<scenario>.state.json``
-(simulator), ``audit/YYYY-MM-DD.jsonl`` (``DailyAuditSink``: non-run actions and lifecycle events; runs log to their
-own ``audit.jsonl``).
+``state_dir`` layout (blueprint 2.7): ``locks/<resource slug>.lock`` (``InstrumentLock``), ``fault.json``
+(``FaultLatch``, one for every resource of the folder), ``inflight-<resource slug>.json`` (``Transaction``; one
+in-flight marker per resource, ``session/inflight.py``), ``abort.json`` (``session/abort.py``, v2 2.6),
+``sim/<scenario>.state.json`` (simulator), ``audit/YYYY-MM-DD.jsonl`` (``DailyAuditSink``: non-run actions and
+lifecycle events; runs log to their own ``audit.jsonl``).
 
 A run is *running* while its transaction's in-flight marker names it and the instrument lock is held
-(``running_marker``): any process can see it (``station_status``, ``list_runs``) without touching the instrument.
+(``running_marker``): any process can see it (``station_status``, ``list_runs``) without touching the instrument. A
+session reads only its own resource's marker (and a legacy ``inflight.json`` that names its resource);
+``other_markers`` lists the rest of the folder for the reports.
 
 WGFMU library (blueprint v2 2.4, 7.1; WP10.2): on visa every snapshot carries the DLL probe of the bus's library
 binding (``LiveState.wgfmu_library``; a file read, never a load). ``check_wgfmu_session`` opens the library's own
@@ -49,7 +52,16 @@ from b1500_test_agent.models.station import DllProbe, LiveState, Settings
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.session.abort import AbortFile
 from b1500_test_agent.session.fault import FaultLatch
-from b1500_test_agent.session.inflight import InflightMarker, new_tx_id, read_inflight
+from b1500_test_agent.session.inflight import (
+    LEGACY_MARKER,
+    InflightMarker,
+    MarkerFile,
+    marker_files,
+    marker_path,
+    names_resource,
+    new_tx_id,
+    read_inflight,
+)
 from b1500_test_agent.session.lock import InstrumentLock
 from b1500_test_agent.session.runner import RunControl
 from b1500_test_agent.session.transaction import RunHandle, Transaction, read_live_state
@@ -162,11 +174,32 @@ class Session:
 
     @property
     def inflight_path(self) -> Path:
-        return self.state_dir / "inflight.json"
+        """``<state_dir>/inflight-<resource slug>.json``: the in-flight marker of this session's resource."""
+        return marker_path(self.state_dir, self.transport.resource)
+
+    @property
+    def legacy_inflight_path(self) -> Path:
+        """``<state_dir>/inflight.json``: the one marker of earlier releases (``session/inflight.py``)."""
+        return self.state_dir / LEGACY_MARKER
+
+    def legacy_marker(self) -> InflightMarker | None:
+        """A legacy ``inflight.json`` that names this session's resource (its transactions recover it), else
+        ``None``; one that names another resource or none is not this session's (``other_markers``)."""
+        marker = read_inflight(self.legacy_inflight_path)
+        return marker if marker is not None and names_resource(marker, self.transport.resource) else None
 
     def inflight(self) -> InflightMarker | None:
-        """The inflight marker, if one is present (a transaction is running or a process died inside one)."""
-        return read_inflight(self.inflight_path)
+        """This resource's in-flight marker, if one is present (a transaction on it is running or a process died
+        inside one): its own file, else a legacy ``inflight.json`` that names it."""
+        return read_inflight(self.inflight_path) or self.legacy_marker()
+
+    def other_markers(self) -> list[MarkerFile]:
+        """The in-flight markers of the state folder that this session neither reads nor recovers: other resources'
+        (live or stale) and a legacy ``inflight.json`` that names another resource or none (file reads only)."""
+        own = self.inflight_path
+        legacy_mine = self.legacy_marker() is not None
+        return [m for m in marker_files(self.state_dir)
+                if m.path.name != own.name and not (m.legacy and legacy_mine)]
 
     def running_marker(self) -> InflightMarker | None:
         """The in-flight marker of a run that is running now (in this or another process): the marker names a run
@@ -341,7 +374,8 @@ class Session:
         be verified: the report is unverified and the fault is latched. When ``fault.json`` cannot be written, this
         session's ``fault_latch`` holds the latch (sourcing refused) and the report says so (``latch_error``,
         ``latched_fault`` false); an in-flight marker then stays for the next transaction to recover. Corrupt state
-        files (``fault.json``, ``inflight.json``) do not stop it.
+        files (``fault.json``, this resource's in-flight marker) do not stop it. It recovers only this resource's
+        marker (and a legacy ``inflight.json`` that names this resource), never another resource's.
         """
         tx = Transaction(self, intent=f"safe_shutdown: {reason}", envelope=None, run=None,
                          lock_timeout_s=lock_timeout_s, mode="shutdown", abort=abort)

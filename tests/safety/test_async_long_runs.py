@@ -35,6 +35,7 @@ import yaml
 
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.session import InstrumentLock, read_inflight
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.sim import SimInstrument
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.async_helpers import (
@@ -165,7 +166,7 @@ def assert_long_run_invariant(world: World, run_id: str, base: str) -> Any:
         assert "DZ" in {r.mnemonic for r in log if r.seq > levels[-1].seq and r.outcome == "ok"}
     if sources:
         assert "CL" in {r.mnemonic for r in log if r.seq > sources[-1].seq and r.outcome == "ok"}
-    assert not (world.state_dir / "inflight.json").exists() and not (world.state_dir / "abort.json").exists()
+    assert not marker_files(world.state_dir) and not (world.state_dir / "abort.json").exists()
     locks = world.state_dir / "locks"
     assert not locks.is_dir() or not any(p.suffix == ".json" for p in locks.iterdir()), "lock sidecar left behind"
     progress = progress_of(world, run_id)
@@ -263,7 +264,7 @@ def test_codex_style_kill_of_the_mcp_server_is_recovered_with_every_bus_safe(run
         child.kill()  # SIGKILL / TerminateProcess: no shutdown hook, no cleanup, no finalize (codex-cli 0.170.0)
         child.wait(30)
     wait_for(lambda: InstrumentLock(world.state_dir, f"SIM::{name}").holder() is None, timeout_s=30)
-    marker = read_inflight(world.state_dir / "inflight.json")
+    marker = read_inflight(marker_path(world.state_dir, f"SIM::{name}"))
     assert marker is not None and marker.run == run_id and marker.adapter == "mcp"
     assert marker.auto_calibration_before == "on"  # recorded before CM 0 went out
     assert manifest_of(world, run_id) is None
@@ -296,6 +297,6 @@ def test_codex_style_kill_of_the_mcp_server_is_recovered_with_every_bus_safe(run
     assert detail.run is not None and detail.run.outcome == "aborted"
     if partial_rows(world, run_id):
         assert detail.data is not None and "PARTIAL" in detail.data.note
-    assert not (world.state_dir / "inflight.json").exists() and not (world.state_dir / "abort.json").exists()
+    assert not marker_files(world.state_dir) and not (world.state_dir / "abort.json").exists()
     status = after.station_status(refresh=False)
     assert not status.inflight_marker and status.lock_holder is None and status.active_run is None

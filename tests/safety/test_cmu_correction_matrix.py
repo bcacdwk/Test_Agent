@@ -38,6 +38,7 @@ from b1500_test_agent.models.sim import (
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
 from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
@@ -184,7 +185,7 @@ def assert_correction_invariant(h: Harness, plan: PlanRecord) -> None:
         if "CN" in after_cn:
             assert {"DZ", "CL"} <= set(after_cn[after_cn.index("CN"):]), "DZ/CL missing after CN"
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
-    assert not (h.state_dir / "inflight.json").exists()
+    assert not marker_files(h.state_dir)
     assert_cleanup_order(events)
     assert [e.ev for e in events].count("lock_released") == 1
 

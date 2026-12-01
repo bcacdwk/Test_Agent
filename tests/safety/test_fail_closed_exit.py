@@ -44,6 +44,7 @@ from b1500_test_agent.session import (
     read_inflight,
 )
 from b1500_test_agent.session.abort import CORRUPT_ID
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.base import TransportError, state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
@@ -66,6 +67,11 @@ NOT_UTF8_MARKER = b'{"tx": "T\xff"}'
 VERIFIED = CleanupReport(steps=[CleanupStep(step=name, ok=True) for name in ("zero", "disconnect", "drain_errors",
                                                                              "verify")],
                          verified="sim_state", outputs_after={1: "off", 3: "off"}, latched_fault=False)
+
+
+def own_marker(state_dir: Path, scenario: str = "nmos_basic") -> Path:
+    """The in-flight marker of the simulator resource ``SIM::<scenario>`` in ``state_dir``."""
+    return marker_path(state_dir, f"SIM::{scenario}")
 
 
 @pytest.fixture
@@ -144,7 +150,7 @@ def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
     assert report.latch_error is not None and "PermissionError" in report.latch_error
     assert "could NOT be written" in str(caught.value) and "latch is set" not in str(caught.value)
     assert not (tmp_path / "fault.json").exists()
-    marker = read_inflight(tmp_path / "inflight.json")
+    marker = read_inflight(own_marker(tmp_path))
     assert marker is not None and marker.tx == tx.tx_id and marker.run == RUN_ID  # kept: every process recovers first
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
     held = h.session.fault_latch.get()
@@ -167,7 +173,7 @@ def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
     with pytest.raises(CleanupUnverified), tx2:
         pytest.fail("the body must not run")  # pragma: no cover
     assert tx2.recovery is not None and tx2.recovery.verified == "unverified"
-    kept = read_inflight(tmp_path / "inflight.json")
+    kept = read_inflight(own_marker(tmp_path))
     assert kept is not None and kept.tx == tx.tx_id  # still the first transaction's marker
     assert sources(tmp_path) == sourced
 
@@ -181,7 +187,7 @@ def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
 
     h.sim.clear_faults()  # the relay is repaired: the safe shutdown recovers the marker, a human clears
     shutdown = h.session.safe_shutdown(reason="operator")
-    assert shutdown.verified == "sim_state" and not (tmp_path / "inflight.json").exists()
+    assert shutdown.verified == "sim_state" and not marker_files(tmp_path)
     h.session.fault_latch.clear(by="owner", shutdown=shutdown)
     assert h.session.fault_latch.get() is None
     with h.transaction(run=False, intent="after the clear") as tx3:
@@ -198,7 +204,7 @@ def test_r2_a_failing_body_keeps_its_exception_and_says_the_latch_was_not_writte
         raise RuntimeError("body failed")
     assert any("could NOT be written" in note for note in getattr(caught.value, "__notes__", []))
     assert tx.cleanup is not None and tx.cleanup.latch_error is not None and not tx.cleanup.latched_fault
-    assert (tmp_path / "inflight.json").exists() and h.session.fault_latch.held is not None
+    assert own_marker(tmp_path).exists() and h.session.fault_latch.held is not None
 
 
 def test_safe_shutdown_without_a_link_and_an_unwritable_latch_holds_it(
@@ -223,7 +229,7 @@ def test_safe_shutdown_without_a_link_and_an_unwritable_latch_holds_it(
 def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survive(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     crash(tmp_path)
-    crashed = read_inflight(tmp_path / "inflight.json")
+    crashed = read_inflight(own_marker(tmp_path))
     assert crashed is not None and crashed.run == RUN_ID and crashed.auto_calibration_before == "on"
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))  # the crashed run's 1.2 V gate cannot be zeroed
@@ -233,7 +239,7 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
     assert not report.latched_fault and report.latch_error is not None
     assert "inflight recovery" in str(caught.value) and "could NOT be written" in str(caught.value)
     assert not (tmp_path / "fault.json").exists()
-    assert read_inflight(tmp_path / "inflight.json") == crashed  # the crashed transaction's own marker is back
+    assert read_inflight(own_marker(tmp_path)) == crashed  # the crashed transaction's own marker is back
     held = h.session.fault_latch.get()
     assert held is not None and held.run_id == RUN_ID and f"run {RUN_ID}" in held.reason
     sourced = sources(tmp_path)
@@ -245,7 +251,7 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
     stuck.sim.inject(IgnoreDz(channels=[GATE]))
     with pytest.raises(CleanupUnverified), stuck.transaction():
         pytest.fail("the body must not run")  # pragma: no cover
-    assert read_inflight(tmp_path / "inflight.json") == crashed
+    assert read_inflight(own_marker(tmp_path)) == crashed
     assert sources(tmp_path) == sourced and auto_calibration(tmp_path) is False
 
     repaired = make_harness(tmp_path)  # the gate is repaired: the next recovery restores the crashed run's state
@@ -254,7 +260,7 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
         restore = [s for s in tx.recovery.steps if s.step == "restore"]
         assert len(restore) == 1 and restore[0].ok and "restored to on" in restore[0].detail
     assert auto_calibration(tmp_path) is True
-    assert not (tmp_path / "inflight.json").exists() and sources(tmp_path) == sourced
+    assert not marker_files(tmp_path) and sources(tmp_path) == sourced
 
 
 def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Path) -> None:
@@ -266,7 +272,7 @@ def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Pat
     assert caught.value.report.latched_fault and caught.value.report.latch_error is None
     record = h.session.fault_latch.get()
     assert record is not None and record.run_id == RUN_ID and f"run {RUN_ID}" in record.reason
-    assert not (tmp_path / "inflight.json").exists()  # the latch on disk holds the station
+    assert not marker_files(tmp_path)  # the latch on disk holds the station
 
 
 # -- r2c: the same at the service level -------------------------------------------------------------------------------
@@ -288,7 +294,8 @@ def test_r2c_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
         assert first.status == "fault" and first.error_code == "cleanup_unverified"
         told = " ".join([first.message or "", *first.next_steps])
         assert "could NOT be written" in told and "latch is set" not in told
-        assert not (world.state_dir / "fault.json").exists() and (world.state_dir / "inflight.json").exists()
+        assert not (world.state_dir / "fault.json").exists()
+        assert own_marker(world.state_dir, "nmos_stuck_gate").exists()
         after_first = sourced()
         assert after_first > 0
 
@@ -311,7 +318,7 @@ def test_r2c_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
         shutdown = svc.safe_shutdown("operator stop")  # the gate is still stuck
         assert not shutdown.ok and shutdown.cleanup is not None and shutdown.cleanup.latch_error is not None
         assert "could NOT be written" in (shutdown.message or "") and "latch is set" not in (shutdown.message or "")
-        assert (world.state_dir / "inflight.json").exists() and sourced() == after_first
+        assert own_marker(world.state_dir, "nmos_stuck_gate").exists() and sourced() == after_first
     finally:
         svc.close()
 
@@ -339,26 +346,26 @@ def test_r1_a_non_utf8_fault_json_counts_as_latched_and_a_verified_shutdown_clea
 
 def test_r1_a_non_utf8_marker_is_recovered_by_safe_shutdown_and_by_the_next_transaction(tmp_path: Path) -> None:
     h = make_harness(tmp_path)
-    (tmp_path / "inflight.json").write_bytes(NOT_UTF8_MARKER)
-    marker = read_inflight(tmp_path / "inflight.json")
+    own_marker(tmp_path).write_bytes(NOT_UTF8_MARKER)
+    marker = read_inflight(own_marker(tmp_path))
     assert marker is not None and "not UTF-8" in marker.intent
     for _ in range(2):
         assert h.session.safe_shutdown(reason="operator").verified == "sim_state"
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
     assert any(e.ev == "recovery_cleanup" for e in h.daily.events)
 
-    (tmp_path / "inflight.json").write_bytes(NOT_UTF8_MARKER)
+    own_marker(tmp_path).write_bytes(NOT_UTF8_MARKER)
     with h.transaction(run=False, intent="after a corrupt marker") as tx:
         assert tx.recovery is not None and tx.recovery.verified == "sim_state"
         acquire(tx, h.hook)
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
 
 
 def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_files(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.state_dir.mkdir(parents=True, exist_ok=True)
     (world.state_dir / "fault.json").write_bytes(NOT_UTF8_FAULT)
-    (world.state_dir / "inflight.json").write_bytes(NOT_UTF8_MARKER)
+    own_marker(world.state_dir).write_bytes(NOT_UTF8_MARKER)
     svc = world.service()
     admin = B1500Admin(svc)
     try:
@@ -369,7 +376,7 @@ def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_
         assert svc.validate_plan(**IDVG).tier == "blocked"
         shutdown = svc.safe_shutdown("operator")
         assert shutdown.ok and shutdown.cleanup is not None and shutdown.cleanup.verified == "sim_state"
-        assert not (world.state_dir / "inflight.json").exists()
+        assert not marker_files(world.state_dir)
         cleared = admin.fault_clear(by="owner")
         assert cleared.ok and cleared.cleared and not (world.state_dir / "fault.json").exists()
         assert svc.validate_plan(**IDVG).tier == "ok"
@@ -398,7 +405,7 @@ def test_unreadable_fault_json_and_marker_fail_closed(tmp_path: Path) -> None:
     assert record is not None and "unreadable" in record.reason
     with pytest.raises(FaultLatched), h.transaction():
         pytest.fail("a sourcing transaction must not start")  # pragma: no cover
-    folder = tmp_path / "elsewhere" / "inflight.json"
+    folder = own_marker(tmp_path / "elsewhere")
     folder.mkdir(parents=True)
     marker = read_inflight(folder)
     assert marker is not None and "unreadable" in marker.intent  # still counts: recovery runs
@@ -492,7 +499,7 @@ def test_r4_a_second_interrupt_inside_the_exit_still_cleans_up(
     assert tx.cleanup is not None and tx.cleanup.verified == "sim_state"
     assert_cleanup_order(h.events())
     h.sim.instrument.assert_safe()
-    assert not (tmp_path / "inflight.json").exists() and h.session.fault_latch.get() is None
+    assert not marker_files(tmp_path) and h.session.fault_latch.get() is None
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
     h.run.audit = MemoryAuditSink()
     with h.transaction(run=False, intent="next") as nxt:
@@ -511,7 +518,7 @@ def test_r4_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: P
     with pytest.raises(KeyboardInterrupt), h.transaction() as tx:
         acquire(tx, h.hook)
     assert tx.cleanup is not None and tx.cleanup.verified == "unverified"  # the cleanup ran to its end
-    assert (tmp_path / "inflight.json").exists()  # neither verified nor a latch on disk: it stays
+    assert own_marker(tmp_path).exists()  # neither verified nor a latch on disk: it stays
     assert h.session.lock.holder() is None
     monkeypatch.undo()
     other = make_harness(tmp_path)
@@ -546,5 +553,5 @@ def test_an_interrupt_during_a_recovery_is_raised_after_the_recovery_completed(t
         assert auto_calibration(tmp_path) is False
     else:  # recovered: auto-calibration restored, marker gone
         assert auto_calibration(tmp_path) is True and h.session.fault_latch.get() is None
-        assert not (tmp_path / "inflight.json").exists()
+        assert not marker_files(tmp_path)
         h.sim.instrument.assert_safe()

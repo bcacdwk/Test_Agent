@@ -27,6 +27,7 @@ from b1500_test_agent.archive.runfiles import read_progress
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import RunManifest
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.helpers import REPO_ROOT, World
 
@@ -135,7 +136,7 @@ def assert_async_invariant(world: World, run_id: str, scenario: str = SCENARIO) 
         if sources:
             after = {r.mnemonic for r in log if r.seq > sources[-1].seq and r.outcome == "ok"}
             assert {"DZ", "CL"} <= after, sorted(after)
-    assert not (world.state_dir / "inflight.json").exists(), "inflight marker left behind"
+    assert not marker_files(world.state_dir), "inflight marker left behind"
     assert not (world.state_dir / "abort.json").exists(), "abort request left behind"
     holder = world.state_dir / "locks"
     if holder.is_dir():

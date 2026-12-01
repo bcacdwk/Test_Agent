@@ -25,7 +25,7 @@ from b1500_test_agent.session import (
     run_cleanup,
     state_audit_sink,
 )
-from b1500_test_agent.session.inflight import new_tx_id
+from b1500_test_agent.session.inflight import marker_files, marker_path, new_tx_id
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus, TransportError, TransportTimeout
 from tests.safety.helpers import DRAIN, GATE, MemoryRun, acquire, make_harness
@@ -120,7 +120,8 @@ def test_tx_id_shape() -> None:
 
 
 def test_inflight_marker_absent_valid_and_corrupt(tmp_path: Path) -> None:
-    path = tmp_path / "inflight.json"
+    path = marker_path(tmp_path, "SIM::nmos_basic")
+    assert path.name == "inflight-sim-nmos_basic.json"
     assert read_inflight(path) is None
     path.write_text("[]", encoding="utf-8")
     corrupt = read_inflight(path)
@@ -186,7 +187,7 @@ def test_audit_failure_never_blocks_cleanup_or_release(tmp_path: Path) -> None:
     assert {"DZ", "CL"} <= {r.mnemonic for r in h.log if r.outcome == "ok"}
     h.sim.instrument.assert_safe()
     assert h.session.fault_latch.get() is not None
-    assert h.session.lock.holder() is None and not (tmp_path / "inflight.json").exists()
+    assert h.session.lock.holder() is None and not marker_files(tmp_path)
 
 
 # -- snapshot, shared state --------------------------------------------------------------------------------------------
@@ -358,7 +359,7 @@ def test_a_bus_that_cannot_open_leaves_nothing_held(tmp_path: Path) -> None:
     with pytest.raises(TransportError):
         session.snapshot()
     assert not session.bus_open and session.lock.holder() is None
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
     failed = [e for e in daily.events if e.ev == "bus_open"]
     assert len(failed) == 2 and all(e.error and "VISA library" in e.error for e in failed)
     assert not any(e.ev == "session_open" for e in daily.events)  # announced only once the bus really opened

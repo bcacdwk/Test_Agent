@@ -19,7 +19,7 @@ from b1500_test_agent.fsio import atomic_write_json
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import PlanRequest, RunProgress
 from b1500_test_agent.session import AbortFile, Transaction
-from b1500_test_agent.session.inflight import InflightMarker
+from b1500_test_agent.session.inflight import InflightMarker, marker_path
 from b1500_test_agent.transport.sim.state import load_state_file, save_state_file, sim_state_file
 from tests.integration.async_helpers import (
     IDVD_LONG,
@@ -203,7 +203,7 @@ def _orphan(world: World, *, confirmed: bool = False) -> tuple[str, str]:
     marker = InflightMarker(tx="T20261118T000000Z-dead", run=folder.run_id, intent="run mosfet.idvd",
                             plan_id=plan.plan_id, resource=f"SIM::{SCENARIO}", backend="sim", pid=999_999,
                             host="lab", adapter="mcp", since=datetime.now(UTC))
-    atomic_write_json(world.state_dir / "inflight.json", marker.model_dump(mode="json"))
+    atomic_write_json(marker_path(world.state_dir, f"SIM::{SCENARIO}"), marker.model_dump(mode="json"))
     world.service().station_status()  # creates the state file
     path = sim_state_file(world.state_dir, SCENARIO)
     state = load_state_file(path)

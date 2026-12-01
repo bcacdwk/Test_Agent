@@ -14,6 +14,7 @@ import pytest
 
 from b1500_test_agent.models.sim import IgnoreDz
 from b1500_test_agent.session import CleanupUnverified, InstrumentBusy, InstrumentLock, read_inflight
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.sim import sim_state_file
 from tests.safety.helpers import (
     DRAIN,
@@ -41,7 +42,7 @@ def _crash_child(state_dir: Path) -> None:
 
 def test_crash_leaves_marker_and_live_outputs_and_the_next_transaction_recovers(tmp_path: Path) -> None:
     _crash_child(tmp_path)
-    marker = read_inflight(tmp_path / "inflight.json")
+    marker = read_inflight(marker_path(tmp_path, RESOURCE))
     assert marker is not None and marker.intent == "crashing body" and marker.pid > 0
     stored = json.loads(sim_state_file(tmp_path, "nmos_basic").read_text(encoding="utf-8"))
     assert stored["channels"][str(GATE)]["output_on"] and stored["channels"][str(GATE)]["voltage"] == 1.2
@@ -62,7 +63,7 @@ def test_crash_leaves_marker_and_live_outputs_and_the_next_transaction_recovers(
     exit_events = events[events.index(recovery) + 1:]
     assert_cleanup_order(exit_events)
     h.sim.instrument.assert_safe()
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
     assert h.session.lock.holder() is None
     assert h.session.fault_latch.get() is None
 
@@ -79,7 +80,7 @@ def test_unverified_recovery_latches_and_refuses_the_transaction(tmp_path: Path)
     assert record is not None and "inflight recovery" in record.reason
     events = h.events(run=False)
     assert [e.ev for e in events].count("cleanup_unverified") == 1
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
 
 
@@ -87,11 +88,11 @@ def test_recovery_marker_in_process(tmp_path: Path) -> None:
     """A marker without a process behind it (e.g. left by a killed CLI) is recovered too, and a safe_shutdown also
     counts as recovery."""
     h = make_harness(tmp_path)
-    (tmp_path / "inflight.json").write_text("{not json", encoding="utf-8")
+    h.session.inflight_path.write_text("{not json", encoding="utf-8")
     report = h.session.safe_shutdown(reason="operator stop")
     assert report.verified == "sim_state"
     assert any(e.ev == "recovery_cleanup" for e in h.daily.events)
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
 
 
 def test_two_processes_contend_for_the_lock(tmp_path: Path) -> None:

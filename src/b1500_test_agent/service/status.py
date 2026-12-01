@@ -10,6 +10,11 @@ While a run holds the instrument (an asynchronous run of this process, or any ru
 its in-flight marker and the held lock) ``station_status`` never waits for the lock: it answers ``busy: run <id>
 (<done>/<total>)`` from the last snapshot of this process (``live: cached``) and names the run in ``active_run``.
 
+In-flight markers are per resource (``session/inflight.py``): ``inflight_marker`` is this resource's (or a legacy
+``inflight.json`` that names it). The other markers of the data folder (another resource's, a legacy one that names
+another resource or none) are named in the message (``other_marker_notes``); they never block this resource, and a
+stale one adds a next step: the human looks at it (``b1500 doctor`` lists every marker).
+
 Interlock label (blueprint v2 10.2 row 6.2; standing decision "interlock never used"): ``interlock_open`` is status
 byte bit 3, which the B1500A sets only when an output or compliance above 42 V was requested with the interlock open
 and clears on a serial poll, ``*RST`` or device clear (PG p76-77 (1-56), ATV-10), so a clear bit says nothing about
@@ -42,7 +47,7 @@ from b1500_test_agent.models.results import (
 from b1500_test_agent.models.station import CorrectionCheck, CorrectionFreshness, LiveState, StationProfile
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_CARD
 from b1500_test_agent.service.common import TRIM_TARGET, approx_tokens, clip, status_for
-from b1500_test_agent.session import InstrumentBusy
+from b1500_test_agent.session import InstrumentBusy, Session
 from b1500_test_agent.session.routes import cleanup_scope
 
 if TYPE_CHECKING:
@@ -172,6 +177,26 @@ def correction_status(bundle: ConfigBundle, live: LiveState | None,
     return found, notes
 
 
+def other_marker_notes(session: Session) -> tuple[str | None, str | None]:
+    """The note and the next step on the in-flight markers of the data folder that are not this resource's
+    (``Session.other_markers``; file reads only): ``(None, None)`` without any. Another resource's marker is
+    recovered by that resource's next transaction (or ``b1500 shutdown`` with it configured), a legacy
+    ``inflight.json`` that names no resource by none: a human checks the instrument it came from and removes it."""
+    others = session.other_markers()
+    if not others:
+        return None, None
+    state_dir = session.state_dir
+    note = "in-flight markers of other resources (not this station's to recover): " + "; ".join(
+        m.describe(state_dir) for m in others)
+    stale = [m for m in others if not m.running(state_dir)]
+    if not stale:
+        return note, None
+    step = ("tell the human: a stale in-flight marker of another resource is in the data folder (b1500 doctor lists "
+            "it); a transaction on that resource recovers it, one that names no resource a human removes after "
+            "checking the instrument; it does not block this station")
+    return note, step
+
+
 def active_run_status(active: ActiveRun) -> ActiveRunStatus:
     """``station_status.active_run`` of a running run."""
     progress = active.progress
@@ -254,6 +279,11 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
                       else ["call safe_shutdown and load skill b1500-debug"])
     if mismatched and status == "ok":
         next_steps = ["ask the human to check the installed modules against config/local/station.yaml"]
+    marker_note, marker_step = other_marker_notes(session)
+    if marker_note is not None:
+        notes.append(marker_note)
+    if marker_step is not None:
+        next_steps = [*next_steps, marker_step]
     return fit_config_files(StationStatus(
         ok=status == "ok", status=status, error_code=code, **svc._envelope(backend),
         message=clip(f"{head}: " + ("; ".join(notes) if notes else "no live state read")),

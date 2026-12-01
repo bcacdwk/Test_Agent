@@ -44,6 +44,7 @@ from b1500_test_agent.models.sim import (
 )
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
 from b1500_test_agent.session import Transaction
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportTimeout
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
@@ -195,7 +196,7 @@ def assert_waveform_invariant(h: WgHarness, tx: Transaction, envelope: CompiledE
         instrument.assert_safe()  # SMUs at 0 V and off; no WGFMU channel connected or running; no library session
         assert all(not s.connected and not s.running for s in instrument.state.wgfmu.values())
         assert h.library.session is None and relocked_after_library(events)
-    assert h.session.lock.holder() is None and not (h.state_dir / "inflight.json").exists()
+    assert h.session.lock.holder() is None and not marker_files(h.state_dir)
 
 
 def harness(tmp_path: Path) -> WgHarness:

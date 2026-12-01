@@ -29,6 +29,7 @@ from b1500_test_agent.models.common import Backend, ResultEnvelope
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
 from b1500_test_agent.service import probe as probing
 from b1500_test_agent.service.common import REASON_MAX, clip
+from b1500_test_agent.service.status import other_marker_notes
 from b1500_test_agent.session import FaultClearRefused, Session, latch_not_written
 
 if TYPE_CHECKING:
@@ -163,8 +164,8 @@ class B1500Admin:
                                         f"({report.verified}); it was: {clip(record.reason, 300)}")
 
     def lock_status(self) -> LockStatus:
-        """The instrument lock holder, the inflight marker, the running run and the fault latch (file reads only,
-        no I/O)."""
+        """The instrument lock holder, this resource's in-flight marker (and the other markers of the data folder),
+        the running run and the fault latch (file reads only, no I/O)."""
         return self.service._call("lock_status", {}, LockStatus, self._lock_status)
 
     def _lock_status(self, bundle: ConfigBundle) -> LockStatus:
@@ -181,6 +182,9 @@ class B1500Admin:
             parts.append(f"running: {active.describe()}")
         if inflight:
             parts.append("inflight marker present" + ("" if held else " (stale: the next transaction recovers it)"))
+        others, _ = other_marker_notes(session)
+        if others is not None:
+            parts.append(others)
         if fault is not None:
             parts.append(f"FAULT LATCHED: {fault.reason}")
         return LockStatus(ok=True, status="ok", **self.service._envelope(bundle.backend), resource=lock.resource,

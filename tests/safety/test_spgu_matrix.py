@@ -33,6 +33,7 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.models.sources import pulse_envelope
 from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSource
 from b1500_test_agent.session import CleanupUnverified, Transaction
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
 from tests.sim.spgu_helpers import fefet_on_spgu
@@ -190,7 +191,7 @@ def assert_spgu_invariant(h: Harness, tx: Transaction) -> None:
     else:
         instrument.assert_safe()  # SPGU stopped (SPST? 0), every output off at 0 V, nothing pending
         assert not instrument.spgu_output_active()
-    assert h.session.lock.holder() is None and not (h.state_dir / "inflight.json").exists()
+    assert h.session.lock.holder() is None and not marker_files(h.state_dir)
 
 
 @pytest.mark.parametrize("position", POSITIONS)

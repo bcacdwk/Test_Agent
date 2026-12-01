@@ -89,6 +89,7 @@ from b1500_test_agent.models.station import Settings, SimScenario
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.session import Session, Transaction
 from b1500_test_agent.session.abort import AbortWatch
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.session.runner import RunControl
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus
@@ -932,7 +933,7 @@ def assert_global_invariant_v2(h: GlobalHarness, tx: Transaction | None) -> None
     assert_cleanup_order(events)
     assert [e.ev for e in events].count("lock_released") == 1
     assert h.session.lock.holder() is None and not h.session.lock.is_held(), "instrument lock still held"
-    assert not (h.state_dir / "inflight.json").exists(), "in-flight marker left behind"
+    assert not marker_files(h.state_dir), "in-flight marker left behind"
     reads = [e.resp for e in events if e.ev == "read" and e.error is None]
     assert reads == h.run.raw, "a raw block read from the instrument was not handed to the run"
     # 3. safe, or latched with cleanup_unverified

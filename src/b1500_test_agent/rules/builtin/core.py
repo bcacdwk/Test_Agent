@@ -90,7 +90,8 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-FAULT-01", {"plan", "pre_execute"})
 def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """No latched fault and no unrecovered in-flight marker."""
+    """No latched fault and no unrecovered in-flight marker of the plan's resource (``inflight-<resource
+    slug>.json``)."""
     if ctx.fault is not None:
         yield block(
             f"fault latched ({ctx.fault.reason}); every sourcing path refuses until a human clears it after a "
@@ -102,7 +103,7 @@ def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     if ctx.inflight_unrecovered:
         yield block(
             "an interrupted transaction left an in-flight marker that has not been recovered; call safe_shutdown",
-            source=env.state("inflight.json"),
+            source=env.state("inflight-*.json"),
             observed=True,
             limit=False,
         )

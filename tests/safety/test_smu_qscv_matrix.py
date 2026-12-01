@@ -42,6 +42,7 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.session import CleanupUnverified
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
 from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, assert_within_envelope, make_harness
@@ -186,7 +187,7 @@ def assert_qscv_invariant(h: Harness, plan: PlanRecord) -> None:
         if first is not None:
             assert {"DZ", "CL"} <= set(sent[first:]), "DZ/CL missing after the outputs were switched on"
     assert h.session.lock.holder() is None and not h.session.lock.is_held()
-    assert not (h.state_dir / "inflight.json").exists()
+    assert not marker_files(h.state_dir)
     assert_cleanup_order(events)
     assert [e.ev for e in events].count("lock_released") == 1
 

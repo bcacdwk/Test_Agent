@@ -26,6 +26,7 @@ from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.sources import WaveformProgram
 from b1500_test_agent.models.station import Settings, SimScenario
 from b1500_test_agent.session import Session, Transaction
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus, state_hooks
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
@@ -232,7 +233,7 @@ def assert_wgfmu_invariant(h: WgHarness, tx: Transaction, *, run: bool = True) -
         assert relocked_after_library(events), "the FLEX link was not locked again after the library session"
         cleanup_writes = [locked for cmd, locked in h.hook.writes if cmd in ("DZ", "CL")]
         assert cleanup_writes and all(cleanup_writes), "a cleanup DZ/CL went out without the exclusive lock"
-    assert h.session.lock.holder() is None and not (h.state_dir / "inflight.json").exists()
+    assert h.session.lock.holder() is None and not marker_files(h.state_dir)
 
 
 # -- child-process target (multiprocessing spawn) ----------------------------------------------------------------------

@@ -12,6 +12,7 @@ from b1500_test_agent.models.run import CleanupReport, CleanupStep
 from b1500_test_agent.models.sim import Disconnect, ErrxFault, IgnoreDz
 from b1500_test_agent.models.station import InstrumentError
 from b1500_test_agent.session import CleanupUnverified, FaultClearRefused, FaultLatched, clear_refusals
+from b1500_test_agent.session.inflight import marker_files
 from tests.safety.helpers import DRAIN, GATE, RUN_ID, Harness, acquire, assert_global_invariant, make_harness
 
 STEPS_OK = [CleanupStep(step=name, ok=True) for name in ("zero", "disconnect", "drain_errors", "verify")]
@@ -105,7 +106,7 @@ def test_safe_shutdown_without_a_link_latches(tmp_path: Path) -> None:
     result = h.session.safe_shutdown(reason="link test")
     assert result.verified == "unverified" and result.latched_fault
     assert h.session.fault_latch.get() is not None
-    assert h.session.lock.holder() is None and not (tmp_path / "inflight.json").exists()
+    assert h.session.lock.holder() is None and not marker_files(tmp_path)
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,7 @@ import pytest
 
 from b1500_test_agent.models.sim import IgnoreDz
 from b1500_test_agent.session import CleanupUnverified, read_inflight
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.session.transaction import Transaction, state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.safety.helpers import DRAIN, GATE, acquire, make_harness
@@ -88,7 +89,7 @@ def _auto_calibration(state_dir: Path) -> bool:
 def test_the_next_transaction_recovers_a_crashed_async_run_and_restores_auto_calibration(tmp_path: Path,
                                                                                          before: bool) -> None:
     _crash(tmp_path, before)
-    marker = read_inflight(tmp_path / "inflight.json")
+    marker = read_inflight(marker_path(tmp_path, f"SIM::{SCENARIO}"))
     assert marker is not None and marker.auto_calibration_before == ("on" if before else "off")
     assert _auto_calibration(tmp_path) is False  # CM 0 was sent before the crash
     h = make_harness(tmp_path)
@@ -97,7 +98,7 @@ def test_the_next_transaction_recovers_a_crashed_async_run_and_restores_auto_cal
         restore = [s for s in tx.recovery.steps if s.step == "restore"]
         assert len(restore) == 1 and restore[0].ok and "recovery of the crashed run" in restore[0].detail
         assert h.sim.instrument.state.auto_calibration is before
-        assert read_inflight(tmp_path / "inflight.json").auto_calibration_before is None  # type: ignore[union-attr]
+        assert read_inflight(marker_path(tmp_path, f"SIM::{SCENARIO}")).auto_calibration_before is None  # type: ignore[union-attr]
         h.sim.instrument.assert_safe()
         acquire(tx, h.hook)
     assert _auto_calibration(tmp_path) is before
@@ -114,13 +115,13 @@ def test_safe_shutdown_is_the_recovery_and_restores_auto_calibration(tmp_path: P
     assert "restored to on" in report.steps[-1].detail
     assert _auto_calibration(tmp_path) is True
     assert any(e.ev == "recovery_cleanup" for e in h.events(run=False))
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
 
 
 def test_a_crash_during_the_recovery_keeps_the_state_to_restore(tmp_path: Path) -> None:
     _crash(tmp_path, True)
     _run_child(crash_inside_the_recovery, str(tmp_path), code=5)
-    marker = read_inflight(tmp_path / "inflight.json")
+    marker = read_inflight(marker_path(tmp_path, f"SIM::{SCENARIO}"))
     assert marker is not None and marker.intent == "recovering" and marker.auto_calibration_before == "on"
     h = make_harness(tmp_path)
     with h.transaction(run=False, intent="second recovery") as tx:
@@ -145,7 +146,7 @@ def test_a_crashed_synchronous_transaction_has_nothing_to_restore(tmp_path: Path
     from tests.safety.helpers import crash_inside_transaction
 
     _run_child(crash_inside_transaction, str(tmp_path), code=4)
-    assert read_inflight(tmp_path / "inflight.json").auto_calibration_before is None  # type: ignore[union-attr]
+    assert read_inflight(marker_path(tmp_path, f"SIM::{SCENARIO}")).auto_calibration_before is None  # type: ignore[union-attr]
     h = make_harness(tmp_path)
     with h.transaction(run=False) as tx:
         assert tx.recovery is not None and not any(s.step == "restore" for s in tx.recovery.steps)

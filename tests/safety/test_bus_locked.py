@@ -18,6 +18,7 @@ import pytest
 from b1500_test_agent.models.sim import BusLockedFault
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.session import FaultLatched, read_inflight
+from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.base import BusLocked
 from b1500_test_agent.transport.sim import sim_state_file
 from tests.integration.helpers import make_world, plan, run
@@ -56,7 +57,7 @@ def test_another_client_taking_the_bus_mid_transaction_refuses_only_the_next_one
     nxt = h.transaction()
     with pytest.raises(BusLocked), nxt:
         pytest.fail("the body must not run")  # pragma: no cover
-    assert nxt.cleanup is None and not (tmp_path / "inflight.json").exists()
+    assert nxt.cleanup is None and not marker_files(tmp_path)
     assert_refused_without_io(h, before)
 
     h.run = MemoryRun()
@@ -98,20 +99,20 @@ def test_a_safe_shutdown_that_cannot_take_the_bus_latches_and_blocks_sourcing(tm
 
 def test_a_locked_bus_keeps_a_crashed_transactions_marker_for_recovery(tmp_path: Path) -> None:
     _crash_child(tmp_path)  # outputs on (gate 1.2 V), inflight marker left behind
-    marker = read_inflight(tmp_path / "inflight.json")
+    marker = read_inflight(marker_path(tmp_path, "SIM::nmos_basic"))
     assert marker is not None
     h = make_harness(tmp_path)
     h.sim.inject(BusLockedFault(count=1))
     with pytest.raises(BusLocked), h.transaction(run=False):
         pytest.fail("the body must not run")  # pragma: no cover
-    still = read_inflight(tmp_path / "inflight.json")
+    still = read_inflight(marker_path(tmp_path, "SIM::nmos_basic"))
     assert still is not None and still.tx == marker.tx  # recovery is still pending, nobody "cleaned" it away
     stored = json.loads(sim_state_file(tmp_path, "nmos_basic").read_text(encoding="utf-8"))
     assert stored["channels"][str(GATE)]["output_on"]  # nothing was sent: the stuck outputs wait for recovery
     with h.transaction(run=False) as tx:
         assert tx.recovery is not None and tx.recovery.verified == "sim_state"
         h.sim.instrument.assert_safe()
-    assert not (tmp_path / "inflight.json").exists()
+    assert not marker_files(tmp_path)
 
 
 def test_service_reports_busy_and_refuses_the_run_without_io(tmp_path: Path) -> None:

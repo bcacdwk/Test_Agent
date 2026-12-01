@@ -1,7 +1,8 @@
 """Running runs of an ``Executor`` (blueprint v2 2.6): which run holds the instrument now (this process's
 asynchronous run or any process's run seen through its in-flight marker and the held instrument lock), stopping this
 process's run (the MCP server's shutdown hook, the CLI's Ctrl-C, ``Executor.close``), following it in the foreground
-(CLI) and archiving the run of a process that died inside its transaction (``Session.on_recovery``).
+(CLI) and archiving the run of a process that died inside its transaction (``Session.on_recovery``; only runs of
+the session's own resource).
 
 ``RunningRuns`` is a mixin of ``Executor`` (``catalog/executor.py``); it uses the executor's ``config``, ``runner``,
 ``adapter``, ``session``, ``registry`` and ``_assumptions``. File reads and archive writes only: nothing
@@ -27,6 +28,7 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import PlanRecord, RunProgress
 from b1500_test_agent.models.run import Adapter, CleanupReport, ClientInfo, RunManifest, RunSummary
 from b1500_test_agent.session import InflightMarker, RunJob
+from b1500_test_agent.session.inflight import names_resource
 
 if TYPE_CHECKING:
     from b1500_test_agent.catalog.registry import RecipeRegistry
@@ -168,14 +170,17 @@ class RunningRuns:
                           message=f"run {run_id} ended with {type(error).__name__ if error else 'no result'}: "
                                   f"{error}")
 
-    def _finalize_orphan(self, bundle: ConfigBundle, marker: InflightMarker, report: CleanupReport) -> None:
-        """``Session.on_recovery``: archive the run of a process that died inside its transaction (in-flight marker
-        recovered) as ``aborted``, with the recovery cleanup as its cleanup report. Runs that are already finalized,
-        unknown or whose plan is gone are left as they are. A run the human had confirmed keeps that record: its own
-        ``tier_check`` audit event says ``confirmed``, and the executor runs a confirmed plan only when the echoed
-        summary equals the plan's, so the manifest gets ``confirmed_summary`` = the plan summary (WP7.7: a harness
-        that kills the MCP server mid-run otherwise lost the consent record)."""
-        if marker.run is None:
+    def _finalize_orphan(self, bundle: ConfigBundle, session: Session, marker: InflightMarker,
+                         report: CleanupReport) -> None:
+        """``Session.on_recovery`` of ``session``: archive the run of a process that died inside its transaction
+        (in-flight marker recovered) as ``aborted``, with the recovery cleanup as its cleanup report. Only a run of
+        the session's own resource: a marker naming another resource may belong to a run that is still running
+        there (that resource's lock says so, not this one), so it is never finalized here. Runs that are already
+        finalized, unknown or whose plan is gone are left as they are. A run the human had confirmed keeps that
+        record: its own ``tier_check`` audit event says ``confirmed``, and the executor runs a confirmed plan only when
+        the echoed summary equals the plan's, so the manifest gets ``confirmed_summary`` = the plan summary (WP7.7: a
+        harness that kills the MCP server mid-run otherwise lost the consent record)."""
+        if marker.run is None or not names_resource(marker, session.transport.resource):
             return
         store = RunStore(bundle.paths.runs_dir)
         try:

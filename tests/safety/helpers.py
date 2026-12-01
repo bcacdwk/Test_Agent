@@ -25,6 +25,7 @@ from b1500_test_agent.models.routing import SwitchSpec
 from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.models.station import Settings, SimScenario
 from b1500_test_agent.session import InstrumentLock, Session, Transaction
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import state_hooks
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
@@ -309,7 +310,7 @@ def assert_global_invariant(h: Harness, *, run: bool = True, envelope: CompiledE
         assert {"DZ", "CL"} <= after, f"DZ/CL missing after the last source command: {sorted(after)}"
         h.sim.instrument.assert_safe()
     assert h.session.lock.holder() is None and not h.session.lock.is_held(), "instrument lock still held"
-    assert not (h.state_dir / "inflight.json").exists(), "inflight marker left behind"
+    assert not marker_files(h.state_dir), "inflight marker left behind"
     assert_cleanup_order(events)
     assert [e.ev for e in events].count("lock_released") == 1
     if run:

@@ -175,14 +175,19 @@ def test_ascii_bounded_and_storable(build: Any) -> None:
         assert f"{entry.role}=" in text
 
 
-def test_overlong_v2_content_is_compacted_then_cut() -> None:
+def test_overlong_v2_content_is_compacted_then_gives_up_channels() -> None:
+    """Too long even compact: the last channels in role order give way to ``+N ch``; the tail is never cut (the
+    flags' side of this: ``test_summary_flags.py``)."""
     _, ctx = v2.spgu()
     roles = {f"{'p' * 70}{c}": c for c in (101, 102, 201, 202, 301, 401)}
     entries = {c: ChannelEnvelope(role=r, max_abs_v=4.5, max_abs_i=None, function="pgu",
                                   pulse=ctx.plan.envelope.channels[101].pulse) for r, c in roles.items()}
     plan = PlanRecord.model_validate({**ctx.plan.model_dump(), "envelope": CompiledEnvelope(channels=entries)})
     text = plan_summary(plan, [])
-    assert len(text) == SUMMARY_MAX_CHARS and text.endswith("...") and text.isascii()
+    p = "p" * 70
+    assert text == (f"spgu.pulse_train@1 | {p}101=ch101 0->4V 1us x1000; {p}102=ch102 pulse<=4V 1us x1000; "
+                    f"{p}201=ch201 pulse<=4V 1us x1000; +3 ch | DUT fefet-lab | pins fefet-sel | sim")
+    assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
 
 
 def test_live_state_and_labels_never_change_the_summary() -> None:

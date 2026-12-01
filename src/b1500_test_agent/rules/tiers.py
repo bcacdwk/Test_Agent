@@ -34,7 +34,12 @@ followed, when they apply, by ``routes SEL1.OUT1->smu,pgu`` (routes no role uses
 ``async ~42 min`` and the stress schedule ``stress 30 min x11 reads`` (``, recovery 10 min x9 reads``). Channels are
 sorted by role name; flags follow the rule-table order, one per (rule, reason) pair, ``blocked`` for a block. The
 result is printable ASCII and at most 400 characters: when the full form is too long the channels are written
-compactly, then the flags are reduced to their distinct reasons, and only then is the text cut.
+compactly, then the flags are reduced to their distinct reasons (every reason stays). Only a line still too long then
+loses detail, channel detail first: the last channels in role order give way to ``+N ch``, then the routes no role
+uses to ``+N routes`` (channels that then fit come back); the head, DUT, pin map, backend, mode, schedule and flags
+stay. Should even that exceed 400 characters (only names far longer than any shipped one can do it), the text before
+the flags is cut (``...``); the flags are never cut. Every line that fits in one of the first three forms is
+unchanged by these last steps.
 """
 
 from __future__ import annotations
@@ -325,7 +330,8 @@ def _schedule(plan: PlanRecord) -> str:
     return text
 
 
-def _channels(plan: PlanRecord, *, compact: bool, findings: Sequence[RuleFinding] = ()) -> str:
+def _channel_parts(plan: PlanRecord, *, compact: bool, findings: Sequence[RuleFinding] = ()) -> list[str]:
+    """One text per channel (and per MFCMU low side without an envelope entry), sorted by role name."""
     ctx = _Context(plan, findings)
     entries = sorted(plan.envelope.channels.items(), key=lambda item: (item[1].role, item[0]))
     parts = [_channel(plan, channel, entry, ctx, compact=compact) for channel, entry in entries]
@@ -335,14 +341,24 @@ def _channels(plan: PlanRecord, *, compact: bool, findings: Sequence[RuleFinding
             name = f"{bound.alias or f'ch{bound.channel}'}:L"
             parts.append(f"{bound.role}={name}" + (f"@{bound.via.target}" if compact and bound.via else "") + " low")
     parts.sort(key=lambda text: text.split("=", 1)[0])
+    return parts
+
+
+def _channels(plan: PlanRecord, *, compact: bool, findings: Sequence[RuleFinding] = ()) -> str:
+    parts = _channel_parts(plan, compact=compact, findings=findings)
     return "; ".join(parts) if parts else "no outputs"
+
+
+def _unused_routes(plan: PlanRecord) -> list[Route]:
+    """The allowed routes no role reaches its terminal through, in route order."""
+    vias = {b.via for b in plan.binding.roles.values() if b.via is not None}
+    return sorted(plan.envelope.routes - vias, key=Route.sort_key)
 
 
 def _routes(plan: PlanRecord) -> str:
     """``routes SEL1.OUT1->smu,pgu`` for the allowed routes no role reaches its terminal through ("" when none)."""
-    vias = {b.via for b in plan.binding.roles.values() if b.via is not None}
     by_target: dict[str, list[str]] = {}
-    for route in sorted(plan.envelope.routes - vias, key=Route.sort_key):
+    for route in _unused_routes(plan):
         by_target.setdefault(route.target, []).append(route.state)
     return "routes " + "; ".join(f"{t}->{','.join(states)}" for t, states in by_target.items()) if by_target else ""
 
@@ -366,9 +382,41 @@ def _ascii(text: str) -> str:
     return "".join(ch if " " <= ch <= "~" else "?" for ch in text)
 
 
+def _line(head: str, channels: str, routes: str, tail: Sequence[str], flags: str) -> str:
+    parts = [head, channels]
+    if routes:
+        parts.append(routes)
+    parts.extend(tail)
+    if flags:
+        parts.append(flags)
+    return _ascii(" | ".join(parts))
+
+
+def _shortened(head: str, parts: Sequence[str], routes: str, route_count: int, tail: Sequence[str],
+               flags: str) -> str:
+    """The line of a plan too long even in the compact form with reasons-only flags: the most channels (in role
+    order) that fit, then ``+N ch``; with no channel left, the routes no role uses become ``+N routes`` and as many
+    channels as then fit come back; only then is the text before the flags cut (``...``). The flags are never cut;
+    they need at most every confirm reason and ``blocked`` joined, about half of ``SUMMARY_MAX_CHARS``."""
+    options = [(routes, len(parts) - 1)]  # every channel with these routes is the compact form that did not fit
+    if routes:
+        options.append((f"+{route_count} routes", len(parts)))
+    channels, route_text = "no outputs", routes
+    for route_text, most in options:
+        for kept in range(most, -1, -1):
+            dropped = len(parts) - kept
+            channels = "; ".join([*parts[:kept], f"+{dropped} ch"] if dropped else parts) or "no outputs"
+            text = _line(head, channels, route_text, tail, flags)
+            if len(text) <= SUMMARY_MAX_CHARS:
+                return text
+    end = f" | {flags}" if flags else ""
+    return _line(head, channels, route_text, tail, "")[: SUMMARY_MAX_CHARS - len(end) - 3] + "..." + end
+
+
 def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
     """Canonical one-line summary from hashed plan content + config-derived plan-phase findings; at most 400
-    characters, printable ASCII, deterministic (see the module docstring for the format)."""
+    characters, printable ASCII, deterministic, every confirm/block flag's reason always present (see the module
+    docstring for the format and the order in which a long line is shortened)."""
     head = f"{plan.recipe_id}@{plan.recipe_version}"
     tail = [f"DUT {plan.request.dut_profile or 'none'}", f"pins {plan.binding.pin_map}", plan.backend]
     if plan.mode == "async":
@@ -384,18 +432,12 @@ def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
         if label not in labels:
             labels.append(label)
     short_flags = ",".join(labels)
-    text = ""
     for compact, flag_text in ((False, full_flags), (True, full_flags), (True, short_flags)):
-        parts = [head, _channels(plan, compact=compact, findings=findings)]
-        if routes:
-            parts.append(routes)
-        parts.extend(tail)
-        if flag_text:
-            parts.append(flag_text)
-        text = _ascii(" | ".join(parts))
+        text = _line(head, _channels(plan, compact=compact, findings=findings), routes, tail, flag_text)
         if len(text) <= SUMMARY_MAX_CHARS:
             return text
-    return text[: SUMMARY_MAX_CHARS - 3] + "..."
+    return _shortened(head, _channel_parts(plan, compact=True, findings=findings), routes,
+                      len(_unused_routes(plan)), tail, short_flags)
 
 
 def with_rules(plan: PlanRecord, report: RulesReport) -> PlanRecord:

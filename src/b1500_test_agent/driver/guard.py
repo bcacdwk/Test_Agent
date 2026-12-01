@@ -18,6 +18,13 @@ switch routes. Values are compared exactly; there is no tolerance and no bypass.
 - ``check_sequence``: a WGFMU channel's whole output sequence before ``add_sequence`` (total output time with every
   repeat, stored values): the counts a single pattern cannot show (``driver/wgfmu.py``, WP10.3).
 
+Code ceiling: for the quantities R-LIM-02 bounds, |V| (an SMU's forced voltage or voltage compliance, a pulse's
+open-load level at the DUT, an MFCMU DC bias, every WGFMU level) and |I| (an SMU's compliance or forced current), the
+limit is ``min(envelope, HARD_CEILING_V / HARD_CEILING_A)`` of ``models.policy``: a value the envelope (and an RSU
+input, whose limits are as tight or tighter) allows but the ceiling does not is refused with ``ceiling_exceeded``.
+R-LIM-02 blocks every envelope above the ceiling at validation and again at run start, so this refusal only fires
+when a kind, config or envelope bug widened a plan.
+
 RSU "From SMU" input (WP21.13; WG p20 (1-8) "Or the RSU will be damaged" above +-25 V at the From SMU input;
 WG p16 (1-4) "Maximum current: 100 mA"): an SMU the station records on an RSU's ``smu`` input
 (``routing.rsu_smu_inputs``) is held to ``WGFMU_SPEC.smu_mode_max_v`` and ``smu_mode_max_a`` on top of its envelope,
@@ -35,12 +42,13 @@ from typing import Literal
 
 from b1500_test_agent.driver.modules import SPGU_SPEC, WGFMU_SPEC
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope, PulseEnvelope, WaveformLimits
+from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
 from b1500_test_agent.models.routing import RSU_KIND, Route, RsuSmuInput, SwitchSpec, rsu_smu_inputs
 from b1500_test_agent.models.sources import on_grid, open_load_voltage
 
 ViolationReason = Literal[
     "no_guard", "channel_not_allowed", "non_finite", "level_exceeds_envelope", "zero_compliance",
-    "compliance_exceeds_envelope",
+    "compliance_exceeds_envelope", "ceiling_exceeded",
     "no_pulse_envelope", "free_run", "invalid_pulse", "pulse_level_exceeds_envelope", "pulse_width_outside_envelope",
     "duty_exceeds_envelope", "count_exceeds_envelope", "on_time_exceeds_envelope",
     "no_ac_envelope", "ac_exceeds_envelope", "dc_exceeds_envelope", "frequency_outside_envelope",
@@ -84,6 +92,18 @@ def _normalize(channel: int) -> int:
 
 def _finite(*values: float | None) -> bool:
     return all(v is None or (isinstance(v, int | float) and math.isfinite(v)) for v in values)
+
+
+def _within_ceiling(ch: int, unit: Literal["V", "A"], magnitude: float, what: str, *, quantity: str,
+                    level: float | None, compliance: float | None = None) -> None:
+    """Refuse ``magnitude`` above the code ceiling of ``unit`` (``HARD_CEILING_V`` or ``HARD_CEILING_A``), whatever
+    the envelope allows (module docstring, "Code ceiling")."""
+    ceiling = HARD_CEILING_V if unit == "V" else HARD_CEILING_A
+    if magnitude > ceiling:
+        raise EnvelopeViolation("ceiling_exceeded", f"channel {ch}: {what} {magnitude:g} {unit} exceeds the code "
+                                f"ceiling {ceiling:g} {unit}; R-LIM-02 bounds every plan by it, so an envelope above "
+                                "it is a bug", channel=ch, quantity=quantity, level=level, compliance=compliance,
+                                limit=ceiling)
 
 
 class OutputGuard:
@@ -132,13 +152,13 @@ class OutputGuard:
         """Refuse a source setting outside the envelope.
 
         ``quantity`` is what the channel forces: ``"V"`` (``level`` in V, ``compliance`` in A) or ``"I"`` (``level``
-        in A, ``compliance`` in V). For a sweep, call once per end point. A channel on an RSU's "From SMU" input also
-        stays within the input's +-25 V and 100 mA (module docstring).
+        in A, ``compliance`` in V). For a sweep, call once per end point. |V| and |I| also stay within the code
+        ceiling, and a channel on an RSU's "From SMU" input within the input's +-25 V and 100 mA (module docstring).
 
         Raises:
             EnvelopeViolation: channel not allowed, non-finite value, |level| above the envelope, zero compliance,
-                |compliance| above the envelope, or a level the RSU input it is cabled to cannot take
-                (``rsu_input_exceeded``).
+                |compliance| above the envelope, |V| or |I| above the code ceiling (``ceiling_exceeded``), or a
+                level the RSU input it is cabled to cannot take (``rsu_input_exceeded``).
             ValueError: If ``quantity`` is neither ``"V"`` nor ``"I"``.
         """
         if quantity not in ("V", "I"):
@@ -172,6 +192,8 @@ class OutputGuard:
             )
         v_abs, i_abs = (abs(level), abs(compliance)) if quantity == "V" else (abs(compliance), abs(level))
         self._check_rsu_input(ch, v_abs, i_abs, quantity=quantity, level=level, compliance=compliance)
+        _within_ceiling(ch, "V", v_abs, "|V|", quantity=quantity, level=level, compliance=compliance)
+        _within_ceiling(ch, "A", i_abs, "|I|", quantity=quantity, level=level, compliance=compliance)
 
     def _check_rsu_input(self, ch: int, v_abs: float, i_abs: float | None, *, quantity: str, level: float,
                          compliance: float | None = None) -> None:
@@ -202,12 +224,14 @@ class OutputGuard:
         the open-load level at the DUT, ``max(|base|, |peak|) (SER + 50) / SER`` (2x at 50 Ohm); for an SMU pulse it
         is the set level. ``count`` is the number of pulses of this start; a count below 1 (free run) is refused.
         Width within ``[min_width_s, max_width_s]``, ``width / period <= max_duty``, ``count <= max_count`` and
-        ``count x width <= max_on_time_s``. An SMU pulse on an RSU's "From SMU" input stays within +-25 V.
+        ``count x width <= max_on_time_s``. The level at the DUT also stays within the code ceiling, and an SMU pulse
+        on an RSU's "From SMU" input within +-25 V.
 
         Raises:
             EnvelopeViolation: see ``ViolationReason`` (``no_pulse_envelope``, ``free_run``, ``invalid_pulse``,
-                ``pulse_level_exceeds_envelope``, ``pulse_width_outside_envelope``, ``duty_exceeds_envelope``,
-                ``count_exceeds_envelope``, ``on_time_exceeds_envelope``, ``non_finite``, ``rsu_input_exceeded``).
+                ``pulse_level_exceeds_envelope``, ``ceiling_exceeded``, ``pulse_width_outside_envelope``,
+                ``duty_exceeds_envelope``, ``count_exceeds_envelope``, ``on_time_exceeds_envelope``, ``non_finite``,
+                ``rsu_input_exceeded``).
         """
         env = self.channel_envelope(ch)
         pulse = self._pulse(ch, env)
@@ -236,6 +260,7 @@ class OutputGuard:
                                     quantity="V_dut", level=v_dut, limit=limit_v)
         if not is_pgu:  # an SMU pulse on an RSU's From SMU input
             self._check_rsu_input(ch, v_dut, None, quantity="V_dut", level=v_dut)
+        _within_ceiling(ch, "V", v_dut, "the open-load level at the DUT", quantity="V_dut", level=v_dut)
         if not pulse.min_width_s <= width_s <= pulse.max_width_s:
             raise EnvelopeViolation("pulse_width_outside_envelope", f"channel {ch}: width {width_s:g} s is outside "
                                     f"{pulse.min_width_s:g}..{pulse.max_width_s:g} s", channel=ch,
@@ -266,11 +291,11 @@ class OutputGuard:
 
     def check_ac(self, ch: int, ac_vrms: float, dc_v: float, freq_hz: float) -> None:
         """Refuse an MFCMU setting outside the channel's AC envelope: ``0 <= ac_vrms <= max_vrms``,
-        ``|dc_v| <= max_dc_v`` (and the channel's |V|), ``f_min_hz <= freq_hz <= f_max_hz``.
+        ``|dc_v| <= max_dc_v`` (and the channel's |V| and the code ceiling), ``f_min_hz <= freq_hz <= f_max_hz``.
 
         Raises:
-            EnvelopeViolation: ``no_ac_envelope``, ``non_finite``, ``ac_exceeds_envelope``, ``dc_exceeds_envelope``
-                or ``frequency_outside_envelope``.
+            EnvelopeViolation: ``no_ac_envelope``, ``non_finite``, ``ac_exceeds_envelope``, ``dc_exceeds_envelope``,
+                ``ceiling_exceeded`` or ``frequency_outside_envelope``.
         """
         env = self.channel_envelope(ch)
         ac = env.ac
@@ -288,6 +313,7 @@ class OutputGuard:
         if abs(dc_v) > dc_limit:
             raise EnvelopeViolation("dc_exceeds_envelope", f"channel {ch}: DC bias |{dc_v:g}| V exceeds "
                                     f"{dc_limit:g} V", channel=ch, quantity="V", level=dc_v, limit=dc_limit)
+        _within_ceiling(ch, "V", abs(dc_v), "DC bias", quantity="V", level=dc_v)
         if not ac.f_min_hz <= freq_hz <= ac.f_max_hz:
             raise EnvelopeViolation("frequency_outside_envelope", f"channel {ch}: {freq_hz:g} Hz is outside "
                                     f"{ac.f_min_hz:g}..{ac.f_max_hz:g} Hz", channel=ch, quantity="freq",
@@ -343,12 +369,13 @@ class OutputGuard:
 
     def check_waveform(self, ch: int, dt: Sequence[float], v: Sequence[float], *, v0: float | None = None) -> None:
         """Refuse a WGFMU pattern for channel ``ch`` outside its envelope: every level (``v0`` too) within the
-        channel's |V|, every vector time a positive multiple of the grid, at most ``max_vectors`` vectors and at most
-        ``total_time_s`` in total.
+        channel's |V| and the code ceiling, every vector time a positive multiple of the grid, at most
+        ``max_vectors`` vectors and at most ``total_time_s`` in total.
 
         Raises:
             EnvelopeViolation: ``no_waveform_envelope``, ``invalid_waveform``, ``non_finite``,
-                ``level_exceeds_envelope``, ``off_grid``, ``vectors_exceed_envelope`` or ``time_exceeds_envelope``.
+                ``level_exceeds_envelope``, ``ceiling_exceeded``, ``off_grid``, ``vectors_exceed_envelope`` or
+                ``time_exceeds_envelope``.
         """
         env = self.channel_envelope(ch)
         limits = self._waveform.get(_normalize(ch))
@@ -371,6 +398,7 @@ class OutputGuard:
                 raise EnvelopeViolation("level_exceeds_envelope", f"channel {ch}: level {level:g} V (vector "
                                         f"{index}) exceeds the envelope {env.max_abs_v:g} V", channel=ch,
                                         quantity="V", level=level, limit=env.max_abs_v)
+            _within_ceiling(ch, "V", abs(level), f"level (vector {index})", quantity="V", level=level)
         for index, step in enumerate(times):
             if step < limits.grid_s or not on_grid(step, limits.grid_s):
                 raise EnvelopeViolation("off_grid", f"channel {ch}: vector {index} time {step:g} s is not a positive "

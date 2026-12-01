@@ -153,14 +153,22 @@ def test_search_setup_writes_after_the_guard_checked_every_source() -> None:
 
 
 def test_quasi_pulse_setup_is_guarded_and_needs_a_guard() -> None:
+    """The guarded setup at a level a plan can carry (R-LIM-02 caps every envelope at the 42 V code ceiling); the PG
+    example's 100 V ramp is refused by the guard's ceiling even under a test envelope that would allow it."""
     recorder = Recorder()
-    gate = GATE.model_copy(update={"max_abs_v": 100.0, "max_abs_i": 0.005, "v_stop": 100.0})
+    ramp = QUASI.model_copy(update={"stop": 40.0})
+    gate = GATE.model_copy(update={"max_abs_v": 40.0, "max_abs_i": 0.005, "v_stop": 40.0})
     driver = B1500Driver(recorder, OutputGuard(envelope(ch3=gate)))  # type: ignore[arg-type]
-    driver.quasi_pulse_setup(QUASI)
-    assert recorder.writes == QUASI.commands()
+    driver.quasi_pulse_setup(ramp)
+    assert recorder.writes == ramp.commands()
     recorder.writes.clear()
-    with pytest.raises(EnvelopeViolation):
-        driver.quasi_pulse_setup(QUASI.model_copy(update={"measure_channel": 4}))  # not in the plan
+    wide = gate.model_copy(update={"max_abs_v": 100.0, "v_stop": 100.0})
+    with pytest.raises(EnvelopeViolation) as info:
+        B1500Driver(recorder, OutputGuard(envelope(ch3=wide))).quasi_pulse_setup(QUASI)  # type: ignore[arg-type]
+    assert info.value.reason == "ceiling_exceeded" and recorder.writes == []
+    with pytest.raises(EnvelopeViolation) as info:
+        driver.quasi_pulse_setup(ramp.model_copy(update={"measure_channel": 4}))  # not in the plan
+    assert info.value.reason == "channel_not_allowed" and recorder.writes == []
     with pytest.raises(EnvelopeViolation) as info:
         B1500Driver(recorder).quasi_pulse_setup(QUASI)  # type: ignore[arg-type]
     assert info.value.reason == "no_guard" and recorder.writes == []

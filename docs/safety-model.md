@@ -40,6 +40,8 @@ and the residual risks of this design are collected in section "Residual risks (
    CH 1) and `check_waveform` (every WGFMU level, the 10 ns grid, the vector count and time, before `add_vectors`).
    An SMU the station records on an RSU's "From SMU" input is held to that input's ±25 V and 100 mA on top of its
    envelope (`rsu_input_exceeded`, v2.1 WP21.13; WG p20 (1-8): above it the RSU is damaged).
+   Every check also holds |V| and |I| to the code ceiling whatever the envelope says (`ceiling_exceeded`): R-LIM-02
+   already bounds every envelope by it, so this refusal only catches a kind, config or envelope bug.
 4. **Quality classification** after the run: each data point's status code makes it ok, limited or untrusted.
 
 Configuration is re-read (by digest) on every service call, so a rule change applies to the next call.
@@ -179,8 +181,9 @@ DUT nmos-generic | pins mosfet-4t | sim | R-LIM-03 soft_limit, R-DUT-01 dut_enve
 ```
 
 (one line in practice). Channels are sorted by role, flags follow the rule-table order (`blocked` for a block).
-Long plans switch to a compact channel form (`drain=SMU3 0..3V 20mA`), then to distinct reasons only; only beyond
-that is the text cut at 400 characters.
+Long plans switch to a compact channel form (`drain=SMU3 0..3V 20mA`), then to distinct reasons only; beyond that
+the last channels give way to `+N ch`, then unused routes to `+N routes`. The flags are never cut: only a line still
+too long (names far longer than any shipped one) is cut, before its flags.
 
 v2 channel forms (blueprint v2 §2.9) name the route a terminal is reached through, a pulse source's train, its `SER`
 load and its short-circuit bound, an MFCMU's frequency, AC level, DC bias and the age of its corrections, a WGFMU

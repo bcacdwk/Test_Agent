@@ -192,7 +192,9 @@ def test_long_plans_use_the_compact_form_and_still_name_every_channel() -> None:
     assert all(f.reason in text for f in findings if f.reason)
 
 
-def test_overlong_content_is_cut_to_400_characters() -> None:
+def test_overlong_content_gives_up_channels_and_keeps_its_flags() -> None:
+    """At most 400 characters: too long even compact with reasons-only flags, the last channels in role order give
+    way to ``+N ch``, never the flags (``test_summary_flags.py``)."""
     _, ctx = context()
     roles = {f"{'x' * 60}{c:02d}": c for c in range(1, 11)}
     envelope = CompiledEnvelope(channels={
@@ -203,7 +205,9 @@ def test_overlong_content_is_cut_to_400_characters() -> None:
         for r, c in roles.items()})
     plan = PlanRecord.model_validate({**ctx.plan.model_dump(), "envelope": envelope, "binding": binding})
     text = plan_summary(plan, [finding("R-LIM-03", "confirm", "soft_limit")])
-    assert len(text) == SUMMARY_MAX_CHARS and text.endswith("...") and text.isascii()
+    kept = "; ".join(f"{'x' * 60}{c:02d}=SMU{c} 1V 1mA" for c in range(1, 5))
+    assert text == f"mosfet.idvg@1 | {kept}; +6 ch | DUT nmos-generic | pins mosfet-4t | sim | soft_limit"
+    assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
 
 
 def _contexts() -> list[tuple[Any, Any]]:

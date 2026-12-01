@@ -31,7 +31,7 @@ from b1500_test_agent.bringup_ledger import (
     read_ledger,
     stage_items,
 )
-from b1500_test_agent.bringup_verify import VERIFIERS, Ctx, Refused, StepArgs, model_digest, run_problems
+from b1500_test_agent.bringup_verify import VERIFIERS, Ctx, Refused, StepArgs, run_problems
 from b1500_test_agent.models.run import FaultRecord
 from b1500_test_agent.models.validation import (
     GENESIS_SHA256,
@@ -239,7 +239,8 @@ def test_the_walk_records_a_hash_chain_and_moves_through_the_sequence(steps_worl
     assert [e.seq for e in entries] == list(range(1, len(entries) + 1))
     for before, after in itertools.pairwise(entries):
         assert after.prev_sha256 == before.sha256
-        assert after.sha256 == ledger_entry_sha256(after.model_dump(mode="json"))
+    stored = [json.loads(line) for line in ledger_file(steps_world).read_text(encoding="utf-8").splitlines()]
+    assert [ledger_entry_sha256(line) for line in stored] == [e.sha256 for e in entries]  # each line as written
 
 
 def test_a_failure_is_recorded_and_next_stays_on_it(steps_world: World) -> None:
@@ -339,10 +340,10 @@ def test_check_reverifies_runs_and_a_tampered_ledger_stops_everything(steps_worl
     record(service, "D1")
     path = ledger_file(steps_world)
     entries = read_ledger(path).entries
-    manifest = evidence_reader.run_facts(service.config.get(), run_id).manifest
+    facts = evidence_reader.run_facts(service.config.get(), run_id)
     extra = make_entry(len(entries) + 1, entries[-1].sha256, step="D4", ts=steps_world.clock(), backend="sim",
                        actor="agent", verify="run", verdict="pass", reason="test entry",
-                       evidence={"runs": [EvidenceItem(ref=run_id, sha256=model_digest(manifest))]})
+                       evidence={"runs": [EvidenceItem(ref=run_id, sha256=facts.manifest_sha256)]})
     with path.open("a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(extra.model_dump(mode="json")) + "\n")
     assert bringup_steps.check(service).ok

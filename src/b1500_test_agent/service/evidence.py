@@ -4,11 +4,14 @@ The bring-up helpers (``bringup.py``) may import only ``service`` and ``models``
 archive, the recipe registry and the driver's response parsers. Nothing here talks to the instrument or writes a
 file.
 
-- ``run_facts``: the manifest of a finished run, every analysis result in ``analysis/``, ``quality.json``, the
-  instrument answers of its ``audit.jsonl`` parsed as golden-fixture exchanges, the timings the bring-up records
-  carry (``audit_facts``) and the files whose sha256 no longer matches the manifest (evidence edited after the run).
-- ``probe_facts``: a probe record ``work/bringup/probe-<UTC>.json`` (``probe``/``latest`` = the newest one) with its
-  raw answers parsed the same way, plus the WGFMU library's file version (``wgfmu_version``) when the probe read it.
+- ``run_facts``: the manifest of a finished run and the sha256 of the manifest file as stored, every analysis result
+  in ``analysis/``, ``quality.json``, the instrument answers of its ``audit.jsonl`` parsed as golden-fixture
+  exchanges, the timings the bring-up records carry (``audit_facts``) and the files whose sha256 no longer matches the
+  manifest (evidence edited after the run).
+- ``probe_facts``: a probe record ``work/bringup/probe-<UTC>.json`` (``probe``/``latest`` = the newest one) and the
+  sha256 of its file as stored, with its raw answers parsed the same way, plus the WGFMU library's file version
+  (``wgfmu_version``) when the probe read it. The step ledger pins these file digests, never a model dump, so they do
+  not depend on the ``RunManifest`` or ``ProbeReport`` schema.
 - ``recipe_facts``: the current recipe file's version, raw digest and definition digest (the registry entry's
   ``definition_sha256``: ``models.validation.recipe_definition_sha256`` of the file's parsed mapping).
 - ``parse_exchange``: one answer → ``CapturedExchange`` (fixture kind from the query mnemonic and, for ``*LRN?`` and
@@ -33,6 +36,7 @@ slowest ``bus_open``/``bus_lock``/``bus_unlock``/``bus_close``, ATV-13), ``tst_s
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -42,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from b1500_test_agent.analysis.dataset import MANIFEST_FILE, load_manifest
+from b1500_test_agent.analysis.errors import RunFormatError
 from b1500_test_agent.archive.store import ANALYSIS_DIR, QUALITY_FILE, RunStore
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.driver import flex
@@ -356,8 +361,15 @@ def audit_exchanges(folder: Path) -> list[CapturedExchange]:
 
 def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
     """Facts of a finished run (module docstring). Raises ``RunNotFoundError``/``InvalidInputError`` (run id) or
-    ``RunFormatError`` (a manifest that does not validate, e.g. a hardware id with a simulator backend)."""
+    ``RunFormatError`` (a manifest that cannot be read or does not validate, e.g. a hardware id with a simulator
+    backend). ``manifest_sha256`` is the digest of the manifest file's bytes, taken before they are parsed: an edit
+    between the two reads shows as a changed manifest in a later ``b1500 bringup check``."""
     folder = RunStore(bundle.paths.runs_dir).open(run_id)
+    manifest_path = folder.path / MANIFEST_FILE
+    try:
+        manifest_sha256 = sha256_file(manifest_path)
+    except OSError as exc:
+        raise RunFormatError(f"Cannot read {manifest_path.as_posix()}: {exc}") from exc
     manifest = load_manifest(folder.path)
     analyses: list[ExtractionResult] = []
     for file in sorted((folder.path / ANALYSIS_DIR).glob("*.json")):
@@ -378,8 +390,8 @@ def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
         if rel != MANIFEST_FILE and (not target.is_file() or sha256_file(target) != digest):
             changed.append(rel)
     exchanges, timings = audit_facts(folder.path)
-    return RunFacts(manifest=manifest, folder=bundle.paths.display(folder.path), analyses=analyses, quality=quality,
-                    exchanges=exchanges, timings=timings, changed_files=changed)
+    return RunFacts(manifest=manifest, manifest_sha256=manifest_sha256, folder=bundle.paths.display(folder.path),
+                    analyses=analyses, quality=quality, exchanges=exchanges, timings=timings, changed_files=changed)
 
 
 def probe_path(bundle: ConfigBundle, ref: str) -> Path:
@@ -400,10 +412,12 @@ def probe_path(bundle: ConfigBundle, ref: str) -> Path:
 
 
 def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
-    """A probe record with its answers parsed (module docstring)."""
+    """A probe record with its answers parsed (module docstring); ``sha256`` is the digest of the file's bytes the
+    report was parsed from."""
     path = probe_path(bundle, ref)
     try:
-        report = ProbeReport.model_validate_json(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        report = ProbeReport.model_validate_json(raw)
     except (OSError, ValidationError) as exc:
         raise InvalidInputError(f"{bundle.paths.display(path)} is not a probe record: {exc}") from None
     exchanges = []
@@ -418,7 +432,8 @@ def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
         exchanges.append(CapturedExchange(kind="wgfmu_version", command=f"file version resource of {name}",
                                           response=library.file_version,
                                           expect={"machine": library.machine, "file_version": library.file_version}))
-    return ProbeFacts(path=bundle.paths.display(path), report=report, exchanges=exchanges)
+    return ProbeFacts(path=bundle.paths.display(path), report=report, sha256=hashlib.sha256(raw).hexdigest(),
+                      exchanges=exchanges)
 
 
 def recipe_facts(svc: B1500Service, bundle: ConfigBundle, recipe_id: str) -> RecipeFacts:

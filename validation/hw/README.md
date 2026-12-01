@@ -16,6 +16,14 @@ evidence in one line, the entry's sha256). The ledger itself (`data/state/bringu
 `uv run b1500 bringup done`) stays on the lab PC; the step list travels with the record. Records without the key
 (v2) are version 1 and still load.
 
+An entry's sha256 is computed from its ledger line as written (the canonical JSON of the line's object without the
+`sha256` key) and covers the previous entry's sha256, and the evidence an entry pins is pinned by file bytes: each
+run's `manifest.json`, the probe record, drafts, JUnit reports and fixture folders. None of these depends on the
+code's data model, so a later code change that adds a field with a default to the ledger entry, the run manifest or
+the probe report leaves the ledger, the evidence it pins and the `entry_sha256` values in records valid. A changed
+value, a removed or added key, or a changed evidence file still breaks the chain or shows as a gap in
+`uv run b1500 bringup check`.
+
 ## Review flow
 
 1. On the lab PC the agent works a stage step by step (`uv run b1500 bringup next`, then `uv run b1500 bringup done

@@ -9,7 +9,10 @@ the sequence. The verbs are ``bringup_steps.py``, the verifiers ``bringup_verify
 **Ledger.** ``<data>/state/bringup/ledger-<backend>.jsonl``, one ``LedgerEntry`` per ``done`` call, appended under a
 lock file (``O_EXCL``, portable): each entry's ``sha256`` covers the entry and ``prev_sha256`` names the previous one
 (the first names ``GENESIS_SHA256``), so a hand edit, a removed or an inserted line shows (``read_ledger`` stops at
-the first such line). The simulator ledger is a different file: it never signs a hardware stage.
+the first such line). The hash covers the line's JSON object as stored, not the ``LedgerEntry`` schema
+(``models/validation.py``, ledger hashes): ``append_entry`` writes only a line that verifies as written, and
+``read_ledger`` splits the file at ``\\n`` only (``ledger_lines``). The simulator ledger is a different file: it
+never signs a hardware stage.
 
 **Sequence** (``State``). Session 0 is the deployment group ``D``; afterwards every session starts with ``R1``… and
 ends with ``E1``… (a session ends when its end steps passed, or after ``BREAK`` without an entry). The next step is
@@ -161,17 +164,29 @@ def ledger_path(bundle: Any) -> Path:
     return Path(bundle.paths.state_dir) / LEDGER_DIR / f"ledger-{bundle.backend}.jsonl"
 
 
+def ledger_lines(text: str) -> list[str]:
+    """The lines of a ledger file's text as the writer ends them: at ``\\n`` only. ``str.splitlines`` would also cut
+    a line at a character that JSON keeps unescaped inside a string (U+0085, U+2028, U+2029, e.g. in a quoted human
+    message) and so report a well-formed entry as damaged."""
+    lines = text.split("\n")
+    return lines[:-1] if lines and lines[-1] == "" else lines
+
+
 def read_ledger(path: Path) -> Ledger:
+    """The ledger at ``path`` (module docstring). Each line's hash is checked against the JSON object of the line as
+    stored (``ledger_entry_sha256``), not against a dump of the ``LedgerEntry`` model: an entry written before a
+    field was added to the model with a default still verifies, while any changed, removed or added value fails."""
     entries: list[LedgerEntry] = []
     if not path.is_file():
         return Ledger(path, entries, [])
     previous = GENESIS_SHA256
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(ledger_lines(path.read_text(encoding="utf-8")), 1):
         try:
-            entry = LedgerEntry.model_validate(json.loads(line))
+            stored = json.loads(line)
+            entry = LedgerEntry.model_validate(stored)
         except (ValueError, ValidationError) as exc:
             return Ledger(path, entries, [f"line {number} is not a ledger entry ({type(exc).__name__})"])
-        if entry.sha256 != ledger_entry_sha256(entry.model_dump(mode="json")):
+        if entry.sha256 != ledger_entry_sha256(stored):
             return Ledger(path, entries, [(f"line {number} ({entry.step}): its content does not match its sha256 "
                                           "(edited by hand?)")])
         if entry.prev_sha256 != previous or entry.seq != number:
@@ -209,20 +224,27 @@ def _locked(path: Path) -> Iterator[None]:
 
 
 def append_entry(path: Path, build: Callable[[int, str], LedgerEntry]) -> LedgerEntry:
-    """Append the entry ``build(seq, prev_sha256)`` returns, under the lock (``ValueError`` on a damaged ledger)."""
+    """Append the entry ``build(seq, prev_sha256)`` returns, under the lock. Raises ``ValueError`` on a damaged
+    ledger, or when the line would not verify as stored (an entry whose ``sha256`` does not cover its content, i.e.
+    not built by ``make_entry``): nothing is written then."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _locked(path):
         ledger = read_ledger(path)
         if ledger.problems:
             raise ValueError(f"the ledger is damaged: {ledger.problems[0]}")
         entry = build(len(ledger.entries) + 1, ledger.entries[-1].sha256 if ledger.entries else GENESIS_SHA256)
+        line = json.dumps(entry.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+        if ledger_entry_sha256(json.loads(line)) != entry.sha256:
+            raise ValueError(f"the entry of {entry.step} does not verify as written (its sha256 does not cover its "
+                             "content); nothing recorded")
         with path.open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(entry.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")) + "\n")
+            handle.write(line + "\n")
     return entry
 
 
 def make_entry(seq: int, prev: str, **fields: Any) -> LedgerEntry:
-    """A ledger entry with its ``sha256`` (``fields``: everything but ``seq``, ``prev_sha256`` and ``sha256``)."""
+    """A ledger entry with its ``sha256`` (``fields``: everything but ``seq``, ``prev_sha256`` and ``sha256``): the
+    hash of the mapping ``append_entry`` writes (the model's JSON dump at writing time, which is the stored form)."""
     data = LedgerEntry(seq=seq, prev_sha256=prev, sha256=GENESIS_SHA256, **fields).model_dump(mode="json")
     data["sha256"] = ledger_entry_sha256(data)
     return LedgerEntry.model_validate(data)

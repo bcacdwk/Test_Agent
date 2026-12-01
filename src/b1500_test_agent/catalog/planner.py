@@ -27,7 +27,10 @@ Steps of ``Planner.plan`` (no instrument I/O):
    their report, tier and the canonical summary. ``expires_at`` = ``created_at`` + ``policy.plans.ttl_h``.
 
 ``PlanStore`` keeps plans as ``<state_dir>/plans/<plan_id>.json`` and re-verifies every load: a file whose content
-does not hash to its plan id is ``unknown_plan`` (tampered or corrupt).
+does not hash to its plan id is ``unknown_plan`` (tampered or corrupt). The load hashes the file's JSON object as
+stored, not a dump of the current ``PlanRecord`` model, so a plan stored by a process of an earlier code version (an
+MCP server started before an update, a run that crashed before one and is finalized by the in-flight recovery after
+it) still verifies when the model gained a field with a default; a changed value of the hashed content does not.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ import base64
 import hashlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -112,15 +115,26 @@ class PlanStaleError(PlanError):
 # -- identity --------------------------------------------------------------------------------------------------------
 
 
-def canonical_content(plan: PlanRecord) -> dict[str, Any]:
-    """The hashed part of a plan: everything except the label, rule reports, tier, summary and timestamps."""
-    data = plan.model_dump(mode="json", exclude=set(_HASH_EXCLUDE))
-    data["request"].pop("label", None)
-    return data
+def canonical_content(plan: PlanRecord | Mapping[str, Any]) -> dict[str, Any]:
+    """The hashed part of a plan: everything except the label, rule reports, tier, summary and timestamps. A
+    ``PlanRecord`` counts as its JSON dump (what ``PlanStore.save`` writes), a mapping as it is (a stored plan's JSON
+    object as read)."""
+    data = plan if isinstance(plan, Mapping) else plan.model_dump(mode="json")
+    content = {key: value for key, value in data.items() if key not in _HASH_EXCLUDE}
+    request = content.get("request")
+    if isinstance(request, Mapping):
+        content["request"] = {key: value for key, value in request.items() if key != "label"}
+    return content
 
 
-def plan_hash_of(plan: PlanRecord) -> str:
-    """sha256 (hex) of the canonical JSON of ``canonical_content(plan)`` (sorted keys, compact separators)."""
+def plan_hash_of(plan: PlanRecord | Mapping[str, Any]) -> str:
+    """sha256 (hex) of the canonical JSON of ``canonical_content(plan)`` (sorted keys, compact separators). A new
+    plan is hashed as built; ``PlanStore.load`` hashes the stored file's JSON object, so a plan stored before a field
+    was added to ``PlanRecord`` (or a model in it) with a default still verifies, while any changed value fails.
+
+    Raises:
+        ValueError: The content holds a non-finite number (a plan that validates holds none).
+    """
     text = json.dumps(canonical_content(plan), sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                       allow_nan=False)
     return hashlib.sha256(text.encode("ascii")).hexdigest()
@@ -160,10 +174,10 @@ class PlanStore:
             raise UnknownPlanError(f"plan {plan_id} cannot be read: {exc}") from None
         try:
             plan = PlanRecord.model_validate_json(text)
+            recomputed = plan_hash_of(json.loads(text))  # the content as stored, not the current schema's dump
         except (ValueError, ValidationError) as exc:
             raise UnknownPlanError(f"stored plan {plan_id} is corrupt ({str(exc).splitlines()[0]}); validate "
                                    "again") from None
-        recomputed = plan_hash_of(plan)
         if plan.plan_id != plan_id or recomputed != plan.plan_hash or plan_id_for(recomputed) != plan_id:
             raise UnknownPlanError(f"stored plan {plan_id} does not match its hash (tampered or corrupt); validate "
                                    "again")

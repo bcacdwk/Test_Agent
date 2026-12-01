@@ -37,6 +37,14 @@ each verified on its own), written only by the CLI and hash-chained (``prev_sha2
 ``sha256``, which covers the entry itself), so a hand edit shows in ``b1500 bringup check``. Records of
 schema version 2 embed the stage's ledger entries (``ValidationRecord.steps``): the reviewer signs the step list and
 it travels with the records.
+
+**Ledger hashes follow what is stored, not the schema.** An entry's ``sha256`` (``ledger_entry_sha256``) is taken
+over the JSON object of its ledger line as written, never over a dump of the ``LedgerEntry`` model, and the evidence
+an entry pins is pinned by file bytes: a run's ``manifest.json`` (``RunFacts.manifest_sha256``), a probe record
+(``ProbeFacts.sha256``), drafts, JUnit reports and fixture folders. A field added to ``LedgerEntry``,
+``RunManifest`` or ``ProbeReport`` (or a model inside them) with a default therefore leaves an existing ledger, the
+evidence it pins and the step lists of records drafted from it valid; any changed value, a removed key or a key
+added by hand still breaks the chain or shows as changed evidence.
 """
 
 from __future__ import annotations
@@ -439,9 +447,19 @@ class LedgerEntry(StrictModel):
     sha256: Sha256Hex
 
 
-def ledger_entry_sha256(data: dict[str, JsonValue]) -> str:
-    """The ``sha256`` of a ledger entry: canonical JSON of the entry (``model_dump(mode="json")``) without the
-    ``sha256`` key itself."""
+def ledger_entry_sha256(data: Mapping[str, Any]) -> str:
+    """The ``sha256`` of a ledger entry (module docstring): the UTF-8 bytes of the canonical JSON (keys sorted, no
+    whitespace, non-ASCII kept) of the entry as stored, the JSON object of its ledger line (``json.loads`` of the
+    line), without the ``sha256`` key itself. The writer hashes the mapping it writes, the reader the mapping it
+    reads, so the value does not depend on the ``LedgerEntry`` schema; the encoding is fixed (changing it would
+    damage every ledger).
+
+    Raises:
+        TypeError: ``data`` is not a mapping (a ``LedgerEntry`` is not: its dump follows the schema).
+    """
+    if not isinstance(data, Mapping):
+        raise TypeError(f"ledger_entry_sha256 takes the stored JSON object of a ledger line, not "
+                        f"{type(data).__name__}")
     body = {k: v for k, v in data.items() if k != "sha256"}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -645,11 +663,13 @@ class CapturedExchange(StrictModel):
 
 
 class RunFacts(StrictModel):
-    """Everything a record or a capture reads from one archived run: the manifest, the run folder (display path),
-    every analysis result, the quality report, the instrument answers of its audit, the audit timings (record field
-    name -> seconds, ``service/evidence.py``) and the files whose sha256 no longer matches the manifest."""
+    """Everything a record or a capture reads from one archived run: the manifest and the sha256 of its file as
+    stored (what a ledger entry pins: the bytes, not the model), the run folder (display path), every analysis
+    result, the quality report, the instrument answers of its audit, the audit timings (record field name ->
+    seconds, ``service/evidence.py``) and the files whose sha256 no longer matches the manifest."""
 
     manifest: RunManifest
+    manifest_sha256: Sha256Hex
     folder: str
     analyses: list[ExtractionResult] = Field(default_factory=list)
     quality: QualityReport | None = None
@@ -659,10 +679,12 @@ class RunFacts(StrictModel):
 
 
 class ProbeFacts(StrictModel):
-    """A probe record (``work/bringup/probe-<UTC>.json``) with its answers parsed like a run's."""
+    """A probe record (``work/bringup/probe-<UTC>.json``) with the sha256 of the file as stored (what a ledger entry
+    pins: the bytes the report was parsed from) and its answers parsed like a run's."""
 
     path: str
     report: ProbeReport
+    sha256: Sha256Hex
     exchanges: list[CapturedExchange] = Field(default_factory=list)
 
 

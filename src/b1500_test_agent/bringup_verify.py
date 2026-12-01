@@ -10,10 +10,14 @@ with FAIL lines; a proposal or adopted file that does not validate or differs; a
 written by ``b1500 bringup capture``; a JUnit report with failures or gate skips; unreviewed records; a station with a
 fault, a lock holder or a running run; doctor FAIL lines; a ledger gap.
 
-``reverify`` checks a passing entry again against the current files for ``check``: runs (manifest digest and files),
-probe records, draft records (moved to ``validation/hw/`` after review: a note), JUnit reports, fixture folders
-(moved to ``tests/fixtures/hw/``: a note) and reviewed records; proposals and adopted configuration may change later
-(notes).
+``reverify`` checks a passing entry again against the current files for ``check``: runs (the manifest file's digest
+and the files it lists), probe records (the file's digest), draft records (moved to ``validation/hw/`` after review:
+a note), JUnit reports, fixture folders (moved to ``tests/fixtures/hw/``: a note) and reviewed records; proposals and
+adopted configuration may change later (notes).
+
+Every digest an entry pins is taken from file bytes as stored (``sha256_file``, ``RunFacts.manifest_sha256``,
+``ProbeFacts.sha256``), never from a model dump, so a field added to ``RunManifest`` or ``ProbeReport`` with a default
+leaves the evidence of every existing entry valid (``models/validation.py``, ledger hashes).
 """
 
 from __future__ import annotations
@@ -113,11 +117,6 @@ class Ctx:
 Verdict = tuple[Literal["pass", "fail"], str]
 
 
-def model_digest(model: BaseModel) -> str:
-    """sha256 of a model's JSON (run manifests and probe reports as the ledger pins them)."""
-    return hashlib.sha256(model.model_dump_json().encode("utf-8")).hexdigest()
-
-
 def _resolve(ctx: Ctx, ref: str, *, under: Path | None, what: str) -> Path:
     """An existing file or folder named on the command line (relative to the repository root), inside ``under``."""
     path = Path(ref)
@@ -148,6 +147,11 @@ def _runs(ctx: Ctx, run_ids: Sequence[str]) -> list[Any]:
         except Exception as exc:  # noqa: BLE001 - any unreadable run is refused with the reader's reason
             raise Refused(f"run {run_id}: {exc}") from None
     return facts
+
+
+def _run_items(facts: Sequence[Any]) -> list[EvidenceItem]:
+    """The evidence items of runs: each run id with the digest of its manifest file as stored."""
+    return [EvidenceItem(ref=f.manifest.run_id, sha256=f.manifest_sha256) for f in facts]
 
 
 def run_problems(facts: Any, spec: StepSpec, backend: Backend) -> list[str]:
@@ -188,7 +192,7 @@ def verify_run(ctx: Ctx) -> Verdict:
     if not ctx.args.runs:
         raise Refused(f"give the runs: --run RUN_ID (repeatable; recipes {', '.join(ctx.spec.recipes)})")
     facts = _runs(ctx, ctx.args.runs)
-    ctx.ev["runs"] = [EvidenceItem(ref=f.manifest.run_id, sha256=model_digest(f.manifest)) for f in facts]
+    ctx.ev["runs"] = _run_items(facts)
     problems = [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)]
     found = {f.manifest.recipe_id for f in facts}
     missing = [r for r in ctx.spec.required_recipes if r not in found]
@@ -208,7 +212,7 @@ def verify_probe(ctx: Ctx) -> Verdict:
     except Exception as exc:  # noqa: BLE001 - no probe record: refused with the reader's reason
         raise Refused(str(exc)) from None
     report = facts.report
-    ctx.ev["probe"] = EvidenceItem(ref=facts.path, sha256=model_digest(report))
+    ctx.ev["probe"] = EvidenceItem(ref=facts.path, sha256=facts.sha256)
     failed = [c.name for c in report.checks if c.status == "FAIL"]
     if report.backend != ctx.backend:
         return "fail", f"{facts.path} is a probe on backend {report.backend}, not {ctx.backend}"
@@ -351,7 +355,7 @@ def verify_capture(ctx: Ctx) -> Verdict:
     problems: list[str] = []
     if ctx.args.runs:
         facts = _runs(ctx, ctx.args.runs)
-        ctx.ev["runs"] = [EvidenceItem(ref=f.manifest.run_id, sha256=model_digest(f.manifest)) for f in facts]
+        ctx.ev["runs"] = _run_items(facts)
         problems += [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)]
         tags |= {f.manifest.run_id for f in facts}
         missing = [r for r in ctx.spec.required_recipes if r not in {f.manifest.recipe_id for f in facts}]
@@ -362,7 +366,7 @@ def verify_capture(ctx: Ctx) -> Verdict:
             probe = evidence_reader.probe_facts(ctx.bundle, ctx.args.probe)
         except Exception as exc:  # noqa: BLE001 - no probe record: refused with the reader's reason
             raise Refused(str(exc)) from None
-        ctx.ev["probe"] = EvidenceItem(ref=probe.path, sha256=model_digest(probe.report))
+        ctx.ev["probe"] = EvidenceItem(ref=probe.path, sha256=probe.sha256)
         tags.add(Path(probe.path).stem)
     ctx.ev["fixtures"] = [EvidenceItem(ref=ctx.shown(f), sha256=_folder_sha(f)) for f in folders]
     names = [folder.name for folder in folders]
@@ -498,7 +502,7 @@ def verify_ledger(ctx: Ctx) -> Verdict:
 def verify_refusal(ctx: Ctx) -> Verdict:
     if ctx.args.runs:
         facts = _runs(ctx, ctx.args.runs)
-        ctx.ev["runs"] = [EvidenceItem(ref=f.manifest.run_id, sha256=model_digest(f.manifest)) for f in facts]
+        ctx.ev["runs"] = _run_items(facts)
         wrong = [f.manifest.run_id for f in facts if f.manifest.backend != ctx.backend]
         if wrong:
             return "fail", f"runs of another backend: {', '.join(wrong)}"
@@ -525,13 +529,13 @@ def reverify(ctx: Ctx, entry: LedgerEntry) -> tuple[list[str], list[str]]:
         except Exception as exc:  # noqa: BLE001 - a run that cannot be read is a gap
             problems.append(f"run {item.ref}: {exc}")
             continue
-        if model_digest(facts.manifest) != item.sha256:
+        if facts.manifest_sha256 != item.sha256:
             problems.append(f"run {item.ref}: its manifest changed since the entry")
         if facts.changed_files:
             problems.append(f"run {item.ref}: files changed since the run ({', '.join(facts.changed_files)})")
     if ev.probe is not None:
         try:
-            same = model_digest(evidence_reader.probe_facts(ctx.bundle, ev.probe.ref).report) == ev.probe.sha256
+            same = evidence_reader.probe_facts(ctx.bundle, ev.probe.ref).sha256 == ev.probe.sha256
         except Exception:  # noqa: BLE001 - a probe record that cannot be read is a gap
             same = False
         if not same:

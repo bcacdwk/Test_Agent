@@ -33,7 +33,7 @@ from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import source_plan
 from b1500_test_agent.transport.sim.format import Element
-from tests.unit.helpers import REPO_ROOT
+from tests.unit.helpers import REPO_ROOT, VALIDATED
 from tests.unit.rules_factory import example_station, pin_map
 
 pytestmark = pytest.mark.smu
@@ -75,7 +75,7 @@ def test_registered_for_sim_and_visa_and_the_placeholder_is_gone() -> None:
         recipe = REGISTRY.get(recipe_id)
         assert recipe.kind == "stress_measure" and recipe.family == "reliability"
         assert recipe.always_confirm == ["destructive"]
-        assert REGISTRY.get(recipe_id).status == "sim_validated" and REGISTRY.runnable(recipe_id, "sim")
+        assert REGISTRY.get(recipe_id).status in VALIDATED and REGISTRY.runnable(recipe_id, "sim")
 
 
 # -- compile ---------------------------------------------------------------------------------------------------------

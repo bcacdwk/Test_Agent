@@ -17,6 +17,7 @@ from tests.visa_loop.helpers import (
     REPO_ROOT,
     ROUTE_CASES,
     VisaWorld,
+    assert_confirmation,
     assert_selectors_restored,
     bus_events,
     run_case,
@@ -31,8 +32,8 @@ def test_route_only_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     bus = world.bus(case["scenario"])
     service = world.service(bus)
     validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
-    assert validation.backend == "visa" and not validation.simulated and validation.tier == "needs_confirmation"
-    assert sorted(validation.confirm_reasons) == ["first_hw_run", "unverified_pin_map", "unverified_topology"]
+    assert validation.backend == "visa" and not validation.simulated
+    assert_confirmation(validation, case["recipe_id"], ["unverified_pin_map", "unverified_topology"])
     result = run_case(service, case)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")

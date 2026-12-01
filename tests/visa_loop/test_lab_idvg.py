@@ -23,7 +23,7 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.sim import ComplianceAt
 from tests.integration.helpers import make_world
 from tests.integration.test_lab_idvg_sequence import FLOW_DIFFERENCES, LAB_IDVG_REQUEST, kernel_preview
-from tests.visa_loop.helpers import VisaWorld, assert_selectors_restored, without_switch_traffic
+from tests.visa_loop.helpers import VisaWorld, assert_confirmation, assert_selectors_restored, without_switch_traffic
 
 pytestmark = pytest.mark.smu
 
@@ -35,8 +35,8 @@ def run_lab_idvg(world: VisaWorld, **params: object) -> tuple[Any, Any]:
     service = world.service(bus)
     request = {**LAB_IDVG_REQUEST, "params": {**LAB_IDVG_REQUEST["params"], **params}}
     validation = service.validate_plan(**request)
-    assert validation.ok and validation.tier == "needs_confirmation", validation.message
-    assert sorted(validation.confirm_reasons) == ["dut_envelope", "first_hw_run", "unverified_pin_map"]
+    assert validation.ok, validation.message
+    assert_confirmation(validation, request["recipe_id"], ["dut_envelope", "unverified_pin_map"])
     return bus, service.run_confirmed_plan(validation.plan_id, summary=validation.summary)
 
 

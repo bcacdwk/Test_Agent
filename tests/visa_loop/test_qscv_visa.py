@@ -1,12 +1,12 @@
 """``moscap.qscv`` (kind ``smu_qscv``, MM 13) on backend visa through the real ``VisaTransport`` (blueprint v2 7.1
 visa-loop, 10 per-recipe AC; WP8.5).
 
-The card example (pin map ``moscap-scuu`` on ``moscap_dit``, a station profile that records SCUU1 present, as the
-human does at stage L6) and its offset measurement run through ``B1500Service`` exactly as on the lab PC: every plan is
-``needs_confirmation`` (``first_hw_run``, ``unverified_pin_map``, ``unverified_topology``; the offset run also
-``physical_setup``), ``SSP 7,3`` switches the two SMUs on (never ``CN``), the ``LOP?`` positive control covers both,
-the cleanup verifies with ``LOP?`` and the SCUU read-back, one bus session per transaction, the data block comes in
-small VISA chunks, and ``data.csv`` holds the same bytes as the same request on backend sim.
+The card example (pin map ``moscap-scuu`` on ``moscap_dit``, a station profile that records SCUU1 present, as the human
+does at stage L6) and its offset measurement run through ``B1500Service`` exactly as on the lab PC: every plan is
+``needs_confirmation`` (``unverified_pin_map``, ``unverified_topology``, ``first_hw_run`` until the recipe is promoted;
+the offset run also ``physical_setup``), ``SSP 7,3`` switches the two SMUs on (never ``CN``), the ``LOP?`` positive
+control covers both, the cleanup verifies with ``LOP?`` and the SCUU read-back, one bus session per transaction, the
+data block comes in small VISA chunks, and ``data.csv`` holds the same bytes as the same request on backend sim.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
 from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case
+from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case, status_reasons
 from tests.visa_loop.test_cv_visa import scuu_station
 
 pytestmark = pytest.mark.cmu
@@ -50,7 +50,8 @@ def test_qscv_completes_on_backend_visa_with_cleanup_verified(recipe_id: str, wo
     service = world.service(bus)
     validation = service.validate_plan(recipe_id=CASE["recipe_id"], **CASE["request"])
     assert validation.backend == "visa" and not validation.simulated and validation.tier == "needs_confirmation"
-    assert {"first_hw_run", "unverified_pin_map", "unverified_topology"} <= set(validation.confirm_reasons)
+    assert {"unverified_pin_map", "unverified_topology", *status_reasons(recipe_id)} <= set(
+        validation.confirm_reasons)
     result = run_case(service, CASE)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and result.run_id.startswith("H")  # type: ignore[union-attr]

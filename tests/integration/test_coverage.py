@@ -25,6 +25,7 @@ from b1500_test_agent.models.common import ErrorCode, ResultStatus, ValidationSt
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.run import RunOutcome
 from tests.integration.helpers import REPO_ROOT, World
+from tests.unit.helpers import VALIDATED
 
 PROBES: dict[str, tuple[str, str, str | None, dict[str, Any]]] = {
     "spot (MM 1)": ("resistor_100k", "resistor-2t", "resistor-generic", {}),
@@ -242,6 +243,7 @@ def test_the_recipes_listing_has_only_the_three_statuses(world: World, monkeypat
         listing = runner.invoke(app, ["recipes", "--family", family, "--json"])
         assert listing.exit_code == 0 and NOT_IMPLEMENTED not in listing.stdout, listing.output
         statuses |= set(re.findall(r'"status": "([a-z_]+)"', listing.stdout))
-    assert statuses == {"ok", "sim_validated"}  # the envelope's ok and every recipe's status
+    # the envelope's ok and every recipe's status, validated on the simulator or (promoted) on hardware
+    assert "ok" in statuses and statuses - {"ok"} and statuses - {"ok"} <= VALIDATED, statuses
     detail = runner.invoke(app, ["recipes", "wgfmu.pulse_train", "--json"])
     assert detail.exit_code == 0 and '"runnable": true' in detail.stdout and '"gate_mode"' in detail.stdout

@@ -2,11 +2,12 @@
 ``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
 
 The lab PC's path with the visa-loop resource manager standing in for the VISA library: the station profile records the
-selector wiring (bring-up L7), every plan needs ``first_hw_run`` besides the unverified topology/pin map (and
-``adhoc_recipe`` for the generic recipe); the confirmed run routes the gate to the SMU for the reference read, to the
-PGU for each erase/program output and back to the SMU for each read, then to rest, every route read back; the cleanup
-verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and ``data.csv`` is byte-identical to the simulator
-backend's. The SMU pulse source (test-only ``generic.smu_pulse_read``) runs the same way without the SPGU."""
+selector wiring (bring-up L7), every plan needs the unverified topology/pin map confirmed (and ``adhoc_recipe`` for the
+generic recipe), plus the reason of the recipe's status (``first_hw_run`` until it is promoted); the confirmed run
+routes the gate to the SMU for the reference read, to the PGU for each erase/program output and back to the SMU for each
+read, then to rest, every route read back; the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and
+``data.csv`` is byte-identical to the simulator backend's. The SMU pulse source (test-only ``generic.smu_pulse_read``)
+runs the same way without the SPGU."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from tests.sim.selector_helpers import recorded_station
 from tests.visa_loop.helpers import (
     REPO_ROOT,
     VisaWorld,
+    assert_confirmation,
     assert_selectors_restored,
     bus_events,
     ok_commands,
@@ -36,14 +38,15 @@ pytestmark = pytest.mark.spgu
 REQUEST = {"pin_map": "fefet-sel", "dut_profile": "fefet-lab"}
 PULSE_READ_CASES: list[dict[str, Any]] = [
     {"recipe_id": "fefet.pulse_write_read", "scenario": "fefet_lab", "request": {"params": {}, **REQUEST},
-     "reasons": ["first_hw_run", "unverified_pin_map", "unverified_topology"], "pgu": 2, "reads": 3},
+     "reasons": ["unverified_pin_map", "unverified_topology"], "pgu": 2, "reads": 3},
     {"recipe_id": "spgu.program_smu_read", "scenario": "fefet_lab", "request": {"params": {"cycles": 1}, **REQUEST},
-     "reasons": ["adhoc_recipe", "first_hw_run", "unverified_pin_map", "unverified_topology"], "pgu": 2, "reads": 3},
+     "reasons": ["adhoc_recipe", "unverified_pin_map", "unverified_topology"], "pgu": 2, "reads": 3},
     {"recipe_id": "generic.smu_pulse_read", "scenario": "fefet_lab", "request": {"params": {}, **REQUEST},
-     "reasons": ["adhoc_recipe", "draft_recipe", "unverified_pin_map", "unverified_topology"], "pgu": 0, "reads": 3},
+     "reasons": ["adhoc_recipe", "unverified_pin_map", "unverified_topology"], "pgu": 0, "reads": 3},
 ]
 """The card example requests (the generic recipe on one cycle) and the SMU pulse source request (a test-only draft
-recipe: ``draft_recipe`` instead of ``first_hw_run``)."""
+recipe: ``draft_recipe`` instead of ``first_hw_run``), with their confirmation reasons besides the recipe status's
+(``STATUS_REASONS``)."""
 
 
 def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:
@@ -69,8 +72,8 @@ def test_pulse_read_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     registry = RecipeRegistry.load(recipes_with_fixture(tmp_path / "recipes-root"), repo_root=REPO_ROOT)
     service = world.service(bus, registry=registry)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert sorted(validation.confirm_reasons) == case["reasons"]
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case["reasons"], registry)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
     assert (result.run_id or "").startswith("H")

@@ -2,11 +2,11 @@
 ``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
 
 The lab PC's path with the visa-loop resource manager standing in for the VISA library: the station profile records the
-selector wiring (on hardware a ``null`` input blocks the plan, R-PIN-01; bring-up L7 records it), every plan needs
-``first_hw_run`` besides the unverified topology/pin map (and ``soft_pulse`` for charge pumping), the confirmed run
-routes the gate to the PGU, sets up and starts the SPGU through the guard, polls ``SPST?`` to the end, routes back to
-rest, and the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port; charge pumping reads the bulk during
-every train and its ``data.csv`` is byte-identical to the simulator backend's."""
+selector wiring (on hardware a ``null`` input blocks the plan, R-PIN-01; bring-up L7 records it), every plan needs the
+unverified topology/pin map confirmed (and ``soft_pulse`` for charge pumping), plus ``first_hw_run`` until the recipe is
+promoted; the confirmed run routes the gate to the PGU, sets up and starts the SPGU through the guard, polls ``SPST?``
+to the end, routes back to rest, and the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port; charge
+pumping reads the bulk during every train and its ``data.csv`` is byte-identical to the simulator backend's."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.sim.selector_helpers import recorded_station
 from tests.visa_loop.helpers import (
     VisaWorld,
+    assert_confirmation,
     assert_selectors_restored,
     bus_events,
     ok_commands,
@@ -32,15 +33,16 @@ pytestmark = pytest.mark.spgu
 PULSE_CASES: list[dict[str, Any]] = [
     {"recipe_id": "spgu.pulse_train", "scenario": "fefet_lab",
      "request": {"params": {}, "pin_map": "fefet-sel", "dut_profile": "fefet-lab"},
-     "reasons": ["first_hw_run", "unverified_pin_map", "unverified_topology"]},
+     "reasons": ["unverified_pin_map", "unverified_topology"]},
     {"recipe_id": "spgu.alwg_sequence", "scenario": "fefet_lab",
      "request": {"params": {}, "pin_map": "fefet-sel", "dut_profile": "fefet-lab"},
-     "reasons": ["first_hw_run", "unverified_pin_map", "unverified_topology"]},
+     "reasons": ["unverified_pin_map", "unverified_topology"]},
     {"recipe_id": "mosfet.charge_pumping", "scenario": "nmos_cv",
      "request": {"params": {"frequency": [1e4, 1e5, 1e6]}, "pin_map": "mosfet-cp", "dut_profile": "nmos-cv"},
-     "reasons": ["first_hw_run", "soft_pulse", "unverified_pin_map", "unverified_topology"]},
+     "reasons": ["soft_pulse", "unverified_pin_map", "unverified_topology"]},
 ]
-"""The card example requests (charge pumping on three frequencies to keep the loop short)."""
+"""The card example requests (charge pumping on three frequencies to keep the loop short) and their confirmation
+reasons besides the recipe status's (``STATUS_REASONS``)."""
 
 
 @pytest.mark.parametrize("case", PULSE_CASES, ids=[c["recipe_id"] for c in PULSE_CASES])
@@ -50,8 +52,8 @@ def test_pulse_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world
     bus = world.bus(case["scenario"], chunk_size=16)
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert sorted(validation.confirm_reasons) == case["reasons"]
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case["reasons"])
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
     assert (result.run_id or "").startswith("H")

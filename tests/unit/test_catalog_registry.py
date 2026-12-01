@@ -12,9 +12,11 @@ import yaml
 
 from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.registry import RecipeRegistry, UnknownRecipeError
-from tests.unit.helpers import REPO_ROOT
+from tests.unit.helpers import REPO_ROOT, VALIDATED
 
 RECIPES = REPO_ROOT / "recipes"
+BOTH = ("validated", "validated")
+"""A recipe's ``test_committed_statuses`` entry: a ``VALIDATED`` status, runnable on sim and visa."""
 CORRECTION_RECIPES = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short", "cmu.correction_load")
 RETIRED_IDS = ("cmu.correction", "hspice.compare")
 """The two v1 reserved ids blueprint v2 3 retires (WP8.2: the four cmu.* correction recipes; WP7.7: compact models are
@@ -62,96 +64,99 @@ def test_committed_tree_is_clean() -> None:
         <= set(registry.ids())
     assert not (RECIPES / "reserved").exists() and not set(RETIRED_IDS) & set(registry.ids())
     assert set(V1_RESERVED_IDS) <= set(registry.ids())
-    assert {registry.get(r).status for r in V1_RESERVED_IDS} == {"sim_validated"}
+    assert {registry.get(r).status for r in V1_RESERVED_IDS} <= VALIDATED
 
 
 def test_committed_statuses() -> None:
+    """Each recipe is runnable on both backends and validated (``VALIDATED``: on the simulator, or on hardware once
+    promoted on its reviewed record); the status rule, not ``sim_validated`` itself, so a promotion changes nothing."""
     registry = RecipeRegistry.load(RECIPES, repo_root=REPO_ROOT)
-    status = {r: tuple(registry.get(r).status if registry.runnable(r, b) else "not runnable" for b in ("sim", "visa"))
+    status = {r: tuple(("validated" if registry.get(r).status in VALIDATED else registry.get(r).status)
+                       if registry.runnable(r, b) else "not runnable" for b in ("sim", "visa"))
               for r in registry.ids()}
-    assert status["mosfet.idvg"] == ("sim_validated", "sim_validated")
-    assert status["generic.smu_staircase"] == ("sim_validated", "sim_validated")
-    assert status["system.self_test"] == status["system.self_cal"] == ("sim_validated", "sim_validated")  # WP6.2
+    assert status["mosfet.idvg"] == BOTH
+    assert status["generic.smu_staircase"] == BOTH
+    assert status["system.self_test"] == status["system.self_cal"] == BOTH  # WP6.2
     # validated on the simulator by WP2.2 (tests/integration/test_recipes_*.py); smu_stepped has both code paths
     for recipe_id in ("mosfet.idvd", "mosfet.gate_leakage", "basic.contact_resistor", "basic.diode_iv",
                       "fefet.dual_sweep_mw"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
     # WP7.4: sampling recipes validated on the simulator (tests/integration/test_recipes_sampling.py)
     for recipe_id in ("generic.smu_sampling", "mosfet.id_t_sampling", "reliability.tddb_cvs"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
     assert registry.get("reliability.tddb_cvs").always_confirm == ["destructive"]
     # WP7.1: kind smu_spot (tests/integration/test_recipes_spot.py)
     for recipe_id in ("system.zero_check", "generic.smu_spot", "resistor.kelvin_4w"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "smu_spot"
     assert registry.get("mosfet.idvd").kind == "smu_stepped"
     # WP8.2: kind cmu_correction (tests/integration/test_recipes_cmu_correction.py); always physical_setup
     for recipe_id in CORRECTION_RECIPES:
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "cmu_correction"
         assert registry.get(recipe_id).always_confirm == ["physical_setup"]
     # WP8.3: kind cmu_measure (tests/integration/test_recipes_cv.py)
     for recipe_id in ("cmu.spot", "moscap.cv", "mosfet.cgc_cv", "mosfet.cgd_cv"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "cmu_measure" and registry.get(recipe_id).family == "cmu"
     # WP8.4: the C-V variants of kind cmu_measure (tests/integration/test_recipes_cv_variants.py)
     for recipe_id in ("moscap.cv_ac_level", "moscap.pulsed_cv", "moscap.cf", "moscap.ct", "fecap.cv_butterfly"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "cmu_measure"
     assert registry.get("fecap.cv_butterfly").family == "nvm"
     # WP8.5: QSCV (kind smu_qscv) and the multi-frequency C-V (tests/integration/test_recipes_qscv.py)
-    assert status["moscap.qscv"] == status["moscap.cv_multi_freq"] == ("sim_validated", "sim_validated")
+    assert status["moscap.qscv"] == status["moscap.cv_multi_freq"] == BOTH
     assert (registry.get("moscap.qscv").kind, registry.get("moscap.cv_multi_freq").kind) == ("smu_qscv", "cmu_measure")
     # WP9.2: kind spgu_pulse, mode route_only (tests/integration/test_recipes_selector.py)
-    assert status["system.selector_check"] == ("sim_validated", "sim_validated")
+    assert status["system.selector_check"] == BOTH
     assert registry.get("system.selector_check").kind == "spgu_pulse"
     # WP9.3: kind spgu_pulse, modes pg/alwg (tests/integration/test_recipes_spgu_pulse.py, ..._charge_pumping.py)
     for recipe_id in ("spgu.pulse_train", "spgu.alwg_sequence", "mosfet.charge_pumping"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "spgu_pulse" and registry.get(recipe_id).family == "spgu"
     # WP9.4: kind pulse_read (tests/integration/test_recipes_pulse_read.py); the generic one is always confirmed
     for recipe_id in ("fefet.pulse_write_read", "spgu.program_smu_read"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "pulse_read" and registry.get(recipe_id).family == "nvm"
     assert registry.get("spgu.program_smu_read").always_confirm == ["adhoc_recipe"]
     # WP9.5: the pulse_read schedules grid, cycles with checkpoints, retention (tests/integration/
     # test_recipes_nvm_schedules.py)
     for recipe_id in ("fefet.switching_kinetics", "fefet.endurance", "fefet.retention"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "pulse_read" and registry.get(recipe_id).family == "nvm"
     # WP7.6: kind stress_measure (tests/integration/test_recipes_stress.py); destructive, always confirmed
     for recipe_id in ("reliability.bti_sms", "igzo.bias_stress", "reliability.hci", "reliability.silc"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "stress_measure"
         assert registry.get(recipe_id).always_confirm == ["destructive"]
     # WP7.3: kind smu_pulsed (tests/integration/test_recipes_pulsed.py)
     for recipe_id in ("mosfet.idvg_pulsed", "mosfet.idvd_pulsed", "basic.pulsed_spot", "generic.smu_multi_pulsed"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "smu_pulsed"
     # WP7.5: kind smu_search (tests/integration/test_recipes_search.py); the breakdown recipes are destructive
     for recipe_id in ("mosfet.vth_search", "basic.breakdown_search", "dielectric.bdv"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "smu_search"
     assert registry.get("basic.breakdown_search").always_confirm == registry.get("dielectric.bdv").always_confirm \
         == ["destructive"]
     # WP10.7: wgfmu.fast_bti = kind stress_measure (WGFMU path); the WGFMU library self-test/cal = kind system
     # (tests/integration/test_recipes_fast_bti.py, test_recipes_wgfmu_system.py)
-    assert status["wgfmu.fast_bti"] == ("sim_validated", "sim_validated")
+    assert status["wgfmu.fast_bti"] == BOTH
     assert registry.get("wgfmu.fast_bti").kind == "stress_measure" and registry.get("wgfmu.fast_bti").family == \
         "reliability"
     assert registry.get("wgfmu.fast_bti").always_confirm == ["destructive"]
     for recipe_id, reason in (("system.wgfmu_self_test", "system_self_test"), ("system.wgfmu_self_cal",
                                                                              "system_self_cal")):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "system" and registry.get(recipe_id).always_confirm == [reason]
     # WP10.6: tests/integration/test_recipes_pund.py
     for recipe_id, kind in (("fecap.pund", "wgfmu_waveform"), ("fefet.fast_program_read", "wgfmu_waveform"),
                             ("fecap.endurance_pund", "pulse_read")):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == kind and registry.get(recipe_id).family == "nvm"
     # WP10.4: kind wgfmu_waveform (tests/integration/test_recipes_wgfmu.py)
     for recipe_id in WGFMU_RECIPES:
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
         assert registry.get(recipe_id).kind == "wgfmu_waveform" and registry.get(recipe_id).family == "wgfmu"
     cards = {"mosfet.idvg": "smu/mosfet-idvg", "mosfet.idvd": "smu/mosfet-idvd",
              "mosfet.gate_leakage": "smu/gate-leakage", "basic.contact_resistor": "smu/contact-resistor-check",
@@ -196,7 +201,7 @@ def test_committed_statuses() -> None:
     # WP2.5: the six first test cards; WP5.10: family folders + the system card; WP7.2: the sweep recipes
     for recipe_id in ("basic.iv_force_i", "mosfet.idvg_family", "mosfet.idvg_sync", "mosfet.body_effect",
                       "generic.smu_multi_sweep"):
-        assert status[recipe_id] == ("sim_validated", "sim_validated"), recipe_id
+        assert status[recipe_id] == BOTH, recipe_id
     for recipe_id in registry.ids():
         expected = f".agents/skills/b1500-test/cards/{cards[recipe_id]}.md" if recipe_id in cards else None
         assert registry.get(recipe_id).card == expected, recipe_id

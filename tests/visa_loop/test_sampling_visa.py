@@ -2,11 +2,11 @@
 -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
 
 Each recipe runs its card example request through ``B1500Service`` as on the lab PC: ``validate_plan`` asks for
-``first_hw_run`` (plus the recipe's own reasons: ``destructive``/``long_run`` for TDDB, ``adhoc_recipe`` for the
-generic recipe) and the confirmed run completes with its cleanup verified by ``LOP?`` (and the ``LOP?`` positive
-control after ``CN``), the bus opened, locked, unlocked and closed inside the transaction, the data read in several
-VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request. The TDDB case
-also runs asynchronously over VISA: one bus session for its chain of ``MM 10`` blocks, aborted at breakdown.
+``first_hw_run`` until the recipe is promoted (plus the recipe's own reasons, ``reasons``: ``destructive``/``long_run``
+for TDDB, ``adhoc_recipe`` for the generic recipe) and the run completes with its cleanup verified by ``LOP?`` (and the
+``LOP?`` positive control after ``CN``), the bus opened, locked, unlocked and closed inside the transaction, the data
+read in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request. The
+TDDB case also runs asynchronously over VISA: one bus session for its chain of ``MM 10`` blocks, aborted at breakdown.
 """
 
 from __future__ import annotations
@@ -21,7 +21,13 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.service import B1500Service
 from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import VisaWorld, assert_selectors_restored, bus_events, without_switch_traffic
+from tests.visa_loop.helpers import (
+    VisaWorld,
+    assert_confirmation,
+    assert_selectors_restored,
+    bus_events,
+    without_switch_traffic,
+)
 
 pytestmark = pytest.mark.smu
 
@@ -32,18 +38,19 @@ GENERIC_CONFIG: dict[str, Any] = {
         "stress": {"max_abs_v": 2.0, "max_abs_i": 1e-3}, "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-3}}},
 }
 SAMPLING_CASES: list[dict[str, Any]] = [
-    {"recipe_id": "mosfet.id_t_sampling", "scenario": "igzo_transient", "reasons": ["first_hw_run"],
+    {"recipe_id": "mosfet.id_t_sampling", "scenario": "igzo_transient", "reasons": [],
      "request": {"params": {"vd": 0.1, "points": 2001}, "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}},
     {"recipe_id": "generic.smu_sampling", "scenario": "resistor_100k", "config": GENERIC_CONFIG,
-     "reasons": ["adhoc_recipe", "first_hw_run"],
+     "reasons": ["adhoc_recipe"],
      "request": {"params": {"bias": 1.0, "points": 501}, "pin_map": "generic-sampling-2t",
                  "dut_profile": "generic-sampling-2t"}},
     {"recipe_id": "reliability.tddb_cvs", "scenario": "dielectric_tddb",
-     "reasons": ["destructive", "first_hw_run", "long_run"],
+     "reasons": ["destructive", "long_run"],
      "request": {"params": {"v_stress": 5.5, "duration": 600.0}, "pin_map": "mosfet-4t",
                  "dut_profile": "dielectric-generic"}},
 ]
-"""The card example requests (the id_t one shortened to 2,001 samples to keep the suite fast)."""
+"""The card example requests (the id_t one shortened to 2,001 samples to keep the suite fast) and their confirmation
+reasons besides the recipe status's (``STATUS_REASONS``)."""
 
 
 def run_to_end(service: B1500Service, case: dict[str, Any]) -> tuple[Any, RunSummary]:
@@ -81,8 +88,8 @@ def test_sampling_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
     bus = world.bus(case["scenario"], chunk_size=CHUNK)
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert sorted(validation.confirm_reasons) == case["reasons"]
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case["reasons"])
     assert result.ok and result.outcome in ("completed", "completed_with_flags"), result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"

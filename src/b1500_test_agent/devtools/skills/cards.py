@@ -1,7 +1,8 @@
 """Test cards: family folders, the ten sections, the frontmatter link graph (recipes, family, modules, routes,
 bring-up stage, knowledge, manual, runbooks, status), the section-4 parameter table and example plan (validated on
 the simulator with ``B1500Service.validate_plan``), and the recipe side of the card graph (every runnable recipe has
-a card).
+a card). A card's ``status`` is the lowest status of its recipes (``card_status_problem``): a recipe is promoted to
+``hw_validated`` on its own reviewed record, and the card follows once its last recipe is promoted.
 
 A capacitance example plan (``cmu_measure``) validated in a fresh data folder is blocked by R-CORR-01 alone (no
 correction records yet): the lint then runs the policy-required correction recipes with the plan's pin map on the
@@ -16,7 +17,9 @@ import os
 import posixpath
 import shutil
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Final
 
 import yaml
 from pydantic import ValidationError
@@ -61,6 +64,8 @@ from b1500_test_agent.service import B1500Service
 EXAMPLE_PLAN_INFO = frozenset({"yaml", "yml"})
 HW_RECORD = "validation/hw/{recipe}.yaml"
 """Repository path of a recipe's reviewed hardware validation record (blueprint v2 7.1); section 10 names it."""
+STATUS_ORDER: Final[tuple[str, ...]] = ("draft", "sim_validated", "hw_validated")
+"""Recipe and card statuses from the lowest to the highest (``models.common.ValidationStatus``)."""
 
 
 def check_sections(lint: Lint, doc: MarkdownDoc, sections: tuple[str, ...] = CARD_SECTIONS, what: str = "card",
@@ -190,9 +195,9 @@ def check_card(lint: Lint, path: Path, registry: RecipeRegistry, entry_dir: Path
         if recipe.family != front.family:
             lint.add("card_recipe", path, f"recipe {recipe_id} has family {recipe.family}, the card {front.family} "
                                           "(a card holds recipes of its own family)", 1)
-        if recipe.status != front.status:
-            lint.add("card_status", path, f"status {front.status} differs from recipe {recipe_id}'s status "
-                                          f"({recipe.status})", 1)
+    problem = card_status_problem(front.status, recipes)
+    if problem:
+        lint.add("card_status", path, problem, 1)
     check_analysis(lint, path, front, registry)
     check_device_types(lint, path, front, recipes)
     check_modules_and_routes(lint, path, front, recipes, registry)
@@ -282,6 +287,23 @@ def analysis_example_problem(recipe_id: str, front: CardFrontmatter, registry: R
     if misfits:
         return f"the card's analysis methods {misfits} do not apply to example plan recipe {recipe_id}"
     return None
+
+
+def lowest_status(statuses: Iterable[str]) -> str:
+    """The lowest of ``statuses`` in ``STATUS_ORDER`` (``draft`` < ``sim_validated`` < ``hw_validated``)."""
+    return min(statuses, key=STATUS_ORDER.index)
+
+
+def card_status_problem(status: str, recipes: list[Recipe]) -> str | None:
+    """A card's ``status`` is the lowest status of its recipes, so recipes promoted one at a time leave the card at
+    the status of the ones not promoted yet (``None``: no problem; a card without recipes has no rule)."""
+    if not recipes:
+        return None
+    lowest = lowest_status(r.status for r in recipes)
+    if status == lowest:
+        return None
+    holding = ", ".join(r.id for r in recipes if r.status == lowest)
+    return f"status {status} is not the lowest status of its recipes: {lowest} ({holding})"
 
 
 def check_device_types(lint: Lint, path: Path, front: CardFrontmatter, recipes: list[Recipe]) -> None:

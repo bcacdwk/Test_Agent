@@ -1,8 +1,9 @@
 """CMU module closure (WP8.6, blueprint v2 10 intro "Per-module closure AC", 3.2, 6.1, 7.4): every recipe of the §3.2
-catalogue (MFCMU + SCUU + QSCV) is registered and ``sim_validated`` (its integration test against model truth passed
-in its WP), the ``cmu`` family listing has no other status, every carded recipe sits on bring-up stage L6 and the L6
-stage file runs it with at least one check (so the stage drafts one record per recipe), the CMU runbooks of §6.1
-exist and the cards point to them, and the CMU analysis methods are all implemented."""
+catalogue (MFCMU + SCUU + QSCV) is registered and validated (``sim_validated``: its integration test against model
+truth passed in its WP; ``hw_validated`` once its reviewed record promotes it), the ``cmu`` family listing has no other
+status, every carded recipe sits on bring-up stage L6 and the L6 stage file runs it with at least one check (so the
+stage drafts one record per recipe), the CMU runbooks of §6.1 exist and the cards point to them, and the CMU analysis
+methods are all implemented."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
 from tests.integration.helpers import REPO_ROOT, World
 from tests.integration.test_recipes_cv import MOSCAP, moscap_truth, value
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.cmu
 
@@ -51,21 +53,21 @@ def _front(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
 
 
-def test_every_section_3_2_recipe_is_sim_validated(registry: RecipeRegistry) -> None:
+def test_every_section_3_2_recipe_is_validated(registry: RecipeRegistry) -> None:
     assert len(SECTION_3_2) == 15 and len(set(SECTION_3_2)) == 15
-    assert {r: registry.get(r).status for r in SECTION_3_2} == {r: "sim_validated" for r in SECTION_3_2}
+    assert {r: registry.get(r).status for r in SECTION_3_2 if registry.get(r).status not in VALIDATED} == {}
     assert all(registry.runnable(r, backend) for r in SECTION_3_2 for backend in ("sim", "visa"))
     assert "cmu.correction" not in registry.ids()  # the v1 reserved id, retired by WP8.2
 
 
-def test_recipes_family_cmu_lists_only_sim_validated_recipes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recipes_family_cmu_lists_only_validated_recipes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     for name, setting in world.env().items():
         monkeypatch.setenv(name, setting)
     result = CliRunner().invoke(app, ["recipes", "--family", "cmu", "--json"])
     assert result.exit_code == 0, result.output
     listing = yaml.safe_load(result.stdout)
     statuses = {entry["id"]: entry["status"] for entry in listing["recipes"]}
-    assert statuses and set(statuses.values()) == {"sim_validated"}, statuses
+    assert statuses and set(statuses.values()) <= VALIDATED, statuses
     assert set(statuses) == set(SECTION_3_2) - {"fecap.cv_butterfly"}  # family nvm (card nvm/fecap-cv-butterfly)
 
 

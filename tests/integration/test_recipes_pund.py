@@ -36,6 +36,7 @@ from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.async_helpers import assert_async_invariant, partial_rows, progress_of
 from tests.integration.helpers import REPO_ROOT, World
 from tests.integration.test_async_cancel import abort_at
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.wgfmu
 
@@ -335,6 +336,6 @@ def test_wgfmu_retention_reads_follow_the_log_decay(world: World) -> None:
 
 
 @pytest.mark.parametrize("recipe_id", sorted(REQUESTS))
-def test_the_recipe_is_sim_validated(recipe_id: str, world: World) -> None:
+def test_the_recipe_is_validated(recipe_id: str, world: World) -> None:
     listing = {r.id: r for r in world.service().list_recipes(family="nvm").recipes}  # type: ignore[union-attr]
-    assert listing[recipe_id].status == "sim_validated", recipe_id
+    assert listing[recipe_id].status in VALIDATED, recipe_id

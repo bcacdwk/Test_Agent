@@ -1,8 +1,9 @@
 """HV-SPGU + 16440A closure (WP9.6, blueprint v2 10 intro "Per-module closure AC", 3.3, 7.4, 8.2): every recipe of the
-§3.3 catalogue is registered and ``sim_validated`` (its integration test against model truth passed in its WP), the
-``spgu`` family listing and the nvm pulse rows have no ``not_implemented`` entry left, every recipe's card sits on the
-bring-up stage §3.3 names and that stage file runs it, the module's analysis methods are implemented, its coverage
-ledger rows are closed and its acceptance scenarios (S12, the rewritten S3) are runnable while v1's S3 is gone."""
+§3.3 catalogue is registered and validated (``sim_validated``: its integration test against model truth passed in its
+WP; ``hw_validated`` once its reviewed record promotes it), the ``spgu`` family listing and the nvm pulse rows have
+no ``not_implemented`` entry left, every recipe's card sits on the bring-up stage §3.3 names and that stage file runs
+it, the module's analysis methods are implemented, its coverage ledger rows are closed and its acceptance scenarios
+(S12, the rewritten S3) are runnable while v1's S3 is gone."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
 from tests.integration.helpers import REPO_ROOT, World
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.spgu
 
@@ -47,9 +49,9 @@ def registry() -> RecipeRegistry:
     return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 
 
-def test_every_section_3_3_recipe_is_sim_validated_with_its_kind_and_card(registry: RecipeRegistry) -> None:
+def test_every_section_3_3_recipe_is_validated_with_its_kind_and_card(registry: RecipeRegistry) -> None:
     assert len(SECTION_3_3) == 9
-    assert {r: registry.get(r).status for r in SECTION_3_3} == {r: "sim_validated" for r in SECTION_3_3}
+    assert {r: registry.get(r).status for r in SECTION_3_3 if registry.get(r).status not in VALIDATED} == {}
     assert all(registry.runnable(r, backend) for r in SECTION_3_3 for backend in ("sim", "visa"))
     for recipe_id, (kind, card, _stage) in SECTION_3_3.items():
         recipe = registry.get(recipe_id)
@@ -65,19 +67,19 @@ def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict
     return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
 
 
-def test_recipes_family_spgu_lists_only_sim_validated_section_3_3_recipes(world: World,
-                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recipes_family_spgu_lists_only_validated_section_3_3_recipes(world: World,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     listing = _listing(world, monkeypatch, "spgu")
     assert set(listing) == {"system.selector_check", "spgu.pulse_train", "spgu.alwg_sequence",
                             "mosfet.charge_pumping"}
-    assert {entry["status"] for entry in listing.values()} == {"sim_validated"}
+    assert {entry["status"] for entry in listing.values()} <= VALIDATED
 
 
-def test_the_nvm_pulse_rows_of_section_3_3_are_sim_validated(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_nvm_pulse_rows_of_section_3_3_are_validated(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     listing = _listing(world, monkeypatch, "nvm")
     pulse_rows = {r for r, (kind, _card, _stage) in SECTION_3_3.items() if kind == "pulse_read"}
     assert pulse_rows <= set(listing)
-    assert {r: listing[r]["status"] for r in pulse_rows} == {r: "sim_validated" for r in pulse_rows}
+    assert {r: listing[r]["status"] for r in pulse_rows if listing[r]["status"] not in VALIDATED} == {}
     # WP10.6: fecap.endurance_pund is the WGFMU path of pulse_read (blueprint v2 3.4, not an HV-SPGU row)
     assert {r for r, entry in listing.items() if entry["kind"] == "pulse_read"} == pulse_rows | WGFMU_PULSE_READ
 

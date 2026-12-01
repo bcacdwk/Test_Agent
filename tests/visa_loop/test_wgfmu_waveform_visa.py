@@ -3,12 +3,12 @@
 ``WgfmuDll`` over the fake ABI (``LoopWgfmuLibrary``: ``SimWgfmu`` on the loop's instrument; its online calls fail
 while any VISA session holds the exclusive lock, as the lab's VISA would).
 
-Each recipe runs its card request (``WAVEFORM_CASES``) through ``B1500Service`` as on the lab PC: ``validate_plan``
-asks for ``first_hw_run`` and ``unverified_topology`` (the example RSUs), the confirmed run completes with its
-cleanup verified on the hardware path (``LOP?`` and a complete WGFMU safe state), the library ran only while the FLEX
-link's exclusive lock was released and the transaction locked again afterwards (ATV-14), every WGFMU channel ends
-disconnected and idle, and the table equals the simulator backend's for the same request. The body-bias case also
-switches an SMU on over FLEX inside the same transaction (``LOP?`` positive control before its level).
+Each recipe runs its card request (``WAVEFORM_CASES``) through ``B1500Service`` as on the lab PC: ``validate_plan`` asks
+for ``unverified_topology`` (the example RSUs) and ``first_hw_run`` until the recipe is promoted, the confirmed run
+completes with its cleanup verified on the hardware path (``LOP?`` and a complete WGFMU safe state), the library ran
+only while the FLEX link's exclusive lock was released and the transaction locked again afterwards (ATV-14), every WGFMU
+channel ends disconnected and idle, and the table equals the simulator backend's for the same request. The body-bias
+case also switches an SMU on over FLEX inside the same transaction (``LOP?`` positive control before its level).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import VisaWorld, bus_events, without_switch_traffic
+from tests.visa_loop.helpers import VisaWorld, assert_confirmation, bus_events, without_switch_traffic
 from tests.visa_loop.loop import LoopWgfmuLibrary
 from tests.visa_loop.test_sampling_visa import run_to_end
 
@@ -81,8 +81,8 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[s
     bus = world.bus(case["scenario"])
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert set(validation.confirm_reasons) == set(case.get("reasons", {"first_hw_run", "unverified_topology"}))
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case.get("reasons", {"unverified_topology"}))
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"

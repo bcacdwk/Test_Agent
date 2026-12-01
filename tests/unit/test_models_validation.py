@@ -3,6 +3,7 @@ record invariants (hardware runs only, reviewed records dated), the definition d
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -107,9 +108,13 @@ def test_definition_digest_ignores_status_provenance_card_and_comments() -> None
     """More in ``tests/unit/test_recipe_digest.py`` (schema independence, every key, the encoding)."""
     raw = (ROOT / "recipes" / "mosfet" / "idvg.yaml").read_text(encoding="utf-8")
     base = _definition_digest(raw)
-    promoted = ("# promoted\n" + raw).replace("status: sim_validated", "status: hw_validated").replace(
-        "validation_runs: []", f"validation_runs: [{H}]").replace(
-        "card: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md", "card: null")
+    # the promotion edits, whatever the committed status and runs are: another status, other runs, no card
+    status = "draft" if "\nstatus: hw_validated\n" in raw else "hw_validated"
+    promoted, edits = re.subn(r"(?m)^status: \w+$", f"status: {status}", "# promoted\n" + raw)
+    runs_line = f"validation_runs: [{H}, H20261202T101500Z-3c4d]"
+    promoted, runs = re.subn(r"validation_runs: \[[^\]\n]*\]", runs_line, promoted)
+    promoted, cards = re.subn(r"(?m)^card: .+$", "card: null", promoted)
+    assert (edits, runs, cards) == (1, 1, 1)
     assert _definition_digest(promoted) == base
     changed = raw.replace("default: 0.05", "default: 0.1", 1)
     assert changed != raw and _definition_digest(changed) != base

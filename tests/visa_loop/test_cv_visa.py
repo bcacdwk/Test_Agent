@@ -3,14 +3,14 @@
 
 Each ``CV_CASES`` request (the card example) runs through ``B1500Service`` exactly as on the lab PC, after the
 phase/open/short corrections of its pin map (R-CORR-01; each confirmed with its summary). Every run is
-``needs_confirmation`` (``first_hw_run`` + ``unverified_pin_map``), completes with the ``LOP?`` positive control on
-the switched-on slots (the MFCMU, and the source SMU of ``mosfet.cgd_cv``), verifies its cleanup with ``LOP?``,
-lives in one bus session per transaction, reads its blocks through small VISA chunks, and writes the same
-``data.csv`` bytes as the same request on backend sim. Not in ``MEASUREMENT_CASES``/``DATA_CASES``: those run a
+``needs_confirmation`` (``unverified_pin_map``, plus ``first_hw_run`` until the recipe is promoted), completes with the
+``LOP?`` positive control on the switched-on slots (the MFCMU, and the source SMU of ``mosfet.cgd_cv``), verifies its
+cleanup with ``LOP?``, lives in one bus session per transaction, reads its blocks through small VISA chunks, and writes
+the same ``data.csv`` bytes as the same request on backend sim. Not in ``MEASUREMENT_CASES``/``DATA_CASES``: those run a
 request on a fresh instrument, which R-CORR-01 blocks for every capacitance plan. WP8.5: ``moscap_dit`` has an SCUU on
-CMU1 (one landing for QSCV and C-V), so its cases use pin map ``moscap-scuu`` with a station profile that records
-SCUU1 present (R-ROUTE-01 on hardware): ``SSP 7,4`` connects the MFCMU instead of ``CN`` (error 323), the positive
-control covers the MFCMU and the run part starts at that ``SSP``.
+CMU1 (one landing for QSCV and C-V), so its cases use pin map ``moscap-scuu`` with a station profile that records SCUU1
+present (R-ROUTE-01 on hardware): ``SSP 7,4`` connects the MFCMU instead of ``CN`` (error 323), the positive control
+covers the MFCMU and the run part starts at that ``SSP``.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
 from b1500_test_agent.service import B1500Service
 from tests.integration.helpers import REPO_ROOT, make_world
-from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case
+from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case, status_reasons
 
 pytestmark = pytest.mark.cmu
 
@@ -107,7 +107,7 @@ def test_cv_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
     correct(service, case["request"]["pin_map"], case.get("corrections"))
     validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
     assert validation.backend == "visa" and not validation.simulated and validation.tier == "needs_confirmation"
-    assert {"first_hw_run", "unverified_pin_map"} <= set(validation.confirm_reasons)
+    assert {"unverified_pin_map", *status_reasons(case["recipe_id"])} <= set(validation.confirm_reasons)
     result = run_case(service, case)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and result.run_id.startswith("H")  # type: ignore[union-attr]

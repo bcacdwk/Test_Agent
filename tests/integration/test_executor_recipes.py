@@ -12,6 +12,7 @@ from b1500_test_agent.analysis import load_run
 from b1500_test_agent.analysis.dataset import find_run
 from b1500_test_agent.archive import read_audit
 from tests.integration.helpers import World, plan, run
+from tests.unit.helpers import VALIDATED
 
 
 @pytest.mark.parametrize(("recipe_id", "reason", "query"), [
@@ -40,7 +41,7 @@ def test_system_recipes_are_implemented_on_hardware_too(world: World) -> None:
     """WP6.2: kind ``system`` has a visa code path (run end to end in ``tests/visa_loop/test_recipes.py``)."""
     registry = world.executor().registry()
     for recipe_id in ("system.self_test", "system.self_cal"):
-        assert registry.get(recipe_id).status == "sim_validated"
+        assert registry.get(recipe_id).status in VALIDATED
         assert registry.runnable(recipe_id, "visa") and registry.runnable(recipe_id, "sim")
 
 

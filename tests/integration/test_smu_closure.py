@@ -1,7 +1,8 @@
 """SMU module closure (WP7.7, blueprint v2 10 intro "Per-module closure AC", 3.1, 7.4): every recipe of the §3.1
-catalogue is registered and ``sim_validated`` (its integration test against model truth passed in its WP), the
-``smu`` family listing has no reserved entry left (``hspice.compare`` retired), every carded recipe sits on
-the bring-up stage §3.1 names and that stage file runs it, and the SMU analysis methods are all implemented."""
+catalogue is registered and validated (``sim_validated``: its integration test against model truth passed in its
+WP; ``hw_validated`` once its reviewed record promotes it), the ``smu`` family listing has no reserved entry left
+(``hspice.compare`` retired), every carded recipe sits on the bring-up stage §3.1 names and that stage file runs it,
+and the SMU analysis methods are all implemented."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from b1500_test_agent.analysis.registry import methods_for
 from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from tests.integration.helpers import REPO_ROOT, World
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.smu
 
@@ -38,21 +40,21 @@ def registry() -> RecipeRegistry:
     return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 
 
-def test_every_section_3_1_recipe_is_sim_validated(registry: RecipeRegistry) -> None:
+def test_every_section_3_1_recipe_is_validated(registry: RecipeRegistry) -> None:
     assert len(SECTION_3_1) == 31
-    assert {r: registry.get(r).status for r in SECTION_3_1} == {r: "sim_validated" for r in SECTION_3_1}
+    assert {r: registry.get(r).status for r in SECTION_3_1 if registry.get(r).status not in VALIDATED} == {}
     assert all(registry.runnable(r, backend) for r in SECTION_3_1 for backend in ("sim", "visa"))
     assert "hspice.compare" not in registry.ids()  # retired by WP7.7 (compact models are analysis methods)
 
 
-def test_recipes_family_smu_lists_only_sim_validated_recipes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recipes_family_smu_lists_only_validated_recipes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     for name, value in world.env().items():
         monkeypatch.setenv(name, value)
     result = CliRunner().invoke(app, ["recipes", "--family", "smu", "--json"])
     assert result.exit_code == 0, result.output
     listing = yaml.safe_load(result.stdout)
     statuses = {entry["id"]: entry["status"] for entry in listing["recipes"]}
-    assert statuses and set(statuses.values()) == {"sim_validated"}, statuses
+    assert statuses and set(statuses.values()) <= VALIDATED, statuses
     assert set(statuses) <= set(SECTION_3_1) and "mosfet.idvg" in statuses
 
 

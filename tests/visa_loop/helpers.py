@@ -12,8 +12,9 @@ library probe and session run as on the lab PC (WP10.2).
 
 from __future__ import annotations
 
+import functools
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,42 @@ from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
 from tests.wgfmu_abi.pe_builder import write_dll
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+STATUS_REASONS: dict[str, frozenset[str]] = {
+    "draft": frozenset({"draft_recipe"}), "sim_validated": frozenset({"first_hw_run"}), "hw_validated": frozenset()}
+"""The confirmation reason a recipe's own status gives each of its plans on backend visa (rule R-REC-01): a human
+confirms every run until a reviewed hardware record promotes the recipe to ``hw_validated``
+(``validation/hw/README.md``). The suite derives expected reasons and tiers from the recipe's status, so a promotion
+changes no test."""
+STATUS_REASON_NAMES: frozenset[str] = frozenset().union(*STATUS_REASONS.values())
+"""Every reason ``STATUS_REASONS`` gives; a plan's reasons hold exactly its recipe's ones of these."""
+
+
+@functools.cache
+def committed_registry() -> RecipeRegistry:
+    """The committed recipes (``recipes/``), loaded once."""
+    return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
+
+
+def status_reasons(recipe_id: str, registry: RecipeRegistry | None = None) -> frozenset[str]:
+    """``STATUS_REASONS`` of the status ``recipe_id`` has in ``registry`` (default: the committed recipes)."""
+    return STATUS_REASONS[(registry or committed_registry()).get(recipe_id).status]
+
+
+def expected_tier(reasons: Iterable[str]) -> str:
+    """The tier of a plan that is not blocked and whose confirmation reasons are ``reasons``."""
+    return "needs_confirmation" if set(reasons) else "ok"
+
+
+def assert_confirmation(validation: Any, recipe_id: str, others: Iterable[str],
+                        registry: RecipeRegistry | None = None) -> None:
+    """A plan's confirmation reasons are exactly ``others`` (the request's own) plus those of its recipe's status in
+    ``registry`` (``STATUS_REASONS``; default: the committed recipes), and its tier follows from them (``ok`` once
+    nothing is left to confirm)."""
+    expected = {*others, *status_reasons(recipe_id, registry)}
+    assert set(validation.confirm_reasons) == expected, (validation.confirm_reasons, validation.message)
+    assert validation.tier == expected_tier(expected), validation.message
+
 
 SPOT_CASES: list[dict[str, Any]] = [
     {"recipe_id": "system.zero_check", "scenario": "lab_station", "source": "card zero-check", "chunk": 8,

@@ -47,7 +47,8 @@ Checks (problem ``code`` in brackets)
   canonical citations of catalog documents [``frontmatter``, ``citation``]; card ``knowledge`` entries
   ``knowledge/<file>.md#<heading-id>`` exist [``card_knowledge``]; card ``debug`` ids are
   ``b1500-debug/runbooks/<id>.md`` files [``card_debug``]; every recipe ``analysis_defaults`` method exists in
-  ``ANALYSIS_METHODS`` [``analysis_method``]; card ``status`` equals each recipe's status [``card_status``].
+  ``ANALYSIS_METHODS`` [``analysis_method``]; card ``status`` is the lowest status of its recipes
+  (``draft`` < ``sim_validated`` < ``hw_validated``) [``card_status``].
 - Card index [``card_index``] (``index``): ``cards/README.md`` equals the text ``b1500 dev gen-index`` generates from
   the card frontmatter and the registry (skipped with a note while a card's frontmatter is invalid).
 - Bring-up skill [``stage``] (``stages``): ``stages/_TEMPLATE.md`` has the six numbered sections of

@@ -44,6 +44,7 @@ from tests.integration.sweep_cases import (
     pg_table_3_13,
     use_two_resistors,
 )
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.smu
 
@@ -376,6 +377,6 @@ def test_multi_channel_sweep_mixes_voltage_and_current_sources(world: World) -> 
     assert np.allclose(table["a_I"], table["a_V"] / R_A, rtol=1e-3)
 
 
-def test_the_five_recipes_are_sim_validated(world: World) -> None:
+def test_the_five_recipes_are_validated(world: World) -> None:
     registry = world.executor().registry()
-    assert [registry.get(c["recipe_id"]).status for c in CASES] == ["sim_validated"] * 5
+    assert len(CASES) == 5 and {registry.get(c["recipe_id"]).status for c in CASES} <= VALIDATED

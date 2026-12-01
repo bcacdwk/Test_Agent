@@ -10,6 +10,10 @@ from pydantic import BaseModel
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = REPO_ROOT / "config"
+VALIDATED: frozenset[str] = frozenset({"sim_validated", "hw_validated"})
+"""The status of a committed recipe: validated on the simulator against model truth (``sim_validated``), and on
+hardware once a reviewed record promotes it (``hw_validated`` iff ``validation/hw/<recipe_id>.yaml``, enforced by
+``b1500 dev recipe-check``). Tests assert this rule, never ``sim_validated`` itself, so a promotion changes no test."""
 
 
 def write_yaml(path: Path, data: Any) -> Path:

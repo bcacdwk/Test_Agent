@@ -19,6 +19,7 @@ from b1500_test_agent.models.routing import SELECTOR_SETTLE_S, Route
 from b1500_test_agent.models.station import StationProfile
 from tests.sim.helpers import REPO_ROOT
 from tests.sim.selector_helpers import SEL1, SEL2, recorded_station
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.spgu
 
@@ -37,7 +38,7 @@ def params(**values: Any) -> dict[str, Quantity]:
 def test_the_kind_is_registered_on_both_backends() -> None:
     assert isinstance(default_kinds()["spgu_pulse"], SpguPulseKind)
     assert KIND.implemented_on == frozenset({"sim", "visa"})
-    assert REGISTRY.get("system.selector_check").status == "sim_validated"
+    assert REGISTRY.get("system.selector_check").status in VALIDATED
     assert REGISTRY.runnable("system.selector_check", "visa")
 
 

@@ -21,7 +21,7 @@ from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.transport.sim.format import Element
-from tests.unit.helpers import REPO_ROOT
+from tests.unit.helpers import REPO_ROOT, VALIDATED
 from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map
 
 pytestmark = pytest.mark.smu
@@ -56,7 +56,7 @@ def test_registered_for_sim_and_visa() -> None:
     kind = default_kinds()["smu_sampling"]
     assert isinstance(kind, SmuSamplingKind) and kind.implemented_on == {"sim", "visa"}
     for recipe_id in ("generic.smu_sampling", "mosfet.id_t_sampling", "reliability.tddb_cvs"):
-        assert REGISTRY.get(recipe_id).status == "sim_validated" and REGISTRY.runnable(recipe_id, "sim")
+        assert REGISTRY.get(recipe_id).status in VALIDATED and REGISTRY.runnable(recipe_id, "sim")
 
 
 def test_id_t_sampling_defaults_compile_to_one_block_like_the_lab_script() -> None:

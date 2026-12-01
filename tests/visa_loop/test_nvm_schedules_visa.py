@@ -3,10 +3,10 @@
 wake-up pre-cycles), ``fefet.endurance`` (1,000 cycles: three-level cycling bursts between log checkpoints) and
 ``fefet.retention`` (MM 10 holds between the reads), each with the station's selector wiring recorded (bring-up L7).
 
-Every plan needs ``first_hw_run`` besides the unverified topology/pin map; the confirmed run routes the gate to the
-PGU for every pulse operation or burst and back to the SMU for every read, then to rest, each route read back; the
-cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and ``data.csv`` is byte-identical to the simulator
-backend's (the same plan and scenario)."""
+Every plan needs the unverified topology/pin map confirmed, plus ``first_hw_run`` until the recipe is promoted; the
+confirmed run routes the gate to the PGU for every pulse operation or burst and back to the SMU for every read, then to
+rest, each route read back; the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and ``data.csv`` is
+byte-identical to the simulator backend's (the same plan and scenario)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from tests.sim.pulse_read_helpers import AT_REST
 from tests.sim.selector_helpers import recorded_station
 from tests.visa_loop.helpers import (
     VisaWorld,
+    assert_confirmation,
     assert_selectors_restored,
     bus_events,
     ok_commands,
@@ -32,7 +33,8 @@ from tests.visa_loop.test_sampling_visa import run_to_end
 pytestmark = pytest.mark.spgu
 
 REQUEST = {"pin_map": "fefet-sel", "dut_profile": "fefet-lab"}
-REASONS = ["first_hw_run", "unverified_pin_map", "unverified_topology"]
+REASONS = ["unverified_pin_map", "unverified_topology"]
+"""The confirmation reasons of every case besides the recipe status's (``STATUS_REASONS``)."""
 NVM_CASES: list[dict[str, Any]] = [
     {"recipe_id": "fefet.switching_kinetics", "scenario": "fefet_lab",
      "request": {"params": {"amplitudes": [3.6, 4.4], "widths": [1e-8, 1e-7, 1e-6, 1e-5], "precycles": 100},
@@ -69,8 +71,8 @@ def test_nvm_schedule_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any]
     bus = world.bus(case["scenario"], chunk_size=16)
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert sorted(validation.confirm_reasons) == case["reasons"]
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case["reasons"])
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
     assert bus_events(world.run_events(result.run_id or "")) == [

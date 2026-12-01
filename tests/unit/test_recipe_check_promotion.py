@@ -20,6 +20,7 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.recipe_check import check_recipes, format_report
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
+from tests.unit.helpers import VALIDATED
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "validation" / "hw_validated_without_record"
@@ -143,8 +144,28 @@ def test_a_reviewed_record_of_an_unpromoted_recipe_is_a_note(tmp_path: Path) -> 
                                           "sim_validated recipe: promotion pending")]
 
 
+def test_committed_statuses_follow_the_promotion_rule() -> None:
+    """The status rule other tests assert instead of pinning ``sim_validated``, on the committed tree: every recipe is
+    validated (``VALIDATED``), a ``hw_validated`` one has its reviewed, passing record in ``validation/hw/`` with the
+    current digest, and a reviewed record of a recipe not promoted yet is a note (promotion pending)."""
+    report = check_recipes()
+    assert report.ok, report.problems
+    assert {r.status for r in report.recipes} <= VALIDATED
+    reviewed = {row.key for row in report.records if not row.problems}
+    for row in report.recipes:
+        if row.status == "hw_validated":
+            assert row.id in reviewed and row.record == f"validation/hw/{row.id}.yaml", row.id
+        elif row.record is not None:
+            assert f"{row.record} is a reviewed record of a {row.status} recipe: promotion pending" in " ".join(
+                report.notes), row.id
+
+
 def test_the_repository_holds_no_hardware_record() -> None:
-    """Guardrail 6: until the owner's hardware session ``validation/hw/`` holds only its README."""
+    """Guardrail 6: until the owner's hardware session ``validation/hw/`` holds only its README, and no recipe is
+    ``hw_validated``. A tripwire with an end: it retires with the first reviewed record. The change that commits that
+    record (after the owner's review and transfer at M12, ``validation/hw/README.md``) deletes this test; from then on
+    ``b1500 dev recipe-check`` (``hw_validated`` iff a reviewed, passing record with the current digest; the rule tests
+    above) checks every record, and no other test pins a recipe's status."""
     assert sorted(p.name for p in (ROOT / "validation" / "hw").iterdir()) == ["README.md"]
     report = check_recipes()
     assert report.ok and report.records == [] and report.validation_dir == "validation/hw"

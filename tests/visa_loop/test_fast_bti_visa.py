@@ -3,15 +3,17 @@
 ABI (``LoopWgfmuLibrary``; its online calls fail while a VISA session holds the exclusive lock, as the lab's VISA
 would).
 
-- Fast BTI (scenario ``nmos_bti``, pin map ``mosfet-wgfmu``): ``destructive`` + ``first_hw_run`` +
-  ``unverified_topology``; every WGFMU execution runs with the FLEX lock released and the transaction locks again;
-  the cleanup is verified on the hardware path (``LOP?`` and a complete WGFMU safe state), every WGFMU channel ends
-  disconnected and idle, the RSUs back on their rest path; the table equals the simulator backend's.
+- Fast BTI (scenario ``nmos_bti``, pin map ``mosfet-wgfmu``): ``destructive`` + ``unverified_topology`` (+
+  ``first_hw_run`` until the recipe is promoted); every WGFMU execution runs with the FLEX lock released and the
+  transaction locks again; the cleanup is verified on the hardware path (``LOP?`` and a complete WGFMU safe state),
+  every WGFMU channel ends disconnected and idle, the RSUs back on their rest path; the table equals the simulator
+  backend's.
 - With the SMU body bias (``mosfet-wgfmu-body``, WG Ex. 10/11): ``CN``, the ``LOP?`` positive control and the level
   are sent inside the WGFMU phase (FLEX open without the lock, ``flex_io``), one ``XE`` of the bulk SMU between two
   WGFMU executions: FLEX and library calls interleave in one run.
-- ``system.wgfmu_self_test``/``system.wgfmu_self_cal``: confirmed (``first_hw_run`` + the system reason), the
-  library's self-test/self-calibration with the lock released, no output switched on, cleanup ``lop``.
+- ``system.wgfmu_self_test``/``system.wgfmu_self_cal``: confirmed (the system reason, + ``first_hw_run`` until the
+  recipe is promoted), the library's self-test/self-calibration with the lock released, no output switched on,
+  cleanup ``lop``.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import VisaWorld, bus_events, without_switch_traffic
+from tests.visa_loop.helpers import VisaWorld, assert_confirmation, bus_events, without_switch_traffic
 from tests.visa_loop.loop import LoopWgfmuLibrary
 from tests.visa_loop.test_sampling_visa import run_to_end
 
@@ -67,11 +69,12 @@ def sim_table(case: dict[str, Any], tmp_path: Path) -> Any:
 
 def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]],
                 reasons: set[str]) -> tuple[Any, Any, dict[str, Any]]:
+    """Run ``case`` on visa; its plan's confirmation reasons are ``reasons`` plus the recipe status's."""
     bus = world.bus(case["scenario"])
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert set(validation.confirm_reasons) == reasons
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], reasons)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"
@@ -93,8 +96,7 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[s
 @pytest.mark.parametrize("case", [FAST], ids=[FAST["recipe_id"]])  # the registry coverage reads the case
 def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld, tmp_path: Path,
                                                             lock_state: list[tuple[str, bool]]) -> None:
-    bus, result, manifest = run_on_visa(world, case, lock_state,
-                                        {"destructive", "first_hw_run", "unverified_topology"})
+    bus, result, manifest = run_on_visa(world, case, lock_state, {"destructive", "unverified_topology"})
     names = [name for name, _ in lock_state]
     runs = manifest["kind_result"]["runs_done"]
     assert names.count("WGFMU_execute") == runs >= 2 and names.count("WGFMU_update") == runs
@@ -110,8 +112,7 @@ def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any
 
 def test_an_smu_bias_and_the_wgfmu_interleave_in_one_run_on_visa(world: VisaWorld, tmp_path: Path,
                                                                 lock_state: list[tuple[str, bool]]) -> None:
-    bus, result, manifest = run_on_visa(world, BODY, lock_state,
-                                        {"destructive", "first_hw_run", "unverified_topology"})
+    bus, result, manifest = run_on_visa(world, BODY, lock_state, {"destructive", "unverified_topology"})
     sent = without_switch_traffic(bus.instrument.command_log)
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)
@@ -134,7 +135,7 @@ def test_an_smu_bias_and_the_wgfmu_interleave_in_one_run_on_visa(world: VisaWorl
 def test_wgfmu_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world: VisaWorld,
                                                            lock_state: list[tuple[str, bool]]) -> None:
     reason = "system_" + case["recipe_id"].split(".")[1].replace("wgfmu_", "")
-    bus, _, manifest = run_on_visa(world, case, lock_state, {"first_hw_run", reason})
+    bus, _, manifest = run_on_visa(world, case, lock_state, {reason})
     call = "WGFMU_doSelfTest" if case["recipe_id"].endswith("self_test") else "WGFMU_doSelfCalibration"
     names = [name for name, _ in lock_state]
     assert names.count(call) == 1 and names.index("WGFMU_initialize") < names.index(call)

@@ -41,8 +41,8 @@ L8; 7 L9 (a full day, the harness kept open); 8 L10 with the review and the tran
 `uv run b1500 bringup capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the
 `*IDN?` serial replaced by 0; also the ASU/SCUU `*LRN?` answers, `CORRL?`/`DCORR?`/`CORRDT?` and the WGFMU library's
 strings); `uv run b1500 bringup record L2 --run H... --reference r_dmm=99870 --operator NAME` drafts a record (with the
-audit's timings and the stage's steps) from hardware runs only; the owner reviews both
-([validation/hw/README.md](../validation/hw/README.md); `uv run b1500 dev recipe-check`).
+audit's timings and the stage's steps) from hardware runs only; the owner reviews both, and a promotion edits the recipe
+and adds its record ([validation/hw/README.md](../validation/hw/README.md); `uv run b1500 dev recipe-check`).
 
 ## Who does what
 

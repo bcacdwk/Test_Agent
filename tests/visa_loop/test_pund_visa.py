@@ -1,10 +1,11 @@
 """The WP10.6 recipes on backend visa (per-recipe AC ``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1
 ``visa_loop/``): ``fecap.pund`` and ``fefet.fast_program_read`` (kind ``wgfmu_waveform``, one WGFMU execution) and
 ``fecap.endurance_pund`` (kind ``pulse_read``, WGFMU path: one execution per step, cycling bursts and PUND reads) run
-through the real ``VisaTransport`` and the real ``WgfmuDll`` over the fake ABI as on the lab PC: ``first_hw_run`` and
-``unverified_topology`` confirmed, cleanup verified on the hardware path (``LOP?`` and a complete WGFMU safe state),
-the library only while the FLEX exclusive lock was released (ATV-14), every WGFMU channel disconnected and idle, the
-RSUs back on their rest path, and the table equal to the simulator backend's for the same request."""
+through the real ``VisaTransport`` and the real ``WgfmuDll`` over the fake ABI as on the lab PC: the unverified pin map
+and topology confirmed (and ``first_hw_run`` until the recipe is promoted), cleanup verified on the hardware path
+(``LOP?`` and a complete WGFMU safe state), the library only while the FLEX exclusive lock was released (ATV-14), every
+WGFMU channel disconnected and idle, the RSUs back on their rest path, and the table equal to the simulator backend's
+for the same request."""
 
 from __future__ import annotations
 
@@ -22,8 +23,9 @@ pytestmark = pytest.mark.wgfmu
 _ = lock_state  # the fixture, imported for pytest
 
 FECAP = {"pin_map": "fecap-wgfmu", "dut_profile": "fecap-generic"}
-REASONS = {"first_hw_run", "unverified_pin_map", "unverified_topology"}
-"""Both example pin maps are unverified (unlike mosfet-wgfmu, they match no committed lab wiring)."""
+REASONS = {"unverified_pin_map", "unverified_topology"}
+"""The confirmation reasons besides the recipe status's (``STATUS_REASONS``): both example pin maps are unverified
+(unlike mosfet-wgfmu, they match no committed lab wiring)."""
 CASES: list[dict[str, Any]] = [
     {"recipe_id": "fecap.pund", "scenario": "fecap_basic", "request": {"params": {}, **FECAP}, "rows": 800,
      "executions": 1, "reasons": REASONS},

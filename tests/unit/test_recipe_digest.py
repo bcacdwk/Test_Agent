@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -45,6 +46,7 @@ IDVG = RECIPES / "mosfet" / "idvg.yaml"
 NOTE = "notes_for_humans"
 """The field the extended schema adds (with a default) to the recipe and to every nested model a recipe file fills."""
 RUN = "H20261201T093012Z-1a2b"
+RUN_2 = "H20261202T101500Z-3c4d"
 
 
 def _extend(model: type[BaseModel], **fields: Any) -> Any:
@@ -96,8 +98,9 @@ def test_a_defaulted_schema_field_leaves_every_committed_digest_unchanged(monkey
 
 def _promoted_tree(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     """A temporary repository with the committed recipes and cards, a reviewed record per recipe pinning its digest
-    (drafted while the recipe was ``sim_validated``), then every recipe promoted: ``status: hw_validated`` and the
-    record's run in ``provenance.validation_runs``. Returns the root and the pinned digests."""
+    (drafted before the promotion), then every recipe promoted: ``status: hw_validated`` (whatever the committed file
+    says) and, where none is listed yet, the record's run in ``provenance.validation_runs``. Returns the root and the
+    pinned digests."""
     root = tmp_path / "repo"
     shutil.copytree(RECIPES, root / "recipes")
     shutil.copytree(ROOT.joinpath(*CARDS), root.joinpath(*CARDS))
@@ -112,9 +115,9 @@ def _promoted_tree(tmp_path: Path) -> tuple[Path, dict[str, str]]:
                   "operator": "test", "date": "2026-12-01", "reviewer": "test reviewer", "reviewed_on": "2026-12-02"}
         (folder / f"{recipe_id}.yaml").write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
         text = entry.path.read_text(encoding="utf-8")
-        promoted = text.replace("\nstatus: sim_validated\n", "\nstatus: hw_validated\n").replace(
+        promoted = re.sub(r"(?m)^status: \w+$", "status: hw_validated", text).replace(
             "validation_runs: []", f"validation_runs: [{RUN}]")
-        assert promoted.count("status: hw_validated") == 1 and RUN in promoted, recipe_id
+        assert promoted.count("\nstatus: hw_validated\n") == 1 and "validation_runs: []" not in promoted, recipe_id
         entry.path.write_text(promoted, encoding="utf-8")
     return root, pinned
 
@@ -208,10 +211,18 @@ def test_a_measurement_edit_changes_the_digest(old: str, new: str) -> None:
     assert _file_digest(text.replace(old, new)) != _file_digest(text)
 
 
+@pytest.mark.parametrize("status", ["draft", "sim_validated", "hw_validated"])
+def test_the_promotion_edits_do_not_change_it(status: str) -> None:
+    """A promotion edits ``status`` and ``provenance.validation_runs``; whatever the committed file says today, neither
+    edit moves the digest its reviewed record pins."""
+    text = IDVG.read_text(encoding="utf-8")
+    edited, statuses = re.subn(r"(?m)^status: \w+$", f"status: {status}", text)
+    edited, runs = re.subn(r"validation_runs: \[[^\]\n]*\]", f"validation_runs: [{RUN}, {RUN_2}]", edited)
+    assert (statuses, runs) == (1, 1) and edited != text
+    assert _file_digest(edited) == _file_digest(text)
+
+
 @pytest.mark.parametrize("old, new", [
-    ("\nstatus: sim_validated\n", "\nstatus: hw_validated\n"),
-    ("\nstatus: sim_validated\n", "\nstatus: draft\n"),
-    ("validation_runs: []", f"validation_runs: [{RUN}]"),
     ("    - Programming Guide Ed. 15", "    - a reviewer's note\n    - Programming Guide Ed. 15"),
     ("card: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md", "card: null"),
     ("id: mosfet.idvg\n", "# promoted after the L4 review\nid: mosfet.idvg\n"),

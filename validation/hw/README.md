@@ -51,7 +51,11 @@ value, a removed or added key, or a changed evidence file still breaks the chain
 5. Transfer (owner decision OD-7): commit `validation/hw/` and `tests/fixtures/hw/` on the lab PC to a branch
    `lab/bringup-<date>` and push it, or copy the folders to the shared OneDrive folder.
 6. Promotion is a later developer change on the Mac: `status: hw_validated` in the recipe file (and the run ids in
-   `provenance.validation_runs`).
+   `provenance.validation_runs`) and its reviewed record here; the generated files follow (`uv run b1500 dev gen-index`,
+   `uv run b1500 dev coverage --write`, `uv run b1500 dev sync-harness`). No test pins a recipe's status (the commit
+   with the first record also deletes the empty-folder tripwire in `tests/unit/test_recipe_check_promotion.py`). The
+   recipes of one card are promoted one at a time, each on its own record; the card's `status` is the lowest status of
+   its recipes (`uv run b1500 dev lint-skills`), so it becomes `hw_validated` with its last recipe.
 
 ## Promotion rule (`uv run b1500 dev recipe-check`)
 

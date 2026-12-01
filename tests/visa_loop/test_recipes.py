@@ -2,15 +2,16 @@
 10.2 row 6.2 AC "visa-loop runs ``system.*`` (confirmed)", 7.1 "visa-loop", 8.1 ``visa_loop/``).
 
 Each recipe runs its card example request (the WP5.2 golden requests) through ``B1500Service`` exactly as on the
-lab PC: ``config/local/`` selects backend visa, ``validate_plan`` asks for a human confirmation (``first_hw_run``,
-expected during bring-up, blueprint 7.2; ``system.*`` also ``system_self_test``/``system_self_cal``) and
-``run_confirmed_plan`` runs it. The only stand-in is the VISA library: the visa-loop resource manager forwards the
-session to the simulator. Every run must complete, verify its cleanup with ``LOP?`` (the hardware path),
-open/lock/unlock/close the bus inside its own transaction and parse the signed ``+0,"No Error."`` answers of the lab
-firmware. The seven measurement recipes also read their data in several VISA chunks, produce byte for byte the same
-``data.csv`` as the simulator backend does for the same request and carry the ``LOP?`` positive control (the
-switched-on SMUs read non-``00`` between ``CN`` and the first level, all slots ``00`` after ``CL``) in their
-manifest and audit; ``system.*`` switches no output on and sends exactly its one query.
+lab PC: ``config/local/`` selects backend visa, ``validate_plan`` asks for the confirmation the recipe's status gives
+(``first_hw_run`` until a reviewed record promotes it, expected during bring-up, blueprint 7.2; ``system.*`` always
+``system_self_test``/``system_self_cal``) and the plan runs (``run_confirmed_plan`` with its own summary, or
+``run_plan`` when the tier is ``ok``; ``STATUS_REASONS`` of ``helpers.py``). The only stand-in is the VISA library:
+the visa-loop resource manager forwards the session to the simulator. Every run must complete, verify its cleanup with
+``LOP?`` (the hardware path), open/lock/unlock/close the bus inside its own transaction and parse the signed
+``+0,"No Error."`` answers of the lab firmware. The seven measurement recipes also read their data in several VISA
+chunks, produce byte for byte the same ``data.csv`` as the simulator backend does for the same request and carry the
+``LOP?`` positive control (the switched-on SMUs read non-``00`` between ``CN`` and the first level, all slots ``00``
+after ``CL``) in their manifest and audit; ``system.*`` switches no output on and sends exactly its one query.
 """
 
 from __future__ import annotations
@@ -27,11 +28,15 @@ from tests.integration.helpers import make_world
 from tests.visa_loop.helpers import (
     DATA_CASES,
     MEASUREMENT_CASES,
+    STATUS_REASON_NAMES,
     SYSTEM_CASES,
     VisaWorld,
     assert_selectors_restored,
     bus_events,
+    committed_registry,
+    expected_tier,
     run_case,
+    status_reasons,
     without_switch_traffic,
 )
 
@@ -70,13 +75,15 @@ def sim_run(case: dict[str, Any], tmp_path: Path) -> tuple[Path, dict[str, Any]]
 
 
 def run_on_visa(world: VisaWorld, case: dict[str, Any], **bus_kwargs: Any) -> tuple[Any, Any, Any]:
-    """Validate (backend visa, ``needs_confirmation`` with ``first_hw_run``) and run ``case`` confirmed; returns the
-    bus, the validation and the run summary after the checks every visa run shares."""
+    """Validate (backend visa; the reason of the recipe's status, ``first_hw_run`` until it is promoted) and run
+    ``case`` (confirmed when the tier asks); returns the bus, the validation and the run summary after the checks every
+    visa run shares."""
     bus = world.bus(case["scenario"], **bus_kwargs)
     service = world.service(bus)
     validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
     assert validation.backend == "visa" and not validation.simulated
-    assert validation.tier == "needs_confirmation" and "first_hw_run" in validation.confirm_reasons
+    assert set(validation.confirm_reasons) & STATUS_REASON_NAMES == status_reasons(case["recipe_id"])
+    assert validation.tier == expected_tier(validation.confirm_reasons), validation.message
 
     result = run_case(service, case)
     assert result.ok and result.outcome == "completed", result.message
@@ -152,12 +159,12 @@ def test_v1_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
 @pytest.mark.parametrize("case", SYSTEM_CASES, ids=[c["recipe_id"] for c in SYSTEM_CASES])
 def test_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world: VisaWorld,
                                                      tmp_path: Path) -> None:
-    """WP6.2 AC: kind ``system`` on visa, confirmed (``first_hw_run`` + its ``always_confirm`` reason), one query,
-    no output switched on, cleanup verified with ``LOP?``."""
+    """WP6.2 AC: kind ``system`` on visa, confirmed (its ``always_confirm`` reason, plus ``first_hw_run`` until it is
+    promoted), one query, no output switched on, cleanup verified with ``LOP?``."""
     recipe_id = case["recipe_id"]
     reason = "system_" + recipe_id.split(".")[1]
     bus, validation, result = run_on_visa(world, case)
-    assert sorted(validation.confirm_reasons) == sorted(["first_hw_run", reason])
+    assert set(validation.confirm_reasons) == {reason} | status_reasons(recipe_id)
     assert validation.summary is not None and "| visa |" in validation.summary and "no outputs" in validation.summary
     sent = without_switch_traffic(bus.instrument.command_log)
     query = SYSTEM_QUERIES[recipe_id]
@@ -169,7 +176,8 @@ def test_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], worl
     folder = world.run_dir(result.run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["kind_result"] == {"operation": recipe_id.split(".")[1], "result": 0, "failed_units": ""}
-    assert manifest["confirmed_summary"] == validation.summary and manifest["recipe_status"] == "sim_validated"
+    assert manifest["confirmed_summary"] == validation.summary
+    assert manifest["recipe_status"] == committed_registry().get(recipe_id).status
     assert manifest["cleanup"]["verified"] == "lop" and manifest["cleanup"]["positive_control"] is None
     assert not (folder / DATA_FILE).exists() and result.quality_verdict is None
     events = world.run_events(result.run_id)

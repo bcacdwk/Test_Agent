@@ -33,6 +33,7 @@ from tests.integration.async_helpers import assert_async_invariant, manifest_of,
 from tests.integration.helpers import World
 from tests.integration.test_async_cancel import abort_at
 from tests.sim.pulse_read_helpers import AT_REST, BASE, SCENARIO, fresh_fefet
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.spgu
 
@@ -353,9 +354,8 @@ def test_retention_cancel_inside_a_hold_rests(recipe_id: str, world: World, monk
     service.close()
 
 
-def test_the_three_recipes_are_sim_validated(world: World) -> None:
+def test_the_three_recipes_are_validated(world: World) -> None:
     listing = world.service().list_recipes(family="nvm")
     status = {r.id: r.status for r in listing.recipes}
-    assert {status[r] for r in ("fefet.switching_kinetics", "fefet.endurance", "fefet.retention")} == {
-        "sim_validated"}
+    assert {status[r] for r in ("fefet.switching_kinetics", "fefet.endurance", "fefet.retention")} <= VALIDATED
 

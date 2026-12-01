@@ -17,7 +17,7 @@ from b1500_test_agent.session.inflight import marker_files
 from tests.integration.async_helpers import IDVD_LONG, timed_world
 from tests.integration.helpers import make_world
 from tests.sim.helpers import load_scenario
-from tests.visa_loop.helpers import VisaWorld
+from tests.visa_loop.helpers import STATUS_REASON_NAMES, VisaWorld, expected_tier, status_reasons
 from tests.visa_loop.loop import LoopBus
 
 
@@ -25,8 +25,9 @@ def confirmed_run(world: VisaWorld, bus: LoopBus) -> tuple[Any, str]:
     service = world.service(bus)
     plan = service.validate_plan(**IDVD_LONG)
     assert plan.backend == "visa" and plan.resolved is not None and plan.resolved.mode == "async"
-    assert plan.tier == "needs_confirmation" and "first_hw_run" in plan.confirm_reasons
-    started = service.run_confirmed_plan(plan.plan_id or "", plan.summary or "")
+    assert set(plan.confirm_reasons) & STATUS_REASON_NAMES == status_reasons(IDVD_LONG["recipe_id"])
+    assert plan.tier == expected_tier(plan.confirm_reasons), plan.message
+    started = service.run_confirmed_plan(plan.plan_id or "", plan.summary or "")  # also runs a plan of tier ok
     assert started.outcome == "running" and not started.simulated, started.message
     return service, started.run_id or ""
 

@@ -20,7 +20,7 @@ from b1500_test_agent.driver.b1500 import RawBlock
 from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.recipe import Recipe
-from tests.unit.helpers import REPO_ROOT
+from tests.unit.helpers import REPO_ROOT, VALIDATED
 from tests.unit.rules_factory import IDVD, T0, bundle, dut, engine, example_station, pin_map, recipe
 
 pytestmark = pytest.mark.smu
@@ -127,7 +127,7 @@ def test_values_and_range_are_exclusive() -> None:
 def test_registered_for_sim_and_visa() -> None:
     kind = default_kinds()["smu_stepped"]
     assert isinstance(kind, SmuSteppedKind) and kind.implemented_on == {"sim", "visa"}
-    assert REGISTRY.get("mosfet.idvd").status == "sim_validated" and REGISTRY.runnable("mosfet.idvd", "sim")  # WP2.2
+    assert REGISTRY.get("mosfet.idvd").status in VALIDATED and REGISTRY.runnable("mosfet.idvd", "sim")  # WP2.2
     assert REGISTRY.problems() == []
 
 

@@ -2,11 +2,11 @@
 10 per-recipe AC; WP8.2).
 
 Each ``CORRECTION_CASES`` request (card ``cmu-correction`` example, pin map ``capacitor-cmu``, no DUT profile) runs
-through ``B1500Service`` exactly as on the lab PC: ``validate_plan`` asks for ``physical_setup`` (the probe state)
-plus ``first_hw_run``, ``run_confirmed_plan`` runs it; the visa-loop resource manager forwards the session to the
-simulator. Every run completes with the ``LOP?`` positive control on the MFCMU slot and its cleanup verified by
-``LOP?``, the bus lives exactly as long as the transaction, the record lands in the correction store with the
-instrument's ``*IDN?``, and the 30 s ``ADJ?`` and the ``CORR?`` queries pass the VISA read timeouts the kind sets.
+through ``B1500Service`` exactly as on the lab PC: ``validate_plan`` asks for ``physical_setup`` (the probe state) plus
+``first_hw_run`` until the recipe is promoted, ``run_confirmed_plan`` runs it; the visa-loop resource manager forwards
+the session to the simulator. Every run completes with the ``LOP?`` positive control on the MFCMU slot and its cleanup
+verified by ``LOP?``, the bus lives exactly as long as the transaction, the record lands in the correction store with
+the instrument's ``*IDN?``, and the 30 s ``ADJ?`` and the ``CORR?`` queries pass the VISA read timeouts the kind sets.
 Run in order on one bus (phase, open, short, load), the short run keeps the open correction (``setup kept``).
 """
 
@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from b1500_test_agent.archive.corrections import CorrectionStore
-from tests.visa_loop.helpers import CORRECTION_CASES, REPO_ROOT, VisaWorld, bus_events, run_case
+from tests.visa_loop.helpers import CORRECTION_CASES, REPO_ROOT, VisaWorld, bus_events, run_case, status_reasons
 
 pytestmark = pytest.mark.cmu
 
@@ -45,7 +45,8 @@ def test_correction_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
     assert validation.backend == "visa" and not validation.simulated
     assert validation.tier == "needs_confirmation"
-    assert {"physical_setup", "first_hw_run", "unverified_pin_map"} <= set(validation.confirm_reasons)
+    assert {"physical_setup", "unverified_pin_map", *status_reasons(case["recipe_id"])} <= set(
+        validation.confirm_reasons)
 
     result = run_case(service, case)
     assert result.ok and result.outcome == "completed", result.message

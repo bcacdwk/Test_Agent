@@ -1,11 +1,11 @@
 """The stress-measure recipes on backend visa through the real ``VisaTransport`` (WP7.6; per-recipe AC ``tests/visa_loop
 -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
 
-Each recipe runs a shortened card request (``STRESS_CASES``) through
-``B1500Service`` as on the lab PC: ``validate_plan`` asks for ``first_hw_run`` and ``destructive``, the confirmed run
+Each recipe runs a shortened card request (``STRESS_CASES``) through ``B1500Service`` as on the lab PC:
+``validate_plan`` asks for ``destructive`` and ``first_hw_run`` until the recipe is promoted, the confirmed run
 completes with its cleanup verified by ``LOP?`` (and the ``LOP?`` positive control right after ``CN``), the bus opened,
-locked, unlocked and closed once around the whole composite run (reads and instrument-timed hold blocks), the data
-read in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request.
+locked, unlocked and closed once around the whole composite run (reads and instrument-timed hold blocks), the data read
+in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request.
 """
 
 from __future__ import annotations
@@ -17,7 +17,13 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
-from tests.visa_loop.helpers import VisaWorld, assert_selectors_restored, bus_events, without_switch_traffic
+from tests.visa_loop.helpers import (
+    VisaWorld,
+    assert_confirmation,
+    assert_selectors_restored,
+    bus_events,
+    without_switch_traffic,
+)
 from tests.visa_loop.test_sampling_visa import run_to_end, sim_data
 
 pytestmark = pytest.mark.smu
@@ -46,8 +52,8 @@ def test_stress_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
     bus = world.bus(case["scenario"], chunk_size=case.get("chunk", CHUNK))
     service = world.service(bus)
     validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated, validation.tier) == ("visa", False, "needs_confirmation")
-    assert sorted(validation.confirm_reasons) == ["destructive", "first_hw_run"]
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], ["destructive"])
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"

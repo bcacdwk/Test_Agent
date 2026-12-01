@@ -1,10 +1,11 @@
 """WGFMU + RSU closure (WP10.8, blueprint v2 10 intro "Per-module closure AC", 3.4, 6.1, 7.4, 8.2): every recipe of the
-§3.4 catalogue is registered and ``sim_validated`` (its integration test against model truth passed in its WP), the
-``wgfmu`` family listing and the WGFMU rows of the nvm, reliability and system families have no other status, every
-recipe sits on the bring-up stage §3.4 names (its card's ``bringup_stage`` or ``recipe_stages``) and that stage file
-runs it with a check, stage L8 runs exactly the recipes the cards put on it, the module's analysis methods are
-implemented, the WGFMU runbooks of §6.1 exist and the cards point to them, and the acceptance scenarios S13 and S18
-are runnable with the card text their graders need (method ids next to the derived Pr and Ec; the S18 path)."""
+§3.4 catalogue is registered and validated (``sim_validated``: its integration test against model truth passed in its
+WP; ``hw_validated`` once its reviewed record promotes it), the ``wgfmu`` family listing and the WGFMU rows of the nvm,
+reliability and system families have no other status, every recipe sits on the bring-up stage §3.4 names (its card's
+``bringup_stage`` or ``recipe_stages``) and that stage file runs it with a check, stage L8 runs exactly the recipes the
+cards put on it, the module's analysis methods are implemented, the WGFMU runbooks of §6.1 exist and the cards point to
+them, and the acceptance scenarios S13 and S18 are runnable with the card text their graders need (method ids next to
+the derived Pr and Ec; the S18 path)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
 from tests.integration.helpers import REPO_ROOT, World
+from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.wgfmu
 
@@ -80,9 +82,9 @@ def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict
     return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
 
 
-def test_every_section_3_4_recipe_is_sim_validated_with_its_family_kind_and_card(registry: RecipeRegistry) -> None:
+def test_every_section_3_4_recipe_is_validated_with_its_family_kind_and_card(registry: RecipeRegistry) -> None:
     assert len(SECTION_3_4) == 13
-    assert {r: registry.get(r).status for r in SECTION_3_4} == {r: "sim_validated" for r in SECTION_3_4}
+    assert {r: registry.get(r).status for r in SECTION_3_4 if registry.get(r).status not in VALIDATED} == {}
     assert all(registry.runnable(r, backend) for r in SECTION_3_4 for backend in ("sim", "visa"))
     for recipe_id, (family, kind, card, _stage) in SECTION_3_4.items():
         recipe = registry.get(recipe_id)
@@ -90,20 +92,20 @@ def test_every_section_3_4_recipe_is_sim_validated_with_its_family_kind_and_card
         assert recipe.card == f".agents/skills/b1500-test/cards/{card}.md", recipe_id
 
 
-def test_recipes_family_wgfmu_lists_only_sim_validated_section_3_4_recipes(world: World,
-                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recipes_family_wgfmu_lists_only_validated_section_3_4_recipes(world: World,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     listing = _listing(world, monkeypatch, "wgfmu")
     assert set(listing) == {r for r, row in SECTION_3_4.items() if row[0] == "wgfmu"}
-    assert {entry["status"] for entry in listing.values()} == {"sim_validated"}
+    assert {entry["status"] for entry in listing.values()} <= VALIDATED
 
 
 @pytest.mark.parametrize("family", ["nvm", "reliability", "system"])
-def test_the_wgfmu_rows_of_the_other_families_are_sim_validated(family: str, world: World,
-                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_wgfmu_rows_of_the_other_families_are_validated(family: str, world: World,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     listing = _listing(world, monkeypatch, family)
     rows = {r for r, row in SECTION_3_4.items() if row[0] == family}
     assert rows and rows <= set(listing)
-    assert {r: listing[r]["status"] for r in rows} == {r: "sim_validated" for r in rows}
+    assert {r: listing[r]["status"] for r in rows if listing[r]["status"] not in VALIDATED} == {}
 
 
 def test_every_recipe_sits_on_its_section_3_4_stage_and_the_stage_runs_it() -> None:

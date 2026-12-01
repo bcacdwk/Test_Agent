@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.devtools.skills.cards import lowest_status
 from b1500_test_agent.devtools.skills.citations import CANONICAL
 from b1500_test_agent.devtools.skills.common import CARD_SECTIONS, CARDLESS_RECIPES, STAGES
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
@@ -193,7 +194,12 @@ def test_generated_index_has_a_row_per_card_and_recipe(registry: RecipeRegistry)
         assert row.startswith(f"| {family} |") and all(f"`{r}`" in row for r in recipes)
         others = "; ".join(f"`{r}`: {s}" for r, s in RECIPE_STAGES.get(card, {}).items())
         stage = STAGE_OF[card] + (f" ({others})" if others else "")
-        assert f"| {_card(card).front['status']} |" in row and row.endswith(f"| {stage} |")
+        assert row.endswith(f"| {stage} |")
+        # the status cell lists the recipes' own statuses (an analysis-only card: its own); the card's status is the
+        # lowest of them (lint card_status)
+        statuses = row.split(" | ")[4].split(", ")
+        assert set(statuses) == ({registry.get(r).status for r in recipes} or {_card(card).front["status"]})
+        assert _card(card).front["status"] == lowest_status(statuses)
     for recipe in CARDLESS_RECIPES:
         assert f"| `{recipe}` |" in text and "no card by design" in text
     assert "reserved" not in text  # WP11.2: no reserved row or link is left

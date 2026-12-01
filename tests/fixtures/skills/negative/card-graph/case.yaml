@@ -1,4 +1,4 @@
-description: Card knowledge and debug links that do not resolve, and a status that differs from the recipe's.
+description: Card knowledge and debug links that do not resolve, and a status above its recipe's.
 edits:
   - file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md
     old: "knowledge/06-analysis-extraction.md#legacy-ss]"
@@ -16,5 +16,5 @@ expect:
   - {code: card_knowledge, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "has no heading id 'no-such-section'"}
   - {code: card_knowledge, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "knowledge/09-missing.md does not exist"}
   - {code: card_debug, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "debug id 'vth-drift-igzo' is not a runbook"}
-  - {code: card_status, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "status hw_validated differs from recipe mosfet.idvg's status (sim_validated)"}
+  - {code: card_status, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "status hw_validated is not the lowest status of its recipes: sim_validated (mosfet.idvg)"}
   - {code: card_recipe, file: .agents/skills/b1500-test/cards/smu/mosfet-idvg.md, contains: "device_types ['diode'] are not device types"}

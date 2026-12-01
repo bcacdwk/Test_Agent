@@ -8,7 +8,14 @@ and was empty (``b1500 fault clear``, WP1.8, is the human entry point). Because 
 refused clear that listed errors succeeds when repeated after the human has reviewed them.
 
 A ``fault.json`` that cannot be read (an I/O error, bytes that are not UTF-8, JSON that is not a fault record) counts
-as a latched fault (fail safe).
+as a latched fault (fail safe), stamped with the file's modification time (``set_at`` stays the same while the file
+does).
+
+A clear removes only the latch it was asked to clear (``clear(expected=...)``: the same ``set_at``), and the service
+runs it in the same hold of the instrument lock as the verified shutdown that allows it: no transaction of that
+resource runs in between, and a latch replaced meanwhile (another clear, then a new fault) is never wiped. The latch
+is station-wide while a clear verifies one resource: another resource's unverified cleanup that finds a latch set
+adds no record of its own (the first cause stays), so that clear ends it too.
 
 When ``fault.json`` cannot be written (a disk or permission error, or a file that a sync client or virus scanner
 holds open past the write retry), the latch is held in memory by this ``FaultLatch`` (``held``): ``get`` reports it
@@ -197,17 +204,25 @@ class FaultLatch:
                                                            f"could not be written: {self._held_error})"})
         except OSError as exc:
             self._held = None
-            return FaultRecord(reason=f"fault.json unreadable: {exc}", set_at=datetime.now(UTC))
+            return FaultRecord(reason=f"fault.json unreadable: {exc}", set_at=self._stamp())
         except ValueError as exc:  # UnicodeDecodeError: the bytes are not UTF-8
             self._held = None
             return FaultRecord(reason=f"fault.json is corrupt (not UTF-8: {exc}); treated as latched",
-                               set_at=datetime.now(UTC))
+                               set_at=self._stamp())
         self._held = None
         try:
             return FaultRecord.model_validate_json(text)
         except (ValueError, ValidationError) as exc:
             first = str(exc).splitlines()[0]
-            return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=datetime.now(UTC))
+            return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=self._stamp())
+
+    def _stamp(self) -> datetime:
+        """``set_at`` of a ``fault.json`` that holds no readable record: its modification time (the same on every read
+        until the file changes), now when even that cannot be read."""
+        try:
+            return datetime.fromtimestamp(self.path.stat().st_mtime, UTC)
+        except OSError:
+            return datetime.now(UTC)
 
     def write(self, reason: str, run_id: str | None, *,
               auto_calibration: AutoCalibrationRestore | None = None) -> LatchWrite:
@@ -273,20 +288,28 @@ class FaultLatch:
         if other.path == self.path and other.held is not None and self._held is None:
             self._held, self._held_error = other.held, other._held_error
 
-    def clear(self, *, by: str, shutdown: CleanupReport) -> None:
+    def clear(self, *, by: str, shutdown: CleanupReport, expected: FaultRecord | None = None) -> None:
         """Clear the latch (the file and a latch this process holds) with the report of a safe shutdown run just
-        before (``Session.safe_shutdown``). An auto-calibration state the latch record kept is handed on first
-        (``restore_path``, module docstring); no instrument command is sent here.
+        before (``Session.safe_shutdown``; the service clears inside that shutdown's hold of the instrument lock).
+        ``expected``: the latch the caller read before the shutdown; a latch with another ``set_at`` (replaced
+        meanwhile) is not cleared (compare and delete). An auto-calibration state the latch record kept is handed on
+        first (``restore_path``, module docstring); no instrument command is sent here.
 
         Does nothing when no fault is latched.
 
         Raises:
             FaultClearRefused: Unless the shutdown is verified, all outputs are off at 0 V and ``ERRX?`` was read
-                and empty, or when the auto-calibration state could not be handed on (the latch then stays).
+                and empty; when the latch is not ``expected`` any more; or when the auto-calibration state could not
+                be handed on (the latch then stays).
         """
         record = self.get()
         if record is None:
             return
+        if expected is not None and record.set_at != expected.set_at:
+            changed = (f"the fault latch changed during the clear (set {expected.set_at.isoformat()} when read, now "
+                       f"set {record.set_at.isoformat()}: {record.reason[:200]}); nothing was cleared: review the new "
+                       "fault, then clear again")
+            raise FaultClearRefused([changed])
         reasons = clear_refusals(shutdown)
         if reasons:
             raise FaultClearRefused(reasons)

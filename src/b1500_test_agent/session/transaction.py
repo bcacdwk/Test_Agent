@@ -212,7 +212,8 @@ class Transaction:
 
     Created by ``Session.transaction`` (and, in ``shutdown`` mode, by ``Session.safe_shutdown``: no latch check,
     no recovery or baseline drain, cleanup with an unconditional ``AB`` when ``abort``, never raises
-    ``CleanupUnverified``). Single use; not re-entrant.
+    ``CleanupUnverified``; ``after_cleanup`` gets the cleanup report before the release, under the lock, unless an
+    interrupt arrived). Single use; not re-entrant.
     """
 
     driver: B1500Driver
@@ -221,8 +222,10 @@ class Transaction:
     def __init__(self, session: Session, *, intent: str, envelope: CompiledEnvelope | None, run: RunHandle | None,
                  lock_timeout_s: float = 5.0, plan_id: str | None = None,
                  mode: Literal["transaction", "shutdown"] = "transaction", abort: bool = True,
-                 control: RunControl | None = None) -> None:
+                 control: RunControl | None = None,
+                 after_cleanup: Callable[[CleanupReport], None] | None = None) -> None:
         self._session = session
+        self._after_cleanup = after_cleanup
         self.intent = intent
         self.envelope = envelope
         self.run = run
@@ -715,6 +718,10 @@ class Transaction:
             if not self._cleanup_done:
                 self._cleanup_done = True
                 self._defer(self._exit_cleanup, None)
+                then, report = self._after_cleanup, self.cleanup
+                interrupted = exc is not None or any(not isinstance(d, Exception) for d in self._deferred)
+                if then is not None and report is not None and not interrupted:
+                    self._defer(lambda: then(report), None)
         finally:
             self._release(save_state=True)
         deferred = self._pop_deferred()

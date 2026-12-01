@@ -15,18 +15,21 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from b1500_test_agent.analysis.dataset import MANIFEST_FILE
 from b1500_test_agent.archive.runfiles import read_progress
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import RunProgress
-from b1500_test_agent.models.run import RunManifest
+from b1500_test_agent.models.run import RunManifest, RunSummary
+from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.helpers import REPO_ROOT, World
@@ -87,6 +90,38 @@ def wait_for(predicate: Callable[[], Any], timeout_s: float = 30.0, interval_s: 
         if time.monotonic() > deadline:
             raise AssertionError(f"condition not met within {timeout_s} s")
         time.sleep(interval_s)
+
+
+HOLD_S = 10.0
+"""How long ``hold_at`` keeps a run at its checkpoint for the test's condition before it lets the run go on."""
+
+
+def hold_at(monkeypatch: pytest.MonkeyPatch, k: int, until: Callable[[], bool]) -> threading.Event:
+    """Hold every run at its checkpoint ``k`` until ``until()`` is true (at most ``HOLD_S``), then let the checkpoint
+    read the abort file as usual, so a stop requested meanwhile cancels the run exactly at ``k``; the returned event
+    is set when a run reaches ``k``."""
+    original = Transaction.checkpoint
+    reached = threading.Event()
+
+    def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
+        if done == k and not reached.is_set():
+            reached.set()
+            deadline = time.monotonic() + HOLD_S
+            while not until() and time.monotonic() < deadline:
+                time.sleep(0.02)
+        original(self, done, total, phase, rows)
+
+    monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
+    return reached
+
+
+def in_thread(call: Callable[[], RunSummary]) -> tuple[threading.Thread, dict[str, RunSummary]]:
+    """``call`` on a thread of this process, as the MCP server's thread pool runs a tool call; its result lands in
+    the returned box under ``run``."""
+    box: dict[str, RunSummary] = {}
+    thread = threading.Thread(target=lambda: box.setdefault("run", call()), name="tool-call")
+    thread.start()
+    return thread, box
 
 
 def run_dir(world: World, run_id: str) -> Path:

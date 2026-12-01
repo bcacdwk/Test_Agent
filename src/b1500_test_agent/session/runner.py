@@ -18,21 +18,25 @@ hands it every segment boundary (each segment lasts at most ``policy.run_limits.
 ``Runner`` keeps the one asynchronous run of a process on a non-daemon worker thread (``RunJob``): the caller gets
 control back once the run has started (``RunJob.started``: lock taken, pre-execute rules passed) or finished
 (refused, busy, failed before starting); the interpreter waits for the worker at exit, so a started run always
-completes its cleanup unless the process is killed (then the next transaction's in-flight recovery does it). One
-active run per instrument across processes is the instrument lock's job; ``Runner`` refuses a second run of the same
-process at once (``busy``) instead of letting it wait for the lock. The stop request this process wrote for a run
-(``RunJob.stop_request``) is withdrawn when the worker ends without having honoured it, so no request outlives the
-run it was addressed to.
+completes its cleanup unless the process is killed (then the next transaction's in-flight recovery does it). A
+synchronous run is held as a ``RunJob`` too, on its caller's thread, while it runs (``Runner.hold``): ``local`` is
+whichever of the two this process runs, so a stop from another thread of the process (the MCP server's shutdown hook,
+``safe_shutdown`` of the same server) reaches either through ``RunJob.request_stop``. One active run per instrument
+across processes is the instrument lock's job; ``Runner`` refuses a second run of the same process at once
+(``busy``) instead of letting it wait for the lock. The stop request this process wrote for a run
+(``RunJob.stop_request``) is withdrawn when the run ends without having honoured it, so no request outlives the run
+it was addressed to.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import numbers
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -327,35 +331,47 @@ class RunJob:
             return self.stop_request, True
 
     def describe(self) -> str:
-        """``run <id> (<done>/<total>)`` or ``run <id> (starting)``."""
+        """``run <id> (<done>/<total>)``, ``run <id> (starting)`` or ``run <id> (synchronous)``."""
         progress = self.progress
         if progress is None:
-            return f"run {self.run_id} (starting)"
+            return f"run {self.run_id} ({'starting' if self.mode == 'async' else 'synchronous'})"
         return f"run {self.run_id} ({progress.done}/{progress.total})"
 
 
 class Runner:
-    """The asynchronous run of one process (at most one at a time)."""
+    """The run of one process (at most one at a time): its asynchronous run on a worker thread (``start``) or its
+    synchronous run on the caller's thread (``hold``)."""
 
     def __init__(self) -> None:
         self._job: RunJob | None = None
+        self._sync: RunJob | None = None
         self._lock = threading.Lock()
 
     def active(self) -> RunJob | None:
-        """The run whose worker has not finished yet, if any."""
+        """The asynchronous run whose worker has not finished yet, if any."""
         job = self._job
         return job if job is not None and not job.finished.is_set() else None
 
+    def local(self) -> RunJob | None:
+        """This process's run that has not ended: the asynchronous one (``active``) or the synchronous one held on its
+        caller's thread (``hold``)."""
+        job = self.active()
+        if job is not None:
+            return job
+        held = self._sync
+        return held if held is not None and not held.finished.is_set() else None
+
     def last(self) -> RunJob | None:
-        """The most recent run of this process (finished or not)."""
+        """The most recent asynchronous run of this process (finished or not)."""
         return self._job
 
     def start(self, job: RunJob, body: Callable[[Callable[[], None]], Any]) -> RunJob:
         """Run ``body(started)`` on a new non-daemon worker thread; ``body`` calls ``started()`` once the run is
-        under way and returns the run's result (kept in ``job.result``). Raises ``RunnerBusy`` when a run is active.
+        under way and returns the run's result (kept in ``job.result``). Raises ``RunnerBusy`` when a run of this
+        process (asynchronous or synchronous) is under way.
         """
         with self._lock:
-            active = self.active()
+            active = self.local()
             if active is not None:
                 raise RunnerBusy(active)
 
@@ -366,14 +382,40 @@ class Runner:
                     job.error = exc
                     log.error("run %s ended with %s: %s", job.run_id, type(exc).__name__, exc)
                 finally:
-                    with job._stop_lock:
-                        _withdraw(job)
-                        job.finished.set()
+                    _end(job)
 
             job.thread = threading.Thread(target=target, name=f"b1500-run-{job.run_id}", daemon=False)
             self._job = job
             job.thread.start()
         return job
+
+    @contextlib.contextmanager
+    def hold(self, job: RunJob) -> Iterator[RunJob]:
+        """Hold the synchronous run ``job`` as this process's run (``local``) while the block runs it on the calling
+        thread; the block's end ends the job as a worker's end does (an unhonoured stop request withdrawn, then
+        ``finished``). Raises ``RunnerBusy`` (before the block) when a run of this process is under way."""
+        held = False
+        try:
+            with self._lock:
+                active = self.local()
+                if active is not None:
+                    raise RunnerBusy(active)
+                self._sync, held = job, True
+            yield job
+        finally:
+            if held:
+                _end(job)
+                with self._lock:
+                    if self._sync is job:
+                        self._sync = None
+
+
+def _end(job: RunJob) -> None:
+    """The end of ``job``'s run: its unhonoured stop request withdrawn and ``finished`` set, under the job's stop
+    lock (a request being written meanwhile is either withdrawn here or never written)."""
+    with job._stop_lock:
+        _withdraw(job)
+        job.finished.set()
 
 
 def _withdraw(job: RunJob) -> None:

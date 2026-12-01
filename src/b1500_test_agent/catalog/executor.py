@@ -40,8 +40,10 @@ process, the MCP server's shutdown hook, the CLI's Ctrl-C): outcome ``cancelled`
 rows acquired so far in ``partial.csv``. An interrupt while ``run`` waits for the run to start (the CLI's Ctrl-C
 during the lock wait, recovery, snapshot and rules) first asks the run to stop (``RunningRuns._stop_starting``), so
 the non-daemon worker never runs the plan unattended; the CLI then follows it to its ``cancelled`` end. Every run,
-synchronous too, polls the abort file at its checkpoints and once more right before its kind starts. One
-run at a time per process (a second request is ``busy`` at once) and per instrument (the lock). A run whose process
+synchronous too, polls its own abort file at its checkpoints and once more right before its kind starts, and is held
+as this process's run while it runs (``Runner.local``): the MCP server's shutdown hook and ``safe_shutdown`` of the
+same process stop a synchronous run as they stop an asynchronous one. One run at a time per process (a second
+request is ``busy`` at once) and per instrument (the lock). A run whose process
 died is finalized as ``aborted`` by the transaction that recovers its in-flight marker (``Session.on_recovery``).
 The auto-calibration state is read (``*LRN? 31``) before the pre-execute rules of every run (R-CAL-01, R-CAL-02),
 and for a plan that uses an MFCMU its correction state (``CORRST?``, ``ADJ?``; R-CORR-01, WP8.2).
@@ -251,8 +253,8 @@ class Executor(RunningRuns):
             [s.model_dump(mode="json") for s in bundle.station.switches],
         ], sort_keys=True)
         if self._session is None or key != self._session_key:
-            if self._session is not None and self.runner.active() is None:
-                self._session.close()  # a running asynchronous run keeps its own session (and bus) to the end
+            if self._session is not None and self.runner.local() is None:
+                self._session.close()  # a running run keeps its own session (and bus) to the end
             sink = state_audit_sink(state_dir)
             custom = self._bus_factory
 
@@ -274,9 +276,9 @@ class Executor(RunningRuns):
         return self._session
 
     def close(self, *, wait_s: float | None = None) -> None:
-        """Stop this process's asynchronous run, if any (abort request, wait ``wait_s``, default one segment plus
-        cleanup), then close the session's bus if it is still open (a later call opens it again)."""
-        job = self.runner.active()
+        """Stop this process's run, if any (abort request, wait ``wait_s``, default one segment plus cleanup), then
+        close the session's bus if it is still open (a later call opens it again)."""
+        job = self.runner.local()
         if job is not None:
             self.stop_runs("executor closing", wait_s=wait_s)
             if not job.done:
@@ -489,13 +491,21 @@ class Executor(RunningRuns):
         run = _RunContext(checked=checked, bundle=bundle, session=session, folder=folder, control=control,
                           confirmed_summary=confirmed_summary, dut_instance=dut_instance, client=client,
                           started=started)
-        if not asynchronous:
-            return self._transact(run, on_started=None)
         job = RunJob(run_id=folder.run_id, plan_id=plan.plan_id, recipe_id=plan.recipe_id, control=control,
                      adapter=client.adapter + (f":{client.session_tag}" if client.session_tag else ""),
-                     started_at=started, dut_instance=dut_instance,
+                     started_at=started, mode=plan.mode, dut_instance=dut_instance,
                      confirmed_via=None if confirmed_summary is None else (
                          "run_confirmed_plan" if client.adapter == "mcp" else "cli --confirm"))
+        if not asynchronous:  # held as this process's run: a stop from another thread reaches it (Runner.hold)
+            try:
+                with self.runner.hold(job):
+                    job.result = summary = self._transact(run, on_started=None)
+            except RunnerBusy as exc:
+                if job.done:
+                    raise
+                folder.discard()
+                return self._busy_summary(bundle, plan.plan_id, self._job_run(exc.job, bundle))
+            return summary
         try:
             self.runner.start(job, lambda on_started: self._transact(run, on_started=on_started))
             job.wait_started(self.lock_timeout_s + START_MARGIN_S)

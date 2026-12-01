@@ -361,7 +361,8 @@ class Session:
         return Transaction(self, intent=intent, envelope=envelope, run=run, lock_timeout_s=lock_timeout_s,
                            plan_id=plan_id, control=control)
 
-    def safe_shutdown(self, *, reason: str, abort: bool = True, lock_timeout_s: float = 5.0) -> CleanupReport:
+    def safe_shutdown(self, *, reason: str, abort: bool = True, lock_timeout_s: float = 5.0,
+                      then: Callable[[CleanupReport], None] | None = None) -> CleanupReport:
         """``AB`` (when ``abort``) -> ``SPP`` (with an SPGU) -> WGFMU safe state (with a WGFMU and an available
         library: FLEX lock released, library session opened only to abort, initialize and disconnect every channel,
         closed, FLEX relocked; blueprint v2 2.6 step 3, WP10.3) -> ``DZ`` -> switches to rest -> ``CL`` -> ``ERRX?``
@@ -376,9 +377,13 @@ class Session:
         ``latched_fault`` false); an in-flight marker then stays for the next transaction to recover. Corrupt state
         files (``fault.json``, this resource's in-flight marker) do not stop it. It recovers only this resource's
         marker (and a legacy ``inflight.json`` that names this resource), never another resource's.
+
+        ``then`` runs with the cleanup report while the instrument lock is still held (the fault clear: no transaction
+        of this resource runs between the verified shutdown and the clear); it does not run when no cleanup ran (the
+        transport could not be opened).
         """
         tx = Transaction(self, intent=f"safe_shutdown: {reason}", envelope=None, run=None,
-                         lock_timeout_s=lock_timeout_s, mode="shutdown", abort=abort)
+                         lock_timeout_s=lock_timeout_s, mode="shutdown", abort=abort, after_cleanup=then)
         try:
             with tx:
                 pass

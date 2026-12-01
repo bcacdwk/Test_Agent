@@ -21,7 +21,9 @@ of its outputs (blueprint v2 2.3). Channel and MFCMU-side targets without a fitt
 plan-phase rule R-PIN-01 blocks the plans that use them.
 
 ``ConfigLoader.get()`` re-reads the raw bytes on every call (cheap: a few small files) and re-parses only when a
-digest or the set of files changed (the "digest cache" of blueprint 2.9).
+digest, the set of files or the effective paths (``$B1500_DATA_DIR`` included) changed (the "digest cache" of
+blueprint 2.9). One loader serves every thread of its process (tool calls, the MCP server's shutdown hook, the run
+worker) under its lock, so a caller never gets the bundle of other files than the ones it scanned.
 
 Bootstrap (blueprint v2 7.1; human-only CLI, blocked for agents by the harness rules and the guard hook):
 ``init_local`` copies the missing core examples into ``config/local/`` (``config init [--visa]``, never overwrites)
@@ -36,6 +38,7 @@ import difflib
 import hashlib
 import os
 import re
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -186,7 +189,7 @@ def _tried(paths: Paths, key: str, collection: str | None) -> str:
 
 
 def _fingerprint(paths: Paths, found: list[_Found]) -> str:
-    lines = [f"layers\t{[(s, b.as_posix()) for s, b in _layers(paths)]}"]
+    lines = [f"paths\t{paths.model_dump_json()}", f"layers\t{[(s, b.as_posix()) for s, b in _layers(paths)]}"]
     lines += [f"{f.source}\t{f.key}\t{f.path.as_posix()}\t{f.sha256}" for f in found]
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
@@ -487,10 +490,10 @@ class _Builder:
 
 
 class ConfigLoader:
-    """Digest-cached configuration loader; one per process (service, CLI).
+    """Digest-cached configuration loader; one per process (service, CLI), safe to share between threads.
 
     ``paths`` defaults to ``Paths.from_env(environ)``, evaluated on every call so a bad ``$B1500_HOME`` is reported
-    as ``invalid_config`` rather than raised at construction.
+    as ``invalid_config`` rather than raised at construction, and a changed ``$B1500_DATA_DIR`` is seen at once.
     """
 
     def __init__(self, paths: Paths | None = None, *, environ: Mapping[str, str] | None = None) -> None:
@@ -498,8 +501,15 @@ class ConfigLoader:
         self._environ = environ
         self._fingerprint: str | None = None
         self._last: _Build | None = None
+        self._lock = threading.RLock()
 
     def _load(self) -> _Build:
+        """One scan, and a build when the fingerprint changed, under the loader's lock (the cached build and its
+        fingerprint always change together)."""
+        with self._lock:
+            return self._load_locked()
+
+    def _load_locked(self) -> _Build:
         try:
             paths = self._paths if self._paths is not None else Paths.from_env(self._environ)
         except InvalidConfigError as exc:

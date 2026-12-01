@@ -1,7 +1,8 @@
 """Running runs of an ``Executor`` (blueprint v2 2.6): which run holds the instrument now (this process's
 asynchronous run or any process's run seen through its in-flight marker and the held instrument lock), stopping this
-process's run (the MCP server's shutdown hook, the CLI's Ctrl-C, ``Executor.close``, an interrupt while ``run``
-waits for the run to start), following it in the foreground (CLI), archiving the run of a process that died inside
+process's run, synchronous or asynchronous (the MCP server's shutdown hook, ``safe_shutdown`` of the same process,
+the CLI's Ctrl-C, ``Executor.close``, an interrupt while ``run`` waits for the run to start; always through the run's
+own abort file), following it in the foreground (CLI), archiving the run of a process that died inside
 its transaction (``Session.on_recovery``; only runs of the session's own resource) and archiving a run whose own
 step 6 failed or was interrupted (``_finish_failed``), so every started run ends with a manifest and an index line.
 
@@ -32,6 +33,7 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import ErrorCode, ResultStatus
 from b1500_test_agent.models.plan import PlanRecord, RunProgress
 from b1500_test_agent.models.run import (
+    AbortRequest,
     Adapter,
     CleanupReport,
     ClientInfo,
@@ -159,35 +161,58 @@ class RunningRuns:
                          mode=plan.mode if plan else "sync", adapter=marker.adapter, pid=marker.pid,
                          started_at=marker.since, progress=progress, plan=plan)
 
-    def stop_runs(self, reason: str, *, adapter: Adapter | None = None, wait_s: float | None = None) -> bool:
-        """Ask this process's asynchronous run to stop (abort file) and wait up to ``wait_s`` (default: one segment
-        plus ``CANCEL_MARGIN_S``) for its verified cleanup and archive; True when no run of this process is left.
-        The request is written once per run (``RunJob.request_stop``): a later call waits for the same request, one
-        after a failed write writes it (``OSError`` raised meanwhile). Used by the MCP server's shutdown hook and the
-        CLI's Ctrl-C; ``safe_shutdown`` does the same for any process's run."""
-        job = self.runner.active()
-        if job is None:
-            return True
-        abort = job.control.abort.file  # the run's own state directory, whatever the configuration says now
+    def request_stop(self, job: RunJob, reason: str, *, adapter: Adapter | None = None) -> AbortRequest | None:
+        """This process's stop request for its run ``job``: written once per run (``RunJob.request_stop``; a later call
+        returns the same request) into the run's own abort file, whatever the configuration says now (its data folder
+        may have changed since the run started), and audited (``abort_requested``) by the call that wrote it.
+        ``None`` once the run has ended. Raises ``OSError`` when the request cannot be written (a later call writes
+        it)."""
+        abort = job.control.abort.file
         request, written = job.request_stop(
             lambda: abort.request(reason, adapter=adapter or self.adapter, run_id=job.run_id))
-        if request is None:
-            return True  # the run ended meanwhile
-        segment_s = DEFAULT_SEGMENT_S
-        try:
-            bundle = self.config.get()
-            segment_s = bundle.policy.run_limits.segment_max_s
-            if written:
+        if request is not None and written:
+            try:
+                bundle = self.config.get()
                 self.session(bundle).audit.emit(AuditEvent.now(
                     "abort_requested", bundle.backend, run=job.run_id, data={
                         "request": request.id, "reason": request.reason, "target": job.run_id,
                         "by": request.adapter}))
-        except (InvalidConfigError, OSError):
-            pass  # the request itself is written; only its audit line is missing
-        finished = job.wait(segment_s + CANCEL_MARGIN_S if wait_s is None else wait_s)
+            except (InvalidConfigError, OSError):
+                pass  # the request itself is written; only its audit line is missing
+        return request
+
+    def stop_runs(self, reason: str, *, adapter: Adapter | None = None, wait_s: float | None = None) -> bool:
+        """Ask this process's run, asynchronous or synchronous (``Runner.local``), to stop (``request_stop``: its own
+        abort file, once per run) and wait up to ``wait_s`` (default: one segment plus ``CANCEL_MARGIN_S``) for its
+        verified cleanup and archive; True when no run of this process is left. A call after a failed write writes
+        the request (``OSError`` raised meanwhile). Used by the MCP server's shutdown hook, the CLI's Ctrl-C and
+        ``Executor.close``; ``safe_shutdown`` does the same for any process's run."""
+        job = self.runner.local()
+        if job is None:
+            return True
+        request = self.request_stop(job, reason, adapter=adapter)
+        if request is None:
+            return True  # the run ended meanwhile
+        finished = job.wait(self._cancel_wait() if wait_s is None else wait_s)
         if finished:
-            abort.withdraw(request.id)  # no-op when the run consumed it
+            job.control.abort.file.withdraw(request.id)  # no-op when the run consumed it
         return finished
+
+    def wait_runs(self, wait_s: float | None = None) -> bool:
+        """Wait up to ``wait_s`` (default: one segment plus ``CANCEL_MARGIN_S``) for this process's run to end,
+        without asking it to stop and without taking any lock but the configuration's; True when none is left (a
+        second caller while a stop is under way, e.g. the MCP server's SIGTERM during its stdin-closed stop)."""
+        job = self.runner.local()
+        return job is None or job.wait(self._cancel_wait() if wait_s is None else wait_s)
+
+    def _cancel_wait(self) -> float:
+        """One segment (``policy.run_limits.segment_max_s``, ``DEFAULT_SEGMENT_S`` while the configuration cannot be
+        read) plus ``CANCEL_MARGIN_S``: how long a cancelled run may take to stop and clean up."""
+        try:
+            segment_s = self.config.get().policy.run_limits.segment_max_s
+        except (InvalidConfigError, OSError):
+            segment_s = DEFAULT_SEGMENT_S
+        return segment_s + CANCEL_MARGIN_S
 
     def _stop_starting(self, job: RunJob, interrupt: BaseException) -> None:
         """``run`` was interrupted (a Ctrl-C of ``b1500 run``) while ``job`` was starting: ask the run to stop at once,

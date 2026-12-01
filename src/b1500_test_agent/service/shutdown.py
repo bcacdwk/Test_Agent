@@ -1,13 +1,23 @@
 """``safe_shutdown`` of the service facade and the human-only CLI operations (blueprint 5.1; v2 2.6, 2.9).
 
-``safe_shutdown`` first cancels the run holding the instrument, whichever process runs it: it writes the abort file
-(``<state_dir>/abort.json``, audited ``abort_requested``), waits for the run to stop at its next checkpoint and finish
-its verified cleanup (at most one segment, ``policy.run_limits.segment_max_s``, plus ``CANCEL_MARGIN_S``), then runs
-the full safe shutdown as in v1 (``AB`` → ``DZ`` → ``CL`` → ``ERRX?`` → verify under the instrument lock; never gated,
-also with a latched fault). It withdraws its abort request when no run took it, unless a run is still running (then
-the request stays for it). The result names the cancelled run and its outcome.
+``safe_shutdown`` first cancels the run holding the instrument, whichever process runs it: it writes an abort request
+(audited ``abort_requested``), waits for the run to stop at its next checkpoint and finish its verified cleanup (at
+most one segment, ``policy.run_limits.segment_max_s``, plus ``CANCEL_MARGIN_S``), then runs the full safe shutdown as
+in v1 (``AB`` → ``DZ`` → ``CL`` → ``ERRX?`` → verify under the instrument lock; never gated, also with a latched
+fault). The result names the cancelled run and its outcome.
 
-``B1500Admin`` holds the CLI operations that are never MCP tools: the human-only ``b1500 fault clear``, and the
+- This process's own run, synchronous or asynchronous, gets the request in its own abort file
+  (``RunningRuns.request_stop``: the run's state folder, whatever the configuration says now; once per run), written
+  before the service lock (``stop_own_run``): a synchronous run's tool call holds that lock for the whole run, so the
+  shutdown body starts once the request has ended the run. The shutdown never runs while this process's run still
+  holds the instrument (``busy`` after the cancel wait plus the lock timeout); the run withdraws a request it never
+  honoured when it ends.
+- Another process's run gets it in ``<state_dir>/abort.json`` of the state folder both use; the shutdown withdraws
+  that request when no run took it, unless a run is still running (then the request stays for it).
+
+``B1500Admin`` holds the CLI operations that are never MCP tools: the human-only ``b1500 fault clear`` (a safe
+shutdown and, in the same hold of the instrument lock, the clear of the latch it read first, only while that latch is
+unchanged: no transaction of the resource runs in between, and a latch that changed meanwhile stays), and the
 read-only ``b1500 lock status``, ``b1500 doctor --probe`` and the inventory reading of ``b1500 bringup
 propose-station`` (``service/probe.py``, blueprint v2 7.1); ``call`` runs the other bring-up helpers (``b1500
 bringup status | capture | record``, ``bringup.py``) through the same plumbing.
@@ -15,6 +25,7 @@ bringup status | capture | record``, ``bringup.py``) through the same plumbing.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -27,15 +38,25 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import InventoryReading, ProbeReport
 from b1500_test_agent.models.common import Backend, ResultEnvelope
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
+from b1500_test_agent.models.run import AbortRequest, CleanupReport, RunSummary
 from b1500_test_agent.service import probe as probing
 from b1500_test_agent.service.common import REASON_MAX, clip
 from b1500_test_agent.service.status import other_marker_notes
-from b1500_test_agent.session import FaultClearRefused, Session, latch_not_written
+from b1500_test_agent.session import (
+    FaultClearRefused,
+    InstrumentBusy,
+    RunJob,
+    Session,
+    clear_refusals,
+    latch_not_written,
+)
 
 if TYPE_CHECKING:
     from b1500_test_agent.service.core import B1500Service
 
 R = TypeVar("R", bound=ResultEnvelope)
+
+log = logging.getLogger("b1500.shutdown")
 
 
 def clean_reason(reason: str) -> str:
@@ -44,8 +65,17 @@ def clean_reason(reason: str) -> str:
     return clip(text, REASON_MAX) or "no reason given"
 
 
+def _job_outcome(job: RunJob | None) -> str | None:
+    """``<outcome>, cleanup <verified>`` of this process's run once it has ended (its own result), else ``None``."""
+    summary = job.result if job is not None and job.done else None
+    if not isinstance(summary, RunSummary):
+        return None
+    return f"{summary.outcome}, cleanup {summary.cleanup_verified or 'not run'}"
+
+
 def _cancelled_outcome(bundle: ConfigBundle, run_id: str) -> str | None:
-    """``<outcome>, cleanup <verified>`` of a run that has finalized, else ``None``."""
+    """``<outcome>, cleanup <verified>`` of a run that has finalized (its manifest in this configuration's archive),
+    else ``None``."""
     try:
         folder = RunStore(bundle.paths.runs_dir).open(run_id, unfinished=True)
         if not (folder.path / MANIFEST_FILE).is_file():
@@ -57,45 +87,74 @@ def _cancelled_outcome(bundle: ConfigBundle, run_id: str) -> str | None:
     return f"{manifest.outcome}, cleanup {cleanup}"
 
 
-def safe_shutdown(svc: B1500Service, bundle: ConfigBundle, reason: str, *, fallback: bool = False) -> ShutdownResult:
-    """Cancel the running run (any process), then the full verified safe shutdown (see the module docstring)."""
+def stop_own_run(svc: B1500Service, reason: str) -> RunJob | None:
+    """Before the service lock (``B1500Service.safe_shutdown``): ask this process's own run, synchronous or
+    asynchronous, to stop (``RunningRuns.request_stop``: its own abort file, once per run, audited) and return it;
+    ``None`` without one. A request that cannot be written now is logged: the shutdown body writes it while an
+    asynchronous run still runs, and a synchronous run that never saw it ends as it would have."""
+    job = svc.executor.runner.local()
+    if job is None:
+        return None
+    try:
+        svc.executor.request_stop(job, reason, adapter=svc.adapter)
+    except OSError as exc:
+        log.warning("run %s: the stop request could not be written: %s: %s", job.run_id, type(exc).__name__, exc)
+    return job
+
+
+def safe_shutdown(svc: B1500Service, bundle: ConfigBundle, reason: str, *, own: RunJob | None = None,
+                  ) -> ShutdownResult:
+    """Cancel the running run (any process), then the full verified safe shutdown (see the module docstring).
+    ``own``: this process's run that ``stop_own_run`` asked to stop before the service lock (named in the result
+    when it has ended by now, as a synchronous one has)."""
     executor = svc.executor
     session = executor.session(bundle)
     active: ActiveRun | None = executor.active_run(bundle)
-    request = None
-    if active is not None or session.lock.is_held():
+    job = executor.runner.local()  # this process's run still running (its asynchronous one, as a rule)
+    cancel_wait = bundle.policy.run_limits.segment_max_s + CANCEL_MARGIN_S
+    request: AbortRequest | None = None  # another process's run: the request this shutdown wrote for it
+    if job is not None:
+        executor.request_stop(job, reason, adapter=svc.adapter)  # its own abort file (the same request as before)
+        if not job.wait(cancel_wait + svc.lock_timeout_s):  # its instrument lock may be another folder's by now
+            raise InstrumentBusy(None, f"busy: {job.describe()} has not stopped yet (its segment or cleanup is still "
+                                       "running); its stop request stays; call safe_shutdown again")
+    elif active is not None or session.lock.is_held():
         request = session.abort_file.request(reason, adapter=svc.adapter,
                                              run_id=active.run_id if active is not None else None)
         session.audit.emit(AuditEvent.now("abort_requested", bundle.backend,
                                           run=active.run_id if active is not None else None, data={
             "request": request.id, "reason": request.reason, "by": svc.adapter,
             "target": active.run_id if active is not None else None}))
-    cancel_wait = bundle.policy.run_limits.segment_max_s + CANCEL_MARGIN_S
-    if active is not None and active.job is not None:
-        active.job.wait(cancel_wait)
     lock_wait = svc.lock_timeout_s + (cancel_wait if request is not None else 0.0)
     try:
         result = shutdown_with(svc, session, bundle.backend, reason, lock_timeout_s=lock_wait)
     finally:
         if request is not None and executor.active_run(bundle) is None:
             session.abort_file.withdraw(request.id)
-    if active is None:
+    stopped = job
+    if stopped is None and active is None and own is not None and own.done:
+        stopped = own  # the synchronous run that the request written before the service lock ended
+    if stopped is not None:  # this process's run: its own result names the outcome (whatever folder it is in)
+        run_id, described = stopped.run_id, stopped.describe()
+        outcome = _job_outcome(stopped) or _cancelled_outcome(bundle, run_id)
+    elif active is not None:
+        run_id, described, outcome = active.run_id, active.describe(), _cancelled_outcome(bundle, active.run_id)
+    else:
         return result
-    outcome = _cancelled_outcome(bundle, active.run_id)
-    first = (f"cancelled {active.describe()} ({outcome})" if outcome is not None
-             else f"asked {active.describe()} to stop")
-    return result.model_copy(update={"message": clip(f"{first}; {result.message}"), "cancelled_run": active.run_id,
+    first = f"cancelled {described} ({outcome})" if outcome is not None else f"asked {described} to stop"
+    return result.model_copy(update={"message": clip(f"{first}; {result.message}"), "cancelled_run": run_id,
                                      "next_steps": [*result.next_steps,
-                                                    (f"get_run({active.run_id}, include=[progress, data]) shows the "
+                                                    (f"get_run({run_id}, include=[progress, data]) shows the "
                                                     "partial data of the cancelled run")]})
 
 
-def shutdown_invalid(svc: B1500Service, exc: InvalidConfigError, reason: str) -> ShutdownResult:
+def shutdown_invalid(svc: B1500Service, exc: InvalidConfigError, reason: str, *,
+                     own: RunJob | None = None) -> ShutdownResult:
     """``safe_shutdown`` while the configuration is invalid: with this process's last valid configuration."""
     bundle = svc._last_bundle
     if bundle is None:
         raise exc
-    result = safe_shutdown(svc, bundle, reason)
+    result = safe_shutdown(svc, bundle, reason, own=own)
     return result.model_copy(update={"message": clip(
         result.message + " (the configuration is now invalid; the shutdown used this process's last valid "
                          "configuration)")})
@@ -138,7 +197,8 @@ class B1500Admin:
 
     def fault_clear(self, by: str) -> FaultClearResult:
         """Run a safe shutdown and clear the fault latch only when it verified the safe state (outputs off at 0 V,
-        ``ERRX?`` read and empty); otherwise refuse with the reasons (``cleanup_unverified``)."""
+        ``ERRX?`` read and empty), in the same hold of the instrument lock and only while the latch is still the one
+        read first; otherwise refuse with the reasons (``cleanup_unverified``)."""
         who = " ".join(str(by or "").split())[:80] or "unknown"
         return self.service._call("fault_clear", {"by": who}, FaultClearResult,
                                       lambda bundle: self._fault_clear(bundle, who))
@@ -150,12 +210,23 @@ class B1500Admin:
         record = session.fault_latch.get()
         if record is None:
             return FaultClearResult(ok=True, status="ok", **envelope, message="no fault is latched; nothing to clear")
-        report = session.safe_shutdown(reason=f"fault clear by {by}", lock_timeout_s=service.lock_timeout_s)
-        try:
-            session.fault_latch.clear(by=by, shutdown=report)
-        except FaultClearRefused as exc:
+        outcome: list[FaultClearRefused | None] = []
+
+        def clear(shutdown: CleanupReport) -> None:  # under the instrument lock, right after the shutdown's cleanup
+            try:
+                session.fault_latch.clear(by=by, shutdown=shutdown, expected=record)
+            except FaultClearRefused as exc:
+                outcome.append(exc)
+            else:
+                outcome.append(None)
+
+        report = session.safe_shutdown(reason=f"fault clear by {by}", lock_timeout_s=service.lock_timeout_s,
+                                       then=clear)
+        refused = outcome[0] if outcome else FaultClearRefused(  # no cleanup ran (no transport): unverified
+            clear_refusals(report) or ["the safe shutdown ran no cleanup, so nothing proves the safe state"])
+        if refused is not None:
             return FaultClearResult(ok=False, status="fault", error_code="cleanup_unverified", **envelope,
-                                    message=clip(str(exc)), reasons=list(exc.reasons),
+                                    message=clip(str(refused)), reasons=list(refused.reasons),
                                     fault=session.fault_latch.get(), cleanup=report,
                                     next_steps=[("fix the cause on the station (see the reasons), then run "
                                                 "b1500 fault clear again")])

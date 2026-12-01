@@ -15,10 +15,12 @@ Start: ``b1500-mcp`` or ``b1500 mcp`` (stdio). The repository and its configurat
 
 Asynchronous runs (blueprint v2 2.6) run on a worker thread of this process while the server keeps answering tool
 calls (FastMCP runs synchronous tools in its thread pool; ATV-24). When the server stops - stdin closed by the
-harness, SIGTERM, or interpreter exit - the shutdown hook asks the running run to stop (abort file) and waits up to
+harness, SIGTERM, or interpreter exit - the shutdown hook asks the running run, asynchronous or synchronous (a
+synchronous ``run_plan`` call still running in the thread pool), to stop (its own abort file) and waits up to
 ``SHUTDOWN_WAIT_S`` for its verified cleanup; the worker is a non-daemon thread, so the process still lets a longer
 segment end and clean up before it exits. Only a hard kill skips that: then the next transaction's in-flight recovery
-runs the cleanup (documented residual, ``docs/safety-model.md``).
+runs the cleanup (documented residual, ``docs/safety-model.md``). The SIGTERM handler only hands the stop to a
+waiting thread: it never takes a lock on the main thread, which may be inside the stdin-closed stop itself.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from __future__ import annotations
 import atexit
 import logging
 import os
+import queue
 import signal
 import sys
 import threading
@@ -220,13 +223,18 @@ def create_server(service: B1500Service | None = None, *, require_user_interacti
 
 
 def shutdown_hook(service: B1500Service, *, wait_s: float = SHUTDOWN_WAIT_S) -> Callable[[str], bool]:
-    """``stop(why)``: ask this process's running run to stop (abort file, audited) and wait up to ``wait_s`` for its
-    verified cleanup; True when no run is left. Safe to call more than once and from any thread."""
+    """``stop(why)``: ask this process's running run, asynchronous or synchronous, to stop (its own abort file,
+    audited) and wait up to ``wait_s`` for its verified cleanup; True when no run is left. Safe to call more than once,
+    from any thread and while another call is under way: the guard is never waited for (a second call meanwhile, e.g.
+    SIGTERM during the stdin-closed stop, only waits up to ``wait_s`` for the run that the first call asked to
+    stop)."""
     guard = threading.Lock()
 
     def stop(why: str) -> bool:
-        with guard:
-            if service.executor.runner.active() is None:
+        if not guard.acquire(blocking=False):  # a stop is under way: its request is the run's one; wait for the run
+            return service.executor.wait_runs(wait_s)
+        try:
+            if service.executor.runner.local() is None:
                 return True
             log.warning("stopping (%s): cancelling the running run and waiting up to %.0f s for its cleanup", why,
                         wait_s)
@@ -234,6 +242,8 @@ def shutdown_hook(service: B1500Service, *, wait_s: float = SHUTDOWN_WAIT_S) -> 
             if not finished:
                 log.warning("the run is still finishing its segment; the process exits after its cleanup")
             return finished
+        finally:
+            guard.release()
 
     return stop
 
@@ -244,20 +254,30 @@ def install_shutdown_hooks(service: B1500Service, *, wait_s: float = SHUTDOWN_WA
     after the interpreter has joined the non-daemon run worker.
 
     SIGTERM: cancel the run (up to ``wait_s``; when its segment is longer, wait for that segment and the cleanup
-    too), close the instrument link and exit with status 128 + SIGTERM at once (``os._exit``): the stdio reader
-    thread may still block on stdin, which would otherwise keep the process alive."""
+    too), close the instrument link and exit with status 128 + SIGTERM (``os._exit``): the stdio reader thread may
+    still block on stdin, which would otherwise keep the process alive. The handler itself only puts the signal on a
+    queue (``SimpleQueue.put`` is reentrant) for a daemon thread that does all that, so it never waits for a lock the
+    interrupted main thread holds (the stdin-closed stop, the service lock, a stop request being written); later
+    SIGTERMs change nothing. When the main thread finishes its own stop first, the process may end normally
+    instead."""
     stop = shutdown_hook(service, wait_s=wait_s)
+    signals: queue.SimpleQueue[int] = queue.SimpleQueue()
 
-    def on_sigterm(signum: int, frame: FrameType | None) -> None:
-        if not stop("SIGTERM"):
-            service.stop_runs("MCP server stopping (SIGTERM)", wait_s=None)  # one segment plus the cleanup
+    def terminate() -> None:
+        signum = signals.get()
         try:
+            if not stop("SIGTERM"):
+                service.stop_runs("MCP server stopping (SIGTERM)", wait_s=None)  # one segment plus the cleanup
             service.close()
         finally:
             logging.shutdown()
             os._exit(128 + signum)
 
+    def on_sigterm(signum: int, frame: FrameType | None) -> None:
+        signals.put(signum)
+
     if threading.current_thread() is threading.main_thread():
+        threading.Thread(target=terminate, name="b1500-sigterm", daemon=True).start()
         signal.signal(signal.SIGTERM, on_sigterm)
     register = getattr(threading, "_register_atexit", None)
     try:

@@ -5,7 +5,8 @@
 cleanup ``AB -> DZ -> CL -> ERRX? -> verify``) -> ``driver`` -> ``transport``. ``RunHandle`` is the protocol the
 archive (WP1.7) implements so that a run's transport I/O and raw data land in its run folder. ``AbortFile`` /
 ``AbortWatch`` / ``RunCancelled`` (``abort.py``) let any process cancel the running run; ``RunControl``, ``Runner``
-and ``RunJob`` (``runner.py``) hold a run's checkpoint state and the worker thread of asynchronous runs.
+and ``RunJob`` (``runner.py``) hold a run's checkpoint state and this process's run (the worker thread of an
+asynchronous run, or a synchronous run while it runs).
 """
 
 from b1500_test_agent.session.abort import ABORT_FILE, AbortFile, AbortWatch, RunCancelled

@@ -167,11 +167,13 @@ class B1500Service:
 
     def safe_shutdown(self, reason: str) -> ShutdownResult:
         """Cancel the running run (any process), then abort, zero, disconnect and verify every output; never gated
-        (also with a latched fault)."""
+        (also with a latched fault). This process's own run is asked to stop before the call waits for the service
+        lock, which a synchronous run's own call holds until the run has ended (``shutdown.stop_own_run``)."""
         text = shutdown.clean_reason(reason)
+        own = shutdown.stop_own_run(self, text)
         return self._call("safe_shutdown", {"reason": reason}, ShutdownResult,
-                          lambda bundle: shutdown.safe_shutdown(self, bundle, text),
-                          on_invalid_config=lambda exc: shutdown.shutdown_invalid(self, exc, text))
+                          lambda bundle: shutdown.safe_shutdown(self, bundle, text, own=own),
+                          on_invalid_config=lambda exc: shutdown.shutdown_invalid(self, exc, text, own=own))
 
     # == process lifecycle (not tools) ===============================================================================
 
@@ -183,17 +185,17 @@ class B1500Service:
         return self.executor.follow(run_id, on_progress=on_progress, poll_s=poll_s)
 
     def stop_runs(self, reason: str, *, wait_s: float | None = None) -> bool:
-        """Ask this process's asynchronous run to stop (abort file, audited) and wait up to ``wait_s`` for its
-        verified cleanup; True when no run of this process is left (the MCP server's shutdown hook, the CLI's
-        Ctrl-C)."""
+        """Ask this process's run, asynchronous or synchronous, to stop (its own abort file, audited) and wait up to
+        ``wait_s`` for its verified cleanup; True when no run of this process is left (the MCP server's shutdown hook,
+        the CLI's Ctrl-C). Holds no service lock."""
         try:
             return self.executor.stop_runs(shutdown.clean_reason(reason), adapter=self.adapter, wait_s=wait_s)
         except (InvalidConfigError, OSError):
-            return self.executor.runner.active() is None
+            return self.executor.runner.local() is None
 
     def close(self) -> None:
-        """Stop this process's asynchronous run, if any, and close the instrument link (a later call opens it
-        again)."""
+        """Stop this process's run, if any, and close the instrument link (a later call opens it again); waits for a
+        synchronous run's own call to return first (the service lock)."""
         with self._lock:
             self.executor.close()
 

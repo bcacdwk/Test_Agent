@@ -259,8 +259,13 @@ waits for the end of the block. One run at a time per instrument (the lock); whi
 snapshot without waiting for the lock, and a second run request is `busy` at once. Auto-calibration is off (`CM 0`)
 during an asynchronous run and restored by the cleanup (R-CAL-02), because it fires after 30 min with every output
 switch off and would calibrate with the DUT connected. The MCP server's shutdown hook (stdin closed, SIGTERM,
-interpreter exit) requests the abort and waits up to 10 s; the worker is a non-daemon thread, so the process stays
-until a longer segment has ended and the cleanup is verified; the CLI's Ctrl-C does the same. Residuals: a cancel
+interpreter exit) requests the abort of the server's run, asynchronous or synchronous (a `run_plan` call still
+running), and waits up to 10 s; the worker is a non-daemon thread, so the process stays until a longer segment has
+ended and the cleanup is verified; the CLI's Ctrl-C does the same. A SIGTERM while the hook already waits (stdin
+closed first) waits for the same run; the signal handler takes no lock. A process asks its own run to stop through the
+run's own abort file, also after `settings.paths.data_root` changed, and `safe_shutdown` in the run's own server writes
+that request before it waits for the run's tool call, so it cancels a synchronous run there too; it never shuts down
+beside its own run that has not stopped (`busy`, the request stays). Residuals: a cancel
 waits up to one segment (≤ 30 s); a hard kill (SIGKILL, power loss, Task Manager) of the server or CLI leaves the
 outputs on until the next transaction: new runs are refused (R-FAULT-01, an unrecovered in-flight marker) until
 `safe_shutdown` runs the in-flight recovery cleanup over every installed family (SMU, MFCMU, SPGU and selectors,
@@ -366,7 +371,9 @@ zeroes and disconnects the outputs, drains instrument errors and
 verifies that all outputs are off (on hardware `LOP?` and, with an SPGU, `SPST?` = 0) and every declared switch
 output at rest (routes to rest between `DZ` and `CL`, WP9.2). A failed step triggers a device clear and one retry. If the safe state still
 cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
-runs `b1500 fault clear`, which succeeds only after a verified safe shutdown. `safe_shutdown` itself is never gated.
+runs `b1500 fault clear`, which succeeds only after a verified safe shutdown and clears, in the same hold of the
+instrument lock, only the latch it read first (a latch set or replaced meanwhile stays). `safe_shutdown` itself is
+never gated.
 A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched, and a
 corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
 `b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only after a verified cleanup
@@ -598,8 +605,10 @@ a cancel waits for the segment to end:
 
 `safe_shutdown` from another process writes the abort request and waits up to `segment_max_s` + 35 s (65 s with the
 defaults) for the instrument lock; a one-segment run that lasts longer makes it answer `busy` while the run finishes
-with its own verified cleanup (call `safe_shutdown` again afterwards). While it waits, the run sources nothing beyond
-its approved envelope: the guard checked every level before the segment started.
+with its own verified cleanup (call `safe_shutdown` again afterwards). In the server that runs a synchronous run,
+`safe_shutdown` writes the request first and then waits for the run's tool call to return, however long its segment
+lasts. While it waits, the run sources nothing beyond its approved envelope: the guard checked every level before the
+segment started.
 
 **Ended processes.**
 - A hard kill (SIGKILL, Task Manager, power loss) of the server or CLI during a run leaves the outputs, the routes and

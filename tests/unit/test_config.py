@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from b1500_test_agent import config as config_module
 from b1500_test_agent.config import ConfigLoader, check_config, load_config, load_yaml
 from b1500_test_agent.devtools import harness_versions
 from b1500_test_agent.errors import InvalidConfigError
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_HOME, Paths
+from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
 from tests.unit.helpers import read_yaml, write_yaml
 
 LOCAL = ("config", "local")
@@ -393,3 +396,51 @@ def test_loader_reloads_only_when_a_digest_changes(repo: Path, repo_paths: Paths
     third = loader.get()
     assert third.policy.hard_limits.max_abs_voltage_v == 20.0
     assert third.files["policy"].sha256 != second.files["policy"].sha256
+
+
+# -- One loader for every thread of a process --------------------------------------------------------------------------
+# The MCP server's shutdown hook, safe_shutdown's stop request and the run worker read the configuration beside the
+# tool threads (plan-v3 risk A:K-10).
+
+
+def test_a_changed_data_folder_is_seen_at_once(repo: Path, tmp_path: Path) -> None:
+    """The loader's cache covers the effective paths: a ``$B1500_DATA_DIR`` changed at run time gives a bundle with
+    the new data folder although no config file changed."""
+    env = {ENV_HOME: str(repo), ENV_DATA_DIR: str(tmp_path / "first")}
+    loader = ConfigLoader(environ=env)
+    first = loader.get()
+    assert first.paths.data_root == tmp_path / "first" and loader.get() is first
+    env[ENV_DATA_DIR] = str(tmp_path / "second")
+    second = loader.get()
+    assert second.paths.data_root == tmp_path / "second"
+    assert second.paths.state_dir == tmp_path / "second" / "state"
+
+
+def test_concurrent_loads_wait_for_the_build_under_way(repo_paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second thread's ``get`` waits while another thread builds (one lock over scan, build and cache), then gets
+    that build: the cached bundle and its fingerprint always change together."""
+    building, release = threading.Event(), threading.Event()
+    original = config_module._Builder.build
+    calls: list[str] = []
+
+    def build(self: Any) -> Any:
+        calls.append(threading.current_thread().name)
+        if len(calls) == 1:
+            building.set()
+            assert release.wait(10)
+        return original(self)
+
+    monkeypatch.setattr(config_module._Builder, "build", build)
+    loader = ConfigLoader(repo_paths)
+    results: dict[str, Any] = {}
+    first = threading.Thread(target=lambda: results.setdefault("first", loader.get()), name="first")
+    second = threading.Thread(target=lambda: results.setdefault("second", loader.get()), name="second")
+    first.start()
+    assert building.wait(10)
+    second.start()
+    second.join(0.5)
+    assert second.is_alive(), "the second get returned while the first build was still running"
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert results["first"] is results["second"] and calls == ["first"]

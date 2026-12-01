@@ -46,7 +46,7 @@ from b1500_test_agent.session.inflight import names_resource
 from b1500_test_agent.session.runner import ProgressState
 
 if TYPE_CHECKING:
-    from b1500_test_agent.catalog.executor import _RunContext, _RunState
+    from b1500_test_agent.catalog.finishing import _RunContext, _RunState
     from b1500_test_agent.catalog.registry import RecipeRegistry
     from b1500_test_agent.config import ConfigLoader
     from b1500_test_agent.session import Runner, Session

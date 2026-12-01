@@ -1,5 +1,5 @@
-"""Run lifecycle under interrupts and failures (blueprint v2 2.6, 8.1; ``catalog/executor.py``, ``catalog/running.py``,
-``adapters/cli/core.py``).
+"""Run lifecycle under interrupts and failures (blueprint v2 2.6, 8.1; ``catalog/executor.py``,
+``catalog/finishing.py``, ``catalog/running.py``, ``adapters/cli/core.py``).
 
 What must hold however a run is interrupted:
 
@@ -30,6 +30,7 @@ from typer.testing import CliRunner
 
 import b1500_test_agent.archive.store as store_module
 import b1500_test_agent.catalog.executor as executor_module
+import b1500_test_agent.catalog.finishing as finishing_module
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
 from b1500_test_agent.analysis.dataset import INDEX_FILE
@@ -114,8 +115,8 @@ def _run_status(self: Any, event: AuditEvent) -> bool:
 
 
 STEP6: dict[str, tuple[Any, str, Callable[..., bool]]] = {
-    "analysis": (executor_module, "run_method", lambda *a, **k: True),
-    "corrections": (executor_module, "record_run", lambda *a, **k: True),
+    "analysis": (finishing_module, "run_method", lambda *a, **k: True),
+    "corrections": (finishing_module, "record_run", lambda *a, **k: True),
     "progress": (RunControl, "finish", lambda *a, **k: True),
     "audit": (RunAuditSink, "emit", _run_status),
     "manifest": (RunFolder, "finalize", lambda *a, **k: True),
@@ -200,7 +201,7 @@ def test_r7_the_reproduction_the_correction_store_step_raises_in_an_async_run(wo
     def boom(*args: Any, **kwargs: Any) -> Any:
         raise PermissionError(13, "The process cannot access the file because it is being used by another process")
 
-    monkeypatch.setattr(executor_module, "record_run", boom)
+    monkeypatch.setattr(finishing_module, "record_run", boom)
     started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     final = service.follow_run(started.run_id or "")
     run_id = started.run_id or ""
@@ -231,7 +232,7 @@ def test_r7_an_oserror_of_the_correction_store_is_a_note_of_the_completed_run(
 
     monkeypatch.setattr(executor_module.CorrectionStore, "clear", locked)
     monkeypatch.setattr(corrections_module, "station_mfcmus", lambda station: ["CMU1"])
-    original = executor_module.record_run
+    original = finishing_module.record_run
 
     def after_a_device_clear(*args: Any, **kwargs: Any) -> Any:
         cleanup = kwargs["cleanup"]
@@ -239,7 +240,7 @@ def test_r7_an_oserror_of_the_correction_store_is_a_note_of_the_completed_run(
         kwargs["cleanup"] = cleanup.model_copy(update={"steps": [*cleanup.steps, cleared]})
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(executor_module, "record_run", after_a_device_clear)
+    monkeypatch.setattr(finishing_module, "record_run", after_a_device_clear)
     started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     final = service.follow_run(started.run_id or "")
     assert final is not None and final.outcome == "completed_with_flags", final.message
@@ -254,7 +255,7 @@ def test_a_second_interrupt_while_the_failed_run_is_archived_still_archives_it(
     timed_world(world)
     service = world.service()
     plan = service.validate_plan(**IDVG)
-    fail_once(monkeypatch, executor_module, "run_method", KeyboardInterrupt("first Ctrl-C"))
+    fail_once(monkeypatch, finishing_module, "run_method", KeyboardInterrupt("first Ctrl-C"))
     publish = fail_once(monkeypatch, RunFolder, "finalize", KeyboardInterrupt("second Ctrl-C"))
     with pytest.raises(KeyboardInterrupt) as caught:
         service.run_plan(plan.plan_id or "")
@@ -277,7 +278,7 @@ def test_r4_the_reproduction_ctrl_c_during_the_default_analysis(world: World,
     def interrupted(*args: Any, **kwargs: Any) -> Any:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(executor_module, "run_method", interrupted)
+    monkeypatch.setattr(finishing_module, "run_method", interrupted)
     with pytest.raises(KeyboardInterrupt):
         service.run_plan(plan.plan_id or "")
     monkeypatch.undo()

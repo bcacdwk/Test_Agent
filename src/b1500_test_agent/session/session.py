@@ -106,6 +106,8 @@ class Session:
         self.state_dir = (Path(state_dir) if state_dir is not None
                           else Paths.from_env().with_settings(settings.paths).state_dir)
         self.fault_latch = FaultLatch(self.state_dir, audit=audit, backend=settings.backend)
+        """``<state_dir>/fault.json``; a latch that could not be written there is held here, in this session
+        (``FaultLatch.held``), and refuses sourcing like the file."""
         self.last_live: LiveState | None = None
         """The most recent snapshot (``snapshot(refresh=False)`` returns it)."""
         self.on_recovery: RecoveryHook | None = None
@@ -336,7 +338,10 @@ class Session:
         process finishes its own cleanup first (``InstrumentBusy`` after ``lock_timeout_s``).
 
         When the transport cannot even be opened, or another client holds the bus lock (``BusLocked``), nothing can
-        be verified: the report is unverified and the fault is latched.
+        be verified: the report is unverified and the fault is latched. When ``fault.json`` cannot be written, this
+        session's ``fault_latch`` holds the latch (sourcing refused) and the report says so (``latch_error``,
+        ``latched_fault`` false); an in-flight marker then stays for the next transaction to recover. Corrupt state
+        files (``fault.json``, ``inflight.json``) do not stop it.
         """
         tx = Transaction(self, intent=f"safe_shutdown: {reason}", envelope=None, run=None,
                          lock_timeout_s=lock_timeout_s, mode="shutdown", abort=abort)
@@ -347,11 +352,13 @@ class Session:
             if tx.cleanup is not None:
                 raise
             detail = f"transport unavailable: {type(exc).__name__}: {exc}"
+            write = self.fault_latch.write(f"safe shutdown unverified ({reason}): {detail}", None)
             report = CleanupReport(steps=[CleanupStep(step="verify", ok=False, detail=detail[:500])],
-                                   verified="unverified", outputs_after={}, latched_fault=True)
+                                   verified="unverified", outputs_after={}, latched_fault=write.durable,
+                                   latch_error=None if write.error_text is None else write.error_text[:500])
             self.audit.emit(AuditEvent.now("cleanup_unverified", self.backend, tx=tx.tx_id, intent=tx.intent,
-                                           error=detail, data={"fault_latched": True}))
-            self.fault_latch.set(f"safe shutdown unverified ({reason}): {detail}", None)
+                                           error=detail, data={"fault_latched": write.durable}))
+            self.fault_latch.announce(write)
             return report
         if tx.cleanup is None:  # pragma: no cover - __exit__ always records a report in shutdown mode
             raise RuntimeError("safe shutdown produced no cleanup report")

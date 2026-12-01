@@ -7,12 +7,21 @@ verified safe shutdown: verification succeeded, every output reads off/zero, the
 and was empty (``b1500 fault clear``, WP1.8, is the human entry point). Because the shutdown drains the queue, a
 refused clear that listed errors succeeds when repeated after the human has reviewed them.
 
-A ``fault.json`` that cannot be read counts as a latched fault (fail safe).
+A ``fault.json`` that cannot be read (an I/O error, bytes that are not UTF-8, JSON that is not a fault record) counts
+as a latched fault (fail safe).
+
+When ``fault.json`` cannot be written (a disk or permission error, or a file that a sync client or virus scanner
+holds open past the write retry), the latch is held in memory by this ``FaultLatch`` (``held``): ``get`` reports it
+while no file exists, so this process keeps refusing sourcing, and ``flush`` (at the start of every transaction) and
+every later write try to put it on disk. The transaction that could not write it also keeps its in-flight marker,
+so every process runs a recovery cleanup before anything else (``session/transaction.py``).
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -31,6 +40,12 @@ OUTPUT_OFF_STATES: frozenset[str] = frozenset({"00", "off"})
 (simulator state)."""
 
 
+def latch_not_written(error: str) -> str:
+    """What every report says when the fault latch could not be written (never "the fault latch is set")."""
+    return (f"the fault latch could NOT be written to fault.json ({error}): this process refuses sourcing and the "
+            "in-flight marker stays, so the next transaction of any process recovers first")
+
+
 class FaultLatched(B1500Error):
     """A sourcing action was refused because the fault latch is set (result code ``fault_latched``)."""
 
@@ -42,13 +57,18 @@ class FaultLatched(B1500Error):
 
 
 class CleanupUnverified(B1500Error):
-    """A cleanup could not verify the safe state; the fault latch is set (result code ``cleanup_unverified``)."""
+    """A cleanup could not verify the safe state (result code ``cleanup_unverified``): the fault latch is set or, when
+    ``fault.json`` could not be written (``report.latch_error``), held by this process with the in-flight marker
+    kept."""
 
     code: ClassVar[ErrorCode] = "cleanup_unverified"
 
     def __init__(self, report: CleanupReport, message: str | None = None) -> None:
         self.report = report
-        super().__init__(message or "cleanup could not verify the safe state; the fault latch is set")
+        if message is None:
+            message = ("cleanup could not verify the safe state; the fault latch is set" if report.latch_error is None
+                       else f"cleanup could not verify the safe state; {latch_not_written(report.latch_error)}")
+        super().__init__(message)
 
 
 class PositiveControlFailed(B1500Error):
@@ -98,6 +118,27 @@ def clear_refusals(shutdown: CleanupReport) -> list[str]:
     return reasons
 
 
+@dataclass(frozen=True)
+class LatchWrite:
+    """What ``FaultLatch.write`` did: the fault it was asked to latch (``record``), whether a fault was latched
+    already (that record stays, the first cause) and, when ``fault.json`` could not be written, the ``error`` (the
+    latch is then held by this process only)."""
+
+    record: FaultRecord
+    already_latched: bool
+    error: Exception | None = None
+
+    @property
+    def durable(self) -> bool:
+        """True when ``fault.json`` holds a latch now (written here or by an earlier cause)."""
+        return self.error is None
+
+    @property
+    def error_text(self) -> str | None:
+        """``Type: message`` of ``error``; ``None`` for a durable latch."""
+        return None if self.error is None else f"{type(self.error).__name__}: {self.error}"
+
+
 class FaultLatch:
     """The fault latch of one ``state_dir`` (blueprint 2.4); ``audit`` receives ``fault``/``fault_cleared``."""
 
@@ -105,34 +146,102 @@ class FaultLatch:
         self.path = Path(state_dir) / "fault.json"
         self.audit = audit
         self.backend = backend
+        self._held: FaultRecord | None = None
+        self._held_error = ""
+
+    @property
+    def held(self) -> FaultRecord | None:
+        """The latch this process set but could not write to ``fault.json`` (module docstring), ``None`` without one.
+        ``clear`` drops it, and so does a ``fault.json`` that is present (that file is then the latch)."""
+        return self._held
 
     def get(self) -> FaultRecord | None:
-        """The latched fault, or ``None``. An unreadable ``fault.json`` is reported as a latched fault."""
+        """The latched fault, or ``None``. An unreadable or corrupt ``fault.json`` is reported as a latched fault;
+        without the file, the latch this process holds (``held``), if any."""
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return None
+            if self._held is None:
+                return None
+            return self._held.model_copy(update={"reason": f"{self._held.reason} (held by this process: fault.json "
+                                                           f"could not be written: {self._held_error})"})
         except OSError as exc:
+            self._held = None
             return FaultRecord(reason=f"fault.json unreadable: {exc}", set_at=datetime.now(UTC))
+        except ValueError as exc:  # UnicodeDecodeError: the bytes are not UTF-8
+            self._held = None
+            return FaultRecord(reason=f"fault.json is corrupt (not UTF-8: {exc}); treated as latched",
+                               set_at=datetime.now(UTC))
+        self._held = None
         try:
             return FaultRecord.model_validate_json(text)
         except (ValueError, ValidationError) as exc:
             first = str(exc).splitlines()[0]
             return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=datetime.now(UTC))
 
+    def write(self, reason: str, run_id: str | None) -> LatchWrite:
+        """Latch a fault without auditing it (``announce`` audits; ``set`` does both). A fault already latched keeps
+        its record (the first cause), and a latch this process holds is written first, as the first cause. When
+        ``fault.json`` cannot be written the latch is held by this process (``held``) and the result carries the
+        error. Never raises an ``Exception``."""
+        record = FaultRecord(reason=reason.strip() or "unspecified fault", run_id=run_id, set_at=datetime.now(UTC))
+        already = self._held is not None
+        if os.path.lexists(self.path):  # whatever the file holds counts as latched (get)
+            self._held = None
+            return LatchWrite(record, already_latched=True)
+        first = self._held or record
+        try:
+            atomic_write_json(self.path, first.model_dump(mode="json"), exclusive=True)
+        except FileExistsError:
+            already = True  # another process latched meanwhile: its record is the first cause
+        except Exception as exc:  # noqa: BLE001 - disk, permission or sharing error: held in memory and reported
+            if self._held is None:
+                self._held, self._held_error = record, f"{type(exc).__name__}: {exc}"
+            return LatchWrite(record, already_latched=already, error=exc)
+        self._held = None
+        return LatchWrite(record, already_latched=already)
+
+    def announce(self, write: LatchWrite) -> None:
+        """Audit ``write`` as event ``fault``: the reason, whether a fault was latched already and, for a latch held by
+        this process, the error that kept it off the disk."""
+        error = None if write.durable else f"fault.json not written ({write.error_text}); latch held by this process"
+        self.audit.emit(AuditEvent.now("fault", self.backend, run=write.record.run_id, error=error, data={
+            "reason": write.record.reason, "already_latched": write.already_latched}))
+
     def set(self, reason: str, run_id: str | None) -> None:
-        """Latch a fault. A fault that is already latched keeps its original record (the first cause); the new
-        reason is still audited."""
-        reason = reason.strip() or "unspecified fault"
-        existing = self.get()
-        record = FaultRecord(reason=reason, run_id=run_id, set_at=datetime.now(UTC))
-        if existing is None:
-            atomic_write_json(self.path, record.model_dump(mode="json"))
-        self.audit.emit(AuditEvent.now("fault", self.backend, run=run_id,
-                                       data={"reason": reason, "already_latched": existing is not None}))
+        """Latch a fault and audit it (``write``, then ``announce``). A fault that is already latched keeps its
+        original record (the first cause); the new reason is still audited.
+
+        Raises:
+            Exception: What kept ``fault.json`` from being written (the latch is then held by this process).
+        """
+        write = self.write(reason, run_id)
+        self.announce(write)
+        if write.error is not None:
+            raise write.error
+
+    def flush(self) -> None:
+        """Write the latch this process holds to ``fault.json`` if that works now (no-op without one; a failure leaves
+        it held). Never raises an ``Exception``."""
+        held = self._held
+        if held is None:
+            return
+        try:
+            atomic_write_json(self.path, held.model_dump(mode="json"), exclusive=True)
+        except FileExistsError:
+            pass  # a latch is on disk already: that file is the latch now
+        except Exception:  # noqa: BLE001 - still not writable: the latch stays held
+            return
+        self._held = None
+
+    def adopt(self, other: FaultLatch) -> None:
+        """Take over the latch ``other`` holds for the same ``fault.json`` (a session rebuilt in this process)."""
+        if other.path == self.path and other.held is not None and self._held is None:
+            self._held, self._held_error = other.held, other._held_error
 
     def clear(self, *, by: str, shutdown: CleanupReport) -> None:
-        """Clear the latch with the report of a safe shutdown run just before (``Session.safe_shutdown``).
+        """Clear the latch (the file and a latch this process holds) with the report of a safe shutdown run just
+        before (``Session.safe_shutdown``).
 
         Does nothing when no fault is latched.
 
@@ -147,6 +256,7 @@ class FaultLatch:
         if reasons:
             raise FaultClearRefused(reasons)
         remove_file(self.path)
+        self._held = None
         self.audit.emit(AuditEvent.now("fault_cleared", self.backend, run=record.run_id, data={
             "by": by, "reason": record.reason, "set_at": record.set_at.isoformat(), "verified": shutdown.verified,
         }))

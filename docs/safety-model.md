@@ -367,6 +367,17 @@ verifies that all outputs are off (on hardware `LOP?` and, with an SPGU, `SPST?`
 output at rest (routes to rest between `DZ` and `CL`, WP9.2). A failed step triggers a device clear and one retry. If the safe state still
 cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
 runs `b1500 fault clear`, which succeeds only after a verified safe shutdown. `safe_shutdown` itself is never gated.
+A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched, and a
+corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
+`b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only after a verified cleanup
+or a latch written to `fault.json`. When the latch cannot be written (a file that a sync client or virus scanner
+holds open past the write retry, a permission error), the report says so (`latched_fault: false` with `latch_error`;
+never "the latch is set"), the process holds the latch in memory and refuses sourcing until a clear, writing it to
+`fault.json` at its next transaction or `safe_shutdown` once the disk allows, and the marker stays, so every process
+runs the recovery first and refuses while that cannot verify (after an unverified recovery the crashed transaction's
+own marker goes back, with its run and auto-calibration state). The latch of an unverified recovery names the
+crashed run. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
+the cleanup, the latch and the release have run.
 A crash mid-run leaves an in-flight marker; the next transaction runs the recovery cleanup first. The instrument
 lock is an OS file lock, released automatically when its process dies. After the verification an asynchronous run's
 cleanup adds a `restore` step (the auto-calibration switch, R-CAL-02); a recovery adds it for the crashed run when

@@ -115,6 +115,10 @@ class CleanupReport(StrictModel):
     """Declared switch output (``SEL1.OUT1``) -> the state the verification read back (``open``, ``smu`` ...;
     ``unreadable`` when the read failed, ``not installed`` for an SCUU/ASU that does not answer; v2 2.6 step 8,
     WP9.2); empty when the station declares no switch."""
+    latch_error: str | None = None
+    """Why the fault latch could not be written to ``fault.json`` after this unverified cleanup (``latched_fault`` is
+    then false): the process that ran it holds the latch in memory and refuses sourcing, and the in-flight marker
+    stays, so every process recovers first. ``None`` when the latch was written or not needed."""
 
 
 class FaultRecord(StrictModel):

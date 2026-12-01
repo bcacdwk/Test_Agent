@@ -247,10 +247,13 @@ class Executor(RunningRuns):
                 return make_bus(bundle.settings, sink, scenario=bundle.sim_scenario, faults=bundle.sim_faults,
                                 state_dir=state_dir)
 
+            previous = self._session
             # The planning station: the switches the plan rules read (on the simulator a null selector or RSU input
             # takes the scenario's cabling), so the guard holds an SMU on an RSU's From SMU input as R-RSU-01 does.
             self._session = Session(bundle.settings, factory, sink, state_dir=state_dir, adapter=self.adapter,
                                     switches=bundle.planning_station().switches)
+            if previous is not None:  # a latch this process holds (fault.json unwritable) outlives the rebuild
+                self._session.fault_latch.adopt(previous.fault_latch)
             self._session.on_recovery = functools.partial(self._finalize_orphan, bundle)
             self._session_key = key
         return self._session
@@ -723,11 +726,12 @@ class Executor(RunningRuns):
             artifacts["corrections"] = bundle.paths.display(corrections.path)
         ok = outcome in ("completed", "completed_with_flags")
         latched = cleanup is not None and cleanup.latched_fault
+        held = cleanup is not None and cleanup.latch_error is not None  # latch held in process, marker kept
         blocking = state.pre_report.findings if state.refused and state.pre_report is not None else []
-        next_steps = list(dict.fromkeys(self._next_steps(outcome, latched, quality, error_code)
+        next_steps = list(dict.fromkeys(self._next_steps(outcome, latched, quality, error_code, held=held)
                                         + correction_next_steps(blocking, renew=bool(correction_notes))))
         status: ResultStatus = "ok" if ok else (
-            "fault" if latched or error_code == "fault_latched" else
+            "fault" if latched or held or error_code == "fault_latched" else
             "busy" if error_code == "instrument_busy" else ("blocked" if state.refused else "error"))
         return RunSummary(
             ok=ok, status=status, backend=backend, simulated=backend == "sim", message=final.message,
@@ -836,9 +840,12 @@ class Executor(RunningRuns):
 
     @staticmethod
     def _next_steps(outcome: RunOutcome, latched: bool, quality: QualityReport | None,
-                    error_code: ErrorCode | None = None) -> list[str]:
+                    error_code: ErrorCode | None = None, *, held: bool = False) -> list[str]:
         if latched:
             return ["the fault latch is set: call safe_shutdown and load skill b1500-debug; only a human clears it"]
+        if held:
+            return [("the cleanup could not verify the safe state and the fault latch could not be written: do not "
+                     "measure; call safe_shutdown and load skill b1500-debug; a human checks the station")]
         if error_code == "instrument_busy":
             return [("another client holds the instrument bus (EasyEXPERT or a second program); nothing was sent: "
                      "ask the human to close it, then retry")]

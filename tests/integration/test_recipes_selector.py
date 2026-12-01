@@ -135,6 +135,9 @@ def test_a_selector_left_switched_blocks_the_plan_until_the_cleanup_returns_it(r
         tx.driver.transport.write("ERMOD 1")
         tx.driver.transport.write("ERSSP 0,2")
         tx._cleanup_done = True  # a human at the front panel: no cleanup of this "transaction"
+    marker = world.state_dir / "inflight.json"
+    assert marker.exists()  # a transaction that ran no cleanup keeps its marker (the next one would recover first)
+    marker.unlink()  # ... but a human at the front panel leaves none
     status = service.station_status()
     assert status.switches["SEL1.OUT1"] == "off rest: pgu (rest open)" and "off rest" in status.message
     refused = service.run_confirmed_plan(validation.plan_id, summary=validation.summary)

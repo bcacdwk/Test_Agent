@@ -29,7 +29,7 @@ from b1500_test_agent.models.common import Backend, ResultEnvelope
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
 from b1500_test_agent.service import probe as probing
 from b1500_test_agent.service.common import REASON_MAX, clip
-from b1500_test_agent.session import FaultClearRefused, Session
+from b1500_test_agent.session import FaultClearRefused, Session, latch_not_written
 
 if TYPE_CHECKING:
     from b1500_test_agent.service.core import B1500Service
@@ -107,9 +107,11 @@ def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason:
     report = session.safe_shutdown(reason=reason, lock_timeout_s=timeout)
     fault = session.fault_latch.get()
     if report.verified == "unverified":
+        latch = ("the fault latch is set" if report.latch_error is None
+                 else latch_not_written(report.latch_error))
         return ShutdownResult(ok=False, status="fault", error_code="cleanup_unverified", **svc._envelope(backend),
                               cleanup=report, fault=fault,
-                              message="safe shutdown could NOT verify that all outputs are off; the fault latch is set",
+                              message=clip(f"safe shutdown could NOT verify that all outputs are off; {latch}"),
                               next_steps=[("do not measure; load skill b1500-debug; a human checks the station and "
                                           "runs b1500 fault clear")])
     message = f"cleanup verified ({report.verified}): all outputs zeroed and disconnected"

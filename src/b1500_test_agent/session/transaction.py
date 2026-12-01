@@ -1,6 +1,7 @@
 """``Transaction``: one locked, audited instrument transaction with guaranteed cleanup (blueprint 2.4, 2.7, 3).
 
-``__enter__``: fault-latch check (a sourcing transaction refuses with ``fault_latched``, zero I/O), instrument lock,
+``__enter__``: a fault latch this process holds is written if it can be now (``FaultLatch.flush``), fault-latch
+check (a sourcing transaction refuses with ``fault_latched``, zero I/O), instrument lock,
 bus open + exclusive lock (blueprint v2 2.4: per transaction; ``BusLocked`` when another client holds the bus, zero
 I/O, marker untouched), simulator state load, ``<state_dir>/inflight.json``; if a previous marker is still there its
 transaction never finished (crash), so a recovery cleanup runs first (``AB``, ``DZ``, ``CL``, verify; audit
@@ -10,12 +11,16 @@ of the plan's envelope (no envelope: no guard, so every source operation refuses
 ``__exit__`` runs for ANY exit, ``BaseException`` and ``EnvelopeViolation`` included: 1-6 the cleanup sequence of
 ``session/cleanup.py`` (``run_cleanup``: abort, SPGU stop, WGFMU safe state, zero, routes, ``CL``, ``ERRX?`` drain,
 verify; one retry after a device clear), then
-7 still unverified (``DZ``, ``CL`` or the verification failed in the last attempt) -> ``FaultLatch.set`` + audit
-``cleanup_unverified`` 8 save the simulator state, remove the inflight marker, unlock and close the bus (``process``
+7 still unverified (``DZ``, ``CL`` or the verification failed in the last attempt) -> fault latch written + audit
+``cleanup_unverified`` 8 save the simulator state, settle the in-flight marker, unlock and close the bus (``process``
 mode: unlock only), release the lock.
-The original exception is never suppressed. When the body succeeded, ``__exit__`` raises a
-``KeyboardInterrupt``/``SystemExit`` caught during cleanup (cleanup completes first), else ``CleanupUnverified``
-if the fault latch was set.
+Each step runs to its end: what is raised meanwhile (a second Ctrl-C during an audit write) is deferred until the
+lock is released, also in a recovery. The marker goes only after a verified cleanup or a latch written to
+``fault.json``; when the latch cannot be written this process holds it (``FaultLatch.held``, sourcing refused), the
+report says so (``latch_error``, ``latched_fault`` false) and the marker stays (an unrecovered crashed transaction's
+own marker put back: its run and auto-calibration state), so every process recovers first.
+The original exception is never suppressed (a deferred one becomes a note on it). When the body succeeded,
+``__exit__`` raises a deferred exception or interrupt, else ``CleanupUnverified`` if the cleanup is unverified.
 
 Audit: every event of the transaction carries its ``tx`` id and intent; with a ``RunHandle`` the transport I/O and
 the lifecycle events go to the run's sink (``audit.jsonl`` of the run folder) and every measurement read is handed to
@@ -57,17 +62,17 @@ from __future__ import annotations
 import math
 import os
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import TYPE_CHECKING, Literal, Protocol, Self, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, Self, TypeVar, runtime_checkable
 
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.fsio import atomic_write_json, host_name, remove_file
+from b1500_test_agent.fsio import host_name, remove_file
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend, JsonScalar
 from b1500_test_agent.models.plan import CompiledEnvelope
@@ -75,8 +80,13 @@ from b1500_test_agent.models.routing import Route, SwitchSpec, SwitchState
 from b1500_test_agent.models.run import CleanupReport, CleanupStep, LockHolder, PositiveControl
 from b1500_test_agent.models.station import InstrumentError, LiveState, channel_slot
 from b1500_test_agent.session.cleanup import run_cleanup, sim_instrument, spgu_installed
-from b1500_test_agent.session.fault import CleanupUnverified, FaultLatched, PositiveControlFailed
-from b1500_test_agent.session.inflight import InflightMarker, new_tx_id, read_inflight
+from b1500_test_agent.session.fault import (
+    CleanupUnverified,
+    FaultLatched,
+    PositiveControlFailed,
+    latch_not_written,
+)
+from b1500_test_agent.session.inflight import InflightMarker, new_tx_id, read_inflight, write_inflight
 from b1500_test_agent.session.raw_capture import RawCapture
 from b1500_test_agent.session.routes import apply_phase, cleanup_scope, read_states
 from b1500_test_agent.session.wgfmu_phase import WgfmuLink, WgfmuPhase
@@ -92,6 +102,8 @@ STATE_SAVE_INTERVAL_S = 1.0
 killed run left on, as the real instrument would, without a save per segment of a fast simulated run)."""
 
 _DETAIL_LIMIT = 500
+
+_T = TypeVar("_T")
 
 
 # -- The run seen from a transaction --------------------------------------------------------------------------------
@@ -169,9 +181,9 @@ class Transaction:
     __exit__ runs for ANY exit incl. BaseException/EnvelopeViolation: 1 AB if XE issued and not complete
     (sent alone; on timeout device_clear then AB) 2 DZ (2b declared switches to rest, WP9.2) 3 CL 4 ERRX drain
     5 verify outputs off (LOP? on hw, sim_state on sim) and switches at rest 6 on any step error: device_clear, retry
-    once 7 still unverified → FaultLatch.set +
-    audit cleanup_unverified 8 remove inflight marker, unlock + close the bus, release lock. Never suppresses the
-    original exception.
+    once 7 still unverified → fault latch written (or held by this process) +
+    audit cleanup_unverified 8 remove inflight marker (verified or latch on disk only), unlock + close the bus,
+    release lock. Interrupts inside the exit are deferred until it ends. Never suppresses the original exception.
 
     Created by ``Session.transaction`` (and, in ``shutdown`` mode, by ``Session.safe_shutdown``: no latch check,
     no recovery or baseline drain, cleanup with an unconditional ``AB`` when ``abort``, never raises
@@ -209,7 +221,14 @@ class Transaction:
         self._cleanup_done = False
         self._used = False
         self.latch_error: Exception | None = None
-        """Why ``FaultLatch.set`` failed, if it did (raised after release unless the body already raised)."""
+        """What kept the fault latch from being written to ``fault.json``, if anything (the report's ``latch_error``:
+        the latch is held by this process and the in-flight marker stays)."""
+        self._latch_durable = False
+        self._unrecovered: InflightMarker | None = None
+        """A crashed transaction's marker found at ``__enter__`` whose recovery has not been verified yet."""
+        self._deferring = False
+        self._deferred: list[BaseException] = []
+        """What the exit (or a recovery) caught while it ran its steps to their end; re-raised afterwards."""
         self.audit_failures: list[str] = []
         """Lifecycle events that could not be recorded (an audit failure never stops cleanup or release)."""
         self.auto_calibration_before: bool | None = None
@@ -238,6 +257,31 @@ class Transaction:
                                      data=payload, error=error))
         except Exception as exc:  # noqa: BLE001 - auditing must never block cleanup or the lock release
             self.audit_failures.append(f"{ev}: {type(exc).__name__}: {exc}")
+        except BaseException as exc:  # an interrupt during the exit or a recovery waits for its end
+            if not self._deferring:
+                raise
+            self._deferred.append(exc)
+            self.audit_failures.append(f"{ev}: {type(exc).__name__} (deferred)")
+
+    def _defer(self, action: Callable[[], _T], fallback: _T) -> _T:
+        """Run one step of the exit or of a recovery to its end: what it raises is kept in ``_deferred`` (re-raised
+        once the steps are done) and ``fallback`` returned instead."""
+        try:
+            return action()
+        except BaseException as exc:  # noqa: BLE001 - the remaining steps must run; re-raised afterwards
+            self._deferred.append(exc)
+            return fallback
+
+    def _pop_deferred(self) -> BaseException | None:
+        """The first deferred interrupt (else the first deferred exception), the others added to it as notes."""
+        deferred, self._deferred = self._deferred, []
+        if not deferred:
+            return None
+        first = next((d for d in deferred if not isinstance(d, Exception)), deferred[0])
+        for other in deferred:
+            if other is not first:
+                first.add_note(f"also deferred: {type(other).__name__}: {other}")
+        return first
 
     def mark(self, label: str) -> None:
         """Audit checkpoint ``label`` (event ``checkpoint``)."""
@@ -263,6 +307,7 @@ class Transaction:
             raise RuntimeError("a Transaction can be entered only once")
         self._used = True
         session = self._session
+        session.fault_latch.flush()
         if self.mode == "transaction" and self.envelope is not None:
             record = session.fault_latch.get()
             if record is not None:
@@ -294,7 +339,7 @@ class Transaction:
             self._release(save_state=False)
             raise
         try:
-            self.previous_marker = read_inflight(session.inflight_path)
+            self.previous_marker = self._unrecovered = read_inflight(session.inflight_path)
             if self.previous_marker is not None:
                 self._pending_restore = self.previous_marker.auto_calibration_before
             self._write_marker(holder)
@@ -316,7 +361,7 @@ class Transaction:
                                 resource=self._session.transport.resource, backend=self._session.backend,
                                 pid=holder.pid, host=holder.host, adapter=holder.adapter, since=holder.since,
                                 auto_calibration_before=restore)
-        atomic_write_json(self._session.inflight_path, marker.model_dump(mode="json"))
+        write_inflight(self._session.inflight_path, marker)
         self._marker_written = True
 
     def _spgu_hint(self) -> bool | None:
@@ -329,28 +374,51 @@ class Transaction:
         return spgu_installed(live.inventory if live is not None else None)
 
     def _recover(self, previous: InflightMarker) -> None:
-        outcome = run_cleanup(self.driver, always_abort=True, emit=self._emit, spgu=self._spgu_hint(),
-                              switches=self._session.switches, wgfmu=self.wgfmu_link, shutdown=True)
+        """The recovery of a crashed transaction's marker (``AB`` first, every installed family), its auto-calibration
+        restore and ``Session.on_recovery``; each step runs to its end, interrupts are raised afterwards. Unverified:
+        the fault latches (the crashed run named) and ``CleanupUnverified`` is raised."""
+        self._deferring = True
+        try:
+            failure = self._recover_steps(previous)
+        finally:
+            self._deferring = False
+        deferred = self._pop_deferred()
+        if deferred is not None:
+            if failure is not None:
+                deferred.add_note(str(failure))
+            raise deferred
+        if failure is not None:
+            raise failure
+
+    def _recover_steps(self, previous: InflightMarker) -> CleanupUnverified | None:
+        outcome = self._defer(lambda: run_cleanup(self.driver, always_abort=True, emit=self._emit,
+                                                  spgu=self._spgu_hint(), switches=self._session.switches,
+                                                  wgfmu=self.wgfmu_link, shutdown=True), None)
+        if outcome is None:
+            return None  # interrupted outside a step: the exit cleans up, the crashed marker goes back (_settle_marker)
+        if outcome.deferred is not None:
+            self._deferred.append(outcome.deferred)
         report = outcome.report
-        self._emit("recovery_cleanup", {"previous_tx": previous.tx, "previous_run": previous.run,
-                                        "previous_pid": previous.pid, "previous_intent": previous.intent,
-                                        "verified": report.verified})
+        self._emit_recovery(previous, report)
         if report.verified == "unverified":
-            report = self._latch(report, f"inflight recovery unverified (stale transaction {previous.tx})")
-            report = self._restore_previous_auto_calibration(previous, report)
-            self.recovery = report
-            self.cleanup = report
+            self.recovery = self.cleanup = report
             self._cleanup_done = True
-            self._notify_recovery(previous, report)
-            raise CleanupUnverified(report, "inflight recovery could not verify the safe state; fault latched")
-        report = self._restore_previous_auto_calibration(previous, report)
+            run = f", run {previous.run}" if previous.run else ""
+            reason = f"inflight recovery unverified (stale transaction {previous.tx}{run})"
+            report = self.recovery = self.cleanup = self._defer(lambda: self._latch(report, reason, previous.run),
+                                                                report)
+            report = self.recovery = self.cleanup = self._defer(
+                lambda: self._restore_previous_auto_calibration(previous, report), report)
+            self._defer(lambda: self._notify_recovery(previous, report), None)
+            what = "fault latched" if report.latched_fault else latch_not_written(report.latch_error or "unknown")
+            return CleanupUnverified(report, f"inflight recovery could not verify the safe state; {what}")
+        report = self.recovery = self._defer(lambda: self._restore_previous_auto_calibration(previous, report), report)
         if self._pending_restore is not None and self._holder is not None:
             self._pending_restore = None  # restored: this transaction's own marker no longer carries it
             self._write_marker(self._holder)
-        self.recovery = report
-        self._notify_recovery(previous, report)
-        if outcome.deferred is not None:
-            raise outcome.deferred
+        self._defer(lambda: self._notify_recovery(previous, report), None)
+        self._unrecovered = None
+        return None
 
     def _notify_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
         """Hand a recovery to ``Session.on_recovery`` (the executor finalizes the orphaned run); never raises."""
@@ -363,14 +431,27 @@ class Transaction:
             self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": previous.run},
                        error=f"{type(exc).__name__}: {exc}")
 
-    def _latch(self, report: CleanupReport, reason: str) -> CleanupReport:
-        report = report.model_copy(update={"latched_fault": True})
-        self._emit("cleanup_unverified", {"outputs": str(report.outputs_after), "fault_latched": True})
+    def _latch(self, report: CleanupReport, reason: str, run_id: str | None) -> CleanupReport:
+        """Step 7: write the fault latch for an unverified cleanup (``latched_fault``). When ``fault.json`` cannot be
+        written the latch is held by this process, ``latch_error`` says why and the marker stays (``_settle_marker``);
+        the report never claims a latch that is not on disk."""
+        latch = self._session.fault_latch
+        write = latch.write(reason, run_id)
+        self._latch_durable = write.durable
+        if write.durable:
+            report = report.model_copy(update={"latched_fault": True})
+        else:
+            self.latch_error = write.error
+            report = report.model_copy(update={"latch_error": (write.error_text or "")[:_DETAIL_LIMIT]})
+        self._emit("cleanup_unverified", {"outputs": str(report.outputs_after), "fault_latched": write.durable})
+        if not write.durable:
+            self._emit("checkpoint", {"label": "fault_latch_write_failed"}, error=write.error_text)
         try:
-            self._session.fault_latch.set(reason, self.run_id)
-        except Exception as exc:  # noqa: BLE001 - surfaced below without replacing the original exception
-            self.latch_error = exc
-            self._emit("checkpoint", {"label": "fault_latch_write_failed"}, error=f"{type(exc).__name__}: {exc}")
+            latch.announce(write)
+        except BaseException as exc:  # noqa: BLE001 - auditing never decides the latch; an interrupt waits
+            if not isinstance(exc, Exception):
+                self._deferred.append(exc)
+            self.audit_failures.append(f"fault: {type(exc).__name__}: {exc}")
         return report
 
     # -- body helpers -----------------------------------------------------------------------------------------------
@@ -567,76 +648,111 @@ class Transaction:
 
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None,
                  tb: TracebackType | None) -> Literal[False]:
-        deferred: BaseException | None = None
+        self._deferring = True
         try:
             if exc is not None:
-                self._note_exception(exc)
+                self._defer(lambda: self._note_exception(exc), None)
             if not self._cleanup_done:
                 self._cleanup_done = True
-                outcome = run_cleanup(self.driver, always_abort=self._always_abort, emit=self._emit,
-                                      positive=self.positive_control, spgu=self._spgu_hint(),
-                                      switches=self._session.switches, wgfmu=self.wgfmu_link,
-                                      shutdown=self.mode == "shutdown")
-                deferred = outcome.deferred
-                report = outcome.report
-                if report.verified == "unverified":
-                    reason = (f"safe shutdown unverified ({self.intent})" if self.mode == "shutdown"
-                              else f"cleanup unverified after '{self.intent}' (transaction {self.tx_id})")
-                    if self.positive_control is not None and not self.positive_control.ok:
-                        reason += f"; LOP? positive control failed: {self.positive_control.detail} (v1 ATV-1)"
-                    report = self._latch(report, reason)
-                else:
-                    self._emit("cleanup_verified", {"method": report.verified, "errors": len(report.errors)})
-                if self._auto_calibration_suspended:
-                    report = self._restore_auto_calibration(report)
-                if self.mode == "shutdown" and self.previous_marker is not None:
-                    report = self._restore_previous_auto_calibration(self.previous_marker, report)
-                self.cleanup = report
-                if self.mode == "shutdown" and self.previous_marker is not None:
-                    self._emit("recovery_cleanup", {"previous_tx": self.previous_marker.tx,
-                                                    "previous_run": self.previous_marker.run,
-                                                    "previous_pid": self.previous_marker.pid,
-                                                    "previous_intent": self.previous_marker.intent,
-                                                    "verified": report.verified})
-                    self._notify_recovery(self.previous_marker, report)
+                self._defer(self._exit_cleanup, None)
         finally:
             self._release(save_state=True)
-        if self.latch_error is not None:
-            if exc is None:
-                raise self.latch_error
-            exc.add_note(f"cleanup unverified and the fault latch could not be written: {self.latch_error}")
-        if exc is None and self.mode == "transaction":
+        deferred = self._pop_deferred()
+        if exc is not None:
+            text = latch_not_written(self.cleanup.latch_error) if self.cleanup and self.cleanup.latch_error else None
+            if text and text not in str(exc) and not any(text in note for note in getattr(exc, "__notes__", ())):
+                exc.add_note(f"cleanup unverified; {text}")
             if deferred is not None:
-                raise deferred
-            if self.cleanup is not None and self.cleanup.latched_fault:
-                raise CleanupUnverified(self.cleanup)
-        elif exc is None and deferred is not None:
+                exc.add_note(f"{type(deferred).__name__} during the exit, deferred until cleanup and release had run: "
+                             f"{deferred}")
+            return False
+        if deferred is not None:
             raise deferred
+        if self.mode == "transaction" and self.cleanup is not None and self.cleanup.verified == "unverified":
+            raise CleanupUnverified(self.cleanup)
         return False
 
+    def _exit_cleanup(self) -> None:
+        """Steps 1-7: the cleanup sequence, then the latch (unverified) or ``cleanup_verified``, the auto-calibration
+        restore and, in ``shutdown`` mode, the recovery of a crashed transaction's marker; ``self.cleanup`` follows
+        every step, each of which runs to its end (``_defer``)."""
+        outcome = run_cleanup(self.driver, always_abort=self._always_abort, emit=self._emit,
+                              positive=self.positive_control, spgu=self._spgu_hint(),
+                              switches=self._session.switches, wgfmu=self.wgfmu_link, shutdown=self.mode == "shutdown")
+        if outcome.deferred is not None:
+            self._deferred.append(outcome.deferred)
+        report = self.cleanup = outcome.report
+        if report.verified == "unverified":
+            reason = (f"safe shutdown unverified ({self.intent})" if self.mode == "shutdown"
+                      else f"cleanup unverified after '{self.intent}' (transaction {self.tx_id})")
+            if self.positive_control is not None and not self.positive_control.ok:
+                reason += f"; LOP? positive control failed: {self.positive_control.detail} (v1 ATV-1)"
+            report = self.cleanup = self._defer(lambda: self._latch(report, reason, self.run_id), report)
+        else:
+            self._emit("cleanup_verified", {"method": report.verified, "errors": len(report.errors)})
+        if self._auto_calibration_suspended:
+            report = self.cleanup = self._defer(lambda: self._restore_auto_calibration(report), report)
+        previous = self.previous_marker
+        if self.mode == "shutdown" and previous is not None:
+            report = self.cleanup = self._defer(lambda: self._restore_previous_auto_calibration(previous, report),
+                                                report)
+            self._emit_recovery(previous, report)
+            self._defer(lambda: self._notify_recovery(previous, report), None)
+            if report.verified != "unverified":
+                self._unrecovered = None
+
+    def _emit_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
+        self._emit("recovery_cleanup", {"previous_tx": previous.tx, "previous_run": previous.run,
+                                        "previous_pid": previous.pid, "previous_intent": previous.intent,
+                                        "verified": report.verified})
+
     def _release(self, *, save_state: bool) -> None:
-        """Step 8: save the simulator state, remove the inflight marker, unlock and close the bus, release the lock
-        (each step attempted even when an earlier one fails; the bus events still go to this transaction's sink)."""
+        """Step 8: save the simulator state, settle the in-flight marker (``_settle_marker``), unlock and close the bus,
+        release the lock (each step attempted even when an earlier one fails or is interrupted; the bus events still
+        go to this transaction's sink)."""
         stack, self._stack = self._stack, None
         if stack is None:
             return
         try:
             if save_state and self._transport is not None:
-                hooks = state_hooks(self._transport)
-                if hooks is not None:
-                    try:
-                        hooks.save_state()
-                    except Exception as exc:  # noqa: BLE001 - recorded; the lock must still be released
-                        self._emit("checkpoint", {"label": "save_state_failed"}, error=f"{type(exc).__name__}: {exc}")
+                self._defer(self._save_state, None)
             if self._marker_written:
-                try:
-                    remove_file(self._session.inflight_path)
-                    self._marker_written = False
-                except OSError as exc:
-                    self._emit("checkpoint", {"label": "inflight_remove_failed"}, error=str(exc))
+                self._defer(self._settle_marker, None)
             if self._bus_begun:
                 self._bus_begun = False
-                self._session._bus_end()
+                self._defer(self._session._bus_end, None)
             self._emit("lock_released", {"resource": self._session.transport.resource})
         finally:
             stack.close()
+
+    def _save_state(self) -> None:
+        hooks = state_hooks(self._transport)
+        if hooks is not None:
+            try:
+                hooks.save_state()
+            except Exception as exc:  # noqa: BLE001 - recorded; the lock must still be released
+                self._emit("checkpoint", {"label": "save_state_failed"}, error=f"{type(exc).__name__}: {exc}")
+
+    def _settle_marker(self) -> None:
+        """Remove the in-flight marker only after a verified cleanup (with any crashed transaction found at the start
+        recovered) or a fault latch written to ``fault.json``. Otherwise it stays: the crashed transaction's own
+        marker goes back in place when its recovery was not verified, so the next transaction of any process
+        recovers it (its run, plan and auto-calibration state included)."""
+        path = self._session.inflight_path
+        cleanup = self.cleanup
+        verified = cleanup is not None and cleanup.verified != "unverified" and self._unrecovered is None
+        if verified or self._latch_durable:
+            try:
+                remove_file(path)
+                self._marker_written = False
+            except OSError as exc:
+                self._emit("checkpoint", {"label": "inflight_remove_failed"}, error=str(exc))
+            return
+        kept = self._unrecovered
+        try:
+            if kept is not None:
+                write_inflight(path, kept)
+        except OSError as exc:  # this transaction's own marker stays: a recovery still runs first
+            self._emit("checkpoint", {"label": "inflight_restore_failed"}, error=f"{type(exc).__name__}: {exc}")
+            kept = None
+        self._emit("checkpoint", {"label": "inflight_marker_kept", "marker_tx": kept.tx if kept else self.tx_id})

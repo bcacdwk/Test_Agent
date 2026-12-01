@@ -18,6 +18,7 @@ from b1500_test_agent.session.fault import (
     FaultLatched,
     PositiveControlFailed,
     clear_refusals,
+    latch_not_written,
     outputs_zero,
 )
 from b1500_test_agent.session.inflight import InflightMarker, read_inflight
@@ -49,6 +50,7 @@ __all__ = [
     "Session",
     "Transaction",
     "clear_refusals",
+    "latch_not_written",
     "outputs_zero",
     "read_inflight",
     "read_live_state",

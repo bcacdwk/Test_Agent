@@ -79,6 +79,8 @@ class AbortFile:
             return None
         except OSError as exc:
             return self._corrupt(f"abort.json unreadable: {exc}")
+        except ValueError as exc:  # UnicodeDecodeError: the bytes are not UTF-8
+            return self._corrupt(f"abort.json corrupt: not UTF-8 ({exc})")
         try:
             return AbortRequest.model_validate_json(text)
         except (ValueError, ValidationError) as exc:

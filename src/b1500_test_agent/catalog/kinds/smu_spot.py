@@ -26,17 +26,17 @@ groups x samples; per row one ``XE`` of every measured channel plus 10 ms, 50 ms
 setup), checkpoint segments of at most about ``SEGMENT_TARGET_S`` (``Estimate.max_segment_s``), the exact FLEX
 preview and the program.
 
-Acquire (one transaction, guarded driver only): ``FMT 1,0`` (one element per measured channel), ``AAD``/``AIT``,
-``CN``, ``ERRX?`` drain (interlock or any error aborts), on hardware the ``LOP?`` positive control (WP6.2), ``DV``/
-``DI`` of every constant output (``BiasOutput``/``force_bias`` of ``smu_staircase``: one DC source path for both
-kinds), ``MM 1``/``CMM``, ``RI`` of the limited ranges, ``ERRX?`` drain; then per level:
-``DV``/``DI`` of the list role, per range group the survey's ``RI``, ``ERRX?`` drain (a range the SMU lacks, e.g. 1 pA
-without an ASU, is an instrument error and aborts before ``XE``), and per sample ``XE`` + one read (timeout ``2 x``
-the row estimate ``+ 10 s``) followed by ``tx.check_abort()``. After each chunk of samples ``tx.checkpoint`` hands
-over its rows (asynchronous runs record them; ``safe_shutdown`` cancels there). Like ``smu_stepped`` the host loop
-stops after a point that reported any of ``STOP_STATUSES`` (compliance, overflow, oscillation: the next levels
-usually drive harder), recorded in ``kind_result`` (``points_planned``, ``points_done``, ``stopped_early``,
-``stop_reason``). Cleanup is the transaction's (``AB`` -> ``DZ`` -> ``CL`` -> verify).
+Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,0`` (one
+element per measured channel), ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain (interlock or any error aborts), on
+hardware the ``LOP?`` positive control (WP6.2), ``DV``/``DI`` of every constant output (``BiasOutput``/``force_bias``
+of ``smu_staircase``: one DC source path for both kinds), ``MM 1``/``CMM``, ``RI`` of the limited ranges, ``ERRX?``
+drain; then per level: ``DV``/``DI`` of the list role, per range group the survey's ``RI``, ``ERRX?`` drain (a range
+the SMU lacks, e.g. 1 pA without an ASU, is an instrument error and aborts before ``XE``), and per sample ``XE`` + one
+read (timeout ``2 x`` the row estimate ``+ 10 s``) followed by ``tx.check_abort()``. After each chunk of samples
+``tx.checkpoint`` hands over its rows (asynchronous runs record them; ``safe_shutdown`` cancels there). Like
+``smu_stepped`` the host loop stops after a point that reported any of ``STOP_STATUSES`` (compliance, overflow,
+oscillation: the next levels usually drive harder), recorded in ``kind_result`` (``points_planned``, ``points_done``,
+``stopped_early``, ``stop_reason``). Cleanup is the transaction's (``AB`` -> ``DZ`` -> ``CL`` -> verify).
 
 Table (``data.csv`` contract, ``analysis/dataset.py``): one row per spot measurement in acquisition order: ``step``,
 ``<role>_range`` (label of the range used, for every ranged role: ``10pA`` fixed, ``1pA+`` limited auto), the list
@@ -61,6 +61,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     SETUP_OVERHEAD_S,
     BiasOutput,
     MeasureColumn,
+    apply_plan_settings,
     bias_command,
     drain_or_raise,
     force_bias,
@@ -365,7 +366,7 @@ class SmuSpotKind:
         """The writes ``acquire`` sends, in order (``ERRX?`` drains and the ``LOP?`` control are not listed)."""
         integration = program.integration
         adc = ADC_TYPE_CODES[integration.adc]
-        lines = [flex.fmt(*program.data_format)]
+        lines = [flex.fmt(*program.data_format), flex.tsc(False)]
         lines += [flex.aad(m.channel, adc) for m in program.measure]
         lines.append(flex.ait(adc, ADC_MODE_CODES[integration.mode], integration.n))
         lines.append(flex.cn(program.enable))
@@ -393,9 +394,11 @@ class SmuSpotKind:
         if not plan.program:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SpotProgram.model_validate(plan.program)
+        apply_plan_settings(tx, plan)
         driver = tx.driver
         measured = [m.channel for m in program.measure]
         driver.set_format(*program.data_format)
+        driver.set_time_stamp(False)
         driver.apply_integration(program.integration, measured)
         driver.enable(program.enable)
         drain_or_raise(tx, "enabling the outputs")

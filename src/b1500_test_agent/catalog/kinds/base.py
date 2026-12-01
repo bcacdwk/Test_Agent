@@ -4,7 +4,9 @@ A kind turns a recipe into instrument work in three steps:
 
 - ``compile(recipe, params, binding, station)`` is pure (no I/O): the per-channel envelope the ``OutputGuard`` will
   enforce, the estimate, the exact FLEX preview (built with ``driver/flex/``) and a JSON program;
-- ``acquire(tx, plan)`` executes the stored program through the transaction's guarded driver;
+- ``acquire(tx, plan)`` executes the stored program through the transaction's guarded driver, after the plan's
+  ``settings`` (the settings that outlive a transaction, at their initial values; ``smu_staircase.apply_plan_settings``,
+  whose writes the planner puts at the head of the FLEX preview);
 - ``to_table(raw, plan)`` turns the raw blocks into the tidy ``data.csv`` table (``None`` for kinds that measure
   no data, such as self-test).
 
@@ -49,8 +51,8 @@ class MeasurementKind(Protocol):
         ...
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute ``plan.program`` through ``tx.driver`` (guarded); raises on any failure (the transaction
-        cleans up)."""
+        """``apply_plan_settings(tx, plan)`` first, then execute ``plan.program`` through ``tx.driver`` (guarded);
+        raises on any failure (the transaction cleans up)."""
         ...
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:

@@ -208,6 +208,9 @@ class RunManifest(StrictModel):
     simulated: bool
     identity: Identity | None = None
     inventory: ModuleInventory | None = None
+    persistent_settings: dict[str, str] | None = None
+    """The settings that outlive a transaction as the pre-execute snapshot read them, before the run set them to
+    their initial values (``plan.settings``): ``*LRN?`` query -> its answer as received (``LiveState``)."""
     hashes: dict[str, Sha256Hex]
     config_files: list[ConfigFile]
     rules: list[RulesReport]

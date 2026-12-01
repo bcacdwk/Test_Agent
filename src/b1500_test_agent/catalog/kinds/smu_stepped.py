@@ -55,6 +55,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     SmuStaircaseKind,
     Source,
     StaircaseProgram,
+    apply_plan_settings,
     configure_staircase,
     drain_or_raise,
     read_timeout_s,
@@ -244,6 +245,7 @@ class SmuSteppedKind:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SteppedProgram.model_validate(plan.program)
         sweep = program.staircase
+        apply_plan_settings(tx, plan)
         configure_staircase(tx, sweep)
         timeout = read_timeout_s(Estimate(points=sweep.steps, duration_s=program.sweep_estimate_s))
         blocks: list[RawBlock] = []

@@ -94,7 +94,12 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import set_levels
 from b1500_test_agent.catalog.files import ParamFiles
-from b1500_test_agent.catalog.kinds.smu_staircase import BiasOutput, bias_command, drain_or_raise
+from b1500_test_agent.catalog.kinds.smu_staircase import (
+    BiasOutput,
+    apply_plan_settings,
+    bias_command,
+    drain_or_raise,
+)
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.modules import WGFMU_SPEC
@@ -527,6 +532,7 @@ class WgfmuWaveformKind:
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         program, waveform, _ = stored(plan)
+        apply_plan_settings(tx, plan)
         archive = tx.run if isinstance(tx.run, WaveformArchive) else None
         channels = sorted(r.channel for r in program.roles)
         if archive is not None:

@@ -27,6 +27,7 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.recipe import RoleSpec
 from b1500_test_agent.models.sources import source_plan
 from b1500_test_agent.models.spgu import spgu_programs
+from tests.sim.helpers import initial_settings
 from tests.sim.pulse_read_helpers import PROGRAM_READ, SMU_PULSE_READ, WRITE_READ, pr_plan, registry
 from tests.sim.spgu_pulse_helpers import repo_bundle
 
@@ -104,7 +105,9 @@ def test_steps_checkpoints_and_cycles(tmp_path: Path) -> None:
 
 def test_preview_lists_routes_pulses_and_reads_in_order(tmp_path: Path) -> None:
     plan = pr_plan(tmp_path, WRITE_READ)
-    preview = plan.flex_preview
+    settings = initial_settings(3, 4)
+    assert plan.flex_preview[:len(settings)] == settings
+    preview = plan.flex_preview[len(settings):]
     assert preview[:2] == ["ERMOD 1", "ERSSP 0,1"] and preview.index("CN 3,4,101") < preview.index("XE")
     pulses = [i for i, line in enumerate(preview) if line == "ERSSP 0,2"]
     reads = [i for i, line in enumerate(preview) if line == "ERSSP 0,1"]

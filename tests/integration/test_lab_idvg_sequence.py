@@ -85,6 +85,12 @@ SETUP_DIFFERENCES: dict[str, Difference] = {
 }
 """Setup fields where the kernel deliberately differs from ``test_IdVg.m`` (lab value, kernel value, why)."""
 
+SETTINGS_WHY = ("kernel only: the settings that outlive a transaction (trigger mode, ADC zero, parallel measurement, "
+                "response mode, wait times; series resistor, ranging mode and filter of each SMU), set to their "
+                "initial values before the setup (PG p180 (2-92) Table 2-13): the lab's *RST resets them (all but "
+                "HSS, PG p438 (4-120)); the kernel never resets, and EasyEXPERT or a script may have changed them")
+
+
 FLOW_DIFFERENCES: dict[str, str] = {
     "*RST": ("lab only (IV_sweep.m:55, before every setup): it resets the MFCMU corrections, sets the SPGU to "
              "free-run and resets the switch paths (PG p179-180 (2-91)) and hides what state the instrument was in "
@@ -99,6 +105,9 @@ FLOW_DIFFERENCES: dict[str, str] = {
     "AAD": ("kernel only: the ADC type is written for each measured channel (high-speed, the initial setting the "
             "lab relies on after its *RST) because the kernel never resets"),
     "WM": "kernel only: see setup field abort",
+    "TSC": ("kernel only: time stamps off before the read it parses (an earlier sampling run, or the lab's own "
+            "IVt_sampling.m, leaves TSC 1, which puts a time before every datum; PG p538-539 (4-220))"),
+    **dict.fromkeys(("TM", "AZ", "PAD", "HSS", "WAT", "SSR", "RM", "FL"), SETTINGS_WHY),
     "RI": "lab only: see setup fields range.3/range.4",
     "*OPC?": ("lab only (IV_sweep.m:105): the kernel's data read after XE blocks until the data are complete, with a "
               "timeout of 2 x estimate + 10 s"),
@@ -106,7 +115,8 @@ FLOW_DIFFERENCES: dict[str, str] = {
               "kernel drains before XE (setup errors abort before triggering), after CN, at the transaction start "
               "and in the cleanup, and accepts both '0,' (PG p432 (4-114)) and the lab firmware's '+0,'"),
     "*IDN?": ("lab: identity once at connect; the kernel reads *IDN?, UNT?, ERRX?, *STB?, LOP? and *LRN? 31 before "
-              "each run (pre-execute rules: inventory R-INV-01, auto-calibration R-CAL-01, fault state)"),
+              "each run (pre-execute rules: inventory R-INV-01, auto-calibration R-CAL-01, fault state), and *LRN? 30, "
+              "53, 54, 56, 57, 60 (the settings it then sets back, kept in the manifest)"),
     "LOP?": ("kernel only: the hardware positive control (outputs on after CN) and the cleanup's verification "
              "(all 00 after CL); the lab never checks the output state"),
     "cleanup": ("lab: DZ, CL in the script's finally block, unverified; kernel: AB if a measurement is pending, DZ, "
@@ -232,7 +242,8 @@ def test_the_measurement_itself_is_the_lab_one(setups: tuple) -> None:
 def test_every_command_outside_the_setup_is_documented(setups: tuple) -> None:
     _, _, lab_others, our_others = setups
     assert lab_others == ["FMT", "ERSSP", "ERSSP", "ERSSP", "ERSSP", "*RST", "FMT", "RI", "RI", "DZ", "CL"]
-    assert our_others == ["FMT", "AAD", "AAD", "WM"]
+    settings = ["TM", "AZ", "PAD", "HSS", "WAT", "WAT", "SSR", "SSR", "SSR", "RM", "RM", "RM", "FL"]  # SMUs 3, 4, 5
+    assert our_others == [*settings, "FMT", "TSC", "AAD", "AAD", "WM"]
     documented = set(FLOW_DIFFERENCES) | {"DZ", "CL"}  # DZ/CL: part of "cleanup"
     assert set(lab_others) | set(our_others) <= documented
     lab_queries = [s.mnemonic for s in load_sequence("lwp_test_idvg").steps if s.is_query]

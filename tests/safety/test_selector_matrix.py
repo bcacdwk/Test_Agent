@@ -41,7 +41,7 @@ from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.sim.helpers import load_scenario, noiseless
+from tests.sim.helpers import initial_settings, load_scenario, noiseless
 from tests.sim.selector_helpers import DRAIN_SMU, GATE_SMU, PGU, SELECTORS, recorded_station, selector_states
 from tests.unit.rules_factory import T0, bundle, dut, engine, pin_map, station
 
@@ -271,7 +271,8 @@ def test_stress_measure_routes_its_gate_through_the_selector_and_back_to_rest(tm
     plan = Planner(registry, clock=lambda: T0).plan(req, cfg, engine(cfg))
     assert plan.tier == "needs_confirmation", plan.rules.findings  # destructive (+ the plan stays routed)
     assert plan.routes_by_phase == {"setup": [TO_SMU]} and plan.binding.roles["gate"].channel == GATE_SMU
-    assert plan.flex_preview[:2] == ["ERMOD 1", "ERSSP 0,1"]
+    settings = initial_settings(3, 4)  # the plan's settings first, then the route before anything else
+    assert plan.flex_preview[:len(settings) + 2] == [*settings, "ERMOD 1", "ERSSP 0,1"]
     h = selector_harness(tmp_path)
     with h.transaction(envelope=plan.envelope, intent="stress through SEL1") as tx:
         raw = StressMeasureKind().acquire(tx, plan)

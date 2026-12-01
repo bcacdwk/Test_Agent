@@ -19,6 +19,7 @@ from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, source_plan
 from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, AlwgProgram, SpguPulseProgram, spgu_programs
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.rules.tiers import with_rules
+from tests.sim.helpers import initial_settings
 from tests.sim.selector_helpers import recorded_station
 from tests.sim.spgu_pulse_helpers import ALWG, CHARGE_PUMPING, PULSE_TRAIN, REGISTRY, compile_plan, repo_bundle
 from tests.unit.rules_factory import T0
@@ -84,7 +85,9 @@ def test_charge_pumping_grid_rounds_periods_and_reads_during_every_train(tmp_pat
     assert program.spot is not None and [m.role for m in program.spot.measure] == ["bulk"]
     assert plan.estimate.points == 4 and set(plan.envelope.channels) == {101, 4, 5, 6}
     assert plan.flex_preview.count("SRP") == plan.flex_preview.count("XE") == 4
-    assert plan.flex_preview[:2] == ["ERMOD 1", "ERSSP 0,2"] and "CN 4,5,6,101" in plan.flex_preview
+    settings = initial_settings(4, 5, 6)
+    assert plan.flex_preview[:len(settings) + 2] == [*settings, "ERMOD 1", "ERSSP 0,2"]
+    assert "CN 4,5,6,101" in plan.flex_preview and plan.flex_preview.count("TSC 0") == 1
     assert len(source_plan(plan.program).trains(101)) == 4  # four distinct trains
 
 

@@ -89,3 +89,14 @@ def errx_all(transport: SimTransport) -> list[int]:
         if code == 0:
             return codes
         codes.append(code)
+
+
+def initial_settings(*smus: int, mfcmu: bool = False) -> list[str]:
+    """The FLEX preview's first lines for a plan on these HRSMUs/MPSMUs (and an MFCMU): the settings that outlive a
+    transaction, set to their initial values before the kind's own writes (PG p180 (2-92) Table 2-13; ``WAT`` PG p548
+    (4-230))."""
+    listed = ",".join(map(str, smus))
+    smu = ["AZ 0", "PAD 0", "HSS 0", "WAT 1,1,0", "WAT 2,1,0"] if smus else []
+    per_channel = [*(f"SSR {ch},0" for ch in smus), *(f"RM {ch},1" for ch in smus)]
+    per_channel += [f"FL 0,{listed}"] if smus else []
+    return ["TM 1", *smu, *(["WAT 3,1,0"] if mfcmu else []), *per_channel]

@@ -7,7 +7,7 @@ and every legacy atom, flow and command of the v0.2 taxonomy is mapped or out of
 (`references/driver-map/`, `scripts/build_driver_map.py --check`). Regenerate with
 `uv run b1500 dev coverage --write`; `uv run b1500 dev coverage --check` is part of the gate.
 
-Totals: 68 recipes (68 sim_validated), 14 kinds, 34 cards, 32 rules, 12 bring-up stage files; ledger 411 mapped, 248 out of scope, 0 open.
+Totals: 68 recipes (68 sim_validated), 14 kinds, 34 cards, 32 rules, 12 bring-up stage files; ledger 418 mapped, 241 out of scope, 0 open.
 
 Against blueprint v2 §3: recipes 68 (plan 68); kinds 14 (plan 14); cards 34 (plan 33).
 - cards: WP10.6 split the FeCap card `fecap-pund` of blueprint v2 6.3 in two: `fecap-cv-butterfly` (MFCMU C-V, stage L6) and `fecap-pund` (WGFMU PUND and its endurance, stage L8), because the recipes sit on different modules and bring-up stages; the recipe and kind totals match the plan.
@@ -73,12 +73,12 @@ Legacy v0.2 atoms, flows and manual commands per family (`counts.ledger` of `ref
 
 | Family | Atoms (mapped / out of scope / open) | Flows | Commands |
 |---|---|---|---|
-| smu | 46 / 16 / 0 | 22 / 2 / 0 | 60 / 77 / 0 |
+| smu | 49 / 13 / 0 | 22 / 2 / 0 | 63 / 74 / 0 |
 | cmu | 41 / 3 / 0 | 18 / 1 / 0 | 43 / 6 / 0 |
 | spgu | 17 / 13 / 0 | 2 / 1 / 0 | 20 / 15 / 0 |
 | wgfmu | 41 / 13 / 0 | 13 / 1 / 0 | 0 / 0 / 0 |
-| system | 49 / 43 / 0 | 19 / 18 / 0 | 20 / 39 / 0 |
-| total | 194 / 88 / 0 | 74 / 23 / 0 | 143 / 137 / 0 |
+| system | 49 / 43 / 0 | 19 / 18 / 0 | 21 / 38 / 0 |
+| total | 197 / 85 / 0 | 74 / 23 / 0 | 147 / 133 / 0 |
 
 ## Recipes
 

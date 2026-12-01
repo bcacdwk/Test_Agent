@@ -55,7 +55,7 @@ def test_idvd_compiles_to_envelope_estimate_preview_and_program() -> None:
         ("drain", "sweep_v", 3.0, 1e-3, 0.0, 3.0)
     assert set(compiled.envelope.channels) == {5, 3}  # the source is on the GNDU
     assert compiled.flex_preview == [
-        "FMT 1,1", "AAD 3,0", "AAD 5,0", "AIT 0,2,1", "CN 3,5", "MM 2,3,5", "CMM 3,1", "CMM 5,1",
+        "FMT 1,1", "TSC 0", "AAD 3,0", "AAD 5,0", "AIT 0,2,1", "CN 3,5", "MM 2,3,5", "CMM 3,1", "CMM 5,1",
         "WV 3,1,0,0,3,101,0.001", "WT 0,0", "WM 2,1",
         "DV 5,0,0.5,1E-06", "XE", "DV 5,0,1,1E-06", "XE", "DV 5,0,1.5,1E-06", "XE", "DV 5,0,2,1E-06", "XE",
     ]

@@ -44,6 +44,7 @@ from tests.integration.sweep_cases import (
     pg_table_3_13,
     use_two_resistors,
 )
+from tests.sim.helpers import initial_settings
 from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.smu
@@ -259,7 +260,10 @@ def test_multi_sweep_measures_the_100k_resistor(world: World, recipe_id: str) ->
     result = run_case(world, recipe_id)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
     data = load_run(result.run_id, data_root=world.data)
-    assert data.manifest.plan.flex_preview[4:6] == ["MM 16,3", "CMM 3,1"]
+    plan_record = data.manifest.plan
+    assert plan_record.settings is not None
+    settings = initial_settings(*plan_record.settings.smu)  # then FMT, TSC 0, AAD, AIT, CN
+    assert plan_record.flex_preview[len(settings) + 5:len(settings) + 7] == ["MM 16,3", "CMM 3,1"]
     [r, *_] = run_method("resistance", data, {"x": "a_V", "y": "a_I"})
     assert r.value == pytest.approx(1e5, rel=0.01) and r.classification == "in_range"
 
@@ -315,7 +319,10 @@ def test_multi_sweep_preview_matches_the_programming_guide_example(world: World,
     record = plan(world.executor(), recipe_id="generic.smu_multi_sweep", pin_map="pg-3-13", dut_profile="pg-3-13",
                   params=PG_EXAMPLE_PARAMS)
     assert record.tier == "needs_confirmation" and record.rules.confirm_reasons == ["soft_limit"]  # 50 mA > 10 mA
-    ours = list(record.flex_preview)
+    assert record.settings is not None
+    settings = initial_settings(*record.settings.smu)
+    assert record.flex_preview[:len(settings)] == settings
+    ours = [c for c in record.flex_preview[len(settings):] if c != "TSC 0"]
     example = pg_table_3_13()
     dropped = [c for c in example if c.split()[0] in ("TSC", "TSR", "FL", "AV", "RI")]
     assert {c.split()[0] for c in dropped} == {"TSC", "TSR", "FL", "AV", "RI"} <= {

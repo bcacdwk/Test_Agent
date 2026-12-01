@@ -178,6 +178,13 @@ def read_live_state(driver: B1500Driver, *, backend: Backend, resource: str,
                      inventory=inventory, errors=errors, status_byte=status, outputs=outputs, switch_states=states)
 
 
+def read_persistent_settings(driver: B1500Driver) -> dict[str, str]:
+    """``*LRN?`` of every ``flex.PERSISTENT_LRN_TYPES`` type (filter, series resistor, range mode, ADC and ADC zero,
+    wait times, time stamp: the settings that outlive a transaction), each answer as received, keyed by its query.
+    Queries only; a link error propagates (a missing answer must not shift the answers of later queries)."""
+    return {flex.lrn_q(kind): driver.learn(kind) for kind in flex.PERSISTENT_LRN_TYPES}
+
+
 def _codes_text(codes: dict[int, str]) -> str:
     """``slot 3 01, slot 4 01`` (``LOP?`` codes by slot) for audit details and messages."""
     return ", ".join(f"slot {slot} {code}" for slot, code in sorted(codes.items()))
@@ -634,20 +641,24 @@ class Transaction:
         (``switch_states`` needs ``ERSSP?``; WP9.2). On visa it carries the WGFMU library probe (``wgfmu_library``);
         ``wgfmu=True`` (a plan with WGFMU roles) also reads the library's channel ids (``wgfmu_channels``) through a
         short library session while the FLEX link's exclusive lock is released (R-WG-01 pre-execute; WP10.2), and the
-        states of the declared RSUs as the library accepts their rest path (``switch_states``; WP10.3)."""
+        states of the declared RSUs as the library accepts their rest path (``switch_states``; WP10.3). It reads the
+        settings that outlive a transaction first (``persistent_settings``: what an earlier run or another program left
+        before the run sets them; an error those queries cause is in ``errors``)."""
         session = self._session
+        settings = read_persistent_settings(self.driver)
         live = read_live_state(self.driver, backend=session.backend, resource=session.transport.resource,
                                earlier_errors=self.baseline_errors, switches=session.switches,
                                set_selector_control=True)
         library = session.wgfmu_library()
-        update: dict[str, object] = {} if library is None else {"wgfmu_library": library}
+        update: dict[str, object] = {"persistent_settings": settings}
+        if library is not None:
+            update["wgfmu_library"] = library
         if wgfmu:
             read = self.wgfmu_link.read_live()
             update["wgfmu_channels"] = read.channels
             if read.rsu_states:
                 update["switch_states"] = {**(live.switch_states or {}), **read.rsu_states}
-        if update:
-            live = live.model_copy(update=update)
+        live = live.model_copy(update=update)
         session.last_live = live
         return live
 

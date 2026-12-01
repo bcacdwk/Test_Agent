@@ -3,7 +3,12 @@
 ``Transaction.__exit__`` (``session/transaction.py``) runs it for any exit of the body, and ``__enter__`` runs it
 first when a stale in-flight marker shows a transaction that never finished; the transaction latches the fault when
 the sequence could not verify the safe state (step 7) and then releases (step 8). Steps:
-1 ``AB`` if ``XE`` was issued and its read did not complete (sent alone; on timeout device clear, then ``AB``)
+1 ``AB`` if ``XE`` was issued and its read did not complete (sent alone; on timeout device clear, then ``AB``), then
+one read of what the abort left in the output data buffer (the data measured before the abort, PG p352 (4-34)): at
+most ``PARTIAL_READ_TIMEOUT_S``, kept in ``raw/`` like any read of a run, and gone before the cleanup's first query.
+The manual answers a query from its query buffer ahead of buffered data (PG p28 (1-8), the example of p206 (3-26))
+but also calls ``BC``'s buffer the one of "measurement data and query command response data" (p364 (4-46)); which
+holds after an ``AB`` is TODO(verify)[L1.A6]
 1b (v2 step 2, on instruments with an HV-SPGU, WP9.1) ``SPST?`` and ``SPP`` if an SPGU output is active
 1c (v2 step 3, WP10.3: after a WGFMU phase whose safe state is unconfirmed; in ``safe_shutdown`` and recovery on a
 mainframe with a WGFMU when the library is available) WGFMU ``abort``, ``initialize``, every channel disconnected,
@@ -40,6 +45,10 @@ CleanupStepName = Literal["abort", "spgu_stop", "wgfmu", "zero", "routes", "disc
 Emit = Callable[..., None]
 
 _DETAIL_LIMIT = 500
+
+PARTIAL_READ_TIMEOUT_S = 1.0
+"""How long step 1 waits for the data an ``AB`` left in the output buffer (a sweep aborted before its first step
+leaves none); a host-side wait, no instrument setting."""
 
 
 def sim_instrument(transport: object) -> Any | None:
@@ -144,13 +153,20 @@ def run_cleanup(driver: B1500Driver, *, always_abort: bool, emit: Emit,
         return True, f"{flex.SPST_Q} 1: {flex.SPP} sent"
 
     def abort() -> tuple[bool, str]:
+        pending = driver.measurement_pending
         try:
             driver.abort()
         except TransportTimeout as exc:
-            driver.device_clear()
+            driver.device_clear()  # also clears the output buffer
             driver.abort()
             return True, f"abort timed out ({exc}); device clear, then abort again"
-        return True, "sent alone"
+        if not pending:
+            return True, "sent alone"
+        try:
+            left = driver.read_partial(timeout_s=PARTIAL_READ_TIMEOUT_S)
+        except TransportTimeout:
+            return True, f"sent alone; no data left in the output buffer within {PARTIAL_READ_TIMEOUT_S:g} s"
+        return True, f"sent alone; the {len(left)} characters measured before it read from the output buffer"
 
     def zero() -> tuple[bool, str]:
         # v2 step 4 (blueprint 2.6): the MFCMUs this driver drove get DCV 0 and ACV 0 (AC off before the relays

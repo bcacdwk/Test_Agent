@@ -17,7 +17,7 @@ the ASCII parser (+ `cmu_data.py`), discovery, errors and the module spec table.
 - Imports: `transport` and `models` only. Never `pyvisa` (only `transport/visa.py`), never `fastmcp`.
 - Send `AB` and `*RST` alone, never combined with other commands. Between `XE` and its read send only `AB`
   (`DZ`/`CL` abort first). Keep query reads separate from measurement-buffer reads.
-- ASCII `FMT 1`/`FMT 5` only until a binary format is implemented and tested.
+- ASCII `FMT 1`/`5` only. Settings outlive a run: a read sets its `FMT`/`TSC`; `acquire` starts with `apply_settings`.
 - Cite the manual: each builder docstring names the Programming Guide PDF page (and printed page) of its syntax.
   Read syntax from `B1500A Programming Guide.pdf` (repo parent folder or `$B1500_MANUALS_DIR`) or
   `references/manuals/structured/`; never modify `references/manuals/**`.

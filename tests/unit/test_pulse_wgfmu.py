@@ -28,6 +28,7 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.policy import DutProfile, DutTerminal, TerminalPulse
 from b1500_test_agent.models.recipe import RoleSpec
+from tests.sim.helpers import initial_settings
 from tests.unit.helpers import REPO_ROOT
 from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
 from tests.unit.rules_factory_v2 import lab_station
@@ -260,7 +261,7 @@ def test_sweep_reads_every_cycle_with_lead_and_tail(tmp_path: Any) -> None:
     assert drain.v0 == 0.1 and {v for _, v in drain.vectors} == {0.05, 0.1}
     assert catalog.patterns["drain_program"].vectors == [(pytest.approx(1e-5), 0.1)]
     assert program.columns == ["step", "cycle", "phase", "gate_V", "drain_V", "bias_V", "drain_I", "drain_I_status"]
-    assert plan.flex_preview == ["CN 5", "DV 5,0,0.2,0.0001"]
+    assert plan.flex_preview == [*initial_settings(5), "CN 5", "DV 5,0,0.2,0.0001"]
     assert program.read.steps == 24 and plan.estimate.points == 5 * 24
 
 

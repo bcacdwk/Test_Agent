@@ -49,6 +49,7 @@ def test_every_kind_has_a_schema_and_parses_from_yaml_data() -> None:
         "wgfmu_error": {"fn": "execute", "code": 3050}, "wgfmu_hang": {"fn": "wait_until_completed"},
         "wgfmu_disconnect_fails": {"channels": [201]}, "wgfmu_dll_missing": {},
         "selector_stuck": {"port": 2, "state": "pgu_open"},
+        "dirty_mainframe": {"fmt": 21, "time_stamp": True, "series_resistor": True},
     }  # fmt: skip
     assert set(examples) == set(FAULT_KINDS)
     for kind, fields in examples.items():

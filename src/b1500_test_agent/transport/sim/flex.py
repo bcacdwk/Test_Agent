@@ -246,7 +246,7 @@ SUPPORTED = (QUERIES | SAMPLING_COMMANDS | PULSED_COMMANDS | SEARCH_COMMANDS | Q
     "*RST", "FMT", "BC", "TSC", "CN", "CL", "DZ", "AB", "AAD", "AIT", "AV", "RI", "RV",
     "MM", "CMM", "DV", "WV", "WT", "WM", "XE", "CM",
     "DI", "WI", "WSV", "WSI", "WNX", "WNCC",
-    "FL", "SSR", "AZ", "RM",
+    "FL", "SSR", "AZ", "RM", "HSS", "WAT", "PAD", "TM",
     "SAP", "SAR", "SAL",
     "SSP", "SSL",
     "ERMOD", "ERSSP",
@@ -259,7 +259,8 @@ sampling commands of WP7.4 and the v2 sweep sources of WP7.2: ``DI``, ``WI``, ``
 SCUU commands of WP8.1 with ``MM`` 17-26 and ``*LRN?`` types 70-73, 80, 81, 90, the HV-SPGU commands of WP9.1,
 the 16440A selector settings ``ERMOD``/``ERSSP`` of WP9.2, the SMU pulsed commands of WP7.3 with ``MM`` 3, 4, 5,
 27, 28, the SMU search commands of WP7.5 with ``MM`` 9, 14, 15 and the SMU quasi-static C-V commands of WP8.5 with
-``MM 13`` and ``*LRN? 49``; anything else is error 100 and logged ``unsupported``."""
+``MM 13`` and ``*LRN? 49``, and the settings that outlive a transaction ``HSS``, ``WAT``, ``PAD``, ``TM`` with
+``*LRN?`` types 30, 53, 54, 56, 57 and 60; anything else is error 100 and logged ``unsupported``."""
 
 ALONE_ONLY = frozenset({"AB", "*RST", "FMT", "BC"})
 """Mnemonics that must be sent alone: the simulator rejects the whole line (error 103) otherwise (PDF 44, 364,
@@ -349,6 +350,9 @@ V_MEAS_CODES = frozenset({0} | {c for code in (5, 11, 20, 50, 12, 200, 13, 400, 
 
 I_CODES = {"MPSMU": range(11, 20), "HRSMU": range(9, 20)}
 """Current range codes without the ASU: 1 nA (11) or 10 pA (9) to 100 mA (19) (Tables 4-3 and 4-5, PDF 337/340)."""
+
+HIGH_RESOLUTION_ADC_TYPES = frozenset({"HPSMU", "MPSMU", "HRSMU"})
+"""SMU types with the high-resolution ADC (``AAD`` type 1 is not available for the HCSMU, HVSMU and MCSMU, PDF 351)."""
 
 I_CODES_ASU = {"MPSMU": range(8, 20), "HRSMU": range(8, 20)}
 """Current range codes of an SMU with an ASU: the HRSMU gains 1 pA (8), the B1511B MPSMU 1 pA, 10 pA and 100 pA

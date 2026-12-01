@@ -20,6 +20,7 @@ from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.routing import SwitchPort, SwitchSpec
 from b1500_test_agent.models.station import StationProfile
+from tests.sim.helpers import initial_settings
 from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map_exact
 
 pytestmark = pytest.mark.smu
@@ -61,7 +62,7 @@ def test_kelvin_envelope_program_and_preview() -> None:
     env = plan.envelope.channels[3]
     assert (env.function, env.max_abs_i, env.max_abs_v, env.v_start) == ("bias_i", 0.01, 1.0, None)
     assert plan.flex_preview == [
-        "FMT 1,0", "AAD 3,0", "AIT 0,2,16", "CN 3", "MM 1,3", "CMM 3,2",
+        *initial_settings(3), "FMT 1,0", "TSC 0", "AAD 3,0", "AIT 0,2,16", "CN 3", "MM 1,3", "CMM 3,2",
         *[line for current in ("-0.01", "-0.005", "0.005", "0.01") for line in (f"DI 3,0,{current},1", *["XE"] * 4)]]
     program = SpotProgram.model_validate(plan.program)
     assert program.rows == 16 and program.list_column == "a_I" and program.source_columns == {}
@@ -78,7 +79,9 @@ def test_zero_check_survey_maps_each_range_to_the_smu() -> None:
     assert [r.code for r in program.groups[0]] == [-9, -9, -11, -11]
     assert program.rows == 500 and program.chunk == 100 and KIND.checkpoint_total(plan) == 5
     assert all(env.max_abs_v == 0.0 and env.max_abs_i == 1e-4 for env in plan.envelope.channels.values())
-    assert plan.flex_preview[11:16] == ["MM 1,3,4,5,6", "CMM 3,1", "CMM 4,1", "CMM 5,1", "CMM 6,1"]
+    settings = initial_settings(3, 4, 5, 6)
+    assert plan.flex_preview[:len(settings) + 2] == [*settings, "FMT 1,0", "TSC 0"]
+    assert plan.flex_preview[len(settings) + 12:][:5] == ["MM 1,3,4,5,6", "CMM 3,1", "CMM 4,1", "CMM 5,1", "CMM 6,1"]
     assert plan.flex_preview.count("XE") == 500 and plan.estimate.max_segment_s == pytest.approx(9.1)
 
 
@@ -96,9 +99,11 @@ def test_generic_spot_with_a_bias_and_a_voltmeter() -> None:
     channels = plan.envelope.channels
     assert (channels[4].function, channels[4].max_abs_v, channels[4].max_abs_i) == ("bias_v", 0.2, 1e-4)
     assert (channels[5].function, channels[5].max_abs_v, channels[5].max_abs_i) == ("bias_i", 0.5, 0.0)
-    assert plan.flex_preview[5:] == ["CN 3,4,5", "DV 4,0,0.2,0.0001", "DI 5,0,0,0.5", "MM 1,3,4,5", "CMM 3,1",
-                                     "CMM 4,1", "CMM 5,2", "DV 3,0,0.1,0.001", "XE", "XE", "DV 3,0,-0.1,0.001",
-                                     "XE", "XE"]
+    settings = initial_settings(3, 4, 5)
+    assert plan.flex_preview[:len(settings) + 2] == [*settings, "FMT 1,0", "TSC 0"]
+    assert plan.flex_preview[len(settings) + 6:] == ["CN 3,4,5", "DV 4,0,0.2,0.0001", "DI 5,0,0,0.5", "MM 1,3,4,5",
+                                                     "CMM 3,1", "CMM 4,1", "CMM 5,2", "DV 3,0,0.1,0.001", "XE", "XE",
+                                                     "DV 3,0,-0.1,0.001", "XE", "XE"]
     program = SpotProgram.model_validate(plan.program)
     assert program.source_columns == {"c_V": 0.2, "d_I": 0.0} and program.list_column == "a_V"
 

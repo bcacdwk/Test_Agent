@@ -33,6 +33,7 @@ def test_committed_config_makes_an_audited_sim_bus(repo_paths: Paths, tmp_path: 
     assert isinstance(transport, AuditingTransport) and isinstance(transport.inner, SimTransport)
     assert transport.backend == "sim" and transport.resource == "SIM::nmos_basic"
     assert transport.inner.state_file == tmp_path / "state" / "sim" / "nmos_basic.state.json"
+    assert transport.inner.mainframe_file == tmp_path / "state" / "sim" / "mainframe.json"  # every scenario's
     assert sink.events == []  # nothing is opened by the factory
     transport.open()
     transport.lock()
@@ -43,7 +44,7 @@ def test_committed_config_makes_an_audited_sim_bus(repo_paths: Paths, tmp_path: 
     hooks = state_hooks(transport)
     assert hooks is transport.inner
     hooks.save_state()
-    assert transport.inner.state_file.is_file()
+    assert transport.inner.state_file.is_file() and transport.inner.mainframe_file.is_file()
 
 
 def test_default_settings_never_select_visa(repo_paths: Paths) -> None:

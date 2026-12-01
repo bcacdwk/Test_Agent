@@ -195,6 +195,11 @@ class CoreOps(DriverBase):
         """
         return parse_auto_calibration(self._query(flex.lrn_q(flex.LRN_SETTINGS)))
 
+    def learn(self, kind: int) -> str:
+        """``*LRN? type``: the answer as received (PG PDF 447-453, printed 4-129 to 4-135). A query; the caller parses
+        what it needs (``auto_calibration`` reads type 31)."""
+        return self._query(flex.lrn_q(kind))
+
     def set_auto_calibration(self, on: bool) -> None:
         """``CM 1|0``: auto-calibration ON/OFF (PG PDF 379). Not a source command (no guard); asynchronous runs turn
         it off for their duration and restore it afterwards (blueprint v2 2.6, R-CAL-02)."""
@@ -212,6 +217,13 @@ class CoreOps(DriverBase):
         """Send ``AB`` alone (PG PDF 351-352); allowed at any time and ends a pending measurement."""
         self.transport.write(flex.AB)
         self._measurement_pending = False
+
+    def read_partial(self, *, timeout_s: float) -> str:
+        """Read what an ``AB`` left in the output buffer: after ``AB`` during a measurement the B1500 "returns only the
+        measurement data obtained before abort" (PG PDF 352), and the buffer holds measurement data and query answers
+        alike (``BC``, PDF 364), so the cleanup reads it before its first query. Raises what the link raises (a
+        timeout when nothing came)."""
+        return self.transport.read(timeout_s=timeout_s)
 
     def device_clear(self) -> None:
         """Device clear on the transport (recovery path only); ends a pending measurement."""
@@ -248,6 +260,10 @@ class CoreOps(DriverBase):
         return parse_self_test_result(self._query(flex.CAL_Q, timeout_s=timeout_s))
 
     # -- C: measurement ---------------------------------------------------------------------------------------
+
+    def set_trigger_mode(self, mode: int) -> None:
+        """``TM mode``: the events that start a measurement (PG PDF 536); no output change."""
+        self._write(flex.tm(mode))
 
     def set_format(self, fmt: int = 1, mode: int = 1) -> None:
         """``FMT fmt,mode`` (PG PDF 436-438): 1 or 5; mode 1 adds the sweep source output to each step."""

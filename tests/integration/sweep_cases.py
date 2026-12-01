@@ -111,9 +111,14 @@ def pg_table_3_13() -> list[str]:
 
 
 PG_TABLE_3_13_DIFFERENCES: dict[str, str] = {
-    "TSC 1": "time stamps are not used by the staircase kinds (the example reads them as Tb/Tc)",
+    "TSC 1": ("time stamps are not used by the staircase kinds: TSC 0 before the read they parse (the example reads "
+              "them as Tb/Tc)"),
     "TSR": "time stamp reset: no time stamps",
-    "FL 1": "SMU filter stays at its initial setting (off) as in every v1 sweep",
+    "FL 1": ("SMU filter at its initial setting (off), set with the plan's other settings that outlive a "
+             "transaction"),
+    "settings": ("the plan's settings that outlive a transaction first, at their initial values (TM 1, AZ 0, PAD 0, "
+                 "HSS 0, WAT 1/2, SSR and RM per SMU, FL 0; PG p180 (2-92)): the example relies on the instrument "
+                 "state it finds"),
     "AV 10,1": "integration through AAD/AIT presets (PG p225 (3-45): 'B1500 can use AAD/AIT instead of AV')",
     "RI": "auto ranging (initial setting) instead of the fixed 100 mA range",
     "WT 0,0,0": "WT sends only up to the last non-zero parameter: WT 0,0 sets the same timing",

@@ -1,7 +1,9 @@
 """SMU FLEX builders: measurement operation mode, A/D converter, ranging, staircase sweeps (primary ``WV``/``WI``,
 synchronous ``WSV``/``WSI``, multi-channel ``WNX``) and DC force (``DV``/``DI``) (blueprint 2.5), and the SMU
 conditioning settings of blueprint v2 1.2 (WP7.7): output filter ``FL``, series resistor ``SSR``, ADC zero ``AZ``,
-high-speed ADC averaging ``AV``, auto-ranging operation ``RM`` and the multi-channel sweep clear ``WNCC``.
+high-speed ADC averaging ``AV``, auto-ranging operation ``RM`` and the multi-channel sweep clear ``WNCC``; and the
+other settings that outlive a transaction, which every run sets to their initial values first
+(``MainframeSettings``): the response mode ``HSS``, the wait times ``WAT`` and the parallel measurement ``PAD``.
 
 Part of ``driver/flex/``, the only package that spells FLEX mnemonics in string literals; see ``core.py`` for the
 conventions (one command per string, syntax-domain checks only, page citations). Source: Keysight B1500 Series
@@ -59,6 +61,31 @@ _AIT_N_LIMITS: dict[tuple[int, int], tuple[float, float]] = {
 }
 """``AIT`` N per (ADC type, mode) from Table 4-21 (PDF 358-359): integer coefficient for modes 0-2, measurement time in
 seconds (2 us to 20 ms) for mode 3. Pairs missing here are "not applicable"."""
+
+WAT_SMU_SOURCE = 1
+"""``WAT`` type 1: the SMU source wait time, before the output value changes (PG PDF 548, printed 4-230)."""
+
+WAT_SMU_MEASURE = 2
+"""``WAT`` type 2: the SMU measurement wait time, before the measurement starts (PG PDF 548)."""
+
+WAT_CMU_MEASURE = 3
+"""``WAT`` type 3: the MFCMU measurement wait time, before the measurement starts (PG PDF 548)."""
+
+WAT_N_LIMITS = (0.0, 10.0)
+"""``WAT`` N: the coefficient of the initial wait time, 0 to 10 in steps of 0.1, initial setting 1 (PG PDF 548)."""
+
+WAT_OFFSET_LIMITS = (0.0, 1.0)
+"""``WAT`` offset: 0 to 1 s in steps of 0.0001 s, default 0 (PG PDF 548)."""
+
+WAT_INITIAL = (1.0, 0.0)
+"""The initial ``WAT`` setting of every type: N = 1, offset 0 s (PG PDF 548)."""
+
+SERIES_RESISTOR_MODULES = frozenset({"HRSMU", "MPSMU", "HPSMU"})
+"""SMU types that carry the series resistor (about 1 MOhm) of ``SSR``; MCSMU, HCSMU and HVSMU have none (EX p367
+(4-73)). With an ASU it cannot be used (PG PDF 521)."""
+
+RESPONSE_MODE_MODULES = SERIES_RESISTOR_MODULES
+"""SMU types whose response mode ``HSS`` sets (HP/MP/HRSMU, PG PDF 438, printed 4-120)."""
 
 
 
@@ -374,3 +401,35 @@ def wncc() -> str:
     """``WNCC``: clears the set-up of every channel defined for the multi-channel sweep (``WNX``) (PG PDF 556, printed
     4-238)."""
     return "WNCC"
+
+
+def hss(fast: bool) -> str:
+    """``HSS mode``: the response mode of the HP/MP/HRSMUs, normal (0, the default) or fast (1) (PG PDF 438, printed
+    4-120). The fast mode "does not satisfy the specifications"; ``*RST`` does not return to the normal mode, only
+    ``HSS 0``, ``MM 10`` or ``MM 26`` do."""
+    return f"HSS {_switch(fast, 'HSS mode')}"
+
+
+def _on_grid(value: float, step: float) -> bool:
+    return math.isclose(round(value / step) * step, value, rel_tol=0.0, abs_tol=step * 1e-6)
+
+
+def wat(kind: int, n: float, offset: float = 0.0) -> str:
+    """``WAT type,N,offset``: wait time = N x the initial wait time (set by the instrument) + offset (PG PDF 547-548,
+    printed 4-229 to 4-230). ``kind`` 1 SMU source wait (before an output change), 2 SMU measurement wait (before a
+    measurement), 3 MFCMU measurement wait; ``n`` 0 to 10 in steps of 0.1 (initial 1); ``offset`` 0 to 1 s in steps
+    of 0.1 ms (default 0). The SMU settings act on every SMU. The offset is always sent."""
+    _choice(kind, (WAT_SMU_SOURCE, WAT_SMU_MEASURE, WAT_CMU_MEASURE), "WAT type")
+    value = _finite(n, "WAT N")
+    if not WAT_N_LIMITS[0] <= value <= WAT_N_LIMITS[1] or not _on_grid(value, 0.1):
+        raise ValueError(f"WAT N must be 0 to 10 in steps of 0.1 (PG PDF 548), got {n!r}")
+    delay = _finite(offset, "WAT offset")
+    if not WAT_OFFSET_LIMITS[0] <= delay <= WAT_OFFSET_LIMITS[1] or not _on_grid(delay, 1e-4):
+        raise ValueError(f"WAT offset must be 0 to 1 s in steps of 0.0001 s (PG PDF 548), got {offset!r}")
+    return f"WAT {kind},{_num(value)},{_num(delay)}"
+
+
+def pad(on: bool) -> str:
+    """``PAD mode``: parallel measurement by the SMUs on the high-speed ADC enabled (1) or disabled (0, initial
+    setting) for MM 1, 2, 10 and 18 (PG PDF 482, printed 4-164)."""
+    return f"PAD {_switch(on, 'PAD mode')}"

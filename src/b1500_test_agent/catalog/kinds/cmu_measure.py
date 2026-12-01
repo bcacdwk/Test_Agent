@@ -87,6 +87,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     READ_TIMEOUT_MARGIN_S,
     BiasOutput,
     MeasureColumn,
+    apply_plan_settings,
     bias_command,
     drain_or_raise,
     force_bias,
@@ -484,6 +485,7 @@ class CmuMeasureKind:
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         program = CmuProgram.model_validate(plan.program)
+        apply_plan_settings(tx, plan)
         driver = tx.driver
         ch = program.channel
         driver.set_format(1, 1)

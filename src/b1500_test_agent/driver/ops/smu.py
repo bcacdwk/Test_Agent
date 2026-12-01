@@ -17,6 +17,7 @@ from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.ops.core import DriverBase
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration, SweepTiming
+from b1500_test_agent.models.plan import MainframeSettings
 
 ADC_TYPE_CODES: dict[str, int] = {"high_speed": 0, "high_resolution": 1}
 """``Integration.adc`` -> ``AAD``/``AIT`` type (PG PDF 351, 356)."""
@@ -199,8 +200,10 @@ class StaircaseSetup(StrictModel):
 class SmuOps(DriverBase):
     """SMU operations of ``B1500Driver``: integration, ranging, guarded ``DV``/``DI``, the spot setup (``MM 1``) and
     the staircase sweep setup (``WV``/``WI`` primary, ``WSV``/``WSI`` synchronous or ``WNX`` multi-channel sources);
-    the conditioning settings ``FL``/``SSR`` (channel allowlist checked), ``AZ``, ``AV``, ``RM`` and ``WNCC``. No v2
-    kind sends a conditioning command (each keeps its initial setting); a kind that does restores it in cleanup."""
+    the conditioning settings ``FL``/``SSR`` (channel allowlist checked), ``AZ``, ``AV``, ``RM`` and ``WNCC``, and
+    ``HSS``, ``WAT``, ``PAD``. No kind changes a conditioning setting from its initial value: every kind's ``acquire``
+    first sets the plan's ``MainframeSettings`` to their initial values (``apply_settings``), because these settings
+    outlive a transaction (only power-on, ``*RST`` or a device clear reset them, PG PDF 175)."""
 
     def set_integration(self, adc: int, mode: int, n: float, *, chs: Sequence[int] = ()) -> None:
         """``AAD ch,adc`` for each of ``chs``, then ``AIT adc,mode,n`` (PG PDF 351, 356-359)."""
@@ -250,6 +253,47 @@ class SmuOps(DriverBase):
         """``RM ch,mode[,rate]``: auto-ranging operation of a current measurement (PG PDF 501-502); no output
         change."""
         self._write(flex.rm(ch, mode, rate))
+
+    def set_response_mode(self, fast: bool) -> None:
+        """``HSS mode``: the HP/MP/HRSMU response mode, normal or fast (PG PDF 438); no output change."""
+        self._write(flex.hss(fast))
+
+    def set_wait_time(self, kind: int, n: float, offset: float = 0.0) -> None:
+        """``WAT type,N,offset``: the source or measurement wait time (PG PDF 547-548); no output change."""
+        self._write(flex.wat(kind, n, offset))
+
+    def set_parallel(self, on: bool) -> None:
+        """``PAD mode``: parallel measurement of the high-speed-ADC SMUs (PG PDF 482); no output change."""
+        self._write(flex.pad(on))
+
+    @staticmethod
+    def settings_commands(settings: MainframeSettings) -> list[str]:
+        """The writes of ``apply_settings``, in order (the FLEX preview of a plan starts with them): ``TM 1``; with
+        SMUs ``AZ 0``, ``PAD 0``, ``HSS 0`` (``response_mode``), ``WAT 1,1,0``, ``WAT 2,1,0``; with an MFCMU
+        ``WAT 3,1,0``; ``SSR ch,0`` per series-resistor channel, ``RM ch,1`` per SMU and one ``FL 0`` over the SMUs (the
+        initial values, PG p180 (2-92) Table 2-13 and PDF 548)."""
+        n, offset = flex.WAT_INITIAL
+        lines = [flex.tm(flex.TM_INITIAL)]
+        if settings.smu:
+            lines += [flex.az(False), flex.pad(False)]
+            if settings.response_mode:
+                lines.append(flex.hss(False))
+            lines += [flex.wat(flex.WAT_SMU_SOURCE, n, offset), flex.wat(flex.WAT_SMU_MEASURE, n, offset)]
+        if settings.cmu:
+            lines.append(flex.wat(flex.WAT_CMU_MEASURE, n, offset))
+        lines += [flex.ssr(ch, False) for ch in settings.series_resistor]
+        lines += [flex.rm(ch, min(flex.RM_MODES)) for ch in settings.smu]  # RM mode 1: the initial setting
+        if settings.smu:
+            lines.append(flex.fl(False, settings.smu))
+        return lines
+
+    def apply_settings(self, settings: MainframeSettings) -> None:
+        """Write ``settings_commands(settings)``. No level changes, but ``SSR`` and ``FL`` touch an output path, so
+        every SMU of ``settings`` must be in the guard's allowlist before anything is written."""
+        for ch in settings.smu:
+            self._require_guard("apply_settings", ch).check_channel(ch)
+        for cmd in self.settings_commands(settings):
+            self._write(cmd)
 
     def clear_sweep_sources(self) -> None:
         """``WNCC``: clears the multi-channel sweep sources set by ``WNX`` (PG PDF 556); no output change."""

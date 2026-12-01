@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final
 
 import pandas as pd
 
+from b1500_test_agent.catalog.kinds.smu_staircase import apply_plan_settings
 from b1500_test_agent.catalog.kinds.spgu_train import (
     PULSE_MODES,
     PULSE_ROUTE,
@@ -179,6 +180,7 @@ class SpguPulseKind:
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         program = plan.program
+        apply_plan_settings(tx, plan)
         if program.get("mode") in PULSE_MODES:
             return acquire_train(tx, plan)
         if program.get("mode") != ROUTE_ONLY:

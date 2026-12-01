@@ -59,7 +59,7 @@ query ``CORRDT?``."""
         "LSV", "LSI", "LGV", "LGI", "LSM", "LSTM", "LSSV", "LSSI", "LSVM",
         "BSV", "BSI", "BGV", "BGI", "BSM", "BST", "BSSV", "BSSI", "BSVM", "BDV", "BDT", "BDM",
         "DI", "WI", "WSV", "WSI", "WNX", "WNCC",
-        "FL", "SSR", "AZ", "RM",
+        "FL", "SSR", "AZ", "RM", "HSS", "WAT", "PAD", "TM",
         "QSV", "QST", "QSM", "QSL", "QSO", "QSC", "QSR", "QSZ",
         "SAP", "SAR", "SAL",
         "SSP", "SSL",

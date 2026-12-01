@@ -116,6 +116,38 @@ LRN_SETTINGS = 31
 LRN_AUTO_CALIBRATION = "CM"
 """The ``*LRN? 31`` response item that holds the auto-calibration mode (``CM 0|1``, PG PDF 448)."""
 
+LRN_FILTER = 30
+"""``*LRN? 30``: the SMU filter ON/OFF status (``FL0 ...;FL1 ...``, PG PDF 448, printed 4-130)."""
+
+LRN_SERIES_RESISTOR = 53
+"""``*LRN? 53``: the SMU series resistor ON/OFF status (``SSR chnum,mode;...``, PG PDF 450, printed 4-132)."""
+
+LRN_RANGE_MODE = 54
+"""``*LRN? 54``: the auto ranging mode status (``RM chnum,mode[,rate];...``, PG PDF 450, printed 4-132)."""
+
+LRN_ADC = 56
+"""``*LRN? 56``: the ADC averaging or integration time settings and the ADC zero function (``AIT0,...;AIT1,...;
+AIT2,...;AZ mode``, PG PDF 451, printed 4-133)."""
+
+LRN_WAIT_TIME = 57
+"""``*LRN? 57``: the source/measurement wait time settings (``WAT``, PG PDF 451, printed 4-133)."""
+
+LRN_TIME_STAMP = 60
+"""``*LRN? 60``: the time stamp setting (``TSC enable``, PG PDF 451, printed 4-133)."""
+
+PERSISTENT_LRN_TYPES = (LRN_FILTER, LRN_SERIES_RESISTOR, LRN_RANGE_MODE, LRN_ADC, LRN_WAIT_TIME, LRN_TIME_STAMP)
+"""The ``*LRN?`` types a run's pre-execute snapshot reads and its manifest records: the settings that outlive a
+transaction (only power-on, ``*RST`` or a device clear return them to their initial values, PG PDF 175, printed
+2-87; ``CL`` resets the filter but not the series resistor, PDF 378) and that another program (EasyEXPERT, a lab
+script) may have left behind."""
+
+TM_MODES = frozenset({1, 2, 3, 4})
+"""``TM`` event modes (PG PDF 536, printed 4-218): 1 = ``XE`` and GPIB GET (initial setting), 2 = ``XE`` only, 3 =
+``XE`` and an external trigger, 4 = ``XE`` and ``MM`` (a measurement starts by itself after every ``MM``)."""
+
+TM_INITIAL = 1
+"""The initial ``TM`` mode (PG PDF 180, printed 2-92, Table 2-13): measurements start with ``XE`` (or GPIB GET)."""
+
 
 def _num(value: float) -> str:
     """Format a numeric expression: shortest round-trip decimal, upper-case exponent, no trailing ``.0``."""
@@ -245,6 +277,13 @@ def mm(mode: int, chs: Sequence[int]) -> str:
     limit = 1 if mode in ONE_CHANNEL_MODES else MAX_CHANNELS_MM
     return f"MM {mode},{','.join(str(ch) for ch in _channels(chs, limit=limit, required=True))}"
 
+
+
+def tm(mode: int) -> str:
+    """``TM mode``: which events start a measurement (and release a ``PA``/``PAX`` pause) (PG PDF 536, printed
+    4-218). ``TM_MODES``: 1 (initial setting) = ``XE`` and GPIB GET; 4 lets every ``MM`` start a measurement by itself,
+    so a run that sets up its sources after ``MM`` needs the initial mode."""
+    return f"TM {_choice(mode, sorted(TM_MODES), 'TM mode')}"
 
 
 def tsc(on: bool) -> str:

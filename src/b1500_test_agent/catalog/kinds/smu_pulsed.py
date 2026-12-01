@@ -17,16 +17,16 @@ trigger = steps x average, repeated once per host value; R-PULSE-01 checks it ag
 widths 500 us-2 s, R-PULSE-02/03 against the DUT profile and ``policy.pulse``), the estimate (1 s setup; per trigger
 hold + steps x average x period + 0.2 s; one checkpoint per trigger) and the exact FLEX preview.
 
-Acquire (one transaction, guarded driver only): ``FMT 1,<mode>`` (MM 4/5: the primary sweep source's value per step;
-MM 28: that of source N, the first sweeping one; MM 3/27: data only), ``CN``, ``ERRX?`` drain (interlock or any error
-aborts), on hardware the ``LOP?`` positive control, ``DV``/``DI`` of every constant output (``force_bias``), the pulsed
-setup (``B1500Driver.pulsed_setup``: ``AIT 2,3``, ``MM``, ``CMM``, ``PT``/``MCPT``/``MCPNT``, sources, ``WM``),
-``RI`` of the limited ranges, ``ERRX?`` drain; then per trigger (one, or one per host value: ``pulsed_update``
-re-programs the pulse sources first, ``ERRX?`` drain) ``XE`` and one read (timeout ``2 x`` the trigger estimate
-``+ 10 s``), ``tx.checkpoint`` with the trigger's rows. Like ``smu_stepped`` the host loop stops after a trigger that
-reported compliance, overflow or oscillation (``kind_result``: ``triggers_planned``, ``triggers_done``,
-``stopped_early``, ``stop_reason``). The sweep modes run with ``WM 2,1`` (automatic abort; the sources return to base
-and start). Cleanup is the transaction's.
+Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,<mode>`` (MM
+4/5: the primary sweep source's value per step; MM 28: that of source N, the first sweeping one; MM 3/27: data only),
+``TSC 0``, ``CN``, ``ERRX?`` drain (interlock or any error aborts), on hardware the ``LOP?`` positive control,
+``DV``/``DI`` of every constant output (``force_bias``), the pulsed setup (``B1500Driver.pulsed_setup``: ``AIT 2,3``,
+``MM``, ``CMM``, ``PT``/``MCPT``/``MCPNT``, sources, ``WM``), ``RI`` of the limited ranges, ``ERRX?`` drain; then per
+trigger (one, or one per host value: ``pulsed_update`` re-programs the pulse sources first, ``ERRX?`` drain) ``XE``
+and one read (timeout ``2 x`` the trigger estimate ``+ 10 s``), ``tx.checkpoint`` with the trigger's rows. Like
+``smu_stepped`` the host loop stops after a trigger that reported compliance, overflow or oscillation
+(``kind_result``: ``triggers_planned``, ``triggers_done``, ``stopped_early``, ``stop_reason``). The sweep modes run
+with ``WM 2,1`` (automatic abort; the sources return to base and start). Cleanup is the transaction's.
 
 Table (``data.csv`` contract): one row per step (per trigger for the spot modes), ``step`` over the whole run,
 ``segment`` for double sweeps, the returned source column ``<role>_V``/``<role>_I`` (the value the instrument returns
@@ -60,6 +60,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     SETUP_OVERHEAD_S,
     BiasOutput,
     MeasureColumn,
+    apply_plan_settings,
     bias_command,
     drain_or_raise,
     force_bias,
@@ -339,7 +340,7 @@ class SmuPulsedKind:
     @staticmethod
     def preview(program: PulsedProgram) -> list[str]:
         """The writes ``acquire`` sends, in order (``ERRX?`` drains and queries are not listed)."""
-        lines = [flex.fmt(*program.data_format), flex.cn(program.enable)]
+        lines = [flex.fmt(*program.data_format), flex.tsc(False), flex.cn(program.enable)]
         lines += [bias_command(b) for b in program.biases]
         lines += program.setup.commands()
         lines += [flex.ri(r.channel, r.code) for r in program.ranges]
@@ -361,8 +362,10 @@ class SmuPulsedKind:
         if not plan.program:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = PulsedProgram.load(plan.program)
+        apply_plan_settings(tx, plan)
         driver = tx.driver
         driver.set_format(*program.data_format)
+        driver.set_time_stamp(False)
         driver.enable(program.enable)
         drain_or_raise(tx, "enabling the outputs")
         tx.mark("outputs enabled")

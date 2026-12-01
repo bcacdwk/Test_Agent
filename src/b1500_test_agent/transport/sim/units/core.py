@@ -8,9 +8,12 @@ measurement lifecycle). Manual references (Programming Guide Ed. 15, physical PD
 545; ``ERRX?`` 431-432; ``*STB?`` 523; ``*OPC?`` 480; ``*RST`` 502 (initialise like power-on, PDF 175); ``LOP?``
 446-447 (Table 4-26); ``*TST?`` 540-541; ``*CAL?`` 377; ``NUB?`` 478; ``FMT`` 436-438; ``BC`` 364; ``TSC`` 538-539;
 ``CN`` 380-381; ``CL`` 378; ``DZ`` 397; ``AB`` 351-352; ``AAD`` 351; ``AIT`` 356-359; ``AV`` 362-363; ``AZ`` 363;
-``CM`` 379 (printed 4-61); ``*LRN?`` 447-452 (printed 4-129 to 4-134; types 0 and 31 here, the family types
-registered with ``units.base.learns`` by their units, any other type is logged ``unsupported``). The simulator does
-not run the auto-calibration itself (it only keeps the ``CM`` switch).
+``CM`` 379 (printed 4-61); ``TM`` 536 (printed 4-218); ``*LRN?`` 447-452 (printed 4-129 to 4-134; types 0, 31, 56
+and 60 here, the family types registered with ``units.base.learns`` by their units, any other type is logged
+``unsupported``). The simulator does not run the auto-calibration itself (it only keeps the ``CM`` switch), and it
+keeps the ``TM`` mode without acting on it (every measurement starts with ``XE``). ``CL`` (and the self-test, which
+ends in the ``CL`` state) also clears the measurement ranges ``RI``/``RV`` and switches the filter off (PG PDF 378,
+501, 503); the series resistor stays (PDF 378).
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from typing import ClassVar
 from b1500_test_agent.models.station import SMU_TYPES
 from b1500_test_agent.transport.sim import flex
 from b1500_test_agent.transport.sim.state import ChannelState
-from b1500_test_agent.transport.sim.units.base import CMU_TYPES, DEFAULT_ICOMP, SPGU_TYPES, Unsupported, handles
+from b1500_test_agent.transport.sim.units.base import CMU_TYPES, DEFAULT_ICOMP, SPGU_TYPES, Unsupported, handles, learns
 
 NOISE_MULTIPLIERS = ((0.25, 3.0), (4.0, 1.0), (math.inf, 0.3))
 """(integration time in PLC below which, noise multiplier): short 3x, medium 1x, long 0.3x (blueprint 4)."""
@@ -38,6 +41,7 @@ class CoreUnit:
         self._adc: dict[int, int] = {}
         self._ait: dict[int, tuple[int, float]] = {0: (0, 1), 1: (0, 6), 2: (2, 1)}
         self._adc_zero = False
+        self._tm = 1
 
     def _switchable(self) -> frozenset[str]:
         return SMU_TYPES | CMU_TYPES | SPGU_TYPES
@@ -208,10 +212,13 @@ class CoreUnit:
 
     def _close_channel(self, channel: int) -> None:
         """``CL`` condition: switch off, 0 V, 100 uA compliance (PDF 378; an MFCMU also 0 V rms, 1 kHz and auto range,
-        PDF 500), unless the output is stuck."""
+        PDF 500), unless the output is stuck; the measurement ranges are cleared and the filter is off in any case
+        (PDF 378, 501, 503)."""
         if not self.faults.stuck(channel):
             self.state.channels[channel] = ChannelState(icomp=None)
             self._rc.pop(channel, None)
+        for setting in (self._ri, self._rv, self._filter):
+            setting.pop(channel, None)
 
     @handles("CN")
     def _cmd_cn(self, cmd: flex.Command) -> None:
@@ -283,8 +290,8 @@ class CoreUnit:
         self.state.auto_calibration = mode == 1
 
     def _lrn_settings(self) -> str:
-        """``*LRN? 31``: ``TM...;AV...;CM...;FMT...[;MM...]`` (PG p448 (4-130)). The trigger mode is not simulated
-        and reads its initial setting 1; ``AV`` mirrors the high-speed ADC setup (``AV -n`` for PLC mode)."""
+        """``*LRN? 31``: ``TM...;AV...;CM...;FMT...[;MM...]`` (PG p448 (4-130)); ``AV`` mirrors the high-speed ADC
+        setup (``AV -n`` for PLC mode)."""
         mode, n = self._ait[0]
         if mode == 2:
             av = f"AV{-int(n)}"
@@ -292,19 +299,40 @@ class CoreUnit:
             av = f"AV{int(n)},{mode}"
         else:
             av = "AV1,0"  # time mode has no AV form
-        parts = ["TM1", av, f"CM{1 if self.state.auto_calibration else 0}", f"FMT{self._fmt},{self._fmt_mode}"]
+        calibration = 1 if self.state.auto_calibration else 0
+        parts = [f"TM{self._tm}", av, f"CM{calibration}", f"FMT{self._fmt},{self._fmt_mode}"]
         mm = getattr(self, "_mm", None)
         if mm is not None:
             mm_mode, channels = mm
             parts.append("MM" + ",".join(str(v) for v in (mm_mode, *channels)))
         return ";".join(parts)
 
+    @handles("TM")
+    def _cmd_tm(self, cmd: flex.Command) -> None:
+        """``TM mode``: event mode 1 (``XE`` and GET, initial) to 4 (PDF 536); kept, not acted on (module docstring)."""
+        flex.arity(cmd, 1, 1)
+        mode = flex.integer(cmd.args[0])
+        if mode not in (1, 2, 3, 4):
+            raise flex.FlexError(flex.ERR_PARAMETER, f"TM {mode}")
+        self._tm = mode
+
+    @learns(56, 60)
+    def _lrn_adc_time_stamp(self, kind: int) -> str:
+        """``*LRN? 56`` ``AIT0,mode,N;AIT1,mode,N;AIT2,mode,N;AZ mode`` and ``*LRN? 60`` ``TSC enable`` (PG p451
+        (4-133); numbers as the simulator writes them, the instrument's own spelling is captured at
+        TODO(verify)[L0.A7])."""
+        if kind == 60:
+            return f"TSC{1 if self._tsc else 0}"
+        parts = [f"AIT{adc},{mode},{n:g}" for adc, (mode, n) in sorted(self._ait.items())]
+        return ";".join([*parts, f"AZ{1 if self._adc_zero else 0}"])
+
     @handles("*LRN?")
     def _cmd_lrn(self, cmd: flex.Command) -> str:
         """``*LRN? type`` (PG p447-451 (4-129 to 4-133)): type 0 = output switches (``CN ch,...`` or ``CL``), type 31
-        = ``TM``/``AV``/``CM``/``FMT``/``MM`` settings; the family types are answered by their units' ``@learns``
-        methods (62/63 ASU paths and 1 pA auto ranging, 80/81 SCUU: switch unit; 70-73, 90 MFCMU: cmu unit); any other
-        type is not simulated (error 100, unsupported)."""
+        = ``TM``/``AV``/``CM``/``FMT``/``MM`` settings; the other types are answered by the units' ``@learns`` methods
+        (56/60 ADC and time stamp: here; 30/53/54/57 filter, series resistor, ranging mode, wait times: SMU unit;
+        62/63 ASU paths and 1 pA auto ranging, 80/81 SCUU: switch unit; 70-73, 90 MFCMU: cmu unit); any other type is
+        not simulated (error 100, unsupported)."""
         flex.arity(cmd, 1, 1)
         kind = flex.integer(cmd.args[0])
         if not 0 <= kind <= 110:

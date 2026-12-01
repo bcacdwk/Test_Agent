@@ -58,7 +58,7 @@ def test_the_matrix_covers_every_kind_fault_and_position() -> None:
     injected = {"keyboard_interrupt", "envelope_violation", "abort_request"}
     assert set(gm.FAULTS) == set(FAULT_KINDS) | injected | set(gm.RECOVERABLE_FORMS)
     assert all(gm.base_fault(form) in FAULT_KINDS for form in gm.RECOVERABLE_FORMS)
-    assert len(gm.FAULTS) == len(set(gm.FAULTS)) == 25 + 6 + 3 and len(gm.POSITIONS) == 7
+    assert len(gm.FAULTS) == len(set(gm.FAULTS)) == 26 + 6 + 3 and len(gm.POSITIONS) == 7
     table = gm.cells()
     assert set(table) == {(k, f, p) for k in kinds for f in gm.FAULTS for p in gm.POSITIONS}
     for cell, value in table.items():

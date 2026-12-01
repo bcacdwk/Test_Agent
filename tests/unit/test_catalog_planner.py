@@ -19,6 +19,7 @@ from b1500_test_agent.catalog.planner import (
     UnknownPlanError,
     bind_roles,
     coerce_param,
+    mainframe_settings,
     plan_hash_of,
     plan_id_for,
     resolve_params,
@@ -29,10 +30,28 @@ from b1500_test_agent.driver.b1500 import RawBlock
 from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.plan import PlanRecord, PlanRequest
+from b1500_test_agent.models.plan import (
+    ChannelEnvelope,
+    CompiledEnvelope,
+    MainframeSettings,
+    PlanRecord,
+    PlanRequest,
+)
 from b1500_test_agent.models.recipe import ParamSpec, Recipe
 from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import IDVD, IDVG, SYSTEM, T0, bundle, dut, engine, example_station, pin_map, recipe
+from tests.unit.rules_factory import (
+    IDVD,
+    IDVG,
+    SYSTEM,
+    T0,
+    bundle,
+    dut,
+    engine,
+    example_station,
+    pin_map,
+    recipe,
+    station,
+)
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 STATION = example_station()
@@ -107,9 +126,9 @@ def test_idvg_compiles_to_envelope_estimate_preview_and_program() -> None:
     gate, drain = compiled.envelope.channels[5], compiled.envelope.channels[3]
     assert (gate.role, gate.max_abs_v, gate.max_abs_i, gate.v_start, gate.v_stop) == ("gate", 3.0, 1e-6, -1.0, 3.0)
     assert (drain.role, drain.max_abs_v, drain.max_abs_i, drain.function) == ("drain", 0.05, 1e-3, "bias_v")
-    assert compiled.flex_preview == ["FMT 1,1", "AAD 5,0", "AAD 3,0", "AIT 0,2,1", "CN 5,3", "DV 3,0,0.05,0.001",
-                                     "MM 2,5,3", "CMM 5,1", "CMM 3,1", "WV 5,1,0,-1,3,101,1E-06", "WT 0,0", "WM 2,1",
-                                     "XE"]
+    assert compiled.flex_preview == ["FMT 1,1", "TSC 0", "AAD 5,0", "AAD 3,0", "AIT 0,2,1", "CN 5,3",
+                                     "DV 3,0,0.05,0.001", "MM 2,5,3", "CMM 5,1", "CMM 3,1", "WV 5,1,0,-1,3,101,1E-06",
+                                     "WT 0,0", "WM 2,1", "XE"]
     assert compiled.routes_by_phase == {} and compiled.envelope.routes == frozenset()
     assert compiled.estimate.points == 101
     assert compiled.estimate.duration_s == pytest.approx(1.0 + 101 * 2 * 0.02)
@@ -195,6 +214,7 @@ def test_planned_idvg_is_ok_and_hash_identified() -> None:
     assert make_plan(params={"vd": 0.06}).plan_id != plan.plan_id
     edited = plan.model_copy(update={"flex_preview": ["XE"]})
     assert plan_hash_of(edited) != plan.plan_hash
+    assert plan_hash_of(plan.model_copy(update={"settings": None})) != plan.plan_hash  # the settings are hashed
     assert plan_hash_of(plan.model_copy(update={"summary": "x", "tier": "blocked"})) == plan.plan_hash
 
 
@@ -235,3 +255,38 @@ def test_plan_store_round_trip_and_tamper_detection(tmp_path: Path) -> None:
     for bad in ("P-0000000000", "x", "P-ABC"):
         with pytest.raises(UnknownPlanError):
             store.load(bad)
+
+
+# -- the settings a plan sets to their initial values -----------------------------------------------------------------
+
+
+def _envelope(*channels: int) -> CompiledEnvelope:
+    return CompiledEnvelope(channels={ch: ChannelEnvelope(role=f"r{ch}", max_abs_v=1.0, max_abs_i=1e-3)
+                                      for ch in channels})
+
+
+def test_the_settings_cover_every_smu_and_mfcmu_of_the_envelope() -> None:
+    lab = example_station()  # HV-SPGU 1, WGFMU 2, HRSMU 3-4, MPSMU 5-6, MFCMU 7; ASU3/ASU4 presence unknown
+    assert mainframe_settings(_envelope(5, 3), lab) == MainframeSettings(smu=[3, 5], series_resistor=[3, 5],
+                                                                        response_mode=True)
+    assert mainframe_settings(_envelope(7), lab) == MainframeSettings(cmu=True)
+    assert mainframe_settings(_envelope(301, 7), lab) == MainframeSettings(smu=[3], series_resistor=[3],
+                                                                          response_mode=True, cmu=True)  # 301 = SMU3
+    assert mainframe_settings(_envelope(101, 102, 201, 202), lab) is None  # HV-SPGU and WGFMU: nothing to set
+    assert mainframe_settings(_envelope(), lab) is None
+    present = [s.model_copy(update={"present": True}) if s.id == "ASU3" else s for s in lab.switches]
+    asu = lab.model_copy(update={"switches": present})
+    assert mainframe_settings(_envelope(3, 4), asu) == MainframeSettings(smu=[3, 4], series_resistor=[4],
+                                                                        response_mode=True)  # PG p521 (4-203)
+    modules = lab.model_dump(mode="json")["modules"]
+    mc = station(modules=[*modules, {"slot": 8, "model": "B1514A", "type": "MCSMU", "channels": [8], "alias": "SMU8"}])
+    assert mainframe_settings(_envelope(8), mc) == MainframeSettings(smu=[8])  # no series resistor, no HSS
+    assert mainframe_settings(_envelope(8, 5), mc) == MainframeSettings(smu=[5, 8], series_resistor=[5],
+                                                                       response_mode=True)
+
+
+def test_a_plan_heads_its_preview_with_its_settings() -> None:
+    plan = make_plan()
+    assert plan.settings == MainframeSettings(smu=[3, 5], series_resistor=[3, 5], response_mode=True)
+    assert plan.flex_preview[:12] == ["TM 1", "AZ 0", "PAD 0", "HSS 0", "WAT 1,1,0", "WAT 2,1,0", "SSR 3,0",
+                                      "SSR 5,0", "RM 3,1", "RM 5,1", "FL 0,3,5", "FMT 1,1"]

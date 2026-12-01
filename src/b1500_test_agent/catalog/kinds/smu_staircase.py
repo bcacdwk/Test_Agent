@@ -34,8 +34,10 @@ channel. The sweep always uses ``WM 2,1``: automatic abort on compliance (voltag
 oscillation (later steps then read ``199.999E+99`` with status ``V``) and a return of every sweep source to its
 start value.
 
-Acquisition (through the transaction's guarded driver, nothing else): ``FMT 1,1`` (each step also returns the
-primary sweep source value), ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain (an interlock error 202/203 or any other error
+Acquisition (through the transaction's guarded driver, nothing else): the plan's settings to their initial values
+(``apply_plan_settings``, which every kind's ``acquire`` calls first), ``FMT 1,1`` (each step also returns the
+primary sweep source value), ``TSC 0`` (the time stamps a sampling run leaves on would precede every datum),
+``AAD``/``AIT``, ``CN``, ``ERRX?`` drain (an interlock error 202/203 or any other error
 aborts: ATV-10 fallback), on hardware the ``LOP?`` positive control (v2 WP6.2), ``DV``/``DI`` per bias/ground SMU,
 ``MM``/``CMM``/``WV``|``WI``/``WSV``|``WSI``|``WNX``/``WT``/``WM``, ``RI`` per ranged role, ``ERRX?`` drain (any
 error aborts: also a range the SMU lacks, e.g. 1 pA without an ASU), ``XE`` and one read of
@@ -49,7 +51,8 @@ channel, constant bias source columns ``<role>_V`` (``bias_v``) or ``<role>_I`` 
 out when its role measures the quantity it forces (the measured column holds it).
 
 The same code path serves ``sim`` and ``visa``: the kind only talks to the driver. ``configure_staircase`` (setup
-up to ``XE``) and ``staircase_rows`` (table rows of one block) are shared with ``smu_stepped``.
+up to ``XE``) and ``staircase_rows`` (table rows of one block) are shared with ``smu_stepped``; ``drain_or_raise``
+(the ``ERRX?`` gate) and ``apply_plan_settings`` with every kind.
 """
 
 from __future__ import annotations
@@ -279,13 +282,27 @@ def drain_or_raise(tx: Transaction, stage: str) -> None:
     raise AcquisitionError(f"instrument reported errors after {stage} ({listed}); aborted before XE", errors)
 
 
+def apply_plan_settings(tx: Transaction, plan: PlanRecord) -> None:
+    """The first step of every kind's ``acquire``: the plan's ``settings`` (the settings that outlive a transaction:
+    an earlier run, EasyEXPERT or a lab script may have changed them) to their initial values
+    (``B1500Driver.apply_settings``; their writes head the plan's FLEX preview), then the ``ERRX?`` gate. Nothing for
+    a plan without settings (no SMU and no MFCMU)."""
+    if plan.settings is None:
+        return
+    tx.driver.apply_settings(plan.settings)
+    drain_or_raise(tx, "setting the mainframe's persistent settings")
+    tx.mark("persistent settings at their initial values")
+
+
 def configure_staircase(tx: Transaction, program: StaircaseProgram) -> None:
-    """Everything before ``XE`` through the guarded driver: ``FMT``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, on
+    """Everything before ``XE`` through the guarded driver: ``FMT``, ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?``
+    drain, on
     hardware the ``LOP?`` positive control (``Transaction.lop_positive_control``: the switched-on SMUs must not read
     ``00``), ``DV``/``DI`` per bias/ground SMU, the sweep setup (``MM``/``CMM``/``WV``|``WI``/``WSV``|``WSI``|
     ``WNX``/``WT``/``WM``), ``RI`` per ranged role, ``ERRX?`` drain (any error aborts)."""
     driver = tx.driver
     driver.set_format(*program.data_format)
+    driver.set_time_stamp(False)
     driver.apply_integration(program.integration, [m.channel for m in program.measure])
     driver.enable(program.enable)
     drain_or_raise(tx, "enabling the outputs")
@@ -607,7 +624,7 @@ class SmuStaircaseKind:
         """The setup and trigger commands ``acquire`` writes, in order (``ERRX?`` drains are not listed)."""
         integration = program.integration
         adc = ADC_TYPE_CODES[integration.adc]
-        lines = [flex.fmt(*program.data_format)]
+        lines = [flex.fmt(*program.data_format), flex.tsc(False)]
         lines += [flex.aad(m.channel, adc) for m in program.measure]
         lines.append(flex.ait(adc, ADC_MODE_CODES[integration.mode], integration.n))
         lines.append(flex.cn(program.enable))
@@ -624,6 +641,7 @@ class SmuStaircaseKind:
         if not plan.program:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = StaircaseProgram.model_validate(plan.program)
+        apply_plan_settings(tx, plan)
         configure_staircase(tx, program)
         block = tx.driver.execute_and_read(expected_points=program.steps * program.width,
                                         timeout_s=read_timeout_s(plan.estimate))

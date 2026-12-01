@@ -36,3 +36,4 @@ faults:
   - {kind: wgfmu_disconnect_fails, channels: [201], count: null}  # RSU relay stuck: channel stays connected
   - {kind: wgfmu_dll_missing}                         # no WGFMU library: Bus.wgfmu is None on the simulator
   - {kind: selector_stuck, port: 0, state: pgu}      # 16440A port 0 stays on PGU whatever ERSSP sends; ERSSP? 2
+  - {kind: dirty_mainframe, fmt: 21, time_stamp: true}  # another program's leftovers (FMT 21,0, TSC 1, ...) at start

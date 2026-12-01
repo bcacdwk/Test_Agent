@@ -64,6 +64,7 @@ from b1500_test_agent.models.sim import (
     CmuCorrectionLost,
     CmuOverload,
     ComplianceAt,
+    DirtyMainframe,
     Disconnect,
     ErrxFault,
     GarbageData,
@@ -656,6 +657,15 @@ def _modules_without_spgu_and_wgfmu(h: GlobalHarness) -> SimFault:
     return ModulesOverride(slots=slots)
 
 
+MID_RUN_LEFTOVERS = DirtyMainframe(fmt=1, fmt_mode=0, time_stamp=True, adc=1, adc_zero=True, filter=True,
+                                   series_resistor=True, range_mode=3, wait_n=2.5, parallel=True, trigger_mode=4,
+                                   fast_response=True)
+"""The ``dirty_mainframe`` form of the matrix: every leftover at once, struck at the position (another program's
+settings arriving mid-run: the reads that follow may misparse, the cleanup must not care). ``FMT 1,0``, not the lab
+script's ``FMT 21``: the simulator emits the ASCII formats 1 and 5 only, and every kind sets ``FMT`` before a run
+(``tests/visa_loop/test_mainframe_state.py`` runs each kind on the lab script's ``FMT 21`` left before it)."""
+
+
 def fault_injection(fault: str, h: GlobalHarness) -> Callable[[], None]:
     """What injecting ``fault`` does at the position (module docstring)."""
     channels = smu_channels(h.plan.envelope) or [1]
@@ -685,6 +695,7 @@ def fault_injection(fault: str, h: GlobalHarness) -> Callable[[], None]:
         "wgfmu_disconnect_fails": lambda: _sim(h, WgfmuDisconnectFails()),
         "wgfmu_dll_missing": lambda: _sim(h, WgfmuDllMissing()),
         "selector_stuck": lambda: _sim(h, SelectorStuck(port=0, state="pgu")),
+        "dirty_mainframe": lambda: _sim(h, MID_RUN_LEFTOVERS),
         "cleanup_failure/once": lambda: _sim(h, CleanupFailure(count=1)),
         "spgu_no_stop/once": lambda: _sim(h, SpguNoStop(spp_ignored=1)),
         "wgfmu_disconnect_fails/once": lambda: _sim(h, WgfmuDisconnectFails(count=1)),
@@ -810,7 +821,7 @@ NEVER_LATCH = frozenset({
     "compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "oscillation", "idn_override", "slow",
     "run_interrupt", "abort_ignored", "breakdown_at", "cmu_correction_lost", "cmu_overload", "spgu_load_mismatch",
     "wgfmu_error", "wgfmu_hang", "wgfmu_dll_missing", "keyboard_interrupt", "envelope_violation", "abort_request",
-    *RECOVERABLE_FORMS,
+    "dirty_mainframe", *RECOVERABLE_FORMS,
 })  # fmt: skip
 """Faults the cleanup must recover from (abort, device clear, retry, WGFMU initialize) with the safe state verified:
 latching after them would stop the station for nothing."""

@@ -64,7 +64,7 @@ def test_iv_force_i_compiles_a_log_current_sweep() -> None:
     compiled = registry_compile("basic.iv_force_i", {"anode": 3, "cathode": "GNDU"})
     anode = compiled.envelope.channels[3]
     assert (anode.function, anode.max_abs_i, anode.max_abs_v, anode.v_start) == ("sweep_i", 1e-2, 2.0, None)
-    assert compiled.flex_preview == ["FMT 1,1", "AAD 3,0", "AIT 0,2,1", "CN 3", "MM 2,3", "CMM 3,2",
+    assert compiled.flex_preview == ["FMT 1,1", "TSC 0", "AAD 3,0", "AIT 0,2,1", "CN 3", "MM 2,3", "CMM 3,2",
                                      "WI 3,2,0,1E-09,0.01,71,2", "WT 0,0", "WM 2,1", "XE"]
     program = StaircaseProgram.model_validate(compiled.program)
     assert program.sweep.source == "I" and program.sweep.vcomp == 2.0 and program.sweep.icomp is None

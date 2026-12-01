@@ -37,12 +37,13 @@ is routed in phase ``pulse`` before the output switches go on and returned to it
 end (both through ``Transaction.apply_routes``: guarded, settle time, read-back); the cleanup returns and verifies
 every declared switch whatever happens.
 
-**Acquire.** ``SPST?`` must read 0 (no output left running); phase ``pulse``; ``FMT``/``AAD``/``AIT`` of the SMU
-read, ``CN`` of every SMU and SPGU channel, ``ERRX?`` drain, on hardware the ``LOP?`` positive control of the SMUs, the
-SMU levels, ``MM 1``/``CMM``/``RI``, ``ERRX?`` drain; then per point ``blocks.spgu_burst`` (setup, ``SPUPD``, ``SRP``;
-with SMU roles: ``settle``, then ``samples`` spot reads, and the train must still run afterwards; ``SPST?`` polls to the
-end with abort checks and a checkpoint every ``WAIT_SEGMENT_S`` of waiting; the ATV-19 fallback ``SPP``); finally
-phase ``rest``. ``kind_result``: mode, points, pulses planned, output time planned and waited, ``SPP`` fallbacks.
+**Acquire.** ``SPST?`` must read 0 (no output left running); phase ``pulse``; ``FMT``/``TSC 0``/``AAD``/``AIT`` of the
+SMU read, ``CN`` of every SMU and SPGU channel, ``ERRX?`` drain, on hardware the ``LOP?`` positive control of the
+SMUs, the SMU levels, ``MM 1``/``CMM``/``RI``, ``ERRX?`` drain; then per point ``blocks.spgu_burst`` (setup,
+``SPUPD``, ``SRP``; with SMU roles: ``settle``, then ``samples`` spot reads, and the train must still run afterwards;
+``SPST?`` polls to the end with abort checks and a checkpoint every ``WAIT_SEGMENT_S`` of waiting; the ATV-19 fallback
+``SPP``); finally phase ``rest``. ``kind_result``: mode, points, pulses planned, output time planned and waited,
+``SPP`` fallbacks.
 
 **Table** (with SMU roles only): one row per spot reading: ``step``, ``freq_hz`` (the pulse frequency: 1/period; ALWG:
 1/sequence period), ``<pgu role>_V`` (the programmed base level; ALWG: the initial level; no status: a source value),
@@ -477,7 +478,7 @@ def _preview(program: TrainProgram, programs: list[SpguProgram]) -> list[str]:
     if spot is not None:
         integration = spot.integration
         adc = ADC_TYPE_CODES[integration.adc]
-        lines.append(flex.fmt(*spot.data_format))
+        lines += [flex.fmt(*spot.data_format), flex.tsc(False)]
         lines += [flex.aad(m.channel, adc) for m in spot.measure]
         lines.append(flex.ait(adc, ADC_MODE_CODES[integration.mode], integration.n))
     lines.append(flex.cn([*smu, *sorted(program.pgu.values())]))
@@ -511,6 +512,7 @@ def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
     smu = list(spot.enable) if spot is not None else []
     if spot is not None:
         driver.set_format(*spot.data_format)
+        driver.set_time_stamp(False)
         driver.apply_integration(spot.integration, [m.channel for m in spot.measure])
     driver.enable([*smu, *sorted(program.pgu.values())])
     drain_or_raise(tx, "enabling the outputs")

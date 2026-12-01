@@ -8,8 +8,9 @@ The test plans each request again in a hermetic world (temporary config and data
 the rendered JSON is byte-identical to the committed file, so package splits and later refactors cannot change
 what reaches the instrument unnoticed.
 
-The fixtures were written from the v1 code (base ``e71245e``) before the WP5.2 split. Regenerate them only for an
-intended FLEX change, and say why in ``docs/design/progress.md``:
+The fixtures were written from the v1 code (base ``e71245e``) before the WP5.2 split; since then the only intended
+change is the settings that outlive a transaction, set to their initial values ahead of the kind's setup, and ``TSC
+0`` after ``FMT``. Regenerate them only for an intended FLEX change, and say why in ``docs/design/progress-v3.md``:
 ``uv run python -m tests.integration.test_plan_goldens --write``.
 """
 
@@ -105,8 +106,10 @@ def test_goldens_are_non_trivial() -> None:
                 for c in CASES}
     assert previews["system.self_test"] == ["*TST?"] and previews["system.self_cal"] == ["*CAL?"]
     for recipe_id, preview in previews.items():
-        if not recipe_id.startswith("system."):
-            assert preview[0].startswith("FMT ") and preview[-1] == "XE" and any(p.startswith("WV ") for p in preview)
+        if not recipe_id.startswith("system."):  # the plan's settings at their initial values, then the kind's setup
+            settings = preview[:preview.index(next(p for p in preview if p.startswith("FMT ")))]
+            assert settings[0] == "TM 1" and settings[-1].startswith("FL 0,") and preview[len(settings) + 1] == "TSC 0"
+            assert preview[-1] == "XE" and any(p.startswith("WV ") for p in preview)
 
 
 def write_goldens() -> None:

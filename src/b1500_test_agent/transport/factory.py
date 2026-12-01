@@ -42,7 +42,8 @@ def make_bus(settings: Settings, sink: AuditSink, *, scenario: SimScenario | Non
     """The audited bus for ``settings.backend``; never selects visa implicitly.
 
     ``sim``: ``scenario`` is required and must be the one ``settings.sim.scenario`` names; ``faults`` are active
-    from the start; with ``state_dir`` the persistent state lives in ``<state_dir>/sim/<scenario>.state.json``;
+    from the start; with ``state_dir`` the persistent state lives in ``<state_dir>/sim/<scenario>.state.json`` and
+    the mainframe settings every scenario shares in ``<state_dir>/sim/mainframe.json``;
     ``timeout_s`` is the simulator's default read timeout. ``Bus.wgfmu`` is the simulated WGFMU library on the same
     instrument; its online calls fail while the FLEX link holds the exclusive lock.
     ``visa``: ``settings.visa`` configures the session; ``rm_factory`` replaces PyVISA's resource manager (visa-loop
@@ -69,12 +70,14 @@ def make_bus(settings: Settings, sink: AuditSink, *, scenario: SimScenario | Non
     if scenario.name != settings.sim.scenario:
         raise TransportError(f"Scenario {scenario.name!r} is not the configured {settings.sim.scenario!r}.")
     from b1500_test_agent.transport.sim import SimTransport, sim_state_file
+    from b1500_test_agent.transport.sim.state import sim_mainframe_file
     from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 
     active = list(faults.faults if isinstance(faults, SimFaultProfile) else faults or ())
     state_file = None if state_dir is None else sim_state_file(state_dir, scenario.name)
+    mainframe_file = None if state_dir is None else sim_mainframe_file(state_dir)
     kwargs = {} if timeout_s is None else {"timeout_s": timeout_s}
-    sim = SimTransport(scenario, state_file=state_file, faults=active, **kwargs)
+    sim = SimTransport(scenario, state_file=state_file, faults=active, mainframe_file=mainframe_file, **kwargs)
     wgfmu = None
     if not sim.instrument.faults.wgfmu_dll_missing():
         wgfmu = AuditingWgfmu(SimWgfmu(sim.instrument, flex_locked=lambda: sim.locked), sink, backend="sim")

@@ -582,6 +582,8 @@ class CmuUnit(CmuEngine):
         if len(set(smus)) != len(smus) or set(smus) & self._scuu_modules():
             raise flex.FlexError(flex.ERR_CHANNEL_COUNT if len(set(smus)) != len(smus) else flex.ERR_NOT_ALLOWED)
         self._mm = (mode, [cmu, *smus])
+        if mode == 26:
+            self._hss = False  # MM 26 returns the SMU response mode to normal (PG PDF 438)
 
     @handles("XE")
     def _cmd_xe_by_mode(self, cmd: flex.Command) -> None:

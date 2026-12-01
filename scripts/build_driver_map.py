@@ -85,6 +85,7 @@ DRIVER_METHODS = (
     "pulsed_setup", "pulsed_update",
     "search_setup", "quasi_pulse_setup",
     "set_filter", "set_series_resistor", "set_adc_zero", "set_averaging", "set_range_mode", "clear_sweep_sources",
+    "set_trigger_mode", "set_response_mode", "set_wait_time", "set_parallel",
     "qscv_setup", "measure_qscv_offset",
     "correction_data", "correction_data_list",
 )  # fmt: skip
@@ -102,7 +103,7 @@ COMMAND_BUILDERS = (
     "pt", "pv", "pi", "pwv", "pwi", "mcpt", "mcpnt", "mcpnx", "mcpws", "mcpwnx",
     "lsv", "lsi", "lgv", "lgi", "lsm", "lstm", "lssv", "lssi", "lsvm", "bsv", "bsi", "bgv", "bgi", "bsm", "bst",
     "bssv", "bssi", "bsvm", "bdv", "bdt", "bdm",
-    "fl", "ssr", "az", "av", "rm", "wncc",
+    "fl", "ssr", "az", "av", "rm", "wncc", "tm", "hss", "wat", "pad",
     "qsv", "qst", "qsm", "qsl", "qso", "qsc", "qsr", "qsz",
     "corrdt_q",
 )  # fmt: skip
@@ -248,7 +249,9 @@ COMMAND_TARGETS: dict[str, CommandTarget] = {
                         "cleanup restores the state read by *LRN? 31"),
     "*LRN?": CommandTarget("auto_calibration", "lrn_q", "type 31 (CM state) before every run's pre-execute rules "
                            "(R-CAL-01/02); type 0 stays the ATV-1 fallback for SPGU/WGFMU outputs; types 62/63 = "
-                           "ASU paths and 1 pA auto ranging (asu_paths, asu_1pa_auto; WP7.1)"),
+                           "ASU paths and 1 pA auto ranging (asu_paths, asu_1pa_auto; WP7.1); types 30, 53, 54, 56, "
+                           "57, 60 (the settings that outlive a transaction) in every run's pre-execute snapshot, kept "
+                           "in the manifest (learn)"),
     "ERMOD?": CommandTarget("selector_control_mode", "ERMOD_Q", "read-only probe (WP6.1); snapshots and the cleanup "
                             "verification read it before ERSSP? (WP9.2)"),
     "ERSSP?": CommandTarget("selector_state", "erssp_q", "read-only probe per declared selector port, only with "
@@ -373,6 +376,13 @@ COMMAND_TARGETS: dict[str, CommandTarget] = {
     "AV": CommandTarget("set_averaging", "av", "high-speed ADC averaging; the kinds use AIT presets instead"),
     "RM": CommandTarget("set_range_mode", "rm", "auto-range operation of a current measurement"),
     "WNCC": CommandTarget("clear_sweep_sources", "wncc", "clears the WNX sources of a multi-channel sweep"),
+    # settings that outlive a transaction: every run sets them to their initial values first (MainframeSettings)
+    "TM": CommandTarget("set_trigger_mode", "tm", "TM 1 first in every run with an SMU or MFCMU: TM 4 left by another "
+                        "program would start a measurement at every MM"),
+    "HSS": CommandTarget("set_response_mode", "hss", "HSS 0 first in every run with an HP/MP/HRSMU (*RST keeps the "
+                         "fast mode)"),
+    "WAT": CommandTarget("set_wait_time", "wat", "WAT 1/2 (SMU) and 3 (MFCMU) at N 1, offset 0 first in every run"),
+    "PAD": CommandTarget("set_parallel", "pad", "PAD 0 first in every run with an SMU"),
     # SMU quasi-static C-V (WP8.5, kind smu_qscv)
     "QSV": CommandTarget("qscv_setup", "qsv", "MM 13 sweep source; OutputGuard.check at start and stop, Icomp always "
                          "sent"),
@@ -403,7 +413,7 @@ M2_COMMANDS = frozenset({"AV", "BC", "NUB?", "TSC"})
 # FLEX commands named in the legacy basis but absent from the command summary YAML (never edit
 # references/manuals/**; the citation is recorded here instead).
 EXTRA_COMMANDS: dict[str, dict[str, Any]] = {
-    "HSS": {"pdf_pages": [438], "printed_pages": ["4-120"], "name": "High-speed spot standard (HSS mode)"},
+    "HSS": {"pdf_pages": [438], "printed_pages": ["4-120"], "name": "SMU response mode (HSS mode)"},
 }
 
 # Manual pages of mapped commands that the command summary lists only in its grouped index, read from the
@@ -524,6 +534,9 @@ GROUPED_PAGES: dict[str, tuple[list[int], list[str]]] = {
     "AV": ([362, 363], ["4-44 to 4-45"]),
     "RM": ([501, 502], ["4-183 to 4-184"]),
     "WNCC": ([556], ["4-238"]),
+    "TM": ([536], ["4-218"]),
+    "WAT": ([547, 548], ["4-229 to 4-230"]),
+    "PAD": ([482], ["4-164"]),
     # SMU quasi-static C-V (WP8.5)
     "QSC": ([493], ["4-175"]),
     "QSL": ([493, 494], ["4-175 to 4-176"]),
@@ -827,8 +840,6 @@ _TRIGGER_FLEX = ("trigger ports, trigger outputs and waits for an external trigg
 _PAUSE = ("pause of command or program-memory execution until a wait time or a TM event (PA, PAX; PG p481-482 (4-163 "
           "to 4-164)): the host times every hold, delay and checkpoint, and the kinds trigger with XE; external "
           "triggers are out of scope (blueprint v2 1.2)")
-_TRIGGER_MODE = ("trigger event mode (TM, PG p536 (4-218)): the initial TM 1 (XE or GPIB GET) is kept; the kinds start "
-                 "every measurement with XE and external triggers are out of scope (blueprint v2 1.2)")
 _PROGRAM_MEMORY = ("internal program memory (ST/END store, DO/RU run, SCR scratch, LST? list, VAR/VAR? variables; PG "
                    "p522 (4-204), p393 (4-75), p503 (4-185), p506 (4-188), p457 (4-139), p546 (4-228)): out of scope "
                    "by blueprint v2 1.2; every command goes through the guarded driver one at a time (a stored program "
@@ -842,8 +853,9 @@ _EMG = ("message lookup by error code (EMG?, PG p398 (4-80)): ERRX? already retu
 _TSQ = ("timer read without a measurement (TSQ, PG p539 (4-221)): with TSC 1 every datum carries the time since TSR "
         "(smu_sampling, cmu C-t), so the kinds never read the timer alone")
 _BUFFER = ("output data buffer housekeeping (BC clears it, PG p364 (4-46); NUB? counts its data, PG p478 (4-160)): "
-           "execute_and_read reads each block after XE to its terminator and every query is read at once, so no data "
-           "is left to count or clear; a timeout ends in the cleanup's device clear and retry")
+           "execute_and_read reads each block after XE to its terminator and every query is read at once, and the "
+           "cleanup reads what an AB leaves (the data measured before it, kept in raw/), so no data is left to count "
+           "or clear")
 _WNU = ("number of sweep steps (WNU?, PG p556 (4-238)): the planner computes every step count from the recipe's own "
         "sweep parameters (Estimate.points)")
 _IN = ("channel initialization (IN, PG p441-442 (4-123 to 4-124)): 0 V with an output-range change and the initial "
@@ -872,7 +884,7 @@ _RAW_DIO = ("raw digital I/O port control (ERM port assignment, ERC output bits,
             "by ERSSP?")
 OUT_OF_SCOPE: dict[str, str] = {
     # commands of family smu
-    **{c: _HIGH_SPEED_SPOT for c in ("TI", "TV", "TIV", "TTI", "TTV", "TTIV", "HSS")},
+    **{c: _HIGH_SPEED_SPOT for c in ("TI", "TV", "TIV", "TTI", "TTV", "TTIV")},
     "TDV": _TIMER_START, "TDI": _TIMER_START,
     **{c: _SIGNAL_MONITOR for c in ("DSMPLSETUP", "DSMPLARM", "DSMPLFLUSH")},
     "LIM": _EXPANDER, "LIM?": _EXPANDER, "HVSMUOP": _EXPANDER, "HVSMUOP?": _EXPANDER,
@@ -884,22 +896,15 @@ OUT_OF_SCOPE: dict[str, str] = {
                               "ERHPA", "ERHPA?", "ERHPL", "ERHPL?", "ERHPS", "ERHPS?", "ERHPP", "ERHPP?", "ERHPE",
                               "ERHPE?", "ERHPR", "ERHPR?")},
     "PCH": _HCSMU, "PCH?": _HCSMU,
-    "PAD": ("parallel measurement of several high-speed-ADC SMUs (PG p482 (4-164)): only a speed option; the kinds "
-            "keep the initial non-parallel measurement (channel order and timing as the manual's sequence tables)"),
     "AITM": ("HRSMU PLC-mode operation type (PG p360 (4-42)): the initial type is kept; integration is set by the AIT "
              "presets short/medium/long"),
     "AITM?": "query of AITM (out of scope, see AITM)",
-    "WAT": ("source/measurement wait-time factor (PG p547-548 (4-229)): the initial factor is kept; settling is set "
-            "per recipe with WT hold and delays"),
     # atoms of family smu
     "C_atom_smu_measure_high_speed_spot": _HIGH_SPEED_SPOT,
-    "C_atom_smu_configure_high_speed_spot": _HIGH_SPEED_SPOT,
     "C_atom_smu_force_timer_start_voltage": _TIMER_START,
     "C_atom_smu_force_timer_start_current": _TIMER_START,
     "C_atom_smu_configure_signal_monitor": _SIGNAL_MONITOR,
-    "C_atom_smu_set_parallel_measurement": "parallel measurement (PAD) and HCSMU dual channel (PCH): see PAD and PCH",
     "C_atom_smu_configure_trigger_io": _TRIGGER,
-    "C_atom_smu_set_trigger_mode": _TRIGGER,
     "B_atom_output_smu_set_output_switch_type": "trigger outputs OS/OSX: " + _TRIGGER,
     "B_atom_output_smu_set_compliance_limit": "LIM: " + _EXPANDER,
     **{a: _EXPANDER for a in ("C_atom_hvsmu_set_operation_mode", "C_atom_hvsmu_execute_iv", "C_atom_hcsmu_execute_iv",
@@ -952,7 +957,7 @@ OUT_OF_SCOPE: dict[str, str] = {
     # commands of family system (WP11.2; blueprint v2 1.2 system row)
     "IN": _IN, "CA": _CA, "RCV": _RCV, "DIAG?": _DIAG, "ERR?": _ERR, "EMG?": _EMG, "TSQ": _TSQ, "BC": _BUFFER,
     "NUB?": _BUFFER, "WNU?": _WNU, "RZ": _RZ, "WZ?": _WZ, "*SRE": _SRQ, "*SRE?": _SRQ, "INTLKVTH": _INTLKVTH,
-    "INTLKVTH?": _INTLKVTH, "ACH": _ACH, "PA": _PAUSE, "PAX": _PAUSE, "TM": _TRIGGER_MODE,
+    "INTLKVTH?": _INTLKVTH, "ACH": _ACH, "PA": _PAUSE, "PAX": _PAUSE,
     **{c: _TRIGGER_FLEX for c in ("TGP", "TGPC", "TGSI", "TGSO", "TGXO", "TGMO", "OS", "OSX", "WS", "WSX")},
     **{c: _PROGRAM_MEMORY for c in ("ST", "END", "DO", "RU", "SCR", "LST?", "VAR", "VAR?")},
     # atoms of family system (WP11.2)

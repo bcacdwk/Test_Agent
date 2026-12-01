@@ -315,10 +315,34 @@ class RulesReport(StrictModel):
         )
 
 
+class MainframeSettings(StrictModel):
+    """The instrument settings that outlive a transaction, which a plan sets to their initial values (PG p180 (2-92)
+    Table 2-13; PG p548 (4-230) for ``WAT``) before anything else, because only power-on, ``*RST`` or a device clear
+    reset them and another program (EasyEXPERT, a lab script) or an earlier run may have changed them.
+
+    Always ``TM 1`` (measurements start with ``XE``). With SMUs (``smu``): ``AZ 0``, ``PAD 0``, ``WAT 1,1,0`` and
+    ``WAT 2,1,0``, then per channel ``SSR ch,0`` (``series_resistor``: the channels with a series resistor, no ASU
+    present on them), ``RM ch,1`` and one ``FL 0`` over the channels; ``response_mode``: ``HSS 0`` (an HP/MP/HRSMU
+    among them). With an MFCMU (``cmu``): ``WAT 3,1,0``. The commands are ``B1500Driver.settings_commands``."""
+
+    smu: list[Channel] = Field(default_factory=list)
+    series_resistor: list[Channel] = Field(default_factory=list)
+    response_mode: bool = False
+    cmu: bool = False
+
+    @model_validator(mode="after")
+    def _consistent(self) -> MainframeSettings:
+        if not self.smu and not self.cmu:
+            raise ValueError("mainframe settings need an SMU or an MFCMU channel")
+        if not set(self.series_resistor) <= set(self.smu) or (self.response_mode and not self.smu):
+            raise ValueError("series resistor and response mode settings name SMU channels of the plan only")
+        return self
+
+
 class PlanRecord(StrictModel):
     """A validated, frozen plan (blueprint 2.1). ``plan_hash`` covers recipe id/version/sha, resolved params,
-    binding, envelope, estimate, FLEX preview, kind program, config hashes and backend, but not the label, rule
-    reports, tier, summary or timestamps (``catalog.planner.plan_hash_of``). ``hashes`` holds
+    binding, envelope, estimate, FLEX preview, kind program, settings, config hashes and backend, but not the label,
+    rule reports, tier, summary or timestamps (``catalog.planner.plan_hash_of``). ``hashes`` holds
     the sha256 of the ``station``, ``policy``, ``pin_map`` and ``dut_profile`` files; ``summary`` is the canonical
     one-line ``plan_summary`` (ASCII, at most 400 characters)."""
 
@@ -348,6 +372,9 @@ class PlanRecord(StrictModel):
     guard)."""
     files: dict[str, ParamFile] = Field(default_factory=dict)
     """``file`` parameters by name: path, origin and sha256 of the CSV read at validation."""
+    settings: MainframeSettings | None = None
+    """The settings every kind's ``acquire`` first sets to their initial values (their commands head
+    ``flex_preview``); ``None`` when the plan drives no SMU and no MFCMU over FLEX."""
     rules: RulesReport
     tier: Tier
     summary: Annotated[str, Field(min_length=1, max_length=400, pattern=r"^[\x20-\x7e]+$")]

@@ -29,9 +29,12 @@ What the wire does here:
   written before it (WP9.1);
 - host waits: ``LoopManager.host_wait(seconds)`` lets the simulator's virtual time pass (``VisaTransport.wait`` uses it
   instead of sleeping, so polling an SPGU output runs at simulation speed);
-- shared instrument: the persistent state lives in ``<dir>/<resource>.state.json``; a session loads it when it opens
-  or locks (if another process saved since) and saves it when it unlocks or closes (if this process changed it), so
-  several processes share one instrument as they share the real one;
+- shared instrument: the persistent state lives in ``<dir>/<resource>.<scenario>.state.json`` (outputs, DUT state,
+  command log) and ``<dir>/<resource>.mainframe.json`` (the settings that outlive a transaction, shared by every
+  scenario on that resource, as by every DUT on one B1500A; ``transport/sim/state.py``); a session loads them when it
+  opens or locks (if another process saved since) and saves them when it unlocks or closes (if this process changed
+  them), so several processes share one instrument as they share the real one, and a bus of another scenario on the
+  same resource finds the settings a run on the first one left;
 - ``signed_errx`` (default on): ``ERRX?`` answers carry a ``+`` sign (``+0,"No Error."``), as the lab's firmware
   does according to the lab code (``lwp/matlab_B1500/lib/*.m`` tests ``startsWith(response, '+0,')``); the simulator
   itself answers the Programming Guide form ``0,"No Error."`` (PG PDF 432);
@@ -67,7 +70,12 @@ from b1500_test_agent.transport.base import TransportTimeout
 from b1500_test_agent.transport.sim import SimInstrument
 from b1500_test_agent.transport.sim import flex as simflex
 from b1500_test_agent.transport.sim.instrument import SimulatedInterrupt
-from b1500_test_agent.transport.sim.state import load_state_file, save_state_file
+from b1500_test_agent.transport.sim.state import (
+    load_mainframe_file,
+    load_state_file,
+    save_mainframe_file,
+    save_state_file,
+)
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.visa import visa_status_codes
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
@@ -145,12 +153,14 @@ class LoopBus:
         self.lop_reads_off = False
         self.instrument = SimInstrument(scenario, faults=faults)
         slug = resource_slug(resource)
-        self.state_file = self.directory / f"{slug}.state.json"
+        self.state_file = self.directory / f"{slug}.{scenario.name}.state.json"
+        self.mainframe_file = self.directory / f"{slug}.mainframe.json"
         self.lock_file = self.directory / f"{slug}.visa-lock"
         self.stats = LoopStats()
         self.time_scale = scenario.time_scale
         self.sessions: list[LoopResource] = []
         self._stamp: tuple[int, int, int] | None = None
+        self._mainframe_stamp: tuple[int, int, int] | None = None
         self._dirty = False
 
     # -- construction from the environment (child processes) ----------------------------------------------------------
@@ -192,30 +202,39 @@ class LoopBus:
 
     # -- shared instrument state ------------------------------------------------------------------------------------
 
-    def _file_stamp(self) -> tuple[int, int, int] | None:
+    @staticmethod
+    def _file_stamp(path: Path) -> tuple[int, int, int] | None:
         try:
-            st = self.state_file.stat()
+            st = path.stat()
         except FileNotFoundError:
             return None
         return st.st_ino, st.st_mtime_ns, st.st_size
 
     def sync_in(self) -> None:
-        """Load the shared state when another bus object (another process) saved it since this one last did."""
-        stamp = self._file_stamp()
-        if stamp is None or stamp == self._stamp:
-            return
-        state = load_state_file(self.state_file)
-        if state is not None:
-            self.instrument.import_state(state)
-            self.stats.loads += 1
-        self._stamp, self._dirty = stamp, False
+        """Load the shared state and mainframe settings when another bus object (another process, another scenario on
+        this resource) saved them since this one last did."""
+        stamp = self._file_stamp(self.state_file)
+        if stamp is not None and stamp != self._stamp:
+            state = load_state_file(self.state_file)
+            if state is not None:
+                self.instrument.import_state(state)
+                self.stats.loads += 1
+            self._stamp, self._dirty = stamp, False
+        mainframe_stamp = self._file_stamp(self.mainframe_file)
+        if mainframe_stamp is not None and mainframe_stamp != self._mainframe_stamp:
+            mainframe = load_mainframe_file(self.mainframe_file)
+            if mainframe is not None:
+                self.instrument.import_mainframe(mainframe)
+            self._mainframe_stamp = mainframe_stamp
 
     def sync_out(self) -> None:
-        """Save the state when a session of this bus changed it."""
+        """Save the state and the mainframe settings when a session of this bus changed them."""
         if not self._dirty:
             return
         save_state_file(self.state_file, self.instrument.export_state())
-        self._stamp, self._dirty = self._file_stamp(), False
+        save_mainframe_file(self.mainframe_file, self.instrument.export_mainframe())
+        self._stamp, self._dirty = self._file_stamp(self.state_file), False
+        self._mainframe_stamp = self._file_stamp(self.mainframe_file)
         self.stats.saves += 1
 
     def touch(self) -> None:

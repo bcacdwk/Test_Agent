@@ -136,6 +136,16 @@ def _cited_pages(text: str) -> set[int]:
         (flex.rm(1, 2), "RM 1,2"),  # PDF 502 example
         (flex.rm(2, 3, 60), "RM 2,3,60"),  # PDF 502 example
         (flex.wncc(), "WNCC"),  # PDF 556
+        (flex.tm(1), "TM 1"),  # PDF 536: the initial mode
+        (flex.tm(4), "TM 4"),
+        (flex.hss(False), "HSS 0"),  # PDF 438
+        (flex.hss(True), "HSS 1"),  # PDF 438 example
+        (flex.wat(1, 0.7), "WAT 1,0.7,0"),  # PDF 548 example "WAT 1,.7", the offset always written
+        (flex.wat(2, 0, 0.01), "WAT 2,0,0.01"),  # PDF 548 example
+        (flex.wat(3, 1.0, 0.0), "WAT 3,1,0"),
+        (flex.pad(True), "PAD 1"),  # PDF 482 example
+        (flex.pad(False), "PAD 0"),
+        (flex.lrn_q(flex.LRN_SERIES_RESISTOR), "*LRN? 53"),  # PDF 450
     ],
 )
 def test_builder_output(built: str, expected: str) -> None:
@@ -295,6 +305,15 @@ def test_numbers_are_round_trip_exact() -> None:
         lambda: flex.rm(1, 2, 10),  # rate 11..100
         lambda: flex.rm(1, 2, 101),
         lambda: flex.ssr(0, True),
+        lambda: flex.tm(0),  # modes 1-4 (PDF 536)
+        lambda: flex.tm(5),
+        lambda: flex.wat(0, 1),  # types 1-3, N 0-10 in 0.1 steps, offset 0-1 s in 0.1 ms steps (PDF 548)
+        lambda: flex.wat(4, 1),
+        lambda: flex.wat(1, 10.1),
+        lambda: flex.wat(1, -0.1),
+        lambda: flex.wat(1, 1.05),
+        lambda: flex.wat(1, 1, 1.0001),
+        lambda: flex.wat(1, 1, 0.00005),
     ],
 )
 def test_builders_reject_values_outside_the_manual_domain(call) -> None:
@@ -316,6 +335,9 @@ def test_builders_reject_values_outside_the_manual_domain(call) -> None:
         lambda: flex.fl(1, [1]),  # mode is a bool (WP7.7)
         lambda: flex.az(0),
         lambda: flex.ssr(1, 1),
+        lambda: flex.hss(1),
+        lambda: flex.pad(0),
+        lambda: flex.tm(1.0),
         lambda: flex.lrn_q(31.0),
         lambda: flex.erssp_q(True),
         lambda: flex.adj_q(7, 0.0),
@@ -406,7 +428,7 @@ def test_the_package_re_exports_every_family_builder_and_constant() -> None:
 
 def test_family_modules_hold_disjoint_builders() -> None:
     assert not set(_own_functions(flex_core)) & set(_own_functions(flex_smu))
-    assert {"cn", "cl", "dz", "fmt", "mm", "cm", "lrn_q", "tsc", "tsr"} == set(_own_functions(flex_core))
+    assert {"cn", "cl", "dz", "fmt", "mm", "cm", "lrn_q", "tm", "tsc", "tsr"} == set(_own_functions(flex_core))
     assert {"mcc", "ml", "mt", "msc", "mv", "mi"} == set(_own_functions(flex_sampling))  # WP7.4
     assert {"pt", "pv", "pi", "pwv", "pwi", "mcpt", "mcpnt", "mcpnx", "mcpws", "mcpwnx"} == set(
         _own_functions(flex_pulsed))  # WP7.3
@@ -414,7 +436,7 @@ def test_family_modules_hold_disjoint_builders() -> None:
             "bst", "bssv", "bssi", "bsvm", "bdv", "bdt", "bdm"} == set(_own_functions(flex_search))  # WP7.5
     assert {"qsv", "qst", "qsm", "qsl", "qso", "qsc", "qsr", "qsz"} == set(_own_functions(flex_qscv))  # WP8.5
     assert {"cmm", "aad", "ait", "ri", "rv", "wt", "wm", "dv", "wv", "di", "wi", "wsv", "wsi", "wnx",
-            "fl", "ssr", "az", "av", "rm", "wncc"} == set(_own_functions(flex_smu))  # conditioning: WP7.7
+            "fl", "ssr", "az", "av", "rm", "wncc", "hss", "wat", "pad"} == set(_own_functions(flex_smu))
     assert {"corrst_q", "adj_q", "imp", "fc", "acv", "dcv", "rc", "act", "lmn", "wdcv", "wtdcv", "wmdcv", "wfc",
             "wtfc", "wmfc", "wacv", "wtacv", "wmacv", "pdcv", "ptdcv", "pwdcv", "mdcv", "mtdcv", "adj", "corrl",
             "clcorr", "corr_q", "dcorr", "corrdt", "corrst", "corrl_q", "dcorr_q", "corrdt_q"} == set(

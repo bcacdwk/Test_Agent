@@ -131,6 +131,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     BiasOutput,
     SmuStaircaseKind,
     StaircaseProgram,
+    apply_plan_settings,
     bias_command,
     read_timeout_s,
 )
@@ -634,6 +635,7 @@ class PulseReadKind:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         from b1500_test_agent.catalog.kinds import pulse_wgfmu
 
+        apply_plan_settings(tx, plan)
         if pulse_wgfmu.is_wgfmu_plan(plan):
             return pulse_wgfmu.acquire(self.kind_id, tx, plan)
         program, programs = stored_program(plan)

@@ -19,7 +19,9 @@ Steps of ``Planner.plan`` (no instrument I/O):
    unless R-PARAM-01 already blocks the plan (then the blocked plan explains it). The execution ``mode`` follows the
    estimate (blueprint v2 2.6, R-RUN-02): ``async`` above ``policy.run_limits.max_sync_run_s``, else ``sync``;
    R-RUN-02 then confirms long runs, blocks over-long ones and checks the kind's checkpoint spacing
-   (``estimate.max_segment_s``).
+   (``estimate.max_segment_s``). A compiled plan with an SMU or MFCMU channel gets its ``settings``
+   (``mainframe_settings``): the settings that outlive a transaction, which every kind's ``acquire`` sets to their
+   initial values first; their commands head the FLEX preview (``B1500Driver.settings_commands``).
 4. **Hash**: ``plan_hash`` = sha256 of the canonical JSON of everything except the label, rule reports, tier,
    summary and timestamps; ``plan_id`` = ``"P-" + base32(sha256 digest)[:10]``. Identical requests give the same
    plan id whatever their label, so one plan serves a die batch.
@@ -50,6 +52,8 @@ from b1500_test_agent.catalog.files import FileRoots, ParamFiles, resolve_param_
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError
 from b1500_test_agent.config import ConfigBundle
+from b1500_test_agent.driver import flex
+from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.errors import B1500Error, InvalidInputError
 from b1500_test_agent.fsio import atomic_write_json
 from b1500_test_agent.models.analysis import Quantity
@@ -59,6 +63,7 @@ from b1500_test_agent.models.plan import (
     ChannelBinding,
     CompiledEnvelope,
     Estimate,
+    MainframeSettings,
     PlanRecord,
     PlanRequest,
     RulesReport,
@@ -68,9 +73,11 @@ from b1500_test_agent.models.recipe import FILE_PARAM_PATTERN, FUNCTION_INPUT, P
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.run import FaultRecord
 from b1500_test_agent.models.station import (
+    SMU_TYPES,
     LiveState,
     PinMap,
     StationProfile,
+    channel_canonical,
     channel_slot,
     cmu_side,
     switch_target,
@@ -296,6 +303,33 @@ def config_hashes(bundle: ConfigBundle, pin_map: str, dut_profile: str | None) -
     return hashes
 
 
+def mainframe_settings(envelope: CompiledEnvelope, station: StationProfile) -> MainframeSettings | None:
+    """The settings a plan sets to their initial values before its kind measures (``MainframeSettings``): every SMU
+    channel of the envelope (range mode, filter; the series resistor where the module carries one, EX p367 (4-73),
+    and no ASU is declared present on it, PG p521 (4-203)), the response mode when an HP/MP/HRSMU is among them, the
+    MFCMU wait time when the plan drives an MFCMU. ``None``: no SMU and no MFCMU (nothing to set). The initial values
+    go to every such channel; that the firmware accepts them all is first seen at TODO(verify)[L1.A4]."""
+    asu = {port.index for switch in station.switches if switch.kind == "asu" and switch.present
+           for port in switch.ports.values()}
+    smu: list[int] = []
+    resistor: list[int] = []
+    response = cmu = False
+    for channel in sorted({channel_canonical(ch) for ch in envelope.channels}):
+        module = station.module_for_channel(channel)
+        if module is None:
+            continue
+        if module.type in SMU_TYPES:
+            smu.append(channel)
+            if module.type in flex.SERIES_RESISTOR_MODULES and channel not in asu:
+                resistor.append(channel)
+            response = response or module.type in flex.RESPONSE_MODE_MODULES
+        elif module.type == "MFCMU":
+            cmu = True
+    if not smu and not cmu:
+        return None
+    return MainframeSettings(smu=smu, series_resistor=resistor, response_mode=response, cmu=cmu)
+
+
 def execution_mode(estimate: Estimate, policy: Policy) -> Literal["sync", "async"]:
     """``async`` when the estimated duration exceeds ``policy.run_limits.max_sync_run_s`` (R-RUN-02), else ``sync``."""
     return "async" if estimate.duration_s > policy.run_limits.max_sync_run_s else "sync"
@@ -360,10 +394,12 @@ class Planner:
             except (ValueError, TypeError) as exc:
                 error = CompileError(f"{recipe.kind} cannot compile {recipe.id}: {exc}")
         report = RulesReport.from_findings("plan", [], policy_digest=bundle.sha256("policy"), evaluated_at=now)
+        settings = mainframe_settings(compiled.envelope, station) if compiled.program else None
+        preview = [*(B1500Driver.settings_commands(settings) if settings else []), *compiled.flex_preview]
         fields: dict[str, Any] = {
             "request": req, "recipe_id": recipe.id, "recipe_version": recipe.version, "recipe_sha": recipe.sha256,
             "kind": recipe.kind, "resolved_params": params, "binding": binding, "envelope": compiled.envelope,
-            "estimate": compiled.estimate, "flex_preview": list(compiled.flex_preview),
+            "estimate": compiled.estimate, "flex_preview": preview, "settings": settings,
             "hashes": config_hashes(bundle, req.pin_map, req.dut_profile), "backend": bundle.backend,
             "program": dict(compiled.program), "routes_by_phase": dict(compiled.routes_by_phase), "files": files,
             "mode": execution_mode(compiled.estimate, bundle.policy),

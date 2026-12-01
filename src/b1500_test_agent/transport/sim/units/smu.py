@@ -14,8 +14,11 @@ dispatched by measurement mode in ``units/cmu.py`` (WP8.1): the MFCMU modes ther
 limits Tables 4-6/4-7 (PDF 341-342); interlock in the high-voltage state 577; multi-channel sweep 102-103; errors
 220, 223, 224 (PDF 578-579). Conditioning (WP7.7): ``FL`` 436, ``SSR`` 521, ``RM`` 501-502 keep their settings per
 channel (reset like every SMU setting); the filter and the auto-range operation do not change a DC reading here, and
-the series resistor's 1 MOhm divider is not modelled (no v2 kind connects it; an SMU behind an ASU refuses it with
-error 151, as the manual's execution conditions say).
+the series resistor's 1 MOhm divider is not modelled (no kind connects it; an SMU behind an ASU refuses it with
+error 151, as the manual's execution conditions say). The response mode ``HSS`` 438 (``*RST`` and a device clear
+keep it; ``MM 10``/``MM 26`` return it to normal), the wait times ``WAT`` 547-548 and the parallel measurement
+``PAD`` 482 are kept, not acted on; ``*LRN?`` 30, 53, 54 and 57 (PDF 448-451) read them back with the filter,
+series resistor and ranging mode.
 ``MM 10`` (sampling) triggers are handed to ``SamplingUnit._start_sampling`` (``units/sampling.py``, WP7.4), the pulsed
 modes ``MM 3/4/5/27/28`` to ``PulsedUnit._start_pulsed`` (``units/pulsed.py``, WP7.3), the search modes ``MM 9/14/15``
 to ``SearchUnit._start_search`` (``units/search.py``, WP7.5), ``MM 13`` to ``QscvUnit._start_qscv`` (``units/qscv.py``,
@@ -44,7 +47,7 @@ from b1500_test_agent.transport.sim.devices import canonical_channel
 from b1500_test_agent.transport.sim.faults import GARBAGE_ELEMENT
 from b1500_test_agent.transport.sim.format import DUMMY_VALUE, Element, worst_status
 from b1500_test_agent.transport.sim.state import ChannelState
-from b1500_test_agent.transport.sim.units.base import DEFAULT_ICOMP, Measurement, Unsupported, handles
+from b1500_test_agent.transport.sim.units.base import DEFAULT_ICOMP, Measurement, Unsupported, handles, learns
 
 PULSED_MODES = frozenset({3, 4, 5, 27, 28})
 """The SMU pulsed measurement modes, evaluated by ``PulsedUnit`` (``units/pulsed.py``, WP7.3; PDF 471)."""
@@ -68,6 +71,9 @@ OVERRANGE = 1.15
 
 MULTI_CHANNEL_SWEEP = 16
 """``MM 16``: multi-channel sweep (PDF 102, 471)."""
+
+SERIES_RESISTOR_TYPES = frozenset({"HPSMU", "MPSMU", "HRSMU"})
+"""SMU types with a series resistor (EX p367 (4-73)); MCSMU, HCSMU and HVSMU have none."""
 
 SOLVE_ROUNDS = 50
 """Most Gauss-Seidel rounds between current sources and voltage compliances in ``solve``."""
@@ -180,6 +186,12 @@ class SmuUnit:
         self._filter: dict[int, bool] = {}
         self._series_r: dict[int, bool] = {}
         self._rm: dict[int, tuple[int, int]] = {}
+        self._wat: dict[int, tuple[float, float]] = {}
+        self._pad = False
+
+    def _power_on_smu(self) -> None:
+        """What only power-on resets: the response mode (``*RST`` "cannot return to the normal mode", PDF 438)."""
+        self._hss = False
 
     # -- conditioning (WP7.7) ------------------------------------------------------------------------------------------
 
@@ -217,6 +229,61 @@ class SmuUnit:
         if mode not in (1, 2, 3) or (len(cmd.args) > 2 and (mode == 1 or not 11 <= rate <= 100)):
             raise flex.FlexError(flex.ERR_PARAMETER, f"RM {mode},{rate}")
         self._rm[channel] = (mode, rate)
+
+    @handles("HSS")
+    def _cmd_hss(self, cmd: flex.Command) -> None:
+        """``HSS mode``: HP/MP/HRSMU response mode normal (0) or fast (1) (PDF 438)."""
+        flex.arity(cmd, 1, 1)
+        mode = flex.integer(cmd.args[0])
+        if mode not in (0, 1):
+            raise flex.FlexError(flex.ERR_PARAMETER, f"HSS {mode}")
+        self._hss = bool(mode)
+
+    @handles("WAT")
+    def _cmd_wat(self, cmd: flex.Command) -> None:
+        """``WAT type,N[,offset]``: type 1-3, N 0 to 10 (0.1 steps), offset 0 to 1 s (0.1 ms steps, default 0)
+        (PDF 547-548)."""
+        flex.arity(cmd, 2, 3)
+        kind = flex.integer(cmd.args[0])
+        n = flex.number(cmd.args[1])
+        offset = flex.number(cmd.args[2]) if len(cmd.args) > 2 else 0.0
+        if kind not in (1, 2, 3) or not 0 <= n <= 10 or not 0 <= offset <= 1:
+            raise flex.FlexError(flex.ERR_PARAMETER, f"WAT {kind},{n},{offset}")
+        self._wat[kind] = (n, offset)
+
+    @handles("PAD")
+    def _cmd_pad(self, cmd: flex.Command) -> None:
+        """``PAD mode``: parallel measurement of the high-speed-ADC SMUs off (0, initial) or on (1) (PDF 482)."""
+        flex.arity(cmd, 1, 1)
+        mode = flex.integer(cmd.args[0])
+        if mode not in (0, 1):
+            raise flex.FlexError(flex.ERR_PARAMETER, f"PAD {mode}")
+        self._pad = bool(mode)
+
+    def _smu_channels(self) -> list[int]:
+        return [ch for ch in self.installed_channels() if self._is_smu(ch)]
+
+    @learns(30, 53, 54, 57)
+    def _lrn_smu_settings(self, kind: int) -> str:
+        """``*LRN? 30`` filters (``FL0`` / ``FL1`` when all are off / on, else ``FL0,<off>;FL1,<on>``), ``53`` series
+        resistors ``SSR ch,mode`` (HP/MP/HRSMU), ``54`` ranging modes ``RM ch,mode[,rate]``, ``57`` wait times
+        ``WAT type,N,offset`` (PG p448-451 (4-130 to 4-133); the simulator's spelling, the instrument's is captured at
+        TODO(verify)[L0.A7])."""
+        smus = self._smu_channels()
+        if kind == 30:
+            on = [ch for ch in smus if self._filter.get(ch, False)]
+            off = [ch for ch in smus if ch not in on]
+            if not on or not off:
+                return "FL1" if on else "FL0"
+            return ";".join(f"FL{mode}," + ",".join(map(str, chs)) for mode, chs in ((0, off), (1, on)))
+        if kind == 53:
+            resistors = [ch for ch in smus if self._channel_type(ch) in SERIES_RESISTOR_TYPES]
+            return ";".join(f"SSR{ch},{1 if self._series_r.get(ch, False) else 0}" for ch in resistors)
+        if kind == 54:
+            modes = {ch: self._rm.get(ch, (1, 50)) for ch in smus}
+            return ";".join(f"RM{ch},{mode}" + (f",{rate}" if mode != 1 else "") for ch, (mode, rate) in modes.items())
+        waits = {kind: self._wat.get(kind, (1.0, 0.0)) for kind in (1, 2, 3)}
+        return ";".join(f"WAT{kind},{n:g},{offset:g}" for kind, (n, offset) in waits.items())
 
     # -- ranges and modes ----------------------------------------------------------------------------------------------
 
@@ -262,6 +329,8 @@ class SmuUnit:
         if not low <= len(channels) <= limit or len(set(channels)) != len(channels):
             raise flex.FlexError(flex.ERR_CHANNEL_COUNT)
         self._mm = (mode, channels)
+        if mode == 10:
+            self._hss = False  # MM 10 returns the response mode to normal (PDF 438)
 
     @handles("CMM")
     def _cmd_cmm(self, cmd: flex.Command) -> None:

@@ -77,10 +77,12 @@ from b1500_test_agent.catalog.kinds.stress_measure import (
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
-from b1500_test_agent.driver.b1500 import RawBlock
+from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
+from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.wgfmu import WgfmuTrace, warning_facts
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import StrictModel
+from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.plan import (
     ChannelBinding,
     ChannelEnvelope,
@@ -135,6 +137,10 @@ SETUP_OVERHEAD_S: Final = 0.5
 
 SMU_READ_S: Final = 0.05
 """Estimated time of one SMU spot reading between two executions (TODO(verify)[L9.A9]: part of ``run_boundary``)."""
+
+SMU_READ_INTEGRATION: Final = Integration(adc="high_speed", mode="auto", n=1)
+"""The A/D converter of the SMU readings: the instrument's initial setting (high-speed ADC, auto, N 1; PG p180
+(2-92) Table 2-13), which ``SMU_READ_S`` assumes; set explicitly, as another program may have left another."""
 
 OVERRANGE_FRACTION: Final = 1.0 - 1e-9
 """A WGFMU reading at this fraction of its range's full scale or beyond is saturated (status ``V``)."""
@@ -466,7 +472,10 @@ def preview(program: WgfmuStressProgram) -> list[str]:
         return []
     lines = [flex.cn([b.channel for b in program.biases]), *(bias_command(b) for b in program.biases)]
     if program.smu_measure:
-        lines += [flex.fmt(1, 0), flex.mm(1, [m.channel for m in program.smu_measure]),
+        adc = ADC_TYPE_CODES[SMU_READ_INTEGRATION.adc]
+        lines += [flex.fmt(1, 0), flex.tsc(False), *(flex.aad(m.channel, adc) for m in program.smu_measure),
+                  flex.ait(adc, ADC_MODE_CODES[SMU_READ_INTEGRATION.mode], SMU_READ_INTEGRATION.n),
+                  flex.mm(1, [m.channel for m in program.smu_measure]),
                   *(flex.cmm(m.channel, 1) for m in program.smu_measure)]
         lines += [flex.XE] * (len(program.runs) - 1)
     return lines
@@ -560,10 +569,12 @@ class SmuMonitor:
         """Record one reading; returns the stop reason (``""`` when the reading is fine).
 
         Raises:
-            ValueError: If the block does not hold one element per measuring SMU.
+            FlexParseError: If the block does not hold one element per measuring SMU (the run fails during its
+                acquisition, the raw block is archived).
         """
         if len(block.points) != len(self.columns):
-            raise ValueError(f"SMU reading: expected {len(self.columns)} elements, got {len(block.points)}")
+            raise FlexParseError(f"SMU reading: expected {len(self.columns)} elements, got {len(block.points)}",
+                                 raw=block.raw)
         flagged = []
         for column, element in zip(self.columns, block.points, strict=True):
             name = f"{column.role}_I"
@@ -620,6 +631,8 @@ def _smu_on(tx: Transaction, program: WgfmuStressProgram) -> None:
     set_levels(tx, program.biases)
     if program.smu_measure:
         driver.set_format(1, 0)
+        driver.set_time_stamp(False)
+        driver.apply_integration(SMU_READ_INTEGRATION, [m.channel for m in program.smu_measure])
         driver.spot_setup([m.channel for m in program.smu_measure], {m.channel: 1 for m in program.smu_measure})
     drain_or_raise(tx, "the SMU bias levels")
 

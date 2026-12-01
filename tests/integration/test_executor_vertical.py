@@ -16,6 +16,7 @@ from b1500_test_agent.archive import read_audit
 from b1500_test_agent.config import load_config
 from b1500_test_agent.transport.sim.devices import Circuit
 from tests.integration.helpers import IDVG, MCP, World, plan, run
+from tests.sim.helpers import initial_settings
 
 VTH0 = 0.42
 """Truth of config/sim/scenarios/nmos_basic.yaml."""
@@ -104,10 +105,11 @@ def test_flex_preview_is_what_the_instrument_received(world: World) -> None:
     record = plan(executor, params={"vg_points": 41, "integration": "short"})
     assert run(executor, record.plan_id).outcome == "completed"
     log = [r for r in world.sim_log() if r.outcome == "ok"]
-    first = next(i for i, r in enumerate(log) if r.mnemonic == "FMT")
+    first = next(i for i, r in enumerate(log) if r.mnemonic == "TM")  # the settings head the preview
     last = next(i for i, r in enumerate(log) if r.mnemonic == "XE")
     writes = [r.command for r in log[first:last + 1] if not r.command.endswith("?") and "?" not in r.mnemonic]
-    assert writes == record.flex_preview
+    settings = initial_settings(3, 4)
+    assert writes == record.flex_preview and writes[:len(settings) + 2] == [*settings, "FMT 1,1", "TSC 0"]
     after = {r.mnemonic for r in log[last + 1:]}
     assert {"DZ", "CL"} <= after
 

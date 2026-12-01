@@ -23,9 +23,15 @@ UNT_LAB = ";".join(["B1525A,0", "B1530A,0", "B1517A,0", "B1517A,0", "B1511B,0", 
 """``UNT?`` of the lab mainframe: HV-SPGU in slot 1 (blueprint v2 1.1)."""
 
 
+SETTINGS_ANSWERS = {"*LRN? 30": "FL0", "*LRN? 53": "SSR3,0;SSR4,0;SSR5,0;SSR6,0", "*LRN? 54": "RM3,1;RM4,1;RM5,1;RM6,1",
+                    "*LRN? 56": "AIT0,0,1;AIT1,0,6;AIT2,2,1;AZ0", "*LRN? 57": "WAT1,1,0;WAT2,1,0;WAT3,1,0",
+                    "*LRN? 60": "TSC0"}
+"""The ``*LRN?`` answers of the pre-execute snapshot's settings read-back (``flex.PERSISTENT_LRN_TYPES``)."""
+
+
 def lab_spy(spst: list[str] | str, **kwargs: object) -> HwSpy:
     return HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": UNT_LAB, "SPST?": spst, "*STB?": "0",
-                          "*IDN?": "Agilent Technologies,B1500A,0,A.06.02.2023.0401"}, **kwargs)
+                          "*IDN?": "Agilent Technologies,B1500A,0,A.06.02.2023.0401", **SETTINGS_ANSWERS}, **kwargs)
 
 
 def steps(report) -> list[tuple[int, str, bool]]:

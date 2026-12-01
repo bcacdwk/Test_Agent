@@ -12,9 +12,10 @@ quasi-pulsed setups (``MM 14/15/9``) and their engine (WP7.5); ``units/qscv.py``
 (``MM 13``, ``QS*``), the ``QSZ 2`` offset measurement and their engine (WP8.5);
 ``units/cmu.py`` + ``units/cmu_engine.py``: the MFCMU (signal, MM 17-26, phase compensation, data correction, the
 fixture parasitics; ``MM``/``XE`` dispatch by measurement mode; WP8.1); ``units/spgu.py`` + ``units/spgu_output.py``:
-the HV-SPGU (WP9.1); ``units/switch.py``: selector queries, the ASU paths and the SCUU paths). Each supported mnemonic
-has exactly one handler (``units.base.handler_table``; test ``tests/sim/test_units.py``), each simulated ``*LRN?``
-type one answer (``units.base.learn_table``).
+the HV-SPGU (WP9.1); ``units/switch.py``: selector queries, the ASU paths and the SCUU paths; ``units/mainframe.py``:
+the settings that outlive a transaction as one ``SimMainframe``, and the ``dirty_mainframe`` fault). Each supported
+mnemonic has exactly one handler (``units.base.handler_table``; test ``tests/sim/test_units.py``), each simulated
+``*LRN?`` type one answer (``units.base.learn_table``).
 
 Time is virtual: ``clock`` (s) advances only when the host waits (a read, a serial poll). A measurement started by
 ``XE`` at ``t0`` ends at ``t0 + duration``, where the duration comes from ``WT`` and the ADC settings (times the
@@ -94,7 +95,9 @@ from b1500_test_agent.transport.sim.state import (
     CommandRecord,
     Outcome,
     SimPersistentState,
+    load_mainframe_file,
     load_state_file,
+    save_mainframe_file,
     save_state_file,
 )
 from b1500_test_agent.transport.sim.units.base import (
@@ -108,6 +111,7 @@ from b1500_test_agent.transport.sim.units.base import (
 )
 from b1500_test_agent.transport.sim.units.cmu import CmuUnit
 from b1500_test_agent.transport.sim.units.core import CoreUnit
+from b1500_test_agent.transport.sim.units.mainframe import MainframeUnit
 from b1500_test_agent.transport.sim.units.pulsed import PulsedUnit
 from b1500_test_agent.transport.sim.units.qscv import QscvUnit
 from b1500_test_agent.transport.sim.units.sampling import SamplingUnit
@@ -168,7 +172,7 @@ def _parsed(part: str) -> flex.Command | flex.FlexError:
 
 
 class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, QscvUnit, CmuUnit, SpguUnit,
-                    SwitchUnit):
+                    SwitchUnit, MainframeUnit):
     """In-process B1500A: ``handle(line)`` executes one command line and returns the query response, if any.
 
     Query responses and measurement data are buffered as on the instrument and read with ``read_message``.
@@ -203,6 +207,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         """Status byte bit 3: a high-voltage request refused with the interlock open since the last serial poll,
         ``*RST`` or device clear (module docstring)."""
         self._reset_settings()
+        self._power_on_smu()
         self._sync_channels()
         self._handlers: dict[str, Callable[[flex.Command], str | None]] = {
             mnemonic: getattr(self, name) for mnemonic, name in handler_table(type(self)).items()
@@ -210,6 +215,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         self._learners: dict[int, Callable[[int], str]] = {
             kind: getattr(self, name) for kind, name in learn_table(type(self)).items()
         }
+        self._leave_settings()
 
     # -- settings ------------------------------------------------------------------------------------------------------
 
@@ -720,6 +726,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         """Activate ``fault`` now (blueprint 3)."""
         self.faults.add(fault)
         self._sync_channels()
+        self._leave_settings()
 
     def clear_faults(self) -> None:
         """Deactivate all faults; the interlock returns to the scenario state."""
@@ -797,19 +804,22 @@ class SimTransport:
     """``Transport`` over an in-process ``SimInstrument`` (blueprint 2.2, 3); ``resource`` is ``SIM::<scenario>``.
 
     ``state_file`` (usually ``sim_state_file(state_dir, scenario.name)``) holds the persistent state shared by all
-    processes; ``open()`` loads it, and the session calls ``load_state()``/``save_state()`` under the instrument
-    lock. ``faults`` are active from the start (the scenario's fault profile); ``inject()`` adds more. The session
-    opens and closes it per transaction like the VISA link (blueprint v2 2.4); ``lock()``/``unlock()`` are no-ops
-    except that an active ``bus_locked`` fault refuses ``lock()``.
+    processes, ``mainframe_file`` (usually ``sim_mainframe_file(state_dir)``) the mainframe settings shared by them and
+    by every scenario (``transport/sim/state.py``); ``open()`` loads both, and the session calls
+    ``load_state()``/``save_state()`` under the instrument lock. ``faults`` are active from the start (the scenario's
+    fault profile); ``inject()`` adds more. The session opens and closes it per transaction like the VISA link
+    (blueprint v2 2.4); ``lock()``/``unlock()`` are no-ops except that an active ``bus_locked`` fault refuses
+    ``lock()``.
     """
 
     backend: Literal["sim"] = "sim"
 
     def __init__(self, scenario: SimScenario, *, state_file: Path | None, faults: Iterable[SimFault] = (),
-                 timeout_s: float = 10.0) -> None:
+                 timeout_s: float = 10.0, mainframe_file: Path | None = None) -> None:
         self.scenario = scenario
         self.resource = f"SIM::{scenario.name}"
         self.state_file = None if state_file is None else Path(state_file)
+        self.mainframe_file = None if mainframe_file is None else Path(mainframe_file)
         self.timeout_s = timeout_s
         self.instrument = SimInstrument(scenario, faults=faults)
         self.time_scale = scenario.time_scale
@@ -919,23 +929,28 @@ class SimTransport:
     # -- simulator extras ----------------------------------------------------------------------------------------------
 
     def load_state(self) -> None:
-        """Load the persistent state from ``state_file`` (no-op without a file); a corrupt file is a
+        """Load the persistent state from ``state_file`` and the mainframe settings from ``mainframe_file`` (each a
+        no-op without its file; the settings of another module layout are not taken over); a corrupt file is a
         ``TransportError``."""
-        if self.state_file is None:
-            return
         try:
-            state = load_state_file(self.state_file)
+            state = None if self.state_file is None else load_state_file(self.state_file)
             if state is not None:
                 self.instrument.import_state(state)
+            mainframe = None if self.mainframe_file is None else load_mainframe_file(self.mainframe_file)
+            if mainframe is not None:
+                self.instrument.import_mainframe(mainframe)
         except ValueError as exc:
             raise TransportError(str(exc)) from exc
 
     def save_state(self) -> None:
-        """Atomically write the persistent state to ``state_file`` (no-op without a file)."""
+        """Atomically write the persistent state to ``state_file`` and the mainframe settings to ``mainframe_file``
+        (each a no-op without its file)."""
         if self.state_file is not None:
             self.instrument.sync_wgfmu()
             self.instrument.sync_peaks()
             save_state_file(self.state_file, self.instrument.state)  # read only: no copy needed
+        if self.mainframe_file is not None:
+            save_mainframe_file(self.mainframe_file, self.instrument.export_mainframe())
 
     def inject(self, fault: SimFault) -> None:
         """Activate ``fault`` on the instrument now."""

@@ -33,20 +33,20 @@ started (the CLI's Ctrl-C, ``safe_shutdown``) cancels it right before its kind, 
 Asynchronous runs (blueprint v2 2.6; ``plan.mode == "async"``, set by the planner above
 ``policy.run_limits.max_sync_run_s``): steps 4-6 run on a non-daemon worker thread (``session.Runner``) and ``run``
 returns ``outcome: running`` with the run id and ``eta_s`` as soon as the transaction holds the instrument and the
-pre-execute rules passed (a refusal before that is returned as for a synchronous run). The run sends ``CM 0`` before
-the kind (R-CAL-02; the cleanup restores the state read by ``*LRN? 31``), records ``progress.json``/``partial.csv`` at
-the kind's checkpoints and stops at the next checkpoint when an abort is requested (``safe_shutdown`` from any
-process, the MCP server's shutdown hook, the CLI's Ctrl-C): outcome ``cancelled`` after the verified cleanup, the
-rows acquired so far in ``partial.csv``. An interrupt while ``run`` waits for the run to start (the CLI's Ctrl-C
-during the lock wait, recovery, snapshot and rules) first asks the run to stop (``RunningRuns._stop_starting``), so
-the non-daemon worker never runs the plan unattended; the CLI then follows it to its ``cancelled`` end. Every run,
-synchronous too, polls its own abort file at its checkpoints and once more right before its kind starts, and is held
-as this process's run while it runs (``Runner.local``): the MCP server's shutdown hook and ``safe_shutdown`` of the
-same process stop a synchronous run as they stop an asynchronous one. One run at a time per process (a second
-request is ``busy`` at once) and per instrument (the lock). A run whose process
-died is finalized as ``aborted`` by the transaction that recovers its in-flight marker (``Session.on_recovery``).
-The auto-calibration state is read (``*LRN? 31``) before the pre-execute rules of every run (R-CAL-01, R-CAL-02),
-and for a plan that uses an MFCMU its correction state (``CORRST?``, ``ADJ?``; R-CORR-01, WP8.2).
+pre-execute rules passed (a refusal before that is returned as for a synchronous run). The run sends ``CM 0`` before the
+kind (R-CAL-02; the cleanup restores the state read by ``*LRN? 31``), records ``progress.json``/``partial.csv`` at the
+kind's checkpoints and stops at the next checkpoint when an abort is requested (``safe_shutdown`` from any process, the
+MCP server's shutdown hook, the CLI's Ctrl-C): outcome ``cancelled`` after the verified cleanup, the rows acquired so
+far in ``partial.csv``. An interrupt while ``run`` waits for the run to start (the CLI's Ctrl-C during the lock wait,
+recovery, snapshot and rules) first asks the run to stop (``RunningRuns._stop_starting``), so the non-daemon worker
+never runs the plan unattended; the CLI then follows it to its ``cancelled`` end. Every run, synchronous too, polls its
+own abort file at its checkpoints and once more right before its kind starts, and is held as this process's run while it
+runs (``Runner.local``): the MCP server's shutdown hook and ``safe_shutdown`` of the same process stop a synchronous run
+as they stop an asynchronous one. One run at a time per process (a second request is ``busy`` at once) and per
+instrument (the lock). A run whose process died is finalized as ``aborted`` by the transaction that recovers its
+in-flight marker (``Session.on_recovery``). Before the pre-execute rules the snapshot reads the settings that outlive a
+transaction (``*LRN?`` 30, 53, 54, 56, 57, 60; kept in the manifest), the auto-calibration state (``*LRN? 31``;
+R-CAL-01, R-CAL-02) and, for an MFCMU plan, its correction state (``CORRST?``, ``ADJ?``; R-CORR-01, WP8.2).
 """
 
 from __future__ import annotations
@@ -677,7 +677,7 @@ class Executor(RunningRuns):
                   cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
                   client: ClientInfo, started: datetime) -> RunManifest:
         """The run's manifest before step 6 decides its outcome (``completed``; no timings yet)."""
-        plan, recipe = checked.plan, checked.recipe
+        plan, recipe, live = checked.plan, checked.recipe, state.live
         backend = bundle.backend
         reports = [checked.report] + ([state.pre_report] if state.pre_report is not None else [])
         return RunManifest(
@@ -685,8 +685,8 @@ class Executor(RunningRuns):
             recipe_version=recipe.version, recipe_sha=recipe.sha256,
             recipe_status=recipe.status, backend=backend,
             simulated=backend == "sim",
-            identity=state.live.identity if state.live else None,
-            inventory=state.live.inventory if state.live else None,
+            identity=live.identity if live else None, inventory=live.inventory if live else None,
+            persistent_settings=live.persistent_settings if live else None,
             hashes=dict(plan.hashes), config_files=list(bundle.files.values()), rules=reports, tier=plan.tier,
             confirmed_summary=confirmed_summary.strip() if confirmed_summary is not None else None,
             confirmed_via=None if confirmed_summary is None else (

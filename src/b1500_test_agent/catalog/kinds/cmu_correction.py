@@ -60,6 +60,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import JsonValue
 
 from b1500_test_agent.catalog.kinds.cmu_routes import MEASURE_PHASE, REST_PHASE, mfcmu_path
+from b1500_test_agent.catalog.kinds.smu_staircase import apply_plan_settings
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PHASE_COMPENSATION_TIMEOUT_S, CmuSignal
@@ -305,6 +306,7 @@ class CmuCorrectionKind:
         timeout = program.get("timeout_s")
         if correction not in CORRECTIONS or not isinstance(ch, int) or not isinstance(timeout, int | float):
             raise CompileError(f"plan {plan.plan_id} has no {self.kind_id} program")
+        apply_plan_settings(tx, plan)
         driver = tx.driver
         routes = [Route.model_validate(r) for r in program.get("routes") or []]  # type: ignore[union-attr]
         if routes:

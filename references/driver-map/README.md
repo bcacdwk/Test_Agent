@@ -140,30 +140,31 @@ sampling setup `MM 10`, `MCC`, `ML`, `MT`, `MSC`, `MV`, `MI` and the time stamps
 `WSV`, `WSI`, `WNX` and `MM 16` (WP7.2); the spot setup `MM 1` and the ASU `SAP`, `SAR`, `SAL` (WP7.1); the MFCMU
 commands with `MM` 17-20, 22, 23, 26 and the SCUU `SSP`, `SSL` (WP8.1); the correction queries (WP8.2, WP8.6); the
 HV-SPGU and 16440A commands (WP9.1, WP9.2); the SMU pulsed (WP7.3), search and quasi-pulsed (WP7.5), conditioning
-(WP7.7) and QSCV (WP8.5) commands; the WGFMU library calls (WP10.8); the session lifecycle (WP11.2).
+(WP7.7) and QSCV (WP8.5) commands; the settings every run sets to their initial values first (`TM`, `HSS`,
+`WAT`, `PAD`); the WGFMU library calls (WP10.8); the session lifecycle (WP11.2).
 
 Counts (from `counts:` in the YAML; `tests/unit/test_driver_map.py` keeps this table equal to it). Each cell is
 mapped / out of scope; no entry is open:
 
 | family | atoms | flows | commands |
 |---|---|---|---|
-| smu | 46 / 16 | 22 / 2 | 60 / 77 |
+| smu | 49 / 13 | 22 / 2 | 63 / 74 |
 | cmu | 41 / 3 | 18 / 1 | 43 / 6 |
 | spgu | 17 / 13 | 2 / 1 | 20 / 15 |
 | wgfmu | 41 / 13 | 13 / 1 | 0 / 0 |
-| system | 49 / 43 | 19 / 18 | 20 / 39 |
-| total | 194 / 88 | 74 / 23 | 143 / 137 |
+| system | 49 / 43 | 19 / 18 | 21 / 38 |
+| total | 197 / 85 | 74 / 23 | 147 / 133 |
 
-The driver `target` field stays `unmapped` on 129 atoms: the 42 D atoms (hardware-free: their `successor` says where
-the function went) and the atoms out of scope; 137 command entries have no driver target (all out of scope).
+The driver `target` field stays `unmapped` on 126 atoms: the 42 D atoms (hardware-free: their `successor` says where
+the function went) and the atoms out of scope; 133 command entries have no driver target (all out of scope).
 
 ## Priority scale
 
 | Priority | Meaning | Atoms |
 |---|---|---|
-| `m1` | M1 vertical path (status → validate → staircase Id-Vg → archive → Vth), `safe_shutdown` cleanup and `system.*` self-test/self-cal. These are the §2.3 driver methods plus the M1 analysis/archive successors of D atoms; v2 additions that map (above) count here too | 70 |
+| `m1` | M1 vertical path (status → validate → staircase Id-Vg → archive → Vth), `safe_shutdown` cleanup and `system.*` self-test/self-cal. These are the §2.3 driver methods plus the M1 analysis/archive successors of D atoms; v2 additions that map (above) count here too | 72 |
 | `m2` | M2 SMU recipe pack: the six cards, stepped and double sweeps, and the M2 analysis methods. Also the rest of the simulator's FLEX subset v1 (`AV`, `BC`, `NUB?`, `TSC`) | 13 |
-| `later` | The v1 plan's later work (M4+): pulse, sampling, search, CMU/QSCV, WGFMU, SPGU, HV/HC units and expanders, ASU/SCUU, selectors and DIO, EasyEXPERT, timestamps, program memory and the like; the ledger says what v2 maps and what stays out of scope | 199 |
+| `later` | The v1 plan's later work (M4+): pulse, sampling, search, CMU/QSCV, WGFMU, SPGU, HV/HC units and expanders, ASU/SCUU, selectors and DIO, EasyEXPERT, timestamps, program memory and the like; the ledger says what v2 maps and what stays out of scope | 197 |
 
 How a priority is set:
 1. A mapped FLEX entry counts as `m1`. An unmapped one counts as `m2` if it is in `M2_COMMANDS`, else `later`.

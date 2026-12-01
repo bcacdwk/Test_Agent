@@ -42,7 +42,8 @@ estimate (1 s setup; hold + points x (delay + measurement time): linear the step
 points; quasi-pulsed hold + the ramp at 6 V/ms + delay + measurement time; ``max_segment_s`` = the whole search,
 one ``XE`` that only ``AB`` interrupts) and the exact FLEX preview.
 
-Acquire (one transaction, guarded driver only): ``FMT 1,0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, on hardware the
+Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,0``, ``TSC 0``
+(a search returns no time stamps; set all the same), ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, on hardware the
 ``LOP?`` positive control, ``DV``/``DI`` per bias/ground SMU, the search setup (``search_setup``: ``MM 14``/``MM 15``,
 ``LSM``/``BSM``, ``LSVM 1``/``BSVM 1``, ``LSTM``/``BST``, monitor, source, synchronous source; or
 ``quasi_pulse_setup``: ``MM 9,ch``, ``BDT``, ``BDM``, ``BDV``), ``ERRX?`` drain (any error aborts before ``XE``),
@@ -77,6 +78,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
+    apply_plan_settings,
     bias_command,
     drain_or_raise,
     force_bias,
@@ -473,7 +475,7 @@ class SmuSearchKind:
         """The writes ``acquire`` sends, in order (``ERRX?`` drains and queries are not listed)."""
         integration = program.integration
         adc = ADC_TYPE_CODES[integration.adc]
-        lines = [flex.fmt(*program.data_format), flex.aad(program.monitor_channel, adc),
+        lines = [flex.fmt(*program.data_format), flex.tsc(False), flex.aad(program.monitor_channel, adc),
                  flex.ait(adc, ADC_MODE_CODES[integration.mode], integration.n), flex.cn(program.enable)]
         lines += [bias_command(b) for b in program.biases]
         lines += program.search.commands() if program.search is not None else program.quasi.commands()  # type: ignore[union-attr]
@@ -487,8 +489,10 @@ class SmuSearchKind:
         if not plan.program:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SearchProgram.model_validate(plan.program)
+        apply_plan_settings(tx, plan)
         driver = tx.driver
         driver.set_format(*program.data_format)
+        driver.set_time_stamp(False)
         driver.apply_integration(program.integration, [program.monitor_channel])
         driver.enable(program.enable)
         drain_or_raise(tx, "enabling the outputs")

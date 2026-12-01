@@ -45,8 +45,8 @@ def variant(recipe_id: str, **role_changes: dict[str, Any]) -> Recipe:
 def test_vth_search_is_a_binary_search_mm15() -> None:
     compiled = compile_recipe("mosfet.vth_search")
     assert compiled.flex_preview == [
-        "FMT 1,0", "AAD 3,0", "AIT 0,2,1", "CN 4,3", "DV 3,0,0.05,0.001", "MM 15", "BSM 1,2,1", "BSVM 1", "BST 0,0",
-        "BGI 3,0,1E-09,0,1E-07", "BSV 4,0,0,2,1E-06", "XE"]
+        "FMT 1,0", "TSC 0", "AAD 3,0", "AIT 0,2,1", "CN 4,3", "DV 3,0,0.05,0.001", "MM 15", "BSM 1,2,1", "BSVM 1",
+        "BST 0,0", "BGI 3,0,1E-09,0,1E-07", "BSV 4,0,0,2,1E-06", "XE"]
     gate, drain = compiled.envelope.channels[4], compiled.envelope.channels[3]
     assert (gate.function, gate.max_abs_v, gate.max_abs_i, gate.v_start, gate.v_stop) == ("sweep_v", 2.0, 1e-6, 0.0,
                                                                                             2.0)
@@ -70,8 +70,8 @@ def test_target_scale_limit_rel_and_the_polarity_follows_the_drain_bias() -> Non
 def test_breakdown_search_is_a_linear_search_with_the_ramp_polarity() -> None:
     compiled = compile_recipe("basic.breakdown_search", DIODE, v_stop=-20.0)
     assert compiled.flex_preview == [
-        "FMT 1,0", "AAD 3,0", "AIT 0,0,1", "CN 3", "MM 14", "LSM 2,1", "LSVM 1", "LSTM 0,0", "LGI 3,0,0,-1E-06",
-        "LSV 3,0,0,-20,-0.1,0.001", "XE"]
+        "FMT 1,0", "TSC 0", "AAD 3,0", "AIT 0,0,1", "CN 3", "MM 14", "LSM 2,1", "LSVM 1", "LSTM 0,0",
+        "LGI 3,0,0,-1E-06", "LSV 3,0,0,-20,-0.1,0.001", "XE"]
     assert compiled.estimate.points == 201
     anode = compiled.envelope.channels[3]
     assert (anode.max_abs_v, anode.max_abs_i, anode.v_start, anode.v_stop) == (20.0, 1e-3, 0.0, -20.0)
@@ -79,13 +79,13 @@ def test_breakdown_search_is_a_linear_search_with_the_ramp_polarity() -> None:
 
 def test_dielectric_bdv_methods() -> None:
     quasi = compile_recipe("dielectric.bdv", FILM, v_stop=30.0)
-    assert quasi.flex_preview == ["FMT 1,0", "AAD 4,0", "AIT 0,0,1", "CN 4", "MM 9,4", "BDT 0,0", "BDM 0,0",
+    assert quasi.flex_preview == ["FMT 1,0", "TSC 0", "AAD 4,0", "AIT 0,0,1", "CN 4", "MM 9,4", "BDT 0,0", "BDM 0,0",
                                   "BDV 4,0,0,30,0.001", "XE"]
     program = SearchProgram.model_validate(quasi.program)
     assert (program.method, program.monitor_quantity, program.expected_points) == ("quasi_pulsed", "V", 1)
     assert quasi.estimate.points == 1 and quasi.estimate.duration_s == pytest.approx(1.0 + 30 / 6e3 + 1 / 50 / 128)
     linear = compile_recipe("dielectric.bdv", FILM, v_stop=10.0, method="linear")
-    assert linear.flex_preview[4:10] == ["MM 14", "LSM 2,1", "LSVM 1", "LSTM 0,0", "LGI 4,1,0,0.0001",
+    assert linear.flex_preview[5:11] == ["MM 14", "LSM 2,1", "LSVM 1", "LSTM 0,0", "LGI 4,1,0,0.0001",
                                          "LSV 4,0,0,10,0.05,0.001"]
     assert SearchProgram.model_validate(linear.program).monitor_column == "gate_I"
     with pytest.raises(CompileError, match="10 V"):

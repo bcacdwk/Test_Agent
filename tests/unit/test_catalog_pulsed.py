@@ -44,7 +44,7 @@ def variant(recipe_id: str, **role_changes: dict[str, Any]) -> Recipe:
 def test_idvg_pulsed_is_a_pulsed_sweep_mm4() -> None:
     compiled = compile_recipe("mosfet.idvg_pulsed", vd=3.0)
     assert compiled.flex_preview == [
-        "FMT 1,1", "CN 4,3", "DV 3,0,3,0.001", "AIT 2,3,0.0002", "MM 4,3", "CMM 3,1", "PT 0,0.001,0.02",
+        "FMT 1,1", "TSC 0", "CN 4,3", "DV 3,0,3,0.001", "AIT 2,3,0.0002", "MM 4,3", "CMM 3,1", "PT 0,0.001,0.02",
         "PWV 4,1,0,0,0,3,61,0.0001", "WM 2,1", "XE"]
     gate = compiled.envelope.channels[4]
     assert (gate.function, gate.max_abs_v, gate.max_abs_i) == ("pulse_v", 3.0, 1e-4)
@@ -64,7 +64,7 @@ def test_idvg_pulsed_is_a_pulsed_sweep_mm4() -> None:
 def test_idvd_pulsed_is_a_staircase_with_pulsed_bias_and_a_host_list() -> None:
     compiled = compile_recipe("mosfet.idvd_pulsed", vg_levels=[1.0, 2.0])
     assert compiled.flex_preview == [
-        "FMT 1,1", "CN 3,4", "AIT 2,3,0.0002", "MM 5,3", "CMM 3,1", "PT 0,0.001,0.02", "WV 3,1,0,0,3,31,0.001",
+        "FMT 1,1", "TSC 0", "CN 3,4", "AIT 2,3,0.0002", "MM 5,3", "CMM 3,1", "PT 0,0.001,0.02", "WV 3,1,0,0,3,31,0.001",
         "PV 4,0,0,1,0.0001", "WM 2,1", "XE", "PV 4,0,0,2,0.0001", "XE"]
     (train,) = source_plan(compiled.program).trains(4)
     assert (train.peak_v, train.count, train.repeat, train.total_pulses) == (2.0, 31, 2, 62)

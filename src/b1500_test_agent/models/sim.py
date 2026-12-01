@@ -437,6 +437,40 @@ class SelectorStuck(StrictModel):
         return self
 
 
+class DirtyMainframe(StrictModel):
+    """The mainframe holds settings another program left behind (a lab script, EasyEXPERT): they replace the initial
+    settings when the fault becomes active (instrument creation, ``inject()``), before any transaction. The defaults
+    are what the lab's sampling script leaves after its ``*RST`` (``FMT 21,0``, ``TSC 1``, ``AIT 0,2,1``; lwp
+    ``lib/IVt_sampling.m``); the other fields add leftovers on every SMU: the ADC type (``adc``, ``AAD``; the
+    high-resolution one only where the module has it), ``adc_zero`` (``AZ 1``), ``filter`` (``FL 1``),
+    ``series_resistor`` (``SSR 1`` where the SMU has one and no ASU), ``range_mode`` (``RM`` mode, rate 50),
+    ``wait_n`` (``WAT`` N of all three types), ``parallel`` (``PAD 1``), ``trigger_mode`` (``TM``) and
+    ``fast_response`` (``HSS 1``). The simulated mainframe saves what the runs set afterwards, so a later process
+    loads that, not the leftovers. One-shot."""
+
+    kind: Literal["dirty_mainframe"] = "dirty_mainframe"
+    fmt: Literal[1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 21, 22, 25] = 21
+    fmt_mode: int = Field(default=0, ge=0, le=10)
+    time_stamp: bool = True
+    ait: dict[int, tuple[int, PositiveFloat]] = Field(default_factory=lambda: {0: (2, 1.0)})
+    adc: Literal[0, 1] | None = None
+    adc_zero: bool = False
+    filter: bool = False
+    series_resistor: bool = False
+    range_mode: Literal[1, 2, 3] | None = None
+    wait_n: float | None = Field(default=None, ge=0.0, le=10.0)
+    parallel: bool = False
+    trigger_mode: Literal[1, 2, 3, 4] = 1
+    fast_response: bool = False
+
+    @model_validator(mode="after")
+    def _ait_settings(self) -> DirtyMainframe:
+        for adc, (mode, _) in self.ait.items():
+            if adc not in (0, 1, 2) or mode not in (0, 1, 2, 3):
+                raise ValueError(f"ait: ADC type 0-2 -> (mode 0-3, N), got {adc}: mode {mode}")
+        return self
+
+
 LIBRARY_FUNCTIONS: tuple[str, ...] = (
     "open_session", "close_session", "initialize", "clear", "set_timeout", "channel_ids", "set_operation_mode",
     "set_force_voltage_range", "set_measure_mode", "set_measure_current_range", "set_measure_voltage_range",
@@ -512,7 +546,7 @@ SimFault = Annotated[
     ComplianceAt | ErrxFault | TimeoutFault | GarbageData | InterlockOpen | Disconnect | Oscillation | IdnOverride
     | ModulesOverride | IgnoreDz | CleanupFailure | Slow | RunInterrupt | BusLockedFault | AbortIgnored
     | BreakdownAt | CmuCorrectionLost | CmuOverload | SpguNoStop | SpguLoadMismatch
-    | WgfmuErrorFault | WgfmuHang | WgfmuDisconnectFails | WgfmuDllMissing | SelectorStuck,
+    | WgfmuErrorFault | WgfmuHang | WgfmuDisconnectFails | WgfmuDllMissing | SelectorStuck | DirtyMainframe,
     Field(discriminator="kind"),
 ]
 """One simulator fault (blueprint 3, v2 4.3); the ``kind`` key selects the type."""
@@ -521,9 +555,10 @@ FAULT_KINDS: tuple[str, ...] = (
     "compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
     "idn_override", "modules_override", "ignore_dz", "cleanup_failure", "slow", "run_interrupt", "bus_locked",
     "abort_ignored", "breakdown_at", "cmu_correction_lost", "cmu_overload", "spgu_no_stop", "spgu_load_mismatch",
-    "wgfmu_error", "wgfmu_hang", "wgfmu_disconnect_fails", "wgfmu_dll_missing", "selector_stuck",
+    "wgfmu_error", "wgfmu_hang", "wgfmu_disconnect_fails", "wgfmu_dll_missing", "selector_stuck", "dirty_mainframe",
 )  # fmt: skip
-"""Every ``SimFault`` kind, in blueprint order (v1 kinds, then the v2 additions of blueprint 4.3)."""
+"""Every ``SimFault`` kind, in blueprint order (v1 kinds, then the v2 additions of blueprint 4.3, then
+``dirty_mainframe``)."""
 
 
 class SimFaultProfile(StrictModel):

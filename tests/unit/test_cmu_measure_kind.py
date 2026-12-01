@@ -23,6 +23,7 @@ from b1500_test_agent.models.recipe import side_terminals, target_cmu_side
 from b1500_test_agent.models.station import PinMap, StationProfile
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules import RulesEngine
+from tests.sim.helpers import initial_settings
 from tests.unit.helpers import REPO_ROOT
 from tests.unit.rules_factory import T0
 
@@ -63,7 +64,7 @@ def test_spot_compiles_to_mm17_per_frequency() -> None:
     assert program.mode == "spot" and program.freqs_hz == [1e5, 1e6] and program.samples == 3
     assert program.imp == 100 and program.act == (0, 2) and program.enable == [7] and not program.routes
     assert record.flex_preview == [
-        "FMT 1,1", "TSC 0", "LMN 0", "IMP 100", "ACT 0,2", "RC 7,0", "CN 7",
+        *initial_settings(mfcmu=True), "FMT 1,1", "TSC 0", "LMN 0", "IMP 100", "ACT 0,2", "RC 7,0", "CN 7",
         "FC 7,100000", "ACV 7,0.03", "DCV 7,0", "MM 17,7", "XE", "XE", "XE",
         "FC 7,1000000", "ACV 7,0.03", "DCV 7,0", "MM 17,7", "XE", "XE", "XE",
         "DCV 7,0", "ACV 7,0"]
@@ -154,7 +155,8 @@ def test_cv_through_the_scuu_routes_to_the_mfcmu_and_back_without_cn() -> None:
                                                                         key=lambda r: r.sort_key())]}
     assert {(r.output, r.state) for r in record.envelope.routes} == {("OUT1", "cmu"), ("OUT2", "cmu")}
     preview = record.flex_preview
-    assert preview[6] == "SSP 7,4" and not [line for line in preview if line.startswith("CN")]
+    assert preview[:2] == initial_settings(mfcmu=True)  # the SCUU's SMUs are no channel of the plan
+    assert preview[8] == "SSP 7,4" and not [line for line in preview if line.startswith("CN")]
     assert preview[-3:] == ["DCV 7,0", "ACV 7,0", "SSP 7,3"]
     correction = plan("cmu.correction_open", "moscap-scuu", None, config(scuu_present=True))
     assert correction.binding.roles["high"].via is not None and "SSP 7,4" in correction.flex_preview

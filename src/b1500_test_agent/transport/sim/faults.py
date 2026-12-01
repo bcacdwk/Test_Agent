@@ -4,7 +4,7 @@ Schemas live in ``models/sim.py`` (``SimFault``, ``SimFaultProfile``). Faults co
 profile or from ``SimInstrument.inject()``; counters start when a fault becomes active. Instrument-side faults
 (``compliance_at``, ``errx``, ``timeout`` on ``XE``/queries, ``garbage_data``, ``interlock_open``, ``oscillation``,
 overrides, ``ignore_dz``, ``slow``, ``abort_ignored``, ``cmu_correction_lost``, ``cmu_overload``, ``spgu_no_stop``,
-``spgu_load_mismatch``, ``selector_stuck``) are consulted by
+``spgu_load_mismatch``, ``selector_stuck``, ``dirty_mainframe``) are consulted by
 ``SimInstrument``; link faults (``timeout``
 on ``read``, ``disconnect``, ``cleanup_failure``, ``bus_locked``, ``run_interrupt``) by ``SimTransport`` (and by the
 visa-loop test resource, which puts the real ``VisaTransport`` on the same instrument). ``run_interrupt`` is counted
@@ -28,6 +28,7 @@ from b1500_test_agent.models.sim import (
     CmuCorrectionLost,
     CmuOverload,
     ComplianceAt,
+    DirtyMainframe,
     Disconnect,
     ErrxFault,
     GarbageData,
@@ -167,6 +168,13 @@ class FaultEngine:
         """The latest active ``modules_override`` fault (frozen), if any."""
         items = self._of(ModulesOverride)
         return items[-1].fault if items else None  # type: ignore[return-value]
+
+    def take_dirty_mainframes(self) -> list[DirtyMainframe]:
+        """The ``dirty_mainframe`` faults not applied yet, marked spent (the instrument applies them once)."""
+        items = self._of(DirtyMainframe)
+        for item in items:
+            item.spent = True
+        return [item.fault for item in items]  # type: ignore[misc]
 
     def stuck(self, channel: int) -> bool:
         """True if ``channel`` ignores zeroing (``ignore_dz``)."""

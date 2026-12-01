@@ -93,6 +93,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     BiasOutput,
     SmuStaircaseKind,
     StaircaseProgram,
+    apply_plan_settings,
     bias_command,
     read_timeout_s,
 )
@@ -562,6 +563,7 @@ class StressMeasureKind:
         """Execute the stored program (module docstring); every source command passes the guard."""
         if not plan.program:
             raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
+        apply_plan_settings(tx, plan)
         if _wgfmu_plan(plan):
             from b1500_test_agent.catalog.kinds import stress_wgfmu
 

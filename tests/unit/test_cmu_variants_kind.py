@@ -27,6 +27,7 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules import RulesEngine
+from tests.sim.helpers import initial_settings
 from tests.unit.helpers import REPO_ROOT
 from tests.unit.rules_factory import T0
 
@@ -108,7 +109,8 @@ def test_ac_level_sweep_compiles_to_mm23() -> None:
     assert blocks(record) == {"R-CORR-01"}
     program = CmuProgram.model_validate(record.program)
     assert (program.mode, program.mm, program.ac_vrms, program.ac_stop, program.points) == ("acv", 23, 0.01, 0.1, 10)
-    assert record.flex_preview[7:] == ["MM 23,7", "FC 7,1000000", "DCV 7,-0.6", "WTACV 0.5,0", "WMACV 2,1",
+    assert record.flex_preview[:4] == [*initial_settings(mfcmu=True), "FMT 1,1", "TSC 0"]
+    assert record.flex_preview[9:] == ["MM 23,7", "FC 7,1000000", "DCV 7,-0.6", "WTACV 0.5,0", "WMACV 2,1",
                                        "WACV 7,1,0.01,0.1,10", "XE", "DCV 7,0", "ACV 7,0"]
     env = record.envelope.channels[7]
     assert env.ac is not None and (env.ac.max_vrms, env.ac.max_dc_v, env.v_start, env.v_stop) == (0.1, 0.6, -0.6,
@@ -122,14 +124,14 @@ def test_pulsed_cv_compiles_to_mm20_and_one_point_to_mm19() -> None:
     program = CmuProgram.model_validate(record.program)
     assert (program.mode, program.mm, program.base_v, program.width_s, program.act) == ("pulsed", 20, -2.5, 0.01,
                                                                                          (0, 1))
-    assert record.flex_preview[7:13] == ["MM 20,7", "FC 7,1000000", "ACV 7,0.03", "WMDCV 2,1", "PTDCV 1,0.01,0",
+    assert record.flex_preview[9:15] == ["MM 20,7", "FC 7,1000000", "ACV 7,0.03", "WMDCV 2,1", "PTDCV 1,0.01,0",
                                          "PWDCV 7,1,-2.5,-2.5,2,91"]
     env = record.envelope.channels[7]
     assert (env.v_start, env.v_stop) == (-2.5, 2.0) and env.max_abs_v == pytest.approx(2.5 + math.sqrt(2) * 0.03)
     assert record.estimate.max_segment_s == pytest.approx(0.5 + 1.0 + 91 * 0.012 + 0.008)
     spot = plan("moscap.pulsed_cv", points=1, v_start=1.5, v_stop=1.5)
     assert CmuProgram.model_validate(spot.program).mm == 19
-    assert spot.flex_preview[7:13] == ["MM 19,7", "FC 7,1000000", "ACV 7,0.03", "PTDCV 1,0.01,0", "PDCV 7,-2.5,1.5",
+    assert spot.flex_preview[9:15] == ["MM 19,7", "FC 7,1000000", "ACV 7,0.03", "PTDCV 1,0.01,0", "PDCV 7,-2.5,1.5",
                                        "XE"]
     double = plan("moscap.pulsed_cv", sweep_mode="double", points=11)
     assert "PWDCV 7,3,-2.5,-2.5,2,11" in double.flex_preview and double.estimate.points == 22
@@ -140,7 +142,7 @@ def test_cf_sweep_compiles_to_one_mm22_stair_over_the_list() -> None:
     program = CmuProgram.model_validate(record.program)
     assert (program.mode, program.mm, program.step_spacing, program.points) == ("cf", 22, "log", 13)
     assert program.loop_freqs == [1e3] and program.segments == 1 and KIND.checkpoint_total(record) == 1
-    assert record.flex_preview[7:] == ["MM 22,7", "FC 7,1000", "ACV 7,0.03", "DCV 7,-0.6", "WTFC 1,0", "WMFC 2,1",
+    assert record.flex_preview[9:] == ["MM 22,7", "FC 7,1000", "ACV 7,0.03", "DCV 7,-0.6", "WTFC 1,0", "WMFC 2,1",
                                        "WFC 7,2,1000,1000000,13", "XE", "DCV 7,0", "ACV 7,0"]
     env = record.envelope.channels[7]
     assert env.ac is not None and (env.ac.f_min_hz, env.ac.f_max_hz) == (1e3, 1e6)
@@ -152,8 +154,8 @@ def test_ct_compiles_to_mm26_with_time_stamps_and_chains_long_transients() -> No
     record = plan("moscap.ct")
     program = CmuProgram.model_validate(record.program)
     assert (program.mode, program.mm, program.base_v, program.dc_v, program.interval_s) == ("ct", 26, -2.5, 2.0, 0.02)
-    assert record.flex_preview[:2] == ["FMT 1,1", "TSC 1"]
-    assert record.flex_preview[7:] == ["TSR", "MM 26,7", "FC 7,1000000", "ACV 7,0.03", "MTDCV 0,0.02,301,1",
+    assert record.flex_preview[:4] == [*initial_settings(mfcmu=True), "FMT 1,1", "TSC 1"]
+    assert record.flex_preview[9:] == ["TSR", "MM 26,7", "FC 7,1000000", "ACV 7,0.03", "MTDCV 0,0.02,301,1",
                                        "MDCV 7,-2.5,2,2", "XE", "DCV 7,0", "ACV 7,0"]
     assert record.estimate.points == 301 and KIND.checkpoint_total(record) == 1
     env = record.envelope.channels[7]

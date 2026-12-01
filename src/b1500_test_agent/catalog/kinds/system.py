@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final, Literal
 
+from b1500_test_agent.catalog.kinds.smu_staircase import apply_plan_settings
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import failed_units
@@ -99,6 +100,7 @@ class SystemKind:
         operation = plan.program.get("operation")
         if operation not in OPERATIONS:
             raise CompileError(f"plan {plan.plan_id} has no {self.kind_id} operation")
+        apply_plan_settings(tx, plan)
         timeout = 2.0 * plan.estimate.duration_s + 10.0
         tx.mark(f"{operation} started")
         if operation in LIBRARY_OPERATIONS:

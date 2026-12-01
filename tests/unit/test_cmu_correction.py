@@ -40,7 +40,7 @@ from b1500_test_agent.models.station import (
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP, correction_next_steps
 from b1500_test_agent.service.status import freshness_text
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless
+from tests.sim.helpers import initial_settings, load_scenario, noiseless
 from tests.unit import rules_factory_v2 as v2
 from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map_exact
 
@@ -133,7 +133,8 @@ def test_phase_compensation_compiles_to_no_programmed_signal() -> None:
     entry = record.envelope.channels[CMU]
     assert entry.role == "high" and entry.function == "cmu_high" and entry.max_abs_v == 0.0
     assert entry.ac == AcEnvelope(max_vrms=0.0, max_dc_v=0.0, f_min_hz=1e3, f_max_hz=5e6)
-    assert record.flex_preview[:6] == ["CN 7", "CORRST 7,1,0", "CORRST 7,2,0", "CORRST 7,3,0", "ADJ 7,1", "ADJ? 7,1"]
+    assert record.flex_preview[:8] == [*initial_settings(mfcmu=True), "CN 7", "CORRST 7,1,0", "CORRST 7,2,0",
+                                       "CORRST 7,3,0", "ADJ 7,1", "ADJ? 7,1"]
     assert record.program["correction"] == "phase" and record.program["alias"] == "CMU1"
     assert record.program["timeout_s"] == 90.0 and "lift the probes" in record.program["setup"]  # type: ignore[operator]
     assert record.estimate.duration_s == 35.0 and record.mode == "sync"

@@ -23,6 +23,7 @@ from b1500_test_agent.models.policy import DutProfile, DutTerminal
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import source_plan
+from tests.sim.helpers import initial_settings
 from tests.unit.helpers import REPO_ROOT
 from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
 from tests.unit.rules_factory_v2 import lab_station
@@ -82,9 +83,11 @@ def test_the_estimate_and_the_checkpoints() -> None:
 def test_the_flex_preview_holds_the_smu_side_only() -> None:
     plan = make_plan(vb=-0.5)
     program = sw.WgfmuStressProgram.model_validate({k: v for k, v in plan.program.items() if k != "sources"})
-    assert plan.flex_preview[:2] == ["CN 5", "DV 5,0,-0.5,0.0001"]
-    assert plan.flex_preview[2:5] == ["FMT 1,0", "MM 1,5", "CMM 5,1"]
-    assert plan.flex_preview[5:] == ["XE"] * (len(program.runs) - 1)
+    settings = initial_settings(5)
+    assert plan.flex_preview[:len(settings) + 2] == [*settings, "CN 5", "DV 5,0,-0.5,0.0001"]
+    assert plan.flex_preview[len(settings) + 2:len(settings) + 8] == ["FMT 1,0", "TSC 0", "AAD 5,0", "AIT 0,0,1",
+                                                                      "MM 1,5", "CMM 5,1"]
+    assert plan.flex_preview[len(settings) + 8:] == ["XE"] * (len(program.runs) - 1)
     assert make_plan("fast-3t").flex_preview == []
 
 

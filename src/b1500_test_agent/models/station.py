@@ -882,6 +882,8 @@ class LiveState(StrictModel):
     RSU states come with the WGFMU library), keyed ``"<switch>.<output>"``, outputs that could not be read left out
     (R-ROUTE-01; filled by every snapshot since WP9.2); ``cmu_corrections`` = correction state per MFCMU alias
     (R-CORR-01); ``wgfmu_library`` = the WGFMU library probe and ``wgfmu_channels`` = ``WGFMU_getChannelIds`` (R-WG-01).
+    ``persistent_settings`` = the run's pre-execute reading of the settings that outlive a transaction, before the run
+    sets them (``*LRN?`` query -> its answer as received; the run manifest keeps it).
     """
 
     backend: Backend
@@ -896,6 +898,7 @@ class LiveState(StrictModel):
     cmu_corrections: dict[Alias, CmuCorrectionLive] | None = None
     wgfmu_library: DllProbe | None = None
     wgfmu_channels: list[Channel] | None = None
+    persistent_settings: dict[str, str] | None = None
 
     @property
     def interlock_open(self) -> bool | None:

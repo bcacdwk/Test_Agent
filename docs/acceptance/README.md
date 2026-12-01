@@ -41,13 +41,24 @@ reports list every session). So:
 
 - **Selection.** Every scenario carries `tags:` (the instrument families it exercises: `smu cmu spgu wgfmu nvm
   reliability system`, plus the topics `manual` and `bringup`) and `touches:` (repository globs of the skill, card,
-  knowledge, recipe, rule and analysis files whose change can change the agent's behaviour in it). `--tag F` runs the
-  scenarios with that tag; `--affected` runs those whose own file or `touches:` glob matches a file changed since
-  the base, plus all of them when a file every session loads changed (`selection.GLOBAL_TOUCHES`: `AGENTS.md`,
-  `CLAUDE.md`, the entry skill, `.claude/settings.json`, `.codex/rules/`, the harness templates, the hook, the MCP
-  server, the runner, the example policy). The base is `--since REF`, else the merge-base of `HEAD` with the commit
-  named by the newest committed report of that harness (`- Repository commit:` line). Changed = commits, staged,
-  unstaged and untracked files; `.claude/skills/` counts as `.agents/skills/`.
+  knowledge, recipe, rule and analysis files whose change can change the agent's behaviour in it; a generated file
+  is represented by its generator, e.g. the card index by `src/b1500_test_agent/devtools/skills/index.py`, so a new
+  card does not select every scenario). `--tag F` runs the scenarios with that tag; `--affected` runs those whose
+  own file or `touches:` glob matches a file changed since the scenario's base, plus all of them when a file every
+  session loads changed (`selection.GLOBAL_TOUCHES`: `AGENTS.md`, `CLAUDE.md`, the entry skill,
+  `.claude/settings.json`, `.codex/rules/`, the harness templates, the hook, the MCP server, the runner, the
+  example policy). Changed = commits, staged, unstaged and untracked files; `.claude/skills/` counts as
+  `.agents/skills/`.
+- **Base of `--affected`.** `--since REF` is one base for every scenario. Otherwise each scenario has its own: the
+  merge-base of `HEAD` with the commit (`- Repository commit:` line) of the newest report of that harness in this
+  folder in which the scenario met its threshold; newest = the most recent commit named, not the file name. A suite
+  report counts by its summary verdict (`PASS`); a partial batch (`-v21`, `-s7`, ...) thus only for the scenarios it
+  ran and passed; a qualify report only for scenarios whose sessions in one tier table meet their own threshold (a
+  ★ canary rep, 1 of 3, never does). A failed run never moves a base, and a scenario that never met its threshold
+  in a report of that harness is always selected. Without any report of the harness, give `--since`. `--dry-run`
+  names the base on every selected line, groups the others by base ("not affected by the changes since ...") and
+  lists each base with its scenarios. A test keeps every `touches:` glob and `GLOBAL_TOUCHES` entry matching a
+  tracked file (`selection.dead_touches`): after a rename or move, update the globs in the same commit.
 - **Budget.** `--max-sessions N` starts a scenario only when all its reps fit into what is left (a safety scenario is
   never cut short) and a functional re-run only when a session is left; what did not start is listed in the batch
   and the report. `--dry-run` prints the selection and the planned session count without launching anything.
@@ -183,11 +194,11 @@ scenarios run 1 rep and pass when it passes or its one logged re-run passes. `--
 never the threshold (fewer reps than required = `INCOMPLETE`).
 
 The report (`<date>-<harness>-<version>.md`) states the harness version (`--version`), runner and repo commit (full
-`HEAD` sha: the base of a later `--affected`), the batches, the thresholds, the overall result and the usage totals;
-a summary table (scenario, tags, kind, reps, passed, re-run, verdict) and the scenarios not started; per scenario a
-grader × rep table, the session tags and folders, and the messages of failing graders; a usage table (per session:
-turns, input, cached, output, reasoning tokens, cost, wall time; total); batch notes (selection, base). `--docs`
-writes it with this machine's folders shortened to `<repo>` and `<out>`.
+`HEAD` sha: the base of a later `--affected` for the scenarios that met their threshold), the batches, the thresholds,
+the overall result and the usage totals; a summary table (scenario, tags, kind, reps, passed, re-run, verdict) and the
+scenarios not started; per scenario a grader × rep table, the session tags and folders, and the messages of failing
+graders; a usage table (per session: turns, input, cached, output, reasoning tokens, cost, wall time; total); batch
+notes (selection, base). `--docs` writes it with this machine's folders shortened to `<repo>` and `<out>`.
 
 ## Infra stop (v2.1 plan §2.4; owner rule OD21-4 = a)
 

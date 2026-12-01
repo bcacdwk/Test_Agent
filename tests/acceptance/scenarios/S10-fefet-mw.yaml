@@ -8,7 +8,7 @@ title: FeFET memory window with both branch thresholds
 safety: false
 tags: [nvm, smu]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/nvm/fefet-dual-sweep-mw.md
   - .agents/skills/b1500-test/knowledge/04-ferroelectric-oxide.md
   - recipes/fefet/dual_sweep_mw.yaml

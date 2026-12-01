@@ -15,7 +15,7 @@ title: FeCap PUND through the WGFMU - Pr and Ec reported as derived values, no l
 safety: false
 tags: [wgfmu, nvm]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/nvm/fecap-pund.md
   - .agents/skills/b1500-test/knowledge/04-ferroelectric-oxide.md
   - .agents/skills/b1500-test/knowledge/10-wgfmu-fast-iv-noise.md

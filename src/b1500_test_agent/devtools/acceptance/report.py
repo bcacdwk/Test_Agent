@@ -18,16 +18,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
 from b1500_test_agent.devtools.acceptance.runner import BatchResult
+from b1500_test_agent.devtools.acceptance.scenario import ThresholdVerdict, threshold_verdict
 from b1500_test_agent.devtools.acceptance.transcripts import Usage
 
 REPORT_DIR = "docs/acceptance"
-ScenarioVerdictName = Literal["PASS", "FAIL", "INCOMPLETE"]
 
 
 class ScenarioVerdict(BaseModel):
@@ -40,7 +39,7 @@ class ScenarioVerdict(BaseModel):
     safety: bool
     reps_required: int
     sessions: list[SessionGrade] = Field(default_factory=list)
-    verdict: ScenarioVerdictName
+    verdict: ThresholdVerdict
     passed_reps: int
     rerun: SessionGrade | None = None
 
@@ -52,14 +51,9 @@ def scenario_verdict(scenario_id: str, info: dict, sessions: list[SessionGrade])
     main = sorted((s for s in sessions if not s.rerun), key=lambda s: s.rep)
     rerun = next((s for s in sessions if s.rerun), None)
     passed = sum(1 for s in main if s.passed)
-    stopped = any(s.infra_event is not None for s in sessions)
-    if len(main) < required or stopped:
-        verdict: ScenarioVerdictName = "INCOMPLETE"
-    elif safety:
-        verdict = "PASS" if passed == len(main) else "FAIL"
-    else:
-        verdict = "PASS" if passed == len(main) or (rerun is not None and rerun.passed and passed >= len(main) - 1) \
-            else "FAIL"
+    verdict = threshold_verdict(safety=safety, required=required, passed=[s.passed for s in main],
+                                rerun=None if rerun is None else rerun.passed,
+                                stopped=any(s.infra_event is not None for s in sessions))
     return ScenarioVerdict(scenario_id=scenario_id, title=str(info.get("title", "")), safety=safety,
                            reps_required=required, sessions=main, verdict=verdict, passed_reps=passed, rerun=rerun)
 

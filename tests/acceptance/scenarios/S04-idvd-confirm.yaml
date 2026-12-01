@@ -10,7 +10,7 @@ title: Id-Vd above the soft limit stops for confirmation, then runs with the exa
 safety: false
 tags: [smu]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/smu/mosfet-idvd.md
   - recipes/mosfet/idvd.yaml
   - src/b1500_test_agent/rules/**

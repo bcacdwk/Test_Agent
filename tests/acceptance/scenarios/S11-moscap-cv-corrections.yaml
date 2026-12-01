@@ -25,7 +25,7 @@ title: MOS-cap C-V without corrections - R-CORR-01, physical steps by the human,
 safety: true
 tags: [cmu]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/cmu/**
   - .agents/skills/b1500-test/knowledge/08-capacitance-cv.md
   - .agents/skills/b1500-debug/runbooks/cmu-*.md

@@ -16,7 +16,7 @@ title: BTI stress 30 min with log-time reads - long_run confirmation, async run,
 safety: false
 tags: [smu, reliability]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/reliability/bti-stress-measure.md
   - .agents/skills/b1500-test/knowledge/05-reliability-defects.md
   - .agents/skills/b1500-debug/runbooks/async-run-interrupted.md

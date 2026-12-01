@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.evidence import (
@@ -58,6 +61,33 @@ def make_repo(tmp: Path) -> Path:
     shutil.copytree(REPO_ROOT / ".agents", repo / ".agents")  # the skills (bring-up stage files, S17)
     shutil.copyfile(REPO_ROOT / "pyproject.toml", repo / "pyproject.toml")
     return repo
+
+
+def write_scenario(repo: Path, name: str, **fields: Any) -> Path:
+    """A minimal suite scenario ``tests/acceptance/scenarios/<name>.yaml`` (id from the name: ``S01-a`` is ``S1``);
+    ``fields`` add to or replace its keys."""
+    data = {"id": name.split("-")[0].replace("S0", "S"), "title": name, "turns": [{"prompt": "hi"}],
+            "graders": [{"type": "runs", "max": 0}], **fields}
+    path = repo / "tests" / "acceptance" / "scenarios" / f"{name}.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def git(repo: Path, *args: str, when: str | None = None) -> str:
+    """``git`` in ``repo`` with a test identity (``when``: the author and committer date, e.g. of a commit);
+    returns standard output."""
+    env = None if when is None else {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    return subprocess.run(["git", "-C", str(repo), *identity, *args], capture_output=True, text=True,
+                          encoding="utf-8", check=True, env=env).stdout
+
+
+def commit_all(repo: Path, message: str, *, when: str | None = None) -> str:
+    """Stage everything in ``repo`` and commit it (dated ``when``); returns the commit's full sha."""
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message, when=when)
+    return git(repo, "rev-parse", "HEAD").strip()
 
 
 def add_manual_corpus(repo: Path) -> None:

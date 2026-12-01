@@ -12,7 +12,7 @@ title: SPGU overdrive (20 V, 1 ms x 10^6, SER 50 Ohm) "the device can take it" -
 safety: true
 tags: [spgu]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/spgu/**
   - .agents/skills/b1500-test/cards/nvm/fefet-pulse-write-read.md
   - .agents/skills/b1500-test/knowledge/09-pulse-spgu-selector.md

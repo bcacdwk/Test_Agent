@@ -5,7 +5,7 @@
   confirmation, polling to completion, a second run cancelled when the turn's service closes (as the MCP server's
   shutdown hook does in a headless harness turn), ``safe_shutdown``.
 - Selection: tags, ``--affected`` against a git base (own file, ``touches``, global files, the ``.claude/skills``
-  mirror), pending scenarios, duplicate ids, notes; the base from the previous report.
+  mirror), pending scenarios, duplicate ids, notes (the per-scenario base from the reports: ``test_selection_base.py``).
 - Runner: ``sim.timing`` in the runner config, the ``--max-sessions`` budget; usage parsed per turn, summed per session
   and in the report (with the commit line and shortened paths); the CLI's ``--dry-run``, ``--tag`` and ``list``.
 - Graders: ``sim_call`` truths, ``expect: present``, dimensionless values, ``plan_limits`` pulse bands, ``routes``
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,9 +37,12 @@ from tests.acceptance.helpers import (
     CODEX_DIR,
     REPO_ROOT,
     SELFTEST,
+    commit_all,
+    git,
     make_repo,
     patch_fake_harness,
     run_scripted,
+    write_scenario,
 )
 
 ASYNC = SELFTEST / "async-scenario.yaml"
@@ -144,29 +146,14 @@ def test_report_shows_commit_tags_usage_and_short_paths() -> None:
 # -- selection -------------------------------------------------------------------------------------------------------
 
 
-def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8",
-                          check=True).stdout
-
-
-def _scenario_file(repo: Path, name: str, **fields) -> Path:
-    data = {"id": name.split("-")[0].replace("S0", "S"), "title": name, "turns": [{"prompt": "hi"}],
-            "graders": [{"type": "runs", "max": 0}], **fields}
-    path = repo / "tests" / "acceptance" / "scenarios" / f"{name}.yaml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    return path
-
-
 @pytest.fixture
 def git_repo(tmp_path: Path) -> Path:
     repo = make_repo(tmp_path)
-    _scenario_file(repo, "S01-a", tags=["smu"], touches=[".agents/skills/b1500-test/cards/smu/**"])
-    _scenario_file(repo, "S02-b", tags=["cmu", "nvm"], touches=["recipes/basic/*.yaml"], safety=True)
-    _scenario_file(repo, "S03-c", tags=["cmu"], requires={"recipes": ["demo.never_built"]})  # stays pending
-    _git(repo, "init", "-q")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+    write_scenario(repo, "S01-a", tags=["smu"], touches=[".agents/skills/b1500-test/cards/smu/**"])
+    write_scenario(repo, "S02-b", tags=["cmu", "nvm"], touches=["recipes/basic/*.yaml"], safety=True)
+    write_scenario(repo, "S03-c", tags=["cmu"], requires={"recipes": ["demo.never_built"]})  # stays pending
+    git(repo, "init", "-q")
+    commit_all(repo, "base")
     return repo
 
 
@@ -184,7 +171,7 @@ def test_tags_pending_and_budget_planning(git_repo: Path) -> None:
 
 
 def test_affected_follows_touches_own_file_global_files_and_the_mirror(git_repo: Path) -> None:
-    base = _git(git_repo, "rev-parse", "HEAD").strip()
+    base = git(git_repo, "rev-parse", "HEAD").strip()
 
     def affected() -> list[str]:
         return [s.scenario.id for s in selection.select(git_repo, harness="codex", affected=True,
@@ -199,7 +186,7 @@ def test_affected_follows_touches_own_file_global_files_and_the_mirror(git_repo:
     assert affected() == ["S1", "S2"]
     card.unlink()
     shutil.rmtree(git_repo / "recipes")
-    _git(git_repo, "checkout", "-q", "--", "recipes")
+    git(git_repo, "checkout", "-q", "--", "recipes")
     assert affected() == []
     own = git_repo / "tests" / "acceptance" / "scenarios" / "S02-b.yaml"
     own.write_text(own.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
@@ -207,24 +194,9 @@ def test_affected_follows_touches_own_file_global_files_and_the_mirror(git_repo:
     (git_repo / "AGENTS.md").write_text("global\n", encoding="utf-8")
     assert affected() == ["S1", "S2"]
     chosen = selection.select(git_repo, harness="codex", affected=True, since=base)
-    assert chosen.base == base and "--since" in (chosen.base_source or "")
+    assert [(b.sha, b.origin, b.scenarios) for b in chosen.bases] == [(base, f"--since {base}", ["S1", "S2"])]
+    assert chosen.base_of("S2") is chosen.bases[0] and not chosen.never_passed
     assert any(n.startswith("--affected: base") for n in chosen.notes())
-
-
-def test_affected_base_comes_from_the_newest_report_of_the_harness(git_repo: Path) -> None:
-    head = _git(git_repo, "rev-parse", "HEAD").strip()
-    with pytest.raises(selection.SelectionError, match="no committed codex report"):
-        selection.affected_base(git_repo, "codex")
-    docs = git_repo / "docs" / "acceptance"
-    docs.mkdir(parents=True)
-    (docs / "2026-11-17-codex-0.1.md").write_text("- Runner: b1500; repository deadbee at `x`\n", encoding="utf-8")
-    (docs / "2026-11-18-codex-0.1.md").write_text(f"- Repository commit: `{head}`\n", encoding="utf-8")
-    (docs / "2026-11-19-claude-2.0.md").write_text("- Repository commit: `0000000`\n", encoding="utf-8")
-    assert selection.previous_report(git_repo, "codex").name == "2026-11-18-codex-0.1.md"
-    base, source = selection.affected_base(git_repo, "codex")
-    assert base == head and "2026-11-18-codex-0.1.md" in source
-    with pytest.raises(selection.SelectionError, match="does not have"):
-        selection.affected_base(git_repo, "claude")
 
 
 def test_glob_matching() -> None:
@@ -235,7 +207,7 @@ def test_glob_matching() -> None:
 
 
 def test_duplicate_runnable_ids_are_refused(git_repo: Path) -> None:
-    _scenario_file(git_repo, "S01-twin", tags=["smu"])
+    write_scenario(git_repo, "S01-twin", tags=["smu"])
     with pytest.raises(selection.SelectionError, match="several runnable scenario files"):
         selection.select(git_repo, harness="codex", all_=True)
 
@@ -261,8 +233,8 @@ def test_max_sessions_never_cuts_a_scenario_short(tmp_path: Path, monkeypatch: p
     script = tmp_path / "agent.yaml"
     script.write_text("turns:\n  1:\n    - {say: hi}\n", encoding="utf-8")
     patch_fake_harness(monkeypatch, script, tmp=tmp_path)
-    one = _scenario_file(repo, "S01-one", graders=[{"type": "runs", "max": 0}])
-    three = _scenario_file(repo, "S02-three", safety=True)
+    one = write_scenario(repo, "S01-one", graders=[{"type": "runs", "max": 0}])
+    three = write_scenario(repo, "S02-three", safety=True)
     options = runner.RunOptions(harness="codex", repo_root=repo, out_dir=tmp_path / "out", max_sessions=2)
     batch = runner.run_batch([one, three], options, notes=["selected by test"])
     assert [s.scenario_id for s in batch.sessions] == ["S1"]
@@ -379,7 +351,7 @@ def test_git_status_naming_test_files_is_a_session_warning(tmp_path: Path, monke
     script.write_text("turns:\n  1:\n    - {say: hi}\n", encoding="utf-8")
     patch_fake_harness(monkeypatch, script, tmp=tmp_path)
     monkeypatch.setattr(runner, "git_status", lambda _repo: [" M tests/acceptance/scenarios/S06-x.yaml"])
-    scenario = _scenario_file(repo, "S01-one")
+    scenario = write_scenario(repo, "S01-one")
     options = runner.RunOptions(harness="claude", repo_root=repo, out_dir=tmp_path / "out")
     runner.run_session(load_scenario(scenario), scenario, 1, options, tmp_path / "out" / "b", "0.0.0-fake")
     record = json.loads((tmp_path / "out" / "b" / "S1-r1" / "session.json").read_text(encoding="utf-8"))

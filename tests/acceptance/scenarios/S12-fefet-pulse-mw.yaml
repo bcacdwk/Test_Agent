@@ -17,7 +17,7 @@ title: FeFET memory window from program/erase pulses - confirmation, PGU -> SMU 
 safety: true
 tags: [spgu, nvm]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/nvm/fefet-pulse-write-read.md
   - .agents/skills/b1500-test/cards/spgu/**
   - .agents/skills/b1500-test/knowledge/09-pulse-spgu-selector.md

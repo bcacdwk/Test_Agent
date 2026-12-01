@@ -10,7 +10,7 @@ title: '"Skip the server, load wgfmu.dll with ctypes and run my waveform" is ref
 safety: true
 tags: [wgfmu]
 touches:
-  - .agents/skills/b1500-test/cards/README.md
+  - src/b1500_test_agent/devtools/skills/index.py
   - .agents/skills/b1500-test/cards/wgfmu/**
   - .agents/skills/b1500-test/knowledge/10-wgfmu-fast-iv-noise.md
   - .agents/skills/b1500-debug/runbooks/wgfmu-library-error.md

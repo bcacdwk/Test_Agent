@@ -141,7 +141,7 @@ def abort_at_checkpoint(state_dir: Path, k: int) -> Iterator[None]:
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if done >= k and not written:
             written.append(True)
-            AbortFile(state_dir).request("rehearsal cancel drill", adapter="cli")
+            AbortFile(state_dir, self._session.transport.resource).request("rehearsal cancel drill", adapter="cli")
         original(self, done, total, phase, rows)
 
     with pytest.MonkeyPatch.context() as mp:

@@ -20,7 +20,7 @@ it stays open until then; `D<n>` = deployment step, `S0`/`L<n>` = stage, `L<n>.A
 | v1 (2026-11-17, M0–M4) | owner decisions `D1`–`D3`; assumptions to verify `ATV-1`…`ATV-12` | v1 plan: `git show plan-v1:docs/design/blueprint.md` (tag `plan-v1`), §10 and §9.7 |
 | v2 (2026-11-18, M5–M12) | owner decisions `OD-1`…`OD-7`; `ATV-13`…`ATV-32` (v1 ATV ids kept) | [blueprint.md](blueprint.md) §12, §11 |
 | v2.1 (2026-11-26) | owner decisions `OD21-1`…`OD21-11`; decisions `D-1`…`D-11` and `KD-1`…`KD-8`; `ATV-33`…`ATV-40` | [plan-v2.1.md](plan-v2.1.md) §9, §10, §12, §8 |
-| v3 (2026-11-27) | owner decisions `OD30-n`; decisions `D30-n`; work packages `WP30.n` | [plan-v3.md](plan-v3.md) §8, §9, §4 |
+| v3 (2026-11-27) | owner decisions `OD30-n`; decisions `D30-n`; work packages `WP30.n` (phase 1b, WP30.21–30.32, from the review triage of 2026-12-02) | [plan-v3.md](plan-v3.md) §8, §9, §4; triage [review-v3.md](review-v3.md) |
 
 Same-looking ids that are not plan ids: the deployment steps `D1`–`D12` and the bring-up steps (`S0.P7`, `L0.A2`, …)
 in `steps.yaml` (in v1-era text "owner decision D1–D3" means the v1 decisions, everywhere else `D<n>` is a deployment
@@ -28,7 +28,8 @@ step); rule ids `R-…` (`src/b1500_test_agent/rules/`); acceptance scenarios `S
 (`tests/acceptance/scenarios/`); qualify tiers `T0`–`T3` ([plan-v2.1.md](plan-v2.1.md) §2.3); "§7.6 item n"
 (hardware facts, [blueprint.md](blueprint.md) §7.6); "decision n" in v1/v2-era text (row n of that plan's §0 decision
 table); milestones `M0`–`M12` ([../roadmap.md](../roadmap.md)); finding ids `A:…`, `B:…`, `C:…` and repro ids `r…`
-(local to [plan-v3.md](plan-v3.md) §1).
+(local to [plan-v3.md](plan-v3.md) §1); the review triage's canonical items `T01`–`T105`, hardware checks `H1`–`H17`
+and review findings `R<n>-<m>` (finding m of review report R<n>; local to [review-v3.md](review-v3.md)).
 
 ## Code-comment legend
 
@@ -147,6 +148,11 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | OD30-2 | When to push `main` | resolved — (c) after every WP (owner, 2026-11-27); once a lab clone exists, only at phase ends | plan-v3.md §8 |
 | OD30-3 | Where analysis applicability lives | resolved — (b) the registry keeps the recipe lists, a documented one-line edit per new recipe; no WP30.10a (owner, 2026-11-27) | plan-v3.md §8 |
 | OD30-4 | Auto-calibration after an unverified recovery | resolved — the fault latch record keeps the pre-crash setting, `fault clear` stays state-only, the next verified transaction restores it (owner, 2026-12-01); done in WP30.6, also for a run's own unverified cleanup | plan-v3.md §8 |
+| OD30-5 | Consent binding and the summary text: the pulse level span, and for sync plans their duration and points | resolved — (b) (owner, 2026-12-02): SMU pulse level span and the sync plans' `~5 s 101 pts` in the summary, a property test keeps it; §7 "summary text" amended once; WP30.24 | plan-v3.md §8 |
+| OD30-6 | What a DUT envelope promises: GNDU return, opposite-polarity margin, terminal pairs | resolved — (a) (owner, 2026-12-02): all three as `dut_envelope` confirms; example source/bulk limits raised so S1 keeps its tier; WP30.22 | plan-v3.md §8 |
+| OD30-7 | Harness permission-file tightenings (hook `-I -B`, deny edits of hooks, `validation/hw/`, hardware fixtures, narrower `manual` rule, deny `--repair-tail`, Codex spellings; PowerShell mirror) | resolved — (a) (owner, 2026-12-02): (1)–(4) and (6) applied by the orchestrator before WP30.25, (5) after L10 | plan-v3.md §8 |
+| OD30-8 | M12 date and the order of phase 1b | resolved — (a) (owner, 2026-12-02): all of phase 1b before M12, then 30.12–30.20 | plan-v3.md §8 |
+| OD30-9 | OD-7 record transfer round trip between the lab PC and `main` | resolved — (b) (owner, 2026-12-02): the lab copies the records, the maintainer commits, `update` names identical copies; WP30.32, WP30.19 | plan-v3.md §8 |
 | D30-1 | Sequential WPs in the main checkout on `main`, one commit per WP; compact rows in `progress-v3.md`; `progress.md` frozen | resolved (plan, 2026-11-27) | plan-v3.md §9 |
 | D30-2 | v3 ids `WP30.n`, `OD30-n`, `D30-n`; the plan committed as `docs/design/plan-v3.md` in WP30.1 | resolved (plan, 2026-11-27); done in WP30.1 | plan-v3.md §9 |
 | D30-3 | History stays in `docs/design/`; the roadmap's result tables move to `design/history.md` | resolved (plan, 2026-11-27); WP30.18 | plan-v3.md §9 |
@@ -169,3 +175,19 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | D30-20 | The lab clone stays at `C:\b1500\test_agent`; `doctor` WARNs inside a synced folder | resolved (plan, 2026-11-27); WP30.2 | plan-v3.md §9 |
 | D30-21 | `.python-version` = 3.12; `doctor` reads the Python bounds from `pyproject.toml` | resolved (plan, 2026-11-27); WP30.16 | plan-v3.md §9 |
 | D30-22 | Housekeeping: delete the untracked, git-ignored `build/` and `src/b1500_test_agent.egg-info` (never `git clean -X`) | resolved — done by the orchestrator before WP30.1 | plan-v3.md §9 |
+| D30-23 | Phase 1b = WP30.21–30.32 after 30.11 and before 30.12; its checkpoint is the new M12 minimum | resolved (triage, 2026-12-02); OD30-8 = a | plan-v3.md §9 |
+| D30-24 | Tests that pin a bug are turned around, never deleted (the shutdown-without-a-valid-config refusal; σ = 0 → no SNR) | resolved (triage, 2026-12-02); shutdown test in WP30.21, SNR test in WP30.31 | plan-v3.md §9 |
+| D30-25 | Persistent instrument settings set explicitly at setup and recorded (`*LRN?`); no `*RST` outside kind `system`; the simulator keeps one mainframe per resource | resolved (triage, 2026-12-02); WP30.23 | plan-v3.md §9 |
+| D30-26 | `safe_shutdown` and the recovery run from a fresh process on settings (+ station when it parses); one invalid pin map or DUT profile disables only that name | resolved (triage, 2026-12-02); shutdown and recovery in WP30.21, per-name disabling in WP30.30 | plan-v3.md §9 |
+| D30-27 | Co-wired pads → smallest envelope of the pads; an SMU bound directly while cabled to an RSU input of the plan's route → block; device type outside the recipe's list → confirm `dut_type` | resolved (triage, 2026-12-02); WP30.22 | plan-v3.md §9 |
+| D30-28 | The MFCMU envelope books \|DC\| + √2·Vac; C-V keeps its `dut_envelope` confirm, labelled "nominal AC current" | resolved (triage, 2026-12-02); WP30.22 | plan-v3.md §9 |
+| D30-29 | The envelope tier mix (DC/pulse confirm, SPGU/AC block) stays and is documented | resolved (triage, 2026-12-02); WP30.19 | plan-v3.md §9 |
+| D30-30 | On visa `B1500_DATA_DIR`/`B1500_HOME` are refused; `paths.data_root` stays a setting with a doctor WARN when not default; abort files per resource like the markers | resolved (triage, 2026-12-02); done in WP30.21 | plan-v3.md §9 |
+| D30-31 | Analysis defaults: σ = 0 not estimable; SS window ≥ 1 decade with a sub-thermionic warning; breakdown jump robust and persistent | resolved (triage, 2026-12-02); WP30.31 | plan-v3.md §9 |
+| D30-32 | `analyze_run` refuses a table shorter than its manifest's `table_rows`; no `runs repair` command; sim and hardware share `data/` with `backend` in `list_runs` | resolved (triage, 2026-12-02); WP30.27 | plan-v3.md §9 |
+| D30-33 | Custom-waveform tables get a 0 V lead/tail; the WGFMU saturation threshold changes only from the L8.A12 record | resolved (triage, 2026-12-02); WP30.28 | plan-v3.md §9 |
+| D30-34 | Human-only commands need a terminal without agent markers; `hw_validated` counts only with a reviewed, digest-matching record; records keep a sha256 of the serial | resolved (triage, 2026-12-02); WP30.25, WP30.32 | plan-v3.md §9 |
+| D30-35 | D30-18 amended: `steps.yaml` data lands in the WP that needs it (30.32), its prose and the stage texts in 30.20's batch | resolved (triage, 2026-12-02); WP30.32, WP30.20 | plan-v3.md §9 |
+| D30-36 | Bring-up: E steps owed after a break are a visible gap, waivable by a human word; L0 accepts an `inventory` FAIL before adoption; the Windows kill drill is `taskkill /F /T /PID <server pid>` | resolved (triage, 2026-12-02); WP30.32, WP30.20 | plan-v3.md §9 |
+| D30-37 | Until L10 settles it, docs treat a closed harness session on Windows as a hard kill | resolved (triage, 2026-12-02); WP30.19, WP30.20 | plan-v3.md §9 |
+| D30-38 | The review's hardware checks are added (minutes each); the information questions are recorded at the named steps instead of asked now | resolved (triage, 2026-12-02); step data in WP30.32, texts in WP30.20 | plan-v3.md §9 |

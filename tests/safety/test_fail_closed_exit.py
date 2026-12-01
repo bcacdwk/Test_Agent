@@ -10,7 +10,7 @@ What must hold whatever goes wrong while a transaction ends:
   cannot verify; no source command reaches the instrument. On the recovery path the crashed transaction's own marker
   goes back (its run and auto-calibration state survive), and the held latch reaches the disk once it works again.
 - **State files that are not UTF-8** (or cannot be read at all): ``fault.json`` counts as latched, a marker as a
-  crashed transaction (the recovery runs), ``abort.json`` as one cancel request at most; ``safe_shutdown``,
+  crashed transaction (the recovery runs), an abort file as one cancel request at most; ``safe_shutdown``,
   ``fault clear`` and ``lock status`` still work.
 - **A second interrupt inside the exit** (a Ctrl-C while an audit line is written): the cleanup, the latch and the
   release still run to their end, the marker goes only after a verified cleanup or a latch on disk, and the
@@ -23,7 +23,6 @@ from __future__ import annotations
 import multiprocessing
 import os
 from collections.abc import Callable, Iterator
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -393,15 +392,15 @@ def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_
 
 @pytest.mark.parametrize("content", [b'{"id": "\xff"}', None], ids=["not-utf8", "unreadable"])
 def test_an_abort_file_that_cannot_be_read_is_one_request_for_one_run(tmp_path: Path, content: bytes | None) -> None:
-    file = AbortFile(tmp_path)
+    file = AbortFile(tmp_path, "SIM::nmos_basic")
+    running = AbortWatch(file, run_id="S20261127T000000Z-0001")  # started before the file was written
     if content is None:
         file.path.mkdir()  # reading a folder fails with an OSError on every platform
     else:
         file.path.write_bytes(content)
     request = file.read()
     assert request is not None and request.id == CORRUPT_ID
-    running = AbortWatch(file, run_id="S20261127T000000Z-0001", since=request.requested_at - timedelta(seconds=1))
-    later = AbortWatch(file, run_id="S20261127T000000Z-0002", since=request.requested_at + timedelta(seconds=1))
+    later = AbortWatch(file, run_id="S20261127T000000Z-0002")  # started with the file already there
     assert running.pending() is not None and later.pending() is None  # a later run ignores it
 
 

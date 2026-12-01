@@ -25,6 +25,7 @@ from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.run import ClientInfo, RunSummary
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
 from b1500_test_agent.service import B1500Service
+from b1500_test_agent.session import ABORT_PREFIX, AbortFile
 from b1500_test_agent.transport.sim.state import CommandRecord, load_state_file, sim_state_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -133,6 +134,17 @@ class World:
         transport = sum(e.ev in TRANSPORT_EVENTS for e in self.audit_events())
         folders = len(list(self.runs_dir.glob("*/*/*/*"))) if self.runs_dir.exists() else 0
         return len(self.sim_log()), transport, folders, sim_state_file(self.state_dir, "nmos_basic").exists()
+
+
+def abort_file(state_dir: Path, scenario: str = "nmos_basic") -> AbortFile:
+    """The abort file of the simulator resource ``SIM::<scenario>`` in ``state_dir`` (one per resource:
+    ``abort-sim-<scenario>.json``)."""
+    return AbortFile(state_dir, f"SIM::{scenario}")
+
+
+def abort_files(state_dir: Path) -> list[Path]:
+    """Every abort file in ``state_dir``, of any resource (none left = no request outlived its shutdown)."""
+    return sorted(Path(state_dir).glob(f"{ABORT_PREFIX}*.json"))
 
 
 def plan(executor: Executor, **changes: Any) -> PlanRecord:

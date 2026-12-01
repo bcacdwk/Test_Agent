@@ -31,6 +31,7 @@ from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.session import RunJob
 from tests.integration.async_helpers import (
     IDVD_LONG,
+    SCENARIO,
     assert_async_invariant,
     hold_at,
     idvd_long,
@@ -38,7 +39,7 @@ from tests.integration.async_helpers import (
     partial_rows,
     timed_world,
 )
-from tests.integration.helpers import REPO_ROOT, World
+from tests.integration.helpers import REPO_ROOT, World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
 HOOK_WAIT_S = 10.0
@@ -56,7 +57,7 @@ def test_the_hook_cancels_a_synchronous_run_and_close_no_longer_waits_for_it(
     create_server(service, require_user_interaction=True)
     plan = service.validate_plan(**idvd_long(vg_points=5))
     assert plan.resolved is not None and plan.resolved.mode == "sync"
-    abort = world.state_dir / "abort.json"
+    abort = abort_file(world.state_dir, SCENARIO).path
     reached = hold_at(monkeypatch, 2, until=abort.exists)
     stop = shutdown_hook(service, wait_s=HOOK_WAIT_S)
     thread, box = in_thread(lambda: service.run_plan(plan.plan_id or ""))
@@ -78,7 +79,7 @@ def test_the_hook_does_nothing_without_a_run(world: World) -> None:
     service = world.service(adapter="mcp")
     stop = shutdown_hook(service, wait_s=HOOK_WAIT_S)
     assert stop("stdin closed") is True and stop("exit") is True
-    assert not (world.state_dir / "abort.json").exists()
+    assert not abort_files(world.state_dir)
     assert not [e for e in world.audit_events() if e.ev == "abort_requested"]
 
 
@@ -91,7 +92,7 @@ def test_a_second_stop_on_the_same_thread_waits_for_the_run_not_for_the_first(
     that thread: it must return once the run has ended, never wait for the guard the first call holds."""
     timed_world(world)
     service = world.service(adapter="mcp")
-    abort = world.state_dir / "abort.json"
+    abort = abort_file(world.state_dir, SCENARIO).path
     hold_at(monkeypatch, 2, until=abort.exists)
     stop = shutdown_hook(service, wait_s=HOOK_WAIT_S)
     original = RunJob.wait
@@ -226,7 +227,7 @@ def test_the_hook_waits_for_the_run_of_a_stop_under_way_on_another_thread(
     results: dict[str, Any] = {}
     first = threading.Thread(target=lambda: results.setdefault("first", stop("stdin closed")))
     first.start()
-    abort = world.state_dir / "abort.json"
+    abort = abort_file(world.state_dir, SCENARIO).path
     deadline = time.monotonic() + 10
     while not abort.exists() and time.monotonic() < deadline:
         time.sleep(0.02)

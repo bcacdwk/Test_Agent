@@ -3,10 +3,10 @@
 
 Per transaction and per status snapshot the session opens the VISA session, takes the exclusive lock, unlocks and
 closes, so nothing is held between calls; ``visa.session: process`` (the ATV-13 fallback) keeps the session open and
-still locks per transaction. A bus held by another client (EasyEXPERT, the ``bus_locked`` fault) makes a status
-``busy`` and a run ``refused``/``busy`` with nothing sent, and a ``safe_shutdown`` that cannot reach the instrument
-latches the fault. The ATV-13 measurement reads the ``bus_*`` audit durations (visa-loop numbers only; the GPIB
-numbers are a bring-up item, blueprint 7.6).
+still locks per transaction. A bus held by another VISA client (a second program, the ``bus_locked`` fault) makes a
+status ``busy`` and a run ``refused``/``busy`` with nothing sent, and a ``safe_shutdown`` that cannot reach the
+instrument latches the fault. The ATV-13 measurement reads the ``bus_*`` audit durations (visa-loop numbers only; the
+GPIB numbers are a bring-up item, blueprint 7.6).
 """
 
 from __future__ import annotations
@@ -68,7 +68,8 @@ def test_two_processes_alternate_without_ever_waiting_for_each_other(world: Visa
 
 
 def test_a_client_holding_the_bus_makes_status_busy_and_refuses_runs_without_sending(world: VisaWorld) -> None:
-    """EasyEXPERT (or v1's MCP server, which kept its session and lock for its whole life) holds the bus."""
+    """Another VISA client on this PC (a second program, or v1's MCP server, which kept its session and lock for its
+    whole life) holds the bus. EasyEXPERT runs on the B1500A itself and takes no lock here: the advice says so."""
     bus = world.bus("nmos_basic")
     service = world.service(bus)
     validation = service.validate_plan(recipe_id=IDVG["recipe_id"], **IDVG["request"])
@@ -80,7 +81,8 @@ def test_a_client_holding_the_bus_makes_status_busy_and_refuses_runs_without_sen
         result = service.run_confirmed_plan(validation.plan_id, summary=validation.summary)
     assert (result.ok, result.status, result.outcome, result.error_code) == (
         False, "busy", "refused", "instrument_busy")
-    assert any("another client holds the instrument bus" in step for step in result.next_steps)
+    assert any("another VISA client on this PC holds the bus" in step and "EasyEXPERT running on the B1500A itself "
+               "is seen by neither lock" in step for step in result.next_steps), result.next_steps
     assert len(bus.instrument.command_log) == before  # not a single command reached the instrument
     session = service.executor.session(service.config.get())
     assert session.fault_latch.get() is None and session.inflight() is None and session.lock.holder() is None

@@ -41,6 +41,7 @@ from b1500_test_agent.models.results import (
 from b1500_test_agent.models.run import Adapter, ClientInfo, RunSummary
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.builtin.cmu import correction_next_steps
+from b1500_test_agent.rules.builtin.core import fault_next_steps
 from b1500_test_agent.service import runs, shutdown, status
 from b1500_test_agent.service.common import (
     CONFIG_STEPS,
@@ -165,9 +166,10 @@ class B1500Service:
         return self._call("annotate_run", args, NoteResult,
                           lambda bundle: runs.annotate_run(self, bundle, run_id, text, tags))
 
-    def safe_shutdown(self, reason: str) -> ShutdownResult:
+    def safe_shutdown(self, reason: str = "") -> ShutdownResult:
         """Cancel the running run (any process), then abort, zero, disconnect and verify every output; never gated
-        (also with a latched fault). This process's own run is asked to stop before the call waits for the service
+        (also with a latched fault, and on an invalid configuration with the files that load:
+        ``shutdown.shutdown_invalid``). This process's own run is asked to stop before the call waits for the service
         lock, which a synchronous run's own call holds until the run has ended (``shutdown.stop_own_run``)."""
         text = shutdown.clean_reason(reason)
         own = shutdown.stop_own_run(self, text)
@@ -265,8 +267,10 @@ class B1500Service:
     def _audit_sink(self, bundle: ConfigBundle | None) -> tuple[AuditSink | None, Backend]:
         if bundle is not None:
             return self.executor.session(bundle).audit, bundle.backend
+        emergency = self.config.shutdown_config()  # an invalid configuration: its settings' state folder, if any
         try:
-            paths = self._paths if self._paths is not None else Paths.from_env(self._environ)
+            paths = emergency.paths if emergency is not None else (
+                self._paths if self._paths is not None else Paths.from_env(self._environ))
         except InvalidConfigError:
             return None, "sim"
         state_dir = paths.state_dir
@@ -456,8 +460,10 @@ class B1500Service:
         if plan.tier == "blocked":
             ok = False
             result_status, code = "blocked", "blocked_by_rules"
-            next_steps = [("explain the blocking findings and offer an in-envelope alternative; only a human "
-                          "edits config/local/"), *correction_next_steps(plan.rules.findings)]
+            first = fault_next_steps(plan.rules.findings) or [("explain the blocking findings and offer an "
+                                                               "in-envelope alternative; only a human edits "
+                                                               "config/local/")]
+            next_steps = [*first, *correction_next_steps(plan.rules.findings)]
             message = f"plan {plan.plan_id} is blocked: {blocks}"
         elif plan.tier == "needs_confirmation":
             ok, result_status = True, "needs_confirmation"

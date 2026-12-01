@@ -1,11 +1,12 @@
 """Instrument lock: one OS file lock per instrument resource plus a JSON sidecar naming the holder (blueprint 2.4).
 
-``<state_dir>/locks/<resource-slug>.lock`` is held with ``filelock`` (``fcntl.flock`` on POSIX, ``msvcrt.locking`` on
-Windows; no POSIX-only code here), so the operating system releases it when the holding process dies: there are
-no stale locks to break (decision 18). ``<state_dir>/locks/<resource-slug>.json`` records who holds it
-(``LockHolder``: pid, host, adapter, plan id, since); it is written right after the lock is acquired and removed
-before it is released. A sidecar left behind by a dead process is ignored because ``holder()`` reports a holder
-only while the OS lock is actually held.
+The resource slug is taken from the canonical spelling of the resource (``canonical_resource``: ``GPIB0::17`` and
+``GPIB0::17::INSTR`` are one instrument, one lock). ``<state_dir>/locks/<resource-slug>.lock`` is held with
+``filelock`` (``fcntl.flock`` on POSIX, ``msvcrt.locking`` on Windows; no POSIX-only code here), so the operating
+system releases it when the holding process dies: there are no stale locks to break (decision 18).
+``<state_dir>/locks/<resource-slug>.json`` records who holds it (``LockHolder``: pid, host, adapter, plan id,
+since); it is written right after the lock is acquired and removed before it is released. A sidecar left behind by
+a dead process is ignored because ``holder()`` reports a holder only while the OS lock is actually held.
 
 The lock is not re-entrant: a second ``acquire`` in the same process (another thread or a nested call) waits like a
 foreign process and times out with ``InstrumentBusy``. The sidecar is written and removed with the file
@@ -47,10 +48,30 @@ class InstrumentBusy(B1500Error):
         super().__init__(message)
 
 
+_GPIB_RESOURCE = re.compile(r"^\s*gpib(\d*)::(\d+)(?:::(\d+))?(?:::instr)?\s*$", re.IGNORECASE)
+"""A VISA GPIB instrument resource name: ``GPIB[board]::primary address[::secondary address][::INSTR]``."""
+
+
+def canonical_resource(resource: str) -> str:
+    """The one spelling of a GPIB instrument resource: ``GPIB<board>::<address>[::<secondary>]::INSTR`` (board 0 when
+    omitted, the ``INSTR`` resource class added, upper case, no leading zeros), so ``GPIB0::17``, ``gpib::17`` and
+    ``GPIB0::17::INSTR`` name one instrument, as VISA resolves them (VISA resource names, VPP-4.3). Any other resource
+    (the simulator's ``SIM::<scenario>``, a VISA alias) is returned without surrounding blanks: an alias resolves
+    only through the VISA library, which the lab PC records at bring-up."""
+    found = _GPIB_RESOURCE.match(resource)
+    if found is None:
+        return resource.strip()
+    board, primary, secondary = found.groups()
+    extra = f"::{int(secondary)}" if secondary is not None else ""
+    return f"GPIB{int(board or 0)}::{int(primary)}{extra}::INSTR"
+
+
 def resource_slug(resource: str) -> str:
-    """File-name-safe slug of a resource name: ``GPIB0::17::INSTR`` -> ``gpib0-17-instr``,
-    ``SIM::nmos_basic`` -> ``sim-nmos_basic`` (no ``:`` in file names, case-insensitive file systems)."""
-    slug = re.sub(r"[^a-z0-9_.]+", "-", resource.lower()).strip("-.")
+    """File-name-safe slug of a resource name (its ``canonical_resource`` spelling): ``GPIB0::17::INSTR`` and
+    ``GPIB0::17`` -> ``gpib0-17-instr``, ``SIM::nmos_basic`` -> ``sim-nmos_basic`` (no ``:`` in file names,
+    case-insensitive file systems). The instrument lock, the in-flight marker and the abort file of a resource are
+    named by it, so two spellings of one GPIB instrument share them. A slug is its own slug."""
+    slug = re.sub(r"[^a-z0-9_.]+", "-", canonical_resource(resource).lower()).strip("-.")
     if not slug:
         raise ValueError(f"Resource {resource!r} has no usable characters for a lock file name.")
     return slug

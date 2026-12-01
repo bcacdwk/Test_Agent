@@ -35,6 +35,7 @@ from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import CleanupReport, LockHolder
 from b1500_test_agent.models.sim import IgnoreDz
 from b1500_test_agent.service import B1500Admin
+from b1500_test_agent.service.status import INTERRUPTED_STEP
 from b1500_test_agent.session import (
     CleanupUnverified,
     InstrumentLock,
@@ -428,7 +429,10 @@ def test_station_status_of_one_resource_keeps_its_keys_and_says_nothing_of_other
     stale = svc.station_status(refresh=False)
     assert set(stale.model_dump(mode="json")) == STATION_STATUS_KEYS
     assert stale.inflight_marker and "in-flight markers" not in stale.message
-    assert stale.next_steps == clean.next_steps
+    # this resource's own stale marker is an interrupted transaction: safe_shutdown first (review-v3 T11), never the
+    # clean station's "list_recipes"
+    assert (stale.status, stale.error_code) == ("fault", "interrupted_run") and clean.status == "ok"
+    assert stale.next_steps == [INTERRUPTED_STEP] != clean.next_steps
     assert svc.validate_plan(**IDVG).tier == "blocked"  # R-FAULT-01, as before
     assert svc.safe_shutdown("recover").ok and not marker_files(world.state_dir)
 

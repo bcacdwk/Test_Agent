@@ -2,9 +2,14 @@
 
 A ``VisaWorld`` is a temporary repository root whose ``config/local/`` selects backend ``visa`` exactly as the lab
 PC's would (settings, station and policy, and every committed example pin map and DUT profile copied as local files;
-the real ``config/local/`` is never read or written), a temporary ``B1500_DATA_DIR`` and a bus directory for the
-``LoopBus`` instruments. No ``B1500_CONFIG_DIR`` (backend visa refuses it, rule R-CFG-01). Services get the real
-``make_bus`` with the visa-loop resource manager injected, so the whole stack down to ``VisaTransport`` is real.
+the real ``config/local/`` is never read or written), its own ``data/`` inside that root (the default data root, as
+on the lab PC) and a bus directory for the ``LoopBus`` instruments. No ``B1500_CONFIG_DIR`` and no
+``B1500_DATA_DIR`` (backend visa refuses both, rule R-CFG-01): services get the root as their repository
+(``Paths.from_env(..., repo_root=root)``, as a package installed in that clone finds it). A child process (CLI, MCP
+server, the hardware suite) learns the root from ``$B1500_HOME`` and its test entry point turns it into the same
+explicit repository (``loop_paths``), because backend visa refuses a ``$B1500_HOME`` naming another clone than the
+one the package runs from. Services get the real ``make_bus`` with the visa-loop resource manager injected, so the
+whole stack down to ``VisaTransport`` is real.
 The world's ``wgfmu.library`` names a synthetic x64 ``wgfmu.dll`` (``tests/wgfmu_abi/pe_builder.py``) and the bus
 factory injects the loop's WGFMU library (``LoopBus.wgfmu_library``: the real ``WgfmuDll`` over the fake ABI), so the
 library probe and session run as on the lab PC (WP10.2).
@@ -13,8 +18,9 @@ library probe and session run as on the lab PC (WP10.2).
 from __future__ import annotations
 
 import functools
+import os
 import shutil
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,7 +32,7 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.paths import ENV_DATA_DIR, ENV_HOME, Paths
+from b1500_test_agent.paths import ENV_HOME, Paths
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.audit import AuditSink
 from b1500_test_agent.transport.base import Bus
@@ -121,6 +127,14 @@ ROUTE_CASES: list[dict[str, Any]] = [
 example requests (``dwell_s`` 0: the visa-loop sleeps for real between steps)."""
 
 
+def loop_paths(environ: Mapping[str, str] | None = None) -> Paths:
+    """The paths of a visa-loop child process: the temporary repository that ``$B1500_HOME`` names, given as the
+    repository itself (as when the package is installed in that clone), with the other overrides of the environment
+    (``$B1500_CONFIG_DIR`` still makes backend visa refuse)."""
+    env = os.environ if environ is None else environ
+    return Paths.from_env({k: v for k, v in env.items() if k != ENV_HOME}, repo_root=Path(env[ENV_HOME]))
+
+
 def bus_factory(bus: LoopBus) -> BusFactory:
     """The executor's bus factory: the real ``make_bus`` with the visa-loop resource manager and WGFMU library
     injected."""
@@ -140,7 +154,7 @@ class VisaWorld:
 
     @property
     def paths(self) -> Paths:
-        return Paths.from_env({ENV_DATA_DIR: str(self.data)}, repo_root=self.root)
+        return Paths.from_env({}, repo_root=self.root)
 
     @property
     def local(self) -> Path:
@@ -193,11 +207,12 @@ class VisaWorld:
         return service
 
     def env(self, bus: LoopBus) -> dict[str, str]:
-        """Environment of a child process (CLI or MCP server) in this world over ``bus``; copies ``recipes/`` into the
-        temporary root first (the CLI loads recipes from ``$B1500_HOME/recipes``)."""
+        """Environment of a child process (CLI, MCP server or the hardware suite) in this world over ``bus``: the
+        root in ``$B1500_HOME`` for its test entry point (``loop_paths``); copies ``recipes/`` into the temporary root
+        first (the CLI loads recipes from the repository's ``recipes/``)."""
         if not (self.root / "recipes").exists():
             shutil.copytree(REPO_ROOT / "recipes", self.root / "recipes")
-        return {ENV_HOME: str(self.root), ENV_DATA_DIR: str(self.data), **bus.env()}
+        return {ENV_HOME: str(self.root), **bus.env()}
 
     def audit_events(self) -> list[AuditEvent]:
         """Every audit event under the data directory (daily files and run folders; the bring-up step ledgers under
@@ -232,7 +247,7 @@ def make_visa_world(tmp_path: Path, **visa: Any) -> VisaWorld:
     root = tmp_path / "repo"
     shutil.copytree(REPO_ROOT / "config", root / "config", ignore=shutil.ignore_patterns("local"))
     (root / "pyproject.toml").write_text("[project]\nname = 'copy'\n", encoding="utf-8")
-    world = VisaWorld(root=root, data=tmp_path / "data", bus_dir=tmp_path / "bus")
+    world = VisaWorld(root=root, data=root / "data", bus_dir=tmp_path / "bus")
     config = root / "config"
     settings = yaml.safe_load((config / "settings.example.yaml").read_text(encoding="utf-8"))
     settings["backend"] = "visa"

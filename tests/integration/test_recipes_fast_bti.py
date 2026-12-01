@@ -321,7 +321,8 @@ def test_a_cancel_while_the_sequencer_holds_the_stress_aborts_it(world: World,
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if rows is None and phase == "stress" and not seen:
             seen.append(done)
-            AbortFile(world.state_dir).request("test abort inside an execution", adapter="cli")
+            AbortFile(world.state_dir, self._session.transport.resource).request("test abort inside an execution",
+                                                                                adapter="cli")
         original(self, done, total, phase, rows)
 
     monkeypatch.setattr(Transaction, "checkpoint", checkpoint)

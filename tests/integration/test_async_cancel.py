@@ -34,7 +34,7 @@ from tests.integration.async_helpers import (
     sim_state_safe,
     timed_world,
 )
-from tests.integration.helpers import World
+from tests.integration.helpers import World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
 
@@ -47,7 +47,8 @@ def abort_at(monkeypatch: pytest.MonkeyPatch, world: World, k: int, *, run_id: C
 
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if done == k and not written:
-            written.append(AbortFile(world.state_dir).request(reason, adapter="cli", run_id=run_id()).requested_at)
+            abort = AbortFile(world.state_dir, self._session.transport.resource)  # as another process writes it
+            written.append(abort.request(reason, adapter="cli", run_id=run_id()).requested_at)
         original(self, done, total, phase, rows)
 
     monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
@@ -109,7 +110,7 @@ def test_sync_run_honours_the_abort_file_and_keeps_its_rows(world: World,
 def test_stale_and_foreign_abort_requests_are_ignored(world: World) -> None:
     timed_world(world)
     service = world.service()
-    abort = AbortFile(world.state_dir)
+    abort = abort_file(world.state_dir, SCENARIO)
     stale = abort.request("left by a dead writer", adapter="cli", now=datetime.now(UTC) - timedelta(minutes=5))
     started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     final = service.follow_run(started.run_id or "")
@@ -131,7 +132,7 @@ def test_a_corrupt_abort_file_cancels_the_run(world: World, monkeypatch: pytest.
 
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if done == 3:
-            (world.state_dir / "abort.json").write_text("{not json", encoding="utf-8")  # corrupt: fail safe
+            abort_file(world.state_dir, SCENARIO).path.write_text("{not json", encoding="utf-8")  # corrupt: fail safe
         original(self, done, total, phase, rows)
 
     monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
@@ -180,7 +181,7 @@ def test_safe_shutdown_without_a_run_leaves_no_abort_request(world: World) -> No
     service = world.service()
     result = service.safe_shutdown("idle")
     assert result.ok and result.cancelled_run is None
-    assert not (world.state_dir / "abort.json").exists()
+    assert not abort_files(world.state_dir)
     assert not [e for e in world.audit_events() if e.ev == "abort_requested"]
 
 
@@ -316,7 +317,7 @@ def test_ignore_dz_during_a_cancelled_run_latches_the_fault(world: World,
 
 
 def test_the_request_object_records_who_asked(world: World) -> None:
-    abort = AbortFile(world.state_dir)
+    abort = abort_file(world.state_dir)
     request = abort.request("  why\nnot  ", adapter="mcp", run_id="S20261118T000000Z-0000")
     assert request.reason == "why not" and request.adapter == "mcp" and request.pid > 0
     assert abort.read() == request

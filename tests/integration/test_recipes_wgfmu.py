@@ -369,7 +369,7 @@ def test_pulse_train_cancelled_aborts_the_sequencer_with_a_verified_cleanup(worl
 
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if done == 3:
-            AbortFile(world.state_dir).request("test abort", adapter="cli")
+            AbortFile(world.state_dir, self._session.transport.resource).request("test abort", adapter="cli")
         original(self, done, total, phase, rows)
 
     monkeypatch.setattr(Transaction, "checkpoint", checkpoint)

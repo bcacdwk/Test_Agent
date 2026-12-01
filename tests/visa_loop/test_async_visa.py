@@ -15,10 +15,10 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.session import AbortFile, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from tests.integration.async_helpers import IDVD_LONG, timed_world
-from tests.integration.helpers import make_world
+from tests.integration.helpers import abort_files, make_world
 from tests.sim.helpers import load_scenario
 from tests.visa_loop.helpers import STATUS_REASON_NAMES, VisaWorld, expected_tier, status_reasons
-from tests.visa_loop.loop import LoopBus
+from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
 
 
 def confirmed_run(world: VisaWorld, bus: LoopBus) -> tuple[Any, str]:
@@ -62,7 +62,7 @@ def test_async_run_on_visa_stops_at_a_checkpoint(world: VisaWorld, monkeypatch: 
 
     def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
         if done == 3:
-            AbortFile(world.state_dir).request("visa test", adapter="cli")
+            AbortFile(world.state_dir, DEFAULT_RESOURCE).request("visa test", adapter="cli")
         original(self, done, total, phase, rows)
 
     monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
@@ -70,6 +70,6 @@ def test_async_run_on_visa_stops_at_a_checkpoint(world: VisaWorld, monkeypatch: 
     final = service.follow_run(run_id)
     assert final is not None and (final.outcome, final.cleanup_verified) == ("cancelled", "lop")
     assert sum(r.mnemonic == "XE" for r in bus.instrument.command_log) == 3
-    assert not (world.state_dir / "abort.json").exists() and not marker_files(world.state_dir)
+    assert not abort_files(world.state_dir) and not marker_files(world.state_dir)
     bus.instrument.assert_safe()
     assert bus.lock_is_free()

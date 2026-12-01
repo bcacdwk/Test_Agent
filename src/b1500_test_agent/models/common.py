@@ -29,9 +29,12 @@ ErrorCode = Literal[
     "invalid_input", "invalid_config", "unknown_plan", "plan_expired", "plan_stale",
     "blocked_by_rules", "confirmation_required", "summary_mismatch", "instrument_busy",
     "fault_latched", "transport_error", "instrument_error", "cleanup_unverified", "internal", "run_cancelled",
+    "interrupted_run",
 ]  # fmt: skip
 """Machine-readable error codes of ``ResultEnvelope.error_code`` (``run_cancelled``: a run stopped at a checkpoint
-because ``safe_shutdown`` asked for it, v2 2.6)."""
+because ``safe_shutdown`` asked for it, v2 2.6; ``interrupted_run``: ``station_status`` found this resource's
+in-flight marker with no transaction running, or outputs on while no run holds the instrument: outputs may be on
+until ``safe_shutdown`` runs)."""
 
 ConfirmReason = Literal[
     "soft_limit", "dut_envelope", "unverified_pin_map", "draft_recipe", "first_hw_run",

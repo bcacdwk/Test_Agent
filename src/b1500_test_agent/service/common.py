@@ -86,7 +86,7 @@ def status_for(code: ErrorCode) -> ResultStatus:
         return "refused"
     if code == "instrument_busy":
         return "busy"
-    if code in ("fault_latched", "cleanup_unverified"):
+    if code in ("fault_latched", "cleanup_unverified", "interrupted_run"):
         return "fault"
     return "error"
 

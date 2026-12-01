@@ -9,7 +9,7 @@ and ``RunJob`` (``runner.py``) hold a run's checkpoint state and this process's 
 asynchronous run, or a synchronous run while it runs).
 """
 
-from b1500_test_agent.session.abort import ABORT_FILE, AbortFile, AbortWatch, RunCancelled
+from b1500_test_agent.session.abort import ABORT_PREFIX, AbortFile, AbortWatch, RunCancelled, abort_path
 from b1500_test_agent.session.cleanup import run_cleanup
 from b1500_test_agent.session.fault import (
     OUTPUT_OFF_STATES,
@@ -23,13 +23,13 @@ from b1500_test_agent.session.fault import (
     outputs_zero,
 )
 from b1500_test_agent.session.inflight import InflightMarker, read_inflight
-from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, resource_slug
+from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, canonical_resource, resource_slug
 from b1500_test_agent.session.runner import RunControl, RunJob, Runner, RunnerBusy
 from b1500_test_agent.session.session import DailyAuditSink, Session, state_audit_sink
 from b1500_test_agent.session.transaction import RunHandle, Transaction, read_live_state
 
 __all__ = [
-    "ABORT_FILE",
+    "ABORT_PREFIX",
     "OUTPUT_OFF_STATES",
     "AbortFile",
     "AbortWatch",
@@ -50,6 +50,8 @@ __all__ = [
     "RunnerBusy",
     "Session",
     "Transaction",
+    "abort_path",
+    "canonical_resource",
     "clear_refusals",
     "latch_not_written",
     "outputs_zero",

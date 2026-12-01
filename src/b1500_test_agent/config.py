@@ -14,7 +14,9 @@ and the sha256 of its raw bytes (for plan hashes and run manifests).
 R-CFG-01 (any violation → ``invalid_config``, reported as structured ``ConfigProblem``s, never a traceback):
 files parse and validate; an example file can never select ``backend: visa``; ``visa`` requires
 ``config/local/{settings,station,policy}.yaml`` (no example, no ``$B1500_CONFIG_DIR`` file, and
-``$B1500_CONFIG_DIR`` must be unset) and sees only ``config/local/`` pin maps and DUT profiles; ``policy.hard_limits``
+``$B1500_CONFIG_DIR`` must be unset), refuses ``$B1500_DATA_DIR`` and a ``$B1500_HOME`` that names another clone
+(``Paths.relocated_state``: the state folder must be the clone's own) and sees only ``config/local/`` pin maps and DUT
+profiles; ``policy.hard_limits``
 above the code ceiling (42 V / 0.1 A) does not validate; the station's switches must be wired to channels of
 fitting module types (schema), and every pin-map switch target (``SEL1.OUT1``) must name a declared switch and one
 of its outputs (blueprint v2 2.3). Channel and MFCMU-side targets without a fitting module stay warnings: the
@@ -24,6 +26,14 @@ plan-phase rule R-PIN-01 blocks the plans that use them.
 digest, the set of files or the effective paths (``$B1500_DATA_DIR`` included) changed (the "digest cache" of
 blueprint 2.9). One loader serves every thread of its process (tool calls, the MCP server's shutdown hook, the run
 worker) under its lock, so a caller never gets the bundle of other files than the ones it scanned.
+
+Emergency stop on an invalid configuration (``ConfigLoader.shutdown_config``): ``safe_shutdown`` and the in-flight
+recovery must reach the instrument from any process, also while an unrelated file (a draft pin map, a DUT profile, a
+policy edit) does not load. ``ShutdownConfig`` holds what they need from the files that do load: the settings
+(backend, resource, VISA and WGFMU library, data folder; R-CFG-01's backend and state-location checks hold), the
+station profile when it loads (the switches the cleanup returns to rest), the policy when it loads (the cancel wait)
+and on the simulator its scenario and fault profile (the simulated instrument). It names the files that do not load.
+It is never a plan's configuration: plans and runs need a valid ``ConfigBundle``.
 
 Bootstrap (blueprint v2 7.1; human-only CLI, blocked for agents by the harness rules and the guard hook):
 ``init_local`` copies the missing core examples into ``config/local/`` (``config init [--visa]``, never overwrites)
@@ -207,6 +217,29 @@ def _scenario_cabling(scenario: SimScenario, switch: SwitchSpec, port: SwitchPor
     return {"smu": scenario.rsu_smu.get(port.index)}
 
 
+def _planning_station(station: StationProfile, scenario: SimScenario | None, backend: Backend) -> StationProfile:
+    """``station`` with the simulator scenario's cabling filled into its null selector and RSU inputs (see
+    ``ConfigBundle.planning_station``); unchanged on visa and without a scenario."""
+    if backend != "sim" or scenario is None or not (scenario.selectors or scenario.rsu_smu):
+        return station
+    switches = []
+    changed = False
+    for switch in station.switches:
+        if switch.kind not in (SELECTOR_KIND, RSU_KIND):
+            switches.append(switch)
+            continue
+        ports = {}
+        for output, port in switch.ports.items():
+            inputs = dict(port.inputs)
+            for side, wired in _scenario_cabling(scenario, switch, port).items():
+                if side in inputs and inputs[side] is None and wired is not None:
+                    inputs[side] = wired  # type: ignore[index]
+                    changed = True
+            ports[output] = port.model_copy(update={"inputs": inputs})
+        switches.append(switch.model_copy(update={"ports": ports}))
+    return station.model_copy(update={"switches": switches}) if changed else station
+
+
 class ConfigBundle(StrictModel):
     """A validated configuration: the parsed items, the files used (path + sha256) and the effective paths.
 
@@ -249,26 +282,12 @@ class ConfigBundle(StrictModel):
         configured (R-ROUTE-02 still asks for ``unverified_topology``), and on hardware a null input keeps blocking
         (R-PIN-01, R-RSU-01) until a human records it at bring-up stage L7 or L8 (blueprint v2 ATV-28). ``station``
         itself stays the file's content (proposals and status read it)."""
-        scenario = self.sim_scenario
-        station = self.station
-        if self.backend != "sim" or scenario is None or not (scenario.selectors or scenario.rsu_smu):
-            return station
-        switches = []
-        changed = False
-        for switch in station.switches:
-            if switch.kind not in (SELECTOR_KIND, RSU_KIND):
-                switches.append(switch)
-                continue
-            ports = {}
-            for output, port in switch.ports.items():
-                inputs = dict(port.inputs)
-                for side, wired in _scenario_cabling(scenario, switch, port).items():
-                    if side in inputs and inputs[side] is None and wired is not None:
-                        inputs[side] = wired  # type: ignore[index]
-                        changed = True
-                ports[output] = port.model_copy(update={"inputs": inputs})
-            switches.append(switch.model_copy(update={"ports": ports}))
-        return station.model_copy(update={"switches": switches}) if changed else station
+        return _planning_station(self.station, self.sim_scenario, self.backend)
+
+    def planning_switches(self) -> list[SwitchSpec]:
+        """The switches of ``planning_station``: the ones a session's guard admits at rest and its cleanup returns to
+        rest and verifies."""
+        return list(self.planning_station().switches)
 
     def report(self) -> ConfigReport:
         """The ``ok`` config report of this bundle."""
@@ -281,6 +300,59 @@ class ConfigBundle(StrictModel):
             paths=self.paths.report(),
             digest=self.digest,
         )
+
+
+class ShutdownConfig(StrictModel):
+    """What ``safe_shutdown`` and the in-flight recovery run on while the configuration is invalid (module docstring,
+    "Emergency stop"): the settings, the station profile and the policy when they load, on the simulator the scenario
+    and its fault profile, the files that do not load (``broken``) and the full report. Never a plan's configuration.
+
+    It offers the members a session and the run archive read (``paths``, ``settings``, ``backend``, ``sim_scenario``,
+    ``sim_faults``, ``station``, ``policy``, ``planning_switches``), so ``Executor.session``, the in-flight recovery's
+    orphan finalize, ``active_run`` and the shutdown take it where they take a ``ConfigBundle``."""
+
+    paths: Paths
+    settings: Settings
+    station: StationProfile | None = None
+    policy: Policy | None = None
+    sim_scenario: SimScenario | None = None
+    sim_faults: SimFaultProfile | None = None
+    broken: list[str]
+    """The files (repository-relative where possible) or items that do not load; empty when only a cross-file check
+    failed."""
+    report: ConfigReport
+
+    @property
+    def backend(self) -> Backend:
+        return self.settings.backend
+
+    def planning_switches(self) -> list[SwitchSpec]:
+        """The station's switches as ``ConfigBundle.planning_switches`` gives them; none without a station profile
+        (the cleanup then runs the instrument-wide steps only)."""
+        if self.station is None:
+            return []
+        return list(_planning_station(self.station, self.sim_scenario, self.backend).switches)
+
+    def describe(self) -> str:
+        """``the configuration is invalid (pinmaps/draft.yaml does not load); used: settings, station profile, sim
+        scenario nmos_basic``: what the shutdown ran on."""
+        used = ["settings"]
+        used += ["station profile"] if self.station is not None else []
+        used += ["policy"] if self.policy is not None else []
+        if self.sim_scenario is not None:
+            used.append(f"sim scenario {self.sim_scenario.name}")
+        if self.broken:
+            listed = ", ".join(self.broken[:4]) + (f" and {len(self.broken) - 4} more" if len(self.broken) > 4 else "")
+            why = f"{listed} {'does' if len(self.broken) == 1 else 'do'} not load"
+        else:
+            why = "a cross-file check failed"
+        missing = [] if self.station is not None else ["without a station profile only the instrument-wide steps ran"]
+        return "; ".join([f"the configuration is invalid ({why}); used: {', '.join(used)}", *missing])
+
+
+SessionConfig = ConfigBundle | ShutdownConfig
+"""What a session, the shutdown and the in-flight recovery are built from: a valid bundle or, while the configuration
+is invalid, the shutdown configuration."""
 
 
 @dataclass
@@ -356,6 +428,10 @@ class _Builder:
         if self.paths.override_config_dir is not None:
             self.problem(None, f"${ENV_CONFIG_DIR} is set: it is for tests and the M3 runner (simulator) only; "
                          "unset it to use backend visa.")
+        for override in self.paths.relocated_state():
+            self.problem(None, f"{override} moves the state folder (fault latch, in-flight markers, instrument lock, "
+                         "abort files) away from the clone's own: tests and the M3 runner (simulator) only; unset it "
+                         "to use backend visa.")
         for item in CORE_ITEMS:
             used = self.resolved.get(item)
             if used is None or used.source == "local" or used is found and found.source == "example":
@@ -434,6 +510,41 @@ class _Builder:
                 self.warnings.append(f"sim scenario {scenario.name}: simulated modules differ from the station "
                                      "profile (rule R-INV-01 will block affected plans).")
 
+    def shutdown(self, report: ConfigReport) -> ShutdownConfig | None:
+        """The ``ShutdownConfig`` of this scan (``report``: the full build's), or ``None`` when the settings do not
+        load, an example selects visa, ``$B1500_CONFIG_DIR`` or a relocated state folder meets backend visa
+        (R-CFG-01), or the simulator's scenario or fault profile does not load. On visa only ``config/local/``
+        station and policy files are used."""
+        settings = self.core("settings", Settings)
+        if settings is None:
+            return None
+        before = len(self.problems)
+        self.backend_check(settings)
+        visa = settings.backend == "visa"
+        where = self.paths.display(self.resolved["settings"].path)
+        refused = [p for p in self.problems[before:]  # a station or policy outside config/local/ is only not used
+                   if p.file == where or not p.message.startswith("Backend visa requires")]
+        if refused:
+            return None
+
+        def item(key: str, model: type[ModelT]) -> ModelT | None:
+            found = self.resolved.get(key)
+            if found is None or (visa and found.source != "local"):
+                return None
+            return self.parse(found, model)
+
+        station = item("station", StationProfile)
+        policy = item("policy", Policy)
+        scenario = None
+        if not visa:
+            scenario = self.scenario(settings)
+            if scenario is None or (scenario.faults is not None and self.sim_faults is None):
+                return None
+        broken = list(dict.fromkeys(p.file for p in report.problems if p.file))
+        return ShutdownConfig(paths=self.paths.with_settings(settings.paths), settings=settings, station=station,
+                              policy=policy, sim_scenario=scenario, sim_faults=self.sim_faults if not visa else None,
+                              broken=broken, report=report)
+
     def build(self) -> _Build:
         settings = self.core("settings", Settings)
         station = self.core("station", StationProfile)
@@ -509,9 +620,14 @@ class ConfigLoader:
         with self._lock:
             return self._load_locked()
 
+    def base_paths(self) -> Paths:
+        """The effective paths before the settings apply (``Paths.from_env`` unless given); raises
+        ``InvalidConfigError`` (e.g. a ``$B1500_HOME`` that is no directory)."""
+        return self._paths if self._paths is not None else Paths.from_env(self._environ)
+
     def _load_locked(self) -> _Build:
         try:
-            paths = self._paths if self._paths is not None else Paths.from_env(self._environ)
+            paths = self.base_paths()
         except InvalidConfigError as exc:
             self._fingerprint, self._last = None, None
             return _Build(None, ConfigReport(ok=False, error_code="invalid_config", problems=list(exc.problems)))
@@ -537,6 +653,21 @@ class ConfigLoader:
     def check(self) -> ConfigReport:
         """The current config report; never raises."""
         return self._load().report
+
+    def shutdown_config(self) -> ShutdownConfig | None:
+        """While the configuration is invalid: what ``safe_shutdown`` and the in-flight recovery run on
+        (``ShutdownConfig``; module docstring), ``None`` when not even that loads. Never raises. A valid
+        configuration has no shutdown configuration (``None``): use ``get``."""
+        with self._lock:
+            build = self._load_locked()
+            if build.bundle is not None:
+                return None
+            try:
+                paths = self.base_paths()
+                found = _scan(paths)
+            except (InvalidConfigError, OSError):
+                return None
+            return _Builder(paths, found).shutdown(build.report)
 
 
 def load_config(paths: Paths | None = None) -> ConfigBundle:

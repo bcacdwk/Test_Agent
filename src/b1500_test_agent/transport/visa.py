@@ -12,7 +12,9 @@ Lifecycle (blueprint v2 2.4, decision 7): the session calls ``open`` (VISA sessi
 can probe the instrument; ``visa.session: process`` (ATV-13 fallback) keeps the session open and only locks per
 transaction. ``list_resources`` loads the library and lists the resources without opening one (the first lines of
 ``b1500 doctor --probe``). A lock held by another client, or I/O refused because another session holds the lock, raises
-``BusLocked`` (result ``instrument_busy``, nothing sent); a timeout raises ``TransportTimeout``, after which the
+``BusLocked`` (result ``instrument_busy``, nothing sent). That lock is the VISA library's on this PC: it sees other
+VISA clients here (a second program using the same VISA library), not EasyEXPERT, which runs on the B1500A itself and
+must be ended there before FLEX control (PG p23 (1-3)); a timeout raises ``TransportTimeout``, after which the
 transaction's cleanup sends a device clear (as in v1). The resource manager is injectable (``rm_factory``: called
 with the library string, returns an object with ``open_resource``/``close``); the visa-loop tests
 (``tests/visa_loop/``) run this class unchanged against the simulator that way.
@@ -114,7 +116,7 @@ class VisaTransport:
         if code is not None and code == self._codes.get("timeout"):
             return TransportTimeout(f"{action} on {self.resource} timed out: {exc}")
         if code is not None and code == self._codes.get("resource_locked"):
-            return BusLocked(f"{action} on {self.resource} refused: another VISA client (EasyEXPERT or a second "
+            return BusLocked(f"{action} on {self.resource} refused: another VISA client on this PC (a second "
                              f"program) holds the instrument's lock: {exc}")
         if isinstance(exc, NotImplementedError):
             return TransportError(f"{action} is not supported by VISA library {self.library!r}.")
@@ -214,7 +216,7 @@ class VisaTransport:
             code = getattr(exc, "error_code", None)
             if code is not None and code in (self._codes.get("timeout"), self._codes.get("resource_locked")):
                 raise BusLocked(f"{self.resource}: the exclusive VISA lock was not obtained within "
-                                f"{self.cfg.lock_timeout_ms} ms; another client (EasyEXPERT or a second program) "
+                                f"{self.cfg.lock_timeout_ms} ms; another VISA client on this PC (a second program) "
                                 f"holds the instrument; nothing was sent") from exc
             raise self._translate(exc, "lock") from exc
         self.locked = True

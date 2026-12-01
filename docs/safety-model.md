@@ -84,7 +84,7 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 
 | Id | Phase | Check | Outcome | Source key |
 |---|---|---|---|---|
-| R-CFG-01 | plan, pre | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`; the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
+| R-CFG-01 | plan, pre | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`, no `B1500_DATA_DIR` and no `B1500_HOME` naming another clone (the state folder must be the clone's own); the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
 | R-FAULT-01 | plan, pre | No latched fault; no unrecovered in-flight marker of the plan's resource | block | `data/state/fault.json`, `data/state/inflight-*.json` |
 | R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa; the v1 reserved status went with WP11.2); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
 | R-PARAM-01 | plan | Every requested parameter is declared, every declared one has a value, and type, choices, range and unit match the recipe's `ParamSpec`; resolved values equal the requested ones; a `file` parameter is a `recipes/waveforms/` or `work/waveforms/` CSV path the planner read (exists, inside its folder after links, at most 1 MiB; its sha256 is in the plan) | block | recipe `#params.<name>.{range,type,choices,unit}`, `plan:resolved_params.<name>`, `plan:files.<name>` |
@@ -251,12 +251,15 @@ instrument (`CORRST?`) when the run starts; correction recipes always need `phys
 **Async runs and their residuals.** Above 300 s a plan runs asynchronously: `run_plan`/`run_confirmed_plan` return
 `running` once the transaction holds the instrument and the pre-execute rules passed, and a worker thread of the
 server (or of the CLI, which stays in the foreground) runs the kind. The kind's checkpoints, at most 30 s apart
-(R-RUN-02), write `progress.json` and the rows so far (`partial.csv`) and poll the abort file
-`data/state/abort.json`: `safe_shutdown` from any process (MCP tool, `b1500 shutdown` in another terminal) writes it,
-the run stops at its next checkpoint (`RunCancelled`, outcome `cancelled`), runs the full verified cleanup and removes
-the file; then `safe_shutdown` runs its own cleanup as for any shutdown. Every run, synchronous ones too, honours the
-abort file at its checkpoints; a run ignores requests older than itself or addressed to another run, and an
-unreadable abort file counts as a request. Readback loops of later kinds (WGFMU) poll it at least once a second; the
+(R-RUN-02), write `progress.json` and the rows so far (`partial.csv`) and poll the resource's abort file
+`data/state/abort-<resource>.json`: `safe_shutdown` from any process (MCP tool, `b1500 shutdown` in another terminal)
+writes it, the run stops at its next checkpoint (`RunCancelled`, outcome `cancelled`), runs the full verified cleanup
+and removes the file; then `safe_shutdown` runs its own cleanup as for any shutdown. Every run, synchronous ones too,
+honours the abort file at its checkpoints; a run ignores only the request that was already in the file when it
+started (recognised by its identity, never by comparing clock times, so a clock stepped back or forward changes
+nothing) and requests addressed to another run, and an unreadable abort file counts as a request. The shutdown's
+result names a run as cancelled (`cancelled_run`) only when it was; a run that ended otherwise is named with its
+outcome. Readback loops of later kinds (WGFMU) poll it at least once a second; the
 SMU sampling kind reads each `MM 10` block in one blocking read (blocks ≤ 25 s, the ATV-30 fallback), so its cancel
 waits for the end of the block. One run at a time per instrument (the lock); while it runs, `station_status` answers `busy` from the cached
 snapshot without waiting for the lock, and a second run request is `busy` at once. Auto-calibration is off (`CM 0`)
@@ -376,7 +379,16 @@ output at rest (routes to rest between `DZ` and `CL`, WP9.2). A failed step trig
 cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
 runs `b1500 fault clear`, which succeeds only after a verified safe shutdown and clears, in the same hold of the
 instrument lock, only the latch it read first (a latch set or replaced meanwhile stays). `safe_shutdown` itself is
-never gated.
+never gated: not by a latched fault, not by a missing reason, and not by an invalid configuration. While the
+configuration is invalid it runs, from any process, on this process's last valid configuration or else on the files
+that load (the settings; the station profile when it loads, whose switches it returns to rest; on the simulator the
+scenario), runs the in-flight recovery of a crashed run there and names the files that do not load; only settings
+that do not load (or that R-CFG-01 refuses on visa) leave it nothing to reach, and its refusal says outputs may still
+be on. `station_status` on an invalid configuration still reports the fault latch, this resource's in-flight marker,
+the lock holder and a running run (file reads only). A stale in-flight marker of this resource, or outputs on in a
+fresh snapshot while no run holds the instrument, makes `station_status` answer `fault` with `interrupted_run` and
+`safe_shutdown` first; a plan or run that R-FAULT-01 blocks leads to `safe_shutdown` too. A transaction reads the
+latch again once it holds the instrument lock, so a latch set by another process meanwhile refuses it.
 A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched, and a
 corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
 `b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only after a verified cleanup
@@ -392,8 +404,9 @@ no instrument command), and the first transaction on that instrument whose clean
 latched restores it, once. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
 the cleanup, the latch and the release have run.
 A crash mid-run leaves an in-flight marker; the next transaction runs the recovery cleanup first. The instrument
-lock is an OS file lock, released automatically when its process dies. Marker and lock are per instrument resource
-(`data/state/inflight-<resource>.json`): a transaction or `safe_shutdown` on another resource that shares the data
+lock is an OS file lock, released automatically when its process dies. Marker, lock and abort file are per instrument
+resource, named by its canonical spelling (`GPIB0::17` and `GPIB0::17::INSTR` are one instrument;
+`data/state/inflight-<resource>.json`): a transaction or `safe_shutdown` on another resource that shares the data
 folder never recovers, archives or removes it (a legacy `inflight.json` only by the resource it names; `station_status`
 and `b1500 doctor` report the others), while the fault latch holds every resource of the folder; a crash during a
 recovery keeps the crashed run in the recovering transaction's marker. After the verification an asynchronous run's
@@ -532,10 +545,11 @@ front panel and clears the fault (the v1 ATV-1 fallback, `*LRN? 0`, is a code ch
 state instead (`verified: sim_state`).
 
 **Locked bus (residual, WP5.5).** Each transaction takes the VISA exclusive lock of the instrument. When another
-client holds it (EasyEXPERT, a second VISA program), a run is refused before anything is sent (`busy`), and so is a
+VISA client on this PC holds it (a second program), a run is refused before anything is sent (`busy`), and so is a
 status snapshot; `safe_shutdown`, however, cannot reach the instrument at all: its report is unverified and the fault
 latch is set, while the outputs stay as the other client left them. Only the human can then close that client, check
-the station and run `b1500 fault clear`.
+the station and run `b1500 fault clear`. The VISA lock is this PC's: EasyEXPERT runs on the B1500A itself and takes
+none, so it is never reported `busy`; it must be ended on the B1500A before FLEX control (PG p23 (1-3)).
 
 The simulator test suite checks one global invariant across every injected fault and position: if any source
 command reached the transport, zero and disconnect follow the last one and the simulated instrument is safe, or the
@@ -627,7 +641,7 @@ segment started.
   every session with `safe_shutdown` ([deployment-windows.md](deployment-windows.md), step 10).
 
 **Bus and library.**
-- **Locked bus:** when another VISA client holds the instrument's exclusive lock (EasyEXPERT, another program),
+- **Locked bus:** when another VISA client on this PC holds the instrument's exclusive lock (another program),
   `safe_shutdown` cannot reach the instrument; it reports `unverified`, latches the fault and the outputs stay as the
   other client left them. Only the human can close that client, check the station and clear the fault.
 - During a WGFMU phase the FLEX exclusive lock is released (the library opens its own VISA session, ATV-14): another

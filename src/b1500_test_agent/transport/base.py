@@ -39,8 +39,9 @@ class TransportClosed(TransportError):
 
 
 class BusLocked(TransportError):
-    """Another client holds the instrument's exclusive bus lock (EasyEXPERT, a second VISA program, the simulated
-    ``bus_locked`` fault); nothing was sent. Result code ``instrument_busy``."""
+    """Another client holds the instrument's exclusive bus lock (a second VISA program on this PC, the simulated
+    ``bus_locked`` fault); nothing was sent. Result code ``instrument_busy``. EasyEXPERT runs on the B1500A itself and
+    does not take this PC's VISA lock (PG p23 (1-3): it is ended there before FLEX control)."""
 
     code: ClassVar[ErrorCode] = "instrument_busy"
 

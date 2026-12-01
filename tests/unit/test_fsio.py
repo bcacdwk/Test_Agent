@@ -83,10 +83,10 @@ def entries(folder: Path) -> list[str]:
 
 
 def test_two_threads_requesting_an_abort_at_once_never_fail(tmp_path: Path) -> None:
-    """The MCP shutdown hook and a ``safe_shutdown`` tool thread write ``abort.json`` at the same moment: 300 pairs,
+    """The MCP shutdown hook and a ``safe_shutdown`` tool thread write the abort file at the same moment: 300 pairs,
     no exception (the shared temporary name made every pair fail one writer), the last request is readable and no
     temporary file is left."""
-    abort = AbortFile(tmp_path)
+    abort = AbortFile(tmp_path, "SIM::nmos_basic")
     errors: Counter[str] = Counter()
     barrier = threading.Barrier(2)
     written: list[str] = []
@@ -108,7 +108,7 @@ def test_two_threads_requesting_an_abort_at_once_never_fail(tmp_path: Path) -> N
     assert len(written) == 600
     final = abort.read()
     assert final is not None and final.id in written and final.reason in ("hook", "tool")
-    assert entries(tmp_path) == ["abort.json"]
+    assert entries(tmp_path) == ["abort-sim-nmos_basic.json"]
 
 
 def test_many_threads_writing_one_file_leave_a_whole_file(tmp_path: Path) -> None:

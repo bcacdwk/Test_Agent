@@ -212,7 +212,7 @@ def create_server(service: B1500Service | None = None, *, require_user_interacti
         return svc.annotate_run(run_id=run_id, text=text, tags=tags)
 
     @mcp.tool(description=DESCRIPTIONS["safe_shutdown"], annotations=WRITES, output_schema=None)
-    def safe_shutdown(reason: str) -> ShutdownResult:
+    def safe_shutdown(reason: str = "") -> ShutdownResult:  # never gated: a missing reason must not stop it
         return svc.safe_shutdown(reason=reason)
 
     registered = [station_status, list_recipes, validate_plan, run_plan, run_confirmed_plan, list_runs, get_run,

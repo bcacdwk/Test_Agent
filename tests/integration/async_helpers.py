@@ -13,7 +13,11 @@ Plans (pin map ``mosfet-4t``, DUT ``nmos-generic``, scenario ``nmos_basic`` wiri
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import multiprocessing
+import os
+import pickle
 import shutil
 import threading
 import time
@@ -32,7 +36,7 @@ from b1500_test_agent.models.run import RunManifest, RunSummary
 from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import REPO_ROOT, World
+from tests.integration.helpers import REPO_ROOT, World, abort_files
 
 FIXTURE_RECIPE = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic" / "stepped_long.yaml"
 SCENARIO = "nmos_timed"
@@ -172,7 +176,7 @@ def assert_async_invariant(world: World, run_id: str, scenario: str = SCENARIO) 
             after = {r.mnemonic for r in log if r.seq > sources[-1].seq and r.outcome == "ok"}
             assert {"DZ", "CL"} <= after, sorted(after)
     assert not marker_files(world.state_dir), "inflight marker left behind"
-    assert not (world.state_dir / "abort.json").exists(), "abort request left behind"
+    assert not abort_files(world.state_dir), "abort request left behind"
     holder = world.state_dir / "locks"
     if holder.is_dir():
         assert not any(p.suffix == ".json" for p in holder.iterdir()), "lock sidecar left behind"
@@ -192,3 +196,45 @@ def partial_rows(world: World, run_id: str) -> int:
 
 def json_lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+SPAWN = multiprocessing.get_context("spawn")
+CRASH_EXIT = 9
+
+
+def _crash_child(pickled: str, request: dict[str, Any], checkpoints: int, report: str) -> None:
+    """Child target (spawn): start ``request`` asynchronously through an MCP-adapter service of the pickled world, wait
+    until the run has passed ``checkpoints`` checkpoints (outputs on, simulator state saved), write its run id to
+    ``report`` and die without any cleanup."""
+    world = pickle.loads(Path(pickled).read_bytes())
+    service = world.service(adapter="mcp")
+    started = service.run_plan(service.validate_plan(**request).plan_id or "")
+    run_id = started.run_id or ""
+    if started.outcome != "running":
+        Path(report).write_text(f"not started: {started.outcome} {started.message}", encoding="utf-8")
+        os._exit(3)
+
+    def passed() -> bool:
+        progress = progress_of(world, run_id)
+        return progress is not None and progress.done >= checkpoints
+
+    wait_for(passed, timeout_s=120)
+    time.sleep(1.2)  # a checkpoint saved the simulator state with the outputs on (at most one save per second)
+    Path(report).write_text(run_id, encoding="utf-8")
+    os._exit(CRASH_EXIT)  # no cleanup, no finalize: codex-cli ending its MCP server at a turn end, Task Manager
+
+
+def crash_inside_an_async_run(world: World, request: dict[str, Any] | None = None, *, checkpoints: int = 2) -> str:
+    """Run ``request`` (default ``IDVD_LONG``; an asynchronous plan of tier ok) in a ``spawn`` child process over
+    ``world`` (a ``timed_world`` with a scaled timing) that dies with ``os._exit`` once the run passed ``checkpoints``
+    checkpoints; returns the run id. Left behind, as after a hard kill: the run's in-flight marker, the outputs on in
+    the persisted simulator state, no manifest."""
+    pickled, report = world.root / "crash-world.pkl", world.root / "crash-run.txt"
+    pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
+    report.unlink(missing_ok=True)
+    child = SPAWN.Process(target=_crash_child, args=(str(pickled), request or IDVD_LONG, checkpoints, str(report)))
+    child.start()
+    child.join(180)
+    found = report.read_text(encoding="utf-8") if report.is_file() else None
+    assert child.exitcode == CRASH_EXIT and found is not None and found.startswith("S"), (child.exitcode, found)
+    return found

@@ -86,8 +86,9 @@ def cli(world: World, *args: str, timeout_s: float = TIMEOUT_S) -> tuple[int, di
 
 
 def write_abort_request(state_dir: str, reason: str) -> None:
-    """Child-process target (spawn): write an abort request as another process would."""
-    AbortFile(Path(state_dir)).request(reason, adapter="cli")
+    """Child-process target (spawn): write an abort request as another process would (the timed scenario's
+    resource)."""
+    AbortFile(Path(state_dir), f"SIM::{SCENARIO}").request(reason, adapter="cli")
 
 
 def checkpoints_after(world: World, run_id: str, since: AuditEvent) -> int:

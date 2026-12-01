@@ -18,6 +18,8 @@ from b1500_test_agent.models.recipe import RecipeSummary
 from b1500_test_agent.service import TOOL_NAMES, B1500Admin, approx_tokens, args_digest
 from b1500_test_agent.service.common import TRIM_TARGET
 from b1500_test_agent.service.core import RECIPE_FAMILIES
+from b1500_test_agent.session.inflight import marker_files
+from tests.integration.async_helpers import crash_inside_an_async_run, manifest_of, sim_state_safe, timed_world
 from tests.integration.helpers import IDVG, World, with_unrunnable_recipe
 
 VTH0 = 0.42
@@ -167,10 +169,24 @@ def test_invalid_config_refuses_execution_but_status_answers(world: World) -> No
     assert any(e.data and e.data["error_code"] == "invalid_config" for e in events)
 
 
-def test_safe_shutdown_without_any_valid_config_refuses(world: World) -> None:
-    world.write_config("policy.yaml", {"hard_limits": {"max_abs_voltage_v": 60.0}})
-    result = world.service().safe_shutdown(reason="x")
-    assert not result.ok and result.error_code == "invalid_config"
+def test_safe_shutdown_without_any_valid_config_recovers_a_crashed_run(world: World) -> None:
+    """Turned around (it pinned the refusal, review-v3 T01): a process that never loaded a valid configuration (a
+    fresh CLI or MCP server after a hard kill) still shuts down: on the settings, station and scenario that load, the
+    in-flight recovery of the crashed run included, while every other tool stays refused."""
+    timed_world(world, timing="scaled(0.05)")
+    run_id = crash_inside_an_async_run(world)
+    assert marker_files(world.state_dir) and sim_state_safe(world)  # the dead run left its outputs on
+    world.write_config("policy.yaml", {"hard_limits": {"max_abs_voltage_v": 60.0}})  # above the code ceiling
+    service = world.service(adapter="mcp")
+    assert service.validate_plan(**IDVG).error_code == "invalid_config"
+    result = service.safe_shutdown(reason="x")
+    assert result.ok and result.cleanup is not None and result.cleanup.verified == "sim_state", result.message
+    assert "policy.yaml does not load" in result.message and "used: settings, station profile" in result.message
+    assert not marker_files(world.state_dir) and sim_state_safe(world) == []
+    manifest = manifest_of(world, run_id)
+    assert manifest is not None and manifest.outcome == "aborted" and manifest.cleanup is not None
+    assert any(s.step == "verify" and s.ok for s in manifest.cleanup.steps)
+    assert service.validate_plan(**IDVG).error_code == "invalid_config"  # nothing else is ungated
 
 
 def test_fault_clear_refuses_while_cleanup_is_unverified(world: World) -> None:

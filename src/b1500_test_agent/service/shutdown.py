@@ -12,8 +12,20 @@ fault). The result names the cancelled run and its outcome.
   shutdown body starts once the request has ended the run. The shutdown never runs while this process's run still
   holds the instrument (``busy`` after the cancel wait plus the lock timeout); the run withdraws a request it never
   honoured when it ends.
-- Another process's run gets it in ``<state_dir>/abort.json`` of the state folder both use; the shutdown withdraws
-  that request when no run took it, unless a run is still running (then the request stays for it).
+- Another process's run gets it in ``<state_dir>/abort-<resource slug>.json`` of the state folder both use; the
+  shutdown withdraws that request when no run took it, unless a run is still running (then the request stays for it).
+
+The result says how the run ended: ``cancelled_run`` names it only when it was cancelled; a run that completed, failed
+or was aborted before the request took effect is named with that outcome. Another process's run archives after it
+released the instrument, so the shutdown waits for its manifest up to ``ARCHIVE_WAIT_S`` (outputs already verified
+off); one still unarchived then is named as "asked to stop".
+
+While the configuration is invalid (``shutdown_invalid``) the shutdown still runs, from any process: on this process's
+last valid configuration when it has one (the instrument and state folder its runs used), else on the files that load
+(``ConfigLoader.shutdown_config``: the settings, the station profile when it loads, on the simulator the scenario), so
+an unrelated broken file never leaves outputs on; the in-flight recovery and the orphan finalize run on it too. Only
+settings that do not load, or that R-CFG-01 refuses (an example selecting visa, a test override or a relocated state
+folder on visa), leave nothing to talk to: the result says outputs may be on and the human must fix the settings.
 
 ``B1500Admin`` holds the CLI operations that are never MCP tools: the human-only ``b1500 fault clear`` (a safe
 shutdown and, in the same hold of the instrument lock, the clear of the latch it read first, only while that latch is
@@ -26,13 +38,14 @@ bringup status | capture | record``, ``bringup.py``) through the same plumbing.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from b1500_test_agent.analysis.dataset import MANIFEST_FILE, load_manifest
 from b1500_test_agent.archive.store import RunStore
-from b1500_test_agent.catalog.running import CANCEL_MARGIN_S, ActiveRun
-from b1500_test_agent.config import ConfigBundle
+from b1500_test_agent.catalog.running import CANCEL_MARGIN_S, DEFAULT_SEGMENT_S, ActiveRun
+from b1500_test_agent.config import ConfigBundle, SessionConfig
 from b1500_test_agent.errors import B1500Error, InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import InventoryReading, ProbeReport
@@ -65,16 +78,16 @@ def clean_reason(reason: str) -> str:
     return clip(text, REASON_MAX) or "no reason given"
 
 
-def _job_outcome(job: RunJob | None) -> str | None:
-    """``<outcome>, cleanup <verified>`` of this process's run once it has ended (its own result), else ``None``."""
+def _job_outcome(job: RunJob | None) -> tuple[str, str] | None:
+    """``(outcome, cleanup verified)`` of this process's run once it has ended (its own result), else ``None``."""
     summary = job.result if job is not None and job.done else None
     if not isinstance(summary, RunSummary):
         return None
-    return f"{summary.outcome}, cleanup {summary.cleanup_verified or 'not run'}"
+    return summary.outcome, summary.cleanup_verified or "not run"
 
 
-def _cancelled_outcome(bundle: ConfigBundle, run_id: str) -> str | None:
-    """``<outcome>, cleanup <verified>`` of a run that has finalized (its manifest in this configuration's archive),
+def _archived_outcome(bundle: SessionConfig, run_id: str) -> tuple[str, str] | None:
+    """``(outcome, cleanup verified)`` of a run that has finalized (its manifest in this configuration's archive),
     else ``None``."""
     try:
         folder = RunStore(bundle.paths.runs_dir).open(run_id, unfinished=True)
@@ -83,8 +96,38 @@ def _cancelled_outcome(bundle: ConfigBundle, run_id: str) -> str | None:
         manifest = load_manifest(folder.path)
     except B1500Error:
         return None
-    cleanup = manifest.cleanup.verified if manifest.cleanup is not None else "not run"
-    return f"{manifest.outcome}, cleanup {cleanup}"
+    return manifest.outcome, manifest.cleanup.verified if manifest.cleanup is not None else "not run"
+
+
+ARCHIVE_WAIT_S = 10.0
+"""How long ``safe_shutdown`` waits, after its own verified cleanup, for another process's run it asked to stop to
+publish its manifest (that run archives after it released the instrument), so the result can name the outcome.
+The outputs are already verified off while it waits; a run still unarchived then is named as asked to stop."""
+
+
+def _await_archived(bundle: SessionConfig, run_id: str, wait_s: float = ARCHIVE_WAIT_S) -> tuple[str, str] | None:
+    """``_archived_outcome`` of ``run_id``, polled until its manifest exists or ``wait_s`` has passed."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        found = _archived_outcome(bundle, run_id)
+        if found is not None or time.monotonic() >= deadline:
+            return found
+        time.sleep(0.1)
+
+
+def _stopped_text(described: str, outcome: tuple[str, str] | None) -> str:
+    """How the run the shutdown asked to stop ended, worded by its outcome (``cancelled run …`` only when it was)."""
+    if outcome is None:
+        return f"asked {described} to stop (its outcome is not archived yet)"
+    state, cleanup = outcome
+    if state == "cancelled":
+        return f"cancelled {described} (cancelled, cleanup {cleanup})"
+    return f"{described} ended before the stop request took effect ({state}, cleanup {cleanup})"
+
+
+def _segment_s(bundle: SessionConfig) -> float:
+    """``policy.run_limits.segment_max_s``; ``DEFAULT_SEGMENT_S`` while the policy does not load."""
+    return bundle.policy.run_limits.segment_max_s if bundle.policy is not None else DEFAULT_SEGMENT_S
 
 
 def stop_own_run(svc: B1500Service, reason: str) -> RunJob | None:
@@ -102,16 +145,17 @@ def stop_own_run(svc: B1500Service, reason: str) -> RunJob | None:
     return job
 
 
-def safe_shutdown(svc: B1500Service, bundle: ConfigBundle, reason: str, *, own: RunJob | None = None,
+def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own: RunJob | None = None,
                   ) -> ShutdownResult:
     """Cancel the running run (any process), then the full verified safe shutdown (see the module docstring).
-    ``own``: this process's run that ``stop_own_run`` asked to stop before the service lock (named in the result
-    when it has ended by now, as a synchronous one has)."""
+    ``bundle``: the valid configuration or, while it is invalid, the ``ShutdownConfig``. ``own``: this process's run
+    that ``stop_own_run`` asked to stop before the service lock (named in the result when it has ended by now, as a
+    synchronous one has)."""
     executor = svc.executor
     session = executor.session(bundle)
     active: ActiveRun | None = executor.active_run(bundle)
     job = executor.runner.local()  # this process's run still running (its asynchronous one, as a rule)
-    cancel_wait = bundle.policy.run_limits.segment_max_s + CANCEL_MARGIN_S
+    cancel_wait = _segment_s(bundle) + CANCEL_MARGIN_S
     request: AbortRequest | None = None  # another process's run: the request this shutdown wrote for it
     if job is not None:
         executor.request_stop(job, reason, adapter=svc.adapter)  # its own abort file (the same request as before)
@@ -136,28 +180,43 @@ def safe_shutdown(svc: B1500Service, bundle: ConfigBundle, reason: str, *, own: 
         stopped = own  # the synchronous run that the request written before the service lock ended
     if stopped is not None:  # this process's run: its own result names the outcome (whatever folder it is in)
         run_id, described = stopped.run_id, stopped.describe()
-        outcome = _job_outcome(stopped) or _cancelled_outcome(bundle, run_id)
-    elif active is not None:
-        run_id, described, outcome = active.run_id, active.describe(), _cancelled_outcome(bundle, active.run_id)
+        outcome = _job_outcome(stopped) or _archived_outcome(bundle, run_id)
+    elif active is not None:  # another process's run: it archives after it released the instrument
+        run_id, described, outcome = active.run_id, active.describe(), _await_archived(bundle, active.run_id)
     else:
         return result
-    first = f"cancelled {described} ({outcome})" if outcome is not None else f"asked {described} to stop"
-    return result.model_copy(update={"message": clip(f"{first}; {result.message}"), "cancelled_run": run_id,
+    cancelled = outcome is not None and outcome[0] == "cancelled"
+    data = ("shows the partial data of the cancelled run" if cancelled
+            else "shows its outcome and data")
+    return result.model_copy(update={"message": clip(f"{_stopped_text(described, outcome)}; {result.message}"),
+                                     "cancelled_run": run_id if cancelled else None,
                                      "next_steps": [*result.next_steps,
-                                                    (f"get_run({run_id}, include=[progress, data]) shows the "
-                                                    "partial data of the cancelled run")]})
+                                                    f"get_run({run_id}, include=[progress, data]) {data}"]})
 
 
 def shutdown_invalid(svc: B1500Service, exc: InvalidConfigError, reason: str, *,
                      own: RunJob | None = None) -> ShutdownResult:
-    """``safe_shutdown`` while the configuration is invalid: with this process's last valid configuration."""
+    """``safe_shutdown`` while the configuration is invalid (module docstring): this process's last valid
+    configuration, else the ``ShutdownConfig`` of the files that load, else a refusal that says outputs may be on."""
     bundle = svc._last_bundle
-    if bundle is None:
-        raise exc
-    result = safe_shutdown(svc, bundle, reason, own=own)
-    return result.model_copy(update={"message": clip(
-        result.message + " (the configuration is now invalid; the shutdown used this process's last valid "
-                         "configuration)")})
+    if bundle is not None:
+        result = safe_shutdown(svc, bundle, reason, own=own)
+        note = "the configuration is now invalid; the shutdown used this process's last valid configuration"
+    else:
+        emergency = svc.config.shutdown_config()
+        if emergency is None:
+            backend = svc._report_backend()
+            problems = "; ".join(f"{p.file or 'config'}: {p.message}" for p in exc.problems[:3])
+            return ShutdownResult(
+                ok=False, status="error", error_code="invalid_config", **svc._envelope(backend),
+                message=clip(f"safe shutdown could NOT reach the instrument: the settings do not load or put the "
+                             f"state folder elsewhere ({problems}); outputs may still be on"),
+                next_steps=[("tell the human now: outputs may still be on and safe_shutdown cannot run until "
+                             "config/local/settings.yaml loads for this clone (b1500 config check); never edit "
+                             "config/local/ yourself")])
+        result = safe_shutdown(svc, emergency, reason, own=own)
+        note = emergency.describe() + "; ask the human to fix config/local/ (b1500 config check)"
+    return result.model_copy(update={"message": clip(f"{result.message} ({note})")})
 
 
 def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason: str, *,

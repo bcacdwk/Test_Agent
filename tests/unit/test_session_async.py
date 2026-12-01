@@ -15,7 +15,6 @@ import pytest
 
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.session import (
-    ABORT_FILE,
     AbortFile,
     AbortWatch,
     RunCancelled,
@@ -29,6 +28,7 @@ from b1500_test_agent.session.runner import last_values
 from tests.safety.helpers import DRAIN, GATE, make_harness
 
 RUN = "S20261118T010203Z-abcd"
+RESOURCE = "SIM::nmos_basic"
 
 
 class Clock:
@@ -43,8 +43,8 @@ class Clock:
 
 
 def test_request_read_consume_and_withdraw(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path)
-    assert abort.read() is None and abort.path.name == ABORT_FILE
+    abort = AbortFile(tmp_path, RESOURCE)
+    assert abort.read() is None and abort.path.name == "abort-sim-nmos_basic.json"
     request = abort.request("stop it", adapter="mcp", run_id=RUN)
     assert abort.read() == request and request.pid == os.getpid() and request.run_id == RUN
     assert not abort.consume("f" * 16)  # another request id: left alone
@@ -54,14 +54,14 @@ def test_request_read_consume_and_withdraw(tmp_path: Path) -> None:
 
 
 def test_a_newer_request_replaces_the_older_one(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path)
+    abort = AbortFile(tmp_path, RESOURCE)
     first = abort.request("one", adapter="cli")
     second = abort.request("two", adapter="mcp")
     assert abort.read() == second and not abort.withdraw(first.id) and abort.read() == second
 
 
 def test_a_corrupt_abort_file_is_a_request_stamped_with_its_mtime(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path)
+    abort = AbortFile(tmp_path, RESOURCE)
     abort.path.write_text("{not json", encoding="utf-8")
     request = abort.read()
     assert request is not None and request.id == CORRUPT_ID and "corrupt" in request.reason
@@ -69,16 +69,17 @@ def test_a_corrupt_abort_file_is_a_request_stamped_with_its_mtime(tmp_path: Path
     assert abort.consume(CORRUPT_ID) and abort.read() is None
 
 
-def test_watch_honours_only_requests_for_this_run_made_after_it_started(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path)
-    since = datetime.now(UTC)
-    watch = AbortWatch(abort, run_id=RUN, since=since)
-    abort.request("old", adapter="cli", now=since - timedelta(seconds=1))
-    assert watch.pending() is None
+def test_watch_honours_every_request_for_this_run_but_the_one_found_at_its_start(tmp_path: Path) -> None:
+    """The request already in the file when the run starts (a writer that died before withdrawing it) is ignored by
+    its identity; a request written later is honoured whatever its time stamp says (a clock stepped back)."""
+    abort = AbortFile(tmp_path, RESOURCE)
+    stale = abort.request("left by a dead writer", adapter="cli")
+    watch = AbortWatch(abort, run_id=RUN)
+    assert watch.stale == stale and watch.pending() is None
     abort.request("other run", adapter="cli", run_id="S20261118T000000Z-0000")
     assert watch.pending() is None
     watch.check()  # nothing applies
-    mine = abort.request("mine", adapter="cli", run_id=RUN)
+    mine = abort.request("mine", adapter="cli", run_id=RUN, now=datetime.now(UTC) - timedelta(minutes=10))
     assert watch.pending() == mine
     with pytest.raises(RunCancelled) as caught:
         watch.check()
@@ -91,10 +92,9 @@ def test_watch_honours_only_requests_for_this_run_made_after_it_started(tmp_path
 
 
 def test_watch_rate_limits_its_file_reads(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path)
+    abort = AbortFile(tmp_path, RESOURCE)
     clock = Clock()
-    watch = AbortWatch(abort, run_id=RUN, since=datetime.now(UTC) - timedelta(seconds=1), min_interval_s=1.0,
-                       clock=clock)
+    watch = AbortWatch(abort, run_id=RUN, min_interval_s=1.0, clock=clock)
     assert watch.pending() is None
     abort.request("now", adapter="cli")
     assert watch.pending() is None  # read again only after 1 s
@@ -113,7 +113,7 @@ def rows(start: int, n: int = 2) -> list[dict[str, object]]:
 def control(tmp_path: Path, mode: str, clock: Clock, **kwargs: object) -> tuple[RunControl, list, list]:
     written: list[RunProgress] = []
     chunks: list[pd.DataFrame] = []
-    watch = AbortWatch(AbortFile(tmp_path), run_id=RUN, since=datetime.now(UTC) - timedelta(seconds=1))
+    watch = AbortWatch(AbortFile(tmp_path, RESOURCE), run_id=RUN)
     run = RunControl(run_id=RUN, mode=mode, abort=watch,  # type: ignore[arg-type]
                      progress_sink=written.append if mode == "async" else None, partial_sink=chunks.append,
                      estimate_s=100.0, clock=clock, **kwargs)  # type: ignore[arg-type]
@@ -165,7 +165,7 @@ def test_async_control_flushes_before_raising_run_cancelled(tmp_path: Path) -> N
     run.begin(total=10)
     run.checkpoint(1, 10, "sweep", rows(0))  # throttled: nothing written yet
     assert len(written) == 1 and not chunks
-    AbortFile(tmp_path).request("cancel", adapter="cli")
+    AbortFile(tmp_path, RESOURCE).request("cancel", adapter="cli")
     with pytest.raises(RunCancelled):
         run.checkpoint(2, 10, "sweep", rows(2))
     assert written[-1].done == 2 and sum(len(c) for c in chunks) == 4
@@ -210,7 +210,7 @@ def test_last_values_skip_step_status_and_non_finite_cells() -> None:
 
 
 def job(tmp_path: Path, run_id: str = RUN) -> RunJob:
-    watch = AbortWatch(AbortFile(tmp_path), run_id=run_id, since=datetime.now(UTC))
+    watch = AbortWatch(AbortFile(tmp_path, RESOURCE), run_id=run_id)
     return RunJob(run_id=run_id, plan_id="P-ABCDEFGHIJ", recipe_id="mosfet.idvd",
                   control=RunControl(run_id=run_id, mode="async", abort=watch), adapter="mcp")
 
@@ -259,7 +259,7 @@ def test_wait_started_times_out(tmp_path: Path) -> None:
 def test_transaction_checkpoint_and_auto_calibration_restore(tmp_path: Path) -> None:
     h = make_harness(tmp_path)
     h.sim.instrument.state.auto_calibration = True
-    watch = AbortWatch(AbortFile(tmp_path), run_id=RUN, since=datetime.now(UTC))
+    watch = AbortWatch(AbortFile(tmp_path, RESOURCE), run_id=RUN)
     run = RunControl(run_id=RUN, mode="async", abort=watch)
     with h.session.transaction(intent="hooks", envelope=None, run=None, control=run) as tx:
         assert tx.driver.auto_calibration() is True
@@ -278,9 +278,9 @@ def test_a_cancel_inside_a_transaction_still_runs_the_verified_cleanup(tmp_path:
     from tests.safety.helpers import ENVELOPE
 
     h = make_harness(tmp_path)
-    watch = AbortWatch(AbortFile(tmp_path), run_id=RUN, since=datetime.now(UTC))
+    watch = AbortWatch(AbortFile(tmp_path, RESOURCE), run_id=RUN)
     run = RunControl(run_id=RUN, mode="sync", abort=watch)
-    AbortFile(tmp_path).request("cancel", adapter="cli")
+    AbortFile(tmp_path, RESOURCE).request("cancel", adapter="cli")
     with pytest.raises(RunCancelled), h.session.transaction(intent="cancel", envelope=ENVELOPE, run=None,
                                                             control=run) as tx:
         tx.driver.enable([GATE, DRAIN])

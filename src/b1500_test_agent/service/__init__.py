@@ -5,8 +5,9 @@ model (``models/results.py``; the run tools return ``models.run.RunSummary``). E
 
 1. re-reads the configuration through the digest-cached ``ConfigLoader`` (an edited file takes effect on the next
    call; an invalid configuration makes every tool refuse with ``invalid_config`` except ``station_status``, which
-   still answers and shows the problems, and ``safe_shutdown``, which falls back to the last valid configuration of
-   this process when there is one);
+   still answers with the problems and the fault latch, in-flight markers and lock holder, and ``safe_shutdown``,
+   which runs on the last valid configuration of this process, else on the files that load: settings, station
+   profile, simulator scenario; ``ConfigLoader.shutdown_config``);
 2. appends one ``tool_call`` audit event (adapter, tool, sha256 of the canonical arguments, ``B1500_SESSION_TAG``,
    result status, the plan/run/recipe ids involved and, for ``b1500 bringup done``, the steps it recorded) to
    ``<state_dir>/audit/YYYY-MM-DD.jsonl``;

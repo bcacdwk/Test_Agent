@@ -27,7 +27,7 @@ from b1500_test_agent.archive.runfiles import read_progress
 from b1500_test_agent.archive.store import RunStore, process_software_version
 from b1500_test_agent.catalog.corrections import record_run
 from b1500_test_agent.catalog.planner import PlanError, PlanStore
-from b1500_test_agent.config import ConfigBundle
+from b1500_test_agent.config import SessionConfig
 from b1500_test_agent.errors import B1500Error, InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import ErrorCode, ResultStatus
@@ -112,14 +112,14 @@ class RunningRuns:
     config: ConfigLoader
     runner: Runner
     adapter: Adapter
-    session: Callable[[ConfigBundle], Session]
+    session: Callable[[SessionConfig], Session]
     registry: Callable[..., RecipeRegistry]
     now: Callable[[], datetime]
-    _assumptions: Callable[[ConfigBundle, PlanRecord], list[str]]
+    _assumptions: Callable[[SessionConfig, PlanRecord], list[str]]
     _manifest: Callable[..., RunManifest]
     _next_steps: Callable[..., list[str]]
 
-    def _job_run(self, job: RunJob, bundle: ConfigBundle | None = None) -> ActiveRun:
+    def _job_run(self, job: RunJob, bundle: SessionConfig | None = None) -> ActiveRun:
         plan = None
         if bundle is not None:
             try:
@@ -130,7 +130,7 @@ class RunningRuns:
                          adapter=job.adapter, pid=os.getpid(), started_at=job.started_at, progress=job.progress,
                          plan=plan, dut_instance=job.dut_instance, confirmed_via=job.confirmed_via, job=job)
 
-    def active_run(self, bundle: ConfigBundle, *, include_local: bool = True,
+    def active_run(self, bundle: SessionConfig, *, include_local: bool = True,
                    include_foreign: bool = True) -> ActiveRun | None:
         """The run holding the instrument now (file reads only, no instrument I/O): this process's asynchronous run
         (``include_local``) or a run of any process seen through its in-flight marker and the held lock
@@ -256,7 +256,7 @@ class RunningRuns:
                           message=f"run {run_id} ended with {type(error).__name__ if error else 'no result'}: "
                                   f"{error}")
 
-    def _finalize_orphan(self, bundle: ConfigBundle, session: Session, marker: InflightMarker,
+    def _finalize_orphan(self, bundle: SessionConfig, session: Session, marker: InflightMarker,
                          report: CleanupReport) -> None:
         """``Session.on_recovery`` of ``session``: archive the run of a process that died inside its transaction
         (in-flight marker recovered) as ``aborted``, with the recovery cleanup as its cleanup report. Only a run of

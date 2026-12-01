@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from b1500_test_agent.config import CORE_ITEMS
-from b1500_test_agent.models.plan import BoundChannel
+from b1500_test_agent.models.plan import BoundChannel, RuleFinding
 from b1500_test_agent.models.recipe import CMU_SIDES, FUNCTION_INPUT, FUNCTION_MODULE_TYPES, RoleSpec, target_cmu_side
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.station import cmu_side, switch_target
@@ -64,6 +64,14 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                 observed=cfg.paths.override_config_dir.as_posix(),
                 limit=None,
             )
+        for override in cfg.paths.relocated_state():
+            yield block(
+                f"backend visa with {override}: the state folder (fault latch, in-flight markers, instrument lock, "
+                "abort files) must be the clone's own (tests and the M3 runner only)",
+                source=env.settings("backend"),
+                observed=override,
+                limit=None,
+            )
     for what, backend in (("plan", ctx.plan.backend), ("rule context", ctx.backend)):
         if backend != cfg.backend:
             yield block(
@@ -86,6 +94,17 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 
 # -- R-FAULT-01 ------------------------------------------------------------------------------------------------------
+
+FAULT_NEXT_STEP = ("call safe_shutdown now (a latched fault or an interrupted transaction: outputs may still be on), "
+                   "then load skill b1500-debug; only a human clears a fault (b1500 fault clear); offer no other "
+                   "measurement meanwhile")
+"""The first next step of a plan or run that R-FAULT-01 blocks."""
+
+
+def fault_next_steps(findings: Iterable[RuleFinding]) -> list[str]:
+    """``[FAULT_NEXT_STEP]`` when ``findings`` hold an R-FAULT-01 block, else ``[]`` (the caller then gives its usual
+    "explain and offer an alternative" step)."""
+    return [FAULT_NEXT_STEP] if any(f.rule_id == "R-FAULT-01" and f.severity == "block" for f in findings) else []
 
 
 @rule("R-FAULT-01", {"plan", "pre_execute"})

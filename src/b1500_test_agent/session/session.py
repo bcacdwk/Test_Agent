@@ -17,7 +17,8 @@ the lock is taken and released per transaction. ``session_open`` is audited once
 
 ``state_dir`` layout (blueprint 2.7): ``locks/<resource slug>.lock`` (``InstrumentLock``), ``fault.json``
 (``FaultLatch``, one for every resource of the folder), ``inflight-<resource slug>.json`` (``Transaction``; one
-in-flight marker per resource, ``session/inflight.py``), ``abort.json`` (``session/abort.py``, v2 2.6),
+in-flight marker per resource, ``session/inflight.py``), ``abort-<resource slug>.json`` (``session/abort.py``, v2
+2.6; one per resource like the marker),
 ``sim/<scenario>.state.json`` (simulator), ``audit/YYYY-MM-DD.jsonl`` (``DailyAuditSink``: non-run actions and
 lifecycle events; runs log to their own ``audit.jsonl``).
 
@@ -125,11 +126,10 @@ class Session:
         self.on_recovery: RecoveryHook | None = None
         """Called after a recovery cleanup of a stale in-flight marker that names a run (the executor finalizes the
         orphaned run folder); exceptions are audited, never raised."""
-        self.abort_file = AbortFile(self.state_dir)
-        """``<state_dir>/abort.json``: cancel requests to the running run (v2 2.6)."""
         self._factory = bus_factory
         self._bus: Bus | None = None
         self._lock: InstrumentLock | None = None
+        self._abort_file: AbortFile | None = None
         self._bus_open = False
         self._announced = False
 
@@ -171,6 +171,13 @@ class Session:
         if self._lock is None:
             self._lock = InstrumentLock(self.state_dir, self.transport.resource)
         return self._lock
+
+    @property
+    def abort_file(self) -> AbortFile:
+        """``<state_dir>/abort-<resource slug>.json``: cancel requests to this resource's running run (v2 2.6)."""
+        if self._abort_file is None:
+            self._abort_file = AbortFile(self.state_dir, self.transport.resource)
+        return self._abort_file
 
     @property
     def inflight_path(self) -> Path:

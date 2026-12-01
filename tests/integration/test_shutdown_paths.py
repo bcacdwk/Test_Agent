@@ -50,7 +50,7 @@ from tests.integration.async_helpers import (
     run_events,
     timed_world,
 )
-from tests.integration.helpers import REPO_ROOT, World
+from tests.integration.helpers import REPO_ROOT, World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
 
@@ -73,7 +73,7 @@ def test_same_process_safe_shutdown_cancels_a_synchronous_run_within_one_checkpo
     service = world.service(adapter="mcp")
     plan = service.validate_plan(**idvd_long(vg_points=5))
     assert plan.resolved is not None and plan.resolved.mode == "sync"
-    abort = world.state_dir / "abort.json"
+    abort = abort_file(world.state_dir, SCENARIO).path
     reached = hold_at(monkeypatch, 2, until=abort.exists)
     thread, box = in_thread(lambda: service.run_plan(plan.plan_id or ""))
     assert reached.wait(30)
@@ -100,11 +100,12 @@ def test_same_process_safe_shutdown_cancels_a_synchronous_run_within_one_checkpo
 def test_a_request_the_synchronous_run_never_honoured_is_withdrawn(world: World,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """The request arrives after the run's last checkpoint: the run completes, its end withdraws the request (no
-    request outlives its run), and the shutdown still runs and names the run with its true outcome."""
+    request outlives its run), and the shutdown still runs and names the run with its true outcome: never as a
+    cancelled run (``cancelled_run`` stays empty; docs/design/review-v3.md item T68)."""
     timed_world(world)
     service = world.service(adapter="mcp")
     plan = service.validate_plan(**idvd_long(vg_points=3))
-    abort = world.state_dir / "abort.json"
+    abort = abort_file(world.state_dir, SCENARIO).path
     original = Transaction.checkpoint
     reached = threading.Event()
 
@@ -123,8 +124,10 @@ def test_a_request_the_synchronous_run_never_honoured_is_withdrawn(world: World,
     thread.join(30)
     run = box["run"]
     assert run.outcome == "completed"
-    assert result.ok and result.cancelled_run == run.run_id
-    assert "(completed, cleanup sim_state)" in result.message
+    assert result.ok and result.cancelled_run is None
+    assert f"run {run.run_id} (3/3) ended before the stop request took effect (completed, cleanup sim_state)" in (
+        result.message)
+    assert "cancelled run" not in result.message and "partial data" not in " ".join(result.next_steps)
     assert not abort.exists()
     assert_async_invariant(world, run.run_id or "")
 
@@ -159,7 +162,7 @@ def test_the_request_lands_in_the_runs_own_state_folder_after_a_data_root_change
 
     def landed() -> bool:
         for name, folder in (("old", old), ("new", new)):
-            if (folder / "state" / "abort.json").exists() and not first:
+            if abort_files(folder / "state") and not first:
                 first.append(name)
         return bool(first)
 
@@ -184,7 +187,7 @@ def test_the_request_lands_in_the_runs_own_state_folder_after_a_data_root_change
     assert manifest.cleanup is not None and manifest.cleanup.verified == "sim_state"
     assert result.ok and result.cancelled_run == run_id
     assert f"cancelled run {run_id} (2/" in result.message and "(cancelled, cleanup sim_state)" in result.message
-    assert not (old / "state" / "abort.json").exists() and not (new / "state" / "abort.json").exists()
+    assert not abort_files(old / "state") and not abort_files(new / "state")
 
 
 def test_the_shutdown_never_runs_beside_this_processs_run_that_has_not_stopped(
@@ -209,7 +212,7 @@ def test_the_shutdown_never_runs_beside_this_processs_run_that_has_not_stopped(
     busy = service.safe_shutdown("stop the stuck run")
     assert (busy.ok, busy.status, busy.error_code) == (False, "busy", "instrument_busy"), busy.message
     assert f"run {run_id}" in busy.message and "has not stopped yet" in busy.message
-    assert (old / "state" / "abort.json").exists()  # the request stays for the run
+    assert abort_files(old / "state")  # the request stays for the run
     assert not (new / "state" / "locks").exists()  # no shutdown transaction ran on the new folder's lock
     release.set()
     job = service.executor.runner.last()
@@ -218,7 +221,7 @@ def test_the_shutdown_never_runs_beside_this_processs_run_that_has_not_stopped(
     assert manifest is not None and manifest.outcome == "cancelled"
     again = service.safe_shutdown("stop the stuck run")
     assert again.ok and again.cleanup is not None and again.cleanup.verified == "sim_state"
-    assert not (old / "state" / "abort.json").exists()
+    assert not abort_files(old / "state")
 
 
 # -- K-5: the fault clear wipes only the latch it read ----------------------------------------------------------------

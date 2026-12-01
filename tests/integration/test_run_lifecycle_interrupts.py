@@ -51,7 +51,7 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import IDVG, World
+from tests.integration.helpers import IDVG, World, abort_files
 
 runner = CliRunner()
 
@@ -302,7 +302,7 @@ def slow_start(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
 
     def slow(self: Executor, folder: Any, tx: Any) -> bool | None:
         inside.set()
-        abort = self.config.get().paths.state_dir / "abort.json"
+        abort = tx._session.abort_file.path
         deadline = time.monotonic() + 10.0
         while not abort.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -375,7 +375,7 @@ def test_r2_an_interrupt_before_the_worker_exists_leaves_nothing(world: World, m
     monkeypatch.setattr(executor_module.Runner, "start", interrupted)
     with pytest.raises(KeyboardInterrupt):
         service.run_plan(plan.plan_id or "")
-    assert run_folders(world) == [] and not (world.state_dir / "abort.json").exists()
+    assert run_folders(world) == [] and not abort_files(world.state_dir)
     assert world.sim_log(SCENARIO) == []
 
 
@@ -506,7 +506,7 @@ def test_k11_a_request_the_run_never_took_is_withdrawn_when_it_ends(world: World
     def late(self: RunControl, state: Any, **kwargs: Any) -> Any:
         if self.mode == "async" and state == "completed":
             service.stop_runs("operator Ctrl-C (cli)", wait_s=0)  # the press lands in step 6
-            assert (world.state_dir / "abort.json").is_file()
+            assert abort_files(world.state_dir)  # the request addressed to the run
         return original(self, state, **kwargs)
 
     monkeypatch.setattr(RunControl, "finish", late)

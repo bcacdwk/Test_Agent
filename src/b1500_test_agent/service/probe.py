@@ -8,7 +8,8 @@ its channel ids and status. Lines, in order:
 1. ``visa library`` / ``visa resources`` (backend visa): the configured VISA library loads and ``list_resources()``
    lists the configured resource (``INFO`` on the simulator, which needs no VISA library);
 2. ``bus``: open + exclusive lock (``visa.exclusive_lock``) under the instrument lock; ``busy`` when another
-   process holds the instrument lock or another VISA client (EasyEXPERT) holds the bus, then nothing is sent;
+   process holds the instrument lock or another VISA client on this PC holds the bus, then nothing is sent
+   (EasyEXPERT on the B1500A itself takes neither lock: the human ends it there, PG p23 (1-3));
 3. ``identity`` (``*IDN?`` names the B1500A; firmware recorded), ``inventory`` (``UNT?`` against the active station
    profile, normally ``config/local/station.yaml``), ``error queue`` (``ERRX?`` drained; ``0,`` and ``+0,`` both mean
    empty), ``status byte`` (``*STB?``: WARN when bit 3, the refused-high-voltage event of PG p76 (1-56), or the
@@ -461,8 +462,9 @@ def probe(svc: B1500Service, bundle: ConfigBundle, *, wgfmu_session: bool = Fals
         except BusLocked as exc:
             probe_run.error_code = "instrument_busy"
             probe_run.add("bus", "FAIL", f"{exc}",
-                          step="end EasyEXPERT (File > Exit, leave the Start EasyEXPERT button) and other VISA "
-                               "programs, then probe again")
+                          step="close the other VISA program on this PC, then probe again; also check that "
+                               "EasyEXPERT is ended on the B1500A (File > Exit, leave the Start EasyEXPERT button), "
+                               "which this lock does not see")
         except TransportError as exc:
             probe_run.error_code = probe_run.error_code or "transport_error"
             if not any(c.name == "bus" for c in probe_run.checks):

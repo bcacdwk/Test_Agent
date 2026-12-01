@@ -7,7 +7,8 @@ schemas, active files example vs local, why the backend was chosen); ``config/lo
 blueprint v2 7.1: switch wiring and presence the human has not recorded on a switch a pin map routes through, pulse
 and AC envelopes of the DUT terminals sources without compliance and the MFCMU can reach, local pin maps and DUT
 profiles on backend visa, the load standard when the policy requires it; ``check_local_config``); ``data/`` writable
-and free space; clone path
+and free space (WARN on backend visa when ``settings.paths.data_root`` is not the clone's ``data/``: every process
+must use that settings file, or the fault latch, in-flight markers, lock and abort files split); clone path
 length (WARN above 80 characters on Windows); clone or data folder inside a synced folder (WARN: OneDrive, Dropbox,
 iCloud, macOS ``CloudStorage``; their handles can outlast the Windows write retry of ``fsio``); latched fault and
 every in-flight marker of the state folder (one per resource, a legacy ``inflight.json``; WARN while one is stale);
@@ -59,7 +60,7 @@ from b1500_test_agent.manuals import search as manual_search
 from b1500_test_agent.manuals.catalog import ManualError, ManualPaths
 from b1500_test_agent.models.policy import DutProfile
 from b1500_test_agent.models.routing import rsu_smu_inputs
-from b1500_test_agent.models.station import PinMap, Settings, StationProfile, cmu_side, switch_target
+from b1500_test_agent.models.station import PathSettings, PinMap, Settings, StationProfile, cmu_side, switch_target
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.service import TOOL_NAMES
 from b1500_test_agent.session.fault import FaultLatch
@@ -326,7 +327,10 @@ def check_local_config(bundle: ConfigBundle | None) -> DoctorCheck:
     return _check("local config", "WARN" if warnings else "PASS", detail)
 
 
-def check_data_dir(paths: Paths) -> DoctorCheck:
+def check_data_dir(paths: Paths, bundle: ConfigBundle | None = None) -> DoctorCheck:
+    """``data_root`` writable with enough free space; on backend visa a WARN when ``settings.paths.data_root`` is not
+    the clone's ``data/`` (a setting, kept: the state folder then depends on every process reading this settings file,
+    and the backups and docs assume ``data/``)."""
     root = paths.data_root
     try:
         root.mkdir(parents=True, exist_ok=True)
@@ -337,7 +341,16 @@ def check_data_dir(paths: Paths) -> DoctorCheck:
         return _check("data dir", "FAIL", f"{root.as_posix()} is not writable: {exc}")
     free = shutil.disk_usage(root).free
     detail = f"{paths.display(root)} writable, {free / 1e9:.1f} GB free"
-    return _check("data dir", "WARN" if free < MIN_FREE_BYTES else "PASS", detail)
+    moved = None
+    if bundle is not None and bundle.backend == "visa":
+        default = _resolved(paths.repo_root / PathSettings().data_root)
+        if _resolved(root) != default:
+            moved = (f"; backend visa with settings.paths.data_root = {bundle.settings.paths.data_root!r}, not the "
+                     f"clone's data/: the fault latch, in-flight markers, instrument lock and abort files live there, "
+                     "so every process on this PC must read this settings file (the backup step and the docs assume "
+                     "data/)")
+    status: CheckStatus = "WARN" if free < MIN_FREE_BYTES or moved else "PASS"
+    return _check("data dir", status, detail + (moved or ""))
 
 
 def check_path_length(paths: Paths, *, windows: bool) -> DoctorCheck:
@@ -621,7 +634,7 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
         check_imports(bundle.backend if bundle is not None else None),
         config_check,
         check_local_config(bundle),
-        check_data_dir(paths),
+        check_data_dir(paths, bundle),
         check_path_length(paths, windows=on_windows),
         check_synced_folder(paths, env),
         check_state(bundle, paths),

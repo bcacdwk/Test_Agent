@@ -90,7 +90,7 @@ from b1500_test_agent.catalog.planner import (
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.running import ActiveRun, RunningRuns, progress_state
 from b1500_test_agent.catalog.schema import RawAcquisition
-from b1500_test_agent.config import ConfigBundle, ConfigLoader
+from b1500_test_agent.config import ConfigBundle, ConfigLoader, SessionConfig
 from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.errors import B1500Error, InvalidConfigError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
@@ -112,6 +112,7 @@ from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
 from b1500_test_agent.models.station import LiveState
 from b1500_test_agent.rules import CalibrationState, RulesEngine, with_rules
 from b1500_test_agent.rules.builtin.cmu import correction_next_steps
+from b1500_test_agent.rules.builtin.core import fault_next_steps
 from b1500_test_agent.session import (
     AbortWatch,
     CleanupUnverified,
@@ -233,7 +234,7 @@ class Executor(RunningRuns):
 
     # -- plumbing ---------------------------------------------------------------------------------------------------
 
-    def registry(self, bundle: ConfigBundle | None = None) -> RecipeRegistry:
+    def registry(self, bundle: SessionConfig | None = None) -> RecipeRegistry:
         """The recipe registry (loaded lazily, reloaded when a recipe file changed)."""
         if self._registry is None:
             paths = (bundle or self.config.get()).paths
@@ -242,15 +243,18 @@ class Executor(RunningRuns):
             self._registry = self._registry.reload_if_changed()
         return self._registry
 
-    def session(self, bundle: ConfigBundle) -> Session:
-        """The session for ``bundle``'s backend, scenario and state directory (rebuilt when they change)."""
+    def session(self, bundle: SessionConfig) -> Session:
+        """The session for ``bundle``'s backend, scenario and state directory (rebuilt when they change). ``bundle``
+        is a valid configuration or, for ``safe_shutdown``, ``station_status`` and the in-flight recovery while the
+        configuration is invalid, its ``ShutdownConfig``."""
         state_dir = bundle.paths.state_dir
+        station = bundle.station
         key = json.dumps([
             bundle.settings.model_dump(mode="json"),
             None if bundle.sim_scenario is None else bundle.sim_scenario.model_dump(mode="json"),
             None if bundle.sim_faults is None else bundle.sim_faults.model_dump(mode="json"),
             state_dir.as_posix(),
-            [s.model_dump(mode="json") for s in bundle.station.switches],
+            [] if station is None else [s.model_dump(mode="json") for s in station.switches],
         ], sort_keys=True)
         if self._session is None or key != self._session_key:
             if self._session is not None and self.runner.local() is None:
@@ -268,7 +272,7 @@ class Executor(RunningRuns):
             # The planning station: the switches the plan rules read (on the simulator a null selector or RSU input
             # takes the scenario's cabling), so the guard holds an SMU on an RSU's From SMU input as R-RSU-01 does.
             self._session = Session(bundle.settings, factory, sink, state_dir=state_dir, adapter=self.adapter,
-                                    switches=bundle.planning_station().switches)
+                                    switches=bundle.planning_switches())
             if previous is not None:  # a latch this process holds (fault.json unwritable) outlives the rebuild
                 self._session.fault_latch.adopt(previous.fault_latch)
             self._session.on_recovery = functools.partial(self._finalize_orphan, bundle, self._session)
@@ -394,10 +398,11 @@ class Executor(RunningRuns):
             raise _Refusal("refused", exc.code, "refused", str(exc), next_steps) from None
         fresh, report = self._fresh(plan, bundle, registry)
         if report.tier == "blocked" or kind is None:  # R-REC-01 blocks a kind with no code path on the backend
+            first = fault_next_steps(report.findings) or [("explain the blocking rules and offer an in-envelope "
+                                                           "alternative; only a human edits config/local/")]
             raise _Refusal("blocked", "blocked_by_rules", "refused",
                            f"plan {plan_id} is blocked: {_flags(report.findings, 'block')}",
-                           [("explain the blocking rules and offer an in-envelope alternative; only a human edits "
-                            "config/local/"), *correction_next_steps(report.findings)], summary=fresh.summary)
+                           [*first, *correction_next_steps(report.findings)], summary=fresh.summary)
         if confirmed_summary is None:
             if report.tier == "needs_confirmation":
                 raise _Refusal("needs_confirmation", "confirmation_required", "confirmation_required",
@@ -482,7 +487,7 @@ class Executor(RunningRuns):
         session = self.session(bundle)
         folder = RunStore(bundle.paths.runs_dir).create(bundle.backend, now=self._clock())
         asynchronous = plan.mode == "async"
-        watch = AbortWatch(session.abort_file, run_id=folder.run_id, since=datetime.now(UTC))
+        watch = AbortWatch(session.abort_file, run_id=folder.run_id)  # the request found now is never honoured
         quality = checked.recipe.quality
         control = RunControl(run_id=folder.run_id, mode=plan.mode, abort=watch,
                              progress_sink=folder.write_progress if asynchronous else None,
@@ -856,7 +861,7 @@ class Executor(RunningRuns):
         return profile.geometry if profile is not None else None
 
     @staticmethod
-    def _assumptions(bundle: ConfigBundle, plan: PlanRecord) -> list[str]:
+    def _assumptions(bundle: SessionConfig, plan: PlanRecord) -> list[str]:
         out = []
         if bundle.backend == "sim":
             scenario = bundle.sim_scenario.name if bundle.sim_scenario is not None else "unknown"
@@ -917,8 +922,10 @@ class Executor(RunningRuns):
             return [("the cleanup could not verify the safe state and the fault latch could not be written: do not "
                      "measure; call safe_shutdown and load skill b1500-debug; a human checks the station")]
         if error_code == "instrument_busy":
-            return [("another client holds the instrument bus (EasyEXPERT or a second program); nothing was sent: "
-                     "ask the human to close it, then retry")]
+            return [("nothing was sent: another b1500 process holds the instrument lock (the message names it) or "
+                     "another VISA client on this PC holds the bus; retry after it ends, or ask the human to close "
+                     "that program; EasyEXPERT running on the B1500A itself is seen by neither lock, so the human "
+                     "also checks that it is ended there (File > Exit)")]
         if outcome == "completed":
             return ["get_run for the data; analyze_run for further extractions"]
         if outcome == "completed_with_flags":

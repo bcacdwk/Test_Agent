@@ -351,9 +351,9 @@ class AbortIgnored(StrictModel):
 
 
 class BusLockedFault(StrictModel):
-    """Another client (EasyEXPERT, a second VISA program) holds the instrument's exclusive bus lock (blueprint v2
-    4.3): starting with the ``nth`` bus-lock request, ``count`` requests (null = every later one) are refused
-    (``BusLocked``, result ``instrument_busy``) and nothing reaches the instrument. A request is
+    """Another VISA client on the controlling PC (a second program) holds the instrument's exclusive bus lock
+    (blueprint v2 4.3): starting with the ``nth`` bus-lock request, ``count`` requests (null = every later one) are
+    refused (``BusLocked``, result ``instrument_busy``) and nothing reaches the instrument. A request is
     ``SimTransport.lock()`` on the simulator and the VISA ``lock_excl`` on visa-loop, i.e. one per transaction or
     status snapshot (more inside a WGFMU phase, which relocks). A transaction already holding the lock is never
     interrupted."""

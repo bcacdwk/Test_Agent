@@ -95,8 +95,10 @@ class Spies:
         assert [r.command for r in wire] == [e.cmd for e in io]
         # 3. lab
         assert not {r.mnemonic for r in wire} & lab_setting_mnemonics()
-        # 4. files
-        created, changed, removed = changes(self.repo_before, snapshot(world.root))
+        # 4. files (the clone's data/ folder, the state folder as on the lab PC, is checked on its own below)
+        found = changes(self.repo_before, snapshot(world.root))
+        data = world.data.relative_to(world.root).as_posix() + "/"
+        created, changed, removed = ([p for p in paths if not p.startswith(data)] for paths in found)
         assert not changed and not removed, (changed, removed)
         assert created and all(p.startswith("work/bringup/probe-") and p.endswith(".json") for p in created), created
         created, changed, removed = changes(self.data_before, snapshot(world.data))

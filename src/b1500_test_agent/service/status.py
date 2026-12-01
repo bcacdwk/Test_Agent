@@ -15,6 +15,15 @@ In-flight markers are per resource (``session/inflight.py``): ``inflight_marker`
 another resource or none) are named in the message (``other_marker_notes``); they never block this resource, and a
 stale one adds a next step: the human looks at it (``b1500 doctor`` lists every marker).
 
+An interrupted transaction is never reported ``ok``: this resource's own marker with no transaction holding the lock
+(a process died inside its transaction: its cleanup never ran), or outputs on in a fresh snapshot while no run holds
+the instrument, give status ``fault`` with ``error_code`` ``interrupted_run`` and ``safe_shutdown`` as the first next
+step (it runs the recovery cleanup). A latched fault (``fault_latched``) and a running run (``busy``) come first.
+
+While the configuration is invalid (``status_invalid``) the result still names the fault latch, this resource's
+in-flight marker, the lock holder and a running run, from the files that load (``ConfigLoader.shutdown_config``), and
+says when outputs may be on: ``safe_shutdown`` runs on those files too.
+
 Interlock label (blueprint v2 10.2 row 6.2; standing decision "interlock never used"): ``interlock_open`` is status
 byte bit 3, which the B1500A sets only when an output or compliance above 42 V was requested with the interlock open
 and clears on a serial poll, ``*RST`` or device clear (PG p76-77 (1-56), ATV-10), so a clear bit says nothing about
@@ -27,7 +36,7 @@ the circuit. The simulator follows the manual (WP11.1); its circuit state comes 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from b1500_test_agent.archive.corrections import CorrectionStore
 from b1500_test_agent.catalog.corrections import station_mfcmus
@@ -47,8 +56,10 @@ from b1500_test_agent.models.results import (
 from b1500_test_agent.models.station import CorrectionCheck, CorrectionFreshness, LiveState, StationProfile
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_CARD
 from b1500_test_agent.service.common import TRIM_TARGET, approx_tokens, clip, status_for
-from b1500_test_agent.session import InstrumentBusy, Session
+from b1500_test_agent.session import FaultLatch, InflightMarker, InstrumentBusy, Session
+from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.session.routes import cleanup_scope
+from b1500_test_agent.transport.audit import NullAuditSink
 
 if TYPE_CHECKING:
     from b1500_test_agent.service.core import B1500Service
@@ -75,14 +86,84 @@ def config_status(report: ConfigReport) -> ConfigStatus:
     )
 
 
+INTERRUPTED_STEP = ("call safe_shutdown now: it runs the recovery cleanup of the interrupted transaction (every "
+                    "installed family) and archives its run; then load skill b1500-debug (runbook "
+                    "async-run-interrupted) and tell the human how long the outputs may have been on")
+"""The first next step when this resource's in-flight marker is stale or outputs are on while no run holds the
+instrument (``interrupted_run``)."""
+CONFIG_FIX_STEP = ("no measurement is possible until a human fixes config/local/ (b1500 config check); never edit it "
+                   "yourself")
+
+
 def status_invalid(svc: B1500Service, exc: InvalidConfigError) -> StationStatus:
-    """``station_status`` while the configuration is invalid: the problems, nothing else."""
+    """``station_status`` while the configuration is invalid (file reads only, no instrument I/O): the problems, and
+    what the state folder says, because outputs may be on whatever the configuration: the fault latch, this
+    resource's in-flight marker (stale: an interrupted transaction, call ``safe_shutdown``, which runs on the files
+    that load), the lock holder, a run holding the instrument and the other resources' markers. Without settings
+    that load (``ConfigLoader.shutdown_config`` is ``None``) the default state folder is read and the markers are
+    listed by file."""
     report = svc.config.check()
     backend = report.backend or "sim"
+    emergency = svc.config.shutdown_config()
+    notes = [f"configuration invalid: {exc}"]
+    steps: list[str] = []
+    fields: dict[str, Any] = {}
+    if emergency is not None:
+        session = svc.executor.session(emergency)
+        backend = emergency.backend
+        fault = session.fault_latch.get()
+        marker = session.inflight()
+        active = svc.executor.active_run(emergency)
+        holder = session.lock.holder()
+        stale = marker is not None and active is None and not session.lock.is_held()
+        fields = {"resource": session.transport.resource, "fault": fault, "inflight_marker": marker is not None,
+                  "lock_holder": holder, "active_run": active_run_status(active) if active is not None else None}
+        if fault is not None:
+            notes.append(f"FAULT LATCHED: {fault.reason}")
+        if active is not None:
+            notes.append(f"busy: {active.describe()}")
+        if stale and marker is not None:
+            notes.append(f"interrupted: {describe_marker(marker)}; outputs may be on")
+        elif marker is not None and holder is not None:
+            notes.append(f"in-flight marker held by pid {holder.pid} ({holder.adapter})")
+        others, other_step = other_marker_notes(session)
+        if others is not None:
+            notes.append(others)
+        if fault is not None or stale or active is not None:
+            steps.append(INTERRUPTED_STEP if stale or active is not None else (
+                "call safe_shutdown and load skill b1500-debug; only a human clears the fault (b1500 fault clear)"))
+        if other_step is not None:
+            steps.append(other_step)
+    else:
+        try:
+            state_dir = svc.config.base_paths().state_dir
+        except InvalidConfigError:
+            state_dir = None
+        if state_dir is not None:
+            fault = FaultLatch(state_dir, audit=NullAuditSink(), backend=backend).get()
+            markers = marker_files(state_dir)
+            fields = {"fault": fault, "inflight_marker": bool(markers)}
+            if fault is not None:
+                notes.append(f"FAULT LATCHED: {fault.reason}")
+            if markers:
+                notes.append("in-flight markers (default data folder): " + "; ".join(
+                    m.describe(state_dir) for m in markers) + "; outputs may be on")
+            if fault is not None or markers:
+                steps.append("tell the human now: outputs may be on and safe_shutdown cannot run until "
+                             "config/local/settings.yaml loads (b1500 config check)")
     return StationStatus(ok=False, status="error", error_code="invalid_config", **svc._envelope(backend),
-                         message=clip(f"configuration invalid: {exc}"), config=config_status(report),
-                         next_steps=[("no measurement is possible until a human fixes config/local/ "
-                                     "(b1500 config check); never edit it yourself")])
+                         message=clip("; ".join(notes)), config=config_status(report),
+                         next_steps=[*steps, CONFIG_FIX_STEP], **fields)
+
+
+def describe_marker(marker: InflightMarker) -> str:
+    """``run S… (pid 123, mcp, since …)``, or ``transaction T… (…)`` without a run: this resource's stale in-flight
+    marker for messages."""
+    what = f"run {marker.run}" if marker.run else f"transaction {marker.tx} ({marker.intent[:80]})"
+    details = [f"pid {marker.pid}" if marker.pid else None, marker.adapter,
+               f"since {marker.since.isoformat()}" if marker.since is not None else None]
+    shown = ", ".join(d for d in details if d)
+    return f"{what} ({shown}) never finished" if shown else f"{what} never finished"
 
 
 def module_checks(station: StationProfile, live: LiveState | None) -> list[ModuleCheck]:
@@ -263,6 +344,9 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
     status: ResultStatus = "ok"
     code: ErrorCode | None = None
     next_steps = ["list_recipes, then validate_plan with a pin map and a DUT profile"]
+    marker = session.inflight()
+    stale = marker is not None and active is None and not session.lock.is_held()  # read after the snapshot's lock
+    outputs_on = sorted(ch for ch, out in live.outputs.items() if out.output_on) if live is not None else []
     if fault is not None:
         status, code = "fault", "fault_latched"
         notes.append(f"FAULT LATCHED: {fault.reason}")
@@ -272,6 +356,17 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
         status, code = "busy", "instrument_busy"
         next_steps = [(f"get_run({active.run_id}, include=[progress]) follows the run; safe_shutdown cancels it; "
                        "live fields are from the last snapshot")]
+    elif stale and marker is not None:
+        status, code = "fault", "interrupted_run"
+        shown = f" (outputs on: channels {outputs_on})" if outputs_on else ""
+        notes.append(f"INTERRUPTED: {describe_marker(marker)}: its cleanup never ran, outputs may be on{shown}")
+        next_steps = [INTERRUPTED_STEP]
+    elif outputs_on and source == "fresh":
+        status, code = "fault", "interrupted_run"
+        notes.append(f"OUTPUTS ON while no run holds the instrument: channels {outputs_on} (a run that ended without "
+                     "its cleanup, or another program, left them on)")
+        next_steps = [("call safe_shutdown now: it zeroes and disconnects every output and verifies it; then load "
+                       "skill b1500-debug and tell the human which channels were on")]
     elif live_code is not None:
         status, code = status_for(live_code), live_code
         notes.append(f"live state unavailable: {live_error}")
@@ -295,9 +390,9 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
         interlock=interlock_label(backend, bundle.station, live, scenario_closed=(
             bundle.sim_scenario.interlock_closed if backend == "sim" and bundle.sim_scenario is not None else None)),
         instrument_errors=list(live.errors) if live is not None else [],
-        outputs_on=sorted(ch for ch, out in live.outputs.items() if out.output_on) if live is not None else [],
+        outputs_on=outputs_on,
         live=source, live_error=clip(live_error, 300) if live_error else None,
-        fault=fault, inflight_marker=session.inflight() is not None, lock_holder=session.lock.holder(),
+        fault=fault, inflight_marker=marker is not None, lock_holder=session.lock.holder(),
         config=config_status(bundle.report()), limits=limits_status(bundle),
         pin_maps={name: pm.certainty for name, pm in sorted(bundle.pin_maps.items())},
         dut_profiles={name: d.device_type for name, d in sorted(bundle.dut_profiles.items())},

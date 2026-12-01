@@ -3,8 +3,8 @@ run summary (blueprint 2.4, 2.6, 2.7, 5.1; v2 2.6, 2.10).
 
 ``RunManifest`` is written once to ``<run>/manifest.json`` at finalize; ``RunProgram`` is ``<run>/program.json``
 (the pulse/waveform program a run executed); ``RunSummary`` is what ``run_plan`` and ``run_confirmed_plan`` return;
-``AbortRequest`` is ``<state_dir>/abort.json``, written by ``safe_shutdown`` (any process) and consumed by the run it
-cancels (v2 2.6, ``session/abort.py``).
+``AbortRequest`` is ``<state_dir>/abort-<resource slug>.json``, written by ``safe_shutdown`` (any process) and
+consumed by the run it cancels (v2 2.6, ``session/abort.py``).
 """
 
 from __future__ import annotations
@@ -150,11 +150,12 @@ class FaultRecord(StrictModel):
 
 
 class AbortRequest(StrictModel):
-    """``<state_dir>/abort.json`` (blueprint v2 2.6): a request to cancel the running run, written by ``safe_shutdown``
-    of any process (MCP server, CLI), by the MCP server's shutdown hook or by the CLI's Ctrl-C. ``run_id`` names the
-    run it targets (``None`` = whichever run is running); a run ignores requests made before it started and requests
-    for another run. The run that honours it removes it after its verified cleanup (``consume``); the writer removes
-    it when no run took it (``withdraw``)."""
+    """``<state_dir>/abort-<resource slug>.json`` (blueprint v2 2.6): a request to cancel the running run of that
+    resource, written by ``safe_shutdown`` of any process (MCP server, CLI), by the MCP server's shutdown hook or by
+    the CLI's Ctrl-C. ``run_id`` names the run it targets (``None`` = whichever run is running); a run ignores the
+    request that was already in the file when it started (by identity, never by clock time) and requests for another
+    run. The run that honours it removes it after its verified cleanup (``consume``); the writer removes it when no
+    run took it (``withdraw``)."""
 
     id: str = Field(pattern=r"^[0-9a-f]{8,32}$")
     requested_at: AwareDatetime

@@ -45,7 +45,7 @@ from tests.integration.async_helpers import (
     run_events,
     wait_for,
 )
-from tests.integration.helpers import REPO_ROOT, World, make_world
+from tests.integration.helpers import REPO_ROOT, World, abort_files, make_world
 from tests.integration.test_async_cancel import abort_at
 
 BIN = Path(sys.executable).parent
@@ -166,7 +166,7 @@ def assert_long_run_invariant(world: World, run_id: str, base: str) -> Any:
         assert "DZ" in {r.mnemonic for r in log if r.seq > levels[-1].seq and r.outcome == "ok"}
     if sources:
         assert "CL" in {r.mnemonic for r in log if r.seq > sources[-1].seq and r.outcome == "ok"}
-    assert not marker_files(world.state_dir) and not (world.state_dir / "abort.json").exists()
+    assert not marker_files(world.state_dir) and not abort_files(world.state_dir)
     locks = world.state_dir / "locks"
     assert not locks.is_dir() or not any(p.suffix == ".json" for p in locks.iterdir()), "lock sidecar left behind"
     progress = progress_of(world, run_id)
@@ -297,6 +297,6 @@ def test_codex_style_kill_of_the_mcp_server_is_recovered_with_every_bus_safe(run
     assert detail.run is not None and detail.run.outcome == "aborted"
     if partial_rows(world, run_id):
         assert detail.data is not None and "PARTIAL" in detail.data.note
-    assert not marker_files(world.state_dir) and not (world.state_dir / "abort.json").exists()
+    assert not marker_files(world.state_dir) and not abort_files(world.state_dir)
     status = after.station_status(refresh=False)
     assert not status.inflight_marker and status.lock_holder is None and status.active_run is None

@@ -161,8 +161,10 @@ class VisaSettings(StrictModel):
     opens the VISA session, takes the exclusive lock (``exclusive_lock``), and unlocks and closes it at the end, so
     no process holds the instrument between calls. ``session: process`` is the ATV-13 fallback for a slow or
     unstable open: the session stays open for the process, the lock is still taken and released per transaction.
-    ``lock_timeout_ms`` is how long a lock request waits for another VISA client (EasyEXPERT, a second program)
-    before the call is refused as ``instrument_busy``.
+    ``lock_timeout_ms`` is how long a lock request waits for another VISA client on this PC (a second program)
+    before the call is refused as ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here).
+    ``resource`` names the instrument's lock, in-flight marker and abort file by its canonical spelling
+    (``session/lock.py``: ``GPIB0::17`` and ``GPIB0::17::INSTR`` are one instrument).
     """
 
     resource: str = Field(default="GPIB0::17::INSTR", min_length=1)
@@ -185,7 +187,8 @@ class PathSettings(StrictModel):
     """Runtime directories; relative paths resolve against the repository root (owner decision D1).
 
     ``data_root`` holds ``runs/`` and ``state/``; ``work_dir`` is the agent scratch area for ad-hoc analysis. The
-    environment variable ``B1500_DATA_DIR`` (tests and the M3 runner only) overrides ``data_root``.
+    environment variable ``B1500_DATA_DIR`` (tests and the M3 runner only; backend visa refuses it) overrides
+    ``data_root``; on visa ``b1500 doctor`` warns when ``data_root`` is not the clone's ``data/``.
     """
 
     data_root: str = Field(default="data", min_length=1)

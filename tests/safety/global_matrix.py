@@ -41,7 +41,6 @@ import shutil
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -115,8 +114,8 @@ POSITIONS = ("configure", "route", "pulse_on", "execute", "readback", "checkpoin
 
 INJECTED = ("keyboard_interrupt", "envelope_violation", "abort_request")
 """Faults that are not simulator faults: a Ctrl-C (SIGINT), a buggy body asking for a level beyond its envelope, and a
-cancel request (``safe_shutdown`` or ``b1500 shutdown`` from any process writes ``abort.json``; the run honours it at
-its next boundary, blueprint v2 2.6)."""
+cancel request (``safe_shutdown`` or ``b1500 shutdown`` from any process writes the resource's abort file; the run
+honours it at its next boundary, blueprint v2 2.6)."""
 
 RECOVERABLE_FORMS = ("cleanup_failure/once", "spgu_no_stop/once", "wgfmu_disconnect_fails/once", "bus_locked/once",
                      "abort_ignored/once", "selector_stuck/open")
@@ -500,7 +499,6 @@ class GlobalHarness:
     state_dir: Path
     run: MemoryRun = field(default_factory=MemoryRun)
     tx: Transaction | None = None
-    started: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @property
     def log(self) -> list[CommandRecord]:
@@ -511,7 +509,7 @@ class GlobalHarness:
 
     def transaction(self) -> Transaction:
         """The run's transaction with a synchronous ``RunControl`` that watches the abort file (as every run does)."""
-        watch = AbortWatch(self.session.abort_file, run_id=self.run.run_id, since=self.started)
+        watch = AbortWatch(self.session.abort_file, run_id=self.run.run_id)
         control = RunControl(run_id=self.run.run_id, mode="sync", abort=watch)
         return self.session.transaction(intent=f"global matrix {self.body.name}", envelope=self.plan.envelope,
                                         run=self.run, plan_id=PLAN_ID, control=control)

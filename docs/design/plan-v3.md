@@ -3,6 +3,8 @@
 > [register.md](register.md); index of the plans: [README.md](README.md). Paths under `tmp/` that it cites (research
 > reports, repros, briefs) were maintainer scratch and are not in the repository; each repro becomes a committed
 > regression test in the WP that fixes it.
+> Amended 2026-12-02 (WP30.21): phase 1b (WP30.21–30.32, §4, §5) from the review triage
+> [review-v3.md](review-v3.md), the owner's answers OD30-5…9 (§8) and the decisions D30-23…38 (§9).
 
 # v3 plan: correctness before M12, a truthful module layout, docs a newcomer can follow
 
@@ -39,6 +41,9 @@ surface or permission files.
 - **Owner answers (§8, 2026-11-27):** OD30-1 = S1 + S15 ★ on both harnesses; OD30-2 = push after every WP (until a
   lab clone exists, then at phase ends); OD30-3 = (b) the registry keeps the recipe lists. Everything else is decided
   in §9 (veto list).
+- **Phase 1b (added 2026-12-02):** a twelve-reviewer bug hunt ([review-v3.md](review-v3.md): 105 canonical items, 44
+  high/medium, 6 high) adds twelve sequential WPs 30.21–30.32 after 30.11 and before 30.12 (§4); their checkpoint is
+  the new minimum the lab PC runs at M12 (D30-23). Owner answers OD30-5…9 and decisions D30-23…38 in §8 and §9.
 
 ## 1. Verified findings
 
@@ -246,7 +251,43 @@ Sizes: S ≤ ½ day, M ≈ 1 day, L > 1 day of agent work (changed lines indicat
 | ~~30.10a Recipe-declared analysis methods~~ (dropped: OD30-3 = b) | 30.10 | C P4: `analysis.allowed` in each recipe (one-off migration script, not committed), methods keep `kinds`/`families`; `models/recipe.py`, `analysis/registry.py`, `catalog/registry.py`, `service/runs.py`, `devtools/skills/cards.py`, ~20 test call sites | committed test: the (recipe × method) applicability matrix equals the pre-migration fixture; `analysis/registry.py` names no recipe id (grep); recipe-check clean; gate | test · cookbook | none | M |
 
 **Checkpoint (end of phase 1):** gate green and CI green on both OS for the last phase-1 push before 30.11. This is
-the minimum the lab PC should run at M12.
+the minimum the lab PC should run at M12 (superseded by the phase-1b checkpoint, D30-23).
+
+### Phase 1b — review fixes before M12 (added 2026-12-02)
+
+Runs after 30.11 and before 30.12 (D30-23; OD30-8 = a), strictly sequential (D30-1), in the order of §5. Source: the
+review triage [review-v3.md](review-v3.md) (§1 the canonical items `T01`…`T105` the rows cite, §3 the additions to
+30.12–30.20, §4 the hardware checks). Every row: one commit, a progress row, the gate of the rules above, each
+confirmed repro a committed regression test that fails on the WP's parent commit, the two bug-pinning tests turned
+around (D30-24), no rule, limit, tier or guard weakened. 30.22 and 30.24 follow the owner's answers OD30-6 = (a) and
+OD30-5 = (b) (§8).
+
+| WP | Deps | Scope and files | AC (literal) | Tests · docs | Acceptance | Size |
+|---|---|---|---|---|---|---|
+| **30.21 Emergency stop and state location without a valid configuration** | 30.11 | `config.py` (a shutdown bundle: settings + station when it parses, else settings; names the broken files), `service/{shutdown,core,status}.py` (fresh-process `safe_shutdown` and in-flight recovery on that bundle: global `AB`/`SPP`/`DZ`/`CL` + the families the station lists; `station_status` on an invalid config still reports latch, markers, lock holder and "outputs may be on: safe_shutdown"; own stale marker or `outputs_on` without an active run → not `ok`, new `error_code` `interrupted_run`, next step `safe_shutdown` + runbook; an R-FAULT-01 block's next steps = `safe_shutdown`, then `b1500-debug`; message by outcome, `cancelled_run` only for `cancelled`), `session/abort.py` (no wall clock: the request present at run start is ignored by identity, every later one honoured; `abort-<resource slug>.json`), `adapters/mcp_server.py` (`reason: str = ""`), `paths.py` + R-CFG-01 (`B1500_DATA_DIR`/`B1500_HOME` refused on visa; doctor WARN when visa `paths.data_root` ≠ default), `session/lock.py` (`resource_slug` of the canonical GPIB form), locked-bus texts in `transport/visa.py`, `catalog/executor.py`, `service/probe.py` (another VISA client on this PC; EasyEXPERT on the B1500A is not detected), `tests/visa_loop/helpers.py` (data dir inside the temp repo root) | `uv run pytest -q tests/safety/test_shutdown_invalid_config.py tests/integration/test_station_status_interrupted.py tests/unit/test_abort_identity.py tests/unit/test_state_location.py`: r3 (killed async run + broken `pinmaps/draft.yaml`, fresh process → `safe_shutdown` verifies, marker gone; `station_status` reports the marker); r3b (valid config → status not `ok`, next step `safe_shutdown`); R-FAULT-01 block → `next_steps[0]` names `safe_shutdown`; clock 10 min behind → same-server `safe_shutdown` ends the run `cancelled`; a completed run is not called cancelled; visa + `B1500_DATA_DIR` → blocked; `GPIB0::17` and `GPIB0::17::INSTR` share one slug; MCP `safe_shutdown({})` returns an envelope and is audited; T3: latch set between plan phase and lock → refused, zero source commands; `tests/integration/test_service_vertical.py` refusal test turned into the r3 recovery; all fail on the parent commit; `uv run pytest -q tests/safety tests/integration/test_shutdown_paths.py`; `uv run b1500 dev mcp-smoke --config .mcp.json --async`; gate | new tests · `safety-model.md` shutdown/latch lines (behaviour) | none (S15 ★ in 30.20 drives both shutdown paths) | L |
+| **30.22 DUT envelope over every bound terminal** | 30.21, OD30-6 | `rules/builtin/limits.py` R-DUT-01 walks `plan.binding.roles`: every bound terminal (GNDU, `cmu_low`) described or block; GNDU terminal `max_abs_i` vs the summed returning compliances, MFCMU Low vs the MFCMU entry; co-wired pads (after `norm_channel` and switch inputs; GNDU excepted) → smallest envelope over the pads (also R-PULSE-02, R-CMU-01; `config check` warns); per OD30-6 the opposite-polarity term (\|Icomp\| + 12 % of the lowest covering range, EX p354 (4-60)) and optional `DutProfile.pairs` (\|Va − Vb\| worst case, confirm `dut_envelope`); device type outside `recipe.device_types` → confirm `dut_type`; `catalog/kinds/cmu_measure.py` MFCMU `max_abs_v = dc_max + √2·ac_max`; `rules/builtin/cmu.py` comment + "nominal AC current" label; `rules/builtin/route.py` (direct binding to channel N recorded on `RSU<x>.inputs.smu` while the plan routes via `RSU<x>` → block; Kelvin roles via `rsu` → block; R-ASU-01 refuses `pulse_only` DC ranges, compares `norm_channel`); `models/sources.py` + R-PULSE-02/03 (`|base| ≥ |peak|` → `soft_pulse`); `transport/sim/devices/circuit.py` peak \|V\| per wired terminal (and pair) for the oracle; example DUT profiles only as OD30-6 says | `uv run pytest -q tests/safety/test_dut_envelope_coverage.py tests/sim/test_terminal_oracle.py tests/unit/test_rules_route_alias.py`: p8 (source on GNDU at 10 µA, drain Icomp 1 mA → `dut_envelope`), p9/p1b (undescribed source/bulk → block), shared-gate-bulk `vg_stop=2.9` → `dut_envelope` (bulk 1 V), alias (`wgfmu.pulsed_iv`, `bulk: 4` on RSU201's input) → blocked, zero source commands, p2 (250 mVrms on −3..3 V at 3 V) → `dut_envelope`, `fefet-generic` for `mosfet.idvg` → `dut_type`, R1-9/R1-10 cases, p5 pairs case if OD30-6 (iii) = a; oracle matrix over example and adversarial pin maps (shared channel, GNDU pads, RSU inputs): tier `ok` ⇒ every simulated terminal within its envelope; one table case per never-run defence branch (R11-10); all fail on the parent commit; `uv run pytest -q tests/integration/test_plan_goldens.py` (every changed tier/reason listed and justified in the row); `uv run pytest -q tests/safety`; gate | new tests · `safety-model.md` R-DUT-01 row + residual "voltage compliance has no opposite-polarity limit" | none if shipped example tiers hold (test); else the changed scenario's S-run joins 30.20 | L |
+| **30.23 Mainframe state between runs** | 30.22 | every reading kind sets the time-stamp mode it parses (`TSC 0`, or `TSC 1` where it reads stamps): `smu_staircase`, `smu_spot`, `smu_pulsed`, `smu_search`, `spgu_train` reads, … (or once in `catalog/blocks.py`); persistent SMU settings set explicitly for the plan's channels at setup (series resistor off, range mode, ADC zero, filter, `HSS`, `WAT`, `PAD`, `TM` to the PG p180 (2-92) Table 2-13 initial values; builders in `driver/flex/` with PG citations; never `*RST`); pre-execute snapshot reads `*LRN? 53/54/56/57` and the manifest records them; `transport/sim/state.py` persists FMT/TSC/ADC/AIT/AZ/filter/SSR/RM/WAT/PAD/TM/HSS per resource (not per scenario); sim fault `dirty_mainframe` (lab MATLAB leftovers `FMT 21`, `TSC 1`); `session/cleanup.py` after `AB` on a pending measurement: read the partial block (short timeout, archived in `raw/`) or device-clear before the first query | `uv run pytest -q tests/visa_loop/test_mainframe_state.py tests/sim/test_sim_mainframe_persistence.py`: R2-1 (`mosfet.id_t_sampling` then `mosfet.idvg` on one visa-loop bus → both `completed`, data equal to a fresh bus), `carry.py` (one sim service) same, every (setter kind × reader kind) pair on one bus, `dirty_mainframe` → every reading kind completes with fresh-bus data, manifest holds the `*LRN?` readback, read timeout then cleanup → attempt 1 logs no misparsed error; all fail on the parent commit; `uv run pytest -q tests/visa_loop tests/integration/test_plan_goldens.py tests/integration/test_data_goldens.py` (FLEX previews change by the normalisation lines only, listed); gate | new tests · `driver/AGENTS.md` one line | none (graders read no FLEX) | L |
+| **30.24 Consent summary and run admission** | 30.23, OD30-5 | `rules/tiers.py` (SMU pulse channels show the level span, e.g. `pulse 0->-2.5..2 V`; per OD30-5 sync plans show `~5 s 101 pts`), `catalog/executor.py` (binding per OD30-5), `rules/builtin/cmu.py` (R-CORR-01 at pre-execute blocks when the newest usable record is older than `max_age_h` at the real time); tests for E5 (stored plan with a far `expires_at` → `plan_expired`), E6 (plan on sim, run on visa → refused), R-IL-01 end to end (lowered `required_above_v`, sim interlock open → `blocked_by_rules`, zero source commands) | `uv run pytest -q tests/unit/test_summary_information.py tests/integration/test_consent_binding.py tests/integration/test_admission_checks.py`: r1b (plans A and B → different summaries; B with A's text → `summary_mismatch`), basic.pulsed_spot levels −0.9/+0.5 → span shown; property test: perturbing each envelope-relevant field of every recipe example (level sign, second level, points/step/hold of sync plans, duration) changes the summary or the field is on an explicit not-shown list; a 31 h old correction at run time → blocked; E5/E6/R-IL-01; all fail on the parent commit; `uv run pytest -q tests/integration/test_plan_goldens.py` (changed summaries listed); gate | new tests · `safety-model.md` tiers paragraph | if summaries change for shipped recipes: the scenarios whose graders read summary text run once in 30.20 (cost per the 2026-11-26 reports) | M |
+| **30.25 Human-only commands, recipe status and hook integrity in the core** | 30.24 | `adapters/cli/{core,config}.py`: `fault clear`, `config init`, `config adopt` refuse without an interactive terminal or with an agent marker (one helper shared with `update._guard`; test seam as `run --confirm`); `catalog/registry.py`/R-REC-01: `hw_validated` honoured only with a reviewed `validation/hw/<id>.yaml`, `result: pass`, `recipe_sha256` = current definition digest, else `sim_validated` + warn naming the record; `devtools/update.py` refuses while a lock is held, a marker exists or the latch is set (file reads); `scripts/hooks/b1500_guard.py` (tightened only) blocks Write/Edit of `validation/hw/*.yaml` with a reviewer, `tests/fixtures/hw/**`, `scripts/hooks/**`; `devtools/harness.py` `harness init --check` compares the hook with `git show HEAD:scripts/hooks/b1500_guard.py` and flags other files in `scripts/hooks/`; `doctor` WARN on untracked/modified files outside `work/`, `data/`, `config/local/` on visa; `manuals/search.py` `status` compares each document's stored source sha256, `manual build` refuses an edition mismatch unless `--accept-edition`; `.claude/settings.json`/`.codex/**` only per OD30-7 | `uv run pytest -q tests/adapters/test_human_only_terminal.py tests/safety/test_recipe_status_record.py tests/adapters/test_update_idle.py tests/adapters/test_guard_hook.py tests/adapters/test_hook_integrity.py`: each human-only command refused with a marker or without a TTY, runs with the seam; `promote_status.py` on the visa loop (status edited, no record → `needs_confirmation ['first_hw_run']` + warn; synthetic reviewed matching record → `ok`); update refuses with a held lock/marker/latch; hook blocks the three edit classes; `harness init --check` fails on a planted `scripts/hooks/json.py` and a changed hook; all fail on the parent commit; `uv run pytest -q tests/unit/test_recipe_check_promotion.py tests/safety/test_refusals_open_no_bus.py`; `uv run b1500 dev harness qualify --up-to 0` (free); gate | new tests · `safety-model.md` "hold even in bypass modes" → literal spellings + terminal check; residual for Codex writes | none | M |
+| **30.26 Unfinalized runs and the run start record** | 30.25 | `catalog/{executor,running}.py`, `session/{inflight,runner}.py`, `archive/store.py`: `run.json` written atomically at transaction start (plan id, approved summary, tier, `confirmed_via`, dut_instance, label, client, identity, inventory, config file hashes); the marker is rewritten `finalizing` (run id, cleanup report) at exit and removed only after manifest + index line exist; a `finalizing` marker never blocks (cleanup verified) and is swept by the next transaction, `safe_shutdown` and `list_runs` (also after `orphan_finalize_failed`, a missing plan file, a failed index append → `ensure_indexed`); `_finalize_orphan` builds the manifest from `run.json`; `get_run` text truthful; `record_run` of the correction store inside the transaction; `_flush_rows` keeps rows on failure, retries, reports `write_failures` in flags | `uv run pytest -q tests/integration/test_unfinalized_runs.py tests/integration/test_orphan_record.py`: child `os._exit(9)` in `write_table` (sync and async) → next `safe_shutdown` finalizes `aborted`, `list_runs` lists it, rows kept from raw/partial; r6 (re-validated as blocked after the kill) → manifest tier `needs_confirmation`, approved summary, dut_instance and identity present; the four dead ends of R12-2 swept; correction store written under the lock (probe `[True]`); injected append failure → no gap in `partial.csv`; all fail on the parent commit; `uv run pytest -q tests/integration/test_run_lifecycle_interrupts.py tests/safety/test_async_recovery.py tests/safety/test_inflight_per_resource.py`; gate | new tests · runbook text in 30.20 | none (S15 in 30.20) | M |
+| **30.27 Archive files and readers** | 30.26 | `analysis/dataset.py` (`data.csv`, `preview.csv`, `data.npz` via `fsio` temp + replace), `archive/{runfiles,store}.py` (JSON run files via `fsio.atomic_write_json`; manifest `table_rows`; JSONL readers decode per line, skip undecodable lines, split at `\n` only: `store.py`, `dataset.py`, `archive/audit.py`, `service/runs.py`), `models/plan.py` (`label` printable like `dut_instance`; `safe_shutdown` reason too), `transport/audit.py` (daily sink via `fsio.append_line`), `service/runs.py` (`load_run` checks `table_rows`; `analyze_run` refuses a short table and names a non-`completed*` outcome in message and flags; `get_run` degrades per section; `list_runs(status)` validated; `RunIndexEntry.backend`/`simulated`), `tests/fixtures/runs/v3/` one anonymised sim run + load/analyse/annotate test | `uv run pytest -q tests/integration/test_archive_robustness.py tests/integration/test_stored_run_compat.py`: `OSError 28` at 60 % of `data.csv` → no truncated table published, `analyze_run` refuses; torn multi-byte index line → next `run_plan` completes, `list_runs` works; U+2028/newline/U+202E label refused, an old index line with U+2028 still lists; torn `quality.json` → `get_run` summary + error line; typo status refused naming the literals; entries carry `backend`; all fail on the parent commit; `uv run pytest -q tests/integration/test_archive_concurrency.py tests/integration/test_data_goldens.py` (goldens unchanged); gate | new tests | none | M |
+| **30.28 WGFMU status, events and fallbacks** | 30.27 | `driver/wgfmu.py` (`DONE` → keep polling until `COMPLETED` or the counted values are complete, bounded); sim and fake ABI emit `DONE` for some polls and an `ABORTED` fault; `session/wgfmu_phase.py` `read_live` and cleanup step 3 follow `flex_during_phase` (close → reopen + lock); visa-loop mode where an open unlocked link refuses the library session; WGFMU safety/recovery/shutdown matrices over both `flex_during_phase` and both `visa.session` values; `rules/builtin/pulse.py` `_wg_events` (no overlapping measure events in a pattern incl. range events' 10 ns window; averaging changes ≥ 100 ns apart, WG p126 (4-56); range events refused when count > 1); `wgfmu.points` per run = per execution × executions; `catalog/waveforms.py` `table` gets a 0 V lead/tail when its first/last level is non-zero; `wgfmu_waveform` SMU bias after `initialize`; sim clips per 5 ns sample before averaging and flags a window holding a clipped sample; threshold unchanged with `TODO(verify)[L8.A12]`; parity cases generated from the sim's error-code table | `uv run pytest -q tests/unit/test_wgfmu_done_status.py tests/safety/test_wgfmu_flex_close.py tests/sim/test_wgfmu_rule_parity.py tests/unit/test_wg_events.py`: DONE then COMPLETED with a late count → run completes; `close` with a refusing link → `read_live` and `safe_shutdown` verify; repros B (averaging 50 ns apart) and C (overlap) blocked at validation; every sim code has a parity case or a named exemption; table starting at 1 V gets a lead from 0 V; partly clipped window flagged `V`; all fail on the parent commit; `uv run pytest -q -m wgfmu tests/wgfmu_abi`; gate | new tests · nested `transport/wgfmu/AGENTS.md` if a rule changes | none | M |
+| **30.29 SMU readback on hardware: timeouts, aborts, MFCMU zero** | 30.28 | `catalog/kinds/smu_{staircase,search}.py`, `smu_qscv.py` (read timeout adds a per-point ranging allowance for auto/limited-auto channels, constant with `TODO(verify)[L2.A3, L4.A4]`; HS ADC auto treated as unknown; on `TransportTimeout` the partial block is read and archived), `driver/parser.py` + kinds (with `FMT 1,1` after an automatic abort the source slot accepts the dummy value with status `V`/`W`/`E`, source columns get NaN, `TODO(verify)[L3.A6]`), `session/cleanup.py`/`driver/ops/cmu.py` (`DCV 0`/`ACV 0` to every MFCMU the transaction drove, whatever `LOP?` says), `smu_sampling.py` (monotonic offsets), interval < 2 ms → warn finding naming the forced fixed range + HS ADC (PG p474-475 (4-156)), sim quantises at that range | `uv run pytest -q tests/visa_loop/test_slow_sweep.py tests/unit/test_post_abort_source.py tests/unit/test_cmu_zero_always.py tests/unit/test_sampling_monotonic.py`: `slow.py` (sim ×70, 1001 pts short) → completes or fails with the partial block in `raw/`; FMT 1,1 abort fixture with a `V` source element → `completed_with_flags`, `data.csv` written, NaN source; driven MFCMU reading `00` → `DCV 0`, `ACV 0` sent; clock step in host-time fallback leaves `t_s`; 0.5 ms sampling → warn; all fail on the parent commit; `uv run pytest -q tests/visa_loop tests/integration/test_data_goldens.py`; gate | new tests | none | M |
+| **30.30 Configuration robustness** | 30.29 | `config.py`: an invalid pin map or DUT profile disables that name with a warning (R-PIN-01/R-DUT-01 block plans using it); `config adopt` checks the candidate bundle in memory, writes nothing when invalid; YAML 1.2-core int/bool resolvers (no `0NN`, no sexagesimal, `yes/no/on/off` strings); separate non-UTF-8 vs syntax messages (line, column); `config check` warnings for stray `*.yml`/`*.YAML`/unscanned files, envelopes above the hard limit or module spec, pulse width > 1 s, AC above the policy hard band; WARN for `visa.exclusive_lock: false` and `claude_require_user_interaction: false` on visa; `fsio.atomic_write_text` for `config._write_text` and sim state; `models/station.py`: duplicate RSU index, one SMU on several From-SMU inputs, `rest: open` with a recorded SMU input refused; one-channel modules: channel ∈ {slot, slot·100+1}; `ModuleSlot.width` (2 for HP/HC/HVSMU; overlaps and slot 10 refused) | `uv run pytest -q tests/unit/test_config_robustness.py tests/unit/test_station_validation.py`: `mosfet-4t - Copy.yaml`, a UTF-16 file, an unrenamed `x.example.yaml` → config valid with a warning, other plans validate; `gate: 010` not read as 8; `ttl_h: 1:30` refused; adopt of a pin map naming an undeclared switch refused, no file written; `r3_dup` refused; channel 302 refused; HPSMU at slot 10 refused; all fail on the parent commit; `uv run pytest -q tests/unit/test_config.py tests/adapters/test_cli_bootstrap.py`; `uv run b1500 config check` on the examples unchanged; gate | new tests · `config/README.md` (30.19) | none | M |
+| **30.31 Analysis gates** | 30.30 | `analysis/quality.py` (σ = 0 or < 5 distinct levels on a non-constant curve → "not estimable" → refuse; verdict `limited` when the primary column is below `MIN_SNR`; dummy rows after a `WM` abort counted `aborted`, verdict `limited` "compliance stop"), `analysis/common.py` (transfer methods need ≥ 2 decades of \|Id\| above the floor, knowledge 01; warn on a monotone decay from the first point; `floor_limit` over the whole off branch), `analysis/reliability.py` (jump = robust MAD multiple + persistence; noise-dominated records allow only compliance/threshold criteria, with a warning; constants `TODO(verify)[L9.A7]`), `analysis/mosfet.py` (SS window spans ≥ 1 decade; warn below ln10·kT/q, 300 K default; decade span reported), `analysis/registry.py` `_reference` (different backends refused; different DUT profile, pin map or geometry warned/refused; `simulated` when either run is), `analysis/{stress,nvm}.py` read shifts with `subtract_half_vd=False`, `analysis/resistor.py` n < 7: slope vs its standard error; `tests/unit/test_analysis_quality.py:79` turned around | `uv run pytest -q tests/unit/test_analysis_null_cases.py tests/unit/test_analysis_two_run.py`: `tbd.py` (50 floor records → 0 breakdowns), `zero.py`/`synth_transfer.py` (open device → no `ok` Vth/gm), `ss_mc.py` (2 mV/2 % → median within ±10 % of 70 mV/dec, none < 59.5 without a warning), `mixed.py` → refused, `short.py` (abort at point 1 → verdict `limited`, `resistance` ok), `hci.py` (linear extrapolation → ok), `floor_dbg.py` (no `exact` Ioff on a floor), 5-point open probe → `lower` open; all fail on the parent commit; `uv run pytest -q tests/integration/test_data_goldens.py tests/integration/test_recipes_*.py -k analysis`; R4's six lab CSVs keep Vth 0.349/0.382 V (row); gate | new tests · knowledge text already says it | none (sim Vth unchanged by goldens) | L |
+| **30.32 Bring-up ledger and evidence** | 30.31; before 30.14 | `devtools/update.py` (names untracked files an incoming commit adds and whether their bytes are identical); `bringup_verify.py` (before the station is adopted, an `inventory` FAIL is "expected, see L0.A4/A5"; step specs gain optional `params`, `pin_map`, `outcomes_required`; a run id serving another step refused unless `reuse`; runs must start after the preceding P-step; `reverify` accepts a human disposition entry; records compare the definition digest stored at run time); `bringup_ledger.py` (E steps owed after a break listed by `next`/`status`, a `check` gap until done or waived by a human word; steps after a pending reconfirm refused; `order_problem` counts stages signed by reviewed records; `fsync` on append; human-only `bringup check --repair-tail` (terminal, no marker) drops only an unparseable final line after showing it); `service/evidence.py` (probe records registered by sha256 in CLI-written state; verifiers accept only registered records); `adapters/cli/bringup.py` (actor `human` only from a terminal without markers); `bringup.py` (records keep a sha256 of the serial, model and firmware in clear); `steps.yaml` data keys for these checks + new step ids of §4 (D30-35) | `uv run pytest -q tests/integration/test_bringup_evidence.py tests/adapters/test_update_untracked.py tests/integration/test_bringup_ledger_repair.py`: scratch OD-7 round trip (identical untracked record → named, "identical"); copied example vs lab-like inventory on the visa loop → L0.A2 passes as expected, L0.A5 fails until adoption; one `zero_check` run cannot pass L1.A4, A5 and A6, L1.A6 needs `aborted`/`cancelled`; break without E steps → listed, `check` gap; `done L1.A4` with L1.P1 pending → refused; lost ledger + reviewed records → stage signed; status-only recipe edit → older runs still draft; torn tail: refused without a terminal, with the seam only the last line dropped, chain intact; `env -u CLAUDECODE` without a terminal → not `human`; all fail on the parent commit; `uv run pytest -q -m "rehearsal and not hardware and not acceptance"`; `uv run pytest -q tests/acceptance/test_s17_bringup.py`; gate | new tests · `validation/hw/README.md` serial line | none (S17 offline + rehearsal) | L |
+
+**Checkpoint (end of phase 1b):** gate green and CI green on both OS for the push of 30.32. It replaces the phase-1
+checkpoint as the minimum the lab PC runs at M12 (D30-23).
+
+**Additions to 30.12–30.20** (review-v3 §3): 30.13 response-budget invariant over every recipe and over
+`validate_plan` (T70), `empty_parameter_set_mark = "fail_at_collect"` (T102); 30.14 moves the bring-up code 30.32
+fixed and the update guard 30.25 added (pure move); 30.15 `FORMATS` without `5` (T89), analysis consistency (T96);
+30.16 a read-only `doctor` WARN on Windows for AC standby/hibernate and USB selective suspend (T41); 30.19 the
+non-agent docs of T34, T39–T42, T50, T51, T85 (a–d) (and T09 only if OD30-6 (iii) had been b); 30.20 the agent-read
+text of D30-35 (`steps.yaml` order and split for T36, stage texts for T35, T37–T39, T42, T85 (e), runbook
+`async-run-interrupted` for T17 and T40, the stage `TODO(verify)` lines of review-v3 §4) and T101's data point in the
+register's ATV-8 row.
 
 ### Phase 2 — maintainability
 
@@ -278,7 +319,11 @@ the minimum the lab PC should run at M12.
 ```text
 30.1 ─► 30.2 fsio ─► 30.3 seam ─► 30.4 fail-closed ─► 30.5 marker/resource ─► 30.6 lifecycle ─► 30.7 shutdown
      ─► 30.8 summary+guard ─► 30.9 digest ─► 30.9b ledger hashes ─► 30.10 promotion-ready ══ phase-1 checkpoint ══
-     ─► 30.11 selection ─► 30.12 retire ─► 30.13 invariants ─► 30.14 bringup/+deploy/ ─► 30.15 hygiene
+     ─► 30.11 selection
+     ─► 30.21 stop/state ─► 30.22 envelope ─► 30.23 mainframe ─► 30.24 consent ─► 30.25 human-only/status
+     ─► 30.26 unfinalized ─► 30.27 archive ─► 30.28 WGFMU ─► 30.29 SMU readback ─► 30.30 config
+     ─► 30.31 analysis ─► 30.32 bring-up ══ phase-1b checkpoint ══
+     ─► 30.12 retire ─► 30.13 invariants ─► 30.14 bringup/+deploy/ ─► 30.15 hygiene
      ─► 30.16 gate+profile ─► 30.17 tests/support ─► 30.18 status docs ─► 30.19 as-built docs ─► 30.20 close
 ```
 
@@ -290,6 +335,11 @@ built in E2 use the new digest) and both before M12. Phase 2 starts with 30.11 s
 dead-glob test; 30.12 before 30.13 (E1 must not trip `PLAN_TOTALS`); package moves (30.14) before hygiene (30.15),
 the gate (30.16, which names deploy paths) and the test package (30.17, last code change, so moved helpers are final).
 Docs after code so they describe the final shape; agent-read text last so acceptance runs once.
+
+**Why phase 1b sits there (added 2026-12-02).** Emergency stop first (T01 leaves outputs on); then the two device-risk
+WPs (T02, T03); consent and the trust boundary next; data loss; then hardware-path fixes; analysis and bring-up last
+but before 30.14 moves the `bringup*.py` modules. All of it before M12 and before the phase-2 moves (OD30-8 = a), so
+the moves carry fixed code and the lab PC starts M12 on the phase-1b checkpoint.
 
 **Parallelism:** none (D30-1, v2.1 precedent: one checkout, shared files such as `transaction.py`, `executor.py`,
 layering test, `selection.py`). 30.8 and 30.9 could run beside 30.2–30.7 in a worktree, but the gain (~1 day) does
@@ -309,6 +359,10 @@ files and, from 30.16, `--quick` (≈ 1 min). Throw-away-clone suites only in 30
 | **Total** | **≈ 4.0 USD, 4 sessions, ~4.3 min** | **≈ 3.7 M input (≈ 93 % cached), 4 sessions, ~8 min** | |
 | Contingency | S1 re-run ≤ 0.54 USD | S1 re-run ≤ 0.33 M | functional rule: one logged re-run |
 | If the installed harness ≠ `validated.yaml` | qualify T1 ≈ 0.67 USD | qualify T1 ≈ 0.40 M | v2.1 practice |
+
+Phase 1b may add to this list (review-v3 §2): the scenarios whose graders read summary text once 30.24 changes the
+summaries (OD30-5 = b), and a changed scenario if 30.22 moves a shipped example's tier (its test keeps them; OD30-6 =
+a raises the example source/bulk limits so S1 keeps its tier).
 
 Not run, with the offline evidence that replaces it: S17 (pure package move; rehearsal test walks all 204 steps
 through the CLI, S17 graders offline; Claude Code S17 is an owner-accepted headless limitation), S14 (runner
@@ -340,7 +394,8 @@ the batch stops (runner) and the orchestrator waits for the owner.
 
 **Must not change (looks odd or heavy, carries weight):** the safety core and its semantics (cleanup order and
 survival, fault latch station-wide, guard before every source write, 42 V / 100 mA ceiling, policy soft ≤ hard ≤
-ceiling, tiers and the summary text the human approves, rule registration order, raising rule = block), rule *and*
+ceiling, tiers and the summary text the human approves (amended once by OD30-5 = b in 30.24: the SMU pulse level span
+and the sync plans' duration and points), rule registration order, raising rule = block), rule *and*
 guard both enforcing limits (R-RSU-01 + guard), exactly 10 MCP tools with their budget, human-only commands and the
 permission files and hook (owner decision only), the per-transaction bus and per-resource OS lock, the non-daemon run
 worker, `EnvelopeViolation` not a `B1500Error`, simulator independence (no shared code with driver/catalog; keep its
@@ -426,6 +481,56 @@ restored the pre-crash setting once the human had cleared the latch.
   `data/state/autocal-restore-<resource>.json`; restored once, never while a fault is latched). The same rule covers
   an asynchronous run's own unverified cleanup, which left auto-calibration off in the same way.
 
+**OD30-5 — Consent binding and the summary text (review-v3 T07, T08; added 2026-12-02).** The consent is the echo of
+a summary that omitted sync points, step, hold and duration and the pulse polarity, so another plan could run on the
+same text (re-run in the review).
+- (a) Pulse span only (T08); golden summaries change for mixed-sign pulses; T07 documented as a residual.
+- (b) (a) + the summary states what makes plans differ: sync plans show `~5 s 101 pts` in the head (as async shows
+  `async ~9 min`); a property test keeps it so. Every sync golden summary changes once.
+- (c) (b) + one run per confirmation: a confirmed summary is consumed by its run; the next die re-validates.
+- **Owner answer (2026-12-02): (b)** — the summary shows the SMU pulse level span and, for synchronous plans, the
+  duration and points; WP30.24. The §7 "summary text the human approves" is amended once accordingly; the scenarios
+  whose graders read summary text join 30.20's acceptance.
+- Triage recommendation (b): it closes the proved hole while the harness still prompts on every `run_confirmed_plan`
+  call (replay stays human-gated, v1 D3) and a die batch keeps one validate per plan.
+
+**OD30-6 — What a DUT envelope promises (review-v3 T02, T09, T10; added 2026-12-02).** (i) GNDU return: the summed
+compliances returning through a GNDU terminal vs its `max_abs_i`; (ii) opposite polarity: \|Icomp\| + 12 % of range
+(EX p354 (4-60)); (iii) terminal pairs (`DutProfile.pairs`, optional).
+- (a) All three as `dut_envelope` confirms; the example profiles' source/bulk `max_abs_i` raised to cover the default
+  compliances (a reviewed example edit) so S1 and the goldens keep their tiers; lab profiles are set by the human at
+  L0.P3.
+- (b) (i) and (ii) as warnings only (no tier change); (iii) residual.
+- (c) None; all three written as residuals in `safety-model.md`.
+- **Owner answer (2026-12-02): (a)** — GNDU return, opposite-polarity margin and optional terminal pairs as
+  `dut_envelope` confirms; example source/bulk limits raised so S1 keeps its tier; WP30.22 as written (L).
+
+**OD30-7 — Harness permission files (owner only; review-v3 T20, T22, T23, T43, T78, T83; added 2026-12-02).**
+(1) hook args `-I -B`; (2) deny `Edit(scripts/hooks/**)`, `Edit(validation/hw/**)`, `Edit(tests/fixtures/hw/**)`; (3)
+narrow `Bash(uv run b1500 manual *)` to `search`, `page`, `toc`, `status`; (4) deny `bringup check --repair-tail`;
+(5) after L10, mirror the Bash allow/deny as `PowerShell(...)` if Claude Code uses that tool on the lab PC; (6)
+`.codex/rules/b1500.rules` forbid the `--frozen`, `env …`, `.exe` and `--project` spellings of the human-only
+commands.
+- (a) Approve (1)–(4) and (6) now, (5) after L10. (b) Approve (1) only. (c) None: the core checks of 30.25 only.
+- **Owner answer (2026-12-02): (a)** — the orchestrator applies (1)–(4) and (6) to the permission files before
+  WP30.25 (no work package edits them), (5) after L10; the core checks of 30.25 stay the hard part.
+
+**OD30-8 — M12 date and the order (OD30-2 follow-up; added 2026-12-02).** Phase 1b adds about 15 agent-days before
+30.12.
+- (a) M12 after phase 1b; the order of §5. (b) M12 sooner: a minimum set first (30.21, 30.22, 30.23, 30.25, 30.26,
+  30.32) plus an early agent-text batch, the rest after 30.20. (c) Phase 2 first (30.12–30.20), then phase 1b.
+- **Owner answer (2026-12-02): (a)** — all of phase 1b before M12, then 30.12–30.20.
+
+**OD30-9 — OD-7 record transfer round trip (review-v3 T34; added 2026-12-02).**
+- (a) The lab commits on `lab/bringup-<date>` and pushes; the maintainer merges into `main` the same day; the lab
+  returns to `main` and runs `update`. (b) The lab copies only (no push credentials); the maintainer commits; the lab
+  deletes its copies before `update`, which names them and says whether they are identical. (c) Records stay on the
+  lab PC until M12 ends.
+- **Owner answer (2026-12-02): (b)** — the lab copies the records, the maintainer commits them, `update` names
+  identical copies (WP30.32 messages, WP30.19 deployment text).
+
+No owner veto of D30-23…38 (2026-12-02).
+
 ## 9. Decided here (veto if you disagree)
 
 - **D30-1** Sequential WPs in the main checkout on `main`, no branch/worktree, one commit per WP; log
@@ -459,3 +564,37 @@ restored the pre-crash setting once the human had cleared the latch.
   than `pyproject.toml` (checked 2026-11-27): delete exactly those two paths (`rm -rf build
   src/b1500_test_agent.egg-info`). Never `git clean -X`: it would also delete `config/local/`, `data/`, `.venv` and
   `.mcp.json`.
+
+Decisions of the review triage (2026-12-02, [review-v3.md](review-v3.md) §7; no owner veto):
+
+- **D30-23** Phase 1b = WP30.21–30.32 after 30.11 and before 30.12; its checkpoint is the new M12 minimum.
+- **D30-24** Tests that pin a bug are turned around, never deleted: `test_safe_shutdown_without_any_valid_config_refuses`
+  → the fresh-process recovery test (30.21); `signal_to_noise(values, 0.0) is None` → σ = 0 is "not estimable" (30.31).
+- **D30-25** Persistent instrument settings are set explicitly at setup and recorded (`*LRN?`); no refusal mode, no
+  `*RST` outside kind `system` (R2 Q1). The simulator keeps one mainframe per resource across scenarios (R11 Q2).
+- **D30-26** `safe_shutdown` and the recovery run from a fresh process on settings (+ station when it parses); one
+  invalid pin map or DUT profile disables only that name (R5 Q3, R6 Q1).
+- **D30-27** Co-wired pads → smallest envelope of the pads (R6 Q2); an SMU bound directly while cabled to an RSU input
+  of the plan's route → block (R3 Q1); device type outside the recipe's list → confirm `dut_type` (R5 Q4).
+- **D30-28** MFCMU envelope books \|DC\| + √2·Vac; C-V keeps its `dut_envelope` confirm with "nominal AC current" (R1 Q3).
+- **D30-29** The envelope tier mix (DC/pulse confirm, SPGU/AC block) stays and is documented (R1 Q2).
+- **D30-30** On visa `B1500_DATA_DIR`/`B1500_HOME` are refused; `paths.data_root` stays a setting with a doctor WARN
+  when not default (R6 Q3); abort files per resource like the markers (R8 Q3).
+- **D30-31** Analysis defaults: σ = 0 not estimable; SS window ≥ 1 decade with a sub-thermionic warning; breakdown jump
+  robust + persistent with `TODO(verify)` constants; works for fixed and auto ranging alike (R4 Q1–Q3).
+- **D30-32** `analyze_run` refuses a table shorter than its manifest's `table_rows`, else names a non-completed outcome
+  (R12 Q1); no `runs repair` command, the sweep lives in recovery/`safe_shutdown`/`list_runs` (R12 Q2); sim and
+  hardware keep sharing `data/` with `backend` in `list_runs` (R12 Q3).
+- **D30-33** Custom-waveform tables get a 0 V lead/tail (R3 Q3); the WGFMU saturation threshold changes only from the
+  L8.A12 record (R3 Q2, provenance).
+- **D30-34** Human-only commands need a terminal without agent markers in the CLI (seam as `run --confirm`; rehearsal
+  and services call the service API, unaffected) (R9 Q1); `hw_validated` counts only with a reviewed, digest-matching
+  record (R9 Q2); records keep a sha256 of the serial (R9 Q4).
+- **D30-35** D30-18 amended: `steps.yaml` data (new ids, keys; existing ids unchanged) lands in the WP that needs it
+  (30.32), its prose and the stage texts in 30.20's batch; entry `SKILL.md`, cards and `CLAUDE.md` stay unchanged.
+- **D30-36** Bring-up: E steps owed after a break are a visible gap, waivable by a human word (R10 Q2); L0 accepts an
+  `inventory` FAIL before adoption (R10 Q3); the Windows kill drill is `taskkill /F /T /PID <server pid>` (R10 Q4).
+- **D30-37** Until L10 settles it, docs treat a closed harness session on Windows as a hard kill (R8 Q2).
+- **D30-38** The §4 hardware checks are added (minutes each) (R2 Q2, R3 Q2, R7 Q2); information questions (EasyEXPERT,
+  GPIB adapter, VISA stacks, slots 8–10, resource alias, power policy, runs per year; R7 Q1/Q4, R6 Q4, R10 Q3, R8 Q1,
+  R12 Q4, R9 Q3/Q5) are recorded at the named steps instead of asked now.

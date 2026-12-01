@@ -18,6 +18,7 @@ import yaml
 from typer.testing import CliRunner, Result
 
 import b1500_test_agent.adapters.cli as cli_package
+import b1500_test_agent.paths as paths_module
 from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
 from b1500_test_agent.models.bringup import ProbeReport, StationProposal
 from b1500_test_agent.models.station import StationProfile
@@ -47,13 +48,15 @@ def plain(text: str) -> str:
 
 @pytest.fixture
 def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A temporary clone (committed config only, no ``config/local/``) selected through ``B1500_HOME``; no
-    ``B1500_CONFIG_DIR``, as on the lab PC."""
+    """A temporary clone (committed config only, no ``config/local/``) as on the lab PC: the package counts as
+    installed in it (``paths.package_clone``), so ``B1500_HOME`` naming it moves nothing (backend visa refuses one
+    naming another clone); its data in its own ``data/``; no ``B1500_CONFIG_DIR``, no ``B1500_DATA_DIR``."""
     root = tmp_path / "clone"
     shutil.copytree(REPO_ROOT / "config", root / "config", ignore=shutil.ignore_patterns("local"))
     (root / "pyproject.toml").write_text("[project]\nname = 'copy'\n", encoding="utf-8")
+    monkeypatch.setattr(paths_module, "package_clone", lambda: root)
     monkeypatch.setenv(ENV_HOME, str(root))
-    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path / "data"))
+    monkeypatch.delenv(ENV_DATA_DIR, raising=False)
     monkeypatch.delenv(ENV_CONFIG_DIR, raising=False)
     return root
 

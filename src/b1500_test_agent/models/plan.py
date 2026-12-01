@@ -17,7 +17,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, JsonValue, field_serializer, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    JsonValue,
+    SerializerFunctionWrapHandler,
+    field_serializer,
+    model_serializer,
+    model_validator,
+)
 
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import (
@@ -146,9 +154,11 @@ class ChannelEnvelope(StrictModel):
 
     ``function``, ``v_start`` and ``v_stop`` describe what the role does on the channel (first and last forced
     voltage; equal for a bias) so that the canonical plan summary can show it (blueprint 2.5). They are optional and
-    must lie inside ``max_abs_v``, which stays the enforced limit. ``max_abs_i`` is ``None`` only for sources without
-    a compliance (``pgu``/``wgfmu`` roles), which the pulse and waveform envelopes bound instead. ``pulse`` and
-    ``ac`` are the pulse and AC envelopes of pulse and MFCMU roles.
+    must lie inside ``max_abs_v``, which stays the enforced limit. ``i_start`` and ``i_stop`` do the same for a
+    current-forcing role (first and last forced current, signed, inside ``max_abs_i``; left out of the stored plan
+    when not set). ``max_abs_i`` is ``None`` only for sources without a compliance (``pgu``/``wgfmu`` roles), which
+    the pulse and waveform envelopes bound instead. ``pulse`` and ``ac`` are the pulse and AC envelopes of pulse and
+    MFCMU roles.
     """
 
     role: str
@@ -157,6 +167,8 @@ class ChannelEnvelope(StrictModel):
     function: RoleFunction | None = None
     v_start: float | None = None
     v_stop: float | None = None
+    i_start: float | None = None
+    i_stop: float | None = None
     pulse: PulseEnvelope | None = None
     ac: AcEnvelope | None = None
 
@@ -167,6 +179,11 @@ class ChannelEnvelope(StrictModel):
         for level in (self.v_start, self.v_stop):
             if level is not None and abs(level) > self.max_abs_v:
                 raise ValueError(f"level {level} V lies outside max_abs_v {self.max_abs_v} V.")
+        if (self.i_start is None) != (self.i_stop is None):
+            raise ValueError("i_start and i_stop are set together.")
+        for current in (self.i_start, self.i_stop):
+            if current is not None and (self.max_abs_i is None or abs(current) > self.max_abs_i):
+                raise ValueError(f"current {current} A lies outside max_abs_i {self.max_abs_i} A.")
         if self.max_abs_i is None and self.function not in COMPLIANCE_FREE_FUNCTIONS:
             raise ValueError(f"max_abs_i may be left out only for pgu/wgfmu roles, not {self.function}.")
         if self.pulse is not None and self.pulse.max_abs_v_dut > self.max_abs_v:
@@ -174,6 +191,14 @@ class ChannelEnvelope(StrictModel):
         if self.ac is not None and self.ac.max_dc_v > self.max_abs_v:
             raise ValueError("ac.max_dc_v lies outside max_abs_v.")
         return self
+
+    @model_serializer(mode="wrap")
+    def _currents_stored_when_set(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = handler(self)
+        if self.i_start is None:
+            data.pop("i_start", None)
+            data.pop("i_stop", None)
+        return data
 
 
 class CompiledEnvelope(StrictModel):

@@ -38,7 +38,7 @@ from tests.unit.rules_factory import (
 )
 
 BASE = ("mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU5(MPSMU) sweep -1..3 V Icomp 1 uA | "
-        "DUT nmos-generic | pins mosfet-4t | sim")
+        "DUT nmos-generic | pins mosfet-4t | sim | ~1 s 101 pts")
 
 
 def summarize(cfg_ctx: tuple[Any, Any], phase: str = "plan") -> tuple[str, list[RuleFinding]]:
@@ -62,26 +62,26 @@ def test_blueprint_example_shape() -> None:
     """Blueprint 2.5 example (drain on SMU3 of the example station instead of SMU2)."""
     text, _ = summarize(context(rec=recipe(IDVD)))
     assert text == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 20 mA; gate=SMU5(MPSMU) step 0..2 V "
-                    "Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | R-LIM-03 soft_limit, "
+                    "Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~1 s 61 pts | R-LIM-03 soft_limit, "
                     "R-DUT-01 dut_envelope")
 
 
 def test_blocked_and_confirm_flags_follow_the_rule_table_order() -> None:
     text, _ = summarize(context(params={"vg_stop": 12.0}, pm=pin_map(certainty="unverified"), backend="visa"))
-    assert text.endswith("| visa | R-REC-01 first_hw_run, R-PARAM-01 blocked, R-PIN-02 unverified_pin_map, "
-                         "R-LIM-03 soft_limit, R-DUT-01 dut_envelope")
+    assert text.endswith("| visa | ~1 s 101 pts | R-REC-01 first_hw_run, R-PARAM-01 blocked, "
+                         "R-PIN-02 unverified_pin_map, R-LIM-03 soft_limit, R-DUT-01 dut_envelope")
 
 
 def test_flags_are_deduplicated_per_rule_and_reason() -> None:
     text, findings = summarize(force(15.0, 0.02))
     assert [f.rule_id for f in findings] == ["R-LIM-03", "R-LIM-03"]
     assert text == ("generic.smu_force@1 | force=SMU5(MPSMU) bias 15 V Icomp 20 mA | DUT wide | pins force-1 | sim "
-                    "| R-LIM-03 soft_limit")
+                    "| ~1 s 1 pts | R-LIM-03 soft_limit")
 
 
 def test_dut_none_and_no_outputs() -> None:
     text, _ = summarize(context(rec=recipe(SYSTEM), du=None, dut_profile=None))
-    assert text == ("system.self_test@1 | no outputs | DUT none | pins mosfet-4t | sim | "
+    assert text == ("system.self_test@1 | no outputs | DUT none | pins mosfet-4t | sim | ~1 s 1 pts | "
                     "R-ALWAYS-01 system_self_test")
 
 
@@ -188,8 +188,8 @@ def test_long_plans_use_the_compact_form_and_still_name_every_channel() -> None:
     assert "Icomp" not in text  # compact channel form
     for s in range(1, 11):
         assert f"r{s}=SMU{s} 12.5V 12.5mA" in text
-    assert text.endswith("| visa | R-REC-01 adhoc_recipe, R-REC-01 first_hw_run, R-PIN-02 unverified_pin_map, "
-                         "R-LIM-03 soft_limit")
+    assert text.endswith("| visa | ~1 s 1 pts | R-REC-01 adhoc_recipe, R-REC-01 first_hw_run, "
+                         "R-PIN-02 unverified_pin_map, R-LIM-03 soft_limit")
     assert all(f.reason in text for f in findings if f.reason)
 
 
@@ -207,7 +207,8 @@ def test_overlong_content_gives_up_channels_and_keeps_its_flags() -> None:
     plan = PlanRecord.model_validate({**ctx.plan.model_dump(), "envelope": envelope, "binding": binding})
     text = plan_summary(plan, [finding("R-LIM-03", "confirm", "soft_limit")])
     kept = "; ".join(f"{'x' * 60}{c:02d}=SMU{c} 1V 1mA" for c in range(1, 5))
-    assert text == f"mosfet.idvg@1 | {kept}; +6 ch | DUT nmos-generic | pins mosfet-4t | sim | soft_limit"
+    assert text == (f"mosfet.idvg@1 | {kept}; +6 ch | DUT nmos-generic | pins mosfet-4t | sim | ~1 s 101 pts | "
+                    "soft_limit")
     assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
 
 

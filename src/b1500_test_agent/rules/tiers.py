@@ -6,40 +6,49 @@ against them, rule R-CFG-01) does not depend on ``rules``; they are re-exported 
 Tier: any ``block`` finding → ``blocked``; else any ``confirm`` → ``needs_confirmation``; else ``ok``.
 
 ``plan_summary`` is the one line a human approves: ``run_confirmed_plan`` must echo it and the server recomputes it
-from the stored plan and a fresh plan-phase evaluation. It is built only from hashed plan content (recipe id and
+from the stored plan and a fresh plan-phase evaluation. The echo is the whole consent binding, so the line states
+what makes plans differ: two plans that differ in what reaches the DUT (levels and their signs, points, step, hold,
+duration, pulses, compliance, channels, routes) never share a summary, except in the fields a property test lists as
+not shown (``tests/unit/test_summary_information.py``). It is built only from hashed plan content (recipe id and
 version, the per-channel envelope and its role binding, the kind's source plan, routes, mode and estimate, DUT
 profile and pin-map names, backend) and plan-phase findings that depend on config alone: the ``confirm``/``block``
 flags, the short-circuit bound of every HV-SPGU channel (R-SPGU-01 info) and the age of the MFCMU corrections in use
 (R-CORR-01 info); never labels, messages, timestamps or live state. Format (fields separated by `` | ``)::
 
     mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU5(MPSMU) sweep -1..3 V Icomp 1 uA |
-    DUT nmos-generic | pins mosfet-4t | sim | R-PIN-02 unverified_pin_map
+    DUT nmos-generic | pins mosfet-4t | sim | ~5.04 s 101 pts | R-PIN-02 unverified_pin_map
+
+The field after the backend is the run's size: for a synchronous plan the estimated duration to three significant
+digits and the points it measures (``~5.04 s 101 pts``; no points part for a plan that measures none), for an
+asynchronous one ``async ~42 min``.
 
 v2 channel forms (blueprint 2.9)::
 
     gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm Isc<=0.08 A residual
     gate=SPGU1:101 via SEL1.OUT1 pulse 0->-4..4 V 2.4 us x100 @44.64 kHz SER 1 MOhm Isc<=0.08 A residual
+    gate=SMU4(HRSMU) pulse 0->-2.5..2 V 1 ms x61 @50 Hz Icomp 100 uA
 
-(the second: a stored SPGU program, three-level or ALWG, whose channel leaves its base level for several levels: every
-one is listed, not only the guard train's level of largest magnitude)
+(a pulse channel that leaves its base level for several levels lists their span, not only the level of largest
+magnitude: a stored SPGU program, three-level or ALWG, every level it leaves the base for; an SMU pulsed sweep or
+host list of levels, its lowest to highest level; several periods give their frequency span)
     gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h; bulk=CMU1:L low
     top=WGFMU1:201 via RSU201.OUT dc_sample 0.5 V 504000 pts @100 ns
-    force=SMU3(HRSMU) bias I<=1 mA Vcomp 5 V
+    force=SMU3(HRSMU) bias I 1 mA Vcomp 5 V
     gate=SMU4(HRSMU) sweep -0.2..1.5 V (max 2 V) stress 2 V Icomp 1 uA
     gate=WGFMU1:201 via RSU201.OUT fast_bti 0..2 V stress 2 V
 
 (the stress-measure forms, SMU and WGFMU: the read levels, then the stress level and ``rec <V> V`` for a non-zero
 recovery level),
-followed, when they apply, by ``routes SEL1.OUT1->smu,pgu`` (routes no role uses) and, after the backend,
-``async ~42 min`` and the stress schedule ``stress 30 min x11 reads`` (``, recovery 10 min x9 reads``). Channels are
-sorted by role name; flags follow the rule-table order, one per (rule, reason) pair, ``blocked`` for a block. The
-result is printable ASCII and at most 400 characters: when the full form is too long the channels are written
-compactly, then the flags are reduced to their distinct reasons (every reason stays). Only a line still too long then
-loses detail, channel detail first: the last channels in role order give way to ``+N ch``, then the routes no role
-uses to ``+N routes`` (channels that then fit come back); the head, DUT, pin map, backend, mode, schedule and flags
-stay. Should even that exceed 400 characters (only names far longer than any shipped one can do it), the text before
-the flags is cut (``...``); the flags are never cut. Every line that fits in one of the first three forms is
-unchanged by these last steps.
+followed, when they apply, by ``routes SEL1.OUT1->smu,pgu`` (routes no role uses) and, after the backend, the run's
+size and the stress schedule ``stress 30 min x11 reads`` (``, recovery 10 min x9 reads``). Channels are sorted by role
+name; flags follow the rule-table order, one per (rule, reason) pair, ``blocked`` for a block. The result is printable
+ASCII and at most 400 characters: when the full form is too long the flags are reduced to their distinct reasons
+(every reason stays), then the channels are written compactly (with the full flags, then with the reasons), so that
+channel detail is the last thing a line loses. Only a line still too long then loses detail, channel detail first:
+the last channels in role order give way to ``+N ch``, then the routes no role uses to ``+N routes`` (channels that
+then fit come back); the head, DUT, pin map, backend, run size, schedule and flags stay. Should even that exceed 400
+characters (only names far longer than any shipped one can do it), the text before the flags is cut (``...``); the
+flags are never cut. Every line that fits in one of the first four forms is unchanged by these last steps.
 """
 
 from __future__ import annotations
@@ -144,14 +153,29 @@ def _ohms(value: float) -> str:
 
 
 def _span(values: Iterable[float], fmt: object = _num) -> str:
-    """``a`` for one distinct value, ``low..high`` for several."""
+    """``a`` for one distinct value (as written), ``low..high`` for several."""
     items = sorted(set(values))
     render = fmt if callable(fmt) else _num
-    return render(items[0]) if len(items) == 1 else f"{render(items[0])}..{render(items[-1])}"
+    low, high = render(items[0]), render(items[-1])
+    return low if low == high else f"{low}..{high}"
 
 
 def _duration(seconds: float) -> str:
     return f"{seconds / 3600:.1f} h" if seconds >= 7200 else f"{max(round(seconds / 60), 1)} min"
+
+
+def _about(seconds: float) -> str:
+    """An estimated duration to three significant digits: ``~5.04 s``, ``~0.732 s``, ``~243 s``."""
+    return f"~{_num(float(f'{seconds:.3g}'))} s"
+
+
+def _size(plan: PlanRecord) -> str:
+    """The run-size field: ``async ~42 min`` for an asynchronous plan; for a synchronous one its estimated duration
+    and measured points, ``~5.04 s 101 pts`` (``~120 s`` for a plan that measures nothing)."""
+    estimate = plan.estimate
+    if plan.mode == "async":
+        return f"async ~{_duration(estimate.duration_s)}"
+    return _about(estimate.duration_s) + (f" {estimate.points} pts" if estimate.points else "")
 
 
 # -- Summary parts ---------------------------------------------------------------------------------------------------
@@ -170,6 +194,22 @@ def _levels(entry: ChannelEnvelope, *, compact: bool) -> str:
     action = _ACTION.get(entry.function or "", "levels")
     text = f"{action} {span} V"
     return text if math.isclose(covered, entry.max_abs_v) else f"{text} (max {_volts(entry.max_abs_v)} V)"
+
+
+def _currents(entry: ChannelEnvelope, *, compact: bool) -> str:
+    """What a current-forcing channel does: ``I 1 uA..10 mA`` (compact ``I1uA..10mA``), its first and last forced
+    current with their signs, and ``(max 10 mA)`` when neither is the largest; ``I<=10 mA`` when the envelope does not
+    name them."""
+    peak = entry.max_abs_i or 0.0
+    if entry.i_start is None or entry.i_stop is None:
+        return f"I<={_amps(peak, space=not compact)}"
+    start, stop = entry.i_start, entry.i_stop
+    first, last = _amps(start, space=not compact), _amps(stop, space=not compact)
+    span = first if start == stop else f"{first}..{last}"
+    text = f"I{span}" if compact else f"I {span}"
+    if math.isclose(max(abs(start), abs(stop)), peak):
+        return text
+    return f"{text}(<={_amps(peak, space=False)})" if compact else f"{text} (max {_amps(peak)})"
 
 
 class _Context:
@@ -204,13 +244,12 @@ def _pulse(entry: ChannelEnvelope, trains: list[PulseTrain], isc: tuple[float, b
            pgu: bool, away: set[float] | None = None) -> str:
     if trains:
         base = _span(t.base_v for t in trains)
-        peak = _span(away) if away else _span(t.peak_v for t in trains)
+        peak = _span(away) if away else _span(level for t in trains for level in t.pulse_levels)
         width = _span((t.width_s for t in trains), lambda w: _seconds(w, space=not compact))
         count = total_pulses(trains)
         text = f"{base}->{peak}V {width} x{count}" if compact else f"pulse {base}->{peak} V {width} x{count}"
-        periods = {t.period_s for t in trains}
-        if not compact and len(periods) == 1:
-            text += f" @{_hertz(1 / periods.pop())}"
+        if not compact:
+            text += f" @{_span((1 / t.period_s for t in trains), _hertz)}"
         loads = {t.load_ohm for t in trains if t.load_ohm is not None}
         if pgu and not compact and loads:
             text += f" {flex.SER_SETTING} {_span(loads, _ohms)}"
@@ -276,8 +315,11 @@ def _channel(plan: PlanRecord, channel: int, entry: ChannelEnvelope, ctx: _Conte
     if bound is not None and bound.via is not None:
         head += f"@{bound.via.target}" if compact else f" via {bound.via.target}"
     if function in _PULSE_FUNCTIONS or entry.pulse is not None:
-        body = _pulse(entry, ctx.sources.trains(channel), ctx.isc.get(entry.role), compact=compact,
-                      pgu=function == "pgu", away=ctx.away.get(_norm(channel)))
+        trains = ctx.sources.trains(channel)
+        body = _pulse(entry, trains, ctx.isc.get(entry.role), compact=compact, pgu=function == "pgu",
+                      away=ctx.away.get(_norm(channel)))
+        if function == "wgfmu":
+            body += _beyond_pulses(ctx.sources, channel, trains, compact=compact)
     elif function == "wgfmu":  # a WGFMU stress (WP10.7) also names its stress level, as an SMU stress does
         body = _wgfmu(entry, ctx.sources, channel, compact=compact) + _dc_stress(ctx.sources, channel, compact=compact)
     elif function == "cmu_high":
@@ -286,9 +328,9 @@ def _channel(plan: PlanRecord, channel: int, entry: ChannelEnvelope, ctx: _Conte
     elif function == "cmu_low":
         return f"{head} low"
     elif function in _CURRENT_FUNCTIONS:
-        i_text = _amps(entry.max_abs_i or 0.0, space=not compact)
-        return (f"{head} I<={i_text} Vc{_volts(entry.max_abs_v)}V" if compact
-                else f"{head} {_ACTION[function]} I<={i_text} Vcomp {_volts(entry.max_abs_v)} V")
+        currents = _currents(entry, compact=compact)
+        return (f"{head} {currents} Vc{_volts(entry.max_abs_v)}V" if compact
+                else f"{head} {_ACTION[function]} {currents} Vcomp {_volts(entry.max_abs_v)} V")
     else:
         body = _levels(entry, compact=compact) + _dc_stress(ctx.sources, channel, compact=compact)
     if entry.max_abs_i is None:
@@ -297,6 +339,20 @@ def _channel(plan: PlanRecord, channel: int, entry: ChannelEnvelope, ctx: _Conte
         return f"{head} {body} {'noIcomp' if compact else 'no Icomp'}"
     current = _amps(entry.max_abs_i, space=False) if compact else f"Icomp {_amps(entry.max_abs_i)}"
     return f"{head} {body} {current}"
+
+
+def _beyond_pulses(sources: SourcePlan, channel: int, trains: list[PulseTrain], *, compact: bool) -> str:
+    """`` levels -5..4 V`` (compact `` lv-5..4V``) when the WGFMU waveform of a pulse channel also reaches a level
+    outside its pulses' span (base and pulse levels), e.g. a read sweep beyond the program/erase pulses, else ``""``."""
+    program = sources.waveform
+    if program is None or channel not in program.channels or not trains:
+        return ""
+    levels = program.levels(channel)
+    shown = [t.base_v for t in trains] + [level for t in trains for level in t.pulse_levels]
+    low, high = min(shown), max(shown)
+    if not levels or all(low <= level <= high for level in levels):
+        return ""
+    return f" lv{_span(levels)}V" if compact else f" levels {_span(levels)} V"
 
 
 def _dc_stress(sources: SourcePlan, channel: int, *, compact: bool) -> str:
@@ -418,9 +474,7 @@ def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
     characters, printable ASCII, deterministic, every confirm/block flag's reason always present (see the module
     docstring for the format and the order in which a long line is shortened)."""
     head = f"{plan.recipe_id}@{plan.recipe_version}"
-    tail = [f"DUT {plan.request.dut_profile or 'none'}", f"pins {plan.binding.pin_map}", plan.backend]
-    if plan.mode == "async":
-        tail.append(f"async ~{_duration(plan.estimate.duration_s)}")
+    tail = [f"DUT {plan.request.dut_profile or 'none'}", f"pins {plan.binding.pin_map}", plan.backend, _size(plan)]
     schedule = _schedule(plan)
     if schedule:
         tail.append(schedule)
@@ -432,7 +486,7 @@ def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
         if label not in labels:
             labels.append(label)
     short_flags = ",".join(labels)
-    for compact, flag_text in ((False, full_flags), (True, full_flags), (True, short_flags)):
+    for compact, flag_text in ((False, full_flags), (False, short_flags), (True, full_flags), (True, short_flags)):
         text = _line(head, _channels(plan, compact=compact, findings=findings), routes, tail, flag_text)
         if len(text) <= SUMMARY_MAX_CHARS:
             return text

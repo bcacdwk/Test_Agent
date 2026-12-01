@@ -142,7 +142,7 @@ def test_kelvin_currents_above_the_dut_envelope_need_confirmation(recipe_id: str
     record = plan(world.executor(), **REQUESTS[recipe_id], params={"currents": [-0.03, 0.03]})
     assert record.tier == "needs_confirmation"
     assert sorted(record.rules.confirm_reasons) == ["dut_envelope", "soft_limit"]
-    assert "a=SMU3(HRSMU) bias I<=30 mA Vcomp 1 V" in record.summary
+    assert "a=SMU3(HRSMU) bias I -30 mA..30 mA Vcomp 1 V" in record.summary
 
 
 # -- system.zero_check ---------------------------------------------------------------------------------------------

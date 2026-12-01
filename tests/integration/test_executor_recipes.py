@@ -24,7 +24,9 @@ def test_system_recipes_on_the_simulator(world: World, recipe_id: str, reason: s
     record = plan(executor, recipe_id=recipe_id, dut_profile=None)
     assert record.tier == "needs_confirmation" and record.rules.confirm_reasons == [reason]
     assert record.flex_preview == [query] and record.envelope.channels == {}
-    assert record.summary == f"{recipe_id}@1 | no outputs | DUT none | pins mosfet-4t | sim | R-ALWAYS-01 {reason}"
+    size = {"system.self_test": "~120 s", "system.self_cal": "~60 s"}[recipe_id]  # no points: nothing measured
+    assert record.summary == (f"{recipe_id}@1 | no outputs | DUT none | pins mosfet-4t | sim | {size} | "
+                              f"R-ALWAYS-01 {reason}")
     assert run(executor, record.plan_id).error_code == "confirmation_required"
     result = run(executor, record.plan_id, record.summary)
     assert result.ok and result.outcome == "completed" and result.cleanup_verified == "sim_state", result.message

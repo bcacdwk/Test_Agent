@@ -46,8 +46,8 @@ pytestmark = pytest.mark.spgu
 
 EXAMPLE_SUMMARY = ("fefet.pulse_write_read@1 | drain=SMU4(HRSMU) bias 0.05 V Icomp 1 mA; gate=SPGU1:101 via SEL1.OUT1 "
                    "pulse 0->-4..4 V 1 us x2 @100 kHz SER 1 MOhm Isc<=0.08 A residual; gate_read=SMU3(HRSMU) via "
-                   "SEL1.OUT1 sweep -0.5..1.8 V Icomp 1 uA | DUT fefet-lab | pins fefet-sel | sim | R-PIN-02 "
-                   "unverified_pin_map, R-ROUTE-02 unverified_topology")
+                   "SEL1.OUT1 sweep -0.5..1.8 V Icomp 1 uA | DUT fefet-lab | pins fefet-sel | sim | ~8 s 141 pts | "
+                   "R-PIN-02 unverified_pin_map, R-ROUTE-02 unverified_topology")
 
 
 def confirmed(world: World, request: dict[str, Any], **params: Any) -> tuple[Any, Any]:

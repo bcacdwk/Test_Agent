@@ -252,7 +252,8 @@ class SmuSpotKind:
                                                               v_stop=levels[-1])
                 else:
                     channels[bound.channel] = ChannelEnvelope(role=name, max_abs_v=abs(comp), max_abs_i=peak,
-                                                              function=role.function, v_start=None, v_stop=None)
+                                                              function=role.function, i_start=levels[0],
+                                                              i_stop=levels[-1])
                 if values is not None:
                     level_list = SpotList(role=name, channel=bound.channel, source=source, values=values, comp=comp)
                 else:

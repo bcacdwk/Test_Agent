@@ -61,13 +61,15 @@ def test_kelvin_envelope_program_and_preview() -> None:
     assert plan.tier == "ok" and plan.kind == "smu_spot"
     env = plan.envelope.channels[3]
     assert (env.function, env.max_abs_i, env.max_abs_v, env.v_start) == ("bias_i", 0.01, 1.0, None)
+    assert (env.i_start, env.i_stop) == (-0.01, 0.01)  # the first and last forced current, signed
     assert plan.flex_preview == [
         *initial_settings(3), "FMT 1,0", "TSC 0", "AAD 3,0", "AIT 0,2,16", "CN 3", "MM 1,3", "CMM 3,2",
         *[line for current in ("-0.01", "-0.005", "0.005", "0.01") for line in (f"DI 3,0,{current},1", *["XE"] * 4)]]
     program = SpotProgram.model_validate(plan.program)
     assert program.rows == 16 and program.list_column == "a_I" and program.source_columns == {}
     assert plan.estimate.points == 16 and plan.estimate.duration_s == pytest.approx(1 + 4 * 0.05 + 16 * 0.33)
-    assert "a=SMU3(HRSMU) bias I<=10 mA Vcomp 1 V" in plan.summary
+    assert "a=SMU3(HRSMU) bias I -10 mA..10 mA Vcomp 1 V | DUT resistor-1r | pins resistor-4w | sim | ~6.48 s 16 pts" \
+        in plan.summary
 
 
 def test_zero_check_survey_maps_each_range_to_the_smu() -> None:

@@ -2,8 +2,8 @@
 
 A plan too long for the compact form with reasons-only flags gives up channel detail first (the last channels in role
 order become ``+N ch``), then the routes no role uses (``+N routes``, channels that then fit come back); the head,
-DUT, pin map, backend, mode and schedule stay. Only a line still too long then (names far longer than any shipped
-one) is cut, and only before its flags (``...``). Lines that fit one of the first three forms are unchanged: their
+DUT, pin map, backend, run size and schedule stay. Only a line still too long then (names far longer than any shipped
+one) is cut, and only before its flags (``...``). Lines that fit one of the first four forms are unchanged: their
 exact forms are pinned in ``test_plan_summary.py``, ``test_plan_summary_v2.py`` and ``test_stress_summary.py``.
 """
 
@@ -32,7 +32,7 @@ from tests.unit.rules_factory import T0, bundle, context, dut, engine, pin_map
 
 PULSE = PulseEnvelope(max_abs_v_dut=8.0, min_width_s=1e-6, max_width_s=1e-3, max_duty=0.5, max_count=100000,
                       max_on_time_s=10.0, max_short_circuit_a=0.08)
-TAIL = " | DUT nmos-generic | pins mosfet-4t | sim | "
+TAIL = " | DUT nmos-generic | pins mosfet-4t | sim | ~1 s 101 pts | "
 SOFT = RuleFinding(rule_id="R-LIM-03", severity="confirm", message="above soft", source="x", reason="soft_limit")
 EVERY_FLAG = [
     *(RuleFinding(rule_id="R-LIM-03", severity="confirm", message="m", source="s", reason=reason)
@@ -77,9 +77,9 @@ def assert_bounded(text: str) -> None:
 @pytest.mark.spgu
 def test_r5_ten_spgu_channels_keep_the_soft_limit_flag() -> None:
     """Ten SPGU channels with pulse envelopes overflow even the compact form: the line used to be cut at 400
-    characters, losing ``soft_limit``; now three channels give way and the flag stays."""
+    characters, losing ``soft_limit``; now four channels give way and the flag stays."""
     text = plan_summary(word_lines(10), [SOFT])
-    assert text == f"mosfet.idvg@1 | {word_line_texts(7)}; +3 ch{TAIL}soft_limit"
+    assert text == f"mosfet.idvg@1 | {word_line_texts(6)}; +4 ch{TAIL}soft_limit"
     assert_bounded(text)
 
 

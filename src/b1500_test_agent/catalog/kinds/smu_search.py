@@ -221,7 +221,8 @@ def _source_envelope(role: str, function: RoleFunction, source: Source, levels: 
     if source == "V":
         return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,
                                v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function)
+    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function, i_start=levels[0],
+                           i_stop=levels[-1])
 
 
 def _drive(source: Source, levels: list[float], comp: float) -> float:

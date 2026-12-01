@@ -42,7 +42,7 @@ def test_vertical_path_idvg_vth(world: World) -> None:
     record = plan(executor, label="W3 batch")
     assert record.tier == "ok", record.rules.findings
     assert record.summary == ("mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU4(HRSMU) sweep "
-                              "-1..3 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim")
+                              "-1..3 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~5.04 s 101 pts")
     result = run(executor, record.plan_id, dut="W3-D12")
     assert result.ok and result.status == "ok" and result.outcome == "completed", result.message
     assert result.simulated and result.backend == "sim" and result.cleanup_verified == "sim_state"

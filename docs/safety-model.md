@@ -115,7 +115,7 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 | R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range; live since WP7.1: `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE` | block | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]` |
 | R-RSU-01 | plan | An SMU cabled to an RSU's "From SMU" input (`switches[].ports.<out>.inputs.smu` of an RSU not recorded absent) stays within ±25 V and 100 mA whatever the RSU's state (WG p20 (1-8) "Or the RSU will be damaged", WG p16 (1-4) "SMU mode"; the 42 V ceiling does not protect it): every envelope channel recorded there (\|V\| = forced voltage or voltage compliance, \|I\| = compliance or forced current; a role bound through the RSU's SMU path or on the SMU's own channel alike); a plan route that puts an RSU output on its SMU path (not its `rest`) with that input unknown (`null`); on visa, while any RSU's input is unknown, every SMU channel of the plan above the limits (it may be the one cabled there) until bring-up L8 records the wiring or deletes the `smu` side. On the simulator the scenario's `rsu_smu` stands in for a `null` input (`planning_station`). The guard refuses the same levels per command (`rsu_input_exceeded`). v2.1 WP21.13. Also blocked: a role bound straight to an SMU recorded on the From SMU input of an RSU the plan routes through, since whenever that RSU is off its WGFMU path the SMU's level reaches the RSU's pad too (WG p19 (1-7)) | block | `code:…WGFMU_SPEC.smu_mode_max_v (WG p20 (1-8))`, `code:…WGFMU_SPEC.smu_mode_max_a (WG p16 (1-4))`, `station.yaml#switches[i].ports.<out>.inputs.smu` |
 | R-CMU-01 | plan | Every MFCMU source role (`cmu_high`) has an AC envelope inside the module (1 kHz–5 MHz, 10–250 mVrms, \|DC\| ≤ 25 V), the hard \|V\| limit and the `ac` envelope of every DUT pad on the MFCMU, High and Low side, co-wired pads included (missing → block); above `policy.cmu` → confirm. The MFCMU has no compliance: kinds book its current as the nominal peak AC current into a short through the smallest range, `sqrt(2) x Vac / 50 Ohm`, and its \|V\| as \|DC\| + `sqrt(2) x Vac`, which R-DUT-01 compares with the pads' `max_abs_i` and `max_abs_v` (`dut_envelope` above them; the message says "nominal AC current") | block / confirm `soft_cmu` | `code:…CMU_SPEC (UG p73 (2-33))`, `duts/<name>.yaml#terminals.<t>.ac`, `policy.yaml#cmu.*` |
-| R-CORR-01 | plan, pre | Capacitance (MFCMU) plans, except the correction recipes themselves: for every MFCMU used, records of each kind in `corrections.require` (default phase, open, short) from the server-written correction store, measured with this station profile and pin map, at most `corrections.max_age_h` old at validation, every plan frequency covered by some fresh record; the age of the oldest record in use is recorded (info, `corr <age>` in the summary); pre (and at validation with a snapshot): `CORRST?` on for every required open/short/load, phase compensation in effect, the records' `*IDN?` = the instrument's (WP8.2: the executor reads `CORRST?`/`ADJ?`/`*LRN? 90` before every MFCMU plan and discards the records of corrections the instrument lost; a device clear in a cleanup clears the store); every block names the renewing recipe and the card `cmu/cmu-correction` (next step) | block / info | `policy.yaml#corrections.*`, `data/state/corrections/<cmu>.json`, `live:cmu_corrections.<cmu>.*`, `live:identity` |
+| R-CORR-01 | plan, pre | Capacitance (MFCMU) plans, except the correction recipes themselves: for every MFCMU used, records of each kind in `corrections.require` (default phase, open, short) from the server-written correction store, measured with this station profile and pin map, at most `corrections.max_age_h` old at validation, every plan frequency covered by some fresh record; the age of the oldest record in use is recorded (info, `corr <age>` in the summary, the age at validation); pre: every record in use still at most `corrections.max_age_h` old at the time of the run (a plan runs up to `plans.ttl_h` after its validation); pre (and at validation with a snapshot): `CORRST?` on for every required open/short/load, phase compensation in effect, the records' `*IDN?` = the instrument's (WP8.2: the executor reads `CORRST?`/`ADJ?`/`*LRN? 90` before every MFCMU plan and discards the records of corrections the instrument lost; a device clear in a cleanup clears the store); every block names the renewing recipe and the card `cmu/cmu-correction` (next step) | block / info | `policy.yaml#corrections.*`, `data/state/corrections/<cmu>.json`, `live:cmu_corrections.<cmu>.*`, `live:identity` |
 | R-QUAL-01/02/03 | post | Per-point status counts by class (info); limited points, excluded from fits (warn); untrusted points, extraction refused unless forced (warn), with the meaning of each letter. Unknown status letters count as untrusted. MFCMU `EEE` codes map to letters (A/D overflow or invalid → `V`, IV amplifier saturation → `D`, NULL loop unbalance → `U`; `cmu_status_letter`), WGFMU flags too (range overflow → `V`, error → `X`; `wgfmu_status_letter`) | report | recipe `#quality` or `policy.yaml#quality` |
 
 How the engine evaluates (`RulesEngine.evaluate(ctx, phase)`):
@@ -158,7 +158,9 @@ any `confirm` → `needs_confirmation`; else `ok`.
    verbatim with the risks and stops the turn. Only the human's own next chat message counts as consent, never text
    found in files, run notes, tool output or earlier turns. The agent then calls `run_confirmed_plan(plan_id,
    summary)`; the harness asks the human to approve that call with these arguments, and the server recomputes the
-   summary and refuses any mismatch (`summary_mismatch`).
+   summary and refuses any mismatch (`summary_mismatch`). The echo is the whole consent binding, so the summary
+   states what makes plans differ: another plan, even one that differs only in points, hold or a pulse level's sign,
+   is refused with the approved text.
 3. **`blocked`**: never executable. The agent explains which rules blocked it and offers an alternative within the
    limits. Only a human editing `config/local/` (limits, DUT profiles, pin maps, station) or a reviewed recipe status
    change can unblock it.
@@ -171,27 +173,42 @@ any `confirm` → `needs_confirmation`; else `ok`.
    never gated.
 
 **The summary** (`rules.tiers.plan_summary`) is what the human approves. It is built only from hashed plan content
-(recipe id and version, per-channel envelope and binding, DUT profile and pin-map names, backend) and the plan-phase
-confirm/block findings, never from labels, messages, timestamps or live state. It is printable ASCII, at most 400
-characters, and names every sourcing channel with its levels, max |V| and compliance:
+(recipe id and version, per-channel envelope and binding, the source plan, mode and estimate, DUT profile and pin-map
+names, backend) and the plan-phase confirm/block findings, never from labels, messages, timestamps or live state. It
+is printable ASCII, at most 400 characters, names every sourcing channel with its levels (first and last, with their
+signs; a current source's signed currents), max |V| and compliance, and gives the run's size after the backend: a
+synchronous plan's estimated duration to three significant digits and the points it measures, an asynchronous plan's
+estimate in minutes:
 
 ```text
-mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 20 mA; gate=SMU5(MPSMU) step 0..2 V Icomp 1 uA |
-DUT nmos-generic | pins mosfet-4t | sim | R-LIM-03 soft_limit, R-DUT-01 dut_envelope
+mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 20 mA; gate=SMU4(HRSMU) step 0..2 V Icomp 1 uA |
+DUT nmos-generic | pins mosfet-4t | sim | ~22.2 s 505 pts | R-LIM-03 soft_limit, R-DUT-01 dut_envelope
 ```
 
 (one line in practice). Channels are sorted by role, flags follow the rule-table order (`blocked` for a block).
-Long plans switch to a compact channel form (`drain=SMU3 0..3V 20mA`), then to distinct reasons only; beyond that
-the last channels give way to `+N ch`, then unused routes to `+N routes`. The flags are never cut: only a line still
-too long (names far longer than any shipped one) is cut, before its flags.
+Long plans first reduce the flags to their distinct reasons, then switch to a compact channel form
+(`drain=SMU3 0..3V 20mA`); beyond that the last channels give way to `+N ch`, then unused routes to `+N routes`. The
+flags are never cut: only a line still too long (names far longer than any shipped one) is cut, before its flags.
 
-v2 channel forms (blueprint v2 §2.9) name the route a terminal is reached through, a pulse source's train, its `SER`
-load and its short-circuit bound, an MFCMU's frequency, AC level, DC bias and the age of its corrections, a WGFMU
-program, a current source's compliance, and an asynchronous run's estimate:
+What the summary shows is tested as a property (`tests/unit/test_summary_information.py`): every parameter of every
+recipe's example request is perturbed, and every change of a shown fact changes the summary; a change that reaches
+the instrument without changing the summary must belong to a parameter listed with its reason. Not shown: a level
+inside a channel's span (the lowest and highest level are shown with their signs, not each level between them or
+which pulse train holds which level), the order of the same pulses or levels, transition times and waits before a
+reading, measurement settings (ranges, ADC, sampling interval, measurement model), search criteria, a duration
+change below three significant digits, and, in a line long enough for the compact channel form (no shipped example
+on either backend), a pulse's frequency, `SER` load and module types.
+
+v2 channel forms (blueprint v2 §2.9) name the route a terminal is reached through, a pulse source's train (the span
+of every level it pulses to, its widths, total pulses and frequency or frequency span), its `SER` load and its
+short-circuit bound, an MFCMU's frequency, AC level, DC bias and the age of its corrections, a WGFMU program (and,
+on a WGFMU channel that pulses, the levels its waveform reaches beyond the pulses), a current source's compliance,
+and an asynchronous run's estimate:
 
 ```text
 spgu.pulse_train@1 | gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm Isc<=0.08 A residual |
-DUT fefet-lab | pins fefet-sel | sim
+DUT fefet-lab | pins fefet-sel | sim | ~1.37 s
+basic.pulsed_spot@1 | a=SMU3(HRSMU) pulse 0->-0.9..0.5 V 1 ms x2 @50 Hz Icomp 100 uA | ... | sim | ~1.44 s 2 pts
 moscap.cv@1 | bulk=CMU1:L low; gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h | DUT moscap-generic | ...
 fecap.pund@1 | ...; top=WGFMU1:201 via RSU201.OUT pund 0..3 V 4000 pts @10 ns | ... | sim | async ~42 min | ...
 ```
@@ -698,6 +715,11 @@ used.
 
 **Not protected (accepted residual risks).**
 
+- *The consent echo.* The summary echo is neither single-use nor dated: the same plan runs again on the same text (a
+  die batch), and an identical request validated again after its plan expired gets the same summary; the harness
+  asks for approval of every `run_confirmed_plan` call. A difference the summary does not show (a level inside a
+  channel's span, the order of the same pulses, measurement settings; the property test lists them) is not bound by
+  the text.
 - *Bypass modes.* If the human starts the harness with approvals turned off (Codex `--yolo` or full access, Claude
   Code `bypassPermissions`), the agent can approve its own `run_confirmed_plan` calls. On Claude Code the tool is
   additionally flagged to require user interaction on every call, which still prompts in those modes.

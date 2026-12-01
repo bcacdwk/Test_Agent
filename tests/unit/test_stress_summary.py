@@ -47,10 +47,16 @@ def test_short_stresses_are_given_in_seconds_and_zero_levels_are_omitted() -> No
 
 
 def test_the_compact_form_keeps_the_stress() -> None:
+    """A line too long by its rule ids keeps the full channel form with the reasons only; longer still, the compact
+    channel form keeps the stress and recovery levels."""
     record = plan("reliability.bti_sms", vg_stress=2.0, stress_time=1800.0, recovery_time=600.0, vg_recovery=-0.5)
-    long_flags = record.model_copy(update={"binding": record.binding.model_copy(update={"pin_map": "x" * 120})})
-    text = plan_summary(long_flags, record.rules.findings)
-    assert len(text) <= SUMMARY_MAX_CHARS and "st2V rec-0.5V 1uA" in text and "stress 30 min x11 reads" in text
+    texts = {}
+    for length in (120, 150):
+        long_name = record.model_copy(update={"binding": record.binding.model_copy(update={"pin_map": "x" * length})})
+        texts[length] = plan_summary(long_name, record.rules.findings)
+        assert len(texts[length]) <= SUMMARY_MAX_CHARS and "stress 30 min x11 reads" in texts[length]
+    assert "stress 2 V rec -0.5 V Icomp 1 uA" in texts[120] and texts[120].endswith("| long_run,destructive")
+    assert "st2V rec-0.5V 1uA" in texts[150] and texts[150].endswith("| R-RUN-02 long_run, R-ALWAYS-01 destructive")
 
 
 def test_dc_stress_lookup_accepts_both_channel_spellings() -> None:

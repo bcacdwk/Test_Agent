@@ -54,7 +54,8 @@ def test_card_example_needs_the_pulse_and_topology_confirmations(recipe_id: str,
     assert validation.tier == "needs_confirmation"
     assert sorted(validation.confirm_reasons) == ["soft_pulse", "unverified_pin_map", "unverified_topology"]
     summary = str(validation.summary)
-    assert "gate=SPGU1:101 via SEL1.OUT1 pulse -2->2 V 500 ns..50 us x376000 SER 1 MOhm Isc<=0.04 A residual" in summary
+    assert ("gate=SPGU1:101 via SEL1.OUT1 pulse -2->2 V 500 ns..50 us x376000 @10 kHz..1 MHz SER 1 MOhm "
+            "Isc<=0.04 A residual") in summary
     assert "bulk=SMU4(HRSMU) measure at 0 V Icomp 1 uA" in summary
 
 

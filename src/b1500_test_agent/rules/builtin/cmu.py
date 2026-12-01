@@ -160,10 +160,12 @@ def cmu_correction(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     ``policy.corrections.require`` that covers every plan frequency, is at most ``max_age_h`` old at validation and
     was measured with this station profile and pin map (records: ``RuleContext.corrections``, i.e. the correction
     store); the age of the oldest record in use is recorded (info, shown in the summary as ``corr <age>``). Before
-    execution (and at validation when a snapshot carries them) the live state must still hold them: ``CORRST?`` on
-    for every required open/short/load correction, phase compensation in effect, the same ``*IDN?`` as the records
-    (a ``*RST``, a device clear or a power cycle loses corrections). Correction recipes themselves are exempt. Every
-    block names the recipe that renews the correction and the card ``cmu/cmu-correction`` (the next step; WP8.2)."""
+    execution every record in use must still be at most ``max_age_h`` old at the time of the run (``RuleEnv.now``: a
+    plan may run up to ``plans.ttl_h`` after its validation), and (also at validation when a snapshot carries them)
+    the live state must still hold them: ``CORRST?`` on for every required open/short/load correction, phase
+    compensation in effect, the same ``*IDN?`` as the records (a ``*RST``, a device clear or a power cycle loses
+    corrections). Correction recipes themselves are exempt. Every block names the recipe that renews the correction
+    and the card ``cmu/cmu-correction`` (the next step; WP8.2)."""
     if not _uses_cmu(ctx) or ctx.recipe.kind in CORRECTION_KINDS_EXEMPT:
         return
     aliases = _aliases(ctx)
@@ -178,9 +180,30 @@ def cmu_correction(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
             yield from findings
         if records is not None:
             in_use[alias] = records
+    if env.phase == "pre_execute":
+        yield from _aged_since_validation(ctx, env, in_use)
     live = ctx.live
     if env.phase == "pre_execute" or (live is not None and live.cmu_corrections is not None):
         yield from _live_corrections(ctx, env, aliases, in_use)
+
+
+def _aged_since_validation(ctx: RuleContext, env: RuleEnv,
+                           in_use: dict[str, list[CorrectionRecord]]) -> Iterator[Finding]:
+    """Before execution: per MFCMU and correction kind, the oldest record in use is still at most ``max_age_h`` old
+    at the time of the run (the plan-phase check measures the ages at the plan's ``created_at``)."""
+    limit = ctx.policy.corrections.max_age_h
+    for alias, records in sorted(in_use.items()):
+        oldest: dict[str, CorrectionRecord] = {}
+        for record in records:
+            if record.kind not in oldest or record.ts < oldest[record.kind].ts:
+                oldest[record.kind] = record
+        for kind, record in sorted(oldest.items()):
+            age = record.age_h(env.now)
+            if age > limit:
+                yield block(f"MFCMU {alias}: the {kind} correction is {age:.1f} h old at run time (it was "
+                            f"{record.age_h(ctx.plan.created_at):.1f} h at validation), older than "
+                            f"{limit:g} h; {_next(kind)}", subject=f"{alias}.{kind}",
+                            source=env.policy("corrections.max_age_h"), observed=round(age, 3), limit=limit)
 
 
 def _records_in_use(ctx: RuleContext, env: RuleEnv,

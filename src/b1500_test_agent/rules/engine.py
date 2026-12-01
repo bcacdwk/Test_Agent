@@ -177,11 +177,15 @@ def info(message: str, *, source: str, subject: str | None = None, observed: Jso
 
 
 class RuleEnv:
-    """What a rule gets besides the context: the phase, the loaded config and source-string builders."""
+    """What a rule gets besides the context: the phase, the loaded config, the time of the evaluation (``now``, the
+    engine's clock: a rule that judges an age at run time reads it; plan-phase ages stay relative to the plan's
+    ``created_at``, which the summary shows) and source-string builders."""
 
-    def __init__(self, config: ConfigBundle, phase: Phase, *, recipe_source: str | None = None) -> None:
+    def __init__(self, config: ConfigBundle, phase: Phase, *, recipe_source: str | None = None,
+                 now: datetime | None = None) -> None:
         self.config = config
         self.phase: Phase = phase
+        self.now = now if now is not None else _utc_now()
         self._recipe_source = recipe_source
 
     def config_source(self, key: str, field: str | None = None) -> str:
@@ -326,14 +330,13 @@ class RulesEngine:
         """Run every rule of ``phase``; never raises for a failing rule (it becomes a ``block`` finding)."""
         if phase not in PHASES:
             raise ValueError(f"unknown phase {phase!r}; expected one of {sorted(PHASES)}")
-        env = RuleEnv(self.config, phase, recipe_source=ctx.recipe_source)
+        now = self._clock()
+        env = RuleEnv(self.config, phase, recipe_source=ctx.recipe_source, now=now)
         findings: list[RuleFinding] = []
         for spec in self.rules:
             if phase in spec.phases:
                 findings.extend(self._run(spec, ctx, env))
-        return RulesReport.from_findings(
-            phase, findings, policy_digest=self.config.sha256("policy"), evaluated_at=self._clock()
-        )
+        return RulesReport.from_findings(phase, findings, policy_digest=self.config.sha256("policy"), evaluated_at=now)
 
     def _run(self, spec: RuleSpec, ctx: RuleContext, env: RuleEnv) -> list[RuleFinding]:
         try:

@@ -199,7 +199,7 @@ class SmuSteppedKind:
                                                          function="step_v", v_start=values[0], v_stop=values[-1])
             else:
                 channels[step_channel] = ChannelEnvelope(role=step_name, max_abs_v=abs(comp), max_abs_i=peak,
-                                                         function="step_i")
+                                                         function="step_i", i_start=values[0], i_stop=values[-1])
         envelope = CompiledEnvelope(channels=channels)
         if not base.program or step_channel is None:
             # The sweep or the step role is not bound to a channel: the plan-phase rules block the plan (R-PIN-01).

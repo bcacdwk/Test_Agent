@@ -35,7 +35,7 @@ def train(**changes: Any) -> PulseTrain:
 def test_spgu_pulse_through_a_selector_is_the_blueprint_example() -> None:
     text, _ = summarize(v2.spgu())
     assert text == ("spgu.pulse_train@1 | gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm "
-                    "Isc<=0.08 A residual | DUT fefet-lab | pins fefet-sel | sim")
+                    "Isc<=0.08 A residual | DUT fefet-lab | pins fefet-sel | sim | ~1 s 1 pts")
 
 
 @pytest.mark.spgu
@@ -56,19 +56,19 @@ def test_pulse_grid_shows_spans_and_total_pulses() -> None:
 def test_duration_trains_and_mixed_periods() -> None:
     trains = [train(count=None, duration_s=1e-3), train(period_s=2e-4, count=5)]
     text, _ = summarize(v2.spgu(trains))
-    assert "pulse 0->4 V 1 us x15 SER 1 MOhm" in text  # 10 + 5 pulses; two periods -> no frequency
+    assert "pulse 0->4 V 1 us x15 @5 kHz..10 kHz SER 1 MOhm" in text  # 10 + 5 pulses; two periods: their span
 
 
 def test_smu_pulse_keeps_module_and_compliance() -> None:
     text, _ = summarize(v2.smu_pulse())
     assert text == ("mosfet.idvg_pulsed@1 | gate=SMU5(MPSMU) pulse 0->2 V 1 ms x10 @100 Hz Icomp 1 mA | DUT nmos-pulse "
-                    "| pins gate-5 | sim")
+                    "| pins gate-5 | sim | ~1 s 1 pts")
 
 
 def test_mfcmu_sides_frequency_ac_dc_and_correction_age() -> None:
     text, _ = summarize(v2.cv())
     assert text == ("moscap.cv@1 | bulk=CMU1:L low; gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h | "
-                    "DUT moscap-generic | pins moscap-cmu | sim")
+                    "DUT moscap-generic | pins moscap-cmu | sim | ~1 s 1 pts")
 
 
 def test_fresh_corrections_read_below_one_hour() -> None:
@@ -80,7 +80,7 @@ def test_fresh_corrections_read_below_one_hour() -> None:
 def test_wgfmu_channels_name_builder_levels_points_and_interval() -> None:
     text, _ = summarize(v2.wgfmu())
     assert text == ("fecap.pund@1 | bottom=WGFMU1:202 via RSU202.OUT pund 0 V 4000 pts @10 ns; top=WGFMU1:201 via "
-                    "RSU201.OUT pund 0..3 V 4000 pts @10 ns | DUT fecap-generic | pins fecap-wgfmu | sim")
+                    "RSU201.OUT pund 0..3 V 4000 pts @10 ns | DUT fecap-generic | pins fecap-wgfmu | sim | ~1 s 1 pts")
 
 
 @pytest.mark.wgfmu
@@ -127,7 +127,8 @@ def test_routes_no_role_uses_are_listed() -> None:
 def test_v2_flags_follow_the_rule_table() -> None:
     text, _ = summarize(v2.spgu([train(count=20000)], pm_certainty="unverified",
                                 station_profile=v2.lab_station(sel1={"certainty": "unverified"})))
-    assert text.endswith("| sim | R-PIN-02 unverified_pin_map, R-PULSE-03 soft_pulse, R-ROUTE-02 unverified_topology")
+    assert text.endswith("| sim | ~1 s 1 pts | R-PIN-02 unverified_pin_map, R-PULSE-03 soft_pulse, "
+                         "R-ROUTE-02 unverified_topology")
 
 
 @pytest.mark.parametrize(
@@ -186,7 +187,7 @@ def test_overlong_v2_content_is_compacted_then_gives_up_channels() -> None:
     text = plan_summary(plan, [])
     p = "p" * 70
     assert text == (f"spgu.pulse_train@1 | {p}101=ch101 0->4V 1us x1000; {p}102=ch102 pulse<=4V 1us x1000; "
-                    f"{p}201=ch201 pulse<=4V 1us x1000; +3 ch | DUT fefet-lab | pins fefet-sel | sim")
+                    f"{p}201=ch201 pulse<=4V 1us x1000; +3 ch | DUT fefet-lab | pins fefet-sel | sim | ~1 s 1 pts")
     assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
 
 

@@ -458,7 +458,8 @@ class SmuSamplingKind:
                     raise CompileError(f"{name}: {exc}") from None
                 sources.append(SourceRole(role=name, source=source))
                 channels[channel] = ChannelEnvelope(role=name, max_abs_v=abs(vcomp),
-                                                    max_abs_i=max(abs(base), abs(i)), function="bias_i")
+                                                    max_abs_i=max(abs(base), abs(i)), function="bias_i",
+                                                    i_start=base, i_stop=i)
                 sourcing += max(abs(base), abs(i))
             else:  # ground or measure_only on an SMU: 0 V
                 grounds.append((name, channel, role))

@@ -2,6 +2,12 @@
 plan and check that it is neither expired nor stale, re-run its plan-phase rules (never the stored tier) and match a
 confirmed summary against the fresh one. A refusal is a ``_Refusal``; a plan that passed is a ``_Checked``.
 
+The consent binds a plan through its summary alone: ``run_confirmed_plan`` must echo the summary the server computes
+afresh from the stored plan, and that line states what makes plans differ (``rules/tiers.py``: levels with their
+signs, points and duration, pulses, compliance, channels), so a plan that differs from the one the human approved in
+what reaches the DUT is refused (``summary_mismatch``) even with the approved text. The echo is not single-use: the
+same plan may run again on it (a die batch), and the harness asks the human to approve every such call.
+
 ``RunAdmission`` is a mixin of ``Executor``. File reads only: nothing here talks to the instrument.
 """
 
@@ -115,7 +121,8 @@ class RunAdmission:
 
     def _check(self, plan_id: str, bundle: ConfigBundle, confirmed_summary: str | None) -> _Checked:
         """Steps 1-3 (zero transport I/O) against one registry (each ``registry()`` hashes every recipe file to see a
-        change); raises ``_Refusal``."""
+        change); raises ``_Refusal``. A confirmed summary must equal the fresh summary exactly (surrounding
+        whitespace aside): the echo is the consent binding (module docstring)."""
         registry = self.registry(bundle)
         try:
             plan, recipe, kind = self._load_checked(plan_id, bundle, registry)

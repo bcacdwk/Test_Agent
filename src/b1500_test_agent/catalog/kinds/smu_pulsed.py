@@ -12,8 +12,9 @@ but have no role function (the plan names ``pulse_v`` only).
 Compile (pure): per channel envelope (pulse roles: |V| up to the largest level, |I| = icomp, ``function: pulse_v`` and
 the ``PulseEnvelope`` of its trains, ``models.sources.pulse_envelope``; staircase, synchronous and bias roles as in
 ``smu_staircase``; ground/measure-only 0 V at the sum of what the sourcing roles can drive), the ``SourcePlan`` in
-``program["sources"]`` (one ``PulseTrain`` per pulse channel: base, the extreme level, width, period, pulses per
-trigger = steps x average, repeated once per host value; R-PULSE-01 checks it against ``SMU_PULSE_SPECS``, e.g. HR/MP
+``program["sources"]`` (one ``PulseTrain`` per pulse channel: base, the extreme level and, for a sweep or a host list,
+every pulse level (``levels``, which the plan summary spans), width, period, pulses per trigger = steps x average,
+repeated once per host value; R-PULSE-01 checks it against ``SMU_PULSE_SPECS``, e.g. HR/MP
 widths 500 us-2 s, R-PULSE-02/03 against the DUT profile and ``policy.pulse``), the estimate (1 s setup; per trigger
 hold + steps x average x period + 0.2 s; one checkpoint per trigger) and the exact FLEX preview.
 
@@ -150,7 +151,8 @@ def _envelope(role: str, function: str, source: Source, levels: list[float], com
     if source == "V":
         return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,  # type: ignore[arg-type]
                                v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function)  # type: ignore[arg-type]
+    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function,  # type: ignore[arg-type]
+                           i_start=levels[0], i_stop=levels[-1])
 
 
 def _drive(source: Source, levels: list[float], comp: float) -> float:
@@ -267,10 +269,11 @@ class SmuPulsedKind:
         trains: dict[int, list[PulseTrain]] = {}
         for name, source in zip([n for n in pulse_names if n in pulses], pulse_sources, strict=True):
             levels = pulses[name].levels()
-            extreme = max(levels[1:], key=abs)
+            tops = levels[1:]
+            extreme = max(tops, key=abs)
             trains[source.channel] = [PulseTrain(base_v=source.base, peak_v=extreme, width_s=timing.width,
                                                  period_s=timing.period, count=setup.pulses_per_trigger,
-                                                 repeat=triggers)]
+                                                 repeat=triggers, levels=tuple(tops) if len(set(tops)) > 1 else ())]
             envelope = _envelope(name, PULSE_FUNCTION, "V", levels, source.comp)
             channels[source.channel] = envelope.model_copy(
                 update={"pulse": pulse_envelope(trains[source.channel], source_ohm=None)})

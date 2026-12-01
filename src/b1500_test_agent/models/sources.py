@@ -34,7 +34,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated, Final, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel
@@ -96,7 +96,10 @@ class PulseTrain(StrictModel):
     transition times (``None`` = the module's initial value; SMU pulses have none). ``delay_s``: pulse delay within the
     period. Exactly one of ``count`` (pulses per start) and ``duration_s`` (output time per start) bounds the train: a
     free-running output cannot be expressed. ``repeat``: how many times the plan starts this train (cycles, grid
-    points). ``load_ohm``: the HV-SPGU ``SER`` load the output level is adjusted to (R-SPGU-01).
+    points). ``load_ohm``: the HV-SPGU ``SER`` load the output level is adjusted to (R-SPGU-01). ``levels``: the
+    pulse levels of a train that steps through several (an SMU pulsed sweep's first and last level, or its list of
+    levels, in order), of which ``peak_v`` is the one of largest magnitude; empty when the train has the one pulse
+    level ``peak_v`` (and then left out of the stored program, so such a train stores as before).
     """
 
     base_v: float
@@ -110,6 +113,7 @@ class PulseTrain(StrictModel):
     duration_s: float | None = Field(default=None, gt=0)
     repeat: int = Field(default=1, ge=1)
     load_ohm: float | None = Field(default=None, gt=0)
+    levels: tuple[float, ...] = ()
 
     @model_validator(mode="after")
     def _bounded(self) -> PulseTrain:
@@ -117,7 +121,22 @@ class PulseTrain(StrictModel):
             raise ValueError("A pulse train has exactly one of count and duration_s (never free-run).")
         if self.width_s >= self.period_s:
             raise ValueError("width_s must be shorter than period_s.")
+        if self.levels and (self.peak_v not in self.levels
+                            or abs(self.peak_v) != max(abs(level) for level in self.levels)):
+            raise ValueError("peak_v must be the level of largest magnitude of levels.")
         return self
+
+    @model_serializer(mode="wrap")
+    def _one_level_stores_as_before(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = handler(self)
+        if not self.levels:
+            data.pop("levels", None)
+        return data
+
+    @property
+    def pulse_levels(self) -> list[float]:
+        """Every pulse level of the train (``levels``, or ``[peak_v]``)."""
+        return list(self.levels) if self.levels else [self.peak_v]
 
     @property
     def max_abs_set_v(self) -> float:

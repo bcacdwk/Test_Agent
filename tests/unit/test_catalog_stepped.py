@@ -146,7 +146,7 @@ def test_plan_tier_and_summary() -> None:
     assert plan.kind == "smu_stepped" and plan.tier == "ok"
     assert not any(f.rule_id == "R-REC-01" for f in plan.rules.findings)  # sim_validated on sim (WP2.2)
     assert plan.summary == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 1 mA; gate=SMU5(MPSMU) step "
-                            "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim")
+                            "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~22.2 s 505 pts")
     beyond = make_plan(vg_stop=3.5)  # the DUT gate envelope is 3 V: every step value is checked
     assert beyond.tier == "needs_confirmation" and beyond.rules.confirm_reasons == ["dut_envelope"]
 

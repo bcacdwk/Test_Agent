@@ -24,8 +24,8 @@ pytestmark = pytest.mark.spgu
 
 SCENARIO = "fefet_lab"
 EXAMPLE_SUMMARY = ("spgu.pulse_train@1 | gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm "
-                   "Isc<=0.08 A residual | DUT fefet-lab | pins fefet-sel | sim | R-PIN-02 unverified_pin_map, "
-                   "R-ROUTE-02 unverified_topology")
+                   "Isc<=0.08 A residual | DUT fefet-lab | pins fefet-sel | sim | ~1.37 s | "
+                   "R-PIN-02 unverified_pin_map, R-ROUTE-02 unverified_topology")
 AT_REST = {"SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open", "SEL2.OUT2": "open"}
 
 

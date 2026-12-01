@@ -41,7 +41,7 @@ def test_idvd_family_on_nmos_basic(world: World) -> None:
     record = plan(executor, **IDVD, params={"vg_stop": 1.5, "vg_points": 4})
     assert record.tier == "ok" and record.kind == "smu_stepped", record.rules.findings
     assert record.summary == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 1 mA; gate=SMU4(HRSMU) step "
-                              "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim")
+                              "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~18 s 404 pts")
     result = run(executor, record.plan_id)
     assert result.ok and result.outcome == "completed", result.message  # output_metrics ran (WP2.2)
     assert result.quality_verdict == "ok" and result.status_counts == {"N": 808}

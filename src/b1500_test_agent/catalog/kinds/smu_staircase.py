@@ -242,12 +242,14 @@ def _norm(channel: int) -> int:
 def _source_envelope(role: str, function: RoleFunction, source: Source, levels: list[float],
                      comp: float) -> ChannelEnvelope:
     """The envelope of a sourcing role: a voltage source bounds |V| by its levels and |I| by its compliance (and shows
-    its first/last level); a current source bounds |I| by its levels and |V| by its compliance."""
+    its first/last level); a current source bounds |I| by its levels and |V| by its compliance (and shows its
+    first/last level)."""
     peak = max(abs(v) for v in levels)
     if source == "V":
         return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,
                                v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function)
+    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function, i_start=levels[0],
+                           i_stop=levels[-1])
 
 
 def _drive(source: Source, levels: list[float], comp: float) -> float:

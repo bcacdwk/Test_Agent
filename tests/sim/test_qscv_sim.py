@@ -176,5 +176,5 @@ def test_gndu_accounting_follows_the_applied_states(make_sim: Callable[..., SimT
     assert sim.instrument.gndu_peak_a == pytest.approx(2e-3, rel=1e-9)  # the peak stays
     run(sim, "DV 3,0,5,0.001")  # compliance-limited: 1 mA, not the 5 mA a trial step evaluates
     assert sim.instrument.gndu_peak_a == pytest.approx(2e-3, rel=1e-9) and sim.instrument.gndu_peak_a < GNDU_MAX_A
-    sim.instrument.sync_gndu()
+    sim.instrument.sync_peaks()
     assert sim.instrument.state.gndu_peak_a == pytest.approx(2e-3, rel=1e-9)

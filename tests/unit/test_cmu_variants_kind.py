@@ -125,7 +125,7 @@ def test_pulsed_cv_compiles_to_mm20_and_one_point_to_mm19() -> None:
     assert record.flex_preview[7:13] == ["MM 20,7", "FC 7,1000000", "ACV 7,0.03", "WMDCV 2,1", "PTDCV 1,0.01,0",
                                          "PWDCV 7,1,-2.5,-2.5,2,91"]
     env = record.envelope.channels[7]
-    assert (env.max_abs_v, env.v_start, env.v_stop) == (2.5, -2.5, 2.0)
+    assert (env.v_start, env.v_stop) == (-2.5, 2.0) and env.max_abs_v == pytest.approx(2.5 + math.sqrt(2) * 0.03)
     assert record.estimate.max_segment_s == pytest.approx(0.5 + 1.0 + 91 * 0.012 + 0.008)
     spot = plan("moscap.pulsed_cv", points=1, v_start=1.5, v_stop=1.5)
     assert CmuProgram.model_validate(spot.program).mm == 19
@@ -157,7 +157,7 @@ def test_ct_compiles_to_mm26_with_time_stamps_and_chains_long_transients() -> No
                                        "MDCV 7,-2.5,2,2", "XE", "DCV 7,0", "ACV 7,0"]
     assert record.estimate.points == 301 and KIND.checkpoint_total(record) == 1
     env = record.envelope.channels[7]
-    assert (env.max_abs_v, env.v_start, env.v_stop) == (2.5, -2.5, 2.0)
+    assert (env.v_start, env.v_stop) == (-2.5, 2.0) and env.max_abs_v == pytest.approx(2.5 + math.sqrt(2) * 0.03)
     long = plan("moscap.ct", interval_s=0.1, points=900, freqs_hz=[1e5, 1e6])
     chained = CmuProgram.model_validate(long.program)
     assert len(chained.ct_blocks) == 4 and KIND.checkpoint_total(long) == 8 and long.estimate.points == 1800

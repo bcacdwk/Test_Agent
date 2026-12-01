@@ -220,9 +220,11 @@ def _loaded_context(repo: Path, **kw: object) -> tuple[object, RuleContext]:
 def test_sources_name_the_committed_example_files(repo: Path) -> None:
     cfg, ctx = _loaded_context(repo, params={"vg_stop": 3.5, "icomp_drain": 5e-3}, points=20000)
     report = RulesEngine(cfg).evaluate(ctx, "plan")  # type: ignore[arg-type]
-    assert [(f.rule_id, f.source) for f in report.findings] == [  # per rule, in channel order (drain 3, gate 4)
-        ("R-DUT-01", "config/duts/nmos-generic.example.yaml#terminals.drain.max_abs_i"),
+    assert [(f.rule_id, f.source) for f in report.findings] == [  # per rule, in channel order (drain 3, gate 4),
+        ("R-DUT-01", "config/duts/nmos-generic.example.yaml#terminals.drain.max_abs_i"),  # then the GNDU pads
         ("R-DUT-01", "config/duts/nmos-generic.example.yaml#terminals.gate.max_abs_v"),
+        ("R-DUT-01", "config/duts/nmos-generic.example.yaml#terminals.bulk.max_abs_i"),
+        ("R-DUT-01", "config/duts/nmos-generic.example.yaml#terminals.source.max_abs_i"),
         ("R-RUN-01", "config/policy.example.yaml#run_limits.max_points.smu"),
     ]
 

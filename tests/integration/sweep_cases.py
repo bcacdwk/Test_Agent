@@ -58,8 +58,8 @@ TWO_RESISTORS: dict[str, Any] = {
 TWO_TERMINAL_CONFIG: dict[str, Any] = {
     "pinmaps/two-r.yaml": {"certainty": "verified", "terminals": {"a": A_CH, "b": B_CH, "g": "GNDU"}},
     "duts/two-r.yaml": {"device_type": "resistor", "terminals": {
-        "a": {"max_abs_v": 2.0, "max_abs_i": 1e-3}, "b": {"max_abs_v": 2.0, "max_abs_i": 1e-3},
-        "g": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}},
+        "a": {"max_abs_v": 2.0, "max_abs_i": 1.5e-3}, "b": {"max_abs_v": 2.0, "max_abs_i": 1.5e-3},  # 1 mA
+        "g": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}},  # compliances with their opposite-polarity margin (R-DUT-01)
     f"sim/scenarios/{TWO_RESISTORS_NAME}.yaml": TWO_RESISTORS,
 }
 """Pin map ``two-r``, DUT profile ``two-r`` and the scenario file, written into a world's ``B1500_CONFIG_DIR``."""
@@ -70,16 +70,16 @@ FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic"
 GENERIC_MULTI_RESISTOR: dict[str, Any] = {
     "pinmaps/multi-r.yaml": {"certainty": "verified", "terminals": {"a": 3, "c": 4, "b": "GNDU"}},
     "duts/multi-r.yaml": {"device_type": "resistor", "terminals": {
-        "a": {"max_abs_v": 1.0, "max_abs_i": 1e-3}, "c": {"max_abs_v": 1.0, "max_abs_i": 1e-3},
-        "b": {"max_abs_v": 1.0, "max_abs_i": 1e-3}}},
+        "a": {"max_abs_v": 1.0, "max_abs_i": 1.5e-3}, "c": {"max_abs_v": 1.0, "max_abs_i": 1.5e-3},
+        "b": {"max_abs_v": 1.0, "max_abs_i": 3e-3}}},  # b on the GNDU: what a and c drive returns there
 }
 """``generic.smu_multi_sweep`` on ``resistor_100k`` with a second sweep terminal c on SMU4 (wired to nothing)."""
 
 GENERIC_MULTI_NMOS: dict[str, Any] = {
     "pinmaps/multi-nmos.yaml": {"certainty": "verified", "terminals": {"a": 4, "c": 3, "b": "GNDU"}},
     "duts/multi-nmos.yaml": {"device_type": "nmos", "terminals": {
-        "a": {"max_abs_v": 3.0, "max_abs_i": 1e-3}, "c": {"max_abs_v": 3.0, "max_abs_i": 1e-3},
-        "b": {"max_abs_v": 1.0, "max_abs_i": 1e-3}}},
+        "a": {"max_abs_v": 3.0, "max_abs_i": 1.5e-3}, "c": {"max_abs_v": 3.0, "max_abs_i": 1.5e-3},
+        "b": {"max_abs_v": 1.0, "max_abs_i": 3e-3}}},  # b on the GNDU: what a and c drive returns there
 }
 """``generic.smu_multi_sweep`` on ``nmos_basic``: a = the gate (SMU4), c = the drain (SMU3) swept with it."""
 
@@ -91,7 +91,7 @@ GENERIC_MULTI_PG: dict[str, Any] = {
         "a": PG_EXAMPLE_CHANNELS["base"], "d": PG_EXAMPLE_CHANNELS["collector"], "b": PG_EXAMPLE_CHANNELS["emitter"]}},
     "duts/pg-3-13.yaml": {"device_type": "other", "terminals": {
         "a": {"max_abs_v": 1.0, "max_abs_i": 0.1}, "d": {"max_abs_v": 3.0, "max_abs_i": 0.1},
-        "b": {"max_abs_v": 0.0, "max_abs_i": 0.1}}},
+        "b": {"max_abs_v": 0.0, "max_abs_i": 0.12}}},  # the 0 V emitter sinks: 100 mA + 12 % of its range (R-DUT-01)
 }
 """Table 3-13's bipolar transistor as ``generic.smu_multi_sweep`` terminals: base a (primary sweep), collector d (DC
 bias), emitter b (an SMU at 0 V)."""

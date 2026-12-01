@@ -393,6 +393,7 @@ class CmuEngine:
                 blocks.append(self._cmu_block(mode, cmu, smus, step, stamp, None, "V", [], i == last))
                 continue
             z, status = self._reading(cmu, levels, step.f, rng, step.ac)
+            self.circuit.note_levels(levels, {f"{cmu}H": math.sqrt(2.0) * step.ac})  # terminal accounting
             if condition is not None:
                 status = "D" if condition == "saturation" else "U"
             currents: list[float] = []

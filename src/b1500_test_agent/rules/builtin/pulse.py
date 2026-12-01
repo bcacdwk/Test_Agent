@@ -26,7 +26,9 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from b1500_test_agent.driver.modules import SMU_PULSE_SPECS, SPEC_SYMBOL, SPGU_SPEC, WGFMU_SPEC, SpecProblem
+from b1500_test_agent.models.pads import node
 from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope
+from b1500_test_agent.models.policy import DutTerminal
 from b1500_test_agent.models.sources import (
     MeasureEvent,
     PulseTrain,
@@ -46,6 +48,7 @@ from b1500_test_agent.rules.builtin.common import (
     envelope_items,
     hard_limit_a,
     hard_limit_v,
+    node_pads,
     norm_channel,
     role_function,
     scalar,
@@ -219,42 +222,50 @@ def _envelope_admits(env: RuleEnv, pc: PulseChannel, index: int, train: PulseTra
 # -- R-PULSE-02 ------------------------------------------------------------------------------------------------------
 
 
+def channel_pads(ctx: RuleContext, pc: PulseChannel) -> list[tuple[str, DutTerminal | None]]:
+    """The DUT pads a pulse channel reaches (``common.node_pads``: its role's terminal and every co-wired pad), the
+    role's own terminal first."""
+    own, limits = dut_terminal(ctx, pc.role)
+    return [(own, limits), *((t, x) for t, x in node_pads(ctx, node(pc.channel)) if t != own)]
+
+
 @rule("R-PULSE-02", {"plan"})
 def pulse_dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """A pulse channel's DUT terminal declares a ``pulse`` envelope (missing -> block: a human adds it, never
-    invented); the open-load level at the DUT, the width, the duty and the pulses over the whole plan outside it
-    need confirmation (``dut_envelope``). A missing DUT profile or terminal is R-DUT-01's block."""
+    """Every DUT pad a pulse channel reaches (its role's terminal and the pads co-wired with it, ``models/pads.py``)
+    declares a ``pulse`` envelope (missing -> block: a human adds it, never invented); the open-load level at the DUT,
+    the width, the duty and the pulses over the whole plan outside any of them need confirmation (``dut_envelope``).
+    A missing DUT profile or terminal is R-DUT-01's block."""
     dut = ctx.dut
     if dut is None:
         return
     sources, _ = source_plan_of(ctx)
     for pc in pulse_channels(ctx):
-        terminal, limits = dut_terminal(ctx, pc.role)
-        if limits is None:
-            continue
-        if limits.pulse is None:
-            yield block(f"{terminal} ({pc.name}): DUT {dut.name} declares no pulse envelope for this terminal; a "
-                        "human adds one (never invent it)", subject=terminal,
-                        source=env.dut(dut.name, f"terminals.{terminal}.pulse"), observed=None,
-                        limit="a pulse envelope")
-            continue
-        pulse = pc.entry.pulse
-        if pulse is None:
-            continue
-        trains = sources.trains(pc.channel)
-        count = total_pulses(trains) if trains else pulse.max_count
-        allowed = limits.pulse
-        for label, unit, value, limit, field in (
-            ("pulse level at the DUT", " V", pulse.max_abs_v_dut, allowed.max_abs_v, "max_abs_v"),
-            ("pulse width", " s", pulse.max_width_s, allowed.max_width_s, "max_width_s"),
-            ("duty", "", pulse.max_duty, allowed.max_duty, "max_duty"),
-            ("pulses per run", "", count, allowed.max_count, "max_count"),
-        ):
-            if value > limit:
-                yield confirm("dut_envelope", f"{terminal} ({pc.name}): {label} {value:g}{unit} is outside DUT "
-                              f"{dut.name}'s pulse envelope {limit:g}{unit}", subject=terminal,
-                              source=env.dut(dut.name, f"terminals.{terminal}.pulse.{field}"), observed=value,
-                              limit=limit)
+        for terminal, limits in channel_pads(ctx, pc):
+            if limits is None:
+                continue
+            if limits.pulse is None:
+                yield block(f"{terminal} ({pc.name}): DUT {dut.name} declares no pulse envelope for this terminal; "
+                            "a human adds one (never invent it)", subject=terminal,
+                            source=env.dut(dut.name, f"terminals.{terminal}.pulse"), observed=None,
+                            limit="a pulse envelope")
+                continue
+            pulse = pc.entry.pulse
+            if pulse is None:
+                continue
+            trains = sources.trains(pc.channel)
+            count = total_pulses(trains) if trains else pulse.max_count
+            allowed = limits.pulse
+            for label, unit, value, limit, field in (
+                ("pulse level at the DUT", " V", pulse.max_abs_v_dut, allowed.max_abs_v, "max_abs_v"),
+                ("pulse width", " s", pulse.max_width_s, allowed.max_width_s, "max_width_s"),
+                ("duty", "", pulse.max_duty, allowed.max_duty, "max_duty"),
+                ("pulses per run", "", count, allowed.max_count, "max_count"),
+            ):
+                if value > limit:
+                    yield confirm("dut_envelope", f"{terminal} ({pc.name}): {label} {value:g}{unit} is outside DUT "
+                                  f"{dut.name}'s pulse envelope {limit:g}{unit}", subject=terminal,
+                                  source=env.dut(dut.name, f"terminals.{terminal}.pulse.{field}"), observed=value,
+                                  limit=limit)
 
 
 # -- R-PULSE-03 ------------------------------------------------------------------------------------------------------
@@ -264,10 +275,19 @@ def pulse_dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 def pulse_soft_bands(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """Above a ``policy.pulse`` soft band needs confirmation (``soft_pulse``): the open-load level at the DUT
     (``soft_abs_v``), the pulses over the whole plan (``soft_count``), the total time at the pulse level
-    (``soft_on_time_s``) and the duty cycle (``max_duty``)."""
+    (``soft_on_time_s``) and the duty cycle (``max_duty``). So does a train whose base level is at least as large as
+    its pulse level (``PulseTrain.holds_base``): it holds the larger level between pulses, which width, duty and
+    on-time do not count."""
     soft = ctx.policy.pulse
     sources, _ = source_plan_of(ctx)
     for pc in pulse_channels(ctx):
+        for index, train in enumerate(sources.trains(pc.channel)):
+            if train.holds_base:
+                yield confirm("soft_pulse", f"{pc.name}, train {index}: the base level {train.base_v:g} V is at "
+                              f"least as large as the pulse level {train.peak_v:g} V, so the larger level is held "
+                              f"between pulses (about {1 - train.duty:.3g} of the time)", subject=pc.role,
+                              source=_train_src(env, pc.channel, index, "base_v"), observed=train.base_v,
+                              limit=f"|base| < |peak| {abs(train.peak_v):g} V")
         pulse = pc.entry.pulse
         if pulse is None:
             continue
@@ -312,7 +332,8 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
                             "initial 50 Ohm and put 2x the set voltage on a high-impedance DUT", subject=pc.role,
                             source=_train_src(env, pc.channel, index, "load_ohm"), observed=None, limit="load_ohm")
         v_open = max(SPGU_SPEC.open_load_v(t.max_abs_set_v, t.load_ohm) for t in trains)
-        terminal, limits = dut_terminal(ctx, pc.role)
+        pads = channel_pads(ctx, pc)
+        terminal, limits = _weakest_pad(pads)
         dut_name = ctx.dut.name if ctx.dut is not None else ""
         spec_source = env.code(f"{SPEC_SYMBOL}.SPGU_SPEC.max_open_v (UG p76 (2-36))")
         for limit, source, what in ((SPGU_SPEC.max_open_v, spec_source, "the HV-SPGU's open-load maximum"),
@@ -320,15 +341,17 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
             if v_open > limit:
                 yield block(f"{pc.name}: open-load {v_open:g} V at the DUT exceeds {what} {limit:g} V",
                             subject=pc.role, source=source, observed=v_open, limit=limit)
-        if limits is not None and limits.pulse is not None and v_open > limits.pulse.max_abs_v:
-            yield block(f"{pc.name}: open-load {v_open:g} V exceeds terminal {terminal}'s pulse limit "
-                        f"{limits.pulse.max_abs_v:g} V (SER divider: |V| (SER + 50) / SER)", subject=terminal,
-                        source=env.dut(dut_name, f"terminals.{terminal}.pulse.max_abs_v"), observed=v_open,
-                        limit=limits.pulse.max_abs_v)
+        for pad, pad_limits in pads:
+            if pad_limits is not None and pad_limits.pulse is not None and v_open > pad_limits.pulse.max_abs_v:
+                yield block(f"{pc.name}: open-load {v_open:g} V exceeds terminal {pad}'s pulse limit "
+                            f"{pad_limits.pulse.max_abs_v:g} V (SER divider: |V| (SER + 50) / SER)", subject=pad,
+                            source=env.dut(dut_name, f"terminals.{pad}.pulse.max_abs_v"), observed=v_open,
+                            limit=pad_limits.pulse.max_abs_v)
         impedance = limits.impedance if limits is not None else "unknown"
         min_load = min(t.load_ohm if t.load_ohm is not None else SPGU_SPEC.initial_load_ohm for t in trains)
-        if impedance == "high_z" and min_load < SPGU_SPEC.high_z_min_load_ohm:
-            yield block(f"{pc.name}: terminal {terminal} is high_z but SER is {min_load:g} Ohm; an open load would "
+        high_z = next((pad for pad, x in pads if x is not None and x.impedance == "high_z"), None)
+        if high_z is not None and min_load < SPGU_SPEC.high_z_min_load_ohm:
+            yield block(f"{pc.name}: terminal {high_z} is high_z but SER is {min_load:g} Ohm; an open load would "
                         f"see up to {SPGU_SPEC.open_load_v(1.0, min_load):g}x the set level (use load_ohm >= "
                         f"{SPGU_SPEC.high_z_min_load_ohm:g} Ohm)", subject=pc.role,
                         source=env.code(f"{SPEC_SYMBOL}.SPGU_SPEC.high_z_min_load_ohm"), observed=min_load,
@@ -347,6 +370,19 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
         else:
             yield info(f"{pc.name}: a short at terminal {terminal} would draw at most {isc:g} A", subject=pc.role,
                        source=hard_a_source, observed=isc, limit=hard_a)
+
+
+def _weakest_pad(pads: list[tuple[str, DutTerminal | None]]) -> tuple[str, DutTerminal | None]:
+    """The pad whose declaration gives the largest short-circuit current: an undescribed one or ``unknown`` (a short)
+    first, then the ``resistive`` pad with the smallest ``min_series_ohm``; ``high_z`` only when every pad is."""
+    def rank(item: tuple[str, DutTerminal | None]) -> tuple[int, float]:
+        limits = item[1]
+        if limits is None or limits.impedance == "unknown":
+            return 0, 0.0
+        if limits.impedance == "resistive":
+            return 1, limits.min_series_ohm or 0.0
+        return 2, 0.0
+    return min(pads, key=rank)
 
 
 # -- R-WG-01 ---------------------------------------------------------------------------------------------------------

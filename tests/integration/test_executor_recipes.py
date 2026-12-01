@@ -61,8 +61,8 @@ def test_generic_staircase_with_a_matching_pin_map(world: World) -> None:
     world.write_config("pinmaps/generic-3t.yaml", {"certainty": "verified",
                                                     "terminals": {"sweep": 3, "bias": 4, "ground": "GNDU"}})
     world.write_config("duts/generic-3t.yaml", {"device_type": "nmos", "terminals": {
-        "sweep": {"max_abs_v": 2.0, "max_abs_i": 1e-3}, "bias": {"max_abs_v": 2.0, "max_abs_i": 1e-3},
-        "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}})
+        "sweep": {"max_abs_v": 2.0, "max_abs_i": 1.5e-3}, "bias": {"max_abs_v": 2.0, "max_abs_i": 1.5e-3},
+        "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}})  # 1 mA + its opposite-polarity margin (R-DUT-01)
     executor = world.executor()
     record = plan(executor, recipe_id="generic.smu_staircase", pin_map="generic-3t", dut_profile="generic-3t",
                   params={"start": 0.0, "stop": 1.5, "points": 31, "icomp": 1e-3, "mode": "double",

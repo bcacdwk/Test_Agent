@@ -505,7 +505,7 @@ class SmuUnit:
         """
         if not forced:
             solution = self._solve_voltages(levels, icomps, {})
-            self.circuit.note_ground()  # the last evaluation was this applied state (GNDU accounting, WP8.5)
+            self.circuit.note_applied()  # the last evaluation was this applied state (GNDU accounting, WP8.5)
             return solution
         fixed = {ch: 0.0 for ch in forced}
         limited: set[int] = set()
@@ -522,7 +522,7 @@ class SmuUnit:
             if moved <= SOLVE_TOLERANCE_V:
                 break
         applied, currents, clamped = self._solve_voltages(levels, icomps, fixed)
-        self.circuit.note_ground()
+        self.circuit.note_applied()
         return applied, currents, clamped | limited
 
     def _solve_voltages(self, levels: dict[int, float], icomps: dict[int, float],

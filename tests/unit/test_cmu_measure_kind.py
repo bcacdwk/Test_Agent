@@ -68,7 +68,8 @@ def test_spot_compiles_to_mm17_per_frequency() -> None:
         "FC 7,1000000", "ACV 7,0.03", "DCV 7,0", "MM 17,7", "XE", "XE", "XE",
         "DCV 7,0", "ACV 7,0"]
     env = record.envelope.channels[7]
-    assert env.function == "cmu_high" and env.ac is not None and env.max_abs_v == 0.0
+    # max_abs_v: |DC| 0 V + the AC peak sqrt(2) x 30 mVrms, the High side's largest |V|
+    assert env.function == "cmu_high" and env.ac is not None and env.max_abs_v == pytest.approx(math.sqrt(2) * 0.03)
     assert (env.ac.max_vrms, env.ac.f_min_hz, env.ac.f_max_hz) == (0.03, 1e5, 1e6)
     assert env.max_abs_i == pytest.approx(math.sqrt(2) * 0.03 / 50)
     assert record.estimate.points == 6 and record.estimate.max_segment_s is not None
@@ -81,7 +82,8 @@ def test_cv_compiles_to_one_mm18_sweep_per_frequency() -> None:
     sweeps = [line for line in record.flex_preview if line.startswith(("MM", "WDCV", "WTDCV", "WMDCV"))]
     assert sweeps == ["MM 18,7", "WTDCV 1,0", "WMDCV 2,1", "WDCV 7,3,2,-2.5,91"] * 2
     env = record.envelope.channels[7]
-    assert (env.v_start, env.v_stop, env.max_abs_v) == (2.0, -2.5, 2.5) and env.ac is not None
+    assert (env.v_start, env.v_stop) == (2.0, -2.5) and env.ac is not None
+    assert env.max_abs_v == pytest.approx(2.5 + math.sqrt(2) * 0.03)  # |DC| + the AC peak
     assert env.ac.max_dc_v == 2.5 and record.estimate.points == 2 * 182
     assert record.estimate.duration_s == pytest.approx(2 * program.segment_s() + 1.0)
 

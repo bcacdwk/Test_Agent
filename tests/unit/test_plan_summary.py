@@ -177,8 +177,9 @@ def _ten_channel_context() -> tuple[Any, Any]:
     roles["source"] = {"function": "ground", "allow_gndu": True}
     rec = recipe(FORCE, roles=roles)
     pm = pin_map_exact("ten", {**{f"r{s}": s for s in slots}, "source": "GNDU"}, certainty="unverified")
-    return context(rec=rec, pm=pm, du=wide_dut(terminals=[f"r{s}" for s in slots]), station_profile=profile,
-                   params={"v": 12.5, "icomp": 0.0125}, backend="visa")
+    du = wide_dut(terminals=[*(f"r{s}" for s in slots), "source"])  # the GNDU-bound source too (R-DUT-01)
+    return context(rec=rec, pm=pm, du=du, station_profile=profile, params={"v": 12.5, "icomp": 0.0125},
+                   backend="visa")
 
 
 def test_long_plans_use_the_compact_form_and_still_name_every_channel() -> None:

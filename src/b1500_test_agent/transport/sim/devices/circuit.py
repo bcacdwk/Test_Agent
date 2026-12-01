@@ -8,12 +8,19 @@ PGU open, an uncabled input, a relay still settling). Every evaluation resolves 
 through it, so the terminal sees that channel's level and its current counts as that channel's, or it floats.
 
 GNDU accounting (WP8.5): every evaluation sums the currents of the terminals that reach the GNDU into
-``last_ground_a`` (signed, into the terminals); ``advance`` (always an applied state) and ``note_ground`` (called by the
-instrument after the final solve of an applied state) keep the largest magnitude in ``ground_peak_a``. The GNDU sinks
-up to ``GNDU_MAX_A`` (UG p58 (2-18)); rule R-GNDU-01 bounds the plan before a run."""
+``last_ground_a`` (signed, into the terminals); ``advance`` (always an applied state) and ``note_applied`` (called by
+the instrument after the final solve of an applied state) keep the largest magnitude in ``ground_peak_a``. The GNDU
+sinks up to ``GNDU_MAX_A`` (UG p58 (2-18)); rule R-GNDU-01 bounds the plan before a run.
+
+Terminal accounting, the same way: ``note_applied`` also keeps every wired device terminal's largest |V| and |I|
+(``terminal_peaks``) and the largest |V| between two terminals of one device (``pair_peaks``) of an applied state;
+``note_levels`` adds an applied state evaluated without currents (an MFCMU step: its AC peak rides on the High side's
+DC level). These are what the DUT saw, from the physical wiring alone, so tests compare them with the DUT profile the
+plan was checked against (rule R-DUT-01)."""
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Mapping
 from typing import TypeVar
 
@@ -141,7 +148,12 @@ class Circuit:
         self.last_ground_a = 0.0
         """Current (A) into the GNDU-wired terminals at the last evaluation (module docstring)."""
         self.ground_peak_a = 0.0
-        """Largest ``|last_ground_a|`` of an applied state (``advance``, ``note_ground``)."""
+        """Largest ``|last_ground_a|`` of an applied state (``advance``, ``note_applied``)."""
+        self.terminal_peaks: dict[str, tuple[float, float]] = {}
+        """``"<device>.<terminal>"`` -> (largest |V|, largest |I|) of an applied state (module docstring)."""
+        self.pair_peaks: dict[str, float] = {}
+        """``"<device>.<a>-<b>"`` (``a`` before ``b`` by name) -> largest |V(a) - V(b)| of an applied state."""
+        self._last: dict[str, tuple[dict[str, float | None], dict[str, float]]] = {}
         for name, source in self.noise.items():
             target = self.devices.get(source.params.attach)
             if target is None or isinstance(target, NoiseSource):
@@ -196,20 +208,54 @@ class Circuit:
         currents: dict[Node, float] = {node: 0.0 for node in levels}
         routes = self.routes()
         ground = 0.0
+        last: dict[str, tuple[dict[str, float | None], dict[str, float]]] = {}
         for name, device in self.devices.items():
             wiring = self.wiring.get(name, {})
-            for terminal, current in evaluate(name, device, self.terminal_voltages(name, levels, routes)).items():
+            voltages = self.terminal_voltages(name, levels, routes)
+            terminal_currents = evaluate(name, device, voltages)
+            last[name] = (voltages, terminal_currents)
+            for terminal, current in terminal_currents.items():
                 target = self._resolve(wiring.get(terminal), routes)
                 if target == "GNDU":
                     ground += current
                 elif target is not None and target in currents:
                     currents[target] += current
         self.last_ground_a = ground
+        self._last = last
         return currents
 
-    def note_ground(self) -> None:
-        """The last evaluation was an applied state: keep its GNDU current in ``ground_peak_a``."""
+    def note_applied(self) -> None:
+        """The last evaluation was an applied state: keep its GNDU current in ``ground_peak_a`` and its terminal
+        levels and currents in ``terminal_peaks`` and ``pair_peaks``."""
         self.ground_peak_a = max(self.ground_peak_a, abs(self.last_ground_a))
+        for name, (voltages, currents) in self._last.items():
+            self._keep(name, voltages, currents, {})
+
+    def note_levels(self, levels: Mapping[Node, float], ac_peak: Mapping[Node, float] | None = None) -> None:
+        """An applied state evaluated without currents (an MFCMU step): keep each terminal's level plus the AC peak of
+        the node it reaches (``ac_peak``: node -> sqrt(2) x Vac) in ``terminal_peaks`` and ``pair_peaks``."""
+        routes = self.routes()
+        for name in self.devices:
+            wiring = self.wiring.get(name, {})
+            extra = {t: ac_peak.get(self._resolve(target, routes), 0.0)  # type: ignore[arg-type]
+                     for t, target in wiring.items()} if ac_peak else {}
+            self._keep(name, self.terminal_voltages(name, levels, routes), {}, extra)
+
+    def _keep(self, name: str, voltages: Mapping[str, float | None], currents: Mapping[str, float],
+              extra: Mapping[str, float]) -> None:
+        for terminal, level in voltages.items():
+            current = abs(currents.get(terminal, 0.0))
+            if level is None and current == 0.0:
+                continue  # floating and idle
+            key = f"{name}.{terminal}"
+            peak_v, peak_i = self.terminal_peaks.get(key, (0.0, 0.0))
+            seen = abs(level) + extra.get(terminal, 0.0) if level is not None else 0.0
+            self.terminal_peaks[key] = (max(peak_v, seen), max(peak_i, current))
+        known = sorted((t, v) for t, v in voltages.items() if v is not None)
+        for (a, va), (b, vb) in itertools.combinations(known, 2):
+            key = f"{name}.{a}-{b}"
+            seen = abs(va - vb) + extra.get(a, 0.0) + extra.get(b, 0.0)
+            self.pair_peaks[key] = max(self.pair_peaks.get(key, 0.0), seen)
 
     def channel_currents(self, levels: Mapping[Node, float]) -> dict[Node, float]:
         """Current (A) delivered by each node in ``levels`` (canonical channel or MFCMU side ``"7H"``/``"7L"`` →
@@ -243,7 +289,7 @@ class Circuit:
             return dynamic.advance(dt, v) if dynamic is not None else device.terminal_currents(v)
 
         currents = self._collect(levels, evaluate)
-        self.note_ground()
+        self.note_applied()
         return currents
 
     def pumped_currents(self, levels: Mapping[Node, float], drives: Mapping[Node, PeriodicDrive]) -> dict[Node, float]:

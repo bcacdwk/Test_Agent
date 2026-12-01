@@ -1,11 +1,12 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
 # Large-area n-channel MOSFET for capacitance and interface-trap measurements (charge pumping, split C-V); example
-# values, not a real device. Per terminal: max |V| (V) and max |I| (A; also the largest compliance) for DC sourcing
-# (R-DUT-01); impedance class and minimum series resistance for sources without compliance (R-SPGU-01); pulse
-# envelope for gate pulse trains (R-PULSE-02: outside it needs confirmation, dut_envelope); AC envelope of the
-# terminals the MFCMU drives in split C-V (R-CMU-01, WP8.3). The geometry is used by analyses only (charge per cycle ->
-# traps per cm2; Cox per area and EOT from the Cgc plateau). Nominal values: simulator example (scenario `nmos_cv`),
-# not real-device values and never measurements; replace or delete them in your own profile.
+# values, not a real device. Per terminal: max |V| (V) and max |I| (A: the compliance plus the opposite-polarity margin,
+# up to 12 % of the covering range, EX p354 (4-60)) for DC sourcing (R-DUT-01); impedance class and minimum series
+# resistance for sources without compliance (R-SPGU-01); pulse envelope for gate pulse trains (R-PULSE-02: outside it
+# needs confirmation, dut_envelope); AC envelope of the terminals the MFCMU drives in split C-V (R-CMU-01, WP8.3). The
+# geometry is used by analyses only (charge per cycle -> traps per cm2; Cox per area and EOT from the Cgc plateau).
+# Nominal values: simulator example (scenario `nmos_cv`), not real-device values and never measurements; replace or
+# delete them in your own profile.
 
 device_type: nmos
 description: Large n-channel MOSFET (W/L 100/10 um, 10 nm oxide; example envelope) for charge pumping and C-V.
@@ -24,7 +25,7 @@ terminals:
     ac: {max_vrms: 0.1}         # split C-V on the MFCMU Low side (WP8.3)
   source:
     max_abs_v: 2.0
-    max_abs_i: 1.0e-3
+    max_abs_i: 1.2e-3           # split C-V holds it at 0 V with a 1 mA compliance: + 12 % of the 1 mA range
     impedance: resistive
     min_series_ohm: 1000.0
   bulk:

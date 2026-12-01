@@ -89,8 +89,10 @@ def pin_map_exact(name: str, terminals: Mapping[str, Any], certainty: str = "ver
 
 
 def dut(name: str = "nmos-generic", device_type: str = "nmos", **terminals: tuple[float, float]) -> DutProfile:
-    """``nmos-generic`` (gate/drain 3 V 1 mA, source/bulk 1 V 1 mA) with terminals replaced by ``(max_v, max_i)``."""
-    limits = {"gate": (3.0, 1e-3), "drain": (3.0, 1e-3), "source": (1.0, 1e-3), "bulk": (1.0, 1e-3)}
+    """``nmos-generic`` (gate 3 V 1 mA, drain 3 V 1.2 mA, source/bulk 1 V 1.5 mA: the committed example, whose drain
+    and GNDU pads cover the default compliances with their opposite-polarity margin) with terminals replaced by
+    ``(max_v, max_i)``."""
+    limits = {"gate": (3.0, 1e-3), "drain": (3.0, 1.2e-3), "source": (1.0, 1.5e-3), "bulk": (1.0, 1.5e-3)}
     limits.update(terminals)
     return DutProfile(
         name=name,

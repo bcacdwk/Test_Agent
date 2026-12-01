@@ -189,7 +189,7 @@ SMU_PULSE_REC: dict[str, Any] = {
 }
 
 SMU_TRAIN = PulseTrain(base_v=0.0, peak_v=2.0, width_s=1e-3, period_s=1e-2, count=10)
-NMOS_GATE = DutTerminal(max_abs_v=3.0, max_abs_i=1e-3,
+NMOS_GATE = DutTerminal(max_abs_v=3.0, max_abs_i=1.2e-3,  # 1 mA compliance + its opposite-polarity margin (R-DUT-01)
                         pulse=TerminalPulse(max_abs_v=3.0, max_width_s=1.0, max_duty=0.5, max_count=1000))
 
 
@@ -199,7 +199,8 @@ def smu_pulse(trains: Iterable[PulseTrain] = (SMU_TRAIN,), **kw: Any) -> Ctx:
     pulse = pulse_envelope(trains, source_ohm=None)
     entry = ChannelEnvelope(role="gate", max_abs_v=pulse.max_abs_v_dut, max_abs_i=1e-3, function="pulse_v",
                             pulse=pulse)
-    du = DutProfile(name="nmos-pulse", device_type="nmos", terminals={"gate": NMOS_GATE, "source": RESISTIVE})
+    du = DutProfile(name="nmos-pulse", device_type="nmos",
+                    terminals={"gate": NMOS_GATE, "source": terminal(RESISTIVE, max_abs_i=1.2e-3)})  # GNDU return
     pm = pin_map_exact("gate-5", {"gate": 5, "source": "GNDU"})
     program = {SOURCE_PLAN_KEY: SourcePlan(pulses={5: trains}).model_dump(mode="json")}
     return context(rec=recipe(SMU_PULSE_REC), pm=pm, du=du, station_profile=lab_station(),

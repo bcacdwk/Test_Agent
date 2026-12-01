@@ -103,8 +103,8 @@ def use_fefet(world: World) -> FefetDevice:
     world.write_config("pinmaps/fefet-3t.yaml", {"certainty": "verified",
                                                   "terminals": {"sweep": 4, "bias": 3, "ground": "GNDU"}})
     world.write_config("duts/fefet-3t.yaml", {"device_type": "fefet", "terminals": {
-        "sweep": {"max_abs_v": 5.0, "max_abs_i": 1e-4}, "bias": {"max_abs_v": 1.0, "max_abs_i": 1e-3},
-        "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}})
+        "sweep": {"max_abs_v": 5.0, "max_abs_i": 1.5e-4}, "bias": {"max_abs_v": 1.0, "max_abs_i": 1.5e-3},
+        "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-2}}})  # 1 mA + its opposite-polarity margin (R-DUT-01)
     scenario = load_config(world.paths).sim_scenario
     assert scenario is not None and scenario.name == "fefet_basic"
     device = Circuit(scenario).devices["dut"]  # a fresh device: P = p_init

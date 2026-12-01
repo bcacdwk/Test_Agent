@@ -17,6 +17,7 @@ from b1500_test_agent.driver.modules import (
     module_spec,
     violations,
 )
+from b1500_test_agent.models.pads import GNDU, Node
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.recipe import COMPLIANCE_FREE_FUNCTIONS, SMU_FUNCTIONS
 from b1500_test_agent.models.station import InstrumentError, ModuleSlot, StationProfile
@@ -28,15 +29,18 @@ from b1500_test_agent.rules.builtin.common import (
     INTERLOCK_ERRORS,
     SOURCING_FUNCTIONS,
     VOLTAGE_COMPLIANCE_SETTING,
+    NodeDrive,
     channel_envelope,
     envelope_items,
     is_real,
+    node_drives,
+    plan_pads,
     role_function,
     scalar,
     setting_value,
     who,
 )
-from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule, warn
+from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule
 from b1500_test_agent.rules.tiers import HARD_CEILING_A, HARD_CEILING_V
 
 NON_DC_LIMITS: dict[str, tuple[str, float, str, frozenset[str]]] = {
@@ -115,9 +119,12 @@ def _non_dc_limits(env: RuleEnv, entry: ChannelEnvelope, channel: int, module: M
         yield block(f"{who(entry, channel)}: a {module.type} cannot serve a {function} role", subject=entry.role,
                     source=source, observed=function, limit=", ".join(sorted(functions)))
         return
-    if not math.isfinite(entry.max_abs_v) or entry.max_abs_v > max_v:
-        yield block(f"{who(entry, channel)}: |V| {entry.max_abs_v:g} V exceeds the {module.type}'s {max_v:g} V",
-                    subject=entry.role, source=source, observed=scalar(entry.max_abs_v), limit=max_v)
+    value, what = entry.max_abs_v, "|V|"
+    if module.type == "MFCMU" and entry.ac is not None:  # max_abs_v adds the AC peak; the module limit is the DC bias
+        value, what = entry.ac.max_dc_v, "DC bias"
+    if not math.isfinite(value) or value > max_v:
+        yield block(f"{who(entry, channel)}: {what} {value:g} V exceeds the {module.type}'s {max_v:g} V",
+                    subject=entry.role, source=source, observed=scalar(value), limit=max_v)
 
 
 # -- R-LIM-02 / R-LIM-03 ---------------------------------------------------------------------------------------------
@@ -169,10 +176,17 @@ def soft_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-DUT-01", {"plan"})
 def dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """A recipe with DUT roles needs an existing DUT profile that describes every driven terminal; levels outside
-    the profile's envelope need confirmation (``dut_envelope``). A recipe whose roles all bind by ``cmu_side`` (the
-    MFCMU correction recipes: open terminals, a short or a standard, never the DUT) needs none; a DUT profile given
-    anyway is checked as usual."""
+    """A recipe with DUT roles needs an existing DUT profile that describes every pad the plan reaches (else block):
+    every bound role's terminal, GNDU and MFCMU Low ones included, every pad on a node an envelope channel drives
+    (co-wired pads, through the plan's routes and an RSU's From SMU input; ``models/pads.py``) and, when the plan
+    drives anything, every pad on the GNDU. Needs confirmation (``dut_envelope``): a pad's |V| above its
+    ``max_abs_v`` (MFCMU High: |DC| + the AC peak; the Low side and the GNDU are 0 V); the worst current a channel
+    drives above its ``max_abs_i`` (``common.current_bound``: an SMU's compliance plus the opposite-polarity margin,
+    a forced current, the MFCMU's nominal AC current); the sum of those currents above the ``max_abs_i`` of a pad on
+    the GNDU (everything can return through one pad); a terminal pair's worst |Va - Vb| (the sum of both pads' |V|)
+    above its ``pairs`` limit, for pairs whose pads the plan both reaches. A device type the recipe is not meant for
+    needs confirmation (``dut_type``). A recipe whose roles all bind by ``cmu_side`` (the MFCMU correction recipes:
+    open terminals, a short or a standard, never the DUT) needs no profile; one given anyway is checked as usual."""
     recipe = ctx.recipe
     if not recipe.roles:
         return
@@ -190,27 +204,100 @@ def dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                     limit="an existing DUT profile")
         return
     if recipe.device_types and dut.device_type not in recipe.device_types:
-        yield warn(f"DUT {dut.name} is a {dut.device_type}; recipe {recipe.id} is meant for "
-                   f"{', '.join(recipe.device_types)}", source=env.dut(dut.name, "device_type"),
-                   observed=dut.device_type, limit=", ".join(recipe.device_types))
-    binding = ctx.plan.binding.roles
-    for channel, entry in envelope_items(ctx):
-        bound = binding.get(entry.role)
-        terminal = bound.terminal if bound is not None else entry.role
+        yield confirm("dut_type", f"DUT {dut.name} is a {dut.device_type}; recipe {recipe.id} is meant for "
+                      f"{', '.join(recipe.device_types)}, so the envelope that applies is another device's",
+                      subject=dut.name, source=env.dut(dut.name, "device_type"), observed=dut.device_type,
+                      limit=", ".join(recipe.device_types))
+    pads = plan_pads(ctx)
+    drives = node_drives(ctx)
+    reached = {b.terminal: "a bound role's terminal" for b in ctx.plan.binding.roles.values()}
+    for drive in drives:
+        for terminal in pads.get(drive.node, []):
+            reached.setdefault(terminal, f"on {_where(drive)}")
+    if drives:
+        for terminal in pads.get(GNDU, []):
+            reached.setdefault(terminal, "on the GNDU, where the plan's currents return")
+    for terminal, why in sorted(reached.items()):
+        if terminal not in dut.terminals:
+            yield block(f"DUT profile {dut.name} has no envelope for driven terminal {terminal!r} ({why}); a human "
+                        "adds it (never invent it)", subject=terminal, source=env.dut(dut.name, "terminals"),
+                        observed=terminal, limit=", ".join(sorted(dut.terminals)))
+    for drive in drives:
+        yield from _dut_drive(ctx, env, pads.get(drive.node, []), drive)
+    yield from _dut_gndu(ctx, env, pads.get(GNDU, []), drives)
+    yield from _dut_pairs(ctx, env, pads, drives)
+
+
+def _where(drive: NodeDrive) -> str:
+    side = {"H": ", MFCMU High", "L": ", MFCMU Low"}.get(drive.node.side, "")
+    return f"channel {drive.channel}{side}"
+
+
+def _dut_drive(ctx: RuleContext, env: RuleEnv, pads: list[str], drive: NodeDrive) -> Iterator[Finding]:
+    """One driven node against every described pad on it (the smallest envelope of co-wired pads)."""
+    assert ctx.dut is not None
+    dut, role = ctx.dut, drive.entry.role
+    bound = ctx.plan.binding.roles.get(role)
+    own = bound.terminal if bound is not None else role
+    for terminal in pads:
         limits = dut.terminals.get(terminal)
         if limits is None:
-            yield block(f"DUT profile {dut.name} has no envelope for driven terminal {terminal!r}",
-                        subject=terminal, source=env.dut(dut.name, "terminals"), observed=terminal,
-                        limit=", ".join(sorted(dut.terminals)))
             continue
-        for label, unit, value, limit, field in (
-            ("|V|", "V", entry.max_abs_v, limits.max_abs_v, "max_abs_v"),
-            ("|Icomp|", "A", entry.max_abs_i, limits.max_abs_i, "max_abs_i"),
+        where = _where(drive) + ("" if terminal == own else f", the node of {role}")
+        current = f"{drive.current} = {drive.max_abs_i:g} A" if "+" in drive.current else drive.current
+        for text, unit, value, limit, field in (
+            (f"|V| {drive.max_abs_v:g} V", "V", drive.max_abs_v, limits.max_abs_v, "max_abs_v"),
+            (current, "A", drive.max_abs_i, limits.max_abs_i, "max_abs_i"),
         ):
             if value is not None and value > limit:
-                yield confirm("dut_envelope", f"{terminal} (channel {channel}): {label} {value:g} {unit} is outside "
-                              f"DUT {dut.name}'s envelope {limit:g} {unit}", subject=terminal,
-                              source=env.dut(dut.name, f"terminals.{terminal}.{field}"), observed=value, limit=limit)
+                yield confirm("dut_envelope", f"{terminal} ({where}): {text} is outside DUT {dut.name}'s envelope "
+                              f"{limit:g} {unit}", subject=terminal,
+                              source=env.dut(dut.name, f"terminals.{terminal}.{field}"), observed=round(value, 15),
+                              limit=limit)
+
+
+def _dut_gndu(ctx: RuleContext, env: RuleEnv, pads: list[str], drives: list[NodeDrive]) -> Iterator[Finding]:
+    """Pads on the GNDU against the sum of the currents that can return through one of them."""
+    assert ctx.dut is not None
+    dut = ctx.dut
+    total = sum(d.max_abs_i for d in drives if d.max_abs_i is not None and d.node.side != "L")
+    if not drives or total <= 0:
+        return
+    for terminal in pads:
+        limits = dut.terminals.get(terminal)
+        if limits is not None and total > limits.max_abs_i:
+            yield confirm("dut_envelope", f"{terminal} (GNDU): up to {total:g} A can return through it (the "
+                          "channels' current bounds, opposite-polarity margin included), outside DUT "
+                          f"{dut.name}'s envelope {limits.max_abs_i:g} A", subject=terminal,
+                          source=env.dut(dut.name, f"terminals.{terminal}.max_abs_i"), observed=round(total, 15),
+                          limit=limits.max_abs_i)
+
+
+def _dut_pairs(ctx: RuleContext, env: RuleEnv, pads: dict[Node, list[str]],
+               drives: list[NodeDrive]) -> Iterator[Finding]:
+    """Terminal pairs whose pads the plan both reaches: worst |Va - Vb| = |Va|max + |Vb|max (0 V on the GNDU; two
+    pads only one and the same node reaches see no voltage between them)."""
+    assert ctx.dut is not None
+    dut = ctx.dut
+    if not dut.pairs or not drives:
+        return
+    worst: dict[str, float] = {t: 0.0 for t in pads.get(GNDU, [])}
+    reach: dict[str, set[Node]] = {t: {GNDU} for t in pads.get(GNDU, [])}
+    for drive in drives:
+        for terminal in pads.get(drive.node, []):
+            worst[terminal] = max(worst.get(terminal, 0.0), drive.max_abs_v)
+            reach.setdefault(terminal, set()).add(drive.node)
+    for a, b, limit in dut.pair_terminals():
+        if a not in worst or b not in worst:
+            continue  # a pad the plan does not reach floats: nothing bounds it here
+        if reach[a] == reach[b] and len(reach[a]) == 1:
+            continue  # co-wired on one node: no voltage between them
+        value = worst[a] + worst[b]
+        if value > limit.max_abs_v:
+            yield confirm("dut_envelope", f"{a}-{b}: |V({a}) - V({b})| up to {value:g} V ({worst[a]:g} V and "
+                          f"{worst[b]:g} V of opposite sign) is outside DUT {dut.name}'s pair limit "
+                          f"{limit.max_abs_v:g} V", subject=f"{a}-{b}", source=env.dut(dut.name, f"pairs.{a}-{b}"),
+                          observed=round(value, 12), limit=limit.max_abs_v)
 
 
 # -- R-COMP-01 -------------------------------------------------------------------------------------------------------

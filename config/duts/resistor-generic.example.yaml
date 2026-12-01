@@ -1,14 +1,15 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
-# Generic two-terminal resistor or contact structure; example values, not a real device. Per terminal: max |V| (V)
-# and max |I| (A; also the largest compliance). A plan outside this envelope needs confirmation (dut_envelope, rule
+# Generic two-terminal resistor or contact structure; example values, not a real device. Per terminal: max |V| (V) and
+# max |I| (A: the compliance plus the opposite-polarity margin, up to 12 % of the covering range, EX p354 (4-60); on a
+# pad on the GNDU all that can return through it). A plan outside this envelope needs confirmation (dut_envelope, rule
 # R-DUT-01). Nominal values: simulator example (scenario `resistor_100k`), not real-device values and never
 # measurements; replace or delete them in your own profile.
 
 device_type: resistor
 description: Generic two-terminal resistor or contact structure (example envelope for a small-signal check).
 terminals:
-  a: {max_abs_v: 1.0, max_abs_i: 1.0e-3}
-  b: {max_abs_v: 1.0, max_abs_i: 1.0e-3}
+  a: {max_abs_v: 1.0, max_abs_i: 1.2e-3}   # the checks' 1 mA compliance + 12 % of the 1 mA range (1.12 mA)
+  b: {max_abs_v: 1.0, max_abs_i: 1.2e-3}   # the same current returns through b (GNDU or the other SMU)
 nominal:                        # simulator example (scenario `resistor_100k`), not a real-device value
   r: {value: 1.0e+5, unit: Ohm}
 notes:

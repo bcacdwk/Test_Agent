@@ -1,7 +1,8 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
 # Generic n-channel ferroelectric FET for the simulator (scenario fefet_basic, pin map mosfet-4t). Per terminal:
-# max |V| (V) and max |I| (A; also the largest compliance). A plan outside this envelope needs confirmation
-# (dut_envelope, rule R-DUT-01). The envelope is an example, not checked against any real film.
+# max |V| (V) and max |I| (A: the compliance plus the opposite-polarity margin, up to 12 % of the covering range,
+# EX p354 (4-60); on a pad on the GNDU all that can return through it). A plan outside this envelope needs
+# confirmation (dut_envelope, rule R-DUT-01). The envelope is an example, not checked against any real film.
 # Nominal values: simulator example (scenario fefet_basic), not a real-device value. They are the device values and
 # operating levels of the simulated FeFET (config/sim/scenarios/fefet_basic.yaml: vth0 0.6 V, memory window about
 # 2 x k_v = 1 V, coercive gate voltage vc_v 2.8 V, a +-4 V sweep saturates the loop), so a plan on the simulator can
@@ -13,9 +14,9 @@ description: >-
   Generic n-channel FeFET of the simulator (scenario fefet_basic; example envelope and levels, not a real device).
 terminals:
   gate:   {max_abs_v: 5.0, max_abs_i: 1.0e-3}
-  drain:  {max_abs_v: 1.0, max_abs_i: 1.0e-3}
-  source: {max_abs_v: 1.0, max_abs_i: 1.0e-3}
-  bulk:   {max_abs_v: 1.0, max_abs_i: 1.0e-3}
+  drain:  {max_abs_v: 1.0, max_abs_i: 1.2e-3}   # the recipes' 1 mA drain compliance + 12 % of the 1 mA range
+  source: {max_abs_v: 1.0, max_abs_i: 1.5e-3}   # on the GNDU (mosfet-4t): drain 1.12 mA + gate 1.12 uA return
+  bulk:   {max_abs_v: 1.0, max_abs_i: 1.5e-3}   # there, rounded up as in nmos-generic
 nominal:                                  # simulator example (scenario fefet_basic), not a real-device value
   vth: {value: 0.6, unit: V}              # threshold at zero polarization
   memory_window: {value: 1.0, unit: V}    # saturated loop

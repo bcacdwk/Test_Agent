@@ -10,12 +10,12 @@ terminals:
   gate:
     max_abs_v: 3.0              # about 6 MV/cm across 5 nm: below the textbook breakdown field of SiO2 (general
                                 # practice); your film's breakdown: unknown (dielectric.bdv on a sacrificial site)
-    max_abs_i: 1.0e-6
-    impedance: high_z
+    max_abs_i: 1.2e-6           # the QSCV's 1 uA compliance + 12 % of the 1 uA range (opposite polarity,
+    impedance: high_z           # EX p354 (4-60))
     ac: {max_vrms: 0.1}
   bulk:
     max_abs_v: 3.0
-    max_abs_i: 1.0e-6
+    max_abs_i: 1.2e-6
     impedance: high_z
     ac: {max_vrms: 0.1}
 geometry: {area_um2: 10000.0, tox_nm: 5.0}

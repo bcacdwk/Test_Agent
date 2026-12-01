@@ -67,6 +67,7 @@ from b1500_test_agent.models.common import (
     ConfigSource,
     StrictModel,
 )
+from b1500_test_agent.models.pads import co_wired
 from b1500_test_agent.models.policy import DutProfile, Policy
 from b1500_test_agent.models.routing import RSU_KIND, SELECTOR_KIND, SwitchPort, SwitchSpec
 from b1500_test_agent.models.sim import SimFaultProfile
@@ -478,7 +479,9 @@ class _Builder:
     def cross_checks(self, station: StationProfile, pin_maps: Mapping[str, PinMap],
                      scenario: SimScenario | None) -> None:
         """Pin-map switch targets must resolve in the station (problem); the rest are non-blocking hints, the
-        plan-phase rules (R-PIN-01, R-INV-01, R-ROUTE-01) make the binding decisions."""
+        plan-phase rules (R-PIN-01, R-INV-01, R-ROUTE-01) make the binding decisions; pads two or more terminals can
+        share (``models/pads.co_wired``, not the GNDU) are named, since R-DUT-01 then holds every plan to the smallest
+        envelope of them."""
         for name, pin_map in pin_maps.items():
             where = self.paths.display(self.resolved[f"pinmaps/{name}"].path)
             for terminal, target in pin_map.terminals.items():
@@ -503,6 +506,11 @@ class _Builder:
                 elif isinstance(target, int) and station.module_for_channel(target) is None:
                     self.warnings.append(f"pin map {name}: {terminal} -> channel {target} has no module in the "
                                          "station profile.")
+            for _node, terminals in co_wired(pin_map, station):
+                pads = ", ".join(f"{t} -> {pin_map.terminals[t]}" for t in terminals)
+                self.warnings.append(f"pin map {name}: pads {pads} can be driven by one instrument node (the same "
+                                     "channel or MFCMU side, directly or through a switch); a plan is held to the "
+                                     "smallest DUT envelope of those pads.")
         if scenario is not None:
             simulated = {(s.slot, s.model) for s in scenario.slots}
             profile = {(m.slot, m.model) for m in station.modules}

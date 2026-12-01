@@ -142,7 +142,7 @@ def test_changed_config_makes_the_plan_stale(world: World) -> None:
     record = plan(executor)
     world.write_config("duts/nmos-generic.yaml", {
         "device_type": "nmos",
-        "terminals": {t: {"max_abs_v": 5.0, "max_abs_i": 1e-3} for t in ("gate", "drain", "source", "bulk")},
+        "terminals": {t: {"max_abs_v": 5.0, "max_abs_i": 1.5e-3} for t in ("gate", "drain", "source", "bulk")},
     })
     before = world.io_marker()
     result = run(executor, record.plan_id)

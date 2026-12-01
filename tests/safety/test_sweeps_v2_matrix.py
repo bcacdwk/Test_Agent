@@ -71,8 +71,8 @@ ERRX_CODE = 305
 POINTS = 11
 TWO_R = PinMap(name="two-r", certainty="verified", terminals={"a": 3, "b": 5, "g": "GNDU"})
 TWO_R_DUT = DutProfile(name="two-r", device_type="resistor", terminals={
-    "a": DutTerminal(max_abs_v=2.0, max_abs_i=1e-3), "b": DutTerminal(max_abs_v=2.0, max_abs_i=1e-3),
-    "g": DutTerminal(max_abs_v=0.0, max_abs_i=1e-2)})
+    "a": DutTerminal(max_abs_v=2.0, max_abs_i=1.5e-3), "b": DutTerminal(max_abs_v=2.0, max_abs_i=1.5e-3),
+    "g": DutTerminal(max_abs_v=0.0, max_abs_i=1e-2)})  # 1 mA compliances + their opposite-polarity margin (R-DUT-01)
 
 
 def two_resistors() -> SimScenario:

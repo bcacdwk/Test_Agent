@@ -220,7 +220,10 @@ class TerminalAc(StrictModel):
 class DutTerminal(StrictModel):
     """Safe electrical envelope of one DUT terminal (blueprint v2 2.3).
 
-    ``max_abs_v`` (V) and ``max_abs_i`` (A, also the largest compliance) bound DC sourcing (R-DUT-01).
+    ``max_abs_v`` (V, to ground) and ``max_abs_i`` (A) bound DC sourcing (R-DUT-01). R-DUT-01 compares ``max_abs_i``
+    with the worst current a channel can drive: an SMU's compliance plus the margin its opposite polarity allows (up
+    to 12 % of the range covering the compliance, EX p354 (4-60)), a forced current, the MFCMU's nominal AC current,
+    and for a pad on the GNDU the sum of everything that can return through it.
     ``impedance`` is the human's declaration of what the terminal looks like to a source without compliance (SPGU,
     WGFMU): ``high_z`` (an insulated gate or capacitor plate: the short-circuit current bound of R-SPGU-01 becomes a
     residual shown in the summary), ``resistive`` (a conducting path whose smallest series resistance is
@@ -234,6 +237,20 @@ class DutTerminal(StrictModel):
     min_series_ohm: float | None = Field(default=None, ge=0)
     pulse: TerminalPulse | None = None
     ac: TerminalAc | None = None
+
+
+TerminalName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+"""Name of a DUT terminal (the pin map's terminal of the same name)."""
+
+PairName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}-[a-z][a-z0-9_]{0,31}$")]
+"""Two DUT terminals joined by ``-``, e.g. ``gate-drain`` (terminal names have no ``-``)."""
+
+
+class TerminalPair(StrictModel):
+    """Largest |Va - Vb| between two DUT terminals (R-DUT-01), e.g. across a thin gate dielectric: a per-terminal
+    envelope to ground allows twice its value between two terminals."""
+
+    max_abs_v: float = Field(ge=0)
 
 
 class DutGeometry(StrictModel):
@@ -253,20 +270,42 @@ class DutGeometry(StrictModel):
 
 
 class DutProfile(StrictModel):
-    """Contents of ``duts/<name>.yaml``: device type, per-terminal envelope, geometry and nominal parameters
-    (R-DUT-01, R-PULSE-02, R-SPGU-01, R-CMU-01).
+    """Contents of ``duts/<name>.yaml``: device type, per-terminal envelope, optional terminal pairs, geometry and
+    nominal parameters (R-DUT-01, R-PULSE-02, R-SPGU-01, R-CMU-01).
 
     A plan outside the envelope needs confirmation (``dut_envelope``); a recipe with DUT roles and no profile is
-    blocked. ``nominal`` holds the owner's device values (e.g. ``vth``) or, in a committed example, simulator example
-    values labelled as such; they are never measurements and never expectations unless the human set them. Device
-    levels (e.g. program, read or stress amplitudes) may be given here. ``geometry`` is used by analyses only.
-    ``name`` is the file name without ``.yaml``.
+    blocked. ``pairs`` (optional) limit the voltage between two terminals, ``"gate-drain": {max_abs_v: 4.0}``; the
+    terminals must be described. ``nominal`` holds the owner's device values (e.g. ``vth``) or, in a committed
+    example, simulator example values labelled as such; they are never measurements and never expectations unless the
+    human set them. Device levels (e.g. program, read or stress amplitudes) may be given here. ``geometry`` is used by
+    analyses only. ``name`` is the file name without ``.yaml``.
     """
 
     name: ConfigName
     device_type: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
     description: str = ""
-    terminals: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")], DutTerminal] = Field(min_length=1)
+    terminals: dict[TerminalName, DutTerminal] = Field(min_length=1)
+    pairs: dict[PairName, TerminalPair] = Field(default_factory=dict)
     geometry: DutGeometry | None = None
     nominal: dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")], Quantity] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _pairs_of_described_terminals(self) -> DutProfile:
+        seen: set[frozenset[str]] = set()
+        for name in self.pairs:
+            a, b = name.split("-")
+            if a == b:
+                raise ValueError(f"pairs.{name}: a pair joins two different terminals.")
+            missing = sorted(t for t in (a, b) if t not in self.terminals)
+            if missing:
+                raise ValueError(f"pairs.{name}: terminal(s) {', '.join(missing)} not described under terminals.")
+            key = frozenset((a, b))
+            if key in seen:
+                raise ValueError(f"pairs.{name}: the pair {b}-{a} is listed twice.")
+            seen.add(key)
+        return self
+
+    def pair_terminals(self) -> list[tuple[str, str, TerminalPair]]:
+        """``(a, b, limit)`` of every pair, in file order."""
+        return [(*name.split("-", 1), limit) for name, limit in self.pairs.items()]  # type: ignore[misc]

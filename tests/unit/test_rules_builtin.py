@@ -333,14 +333,18 @@ CASES: list[Case] = [
          (F("block", None, "a DUT profile", "plan:request.dut_profile"),)),
     Case("dut-not-found", "R-DUT-01", partial(context, du=None, dut_profile="ghost"),
          (F("block", "ghost", "an existing DUT profile", "config:duts/ghost"),)),
-    Case("dut-terminal-not-described", "R-DUT-01", partial(context, du=GATE_ONLY_DUT),
-         (F("block", "drain", "gate", "config/local/duts/gate-only.yaml#terminals"),)),
+    Case("dut-terminal-not-described", "R-DUT-01", partial(context, du=GATE_ONLY_DUT),  # every pad the plan reaches:
+         (F("block", "bulk", "gate", "config/local/duts/gate-only.yaml#terminals"),  # the GNDU pad of mosfet-4t,
+          F("block", "drain", "gate", "config/local/duts/gate-only.yaml#terminals"),
+          F("block", "source", "gate", "config/local/duts/gate-only.yaml#terminals"))),  # the GNDU-bound role
     Case("dut-voltage-outside", "R-DUT-01", partial(context, params={"vg_stop": 5.0}),
          (F("confirm", 5.0, 3.0, DUT + "terminals.gate.max_abs_v", "dut_envelope"),)),
-    Case("dut-compliance-outside", "R-DUT-01", partial(context, params={"icomp_drain": 5e-3}),
-         (F("confirm", 5e-3, 1e-3, DUT + "terminals.drain.max_abs_i", "dut_envelope"),)),
-    Case("dut-device-type-warns", "R-DUT-01", partial(context, du=dut(device_type="diode")),
-         (F("warn", "diode", "nmos, pmos, igzo_tft", DUT + "device_type"),)),
+    Case("dut-compliance-outside", "R-DUT-01", partial(context, params={"icomp_drain": 5e-3}),  # 5 mA + 12 % of
+         (F("confirm", 6.2e-3, 1.2e-3, DUT + "terminals.drain.max_abs_i", "dut_envelope"),  # the 10 mA range, and
+          F("confirm", 6.20112e-3, 1.5e-3, DUT + "terminals.bulk.max_abs_i", "dut_envelope"),  # with the gate's
+          F("confirm", 6.20112e-3, 1.5e-3, DUT + "terminals.source.max_abs_i", "dut_envelope"))),  # 1.12 uA on GNDU
+    Case("dut-device-type-confirms", "R-DUT-01", partial(context, du=dut(device_type="diode")),
+         (F("confirm", "diode", "nmos, pmos, igzo_tft", DUT + "device_type", "dut_type"),)),
     # R-COMP-01
     Case("comp-ok", "R-COMP-01", context),
     Case("comp-no-explicit-compliance", "R-COMP-01",

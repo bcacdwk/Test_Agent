@@ -48,8 +48,9 @@ level; C-t the bias), the MFCMU pair ``<high role>_<Cp|G|Cs|Rs|D|Z|theta>`` + ``
 the programmed ``<role>_V`` of ``bias_v`` roles. The pulse base of a pulsed C-V is in the stored program (``base_v``).
 
 Envelope: the MFCMU channel's ``max_abs_v`` = the largest |DC level| (bias, pulse base and levels, C-t base and
-bias), ``ac`` = (largest AC level, |DC|, frequency span); ``v_start``/``v_stop`` the first and last DC bias of an
-MM 18 sweep, else the lowest and highest DC level; its
+bias) plus the AC peak ``sqrt(2) x`` the largest AC level, the largest |V| its High side reaches; ``ac`` = (largest
+AC level, largest |DC|, frequency span; the guard holds the DC bias to that |DC|); ``v_start``/``v_stop`` the first
+and last DC bias of an MM 18 sweep, else the lowest and highest DC level; its
 current is the nominal peak AC current into a short through the smallest impedance range, ``sqrt(2) x Vac / 50 Ohm``
 (the MFCMU has no settable compliance; the value only feeds the current bookkeeping of R-LIM/R-DUT/R-GNDU, as for
 ``cmu_correction``). Corrections: rule R-CORR-01 needs fresh phase/open/short records of this pin map covering every
@@ -331,8 +332,9 @@ class CmuMeasureKind:
         ac_max = max(program.ac_vrms, program.ac_stop)
         current = cmu_current_a(ac_max)
         first, last = (levels[0], levels[-1]) if program.mode == "cv" else (min(levels), max(levels))
+        peak = dc_max + math.sqrt(2.0) * ac_max  # the AC signal rides on the DC bias at the High side
         channels: dict[int, ChannelEnvelope] = {program.channel: ChannelEnvelope(
-            role=high, max_abs_v=dc_max, max_abs_i=current, function="cmu_high", v_start=first, v_stop=last,
+            role=high, max_abs_v=peak, max_abs_i=current, function="cmu_high", v_start=first, v_stop=last,
             ac=AcEnvelope(max_vrms=ac_max, max_dc_v=dc_max, f_min_hz=min(program.freqs_hz),
                           f_max_hz=max(program.freqs_hz)))}
         for bias in program.biases:

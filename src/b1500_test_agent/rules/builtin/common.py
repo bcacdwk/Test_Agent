@@ -1,6 +1,6 @@
 """Shared constants and helpers of the built-in rules (blueprint 2.8): role-function classes, envelope access,
-channel, module, DUT-terminal and source-plan lookup, hard limits, parameter-range checks and the code-ceiling symbols
-used as finding sources."""
+channel, module, DUT-terminal and source-plan lookup, the DUT pads each envelope channel reaches and the current it can
+drive through them, hard limits, parameter-range checks and the code-ceiling symbols used as finding sources."""
 
 from __future__ import annotations
 
@@ -10,13 +10,15 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
+from b1500_test_agent.driver.modules import module_spec
 from b1500_test_agent.models.analysis import Quantity
+from b1500_test_agent.models.pads import GNDU, Node, node, pad_nodes
 from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope
 from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V, DutTerminal
 from b1500_test_agent.models.recipe import ParamSpec, RoleSpec, file_param_origin
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import SourcePlan, source_plan
-from b1500_test_agent.models.station import ModuleSlot
+from b1500_test_agent.models.station import SMU_TYPES, ModuleSlot
 from b1500_test_agent.rules.engine import RuleContext, RuleEnv
 
 SOURCING_FUNCTIONS = frozenset({"sweep_v", "bias_v", "step_v", "sync_v", "pulse_v"})
@@ -58,6 +60,12 @@ INTERLOCK_ERRORS: dict[int, str] = {
 """``ERRX?`` codes that report the interlock refusing a high-voltage state (Programming Guide Ed. 15, PDF 577,
 printed 5-5). R-IL-01 checks them in addition to status-byte bit 3, because bit 3 latches an event and is cleared by
 a serial poll rather than tracking the interlock level (ATV-10 fallback)."""
+
+OPPOSITE_POLARITY_FRACTION = 0.12
+"""An SMU's current compliance for the polarity opposite to its output voltage is larger by 2.5 % to 12 % of the range
+value of the lowest range that covers the compliance (EX p354 (4-60)); R-DUT-01 counts the worst case. At 0 V the
+polarity is positive (PG p396 (4-78) "DV"), so a terminal held at 0 V that sinks current is in the opposite polarity.
+The margin of a real unit has not been measured; the manual's upper end stands until it is."""
 
 CEILING_V_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_V"
 CEILING_A_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_A"
@@ -111,6 +119,81 @@ def dut_terminal(ctx: RuleContext, role: str) -> tuple[str, DutTerminal | None]:
     if ctx.dut is None:
         return terminal, None
     return terminal, ctx.dut.terminals.get(terminal)
+
+
+def plan_pads(ctx: RuleContext) -> dict[Node, list[str]]:
+    """Node -> the DUT pads on it under this plan (``models/pads.py``): the pin map's pads, through the routes the plan
+    applies, and every bound role's own terminal at its node; sorted terminal names."""
+    found: dict[Node, set[str]] = {}
+    if ctx.pin_map is not None:
+        routes = [item.route for item in plan_routes(ctx)]
+        for terminal, nodes in pad_nodes(ctx.pin_map, ctx.station, routes).items():
+            for item in nodes:
+                found.setdefault(item, set()).add(terminal)
+    for bound in ctx.plan.binding.roles.values():
+        where = GNDU if bound.gndu else None if bound.channel is None else node(bound.channel, bound.cmu_side or "")
+        if where is not None:
+            found.setdefault(where, set()).add(bound.terminal)
+    return {item: sorted(terminals) for item, terminals in found.items()}
+
+
+@dataclass(frozen=True)
+class NodeDrive:
+    """What one envelope channel can put on one node: the worst |V| and |I| (``None``: a source without compliance,
+    which the pulse and waveform rules bound) and the words that say how the current bound was found."""
+
+    node: Node
+    channel: int
+    entry: ChannelEnvelope
+    max_abs_v: float
+    max_abs_i: float | None
+    current: str
+
+
+def node_drives(ctx: RuleContext) -> list[NodeDrive]:
+    """Every node the plan's envelope channels drive, in channel order: an MFCMU channel its High side (|DC| + the
+    AC peak, the nominal AC current) and its Low side (the bridge's virtual ground at 0 V, EX p319 (4-25), carrying the
+    same current); any other channel its own node with ``current_bound``."""
+    drives: list[NodeDrive] = []
+    for channel, entry in envelope_items(ctx):
+        module = ctx.station.module_for_channel(channel)
+        if role_function(ctx, entry.role, entry) == "cmu_high" or (module is not None and module.type == "MFCMU"):
+            label = f"nominal AC current {entry.max_abs_i:g} A" if entry.max_abs_i is not None else ""
+            drives.append(NodeDrive(node(channel, "H"), channel, entry, entry.max_abs_v, entry.max_abs_i, label))
+            drives.append(NodeDrive(node(channel, "L"), channel, entry, 0.0, entry.max_abs_i, label))
+            continue
+        current, label = current_bound(ctx, entry, module)
+        drives.append(NodeDrive(node(channel), channel, entry, entry.max_abs_v, current, label))
+    return drives
+
+
+def current_bound(ctx: RuleContext, entry: ChannelEnvelope, module: ModuleSlot | None) -> tuple[float | None, str]:
+    """``(worst |I|, how)`` one channel can drive: ``None`` for a source without compliance; a forced current itself;
+    for a voltage-forcing SMU its compliance plus ``OPPOSITE_POLARITY_FRACTION`` of the lowest range that covers it
+    (pulse-only ranges count for a ``pulse_v`` role only, a DC role never uses them; ASU ranges never, which gives the
+    smallest compliances the larger margin); any other module its booked current."""
+    value = entry.max_abs_i
+    if value is None:
+        return None, ""
+    function = role_function(ctx, entry.role, entry)
+    if function in CURRENT_SOURCING_FUNCTIONS:
+        return value, f"forced |I| {value:g} A"
+    if module is None or module.type not in SMU_TYPES:
+        return value, f"|Icomp| {value:g} A"
+    ranges = [r.full_scale for r in module_spec(module.model).i_ranges
+              if not r.requires_asu and (function == "pulse_v" or not r.pulse_only)
+              and r.full_scale >= value * (1 - 1e-9)]
+    full_scale = min(ranges) if ranges else value
+    bound = value + OPPOSITE_POLARITY_FRACTION * full_scale
+    return bound, (f"|Icomp| {value:g} A + {OPPOSITE_POLARITY_FRACTION * 100:g} % of the {full_scale:g} A range "
+                   "(opposite polarity, EX p354 (4-60))")
+
+
+def node_pads(ctx: RuleContext, item: Node) -> list[tuple[str, DutTerminal | None]]:
+    """The DUT pads on ``item`` under this plan with their envelopes (``None`` when the DUT profile does not describe
+    one, or there is no DUT profile), sorted by terminal name."""
+    terminals = plan_pads(ctx).get(item, [])
+    return [(t, ctx.dut.terminals.get(t) if ctx.dut is not None else None) for t in terminals]
 
 
 def hard_limit_v(ctx: RuleContext, env: RuleEnv) -> tuple[float, str]:

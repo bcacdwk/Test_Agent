@@ -149,7 +149,10 @@ class SimPersistentState(_Mutable):
 WP8.5: ``qscv_offsets`` = QSCV measurement channel -> the capacitance offset (F) its last ``QSZ 2`` measured, which
 ``QSZ 1`` subtracts (``*RST``/device clear clear it; simulator convention). ``gndu_peak_a`` = the largest current that
 returned through the GNDU (A) in any applied state since the state was created (sim GNDU accounting: the GNDU sinks up
-to 4.2 A, UG p58 (2-18); rule R-GNDU-01 bounds it before a run); never reset by the instrument."""
+to 4.2 A, UG p58 (2-18); rule R-GNDU-01 bounds it before a run); never reset by the instrument. ``terminal_peaks`` =
+``"<device>.<terminal>"`` -> (largest |V|, largest |I|) and ``pair_peaks`` = ``"<device>.<a>-<b>"`` -> largest
+|V(a) - V(b)| that a wired DUT terminal saw in an applied state since the state was created (``Circuit`` terminal
+accounting; rule R-DUT-01 bounds them before a run); never reset by the instrument either."""
 
     version: int = STATE_VERSION
     scenario: str
@@ -173,6 +176,8 @@ to 4.2 A, UG p58 (2-18); rule R-GNDU-01 bounds it before a run); never reset by 
     wgfmu_runs: int = 0
     qscv_offsets: dict[int, float] = Field(default_factory=dict)
     gndu_peak_a: float = Field(default=0.0, ge=0)
+    terminal_peaks: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    pair_peaks: dict[str, float] = Field(default_factory=dict)
     devices: dict[str, dict[str, float | int | bool | str]] = Field(default_factory=dict)
     measurement_count: int = 0
     next_seq: int = 0

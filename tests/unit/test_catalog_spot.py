@@ -32,7 +32,8 @@ OPEN_DUT = dut("open-circuit", "open", **{f"smu{n}": (0.1, 1e-3) for n in range(
 KELVIN_MAP = pin_map_exact("resistor-4w", {"a": 3, "b": "GNDU"})
 KELVIN_DUT = dut("resistor-1r", "resistor", a=(1.0, 0.02), b=(1.0, 0.02))
 SPOT_MAP = pin_map_exact("spot-4t", {"a": 3, "b": "GNDU", "c": 4, "d": 5})
-SPOT_DUT = dut("spot-4t", "resistor", a=(1.0, 1e-3), b=(1.0, 1e-3), c=(1.0, 1e-3), d=(1.0, 1e-3))
+SPOT_DUT = dut("spot-4t", "resistor", a=(1.0, 1.5e-3), b=(1.0, 1.5e-3), c=(1.0, 1.5e-3), d=(1.0, 1.5e-3))
+"""1.5 mA covers a 1 mA compliance with its opposite-polarity margin and what returns through the GNDU pad b."""
 LEAK_MAP = pin_map_exact("mosfet-4t", {"gate": 4, "drain": 3, "source": "GNDU", "bulk": "GNDU"})
 
 

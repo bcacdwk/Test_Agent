@@ -842,6 +842,7 @@ class SimWgfmu(WgfmuExtras):
                 currents = self._inst.circuit.raw_advance(DC_MEASURE_S, levels)
             else:
                 currents = self._inst.circuit.raw_currents(levels)
+                self._inst.circuit.note_applied()
         finally:
             self.evaluating = False
         self._wait(DC_MEASURE_S)

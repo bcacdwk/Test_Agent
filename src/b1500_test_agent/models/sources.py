@@ -125,6 +125,13 @@ class PulseTrain(StrictModel):
         return max(abs(self.base_v), abs(self.peak_v))
 
     @property
+    def holds_base(self) -> bool:
+        """True when the base level is at least as large as the pulse level (``|base| >= |peak|``, base not 0 V): the
+        train then holds the larger level between pulses, for about ``1 - duty`` of the time, which the pulse width,
+        duty and on-time do not count (R-PULSE-03 asks for confirmation)."""
+        return self.base_v != 0.0 and abs(self.base_v) >= abs(self.peak_v)
+
+    @property
     def pulses(self) -> int:
         """Pulses per start (``count``, or the periods that begin within ``duration_s``)."""
         if self.count is not None:

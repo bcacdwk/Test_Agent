@@ -565,6 +565,7 @@ class Evaluator:
         levels = {**self.fixed, **dict(zip(chans, row, strict=True))}
         levels = self._solve_pg(levels)
         currents = self.circuit.raw_currents(levels)
+        self.circuit.note_applied()  # an applied level set: GNDU and terminal accounting
         result: dict[int, float] = {}
         for c in chans:
             result[c] = currents.get(c, 0.0)

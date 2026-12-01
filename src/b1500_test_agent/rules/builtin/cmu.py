@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 
 from b1500_test_agent.driver.modules import CMU_SPEC, SPEC_SYMBOL
+from b1500_test_agent.models.pads import node
 from b1500_test_agent.models.plan import RuleFinding
 from b1500_test_agent.models.station import CorrectionRecord
 from b1500_test_agent.rules.builtin.common import (
@@ -20,6 +21,7 @@ from b1500_test_agent.rules.builtin.common import (
     dut_terminal,
     hard_limit_v,
     is_real,
+    node_pads,
     who,
 )
 from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, info, rule
@@ -58,9 +60,11 @@ def _next(kind: str) -> str:
 @rule("R-CMU-01", {"plan"})
 def cmu_ac_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """Every MFCMU source role (``cmu_high``) has an AC envelope inside the module (1 kHz <= f <= 5 MHz, AC 10 to
-    250 mVrms, |DC bias| <= 25 V; UG p73 (2-33)), the hard |V| limit and the AC envelope of each DUT terminal on the
-    MFCMU (a terminal without one blocks); above ``policy.cmu`` (DC bias, AC level) needs confirmation
-    (``soft_cmu``)."""
+    250 mVrms, |DC bias| <= 25 V; UG p73 (2-33)), the hard |V| limit and the AC envelope of each DUT pad on the
+    MFCMU, High and Low side, the MFCMU roles' terminals and every pad co-wired with them (a pad without one blocks);
+    above ``policy.cmu`` (DC bias, AC level) needs confirmation (``soft_cmu``). The MFCMU has no compliance: its
+    current is booked as the nominal AC current (``cmu_measure.cmu_current_a``), which R-DUT-01 compares with every
+    pad's ``max_abs_i`` together with |DC| + the AC peak (the envelope's ``max_abs_v``)."""
     cmu_roles = sorted(r for r, s in ctx.recipe.roles.items() if s.function in ("cmu_high", "cmu_low"))
     spec_src = env.code(f"{SPEC_SYMBOL}.CMU_SPEC ({CMU_SPEC.source})")
     hard_v, hard_source = hard_limit_v(ctx, env)
@@ -94,7 +98,7 @@ def cmu_ac_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
             if ac.max_dc_v > limit:
                 yield block(f"{name}: DC bias {ac.max_dc_v:g} V exceeds {what} {limit:g} V", subject=role,
                             source=source, observed=ac.max_dc_v, limit=limit)
-        yield from _dut_ac(ctx, env, cmu_roles, name, ac.max_vrms)
+        yield from _dut_ac(ctx, env, bound.channel, cmu_roles, name, ac.max_vrms)
         for value, limit, field, label, unit in (
             (ac.max_dc_v, soft.soft_dc_bias_v, "soft_dc_bias_v", "DC bias", "V"),
             (ac.max_vrms, soft.soft_ac_vrms, "soft_ac_vrms", "AC level", "Vrms"),
@@ -104,14 +108,18 @@ def cmu_ac_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                               subject=role, source=env.policy(f"cmu.{field}"), observed=value, limit=limit)
 
 
-def _dut_ac(ctx: RuleContext, env: RuleEnv, roles: list[str], name: str, vrms: float) -> Iterator[Finding]:
+def _dut_ac(ctx: RuleContext, env: RuleEnv, channel: int, roles: list[str], name: str,
+            vrms: float) -> Iterator[Finding]:
     dut = ctx.dut
     if dut is None:
         return  # R-DUT-01 blocks
-    for role in roles:
-        terminal, limits = dut_terminal(ctx, role)
+    terminals = {dut_terminal(ctx, role)[0] for role in roles}
+    for side in ("H", "L"):
+        terminals.update(terminal for terminal, _ in node_pads(ctx, node(channel, side)))
+    for terminal in sorted(terminals):
+        limits = dut.terminals.get(terminal)
         if limits is None:
-            continue  # R-DUT-01 blocks an undescribed driven terminal
+            continue  # R-DUT-01 blocks an undescribed pad the plan reaches
         if limits.ac is None:
             yield block(f"{name}: terminal {terminal} of DUT {dut.name} declares no AC envelope; a human adds one "
                         "(never invent it)", subject=terminal, source=env.dut(dut.name, f"terminals.{terminal}.ac"),

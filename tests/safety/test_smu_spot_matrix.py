@@ -65,7 +65,7 @@ NTH = 2
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 SPOT_MAP = pin_map_exact("spot-3t", {"a": DRAIN, "b": "GNDU", "d": GATE})
-SPOT_DUT = dut("spot-3t", "nmos", a=(3.0, 1e-3), b=(1.0, 1e-3), d=(3.0, 1e-3))
+SPOT_DUT = dut("spot-3t", "nmos", a=(3.0, 1.5e-3), b=(1.0, 1.5e-3), d=(3.0, 1.5e-3))  # 1 mA + margin (R-DUT-01)
 
 
 def spot_plan(**params: object) -> PlanRecord:

@@ -56,10 +56,10 @@ def routes_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """Every route of the plan resolves: a declared switch and output that can take the state (``pgu_open`` only on
     selector CH 1, ports 0 and 2), on visa a switch recorded ``present: true``; phases apply only routes of
     ``envelope.routes`` (or a switch's ``rest``) and name every allowed route; no switch output is driven by two
-    sources (two non-rest states) in one phase; Kelvin roles never go through a selector (Force only). Pre-execute:
-    the live state of every output of the involved switches and of every declared selector port (``ERSSP?`` after
-    ``ERMOD 1``; the transaction's snapshot reads them, WP9.2) was read and is a rest state (``SwitchSpec.at_rest``:
-    the ``rest`` state, or both outputs of an SCUU open, its power-on state)."""
+    sources (two non-rest states) in one phase; Kelvin roles never go through a selector or an RSU (Force only,
+    ``FORCE_ONLY_PATHS``). Pre-execute: the live state of every output of the involved switches and of every declared
+    selector port (``ERSSP?`` after ``ERMOD 1``; the transaction's snapshot reads them, WP9.2) was read and is a rest
+    state (``SwitchSpec.at_rest``: the ``rest`` state, or both outputs of an SCUU open, its power-on state)."""
     routes = plan_routes(ctx)
     if not routes:
         return
@@ -133,16 +133,23 @@ def _phases(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                         observed=str(route), limit="a phase that applies it")
 
 
+FORCE_ONLY_PATHS: dict[str, str] = {
+    "selector_16440a": "selector {id}, whose SMU path carries Force only (Sense open)",
+    "rsu": "RSU {id}, whose From SMU input takes the SMU's Force only (WG p20 (1-8))",
+}
+"""Switch kinds whose SMU path has no Sense line, so a Kelvin (4-wire) role through them would measure 2-wire."""
+
+
 def _kelvin(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     for role, spec in sorted(ctx.recipe.roles.items()):
         bound = ctx.plan.binding.roles.get(role)
         if not spec.kelvin or bound is None or bound.via is None:
             continue
         switch = ctx.station.switch(bound.via.switch)
-        if switch is not None and switch.kind == "selector_16440a":
-            yield block(f"role {role} is a Kelvin role but reaches its terminal through selector {switch.id}, whose "
-                        "SMU path carries Force only (Sense open)", subject=role,
-                        source=env.recipe(ctx.recipe, f"roles.{role}.kelvin"), observed=str(bound.via),
+        path = FORCE_ONLY_PATHS.get(switch.kind) if switch is not None else None
+        if switch is not None and path is not None:
+            yield block(f"role {role} is a Kelvin role but reaches its terminal through {path.format(id=switch.id)}",
+                        subject=role, source=env.recipe(ctx.recipe, f"roles.{role}.kelvin"), observed=str(bound.via),
                         limit="a direct SMU connection")
 
 
@@ -204,10 +211,12 @@ def topology_verified(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 @rule("R-ASU-01", {"plan"})
 def asu_ranges(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """A role's current measurement range (setting ``irange``, full scale in A, or setting ``asu_1pa`` true = the
-    1 pA range; ``common.measure_range_a``) exists on its SMU; a range that needs an ASU (1 pA on an HRSMU, 1-100 pA
-    on a B1511B MPSMU) is allowed only on an SMU with a declared ASU recorded ``present: true`` (PG p505 (4-187)
-    "SAP"). On the instrument the ASU's presence shows again before the trigger: without it ``RI ch,8`` is an
-    instrument error, which the kinds' ``ERRX?`` drain turns into an abort before ``XE``."""
+    1 pA range; ``common.measure_range_a``) exists on its SMU and, unless the role is a ``pulse_v`` role, is not a
+    pulse-only range (an MCSMU's 1 A, an HCSMU's 20 A); a range that needs an ASU (1 pA on an HRSMU, 1-100 pA on a
+    B1511B MPSMU) is allowed only on an SMU with a declared ASU recorded ``present: true`` (PG p505 (4-187) "SAP"),
+    whose port is that SMU's channel (``n`` and ``n*100+1`` alike). On the instrument the ASU's presence shows again
+    before the trigger: without it ``RI ch,8`` is an instrument error, which the kinds' ``ERRX?`` drain turns into an
+    abort before ``XE``."""
     for role, spec in sorted(ctx.recipe.roles.items()):
         value = measure_range_a(spec, ctx.plan.resolved_params)
         bound = ctx.plan.binding.roles.get(role)
@@ -235,10 +244,16 @@ def asu_ranges(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                         source=env.code(f"{SPEC_SYMBOL}.MODULE_SPECS[{dc.module_type}]"), observed=full_scale,
                         limit=", ".join(f"{r.full_scale:g}" for r in dc.i_ranges))
             continue
+        if found.pulse_only and spec.function != "pulse_v":
+            yield block(f"role {role}: the {full_scale:g} A range of the {module.type} exists for pulses only, and "
+                        f"this {spec.function} role measures DC", subject=role,
+                        source=env.code(f"{SPEC_SYMBOL}.MODULE_SPECS[{dc.module_type}]"), observed=full_scale,
+                        limit=", ".join(f"{r.full_scale:g}" for r in dc.i_ranges if not r.pulse_only))
+            continue
         if not found.requires_asu:
             continue
         asu = next((s for s in ctx.station.switches if s.kind == "asu"
-                    and any(p.index == bound.channel for p in s.ports.values())), None)
+                    and any(norm_channel(p.index) == norm_channel(bound.channel) for p in s.ports.values())), None)
         if asu is None:
             yield block(f"role {role}: the {full_scale:g} A range needs an ASU on {module.alias or module.type}, and "
                         "none is declared", subject=role, source=env.station("switches"), observed=None,
@@ -269,9 +284,11 @@ def rsu_from_smu_limit(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     RSU's SMU path (``RSU201.OUT`` -> ``smu``) and a role on the SMU's own channel (``mosfet-4t`` on an RSU landing);
     (2) a plan route that puts an RSU output on its SMU path (other than its ``rest``) while the SMU on that input is
     unknown (``null``); (3) on hardware, while any RSU's input is unknown, every SMU channel of the plan above those
-    limits (it may be the one cabled there) until a human records the wiring (bring-up L8). On the simulator the
-    scenario's ``rsu_smu`` cabling stands in for a ``null`` input (``ConfigBundle.planning_station``). The
-    ``OutputGuard`` refuses the same levels per command (``rsu_input_exceeded``)."""
+    limits (it may be the one cabled there) until a human records the wiring (bring-up L8); (4) a role bound straight
+    to an SMU recorded on the From SMU input of an RSU the plan routes through (``_rsu_alias``: the SMU's level would
+    land on that RSU's pad as well). On the simulator the scenario's ``rsu_smu`` cabling stands in for a ``null``
+    input (``ConfigBundle.planning_station``). The ``OutputGuard`` refuses the same levels per command
+    (``rsu_input_exceeded``)."""
     inputs = rsu_smu_inputs(ctx.station.switches)
     if not inputs:
         return
@@ -292,6 +309,7 @@ def rsu_from_smu_limit(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                             f"{limit:g} {unit} or use an SMU that no RSU is cabled to", subject=entry.role,
                             source=env.code(source), observed=scalar(value), limit=limit)
     yield from _rsu_unknown_routes(ctx, env)
+    yield from _rsu_alias(ctx, env, cabled)
     unknown = [item for item in inputs if item.channel is None]
     if unknown and ctx.backend == "visa":
         yield from _rsu_unknown_inputs(ctx, env, unknown, cabled)
@@ -308,6 +326,27 @@ def _rsu_over(entry: ChannelEnvelope) -> list[tuple[str, str, float, float, str]
         if value is not None and (not math.isfinite(value) or value > limit):
             over.append((label, unit, value, limit, source))
     return over
+
+
+def _rsu_alias(ctx: RuleContext, env: RuleEnv, cabled: dict[int, list[RsuSmuInput]]) -> Iterator[Finding]:
+    """A role bound straight to an SMU channel that the station records on the From SMU input of an RSU the plan
+    routes through: whenever that RSU is not on its WGFMU path (before, between and after the WGFMU phases) it makes
+    the SMU path (WG p19 (1-7)), so the SMU's level lands on the RSU's pad too, not only on the role's own terminal."""
+    routed = {item.route.switch for item in plan_routes(ctx)}
+    for role, bound in sorted(ctx.plan.binding.roles.items()):
+        if bound.via is not None or bound.channel is None:
+            continue
+        for item in cabled.get(norm_channel(bound.channel), []):
+            if item.switch not in routed:
+                continue
+            index = _switch_index(ctx, item.switch)
+            yield block(f"role {role} is bound straight to channel {bound.channel}, which the station records on the "
+                        f"From SMU input of {item.target}, and the plan routes through {item.switch}: whenever that "
+                        f"RSU is not on its WGFMU path it connects this SMU to the pad on {item.target} too (WG p19 "
+                        "(1-7)); use an SMU no RSU of the plan is cabled to, or reach the terminal through the RSU's "
+                        "SMU path", subject=role,
+                        source=env.station(f"switches[{index}].ports.{item.output}.inputs.smu"),
+                        observed=bound.channel, limit="an SMU not on the From SMU input of a routed RSU")
 
 
 def _rsu_unknown_routes(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:

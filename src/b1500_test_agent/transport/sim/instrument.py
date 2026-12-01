@@ -667,11 +667,16 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         """Mirror the circuit's device state and GNDU peak current into the persistent state."""
         if self.circuit.has_state:
             self.state.devices = self.circuit.export_state()
-        self.sync_gndu()
+        self.sync_peaks()
 
-    def sync_gndu(self) -> None:
-        """Copy the circuit's GNDU peak into ``state.gndu_peak_a`` (sim GNDU accounting, WP8.5)."""
+    def sync_peaks(self) -> None:
+        """Copy the circuit's GNDU peak (sim GNDU accounting, WP8.5) and its terminal and pair peaks into the state."""
         self.state.gndu_peak_a = max(self.state.gndu_peak_a, self.circuit.ground_peak_a)
+        for key, (v, i) in self.circuit.terminal_peaks.items():
+            old_v, old_i = self.state.terminal_peaks.get(key, (0.0, 0.0))
+            self.state.terminal_peaks[key] = (max(old_v, v), max(old_i, i))
+        for key, v in self.circuit.pair_peaks.items():
+            self.state.pair_peaks[key] = max(self.state.pair_peaks.get(key, 0.0), v)
 
     @property
     def gndu_peak_a(self) -> float:
@@ -689,7 +694,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         if levels or currents:
             applied, _, _ = self.dc_solution(levels, currents)
         if not self.circuit.has_state:
-            self.sync_gndu()
+            self.sync_peaks()
             return
         sides, _ = self._route_sides(applied)
         if applied or sides:
@@ -777,6 +782,8 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         state = state.model_copy(deep=True)
         self.circuit.import_state(state.devices)
         self.circuit.ground_peak_a = state.gndu_peak_a
+        self.circuit.terminal_peaks = dict(state.terminal_peaks)
+        self.circuit.pair_peaks = dict(state.pair_peaks)
         self.state = state
         self._selector_settle().clear()  # relays switched by another process have long settled
         self._sync_devices()
@@ -927,7 +934,7 @@ class SimTransport:
         """Atomically write the persistent state to ``state_file`` (no-op without a file)."""
         if self.state_file is not None:
             self.instrument.sync_wgfmu()
-            self.instrument.sync_gndu()
+            self.instrument.sync_peaks()
             save_state_file(self.state_file, self.instrument.state)  # read only: no copy needed
 
     def inject(self, fault: SimFault) -> None:

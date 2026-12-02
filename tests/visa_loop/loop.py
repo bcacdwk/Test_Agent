@@ -46,7 +46,10 @@ What the wire does here:
   whose loader hands it ``LoopWgfmuLibrary``: the ctypes-shaped fake library of ``tests/wgfmu_abi/fake_lib.py`` over a
   ``SimWgfmu`` on this bus's instrument. Its online calls fail with a communication error while any session holds the
   exclusive VISA lock (ATV-14); ``openSession`` loads the shared state like a VISA session, every call marks it
-  changed, ``closeSession`` saves it.
+  changed, ``closeSession`` saves it;
+- ``library_needs_closed_link`` (default off, test switch): the library's online calls also fail while any FLEX
+  session of this bus is open, locked or not: the instrument for which releasing the lock is not enough, so only
+  ``settings.wgfmu.flex_during_phase: close`` (the ATV-14 fallback) reaches the library.
 """
 
 from __future__ import annotations
@@ -151,6 +154,7 @@ class LoopBus:
         self.chunk_size = chunk_size
         self.signed_errx = signed_errx
         self.lop_reads_off = False
+        self.library_needs_closed_link = False
         self.instrument = SimInstrument(scenario, faults=faults)
         slug = resource_slug(resource)
         self.state_file = self.directory / f"{slug}.{scenario.name}.state.json"
@@ -251,6 +255,13 @@ class LoopBus:
         """A fresh lock object on the bus lock file: its own file handle, so it contends like another VISA session
         (also inside one process); not bound to a thread (a VISA lock belongs to its session)."""
         return filelock.FileLock(self.lock_file, thread_local=False)
+
+    def library_blocked(self) -> bool:
+        """True while the FLEX side keeps the library from its session: a session (of any process) holds the
+        exclusive lock, or (``library_needs_closed_link``) a FLEX session of this bus is open at all."""
+        if self.library_needs_closed_link and any(not s.closed for s in self.sessions):
+            return True
+        return not self.lock_is_free()
 
     def lock_is_free(self) -> bool:
         """True when no session (of any process) holds the exclusive VISA lock."""
@@ -478,7 +489,7 @@ class LoopWgfmuLibrary(FakeWgfmuLibrary):
     the library's session shares the instrument state like a VISA session (module docstring)."""
 
     def __init__(self, bus: LoopBus, path: str) -> None:
-        super().__init__(SimWgfmu(bus.instrument, flex_locked=lambda: not bus.lock_is_free()), path=path)
+        super().__init__(SimWgfmu(bus.instrument, flex_locked=bus.library_blocked), path=path)
         self.bus = bus
 
     def dispatch(self, name: str, args: tuple[Any, ...]) -> int:

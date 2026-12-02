@@ -12,12 +12,13 @@ by the instrument (one ``XE`` = one measurement) and raised by the link at the r
 host-side faults (parser exception, ``EnvelopeViolation``) are injected by monkeypatching in the tests, not here.
 ``breakdown_at`` (WP7.4) is consulted by the sampling engine (``units/sampling.py``) at every sampled point. The
 WGFMU faults (``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails``, ``wgfmu_dll_missing``; WP10.1) are
-consulted by the simulated instrument library ``SimWgfmu`` (one count per library call).
+consulted by the simulated instrument library ``SimWgfmu`` (one count per library call); ``wgfmu_status`` hands
+``SimWgfmu`` a ``StatusScript`` for the run its next ``execute`` starts.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from b1500_test_agent.models.sim import (
@@ -48,8 +49,15 @@ from b1500_test_agent.models.sim import (
     WgfmuDllMissing,
     WgfmuErrorFault,
     WgfmuHang,
+    WgfmuStatusFault,
 )
 from b1500_test_agent.models.station import SimSlot
+from b1500_test_agent.transport.wgfmu.api import (
+    STATUS_ABORT_COMPLETED,
+    STATUS_ABORTED,
+    STATUS_COMPLETED,
+    STATUS_DONE,
+)
 
 
 def _canonical(channel: int) -> int:
@@ -59,6 +67,36 @@ def _canonical(channel: int) -> int:
 
 GARBAGE_ELEMENT = "N?I+#.#####E-##"
 """Unparsable 15-character element written by ``garbage_data`` (same width as a real FMT 1/5 element)."""
+
+
+@dataclass
+class StatusScript:
+    """A ``wgfmu_status`` fault attached to one WGFMU run (``models.sim.WgfmuStatusFault``): while ``polls`` are
+    left, a channel whose own status is ``completed`` reports ``done`` (``aborted``: ``abort_completed`` reports
+    ``aborted``), and until a poll reports ``completed`` the value count of each channel lags by ``late`` values."""
+
+    status: str
+    polls: int
+    late: int
+
+    def report(self, own: int) -> int:
+        """The status code one poll reports for a channel whose own status is ``own`` (WG p149 (4-79) Table 4-17)."""
+        if self.polls > 0 and self.status == "done" and own == STATUS_COMPLETED:
+            return STATUS_DONE
+        if self.polls > 0 and self.status == "aborted" and own == STATUS_ABORT_COMPLETED:
+            return STATUS_ABORTED
+        return own
+
+    def polled(self, reported: Sequence[int]) -> None:
+        """One status poll reported ``reported``: a scripted status uses up a poll; ``completed`` ends the lag."""
+        if any(code in (STATUS_DONE, STATUS_ABORTED) for code in reported):
+            self.polls -= 1
+        elif STATUS_COMPLETED in reported:
+            self.late = 0
+
+    def counted(self, values: int) -> int:
+        """The values a channel reports as measured when ``values`` are stored."""
+        return max(0, values - self.late)
 
 
 @dataclass
@@ -369,3 +407,13 @@ class FaultEngine:
     def wgfmu_dll_missing(self) -> bool:
         """True while a ``wgfmu_dll_missing`` fault is active."""
         return bool(self._of(WgfmuDllMissing))
+
+    def wgfmu_status(self) -> StatusScript | None:
+        """The ``wgfmu_status`` fault as a ``StatusScript`` for the run ``execute`` starts (one-shot: spent when
+        taken; ``None`` without one)."""
+        for item in self._of(WgfmuStatusFault):
+            fault = item.fault
+            assert isinstance(fault, WgfmuStatusFault)
+            item.spent = True
+            return StatusScript(fault.status, fault.polls, fault.late_values if fault.status == "done" else 0)
+        return None

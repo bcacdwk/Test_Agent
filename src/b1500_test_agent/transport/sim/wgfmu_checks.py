@@ -2,37 +2,20 @@
 
 The library checks parameters twice (WG p147 (4-77) "WGFMU Setup Functions"): lowest limits when a setup function is
 called (``SimWgfmu`` itself, error ``-1``), highest limits when the setup is applied by ``update``/``execute``. The
-latter are the firmware errors of WG p152-155 (4-82 to 4-85); this module decides which condition reports which code
-(the simulator's reading of the messages, TODO(verify)[L8.A10, L8.A11]):
-
-=====  ===========================================================================================================
-code   condition (checked at ``update``/``execute``)
-=====  ===========================================================================================================
-3302   a -10 V or +10 V force range in PG mode (WG p140 (4-70) Table 4-6: not available for PG)
-3303   current measurement in PG mode (WG p141 (4-71) Table 4-7)
-3304   a pattern with more than 2,048 vectors (WG5 p24 (1-14) Table 1-6)
-3305   more than 512 sequences on one channel (WG5 p24 (1-14) Table 1-6)
-3306   a sequenced pattern without vectors ("ALWG Waveform Data is empty")
-3309   a sequence count above 1,099,511,627,776 (WG p80 (4-10))
-3310   a pattern level outside the channel's force range (auto: no fixed range holds every level)
-3311   a vector time above 10995.11627775 s (WG p82 (4-12))
-3312   a sampling interval above 1.34217728 s (WG p125 (4-55))
-3313   a measurement event ending after its pattern (``time``/``eventEndTime`` within the pattern, WG p125 (4-55))
-3314   a range event without Fast IV current measurement, after its pattern or inside an averaging window (WG p128
-       (4-58))
-3315   an averaging time above 20.971512 ms (WG p126 (4-56))
-3316   an averaging time above the sampling interval (WG p154 (4-84) 3316)
-=====  ===========================================================================================================
-
-Run-time errors (raised by the next call that observes the run): 3051 when adjacent measurement events change the
-averaging less than 100 ns apart (WG p126 (4-56) NOTE), 3052 when three or more range changes follow 2 us apart or
-closer (WG p128 (4-58) NOTE); 3050 (memory overflow) is decided by ``SimWgfmu`` from the values not yet read.
+latter are the firmware errors of WG p152-155 (4-82 to 4-85). ``FIRMWARE_CODES`` is the table of every firmware code
+the simulated library raises by its own checks, with the condition (the simulator's reading of the messages,
+TODO(verify)[L8.A10, L8.A11]): the setup codes checked at ``update``/``execute`` here, the run-time codes raised by
+the next call that observes the run (3051 and 3052 decided here, 3050 by ``SimWgfmu`` from the values not yet read),
+3201 at ``execute`` and 3301 at ``dc_force_voltage`` (``SimWgfmu``). Any other code comes only from the
+``wgfmu_error`` fault. ``tests/sim/test_wgfmu_rule_parity.py`` gives each code a case against rule R-WG-02 or a
+named exemption, and fails on a code the simulator raises outside the table.
 """
 
 from __future__ import annotations
 
 import itertools
 from collections.abc import Mapping, Sequence
+from typing import Final
 
 from b1500_test_agent.transport.sim.devices import canonical_channel
 from b1500_test_agent.transport.sim.state import WgfmuChannelState
@@ -44,6 +27,29 @@ from b1500_test_agent.transport.wgfmu.api import (
     LIMITS,
     PG_FORCE_RANGES,
 )
+
+FIRMWARE_CODES: Final[dict[int, str]] = {
+    3050: "more than about 4,000,000 values stored and not read on a channel (run time; WG p125 (4-55))",
+    3051: "adjacent measurement events change the averaging less than 100 ns apart (run time; WG p126 (4-56) NOTE)",
+    3052: "three or more range changes follow 2 us apart or closer (run time; WG p128 (4-58) NOTE)",
+    3201: "a connected Fast IV/PG channel without a sequence (execute)",
+    3301: "a DC level outside the channel's force range (dc_force_voltage; WG p89 (4-19))",
+    3302: "a -10 V or +10 V force range in PG mode (WG p140 (4-70) Table 4-6: not available for PG)",
+    3303: "current measurement in PG mode (WG p141 (4-71) Table 4-7)",
+    3304: "a pattern with more than 2,048 vectors (WG5 p24 (1-14) Table 1-6)",
+    3305: "more than 512 sequences on one channel (WG5 p24 (1-14) Table 1-6)",
+    3306: "a sequenced pattern without vectors (\"ALWG Waveform Data is empty\")",
+    3309: "a sequence count above 1,099,511,627,776 (WG p80 (4-10))",
+    3310: "a pattern level outside the channel's force range (auto: no fixed range holds every level)",
+    3311: "a vector time above 10995.11627775 s (WG p82 (4-12))",
+    3312: "a sampling interval above 1.34217728 s (WG p125 (4-55))",
+    3313: "a measurement event ending after its pattern (time/eventEndTime within the pattern, WG p125 (4-55))",
+    3314: "a range event without Fast IV current measurement, after its pattern or inside an averaging window (WG p128 "
+          "(4-58))",
+    3315: "an averaging time above 20.971512 ms (WG p126 (4-56))",
+    3316: "an averaging time above the sampling interval (WG p154 (4-84) 3316)",
+}
+"""Firmware code -> the condition under which the simulated library raises it (module docstring)."""
 
 Problem = tuple[int, str]
 """A failed check: firmware code and detail."""

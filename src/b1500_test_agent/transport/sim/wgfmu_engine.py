@@ -24,10 +24,14 @@ the arithmetic it needs and the circuit wrapper the whole instrument uses:
   many times without measurement points (bipolar cycling) is stepped in aggregated chunks with the device models'
   bulk-cycle hook (``wgfmu_bulk.py``, WP10.6). Current readings
   saturate at +-full scale of the range active at the point (range events), the WGFMU's "no compliance, covers the
-  full scale" behaviour (WG p16 (1-4)); voltage readings at +-the voltage range. PG mode divides the output by its
-  50 Ohm and the load (WG p139 (4-69)). Noise: white noise of rms ``noise.floor_a["WGFMU"]`` per 5 ns sample on the
-  10 mA range (scaled by the range's full scale) plus ``noise.rel`` x |I|, averaged as 1/sqrt(n) over the n samples
-  of a point; attached ``noise`` devices (1/f, RTN) per event run (simulator conventions).
+  full scale" behaviour (WG p16 (1-4)); voltage readings at +-the voltage range. Saturation acts on each 5 ns sample
+  before the averaging: a point whose window holds a sample beyond full scale (its noise-free extreme over the
+  window, at the window's ends and every waveform vertex inside it, plus the expected extreme of its samples' white
+  noise, sigma x sqrt(2 ln n)) reads the full scale of that side, so the kinds flag it ``V`` like a fully saturated
+  one (simulator convention: what a real WGFMU returns then is open, TODO(verify)[L8.A3]). PG mode divides the
+  output by its 50 Ohm and the load (WG p139 (4-69)). Noise: white noise of rms ``noise.floor_a["WGFMU"]`` per 5 ns
+  sample on the 10 mA range (scaled by the range's full scale) plus ``noise.rel`` x |I|, averaged as 1/sqrt(n) over
+  the n samples of a point; attached ``noise`` devices (1/f, RTN) per event run (simulator conventions).
 - ``DrivenCircuit``: the instrument's circuit; every evaluation (also the SMU's) sees the DUT terminals the WGFMU
   channels drive through their RSUs and, while an RSU is on its SMU path, the SMU cabled to its "From SMU" input
   (``SimScenario.rsu_smu``).
@@ -422,6 +426,14 @@ def compile_program(ch: int, setup: Mapping[str, object], sequence: Sequence[tup
                           str(setup["voltage_range"]), bool(setup["measure_enabled"]), entries)
 
 
+def _window_reduce(values: np.ndarray, k0: np.ndarray, k1: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Least and greatest of ``values[k0[i] .. k1[i]]`` (inclusive, ``k0 <= k1``) for every window ``i``."""
+    index = np.empty(2 * len(k0), dtype=np.int64)
+    index[0::2], index[1::2] = k0, k1 + 1
+    padded = np.append(values, values[-1:])  # k1 + 1 may equal len(values)
+    return np.minimum.reduceat(padded, index)[0::2], np.maximum.reduceat(padded, index)[0::2]
+
+
 # -- Circuit wrapper -------------------------------------------------------------------------------------------------
 
 Drive = Callable[[], tuple[dict[int, float], dict[int, int]]]
@@ -619,9 +631,11 @@ class Evaluator:
         mean = base + offset
         raw = block.per > 1
         n_avg = np.maximum(1.0, 2.0 * avg)
+        side = self._clipped(ch, canon, prog, block, offset, current)
         if not np.any(raw):
             times = (start + avg / 2.0) * TICK_S
-            values = self._finish(ch, mean, block.range_a, n_avg, current, prog)
+            values = self._saturated(self._finish(ch, mean, block.range_a, n_avg, current, prog), side,
+                                     block.range_a, current, prog)
         else:
             reps = block.per
             first = np.repeat(np.cumsum(reps) - reps, reps)
@@ -637,7 +651,9 @@ class Evaluator:
             reading = np.where(averaged, point_mean, inst + np.repeat(offset, reps))
             times = np.where(averaged, np.repeat((start + avg / 2.0) * TICK_S, reps), t_sub * TICK_S)
             n_eff = np.where(averaged, np.repeat(n_avg, reps), 1.0)
-            values = self._finish(ch, reading, np.repeat(block.range_a, reps), n_eff, current, prog)
+            values = self._saturated(self._finish(ch, reading, np.repeat(block.range_a, reps), n_eff, current, prog),
+                                     np.where(averaged, np.repeat(side, reps), 0), np.repeat(block.range_a, reps),
+                                     current, prog)
         self.data_t[ch].append(times)
         self.data_v[ch].append(values)
         self.stored[ch] += len(values)
@@ -653,6 +669,52 @@ class Evaluator:
             return np.clip(reading, -range_a, range_a)
         full = VOLTAGE_RANGE_V[prog.voltage_range]  # type: ignore[index]
         return np.clip(reading, -full, full)
+
+    def _clipped(self, ch: int, canon: int, prog: ChannelProgram, block: PointBlock, offset: np.ndarray,
+                 current: bool) -> np.ndarray:
+        """Per point: +1 (-1) when a 5 ns sample of its averaging window lies beyond the + (-) full scale, else 0 (a
+        point without averaging is one sample, which ``_finish`` clips itself); see the module docstring."""
+        side = np.zeros(len(block), dtype=np.int8)
+        wide = block.avg > 0
+        if not np.any(wide):
+            return side
+        s = block.start[wide].astype(float)
+        low, high = self._extremes(ch, canon, s, s + block.avg[wide], current)
+        low, high = low + offset[wide], high + offset[wide]
+        full = block.range_a[wide] if current else np.full(len(s), VOLTAGE_RANGE_V[prog.voltage_range])  # type: ignore[index]
+        spread = np.zeros(len(s))
+        if current:
+            sigma = np.hypot(self.noise.floor_a * full / NOISE_REFERENCE_RANGE_A,
+                             self.noise.rel * np.maximum(np.abs(low), np.abs(high)))
+            spread = sigma * np.sqrt(2.0 * np.log(np.maximum(2.0 * block.avg[wide], 1.0)))
+        over, under = high + spread - full, -full - (low - spread)
+        side[wide] = np.where((over > 0) & (over >= under), 1, np.where(under > 0, -1, 0))
+        return side
+
+    @staticmethod
+    def _saturated(values: np.ndarray, side: np.ndarray, range_a: np.ndarray, current: bool,
+                   prog: ChannelProgram) -> np.ndarray:
+        """``values`` with every point whose window holds a clipped sample at the full scale of that side."""
+        full = range_a if current else VOLTAGE_RANGE_V[prog.voltage_range]  # type: ignore[index]
+        return np.where(side > 0, full, np.where(side < 0, -full, values))
+
+    def _extremes(self, ch: int, canon: int, s: np.ndarray, e: np.ndarray,
+                  current: bool) -> tuple[np.ndarray, np.ndarray]:
+        """Noise-free least and greatest reading over each window ``[s, e]`` (ticks, in time order): on a static
+        circuit at the window's ends and at every vertex of any run channel inside it (the levels are linear in
+        between); on a dynamic circuit over the stepped values the window touches."""
+        if self.dynamic:
+            ends, vals, _ = self._arrays(ch)
+            k0 = np.clip(np.searchsorted(ends, s, side="right"), 1, len(ends) - 1)
+            k1 = np.maximum(np.clip(np.searchsorted(ends, e, side="left"), 1, len(ends) - 1), k0)
+            return _window_reduce(vals, k0, k1)
+        top = float(e.max())
+        marks = [p.vertices(float(s[0]), top, VERTEX_BUDGET) for p in self.programs.values()]
+        ticks = np.unique(np.concatenate([s, e, *marks]))
+        ticks = ticks[(ticks >= s[0]) & (ticks <= top)]
+        series = self._static_series(canon, ticks, current)
+        return _window_reduce(series, np.searchsorted(ticks, s, side="left"),
+                              np.searchsorted(ticks, e, side="right") - 1)
 
     def _source_noise(self, ch: int, prog: ChannelProgram, block: PointBlock, mean: np.ndarray) -> np.ndarray:
         """Attached noise devices (1/f, RTN): one realisation per event repeat (all its points at once on a static

@@ -34,8 +34,10 @@ with a ``lead`` entry (0 V to the rest levels) and the last ends with a ``tail``
 The *catalog* (``SourcePlan.waveform``: what R-WG-02 checks and the guard admits as a whole before the first
 execution) holds each distinct entry once in this order: ``lead``, the operations (by key; a burst's count is its
 sequence count), ``read``, the holds (``h<n>``, one per distinct length), ``tail``; an execution is the catalog
-restricted to its entries (``execution``). Every pattern starts and ends at its channel's rest level (the pulse
-role's ``base``, else ``pulse_bias``), which the WGFMU keeps between executions. Envelope: per WGFMU channel its
+restricted to its entries (``execution``), and ``SourcePlan.runs`` counts the executions that output each catalog
+pattern (``catalog_runs``), so R-WG-02 checks the values stored over the whole run against the policy. Every pattern
+starts and ends at its channel's rest level (the pulse role's ``base``, else ``pulse_bias``), which the WGFMU keeps
+between executions. Envelope: per WGFMU channel its
 largest |level|, the pulse role's pulse envelope (operations, bursts and PUND pulses), ``WaveformLimits`` of the
 catalog; RSU routes in phases ``waveform`` and ``rest``.
 
@@ -145,6 +147,9 @@ SETUP_OVERHEAD_S: Final = 0.5
 READBACK_S_PER_VALUE: Final = 2e-6
 """Estimated readback time per stored value (same fact as ``kinds/wgfmu_waveform.py`` ``READBACK_S_PER_VALUE``)."""
 OVERRANGE_FRACTION: Final = 1.0 - 1e-9
+"""A WGFMU reading at this fraction of its range's full scale or beyond is saturated (status ``V``). A real WGFMU's
+reading of a point whose averaging window holds an over-range sample, and so whether this threshold holds, is
+TODO(verify)[L8.A3] (the simulator reads such a point at full scale)."""
 SATURATED: Final = wgfmu_status_letter(range_overflow=True, error=False)
 NORMAL: Final = wgfmu_status_letter(range_overflow=False, error=False)
 LEAD, READ, TAIL = "lead", "read", "tail"
@@ -468,6 +473,18 @@ def step_keys(program: WgfmuPulseReadProgram, steps: Sequence[ReadStep], index: 
     return keys
 
 
+def catalog_runs(program: WgfmuPulseReadProgram, steps: Sequence[ReadStep]) -> dict[str, int]:
+    """How many executions output each catalog pattern (``SourcePlan.runs``: R-WG-02 counts the stored values of the
+    whole run from it)."""
+    runs: dict[str, int] = {}
+    for index in range(len(steps)):
+        for key in step_keys(program, steps, index):
+            for channel in program.channels:
+                name = f"{channel.role.role}_{key}"
+                runs[name] = runs.get(name, 0) + 1
+    return runs
+
+
 # -- compile ---------------------------------------------------------------------------------------------------------
 
 
@@ -626,7 +643,8 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
         limits[ch] = WaveformLimits(max_vectors=max(1, wf.max_vectors(catalog, ch)), max_points=catalog.points(ch),
                                     total_time_s=catalog.sequence_time_s(ch))
     data: dict[str, Any] = program.model_dump(mode="json")
-    data[SOURCE_PLAN_KEY] = SourcePlan(pulses={role.channel: trains}, waveform=catalog).model_dump(mode="json")
+    data[SOURCE_PLAN_KEY] = SourcePlan(pulses={role.channel: trains}, waveform=catalog,
+                                       runs=catalog_runs(program, steps)).model_dump(mode="json")
     ordered = sorted(set(routes), key=Route.sort_key)
     phases = {"waveform": ordered, "rest": _rest_routes(ordered, station)} if ordered else {}
     return CompiledKindPlan(envelope=CompiledEnvelope(channels=envelopes, routes=frozenset(ordered), waveform=limits),

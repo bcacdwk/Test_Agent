@@ -20,9 +20,10 @@ audited in the transaction's sink (library calls ``wgfmu_call``, checkpoints ``w
 (``WgfmuDriver.safe_state``) -> ``close_session`` -> relock (or reopen and lock) the FLEX link. Every part runs
 whatever failed before it. The transaction cleanup (``run_cleanup``, between the SPGU stop and ``DZ``) runs it again
 when a phase left the safe state unconfirmed (``pending``: a failed disconnect, close or relock), opening a new
-library session with the FLEX lock released and disconnecting every channel the library lists; and in
-``safe_shutdown`` and the in-flight recovery, on a mainframe with a WGFMU, whenever the library is available (on visa:
-the DLL probe says loadable), since a crashed or foreign session may have left a channel connected.
+library session with the FLEX link released as ``flex_during_phase`` says (lock released, or the link closed and
+reopened afterwards) and disconnecting every channel the library lists; and in ``safe_shutdown`` and the in-flight
+recovery, on a mainframe with a WGFMU, whenever the library is available (on visa: the DLL probe says loadable), since
+a crashed or foreign session may have left a channel connected.
 
 Verification (step 8): the FLEX link must be locked again; on hardware step 3 must also have succeeded completely
 (every channel disconnected, the session closed): the library cannot read the RSU relays back, so its acceptance of
@@ -30,11 +31,12 @@ every call is the evidence. On the simulator the simulated state is checked as w
 an open session). The RSU states the library accepted go into ``LiveState.switch_states`` (the pre-execute read,
 ``read_live``) and ``CleanupReport.switches_after``.
 
-**Pre-execute read** (``read_live``, used by ``Transaction.snapshot(wgfmu=True)``): FLEX lock released ->
-``open_session`` -> ``channel_ids`` -> ``disconnect`` the channel of every declared RSU (its rest path; the library
-has no query of the relay, so a disconnect it accepts is the reading: a stuck relay or a missing RSU, firmware 3001,
-leaves the output unread and R-ROUTE-01 blocks) -> ``close_session`` -> relock. A relock refused by another client
-propagates (``BusLocked``).
+**Pre-execute read** (``read_live``, used by ``Transaction.snapshot(wgfmu=True)``): FLEX link released as
+``flex_during_phase`` says (lock released, or the link closed) -> ``open_session`` -> ``channel_ids`` ->
+``disconnect`` the channel of every declared RSU (its rest path; the library has no query of the relay, so a
+disconnect it accepts is the reading: a stuck relay or a missing RSU, firmware 3001, leaves the output unread and
+R-ROUTE-01 blocks) -> ``close_session`` -> relock (or reopen and lock). A relock refused by another client propagates
+(``BusLocked``; the cleanup's step 3 tries again).
 
 Hardware facts, TODO(verify)[L8.P4, L8.A7, L8.A10]: releasing the exclusive lock is enough for the library's session
 and the relock is clean (ATV-14; else switch ``flex_during_phase`` to ``close``); ``initialize`` resets the WGFMU only
@@ -61,6 +63,7 @@ from b1500_test_agent.driver.wgfmu import (
 from b1500_test_agent.models.routing import SwitchState
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, ModuleInventory
 from b1500_test_agent.session.wgfmu_live import bound, read_channels
+from b1500_test_agent.transport.base import state_hooks
 from b1500_test_agent.transport.wgfmu.api import LIBRARY_ERROR, WgfmuApi, WgfmuError, error_text
 
 if TYPE_CHECKING:
@@ -142,6 +145,12 @@ class WgfmuLink:
         elif tx._session.backend == "visa":
             time.sleep(seconds)
 
+    @property
+    def how(self) -> FlexRelease:
+        """How the FLEX link makes room for the library outside a ``flex_io`` phase (``settings.wgfmu.
+        flex_during_phase``): the phase, the pre-execute read and step 3 all follow it."""
+        return self._tx._session.settings.wgfmu.flex_during_phase
+
     def release_flex(self, how: FlexRelease) -> None:
         """Unlock (or close) the FLEX link for the library; no-op when already released."""
         if self.released is not None:
@@ -155,12 +164,17 @@ class WgfmuLink:
 
     def restore_flex(self) -> None:
         """Lock the FLEX link again (reopen and lock it after ``close``); raises ``BusLocked`` when another client took
-        the bus meanwhile (the link then stays released and the cleanup tries again)."""
+        the bus meanwhile (the link then stays released and the cleanup tries again). Before a reopen the simulator
+        saves its state: its link loads the state file when it opens, and a real instrument keeps what the library
+        did while no FLEX link was open."""
         how = self.released
         if how is None:
             return
         session = self._tx._session
         if how == "close":
+            hooks = state_hooks(session.transport)
+            if hooks is not None:
+                hooks.save_state()
             session._bus_begin()
         else:
             session.transport.lock()
@@ -215,8 +229,10 @@ class WgfmuLink:
             failures.append("no WGFMU instrument library on this bus")
         else:
             with self.bind():
-                # the cleanup needs the library: FLEX lock released (also for a session a failed close left open)
-                released = all_channels and attempt("flex released", lambda: self.release_flex("unlock"))
+                # the cleanup needs the library: FLEX link released (also for a session a failed close left open)
+                how = self.released or self.how
+                released = all_channels and attempt("flex closed" if how == "close" else "flex released",
+                                                    lambda: self.release_flex(how))
                 if released and not self.session_open and attempt("open_session",
                                                                   lambda: api.open_session(self.resource)):
                     self.session_open = True
@@ -278,8 +294,7 @@ class WgfmuLink:
             tx._emit("checkpoint", {"label": "wgfmu_channels_unread"}, error=reason[:_DETAIL_LIMIT])
             return LiveRead(channels=None)
         api = self.api
-        transport = tx._session.transport
-        transport.unlock()
+        self.release_flex(self.how)
         states: dict[str, SwitchState] = {}
         try:
             with self.bind():
@@ -289,7 +304,7 @@ class WgfmuLink:
             tx._emit("checkpoint", {"label": "wgfmu_channels_unread"}, error=str(exc)[:_DETAIL_LIMIT])
             return LiveRead(channels=None)
         finally:
-            transport.lock()
+            self.restore_flex()
 
     def _read_rsus(self, api: WgfmuApi, channels: list[int]) -> dict[str, SwitchState]:
         states: dict[str, SwitchState] = {}

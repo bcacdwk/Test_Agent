@@ -21,9 +21,14 @@ refusal (``EnvelopeViolation``) means nothing of that operation reached the libr
 - ``run()``: every RSU route checked, then ``update`` -> ``connect`` per sequenced channel -> ``execute`` -> poll
   ``status`` with at most ``poll_s`` (1 s) between polls and an abort check before each -> chunked readback
   (``measure_value_size``, then ``measure_values`` in ``READBACK_CHUNK`` = 100,000-value chunks with an abort check
-  before each; the lab's practice, blueprint v2 1.1) -> ``WgfmuBlock``. A sequencer that ends in any state but
-  ``completed``/``done`` raises ``WgfmuRunFailed``; one still running after its total time plus a margin
-  (``RUN_MARGIN_FRACTION``, ``RUN_MARGIN_S``) of host waiting raises ``WgfmuRunTimeout``.
+  before each; the lab's practice, blueprint v2 1.1) -> ``WgfmuBlock``. ``completed`` (10000, "all sequences are
+  completed and all data is ready to read", WG p149 (4-79) Table 4-17) ends the polling; ``done`` (10001, "all
+  sequences are just completed") does not: the data may still be counting, so the driver keeps polling ``status``
+  and, after each ``done``, ``measure_value_size`` of every measuring channel until ``completed`` or every value is
+  counted (WG p111 (4-41): read once ``complete == total``), the gap between polls doubling from ``MIN_POLL_S`` to
+  ``poll_s``. A sequencer that ends in any other state (``aborted``, ``abort_completed``, ``running_illegal``,
+  ``idle``) raises ``WgfmuRunFailed``; one still running, or still ``done`` with values missing, after its total time
+  plus a margin (``RUN_MARGIN_FRACTION``, ``RUN_MARGIN_S``) of host waiting raises ``WgfmuRunTimeout``.
 - ``force_dc(ch, v)``/``measure_dc(ch)``: DC mode output (level through ``check_waveform`` as a pattern without
   vectors) and spot measurement (WG p89-90 (4-19, 4-20)).
 - ``warnings()`` (WP10.8): the library's warning summary as lines (WG p119 (4-49); kept until the next ``load``
@@ -80,12 +85,14 @@ POLL_S = 1.0
 """Longest host wait between two sequencer status polls, and so between two abort checks (blueprint v2 2.5)."""
 
 MIN_POLL_S = 1e-3
-"""Shortest host wait between two polls of a sequencer that should already have ended (no busy loop)."""
+"""Shortest host wait between two polls of a sequencer that should already have ended (no busy loop), and the first
+wait after a ``done`` status (doubled at each further ``done`` up to ``POLL_S``)."""
 
 RUN_MARGIN_S = 10.0
 RUN_MARGIN_FRACTION = 0.2
-"""A sequencer still running after ``total x (1 + RUN_MARGIN_FRACTION) + RUN_MARGIN_S`` of host waiting has hung
-(``WgfmuRunTimeout``): the library's status reports the run's total time (WG p117 (4-47))."""
+"""A sequencer still running (or ``done`` with values still uncounted) after ``total x (1 + RUN_MARGIN_FRACTION) +
+RUN_MARGIN_S`` of host waiting has hung (``WgfmuRunTimeout``): the library's status reports the run's total time (WG
+p117 (4-47))."""
 
 _DETAIL_LIMIT = 400
 WARNING_TEXT_CHARS = 400
@@ -94,7 +101,8 @@ WARNING_TEXT_CHARS = 400
 
 class WgfmuRunFailed(DriverError):
     """The WGFMU sequencer run did not complete: it ended ``aborted``/``abort_completed``/``running_illegal``/``idle``
-    (WG p149 (4-79) Table 4-17), or a channel's data are incomplete. ``status`` is the short status name."""
+    (WG p149 (4-79) Table 4-17), or a channel's data are incomplete after ``completed``. ``status`` is the short status
+    name."""
 
     def __init__(self, message: str, *, status: str | None = None) -> None:
         super().__init__(message)
@@ -102,7 +110,8 @@ class WgfmuRunFailed(DriverError):
 
 
 class WgfmuRunTimeout(WgfmuRunFailed):
-    """The sequencer still reports ``running`` long after its total time (a hung run); the cleanup aborts it."""
+    """The sequencer still reports ``running`` (or ``done`` with values uncounted) long after its total time (a hung
+    run); the cleanup aborts it."""
 
 
 class WgfmuSafeStateFailed(DriverError):
@@ -395,8 +404,14 @@ class WgfmuDriver:
 
     def _poll(self, check_abort: Callable[[], None] | None, on_poll: Callable[[float, float], None] | None,
               poll_s: float) -> tuple[int, float, float, int]:
+        """Status polls until the run is ``completed``, or ``done`` with every value counted (module docstring).
+
+        TODO(verify)[L8.A10]: how often a real sequencer reports ``done`` before ``completed`` and how long its value
+        count lags (the audit's ``WGFMU_getStatus`` and ``WGFMU_getMeasureValueSize`` answers of the L8 runs).
+        """
         waited = 0.0
         polls = 0
+        done_wait = MIN_POLL_S
         while True:
             if check_abort is not None:
                 check_abort()
@@ -404,24 +419,45 @@ class WgfmuDriver:
             polls += 1
             if on_poll is not None:
                 on_poll(elapsed, total)
-            if status in (STATUS_COMPLETED, STATUS_DONE):
+            if status == STATUS_COMPLETED or (status == STATUS_DONE and self._counted(check_abort)):
                 return status, elapsed, total, polls
             name = STATUS_NAMES.get(status, str(status))
-            if status != STATUS_RUNNING:
+            if status not in (STATUS_RUNNING, STATUS_DONE):
                 raise WgfmuRunFailed(f"the WGFMU sequencer ended {name} after {elapsed:g} of {total:g} s", status=name)
             limit = total * (1.0 + RUN_MARGIN_FRACTION) + RUN_MARGIN_S
             if waited > limit:
-                raise WgfmuRunTimeout(f"the WGFMU sequencer still runs after {waited:g} s of waiting (total {total:g} "
+                what = "still runs" if status == STATUS_RUNNING else "reports done with values still uncounted"
+                raise WgfmuRunTimeout(f"the WGFMU sequencer {what} after {waited:g} s of waiting (total {total:g} "
                                       f"s, elapsed {elapsed:g} s reported)", status=name)
-            step = min(poll_s, max(total - elapsed, MIN_POLL_S))
+            if status == STATUS_DONE:
+                step = min(poll_s, done_wait)
+                done_wait *= 2.0
+            else:
+                step = min(poll_s, max(total - elapsed, MIN_POLL_S))
             self._wait(step)
             waited += step
+
+    def _counted(self, check_abort: Callable[[], None] | None) -> bool:
+        """True when every measuring channel of the loaded program has counted all its values (``measure_value_size``
+        after a ``done`` status)."""
+        program = self._program
+        assert program is not None
+        for ch in sorted(program.sequences):
+            if program.points(ch) <= 0:
+                continue
+            if check_abort is not None:
+                check_abort()
+            measured, total = self.api.measure_value_size(ch)
+            if measured < total:
+                return False
+        return True
 
     def read(self, ch: int, *, check_abort: Callable[[], None] | None = None) -> WgfmuTrace:
         """All values of channel ``ch`` in ``READBACK_CHUNK`` chunks (an abort check before each chunk).
 
         Raises:
-            WgfmuRunFailed: If fewer values were measured than the run stores.
+            WgfmuRunFailed: If fewer values were measured than the run stores (``run`` reads once ``completed``, or
+                ``done`` with every value counted).
         """
         measured, total = self.api.measure_value_size(ch)
         if measured < total:

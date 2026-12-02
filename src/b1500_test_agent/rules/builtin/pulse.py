@@ -33,6 +33,7 @@ from b1500_test_agent.models.sources import (
     MeasureEvent,
     PulseTrain,
     RangeEvent,
+    SourcePlan,
     WaveformProgram,
     on_grid,
     short_circuit_current,
@@ -466,8 +467,13 @@ def wgfmu_waveform_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     10995.11627775 s on the 10 ns grid (3311); every level inside the channel's force range (3310) and envelope;
     measure events inside their pattern on the grid with interval 10 ns..1.34217728 s (3312), average 0 or 10 ns..
     0.020971512 s (3315) and not above the interval (3316); range events only with Fast IV current measurement,
-    outside averaging windows and, three or more in a pattern, more than 2 us apart (WG p128 (4-58)); stored values
-    per channel within ``policy.run_limits.max_points.wgfmu`` and about 4,000,000 (WG p125 (4-55)); the program
+    outside averaging windows and, three or more in a pattern, more than 2 us apart (WG p128 (4-58)), never on a
+    pattern a sequence repeats (the range at a repeat's start is undocumented; WG p128 (4-58)); no two events of one
+    type overlap on a pattern (a measure event spans ``t`` to its end, a range event 10 ns; the later overwrites the
+    earlier, WG p138 (4-68) Table 4-4) and adjacent measure events that change the averaging start at least 100 ns
+    apart (run-time error 3051, WG p126 (4-56)); stored values per channel within about 4,000,000 per execution (WG
+    p125 (4-55)) and ``policy.run_limits.max_points.wgfmu`` over the whole run (``SourcePlan.run_points``: a catalog
+    run in several executions counts each execution); the program
     within the channel's ``WaveformLimits`` (vectors, values, time, 10 ns grid); DC levels (``dc_spot``) inside the
     channel's force range in DC mode and its envelope (WG p89 (4-19)); every nominal pulse train of a WGFMU channel
     at least the minimum pulse width of the channel's mode (PG 100 ns, Fast IV 300 ns; WG p16 (1-4)), which the
@@ -491,7 +497,7 @@ def wgfmu_waveform_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     yield from _wg_sequences(program, spec_src)
     yield from _wg_events(program, spec_src)
     yield from _wg_dc(ctx, env, program, spec_src)
-    yield from _wg_points_and_envelope(ctx, env, program, spec_src)
+    yield from _wg_points_and_envelope(ctx, env, sources, spec_src)
     yield from _wg_pulse_widths(program, sources.pulses, env.code(f"{SPEC_SYMBOL}.WGFMU_SPEC.min_pulse_width_s "
                                                                   "(WG p16 (1-4))"))
 
@@ -629,6 +635,60 @@ def _wg_events(program: WaveformProgram, source: str) -> Iterator[Finding]:
                 yield block(f"pattern {name}: {len(times)} range events with adjacent ones {close[0]:g} s apart; "
                             "three or more need more than 2 us between them (WG p128 (4-58))", source=source,
                             observed=close[0], limit=spec.range_event_spacing_s)
+        yield from _overlaps(program, name, source)
+        yield from _averaging_changes(program, name, source)
+    yield from _repeated_ranges(program, source)
+
+
+def _ticks(seconds: float) -> int:
+    """``seconds`` on the 10 ns grid (the library rounds to the nearest grid value, WG p126 (4-56))."""
+    return math.floor(seconds / WGFMU_SPEC.grid_s + 0.5)
+
+
+def _overlaps(program: WaveformProgram, name: str, source: str) -> Iterator[Finding]:
+    """Events of one type on pattern ``name`` that overlap: a measure event spans ``t`` to its end (``end_s``), a
+    range event 10 ns; the library keeps the later one only (WG p138 (4-68) Table 4-4, severe warning), so the run
+    stores fewer values than the plan counts."""
+    spans: list[tuple[str, int, int, str]] = [("measure", _ticks(e.t), _ticks(e.end_s), e.event)
+                                              for e in program.measure_events(name)]
+    spans += [("range", _ticks(e.t), _ticks(e.t) + 1, e.event) for e in program.range_events(name)]
+    for kind in ("measure", "range"):
+        own = sorted((s for s in spans if s[0] == kind), key=lambda s: s[1])
+        for index, (_, start, end, event) in enumerate(own):
+            for _, later_start, _, later in own[index + 1:]:
+                if later_start >= end:
+                    break
+                yield block(f"pattern {name}: {kind} events {event} and {later} overlap ({event} lasts "
+                            f"{start * WGFMU_SPEC.grid_s:g}..{end * WGFMU_SPEC.grid_s:g} s, {later} starts at "
+                            f"{later_start * WGFMU_SPEC.grid_s:g} s); the library keeps only the later one (WG p138 "
+                            "(4-68) Table 4-4)", source=source, observed=later_start * WGFMU_SPEC.grid_s,
+                            limit=f">= {end * WGFMU_SPEC.grid_s:g}")
+
+
+def _averaging_changes(program: WaveformProgram, name: str, source: str) -> Iterator[Finding]:
+    """Adjacent measure events of pattern ``name`` (by start time) that change the averaging less than 100 ns apart:
+    a run-time error (3051) after the waveform has started (WG p126 (4-56) NOTE)."""
+    spacing = _ticks(WGFMU_SPEC.averaging_event_spacing_s)
+    events = sorted(program.measure_events(name), key=lambda e: _ticks(e.t))
+    for a, b in itertools.pairwise(events):
+        gap = _ticks(b.t) - _ticks(a.t)
+        if _ticks(a.average) != _ticks(b.average) and gap < spacing:
+            yield block(f"pattern {name}: measure events {a.event} and {b.event} change the averaging "
+                        f"({a.average:g} s -> {b.average:g} s) {gap * WGFMU_SPEC.grid_s:g} s apart; adjacent events "
+                        "that change it start at least 100 ns apart (WG p126 (4-56); run-time error 3051)",
+                        source=source, observed=gap * WGFMU_SPEC.grid_s,
+                        limit=WGFMU_SPEC.averaging_event_spacing_s)
+
+
+def _repeated_ranges(program: WaveformProgram, source: str) -> Iterator[Finding]:
+    """A pattern with range events that a sequence repeats: in which range a repeat starts is not documented (WG
+    p128 (4-58) defines the change at its time only), so the values of the later repeats could carry the wrong range
+    and full scale."""
+    for ch, items in sorted(program.sequences.items()):
+        for name in dict.fromkeys(n for n, count in items if round(count) > 1 and program.range_events(n)):
+            yield block(f"channel {ch}: pattern {name} has range events and a sequence repeats it; the range a repeat "
+                        "starts in is not documented (WG p128 (4-58)): give each range-changing pattern count 1",
+                        source=source, observed=name, limit="count 1")
 
 
 def _measure_event(event: MeasureEvent, label: str, duration: float, source: str) -> Iterator[Finding]:
@@ -672,20 +732,39 @@ def _range_event(program: WaveformProgram, event: RangeEvent, label: str, durati
                         observed=event.t, limit=f"outside {start:g}..{start + measure.average:g} s")
 
 
-def _wg_points_and_envelope(ctx: RuleContext, env: RuleEnv, program: WaveformProgram,
+def _wg_points(ctx: RuleContext, env: RuleEnv, sources: SourcePlan, ch: int, spec_source: str) -> Iterator[Finding]:
+    """Stored values of channel ``ch``: about 4,000,000 per execution (the module's memory; a catalog's total bounds
+    every execution) and the policy's limit over the whole run (``SourcePlan.run_points``)."""
+    spec = WGFMU_SPEC
+    assert sources.waveform is not None
+    policy_points = ctx.policy.run_limits.max_points.wgfmu
+    policy_source = env.policy("run_limits.max_points.wgfmu")
+    points, per_run = sources.waveform.points(ch), sources.run_points(ch)
+    if per_run == points:  # the program runs as a whole: one limit, the stricter
+        limit, where = (policy_points, policy_source) if policy_points <= spec.max_points else (spec.max_points,
+                                                                                            spec_source)
+        if points > limit:
+            yield block(f"channel {ch}: {points} stored values exceed {limit} per channel (read back in chunks or "
+                        "reduce points/RAW data)", source=where, observed=points, limit=limit)
+        return
+    if points > spec.max_points:
+        yield block(f"channel {ch}: {points} stored values exceed {spec.max_points} per channel in one execution "
+                    "(reduce points/RAW data)", source=spec_source, observed=points, limit=spec.max_points)
+    if per_run > policy_points:
+        yield block(f"channel {ch}: {per_run} stored values exceed {policy_points} per channel over the run (every "
+                    "execution's values count; fewer reads, points or RAW data)", source=policy_source,
+                    observed=per_run, limit=policy_points)
+
+
+def _wg_points_and_envelope(ctx: RuleContext, env: RuleEnv, sources: SourcePlan,
                             spec_source: str) -> Iterator[Finding]:
     spec = WGFMU_SPEC
-    policy_points = ctx.policy.run_limits.max_points.wgfmu
-    if policy_points <= spec.max_points:
-        max_points, points_source = policy_points, env.policy("run_limits.max_points.wgfmu")
-    else:
-        max_points, points_source = spec.max_points, spec_source
+    program = sources.waveform
+    assert program is not None
     waveform = {norm_channel(ch): limits for ch, limits in ctx.plan.envelope.waveform.items()}
     for ch in sorted(program.sequences):
         points = program.points(ch)
-        if points > max_points:
-            yield block(f"channel {ch}: {points} stored values exceed {max_points} per channel (read back in chunks "
-                        "or reduce points/RAW data)", source=points_source, observed=points, limit=max_points)
+        yield from _wg_points(ctx, env, sources, ch, spec_source)
         limits = waveform.get(norm_channel(ch))
         if limits is None:
             continue

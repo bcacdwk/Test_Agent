@@ -52,10 +52,11 @@ estimate (points = table rows; setup, output time, readback; ``max_segment_s`` f
 FLEX preview of the SMU bias (``CN``, ``DV``; the library calls are no FLEX).
 
 **Acquire.** ``program.json`` (``RunProgram``: the waveform program and the plan's file records) is written before
-anything is sourced; SMU bias roles: ``CN``, ``ERRX?`` drain, on hardware the ``LOP?`` positive control, the
-levels; then ``with tx.wgfmu_phase(flex_io=<SMU bias>) as wg:`` (FLEX lock released, library session opened and
-initialized; its exit always runs the WGFMU safe state and relocks): ``wg.load(program)`` (every pattern and level
-guard-checked before the first library call), then
+anything is sourced; then ``with tx.wgfmu_phase(flex_io=<SMU bias>) as wg:`` (FLEX lock released, library session
+opened and initialized; its exit always runs the WGFMU safe state and relocks): the SMU bias roles after
+``WGFMU_initialize`` (WG Ex. 10's order, as the other WGFMU kinds: ``CN``, ``ERRX?`` drain, on hardware the ``LOP?``
+positive control, the levels), ``wg.load(program)`` (every pattern and level guard-checked before the first library
+call), then
 
 - sequencer builders: ``wg.run(check_abort=tx.check_abort, on_poll=...)`` (update, RSU connect through
   ``check_route``, execute, status polls at most 1 s apart with abort checks, checkpoint ``waveform`` every
@@ -160,7 +161,9 @@ DC_READ_S: Final = 1e-3
 """Estimated time of one DC reading (TODO(verify)[L8.A3]: the record's ``wgfmu_dc_read_s``)."""
 
 OVERRANGE_FRACTION: Final = 1.0 - 1e-9
-"""A reading at this fraction of its range's full scale or beyond is saturated (status ``V``)."""
+"""A reading at this fraction of its range's full scale or beyond is saturated (status ``V``). A real WGFMU's reading
+of a point whose averaging window holds an over-range sample, and so whether this threshold holds, is
+TODO(verify)[L8.A3] (the simulator reads such a point at full scale)."""
 
 PARTIAL_ROWS_MAX: Final = 200_000
 """Largest table also handed to the last checkpoint as rows (``partial.csv`` of a cancelled asynchronous run)."""
@@ -539,19 +542,19 @@ class WgfmuWaveformKind:
             archive.write_program(RunProgram(kind=KIND_ID, programs={"waveform": ProgramEntry(
                 source="wgfmu", channels=channels, spec=waveform.model_dump(mode="json"),
                 preview=waveform.preview())}, files=dict(plan.files)))
-        if program.biases:
-            smu = [b.channel for b in program.biases]
-            tx.driver.enable(smu)
-            drain_or_raise(tx, "enabling the SMU bias")
-            tx.mark("SMU bias outputs enabled")
-            tx.lop_positive_control(smu)
-            set_levels(tx, program.biases)
-            drain_or_raise(tx, "the SMU bias levels")
         total_checkpoints = self.checkpoint_total(plan)
         traces: dict[int, WgfmuTrace] = {}
         dc_rows: list[dict[str, object]] = []
         facts: dict[str, Any] = {"builder": program.builder, "channels": ",".join(str(c) for c in channels)}
         with tx.wgfmu_phase(flex_io=bool(program.biases)) as wg:
+            if program.biases:  # after the phase's WGFMU_initialize (WG Ex. 10's order; ATV-17)
+                smu = [b.channel for b in program.biases]
+                tx.driver.enable(smu)
+                drain_or_raise(tx, "enabling the SMU bias")
+                tx.mark("SMU bias outputs enabled")
+                tx.lop_positive_control(smu)
+                set_levels(tx, program.biases)
+                drain_or_raise(tx, "the SMU bias levels")
             wg.load(waveform)
             if waveform.dc:
                 dc_rows = self._run_dc(tx, wg, program, waveform)

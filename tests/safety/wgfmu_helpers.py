@@ -142,14 +142,16 @@ class WgHarness:
 
 
 def make_wg_harness(state_dir: Path, scenario: SimScenario | None = None, *, wgfmu: bool = True,
-                    settings: dict[str, Any] | None = None) -> WgHarness:
+                    settings: dict[str, Any] | None = None, needs_closed_link: bool = False) -> WgHarness:
     """A harness over ``wg_scenario()`` (or ``scenario``); ``wgfmu=False`` builds a bus without a library (the
-    ``wgfmu_dll_missing`` fault active from the start); ``settings`` are extra ``settings.yaml`` fields."""
+    ``wgfmu_dll_missing`` fault active from the start); ``settings`` are extra ``settings.yaml`` fields;
+    ``needs_closed_link``: the library also refuses its session while the FLEX link is open without its lock (the
+    instrument for which only ``flex_during_phase: close`` works)."""
     scenario = scenario or wg_scenario()
     sim = SimTransport(scenario, state_file=sim_state_file(state_dir, scenario.name))
     hook = WgHook(sim)
     daily = MemoryAuditSink()
-    spy = SpyWgfmu(SimWgfmu(sim.instrument, flex_locked=lambda: sim.locked))
+    spy = SpyWgfmu(SimWgfmu(sim.instrument, flex_locked=lambda: sim.locked or (needs_closed_link and sim._open)))
     bus = Bus(flex=AuditingTransport(hook, daily), wgfmu=AuditingWgfmu(spy, daily, backend="sim") if wgfmu else None)
     cfg = Settings.model_validate({"sim": {"scenario": scenario.name}, **(settings or {})})
     session = Session(cfg, lambda: bus, daily, state_dir=state_dir, switches=lab_station().switches)

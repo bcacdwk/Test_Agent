@@ -109,7 +109,7 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 | R-PULSE-03 | plan | Above `policy.pulse` (level at the DUT, pulses per run, time at the pulse level, duty); a train whose base level is at least as large as its pulse level (it holds the larger level between pulses, which width, duty and on-time do not count) | confirm `soft_pulse` | `policy.yaml#pulse.*`, `plan:program.sources.pulses.<ch>[i].base_v` |
 | R-SPGU-01 | plan | HV-SPGU channels: every train sets `SER` (recipe `load_ohm`); open-load voltage `\|V\|·(SER+50)/SER` ≤ 40 V, the hard \|V\| limit and the pulse `max_abs_v` of every pad the channel reaches; a `high_z` pad needs `SER` ≥ 1 kΩ; short-circuit current `V_open/(50 + min_series_ohm)` of the weakest pad (undescribed or `unknown`, else the smallest `min_series_ohm`) ≤ the hard compliance limit unless every pad is `high_z` (then an info residual shown in the summary); every channel's bound is recorded (info) | block / info | `code:…SPGU_SPEC.*`, `policy.yaml#hard_limits.*`, `duts/<name>.yaml#terminals.<t>.{pulse.max_abs_v,impedance}` |
 | R-WG-01 | plan, pre | WGFMU roles reach the DUT through their RSU (`RSU<ch>.OUT`, state `wgfmu`); on visa the library probe is loadable (x64; a 32-bit DLL → "install library ≥ A.03.00"); the bound channels are among `WGFMU_getChannelIds` (required before execution) | block | `pinmaps/<name>.yaml#terminals.<t>`, `live:wgfmu_library`, `live:wgfmu_channels` |
-| R-WG-02 | plan | The waveform program fits the module and the plan: channel setups for every WGFMU role and nothing else; PG mode only 3 V/5 V ranges, current measurement only in Fast IV/DC (3302/3303); ≤ 2,048 vectors per pattern (3307), ≤ 512 sequences per channel (3305), no empty pattern (3306), counts 1–1.1·10¹² (3309); vector times 10 ns–10995 s on the 10 ns grid (3311); levels in the force range (3310) and the envelope; measure events inside their pattern, interval 10 ns–1.342 s (3312), average 0 or 10 ns–20.97 ms (3315) and ≤ interval (3316); range events only with Fast IV current measurement, outside averaging windows, three or more > 2 µs apart; stored values per channel ≤ `max_points.wgfmu` and ~4 M; the program inside the channel's `WaveformLimits`; every nominal pulse train at least the minimum pulse width of its channel's mode (PG 100 ns, Fast IV 300 ns, WG p16 (1-4); v2.1 WP21.12) | block | `code:…WGFMU_SPEC`, `policy.yaml#run_limits.max_points.wgfmu`, `plan:envelope.{waveform,channels}.<ch>`, `plan:program.sources.waveform` |
+| R-WG-02 | plan | The waveform program fits the module and the plan: channel setups for every WGFMU role and nothing else; PG mode only 3 V/5 V ranges, current measurement only in Fast IV/DC (3302/3303); ≤ 2,048 vectors per pattern (3307), ≤ 512 sequences per channel (3305), no empty pattern (3306), counts 1–1.1·10¹² (3309); vector times 10 ns–10995 s on the 10 ns grid (3311); levels in the force range (3310) and the envelope; measure events inside their pattern, interval 10 ns–1.342 s (3312), average 0 or 10 ns–20.97 ms (3315) and ≤ interval (3316); no two events of one type overlapping on a pattern (the later overwrites the earlier, WG p138 (4-68)); adjacent measure events that change the averaging ≥ 100 ns apart (run-time 3051, WG p126 (4-56)); range events only with Fast IV current measurement, outside averaging windows, three or more > 2 µs apart, never on a pattern a sequence repeats; stored values per channel ~4 M per execution and ≤ `max_points.wgfmu` over the whole run (a catalog run in several executions counts each, `SourcePlan.runs`); the program inside the channel's `WaveformLimits`; every nominal pulse train at least the minimum pulse width of its channel's mode (PG 100 ns, Fast IV 300 ns, WG p16 (1-4); v2.1 WP21.12) | block | `code:…WGFMU_SPEC`, `policy.yaml#run_limits.max_points.wgfmu`, `plan:envelope.{waveform,channels}.<ch>`, `plan:program.sources.waveform` |
 | R-ROUTE-01 | plan, pre | Every route of the plan (allowed routes, routes per phase, role `via`) resolves to a declared switch output that can take the state (`pgu_open` only on CH 1, ports 0 and 2); on visa the switch is `present: true`; phases apply only allowed routes or `rest` and name every allowed route; one source per switch output per phase; Kelvin roles never through a selector or an RSU (Force only: PG p154 (2-66), WG p20 (1-8)); pre: every output of the involved switches and every present selector port reads back its `rest` state | block | `station.yaml#switches[i].*`, `plan:routes_by_phase.*`, `plan:envelope.routes`, recipe `#roles.<role>.kelvin`, `live:switch_states.<switch>.<output>` |
 | R-ROUTE-02 | plan | A route through a switch recorded `certainty: unverified`, or switch outputs mapped by an `unverified` pin map | confirm `unverified_topology` | `station.yaml#switches[i].certainty`, `pinmaps/<name>.yaml#certainty` |
 | R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range; live since WP7.1: `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE` | block | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]` |
@@ -486,7 +486,9 @@ pattern a channel outputs through `check_waveform` (every level including the in
 count, the pattern time) and every channel's sequence through `check_sequence` (output time with every repeat, stored
 values), so a vector outside the envelope never reaches `add_vectors`; a DC level passes `check_waveform` too; a
 channel connects only through its declared RSU route (`check_route`, `RSU<ch>.OUT -> wgfmu`); the run polls the
-sequencer at most 1 s apart with an abort check before each poll and each 100,000-value readback chunk. The phase
+sequencer at most 1 s apart with an abort check before each poll and each 100,000-value readback chunk; `done`
+(10001, "just completed") is not "data ready" (10000, `completed`), so the polling goes on until `completed` or every
+value is counted, within the hung-run limit (WG p149 (4-79), p111 (4-41)), and `aborted` fails the run. The phase
 exit ALWAYS runs step 3: `abort`, `initialize`, `disconnect` every channel it connected, `close_session`, FLEX
 relocked; a failure there fails the run (`WgfmuSafeStateFailed`) and leaves step 3 pending, so the transaction cleanup
 runs it again (new library session, every channel the library lists disconnected) between the SPGU stop and `DZ`;
@@ -499,8 +501,9 @@ or running, no session open). Another client that takes the bus while the lock i
 the cleanup cannot verify and latches. FLEX commands inside the phase (an SMU bias, WG Ex. 10) go out without the
 lock. Fallback `settings.wgfmu.flex_during_phase: close` (ATV-14, if L8 shows that releasing the lock is not enough):
 the FLEX link is closed during the phase and reopened and locked at its exit, except for a kind that sends FLEX
-commands inside the phase (`flex_io`, audited `flex: unlocked (flex_io)`). The pre-execute snapshot of a WGFMU plan
-reads the RSU states the same way: `disconnect` of each declared RSU's channel (its rest path) accepted by the
+commands inside the phase (`flex_io`, audited `flex: unlocked (flex_io)`); the pre-execute read of the channel ids and
+the cleanup's step 3 (after a failed phase, in `safe_shutdown`, in the recovery) follow the same setting. The
+pre-execute snapshot of a WGFMU plan reads the RSU states the same way: `disconnect` of each declared RSU's channel (its rest path) accepted by the
 library, else the output stays unread and R-ROUTE-01 blocks. Residuals: while the lock is released another VISA client
 could send commands (EasyEXPERT must be closed, deployment step); without a loadable library `safe_shutdown` cannot
 reach a WGFMU another program left connected; ATV-17 (`initialize` resets the WGFMU only, an SMU bias stays) holds in
@@ -515,12 +518,16 @@ limit); a pulse builder's gate also gets a pulse envelope (open-load level = set
 so its DUT terminal needs a human-declared `pulse` envelope (R-PULSE-02). `file` parameters (builder `table`, the lab's
 CSV layout) are read at validation through `read_param_file` (sha256 re-verified) and their digests join the plan; a
 file from `work/waveforms/` always needs confirmation (`adhoc_recipe`); a file changed after validation makes the
-run `plan_stale`; `program.json` records the program and the file records before anything is sourced. SMU roles of
-the kind (`bias_v`, a grounded SMU) are switched on and set over FLEX before the WGFMU phase (`LOP?` positive control
-on hardware) and stay on through it (`flex_io`); the cleanup's `DZ`/`CL` turns them off. A DC level (`dc_spot`) is
-checked with the whole program at `load` and again at each `force_dc`. Residuals: the WGFMU has no compliance, so a
-short at a terminal draws up to the full scale of its range (10 mA range; PG mode about 100 mA into a short: 5 V
-behind 50 Ω, WG p16 (1-4)), which R-GNDU-01 budgets; an over-range reading saturates and is flagged `V`, never trusted.
+run `plan_stale`; `program.json` records the program and the file records before anything is sourced. A `table`
+whose first (last) level is not 0 V gets a lead from (tail to) 0 V on every channel, ramped in 70 ns (WG5 p25 (1-15)),
+so the RSU relay never switches onto a pad at a level. SMU roles of the kind (`bias_v`, a grounded SMU) are switched
+on and set over FLEX inside the WGFMU phase after its `WGFMU_initialize` (WG Ex. 10's order, as the other WGFMU kinds;
+`LOP?` positive control on hardware) and stay on through it (`flex_io`); the cleanup's `DZ`/`CL` turns them off. A DC
+level (`dc_spot`) is checked with the whole program at `load` and again at each `force_dc`. Residuals: the WGFMU has
+no compliance, so a short at a terminal draws up to the full scale of its range (10 mA range; PG mode about 100 mA
+into a short: 5 V behind 50 Ω, WG p16 (1-4)), which R-GNDU-01 budgets; an over-range reading saturates and is flagged
+`V`, never trusted; a point whose averaging window holds an over-range 5 ns sample reads full scale on the simulator
+(flagged `V` too), while what a real WGFMU returns then, and so the saturation threshold, is `TODO(verify)[L8.A3]`.
 
 **WGFMU stress and fast BTI (`stress_measure` WGFMU path, WP10.7).** A `stress_measure` recipe with `wgfmu` roles
 (`wgfmu.fast_bti`) compiles the whole schedule into one `fast_bti` `WaveformProgram` (`catalog/fast_bti.py`: the

@@ -36,15 +36,16 @@ Time: library calls take no virtual time except ``wait_until_completed`` (to the
 (``DC_MEASURE_S``) and a hung call (the session timeout). ``timing: scaled(f)`` sleeps ``f`` real seconds per
 virtual second waited, as the FLEX link does. During a run the FLEX side drives the DUT with its DC solution at
 ``execute`` (compliance-limited SMU levels, output-on SPGU channels, MFCMU sides). Status codes (WG p149 (4-79)):
-``idle`` before a run and after ``initialize``, ``running``, ``completed`` (data ready at once, so ``done`` is never
-reported), ``abort_completed``, ``running_illegal`` after ``update``/``disconnect`` during a run (its data can no
-longer be read).
+``idle`` before a run and after ``initialize``, ``running``, ``completed`` (data ready at once), ``abort_completed``,
+``running_illegal`` after ``update``/``disconnect`` during a run (its data can no longer be read); ``done`` with a
+lagging value count, or ``aborted`` at once, only under the ``wgfmu_status`` fault (taken at ``execute``).
 
 Faults (``models.sim``): ``wgfmu_error`` (a call fails with a code, no effect), ``wgfmu_hang`` (a call blocks for the
 timeout, then a communication error; on ``execute``/``wait_until_completed`` the sequencer never completes),
 ``wgfmu_disconnect_fails`` (stuck RSU relay), ``wgfmu_dll_missing`` (``open_session`` fails; ``make_bus`` leaves
-``Bus.wgfmu`` empty when the fault is active from the start). Online calls fail with a communication error while the
-FLEX link holds the exclusive bus lock (``flex_locked``): the transaction's WGFMU phase must release it first
+``Bus.wgfmu`` empty when the fault is active from the start), ``wgfmu_status`` (``done``/``aborted`` polls). Online
+calls fail with a communication error while ``flex_locked`` says the FLEX link blocks the library's session (its
+exclusive bus lock; a visa-loop mode also an open link): the transaction's WGFMU phase must release it first
 (blueprint v2 2.6, ATV-14).
 
 Warnings (WG p138 (4-68) Table 4-4; protocol since WP10.8): severe - an event overwrites an overlapping event of the
@@ -80,6 +81,7 @@ from b1500_test_agent.models.sources import WgfmuCurrentRange, WgfmuForceRange, 
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL
 from b1500_test_agent.transport.sim import flex
 from b1500_test_agent.transport.sim.devices import canonical_channel
+from b1500_test_agent.transport.sim.faults import StatusScript
 from b1500_test_agent.transport.sim.state import WgfmuChannelState
 from b1500_test_agent.transport.sim.wgfmu_checks import (
     range_bounds,
@@ -173,6 +175,7 @@ class _Run:
     runtime: dict[int, tuple[int, int, float, str]] = field(default_factory=dict)  # ch -> code, cap, tick, detail
     runtime_hit: set[int] = field(default_factory=set)
     pending: list[tuple[int, str]] = field(default_factory=list)  # run-time errors to raise once each
+    script: StatusScript | None = None  # the wgfmu_status fault of this run
 
     def stop_tick(self) -> float:
         """Run tick at which the sequencers stop (end, abort or hang; a hung run never stops)."""
@@ -185,7 +188,7 @@ class _Run:
 
 class SimWgfmu(WgfmuExtras):
     """``WgfmuApi`` on a ``SimInstrument`` (see the module docstring). ``flex_locked`` reports whether the FLEX
-    link holds the exclusive bus lock; ``time_scale`` defaults to the scenario's ``timing``."""
+    link blocks the library's session now; ``time_scale`` defaults to the scenario's ``timing``."""
 
     def __init__(self, instrument: SimInstrument, *, flex_locked: Callable[[], bool] | None = None,
                  time_scale: float | None = None) -> None:
@@ -251,8 +254,8 @@ class SimWgfmu(WgfmuExtras):
         if self.session is None:
             raise self._fail(fn, CONTEXT_ERROR, "no session: call open_session first")
         if self._flex_locked is not None and self._flex_locked():
-            raise self._fail(fn, COMMUNICATION_ERROR, "the B1500A is locked by another VISA session (the FLEX "
-                             "link's exclusive lock)")
+            raise self._fail(fn, COMMUNICATION_ERROR, "the B1500A is held by another VISA session (the FLEX "
+                             "link: its exclusive lock, or its open session)")
 
     def _channel(self, fn: str, ch: object) -> int:
         if not is_channel_id(ch) or ch not in self._installed():
@@ -302,8 +305,8 @@ class SimWgfmu(WgfmuExtras):
         if self.session is not None and self.session != address:
             raise self._fail(fn, CONTEXT_ERROR, f"a session to {self.session} is already open")
         if self._flex_locked is not None and self._flex_locked():
-            raise self._fail(fn, COMMUNICATION_ERROR, "the B1500A is locked by another VISA session (the FLEX "
-                             "link's exclusive lock)")
+            raise self._fail(fn, COMMUNICATION_ERROR, "the B1500A is held by another VISA session (the FLEX "
+                             "link: its exclusive lock, or its open session)")
         self.session = address
         if self._inst.errors:
             self._warn(fn, "normal", f"the instrument error queue is not empty ({len(self._inst.errors)} error(s))")
@@ -602,6 +605,9 @@ class SimWgfmu(WgfmuExtras):
             self._hw(ch).voltage = prog.first_level
         self._run = run
         self._synced_at = None
+        run.script = self._inst.faults.wgfmu_status()  # aborted: an abort the host did not send stops it at once
+        if run.script is not None and run.script.status == "aborted":
+            self._finish_run(abort_at=0.0)
 
     def wait_until_completed(self) -> None:
         fn = "wait_until_completed"
@@ -702,6 +708,8 @@ class SimWgfmu(WgfmuExtras):
         if runtime is not None:
             points = min(points, runtime[1])
         values = prog.values_before_point(points)
+        if run.script is not None:
+            values = run.script.counted(values)
         return min(values, run.overflow.get(ch, values))
 
     def _raise_runtime(self, fn: str) -> None:
@@ -739,6 +747,17 @@ class SimWgfmu(WgfmuExtras):
             return STATUS_COMPLETED, total, total
         return STATUS_RUNNING, tick * TICK_S, total
 
+    def _states(self, chans: list[int]) -> list[tuple[int, float, float]]:
+        """The states one status poll reports for ``chans``: the run's ``wgfmu_status`` fault (``StatusScript``)
+        turns ``completed`` into ``done``, ``abort_completed`` into ``aborted`` while its polls last."""
+        states = [self._channel_state(ch) for ch in chans]
+        run = self._run
+        if run is None or run.script is None:
+            return states
+        states = [(run.script.report(code), elapsed, total) for code, elapsed, total in states]
+        run.script.polled([code for code, _, _ in states])
+        return states
+
     def status(self) -> tuple[int, float, float]:
         fn = "status"
         self._gate(fn)
@@ -748,7 +767,7 @@ class SimWgfmu(WgfmuExtras):
         self._raise_runtime(fn)
         run = self._run
         chans = list(run.programs) if run is not None else [ch for ch in self._installed() if self._hw(ch).running]
-        states = [self._channel_state(ch) for ch in chans]
+        states = self._states(chans)
         if not states:
             return STATUS_IDLE, 0.0, 0.0
         return max(s[0] for s in states), max(s[1] for s in states), max(s[2] for s in states)
@@ -762,7 +781,7 @@ class SimWgfmu(WgfmuExtras):
         self._poll()
         self._sync()
         self._raise_runtime(fn)
-        return self._channel_state(ch)
+        return self._states([ch])[0]
 
     def _alwg_only(self, fn: str, ch: int) -> None:
         if self._hw(ch).mode not in ALWG_MODES:

@@ -123,6 +123,8 @@ def _dc_top(levels: list[float], force_range: str = "3v") -> Any:
     return edit
 
 
+ONCE_202 = _set(("sequences", "202"), [["sense", 1]])
+"""Channel 202 outputs its pattern once: R-WG-02 refuses range events on a pattern a sequence repeats."""
 SEL1_PGU_OPEN_CH2 = Route(switch="SEL1", output="OUT2", state="pgu_open")
 SEL9 = Route(switch="SEL9", output="OUT1", state="smu")
 CURRENT_FORCE = {"force": {"function": "bias_i", "measure": ["V"], "settings": {"i": "$icomp", "vcomp": "$v"}},
@@ -433,10 +435,11 @@ CASES: list[Case] = [
     Case("wg2-event-after-pattern", "R-WG-02", partial(v2.wgfmu, mutate=_event(0, points=1000)),
          (F("block", ANY, ANY, WG),)),
     Case("wg2-range-event-on-voltage-channel", "R-WG-02",
-         partial(v2.wgfmu, mutate=_add_event(kind="range", pattern="drive", event="r", t=1e-6, range="10ma")),
+         partial(v2.wgfmu, mutate=_chain(_set(("sequences", "201"), [["drive", 1]]),
+                                         _add_event(kind="range", pattern="drive", event="r", t=1e-6, range="10ma"))),
          (F("block", "fastiv/voltage", "fastiv/current", WG),)),
     Case("wg2-ok-range-event", "R-WG-02",
-         partial(v2.wgfmu, mutate=_chain(_event(1, average=0.0),
+         partial(v2.wgfmu, mutate=_chain(_event(1, average=0.0), ONCE_202,
                                          _add_event(kind="range", pattern="sense", event="r", t=1e-6,
                                                     range="10ma")))),
     Case("wg2-ok-dc-levels", "R-WG-02", partial(v2.wgfmu, mutate=_dc_top([-1.0, 0.0, 2.5]))),
@@ -445,11 +448,11 @@ CASES: list[Case] = [
     Case("wg2-dc-level-in-the-negative-range", "R-WG-02", partial(v2.wgfmu, mutate=_dc_top([-0.5, 0.5], "-10v")),
          (F("block", 0.5, "-10..0", WG),)),
     Case("wg2-range-events-too-close", "R-WG-02",
-         partial(v2.wgfmu, mutate=_chain(_event(1, average=0.0), *(
+         partial(v2.wgfmu, mutate=_chain(_event(1, average=0.0), ONCE_202, *(
              _add_event(kind="range", pattern="sense", event=f"r{i}", t=i * 1e-6, range="10ma") for i in range(3)))),
          (F("block", 1e-6, 2e-6, WG),)),
     Case("wg2-range-event-inside-averaging", "R-WG-02",
-         partial(v2.wgfmu, mutate=_chain(_event(1, points=40, interval=1e-7, average=5e-8),
+         partial(v2.wgfmu, mutate=_chain(_event(1, points=40, interval=1e-7, average=5e-8), ONCE_202,
                                          _add_event(kind="range", pattern="sense", event="r", t=1.2e-7,
                                                     range="10ma"))),
          (F("block", 1.2e-7, "outside 1e-07..1.5e-07 s", WG),)),

@@ -542,11 +542,29 @@ class WgfmuDllMissing(StrictModel):
     kind: Literal["wgfmu_dll_missing"] = "wgfmu_dll_missing"
 
 
+class WgfmuStatusFault(StrictModel):
+    """The sequencer status the next run reports (WG p149 (4-79) Table 4-17) instead of going straight from running to
+    completed (one-shot; the next ``execute`` takes it):
+
+    - ``done``: once the run's sequencers have ended, ``polls`` status polls report 10001 "all sequences are just
+      completed" and, until a poll reports 10000 "completed", ``WGFMU_getMeasureValueSize`` counts ``late_values``
+      values per channel fewer than are stored (the data are not all ready to read yet; WG p111 (4-41));
+    - ``aborted``: the sequencers stop right after their start (an abort the host did not send: the front panel, a
+      foreign session); ``polls`` polls report 10004 "just aborted", then 10003 "abort completed".
+    """
+
+    kind: Literal["wgfmu_status"] = "wgfmu_status"
+    status: Literal["done", "aborted"] = "done"
+    polls: int = Field(default=2, ge=1)
+    late_values: int = Field(default=1, ge=0)
+
+
 SimFault = Annotated[
     ComplianceAt | ErrxFault | TimeoutFault | GarbageData | InterlockOpen | Disconnect | Oscillation | IdnOverride
     | ModulesOverride | IgnoreDz | CleanupFailure | Slow | RunInterrupt | BusLockedFault | AbortIgnored
     | BreakdownAt | CmuCorrectionLost | CmuOverload | SpguNoStop | SpguLoadMismatch
-    | WgfmuErrorFault | WgfmuHang | WgfmuDisconnectFails | WgfmuDllMissing | SelectorStuck | DirtyMainframe,
+    | WgfmuErrorFault | WgfmuHang | WgfmuDisconnectFails | WgfmuDllMissing | SelectorStuck | DirtyMainframe
+    | WgfmuStatusFault,
     Field(discriminator="kind"),
 ]
 """One simulator fault (blueprint 3, v2 4.3); the ``kind`` key selects the type."""
@@ -556,9 +574,10 @@ FAULT_KINDS: tuple[str, ...] = (
     "idn_override", "modules_override", "ignore_dz", "cleanup_failure", "slow", "run_interrupt", "bus_locked",
     "abort_ignored", "breakdown_at", "cmu_correction_lost", "cmu_overload", "spgu_no_stop", "spgu_load_mismatch",
     "wgfmu_error", "wgfmu_hang", "wgfmu_disconnect_fails", "wgfmu_dll_missing", "selector_stuck", "dirty_mainframe",
+    "wgfmu_status",
 )  # fmt: skip
 """Every ``SimFault`` kind, in blueprint order (v1 kinds, then the v2 additions of blueprint 4.3, then
-``dirty_mainframe``)."""
+``dirty_mainframe`` and ``wgfmu_status``)."""
 
 
 class SimFaultProfile(StrictModel):

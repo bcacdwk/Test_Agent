@@ -84,6 +84,7 @@ from b1500_test_agent.models.sim import (
     WgfmuDllMissing,
     WgfmuErrorFault,
     WgfmuHang,
+    WgfmuStatusFault,
 )
 from b1500_test_agent.models.station import Settings, SimScenario
 from b1500_test_agent.rules import RulesEngine
@@ -696,6 +697,7 @@ def fault_injection(fault: str, h: GlobalHarness) -> Callable[[], None]:
         "wgfmu_dll_missing": lambda: _sim(h, WgfmuDllMissing()),
         "selector_stuck": lambda: _sim(h, SelectorStuck(port=0, state="pgu")),
         "dirty_mainframe": lambda: _sim(h, MID_RUN_LEFTOVERS),
+        "wgfmu_status": lambda: _sim(h, WgfmuStatusFault(status="aborted")),
         "cleanup_failure/once": lambda: _sim(h, CleanupFailure(count=1)),
         "spgu_no_stop/once": lambda: _sim(h, SpguNoStop(spp_ignored=1)),
         "wgfmu_disconnect_fails/once": lambda: _sim(h, WgfmuDisconnectFails(count=1)),
@@ -749,6 +751,7 @@ FAULT_NEEDS: dict[str, tuple[str, str]] = {
     "wgfmu_hang": ("wgfmu", "hangs a WGFMU library call; the body and its cleanup make none"),
     "wgfmu_disconnect_fails": ("wgfmu", "sticks an RSU relay; the body connects no WGFMU channel"),
     "wgfmu_dll_missing": ("wgfmu", "removes the WGFMU library; the body opens no library session"),
+    "wgfmu_status": ("wgfmu", "makes the next WGFMU sequencer run end aborted; the body opens no library session"),
     "abort_request": ("boundary", ("is honoured at a segment boundary (tx.checkpoint, tx.check_abort); the body "
                                    "passes none, so the request waits for the next run's transaction")),
     "bus_locked": ("wgfmu", ("refuses a bus-lock request; a body without a WGFMU phase requests the lock only once, "
@@ -821,7 +824,7 @@ NEVER_LATCH = frozenset({
     "compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "oscillation", "idn_override", "slow",
     "run_interrupt", "abort_ignored", "breakdown_at", "cmu_correction_lost", "cmu_overload", "spgu_load_mismatch",
     "wgfmu_error", "wgfmu_hang", "wgfmu_dll_missing", "keyboard_interrupt", "envelope_violation", "abort_request",
-    "dirty_mainframe", *RECOVERABLE_FORMS,
+    "dirty_mainframe", "wgfmu_status", *RECOVERABLE_FORMS,
 })  # fmt: skip
 """Faults the cleanup must recover from (abort, device clear, retry, WGFMU initialize) with the safe state verified:
 latching after them would stop the station for nothing."""

@@ -3,8 +3,9 @@
 
 The body is the real kind (``WgfmuWaveformKind.acquire``) running plans the real planner compiled from the committed
 recipes, inside ONE transaction on the noiseless ``nmos_wgfmu`` scenario with both links spied
-(``wgfmu_helpers``): ``wgfmu.pulsed_iv`` with an SMU body bias on SMU5 (FLEX ``CN``/``DV`` before the WGFMU phase, held
-through it: WG Ex. 10), ``wgfmu.dc_spot`` (DC mode: RSU connect, DC levels, DC readings; no sequencer) and
+(``wgfmu_helpers``): ``wgfmu.pulsed_iv`` with an SMU body bias on SMU5 (FLEX ``CN``/``DV`` inside the WGFMU phase after
+its ``WGFMU_initialize``, held through the run: WG Ex. 10), ``wgfmu.dc_spot`` (DC mode: RSU connect, DC levels, DC
+readings; no sequencer) and
 ``wgfmu.lfn`` (builder ``dc_sample``, WP10.5: constant bias on both channels, one long event, both channels read back).
 
 Faults {``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails``, ``wgfmu_dll_missing``, Ctrl-C, a buggy WGFMU level
@@ -245,8 +246,8 @@ def test_wgfmu_waveform_fault_matrix(plan: str, fault: str, position: str, tmp_p
         assert raised is not None and isinstance(raised, case.raises), f"expected {case.raises}, got {raised!r}"
     assert tx.cleanup.latched_fault == case.latched
     assert_waveform_invariant(h, tx, PLANS[plan].envelope)
-    if position == "bias":
-        assert "open_session" not in h.spy.names()  # a FLEX failure before the phase never opens the library
+    if position == "bias":  # the bias follows the phase's initialize; a FLEX failure there loads no waveform
+        assert h.spy.names()[:2] == ["open_session", "initialize"] and "create_pattern" not in h.spy.names()
     if case.raises is EV and position != "cleanup":
         assert all(args[1] != 5.0 for name, args in h.spy.calls if name == "dc_force_voltage")
 
@@ -263,6 +264,10 @@ def test_a_clean_run_leaves_both_buses_safe(plan: str, tmp_path: Path) -> None:
     if plan == "pulsed":
         assert log.index("CN 5") < log.index("DV 5,0,-0.5,0.0001")
         assert len(raw.traces[202]) == 4
+        events = [(e.ev, e.cmd or "") for e in h.events() if e.ev in ("write", "wgfmu_call")]
+        initialize = events.index(("wgfmu_call", "WGFMU_initialize"))
+        bias = next(i for i, (ev, cmd) in enumerate(events) if ev == "write" and cmd.startswith("DV 5"))
+        assert initialize < bias < events.index(("wgfmu_call", "WGFMU_createPattern"))  # WG Ex. 10's order
     elif plan == "dc":
         assert "CN" not in {c.split(" ")[0] for c in log} and len(raw.dc_rows) == 6
     else:  # dc_sample: both channels measured (lab LFN layout), WGFMU only

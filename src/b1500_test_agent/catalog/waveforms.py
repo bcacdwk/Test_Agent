@@ -38,6 +38,10 @@ Builders (``BUILDERS``; ``fast_bti`` lives in ``catalog/fast_bti.py``, WP10.7; `
   ``average`` > 0, else raw. A range code applies from the row's time: at time 0 it is the channel's initial
   current range (a range event there would fall inside the first averaging window, which the library forbids, WG
   p128 (4-58)); later it is a range event ``E<row>r`` (rule R-WG-02 checks it lies outside every averaging window).
+  When a channel's first level is not 0 V, every channel's sequence starts with a lead entry ``<role>_lead`` (0 V ->
+  its first level in ``TABLE_EDGE_S``), so the RSU relay connects at 0 V and the channels stay aligned; likewise a
+  tail entry ``<role>_tail`` (last level -> 0 V) when a last level is not 0 V. The file's times stay those of the
+  role's own pattern: its values carry library time stamps from the run start, ``TABLE_EDGE_S`` + 50 ns later.
 
 Force range: each channel gets the finest range that holds its levels unless its role names one
 (``WgRole.force_range``, e.g. the lab's 5 V range of ``wgfmu.lfn``); a named range that cannot hold a level is refused.
@@ -107,6 +111,10 @@ longer holds become several equal vectors."""
 
 TABLE_MAX_ROWS: Final = 4096
 """Most rows of one waveform or events file (a pattern holds at most 2,048 vectors; R-WG-02 blocks longer ones)."""
+
+TABLE_EDGE_S: Final = 7e-8
+"""Ramp of a ``table`` lead from 0 V to a non-zero first level (and of its tail back to 0 V): the shortest rise/fall
+time the WGFMU guide recommends against overshoot (WG5 p25 (1-15) Table 1-7 note b, 70 ns)."""
 
 Quantity = Literal["V", "I"]
 CycleBy = Literal["repeat", "point", "none", "op"]
@@ -596,7 +604,7 @@ def parse_events_csv(data: bytes, *, name: str, channels: int) -> list[EventRow]
 
 def table(waves: Sequence[tuple[WgRole, Pattern]], events: Sequence[EventRow]) -> BuiltWaveform:
     """The lab layout (module docstring): one pattern per channel (named by its role, sequence count 1), measure and
-    range events from the events rows.
+    range events from the events rows, and a 0 V lead and tail entry when a first or last level is not 0 V.
 
     Raises:
         CompileError: For unusable event timing (an interval or average that rounds to 0 where needed).
@@ -624,12 +632,36 @@ def table(waves: Sequence[tuple[WgRole, Pattern]], events: Sequence[EventRow]) -
                 program_events.append(MeasureEvent(pattern=role.role, event=label, t=ticks(row.t) * TICK_S,
                                                    points=row.points, interval=interval, average=average,
                                                    raw=average == 0))
-    channels = {role.channel: _setup(role, pattern.levels(), current_range=initial.get(role.role))
+    channels = {role.channel: _setup(role, [0.0, *pattern.levels()], current_range=initial.get(role.role))
                 for role, pattern in waves}
-    patterns = {role.role: pattern for role, pattern in waves}
-    sequences = {role.channel: [(role.role, 1.0)] for role, _ in waves}
+    patterns, sequences = _table_entries(waves)
     program = _program("table", channels=channels, patterns=patterns, events=program_events, sequences=sequences)
     return BuiltWaveform(program=program)
+
+
+def _table_entries(waves: Sequence[tuple[WgRole, Pattern]]) -> tuple[dict[str, Pattern],
+                                                                      dict[int, list[tuple[str, float]]]]:
+    """Patterns and sequences of ``table``: each role's pattern, with a 0 V lead (tail) entry on every channel when
+    any first (last) level is not 0 V (module docstring)."""
+    edge = _s(ticks(TABLE_EDGE_S))
+    lead = any(pattern.v0 != 0.0 for _, pattern in waves)
+    tail = any(pattern.levels()[-1] != 0.0 for _, pattern in waves)
+    patterns: dict[str, Pattern] = {role.role: pattern for role, pattern in waves}
+    sequences: dict[int, list[tuple[str, float]]] = {}
+
+    def entry(name: str, pattern: Pattern) -> tuple[str, float]:
+        if name in patterns:
+            raise CompileError(f"table: a role named {name!r} collides with a lead or tail entry")
+        patterns[name] = pattern
+        return name, 1.0
+
+    for role, pattern in waves:
+        items = [entry(f"{role.role}_lead", Pattern(v0=0.0, vectors=[(edge, pattern.v0)]))] if lead else []
+        items.append((role.role, 1.0))
+        if tail:
+            items.append(entry(f"{role.role}_tail", Pattern(v0=pattern.levels()[-1], vectors=[(edge, 0.0)])))
+        sequences[role.channel] = items
+    return patterns, sequences
 
 
 # -- data layout and programmed levels -------------------------------------------------------------------------------

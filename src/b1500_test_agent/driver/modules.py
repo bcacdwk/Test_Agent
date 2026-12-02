@@ -575,6 +575,9 @@ class WgfmuSpec(StrictModel):
     10995.11627775 s, sequence count 1 to 1,099,511,627,776; about 4,000,000 stored values per channel; measure
     interval 10 ns to 1.34217728 s, average 0 or 10 ns to 0.020971512 s and at most the interval; range events need
     Fast IV current measurement, lie outside the averaging windows and, three or more in a row, more than 2 us apart.
+    Adjacent measure events of a pattern that change the averaging start at least 100 ns apart (WG p126 (4-56) NOTE:
+    "Improper interval causes a runtime error"); an event that overlaps another of its type on the same pattern (a
+    range event lasts 10 ns, WG p128 (4-58)) overwrites it (WG p138 (4-68) Table 4-4, a severe warning).
     """
 
     module_type: Literal["WGFMU"] = "WGFMU"
@@ -613,8 +616,9 @@ class WgfmuSpec(StrictModel):
     interval_s: tuple[float, float] = (1e-8, 1.34217728)
     average_s: tuple[float, float] = (1e-8, 0.020971512)
     range_event_spacing_s: float = 2e-6
-    sources: tuple[str, ...] = ("WG p16 (1-4)", "WG p20 (1-8)", "WG5 p24 (1-14)", "WG p125 (4-55)", "WG p128 (4-58)",
-                                "WG p153 (4-83)")
+    averaging_event_spacing_s: float = 1e-7
+    sources: tuple[str, ...] = ("WG p16 (1-4)", "WG p20 (1-8)", "WG5 p24 (1-14)", "WG p125 (4-55)", "WG p126 (4-56)",
+                                "WG p128 (4-58)", "WG p138 (4-68)", "WG p153 (4-83)")
 
     def range_bounds(self, mode: str, force_range: str) -> tuple[float, float]:
         """Output level bounds of a force range in a mode (PG: open-load -5..5 V at most)."""

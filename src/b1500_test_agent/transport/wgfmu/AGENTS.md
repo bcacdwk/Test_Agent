@@ -18,9 +18,9 @@ binding `WgfmuDll` (`dll.py`). The simulator implements the same protocol in `tr
   `WGFMU_getMeasureValues` call. Every function returns `int`.
 - rc < 0 -> `WgfmuError` with the library's error string (kept for `errors()`; firmware code parsed from a
   `WGFMU_FW_ERROR` string); an argument C cannot take -> `ArgumentRefused` before the library, same code.
-- The library opens its own VISA session: release the FLEX exclusive lock (transaction WGFMU phase, pre-execute
-  channel read) or close the FLEX link (probe session check) first (ATV-14, ATV-16); close the library session on
-  every path. The transaction's WGFMU phase and cleanup step 3 live in `session/wgfmu_phase.py`, the guarded
+- The library opens its own VISA session: the transaction's WGFMU phase, its pre-execute channel read and cleanup
+  step 3 release the FLEX link as `settings.wgfmu.flex_during_phase` says (exclusive lock released, or the link closed
+  and reopened), the probe session check closes it (ATV-14, ATV-16); close the library session on every path. The transaction's WGFMU phase and cleanup step 3 live in `session/wgfmu_phase.py`, the guarded
   operations in `driver/wgfmu.py` (WP10.3); nothing else drives the library.
 - Hardware facts stay `TODO(verify)[L0.A2, L0.A7, L8.A10, L8.A11]` until those bring-up steps record them:
   error-string and warning-summary formats, version resource form, firmware codes, load from `System32` (ATV-15).

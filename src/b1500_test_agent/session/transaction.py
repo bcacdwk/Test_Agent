@@ -669,10 +669,11 @@ class Transaction:
         drain of ``__enter__``. Queries only, except ``ERMOD 1`` when a declared selector's control mode is off
         (``switch_states`` needs ``ERSSP?``; WP9.2). On visa it carries the WGFMU library probe (``wgfmu_library``);
         ``wgfmu=True`` (a plan with WGFMU roles) also reads the library's channel ids (``wgfmu_channels``) through a
-        short library session while the FLEX link's exclusive lock is released (R-WG-01 pre-execute; WP10.2), and the
-        states of the declared RSUs as the library accepts their rest path (``switch_states``; WP10.3). It reads the
-        settings that outlive a transaction first (``persistent_settings``: what an earlier run or another program left
-        before the run sets them; an error those queries cause is in ``errors``)."""
+        short library session while the FLEX link is released (its exclusive lock, or the whole link with
+        ``wgfmu.flex_during_phase: close``; R-WG-01 pre-execute; WP10.2), and the states of the declared RSUs as the
+        library accepts their rest path (``switch_states``; WP10.3). It reads the settings that outlive a transaction
+        first (``persistent_settings``: what an earlier run or another program left before the run sets them; an error
+        those queries cause is in ``errors``)."""
         session = self._session
         settings = read_persistent_settings(self.driver)
         live = read_live_state(self.driver, backend=session.backend, resource=session.transport.resource,

@@ -431,13 +431,33 @@ class SourcePlan(StrictModel):
     """The typed source part of a kind's program (``plan.program["sources"]``): pulse trains per channel, the
     WGFMU waveform program and the DC stress of a stress-measure plan. ``library``: the plan opens a WGFMU
     instrument-library session without WGFMU roles (kind ``system``'s WGFMU self-test and self-calibration, WP10.7),
-    so R-WG-01 checks the library as for a WGFMU role."""
+    so R-WG-01 checks the library as for a WGFMU role. ``runs``: when ``waveform`` is a catalog that the run executes
+    in parts (each distinct sequence entry once, ``pulse_read`` on the WGFMU), how many executions output each of its
+    patterns (a pattern not listed: once); empty for a program that runs as a whole, and then left out of the stored
+    plan."""
 
     pulses: dict[Channel, list[PulseTrain]] = Field(default_factory=dict)
     waveform: WaveformProgram | None = None
     stress: dict[Channel, DcStress] = Field(default_factory=dict)
     schedule: StressSchedule | None = None
     library: bool = False
+    runs: dict[str, int] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def _runs_only_when_given(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = handler(self)
+        if not self.runs:
+            data.pop("runs", None)
+        return data
+
+    def run_points(self, ch: int) -> int:
+        """Values WGFMU channel ``ch`` stores over the whole run: every sequence repeat of every measure event, times
+        the executions that output its pattern (``runs``); ``WaveformProgram.points`` for a program run as a whole."""
+        program = self.waveform
+        if program is None:
+            return 0
+        return sum(round(count) * self.runs.get(name, 1) * sum(e.data_points for e in program.measure_events(name))
+                   for name, count in program.sequences.get(ch, []))
 
     def dc_stress(self, ch: int) -> DcStress | None:
         """The DC stress of channel ``ch`` (``None`` when it holds none)."""

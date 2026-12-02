@@ -81,7 +81,8 @@ def sources() -> Any:
 def test_the_coverage_page_is_current_and_has_no_gap() -> None:
     report = coverage.coverage(REPO_ROOT, check=True)
     assert report.problems == [] and not report.drift, coverage.format_report(report)
-    assert report.ok and report.recipes == 68 and report.kinds == 14
+    registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
+    assert report.ok and report.recipes == len(registry.ids()) and report.kinds == len(default_kinds())
     text = (REPO_ROOT / coverage.COVERAGE_REL).read_text(encoding="utf-8")
     assert text.startswith(coverage.MARKER) and "\r" not in text
     for module in coverage.MODULES:
@@ -101,7 +102,7 @@ def test_every_module_has_recipes_and_every_kind_a_module(sources: Any) -> None:
     _rows, members = coverage._module_rows(sources)
     assert all(members[m.name] for m in coverage.MODULES), {m: len(ids) for m, ids in members.items()}
     registry: RecipeRegistry = sources.registry
-    assert set(registry.kinds) == set(default_kinds()) and len(registry.kinds) == 14
+    assert set(registry.kinds) == set(default_kinds())
     covered = {registry.get(r).kind for ids in members.values() for r in ids}
     assert covered == set(registry.kinds)
     assert members["Mainframe (system)"] == [r for r in registry.ids() if registry.get(r).family == "system"]

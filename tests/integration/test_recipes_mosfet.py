@@ -54,6 +54,7 @@ def model(world: World) -> MosfetEkv:
 # -- mosfet.idvd -----------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.sim_truth("mosfet.idvd")
 def test_idvd_output_metrics_match_the_model(world: World) -> None:
     result = run_on(world, "nmos_basic", IDVD)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -99,6 +100,7 @@ def test_idvd_output_metrics_match_the_model(world: World) -> None:
 # -- mosfet.gate_leakage ---------------------------------------------------------------------------------------------
 
 
+@pytest.mark.sim_truth("mosfet.gate_leakage")
 def test_gate_leakage_matches_the_model_and_passes(world: World) -> None:
     result = run_on(world, "nmos_basic", LEAK)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message

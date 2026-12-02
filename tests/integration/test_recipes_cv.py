@@ -94,6 +94,7 @@ def svc(world: World) -> B1500Service:
 
 
 @recipe("moscap.cv")
+@pytest.mark.sim_truth("moscap.cv")
 def test_moscap_cv_needs_corrections_then_meets_the_fidelity_targets(recipe_id: str, world: World,
                                                                      svc: B1500Service) -> None:
     world.use_scenario("moscap_basic")
@@ -201,6 +202,7 @@ def test_geometry_dependent_methods_refuse_without_the_area(world: World, svc: B
 
 
 @recipe("mosfet.cgc_cv")
+@pytest.mark.sim_truth("mosfet.cgc_cv")
 def test_cgc_plateau_is_cox_w_l(recipe_id: str, world: World, svc: B1500Service) -> None:
     world.use_scenario("nmos_cv")
     correct(svc, "mosfet-split-cv")
@@ -218,6 +220,7 @@ def test_cgc_plateau_is_cox_w_l(recipe_id: str, world: World, svc: B1500Service)
 
 
 @recipe("mosfet.cgd_cv")
+@pytest.mark.sim_truth("mosfet.cgd_cv")
 def test_cgd_sees_the_drain_half_of_the_channel(recipe_id: str, world: World, svc: B1500Service) -> None:
     world.use_scenario("nmos_cv")
     correct(svc, "mosfet-split-cv")
@@ -239,6 +242,7 @@ def test_cgd_sees_the_drain_half_of_the_channel(recipe_id: str, world: World, sv
 
 
 @recipe("cmu.spot")
+@pytest.mark.sim_truth("cmu.spot")
 def test_spot_reads_the_100pf_standard_within_0_1_percent(recipe_id: str, world: World, svc: B1500Service) -> None:
     world.use_scenario("capacitor_100p")
     correct(svc, "capacitor-cmu")

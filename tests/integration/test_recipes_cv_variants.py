@@ -99,6 +99,7 @@ def svc(world: World) -> B1500Service:
 
 
 @recipe("moscap.cf")
+@pytest.mark.sim_truth("moscap.cf")
 def test_cf_needs_corrections_at_every_listed_frequency_then_meets_the_dit_truth(recipe_id: str, world: World,
                                                                                  svc: B1500Service) -> None:
     world.use_scenario("moscap_dit")
@@ -148,6 +149,7 @@ def test_cf_frequencies_off_a_stair_or_a_peak_outside_the_sweep_are_refused(reci
 
 
 @recipe("moscap.ct")
+@pytest.mark.sim_truth("moscap.ct")
 def test_ct_recovers_the_inversion_layer_formation_time(recipe_id: str, world: World, svc: B1500Service) -> None:
     world.use_scenario("moscap_dit")
     correct(svc, "moscap-scuu")
@@ -199,6 +201,7 @@ def test_a_long_ct_transient_runs_as_chained_blocks_with_continuous_time(recipe_
 
 
 @recipe("moscap.cv_ac_level")
+@pytest.mark.sim_truth("moscap.cv_ac_level")
 def test_ac_level_sweep_gives_the_small_signal_capacitance_and_curvature(recipe_id: str, world: World,
                                                                          svc: B1500Service) -> None:
     world.use_scenario("moscap_basic")
@@ -225,6 +228,7 @@ def test_ac_level_sweep_gives_the_small_signal_capacitance_and_curvature(recipe_
 
 
 @recipe("moscap.pulsed_cv")
+@pytest.mark.sim_truth("moscap.pulsed_cv")
 def test_pulsed_cv_matches_the_dc_cv_outside_inversion_and_shows_deep_depletion(recipe_id: str, world: World,
                                                                                  svc: B1500Service) -> None:
     world.use_scenario("moscap_basic")
@@ -280,6 +284,7 @@ def test_one_point_is_the_pulsed_spot_c(recipe_id: str, world: World, svc: B1500
 
 
 @recipe("fecap.cv_butterfly")
+@pytest.mark.sim_truth("fecap.cv_butterfly")
 def test_fecap_butterfly_peaks_at_plus_minus_the_coercive_voltage(recipe_id: str, world: World,
                                                                   svc: B1500Service) -> None:
     world.use_scenario("fecap_basic")

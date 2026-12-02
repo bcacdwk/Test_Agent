@@ -65,6 +65,7 @@ def run_on(world: World, request: dict[str, str], *, scenario: str | None = None
 
 
 @recipe("generic.smu_spot")
+@pytest.mark.sim_truth("generic.smu_spot")
 def test_generic_spot_recovers_the_100k_resistor(recipe_id: str, world: World) -> None:
     result = run_on(world, REQUESTS[recipe_id], scenario="resistor_100k")
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -92,6 +93,7 @@ def test_generic_spot_samples_repeat_each_level(recipe_id: str, world: World) ->
 
 
 @recipe("resistor.kelvin_4w")
+@pytest.mark.sim_truth("resistor.kelvin_4w")
 def test_kelvin_recovers_the_1_ohm_truth_within_half_a_percent(recipe_id: str, world: World) -> None:
     result = run_on(world, REQUESTS[recipe_id], scenario="resistor_1r_kelvin")
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -154,6 +156,7 @@ def _multiplier(plc: float) -> float:
 
 @pytest.mark.parametrize(("integration", "plc"), [("medium", 1.0), ("short", 1 / 128)])
 @recipe("system.zero_check")
+@pytest.mark.sim_truth("system.zero_check")
 def test_zero_check_floor_per_range_is_the_scenario_floor(recipe_id: str, world: World, integration: str,
                                                          plc: float) -> None:
     result = run_on(world, REQUESTS[recipe_id], scenario="lab_station", integration=integration)

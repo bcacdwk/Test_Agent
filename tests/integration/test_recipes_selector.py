@@ -76,6 +76,7 @@ def test_a_recorded_station_with_a_verified_pin_map_is_tier_ok(recipe_id: str, w
     assert validation.ok and validation.tier == "ok", validation.message
 
 
+@pytest.mark.sim_truth("system.selector_check")
 def test_selector_check_steps_every_declared_output_and_ends_at_rest(recipe_id: str, world: World) -> None:
     lab_station_with(world)
     _, validation, result = confirmed(world)

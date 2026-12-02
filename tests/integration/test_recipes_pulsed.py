@@ -71,6 +71,7 @@ def pulsed_truth(device: Any, levels: list[tuple[float, float]], width: float, p
 
 
 @pytest.mark.parametrize("recipe_id", ["mosfet.idvg_pulsed"])
+@pytest.mark.sim_truth("mosfet.idvg_pulsed")
 def test_idvg_pulsed_minus_dc_matches_the_self_heating_model(recipe_id: str, world: World) -> None:
     world.use_scenario("nmos_selfheat")
     service = world.service()
@@ -132,6 +133,7 @@ def test_a_pulse_below_500_us_is_blocked_by_r_pulse_01(world: World) -> None:
 
 
 @pytest.mark.parametrize("recipe_id", ["mosfet.idvd_pulsed"])
+@pytest.mark.sim_truth("mosfet.idvd_pulsed")
 def test_idvd_pulsed_family_and_pulsed_minus_dc(recipe_id: str, world: World) -> None:
     world.use_scenario("nmos_selfheat")
     service = world.service()
@@ -163,6 +165,7 @@ def test_idvd_pulsed_family_and_pulsed_minus_dc(recipe_id: str, world: World) ->
 
 
 @pytest.mark.parametrize("recipe_id", ["basic.pulsed_spot"])
+@pytest.mark.sim_truth("basic.pulsed_spot")
 def test_pulsed_spot_resistance_on_100_kohm(recipe_id: str, world: World) -> None:
     world.use_scenario("resistor_100k")
     service = world.service()
@@ -181,6 +184,7 @@ def test_pulsed_spot_resistance_on_100_kohm(recipe_id: str, world: World) -> Non
 @pytest.mark.parametrize(("params", "mode", "points"),
                          [({}, "MM 28,3", 11), ({"points": 1, "start": 0.1}, "MM 27,3", 1)],
                          ids=["generic.smu_multi_pulsed-sweep_mm28", "generic.smu_multi_pulsed-spot_mm27"])
+@pytest.mark.sim_truth("generic.smu_multi_pulsed")
 def test_multi_pulsed_on_100_kohm(world: World, params: dict[str, Any], mode: str, points: int) -> None:
     world.use_scenario("resistor_100k")
     service = world.service()

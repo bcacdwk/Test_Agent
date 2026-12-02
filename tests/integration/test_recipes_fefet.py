@@ -45,6 +45,7 @@ def by_quantity(results: list[ExtractionResult]) -> dict[str, ExtractionResult]:
     return {r.quantity: r for r in results}
 
 
+@pytest.mark.sim_truth("fefet.dual_sweep_mw")
 def test_dual_sweep_memory_window_matches_the_loop_truth(world: World) -> None:
     world.use_scenario("fefet_basic")
     device = fresh_device(world)

@@ -82,6 +82,7 @@ def test_four_volt_train_runs_through_the_selector_and_ends_at_rest(recipe_id: s
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
+@pytest.mark.sim_truth("spgu.pulse_train")
 def test_level_count_and_timing_follow_the_ser_model_exactly(recipe_id: str, tmp_path: Path) -> None:
     """Blueprint v2 4.2 SPGU target on the real kind: the open gate sees V_set (SER + 50) / SER, the output lasts
     count x period exactly, the FeFET switches, the selector port is back at rest."""
@@ -158,6 +159,7 @@ def test_alwg_card_example_runs_and_ends_at_rest(recipe_id: str, world: World) -
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.alwg_sequence"])
+@pytest.mark.sim_truth("spgu.alwg_sequence")
 def test_alwg_sequences_and_levels_are_exact(recipe_id: str, tmp_path: Path) -> None:
     plan = compile_plan(tmp_path / "plan", SCENARIO, ALWG)
     program = spgu_programs(plan.program)[0]

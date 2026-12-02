@@ -86,6 +86,7 @@ def svc(world: World) -> B1500Service:
 
 
 @recipe("moscap.qscv")
+@pytest.mark.sim_truth("moscap.qscv")
 def test_qscv_meets_the_cox_target_with_its_leakage_compensated(recipe_id: str, world: World,
                                                                 svc: B1500Service) -> None:
     plan, result = run(svc, QSCV)
@@ -161,6 +162,7 @@ def test_high_low_dit_meets_the_truth_over_the_gap(recipe_id: str, world: World,
 
 
 @recipe("moscap.cv_multi_freq")
+@pytest.mark.sim_truth("moscap.cv_multi_freq")
 def test_multi_frequency_cv_gives_dit_by_the_conductance_method(recipe_id: str, world: World,
                                                                 svc: B1500Service) -> None:
     blocked = svc.validate_plan(**MULTI)

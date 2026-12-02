@@ -111,6 +111,7 @@ def test_pund_card_example_needs_confirmation(recipe_id: str, world: World) -> N
 
 
 @pytest.mark.parametrize("recipe_id", ["fecap.pund"])
+@pytest.mark.sim_truth("fecap.pund")
 def test_pund_gives_pr_ps_ec_within_5_percent_of_the_model(recipe_id: str, world: World) -> None:
     """The WP AC: Pr, Ps, Ec +-5 % (blueprint v2 4.2 ferro FeCap); derived, with method and window (S13)."""
     world.use_scenario(FECAP)
@@ -154,6 +155,7 @@ def test_pund_switches_the_film(recipe_id: str, world: World) -> None:
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.fast_program_read"])
+@pytest.mark.sim_truth("fefet.fast_program_read")
 def test_fast_program_read_memory_window_within_10_percent(recipe_id: str, world: World) -> None:
     world.use_scenario(FEFET)
     result = confirmed(world, REQUESTS[recipe_id], reasons=UNVERIFIED, cycles=3)
@@ -193,6 +195,7 @@ def pr_truth(dev: Any, cycles: float) -> float:
 
 
 @pytest.mark.parametrize("recipe_id", ["fecap.endurance_pund"])
+@pytest.mark.sim_truth("fecap.endurance_pund")
 def test_ten_million_cycles_run_async_with_pr_at_every_checkpoint(recipe_id: str, world: World) -> None:
     """The WP AC: endurance PUND async with checkpoints; Pr of every checkpoint within 5 % of the model."""
     world.use_scenario(FECAP)

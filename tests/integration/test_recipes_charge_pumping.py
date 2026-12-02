@@ -59,6 +59,7 @@ def test_card_example_needs_the_pulse_and_topology_confirmations(recipe_id: str,
     assert "bulk=SMU4(HRSMU) measure at 0 V Icomp 1 uA" in summary
 
 
+@pytest.mark.sim_truth("mosfet.charge_pumping")
 def test_icp_is_proportional_to_f_within_ten_percent_of_the_model(recipe_id: str, world: World) -> None:
     """The WP9.3 AC: Icp proportional to f within +-10 % of the model, reported by the default analysis."""
     _, result, table = run(world)

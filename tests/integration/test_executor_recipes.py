@@ -19,6 +19,7 @@ from tests.unit.helpers import VALIDATED
     ("system.self_test", "system_self_test", "*TST?"),
     ("system.self_cal", "system_self_cal", "*CAL?"),
 ])
+@pytest.mark.sim_truth("system.self_test", "system.self_cal")
 def test_system_recipes_on_the_simulator(world: World, recipe_id: str, reason: str, query: str) -> None:
     executor = world.executor()
     record = plan(executor, recipe_id=recipe_id, dut_profile=None)

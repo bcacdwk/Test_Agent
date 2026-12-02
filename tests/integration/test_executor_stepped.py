@@ -135,6 +135,7 @@ def cc_vth(vg: list[float], ids: list[float], i_crit: float = 1e-7) -> float:
     raise AssertionError("no crossing")
 
 
+@pytest.mark.sim_truth("generic.smu_staircase")
 def test_fefet_double_sweep_segments_give_the_model_memory_window(world: World) -> None:
     truth = use_fefet(world).loop_truth(-4.0, 4.0)
     run_id = gate_sweep(world, -4.0, 4.0, 161, mode="double")

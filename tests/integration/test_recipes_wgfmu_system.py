@@ -31,6 +31,7 @@ def library_calls(world: World, run_id: str) -> list[str]:
 
 
 @pytest.mark.parametrize(("recipe_id", "reason", "call", "operation"), CASES)
+@pytest.mark.sim_truth("system.wgfmu_self_test", "system.wgfmu_self_cal")
 def test_wgfmu_system_recipes_on_the_simulator(world: World, recipe_id: str, reason: str, call: str,
                                                operation: str) -> None:
     world.use_scenario("nmos_bti")

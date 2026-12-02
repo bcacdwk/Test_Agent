@@ -1,47 +1,28 @@
-"""HV-SPGU + 16440A closure (WP9.6, blueprint v2 10 intro "Per-module closure AC", 3.3, 7.4, 8.2): every recipe of the
-§3.3 catalogue is registered and validated (``sim_validated``: its integration test against model truth passed in its
-WP; ``hw_validated`` once its reviewed record promotes it), the ``spgu`` family listing and the nvm pulse rows have
-no ``not_implemented`` entry left, every recipe's card sits on the bring-up stage §3.3 names and that stage file runs
-it, the module's analysis methods are implemented, its coverage ledger rows are closed and its acceptance scenarios
-(S12, the rewritten S3) are runnable while v1's S3 is gone."""
+"""HV-SPGU + 16440A closure (WP9.6, blueprint v2 10 intro "Per-module closure AC", 3.3, 7.4, 8.2): the ``spgu`` and
+``nvm`` family listings show exactly the registry's recipes with their own statuses and kinds, every recipe that uses
+the HV-SPGU or a selector is run and checked by the stage file of its card's stage, stage L7 runs exactly the recipes
+the cards put on it, and the module's acceptance scenarios (S12, the rewritten S3) are runnable while v1's S3 is gone.
+
+The §3.3 recipe list is not restated: the recipes of the module are the registry's recipes whose roles use the
+HV-SPGU or a 16440A selector (``devtools.coverage``); each recipe's status is checked by its model-truth test
+(``tests/unit/test_sim_truth_coverage.py``) and the promotion rule, its card both ways by the lint, the module's
+analysis methods by ``tests/unit/test_analysis_registry.py`` (every method implemented and reachable)."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
+from b1500_test_agent.devtools.skills.common import CardFrontmatter
 from tests.integration.helpers import REPO_ROOT, World
-from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.spgu
-
-SECTION_3_3: dict[str, tuple[str, str, str]] = {  # recipe -> (kind, card, bring-up stage) of blueprint v2 3.3
-    "system.selector_check": ("spgu_pulse", "spgu/selector-check", "L7"),
-    "spgu.pulse_train": ("spgu_pulse", "spgu/spgu-pulse-train", "L7"),
-    "spgu.alwg_sequence": ("spgu_pulse", "spgu/spgu-pulse-train", "L7"),
-    "mosfet.charge_pumping": ("spgu_pulse", "spgu/charge-pumping", "L7"),
-    "fefet.pulse_write_read": ("pulse_read", "nvm/fefet-pulse-write-read", "L7"),
-    "spgu.program_smu_read": ("pulse_read", "nvm/fefet-pulse-write-read", "L7"),
-    "fefet.switching_kinetics": ("pulse_read", "nvm/fefet-switching-kinetics", "L7"),
-    "fefet.endurance": ("pulse_read", "nvm/fefet-endurance-retention", "L9"),
-    "fefet.retention": ("pulse_read", "nvm/fefet-endurance-retention", "L9"),
-}
-"""The nine HV-SPGU + 16440A recipes of blueprint v2 3.3 (four of family ``spgu``, five ``nvm`` pulse_read rows)."""
-
-SPGU_METHODS = ("charge_pumping", "memory_window_pulse", "switching_kinetics_fit", "endurance_summary",
-                "retention_fit")
-"""Analysis methods of the module's recipes (WP9.3-9.5)."""
-
-WGFMU_PULSE_READ = {"fecap.endurance_pund"}
-"""``nvm`` recipes of kind ``pulse_read`` whose source is the WGFMU (WP10.6, blueprint v2 3.4)."""
 
 
 @pytest.fixture(scope="module")
@@ -49,14 +30,13 @@ def registry() -> RecipeRegistry:
     return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 
 
-def test_every_section_3_3_recipe_is_validated_with_its_kind_and_card(registry: RecipeRegistry) -> None:
-    assert len(SECTION_3_3) == 9
-    assert {r: registry.get(r).status for r in SECTION_3_3 if registry.get(r).status not in VALIDATED} == {}
-    assert all(registry.runnable(r, backend) for r in SECTION_3_3 for backend in ("sim", "visa"))
-    for recipe_id, (kind, card, _stage) in SECTION_3_3.items():
-        recipe = registry.get(recipe_id)
-        assert recipe.kind == kind, recipe_id
-        assert recipe.card == f".agents/skills/b1500-test/cards/{card}.md", recipe_id
+@pytest.fixture(scope="module")
+def module_recipes() -> list[str]:
+    """The recipes whose roles use the HV-SPGU or a 16440A selector (the coverage page's module rows)."""
+    sources, problems = coverage.load_sources(REPO_ROOT)
+    assert sources is not None, problems
+    _rows, members = coverage._module_rows(sources)
+    return sorted(set(members["HV-SPGU"]) | set(members["16440A selector x2"]))
 
 
 def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict[str, dict]:
@@ -67,31 +47,28 @@ def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict
     return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
 
 
-def test_recipes_family_spgu_lists_only_validated_section_3_3_recipes(world: World,
-                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    listing = _listing(world, monkeypatch, "spgu")
-    assert set(listing) == {"system.selector_check", "spgu.pulse_train", "spgu.alwg_sequence",
-                            "mosfet.charge_pumping"}
-    assert {entry["status"] for entry in listing.values()} <= VALIDATED
+@pytest.mark.parametrize("family", ["spgu", "nvm"])
+def test_the_family_listing_shows_the_registrys_recipes(family: str, world: World, monkeypatch: pytest.MonkeyPatch,
+                                                         registry: RecipeRegistry) -> None:
+    listing = _listing(world, monkeypatch, family)
+    expected = {r: registry.get(r) for r in registry.ids() if registry.get(r).family == family}
+    assert listing and {r: (e["status"], e["kind"]) for r, e in listing.items()} == {
+        r: (x.status, x.kind) for r, x in expected.items()}
 
 
-def test_the_nvm_pulse_rows_of_section_3_3_are_validated(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    listing = _listing(world, monkeypatch, "nvm")
-    pulse_rows = {r for r, (kind, _card, _stage) in SECTION_3_3.items() if kind == "pulse_read"}
-    assert pulse_rows <= set(listing)
-    assert {r: listing[r]["status"] for r in pulse_rows if listing[r]["status"] not in VALIDATED} == {}
-    # WP10.6: fecap.endurance_pund is the WGFMU path of pulse_read (blueprint v2 3.4, not an HV-SPGU row)
-    assert {r for r, entry in listing.items() if entry["kind"] == "pulse_read"} == pulse_rows | WGFMU_PULSE_READ
-
-
-def test_cards_sit_on_their_section_3_3_stage_and_the_stage_runs_them(registry: RecipeRegistry) -> None:
-    for recipe_id, (_kind, card, stage) in SECTION_3_3.items():
-        text = Path(REPO_ROOT / ".agents/skills/b1500-test/cards" / f"{card}.md").read_text(encoding="utf-8")
-        assert yaml.safe_load(text.split("---")[1])["bringup_stage"] == stage, recipe_id
-        _path, front, problem = load_stage(REPO_ROOT, stage)
-        assert front is not None, problem
-        assert recipe_id in front.recipes, (recipe_id, stage)
-        assert front.checks_for(recipe_id), (recipe_id, stage)  # each recipe has its checks in the stage file
+def test_every_spgu_and_selector_recipe_is_run_and_checked_by_its_stage(module_recipes: list[str],
+                                                                        registry: RecipeRegistry) -> None:
+    assert {"spgu.pulse_train", "system.selector_check", "fefet.endurance"} <= set(module_recipes)
+    for recipe_id in module_recipes:
+        card = registry.get(recipe_id).card
+        assert card is not None, recipe_id
+        front = CardFrontmatter.model_validate(yaml.safe_load((REPO_ROOT / card).read_text(encoding="utf-8")
+                                                              .split("---")[1]))
+        stage = front.stage_of(recipe_id)
+        _path, stage_front, problem = load_stage(REPO_ROOT, stage)
+        assert stage_front is not None, problem
+        assert recipe_id in stage_front.recipes, (recipe_id, stage)
+        assert stage_front.checks_for(recipe_id), (recipe_id, stage)  # each recipe has its checks in the stage file
 
 
 def test_stage_l7_runs_every_recipe_of_the_cards_that_name_it() -> None:
@@ -108,11 +85,6 @@ def test_stage_l7_runs_every_recipe_of_the_cards_that_name_it() -> None:
             named |= {r for r in card.get("recipes") or [] if stages.get(r, card.get("bringup_stage")) == "L7"}
     assert named == set(front.recipes)
     assert "fefet.dual_sweep_mw" in named and "fefet.fast_program_read" not in named
-
-
-def test_spgu_analysis_methods_are_implemented() -> None:
-    for name in SPGU_METHODS:
-        assert callable(ANALYSIS_METHODS[name].fn), name
 
 
 def test_s12_and_the_rewritten_s3_are_runnable_and_v1_s3_is_retired() -> None:

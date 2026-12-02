@@ -1,9 +1,13 @@
-"""CMU module closure (WP8.6, blueprint v2 10 intro "Per-module closure AC", 3.2, 6.1, 7.4): every recipe of the §3.2
-catalogue (MFCMU + SCUU + QSCV) is registered and validated (``sim_validated``: its integration test against model
-truth passed in its WP; ``hw_validated`` once its reviewed record promotes it), the ``cmu`` family listing has no other
-status, every carded recipe sits on bring-up stage L6 and the L6 stage file runs it with at least one check (so the
-stage drafts one record per recipe), the CMU runbooks of §6.1 exist and the cards point to them, and the CMU analysis
-methods are all implemented."""
+"""CMU module closure (WP8.6, blueprint v2 10 intro "Per-module closure AC", 3.2, 6.1, 7.4): the ``cmu`` family
+listing shows exactly the registry's CMU recipes with their own statuses, the L6 stage file checks each recipe it
+runs (so the stage drafts one record per recipe) with the pass criteria of 7.4, the CMU runbooks of §6.1 exist and
+the cards point to them, and the S11 flow runs on the real recipes.
+
+The §3.2 recipe list is not restated: each recipe's status is checked by its model-truth test
+(``tests/unit/test_sim_truth_coverage.py``) and the promotion rule, its card and stage both ways by
+``tests/skills/test_bringup_stages.py`` and the lint, the CMU analysis methods by
+``tests/unit/test_analysis_registry.py`` (every method implemented and reachable), the retired ``cmu.correction`` by
+``test_committed_tree_is_clean``."""
 
 from __future__ import annotations
 
@@ -14,23 +18,14 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.analysis.registry import methods_for
 from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
 from tests.integration.helpers import REPO_ROOT, World
 from tests.integration.test_recipes_cv import MOSCAP, moscap_truth, value
-from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.cmu
-
-SECTION_3_2: tuple[str, ...] = (
-    "cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short", "cmu.correction_load", "cmu.spot",
-    "moscap.cv", "moscap.cv_ac_level", "moscap.pulsed_cv", "moscap.cf", "moscap.ct", "moscap.cv_multi_freq",
-    "moscap.qscv", "mosfet.cgc_cv", "mosfet.cgd_cv", "fecap.cv_butterfly",
-)  # fmt: skip
-"""The 15 MFCMU (+SCUU, QSCV) recipes of blueprint v2 3.2; every one on stage L6 ("Stage" column)."""
 
 RUNBOOKS = ("cmu-correction-stale", "cmu-cv-distortion", "cmu-series-resistance")
 """The CMU runbooks of blueprint v2 6.1 (``cmu-correction-stale`` since WP8.2, the other two WP8.6)."""
@@ -53,35 +48,25 @@ def _front(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
 
 
-def test_every_section_3_2_recipe_is_validated(registry: RecipeRegistry) -> None:
-    assert len(SECTION_3_2) == 15 and len(set(SECTION_3_2)) == 15
-    assert {r: registry.get(r).status for r in SECTION_3_2 if registry.get(r).status not in VALIDATED} == {}
-    assert all(registry.runnable(r, backend) for r in SECTION_3_2 for backend in ("sim", "visa"))
-    assert "cmu.correction" not in registry.ids()  # the v1 reserved id, retired by WP8.2
-
-
-def test_recipes_family_cmu_lists_only_validated_recipes(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_recipes_family_cmu_lists_the_registrys_cmu_recipes(world: World, monkeypatch: pytest.MonkeyPatch,
+                                                            registry: RecipeRegistry) -> None:
     for name, setting in world.env().items():
         monkeypatch.setenv(name, setting)
     result = CliRunner().invoke(app, ["recipes", "--family", "cmu", "--json"])
     assert result.exit_code == 0, result.output
     listing = yaml.safe_load(result.stdout)
     statuses = {entry["id"]: entry["status"] for entry in listing["recipes"]}
-    assert statuses and set(statuses.values()) <= VALIDATED, statuses
-    assert set(statuses) == set(SECTION_3_2) - {"fecap.cv_butterfly"}  # family nvm (card nvm/fecap-cv-butterfly)
+    assert statuses and statuses == {r: registry.get(r).status for r in registry.ids()
+                                     if registry.get(r).family == "cmu"}
 
 
-def test_every_card_sits_on_l6_and_the_stage_runs_and_checks_its_recipes(registry: RecipeRegistry) -> None:
+def test_the_l6_stage_checks_every_recipe_it_runs() -> None:
     _path, stage, problem = load_stage(REPO_ROOT, "L6")
     assert stage is not None, problem
-    assert set(stage.recipes) == set(SECTION_3_2)
-    for recipe_id in SECTION_3_2:
-        recipe = registry.get(recipe_id)
-        assert recipe.card is not None, recipe_id
-        assert _front(REPO_ROOT / recipe.card)["bringup_stage"] == "L6", recipe_id
+    for recipe_id in stage.recipes:
         checks = stage.checks_for(recipe_id)
         assert any(c.quantity == "cleanup" for c in checks), recipe_id  # one record per recipe, cleanup judged
-    assert set(stage.record_keys()) == {*SECTION_3_2, None}  # + the stage record (corrections, store, SCUU rest)
+    assert set(stage.record_keys()) == {*stage.recipes, None}  # + the stage record (corrections, store, SCUU rest)
     judged = {c.id: c.tolerance for c in stage.checks if c.tolerance is not None}
     assert judged["known_c"].rel == 0.01  # blueprint v2 7.4 L6: C standard +-1 %
     assert judged["qscv_cox"].rel == 0.02 and judged["mosc_cox"].rel == 0.02  # QSCV vs HF (SCUU same landing)
@@ -97,14 +82,6 @@ def test_the_cmu_runbooks_exist_and_the_cards_name_them() -> None:
     for card in (REPO_ROOT / ".agents" / "skills" / "b1500-test" / "cards" / "cmu").glob("*.md"):
         named |= set(_front(card)["debug"])
     assert set(RUNBOOKS) <= named
-
-
-def test_cmu_analysis_methods_are_implemented() -> None:
-    names = {m.name for m in methods_for("cmu")}
-    assert {"cv_cox", "cv_flatband", "cv_doping_profile", "cv_vth", "cv_hysteresis", "impedance_convert", "plot_cv",
-            "cf_dispersion", "ct_recovery", "cv_ac_dependence", "cv_pulsed_vs_dc", "dit_high_low",
-            "dit_conductance"} <= names
-    assert all(callable(m.fn) for m in methods_for("cmu"))  # every registered method is implemented (WP11.2)
 
 
 def test_the_s11_flow_runs_on_the_real_recipes(svc: B1500Service) -> None:

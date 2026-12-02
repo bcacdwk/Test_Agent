@@ -1,10 +1,10 @@
 """Bring-up stage files S0, L0-L10 (WP6.3: S0, L0-L4, L10; the module closures L5-L9; blueprint v2 6.1, 6.2, 7.4).
 
-The stage lint itself runs in ``tests/skills/test_lint_*.py``; here the content the plan fixes: which stages exist,
-the recipes each runs (L1 uses ``basic.contact_resistor`` at 0 V until the zero-check recipe arrives), the §7.4 pass
-criteria as machine-readable checks, the human-only commands appearing only as the human's steps, and the
-rehearsal rule (no record from simulator runs) in every Record section; since v2.1 (WP21.6) the gap steps and check
-ids of plan §4.6 (each fed by a step of ``steps.yaml``), the capture steps and the rewordings instead of a step.
+The stage lint itself runs in ``tests/skills/test_lint_*.py``; here the content the plan fixes: every stage has its
+file and runs exactly the recipes the cards put on it, the §7.4 pass criteria as machine-readable checks, the
+human-only commands appearing only as the human's steps, and the rehearsal rule (no record from simulator runs) in
+every Record section; since v2.1 (WP21.6) the gap steps and check ids of plan §4.6 (each fed by a step of
+``steps.yaml``), the capture steps and the rewordings instead of a step.
 """
 
 from __future__ import annotations
@@ -16,42 +16,17 @@ import pytest
 
 from b1500_test_agent.bringup_ledger import frontmatter, load_stage
 from b1500_test_agent.devtools.skills.commands import named_commands
-from b1500_test_agent.devtools.skills.common import STAGE_SECTIONS
+from b1500_test_agent.devtools.skills.common import STAGE_SECTIONS, CardFrontmatter
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, StageFrontmatter, stage_file_name
 
 ROOT = Path(__file__).resolve().parents[2]
 STAGE_DIR = ROOT.joinpath(*STAGE_FILES_DIR)
-WRITTEN = ("S0", "L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10")
-"""Every stage of blueprint v2 7.4: WP6.3 and the module closures (WP7.7: L5, the SMU part of L9; WP9.5 adds L9's
-FeFET endurance and retention; WP8.6: L6; WP9.6: L7; WP10.8: L8 and L9's FeCap endurance next to 10.7's fast BTI)."""
+WRITTEN = tuple(STAGES)
+"""Every stage of blueprint v2 7.4 (``STAGES``) has its stage file."""
 HUMAN_ONLY = ("con" + "fig init", "con" + "fig adopt", "run " + "--confirm", "fa" + "ult clear")
 """Human-only CLI verbs, assembled at run time (the harness guard blocks shell commands that spell them)."""
-RECIPES = {
-    "S0": [], "L0": [], "L10": [],
-    "L1": ["system.zero_check", "system.self_test", "system.self_cal"],  # WP7.1: the zero-check recipe
-    "L2": ["basic.contact_resistor", "generic.smu_multi_sweep", "generic.smu_spot", "resistor.kelvin_4w"],
-    "L3": ["basic.diode_iv", "basic.iv_force_i"],
-    "L4": ["mosfet.idvg", "mosfet.idvd", "mosfet.gate_leakage", "mosfet.idvg_family", "mosfet.idvg_sync",
-           "mosfet.body_effect"],
-    "L5": ["mosfet.idvg_pulsed", "mosfet.idvd_pulsed", "basic.pulsed_spot", "generic.smu_multi_pulsed",
-           "mosfet.id_t_sampling", "generic.smu_sampling", "mosfet.vth_search"],  # WP7.7 (QSCV leakage: L6)
-    "L6": ["cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short", "cmu.correction_load", "cmu.spot",
-           "moscap.cv", "moscap.cv_ac_level", "moscap.pulsed_cv", "moscap.cf", "moscap.ct", "moscap.cv_multi_freq",
-           "moscap.qscv", "mosfet.cgc_cv", "mosfet.cgd_cv", "fecap.cv_butterfly"],  # WP8.6: every 3.2 recipe
-    "L7": ["system.selector_check", "spgu.pulse_train", "spgu.alwg_sequence", "fefet.dual_sweep_mw",
-           "fefet.pulse_write_read", "spgu.program_smu_read", "fefet.switching_kinetics",
-           "mosfet.charge_pumping"],  # WP9.6: every HV-SPGU and 16440A recipe of blueprint v2 3.3 but L9's
-    "L8": ["system.wgfmu_self_test", "system.wgfmu_self_cal", "wgfmu.dc_spot", "wgfmu.pulsed_iv", "wgfmu.fast_iv",
-           "wgfmu.pulse_train", "wgfmu.custom_waveform", "wgfmu.rtn", "wgfmu.lfn", "fecap.pund",
-           "fefet.fast_program_read"],  # WP10.8: every WGFMU recipe of blueprint v2 3.4 but L9's (WGFMU self-test/cal
-    # moved from L1, where WP10.7 had put them before L8 existed)
-    "L9": ["reliability.bti_sms", "igzo.bias_stress", "reliability.hci", "reliability.silc", "reliability.tddb_cvs",
-           "dielectric.bdv", "basic.breakdown_search",  # WP7.7: the SMU part
-           "fefet.endurance", "fefet.retention",  # WP9.5: the HV-SPGU part
-           "wgfmu.fast_bti",  # WP10.7: the WGFMU fast BTI
-           "fecap.endurance_pund"],  # WP10.8: the FeCap endurance by PUND
-}
+CARDS_DIR = ROOT / ".agents" / "skills" / "b1500-test" / "cards"
 
 
 def _front(stage: str) -> StageFrontmatter:
@@ -67,11 +42,9 @@ def _section(stage: str, title: str) -> str:
     return "\n".join(doc.lines[span[0]:span[1] - 1])
 
 
-def test_exactly_the_written_stage_files_exist() -> None:
+def test_exactly_the_stage_files_exist() -> None:
     present = sorted(p.name for p in STAGE_DIR.glob("*.md") if p.name != "_TEMPLATE.md")
     assert present == sorted(stage_file_name(s) for s in WRITTEN)
-    for stage in set(STAGES) - set(WRITTEN):
-        assert load_stage(ROOT, stage)[1] is None
 
 
 @pytest.mark.parametrize("stage", WRITTEN)
@@ -82,9 +55,26 @@ def test_stage_file_shape(stage: str) -> None:
     doc = parse_markdown(path, path.name)
     assert [h.text for h in doc.headings if h.level == 2] == [f"{i}. {t}" for i, t in enumerate(STAGE_SECTIONS, 1)]
     front = _front(stage)
-    assert front.stage == stage and front.recipes == RECIPES[stage]
+    assert front.stage == stage and len(set(front.recipes)) == len(front.recipes)
     assert front.checks, f"{stage}: the Expected values need machine-readable checks"
     assert StageFrontmatter.model_validate(frontmatter(text)) == front
+
+
+def _placed_by_cards() -> dict[str, set[str]]:
+    """Stage -> the recipes the cards put on it (a card's ``bringup_stage``, or its ``recipe_stages`` entry)."""
+    placed: dict[str, set[str]] = {stage: set() for stage in WRITTEN}
+    for path in sorted(CARDS_DIR.glob("*/*.md")):
+        front = CardFrontmatter.model_validate(parse_markdown(path, path.name).front)
+        for recipe in front.recipes:
+            placed[front.stage_of(recipe)].add(recipe)
+    return placed
+
+
+@pytest.mark.parametrize("stage", WRITTEN)
+def test_each_stage_runs_exactly_the_recipes_its_cards_put_on_it(stage: str) -> None:
+    """The stage file's ``recipes`` and the cards agree both ways: a carded recipe sits on the stage that validates
+    it (also the lint's ``card_stage`` and the coverage gap), and a stage runs no recipe that no card puts there."""
+    assert set(_front(stage).recipes) == _placed_by_cards()[stage]
 
 
 def test_l1_runs_the_zero_check_recipe() -> None:

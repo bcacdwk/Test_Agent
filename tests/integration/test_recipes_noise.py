@@ -79,6 +79,7 @@ def wgfmu_calls(folder: Path) -> list[dict[str, Any]]:
 
 
 @pytest.mark.parametrize("recipe_id", ["wgfmu.rtn"])  # the recipe id in the node id: -k wgfmu.rtn
+@pytest.mark.sim_truth("wgfmu.rtn")
 def test_rtn_extracts_the_trap_time_constants_and_step_within_the_targets(recipe_id: str, world: World) -> None:
     """The WP ACs: tau_c, tau_e +-20 % with >= 200 transitions; dI/I +-10 %; the long record archives as npz."""
     world.use_scenario("nmos_rtn")
@@ -193,6 +194,7 @@ def test_lfn_reproduces_the_lab_channel_layout(recipe_id: str, world: World) -> 
 
 
 @pytest.mark.parametrize("recipe_id", ["wgfmu.lfn"])  # the recipe id in the node id: -k wgfmu.lfn
+@pytest.mark.sim_truth("wgfmu.lfn")
 def test_lfn_gamma_within_the_target(recipe_id: str, world: World) -> None:
     """The WP AC gamma +-0.1: the default analysis of the lab-shaped record (20 Hz .. 5 MHz; fit 270 Hz .. 1 MHz)
     separates the trap's Lorentzian from the 1/f part."""

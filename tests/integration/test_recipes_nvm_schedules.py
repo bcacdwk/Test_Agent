@@ -107,6 +107,7 @@ def test_kinetics_card_example_needs_confirmation_with_its_routes(recipe_id: str
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.switching_kinetics"])
+@pytest.mark.sim_truth("fefet.switching_kinetics")
 def test_switching_kinetics_fit_matches_the_nls_truth(recipe_id: str, world: World) -> None:
     """The WP9.5 AC: tau0 and beta of the NLS fit within 20 % of the model's tau0_s and beta_sw."""
     world.use_scenario(SCENARIO)
@@ -214,6 +215,7 @@ def test_endurance_card_example_is_a_long_async_plan(recipe_id: str, world: Worl
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.endurance"])
+@pytest.mark.sim_truth("fefet.endurance")
 def test_a_million_cycles_run_async_and_follow_wake_up_and_fatigue(recipe_id: str, world: World) -> None:
     """The WP9.5 AC: 10^6-cycle endurance async with checkpoints; MW of every checkpoint within 10 % of the model."""
     world.use_scenario(SCENARIO)
@@ -306,6 +308,7 @@ def test_retention_card_example_is_a_long_async_plan(recipe_id: str, world: Worl
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.retention"])
+@pytest.mark.sim_truth("fefet.retention")
 def test_retention_slopes_match_the_log_decay_truth(recipe_id: str, world: World) -> None:
     """The WP9.5 AC: the retention slope of each state within 10 % of k_v P_w retention_rate (V/decade)."""
     world.use_scenario(SCENARIO)

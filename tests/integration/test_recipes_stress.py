@@ -68,6 +68,7 @@ def device(world: World, name: str = "dut") -> Any:
 
 
 @pytest.mark.parametrize("recipe_id", ["reliability.bti_sms"])
+@pytest.mark.sim_truth("reliability.bti_sms")
 def test_bti_sms_recovers_the_power_law(recipe_id: str, world: World) -> None:
     """The card example plan (2 V, 30 min, 3 reads per decade): async, long_run + destructive, n and A vs truth."""
     world.use_scenario("nmos_bti")
@@ -146,6 +147,7 @@ def test_bti_spot_reads_analyse_with_degradation_vs_time(recipe_id: str, world: 
 
 @pytest.mark.parametrize(("vg_stress", "sign"), [(3.0, 1.0), (-3.0, -1.0)],
                          ids=["igzo.bias_stress-pbs_card_example", "igzo.bias_stress-nbs"])
+@pytest.mark.sim_truth("igzo.bias_stress")
 def test_igzo_bias_stress_recovers_the_stretched_exponential(world: World, vg_stress: float, sign: float) -> None:
     world.use_scenario("igzo_transient")
     service = world.service()
@@ -169,6 +171,7 @@ def test_igzo_bias_stress_recovers_the_stretched_exponential(world: World, vg_st
 
 
 @pytest.mark.parametrize("recipe_id", ["reliability.hci"])
+@pytest.mark.sim_truth("reliability.hci")
 def test_hci_recovers_the_drain_degradation_power_law(recipe_id: str, world: World) -> None:
     world.use_scenario("nmos_bti")
     service = world.service()
@@ -195,6 +198,7 @@ def test_hci_recovers_the_drain_degradation_power_law(recipe_id: str, world: Wor
 
 
 @pytest.mark.parametrize("recipe_id", ["reliability.silc"])
+@pytest.mark.sim_truth("reliability.silc")
 def test_silc_recovers_the_oxide_damage_law(recipe_id: str, world: World) -> None:
     world.use_scenario("nmos_bti")
     service = world.service()

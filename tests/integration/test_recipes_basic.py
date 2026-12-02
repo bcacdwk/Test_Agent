@@ -35,6 +35,7 @@ def by_quantity(results: list[ExtractionResult]) -> dict[str, ExtractionResult]:
     return {r.quantity: r for r in results}
 
 
+@pytest.mark.sim_truth("basic.contact_resistor")
 def test_contact_check_recovers_the_100k_resistor(world: World) -> None:
     result = run_on(world, "resistor_100k", CONTACT)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -66,6 +67,7 @@ def test_contact_check_cannot_see_a_gate_drain_short_behind_a_floating_gate(worl
     assert resistance.classification == "open"
 
 
+@pytest.mark.sim_truth("basic.diode_iv")
 def test_diode_iv_recovers_is_n_rs_and_leakage(world: World) -> None:
     result = run_on(world, "diode_basic", DIODE)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message

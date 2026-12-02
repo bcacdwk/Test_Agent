@@ -188,6 +188,7 @@ def test_load_correction_needs_the_load_standard_of_the_station(svc: B1500Servic
 
 
 @recipe("cmu.correction_short")
+@pytest.mark.sim_truth("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")
 def test_100pf_reads_within_0_1_percent_after_phase_open_and_short(recipe_id: str, world: World,
                                                                    svc: B1500Service) -> None:
     for freq in (1e5, 1e6):
@@ -210,6 +211,7 @@ def test_100pf_reads_within_0_1_percent_after_phase_open_and_short(recipe_id: st
 
 
 @recipe("cmu.correction_load")
+@pytest.mark.sim_truth("cmu.correction_load")
 def test_load_correction_after_open_and_short_also_reads_within_0_1_percent(recipe_id: str, world: World,
                                                                             svc: B1500Service) -> None:
     with_load_standard(world)

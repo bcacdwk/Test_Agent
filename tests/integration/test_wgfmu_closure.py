@@ -1,11 +1,15 @@
-"""WGFMU + RSU closure (WP10.8, blueprint v2 10 intro "Per-module closure AC", 3.4, 6.1, 7.4, 8.2): every recipe of the
-§3.4 catalogue is registered and validated (``sim_validated``: its integration test against model truth passed in its
-WP; ``hw_validated`` once its reviewed record promotes it), the ``wgfmu`` family listing and the WGFMU rows of the nvm,
-reliability and system families have no other status, every recipe sits on the bring-up stage §3.4 names (its card's
-``bringup_stage`` or ``recipe_stages``) and that stage file runs it with a check, stage L8 runs exactly the recipes the
-cards put on it, the module's analysis methods are implemented, the WGFMU runbooks of §6.1 exist and the cards point to
-them, and the acceptance scenarios S13 and S18 are runnable with the card text their graders need (method ids next to
-the derived Pr and Ec; the S18 path)."""
+"""WGFMU + RSU closure (WP10.8, blueprint v2 10 intro "Per-module closure AC", 3.4, 6.1, 7.4, 8.2): the ``wgfmu``
+family listing and the nvm, reliability and system listings show exactly the registry's recipes with their own
+statuses, every recipe whose roles use the WGFMU is run by the stage file of its card's stage with a cleanup check and
+a check of its own, stage L8 runs exactly the recipes the cards put on it, the WGFMU runbooks of §6.1 exist and the
+cards point to them, and the acceptance scenarios S13 and S18 are runnable with the card text their graders need
+(method ids next to the derived Pr and Ec; the S18 path).
+
+The §3.4 recipe list is not restated: the module's recipes are the registry's recipes whose roles use the WGFMU
+(``devtools.coverage``; the library self-test and self-calibration have no roles, L8 checks them with every other
+recipe it runs); each recipe's status is checked by its model-truth test (``tests/unit/test_sim_truth_coverage.py``)
+and the promotion rule, family, kind and card by the registry and the lint, the module's analysis methods by
+``tests/unit/test_analysis_registry.py`` (every method implemented and reachable)."""
 
 from __future__ import annotations
 
@@ -16,39 +20,16 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
 from tests.integration.helpers import REPO_ROOT, World
-from tests.unit.helpers import VALIDATED
 
 pytestmark = pytest.mark.wgfmu
 
 CARDS = REPO_ROOT / ".agents" / "skills" / "b1500-test" / "cards"
 RUNBOOK_DIR = REPO_ROOT / ".agents" / "skills" / "b1500-debug" / "runbooks"
-
-SECTION_3_4: dict[str, tuple[str, str, str, str]] = {  # recipe -> (family, kind, card, stage) of blueprint v2 3.4
-    "wgfmu.pulsed_iv": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-pulsed-iv", "L8"),
-    "wgfmu.fast_iv": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-pulsed-iv", "L8"),
-    "wgfmu.pulse_train": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-pulsed-iv", "L8"),
-    "wgfmu.rtn": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-rtn-noise", "L8"),
-    "wgfmu.lfn": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-rtn-noise", "L8"),
-    "wgfmu.custom_waveform": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-custom-waveform", "L8"),
-    "wgfmu.dc_spot": ("wgfmu", "wgfmu_waveform", "wgfmu/wgfmu-custom-waveform", "L8"),
-    "fecap.pund": ("nvm", "wgfmu_waveform", "nvm/fecap-pund", "L8"),
-    "fecap.endurance_pund": ("nvm", "pulse_read", "nvm/fecap-pund", "L9"),
-    "fefet.fast_program_read": ("nvm", "wgfmu_waveform", "nvm/fefet-pulse-write-read", "L8"),
-    "wgfmu.fast_bti": ("reliability", "stress_measure", "reliability/bti-stress-measure", "L9"),
-    "system.wgfmu_self_test": ("system", "system", "system/self-test-cal", "L8"),
-    "system.wgfmu_self_cal": ("system", "system", "system/self-test-cal", "L8"),
-}
-"""The 13 WGFMU + RSU recipes of blueprint v2 3.4 (seven of family ``wgfmu``; the PUND, fast program/read, fast BTI
-and library maintenance rows in their device families)."""
-
-WGFMU_METHODS = ("pulse_plateau", "gm_max", "pulsed_vs_dc", "resistance", "rtn_levels", "it_statistics", "psd_welch",
-                 "plot_psd", "pund_polarization", "plot_pund", "memory_window_pulse", "fast_bti_shift")
-"""Analysis methods of the module's recipes (defaults and the L8 comparisons; WP10.4-10.7)."""
 
 RUNBOOKS = ("wgfmu-library-error", "wgfmu-rsu-route", "wgfmu-range-overflow", "wgfmu-memory-budget")
 """The WGFMU runbooks of blueprint v2 6.1 (``wgfmu-rsu-route`` WP10.8, the others WP10.4)."""
@@ -57,6 +38,15 @@ RUNBOOKS = ("wgfmu-library-error", "wgfmu-rsu-route", "wgfmu-range-overflow", "w
 @pytest.fixture(scope="module")
 def registry() -> RecipeRegistry:
     return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
+
+
+@pytest.fixture(scope="module")
+def module_recipes() -> list[str]:
+    """The recipes whose roles use the WGFMU (the coverage page's module row)."""
+    sources, problems = coverage.load_sources(REPO_ROOT)
+    assert sources is not None, problems
+    _rows, members = coverage._module_rows(sources)
+    return sorted(members["WGFMU"])
 
 
 def _front(card: str) -> dict:
@@ -82,35 +72,22 @@ def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict
     return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
 
 
-def test_every_section_3_4_recipe_is_validated_with_its_family_kind_and_card(registry: RecipeRegistry) -> None:
-    assert len(SECTION_3_4) == 13
-    assert {r: registry.get(r).status for r in SECTION_3_4 if registry.get(r).status not in VALIDATED} == {}
-    assert all(registry.runnable(r, backend) for r in SECTION_3_4 for backend in ("sim", "visa"))
-    for recipe_id, (family, kind, card, _stage) in SECTION_3_4.items():
-        recipe = registry.get(recipe_id)
-        assert (recipe.family, recipe.kind) == (family, kind), recipe_id
-        assert recipe.card == f".agents/skills/b1500-test/cards/{card}.md", recipe_id
-
-
-def test_recipes_family_wgfmu_lists_only_validated_section_3_4_recipes(world: World,
-                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
-    listing = _listing(world, monkeypatch, "wgfmu")
-    assert set(listing) == {r for r, row in SECTION_3_4.items() if row[0] == "wgfmu"}
-    assert {entry["status"] for entry in listing.values()} <= VALIDATED
-
-
-@pytest.mark.parametrize("family", ["nvm", "reliability", "system"])
-def test_the_wgfmu_rows_of_the_other_families_are_validated(family: str, world: World,
-                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("family", ["wgfmu", "nvm", "reliability", "system"])
+def test_the_family_listing_shows_the_registrys_recipes(family: str, world: World, monkeypatch: pytest.MonkeyPatch,
+                                                         registry: RecipeRegistry) -> None:
     listing = _listing(world, monkeypatch, family)
-    rows = {r for r, row in SECTION_3_4.items() if row[0] == family}
-    assert rows and rows <= set(listing)
-    assert {r: listing[r]["status"] for r in rows if listing[r]["status"] not in VALIDATED} == {}
+    assert listing and {r: e["status"] for r, e in listing.items()} == {
+        r: registry.get(r).status for r in registry.ids() if registry.get(r).family == family}
 
 
-def test_every_recipe_sits_on_its_section_3_4_stage_and_the_stage_runs_it() -> None:
-    for recipe_id, (_family, _kind, card, stage) in SECTION_3_4.items():
-        assert _stage_of(card, recipe_id) == stage, recipe_id
+def test_every_wgfmu_recipe_sits_on_its_stage_and_the_stage_checks_it(module_recipes: list[str],
+                                                                      registry: RecipeRegistry) -> None:
+    assert {"wgfmu.pulsed_iv", "fecap.pund", "wgfmu.fast_bti"} <= set(module_recipes)
+    for recipe_id in module_recipes:
+        card = registry.get(recipe_id).card
+        assert card is not None, recipe_id
+        stage = _stage_of(Path(card).relative_to(".agents/skills/b1500-test/cards").with_suffix("").as_posix(),
+                          recipe_id)
         _path, front, problem = load_stage(REPO_ROOT, stage)
         assert front is not None, problem
         assert recipe_id in front.recipes, (recipe_id, stage)
@@ -134,15 +111,8 @@ def test_stage_l8_runs_every_recipe_the_cards_put_on_it() -> None:
                 if stages.get(recipe, card.get("bringup_stage")) == "L8":
                     named.setdefault(card["id"], set()).add(recipe)
     assert set().union(*named.values()) == set(front.recipes)
-    assert set(named) == {"wgfmu-pulsed-iv", "wgfmu-rtn-noise", "wgfmu-custom-waveform", "fecap-pund",
-                          "fefet-pulse-write-read", "self-test-cal"}
     _l1_path, l1, _problem = load_stage(REPO_ROOT, "L1")
     assert l1 is not None and not any(r.startswith("system.wgfmu_") for r in l1.recipes)  # moved to L8
-
-
-def test_wgfmu_analysis_methods_are_implemented() -> None:
-    for name in WGFMU_METHODS:
-        assert callable(ANALYSIS_METHODS[name].fn), name
 
 
 def test_the_wgfmu_runbooks_exist_and_the_cards_point_to_them() -> None:

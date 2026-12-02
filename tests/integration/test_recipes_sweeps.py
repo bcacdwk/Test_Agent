@@ -100,6 +100,7 @@ def diode_voltage(diode: DiodeDevice, current: float) -> float:
 
 
 @for_recipe("basic.iv_force_i")
+@pytest.mark.sim_truth("basic.iv_force_i")
 def test_iv_force_i_reads_vf_at_1_ma_and_the_diode_parameters(world: World, recipe_id: str) -> None:
     result = run_case(world, recipe_id)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -184,6 +185,7 @@ def manifest_for(data: RunData, recipe_id: str) -> Any:
 
 
 @for_recipe("mosfet.idvg_family")
+@pytest.mark.sim_truth("mosfet.idvg_family")
 def test_idvg_family_recovers_a_60_mv_per_v_dibl(world: World, recipe_id: str) -> None:
     scenario = nmos_variant(world, "nmos_dibl", dibl=0.06)
     result = run_case(world, recipe_id, scenario=scenario)
@@ -198,6 +200,7 @@ def test_idvg_family_recovers_a_60_mv_per_v_dibl(world: World, recipe_id: str) -
 
 
 @for_recipe("mosfet.idvg_sync")
+@pytest.mark.sim_truth("mosfet.idvg_sync")
 def test_idvg_sync_steps_the_drain_with_the_gate_and_matches_the_model(world: World, recipe_id: str) -> None:
     result = run_case(world, recipe_id)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -228,6 +231,7 @@ def test_idvg_sync_steps_the_drain_with_the_gate_and_matches_the_model(world: Wo
 
 
 @for_recipe("mosfet.body_effect")
+@pytest.mark.sim_truth("mosfet.body_effect")
 def test_body_effect_recovers_the_ekv_coefficient(world: World, recipe_id: str) -> None:
     result = run_case(world, recipe_id)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
@@ -256,6 +260,7 @@ def test_body_effect_needs_the_bulk_on_an_smu(world: World, recipe_id: str) -> N
 
 
 @for_recipe("generic.smu_multi_sweep")
+@pytest.mark.sim_truth("generic.smu_multi_sweep")
 def test_multi_sweep_measures_the_100k_resistor(world: World, recipe_id: str) -> None:
     result = run_case(world, recipe_id)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message

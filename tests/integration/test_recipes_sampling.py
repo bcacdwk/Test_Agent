@@ -77,6 +77,7 @@ def truth_device(world: World) -> Any:
 @pytest.mark.parametrize(("params", "tier"), [({"vd": 0.1}, "ok"), ({}, "needs_confirmation")],
                          ids=["mosfet.id_t_sampling-card_example_linear_region",
                               "mosfet.id_t_sampling-lab_defaults_vd_5v"])
+@pytest.mark.sim_truth("mosfet.id_t_sampling")
 def test_id_t_sampling_recovers_the_igzo_drift(world: World, params: dict[str, Any], tier: str) -> None:
     world.use_scenario("igzo_transient")
     service = world.service()
@@ -104,6 +105,7 @@ def test_id_t_sampling_recovers_the_igzo_drift(world: World, params: dict[str, A
 
 
 @pytest.mark.parametrize("recipe_id", ["reliability.tddb_cvs"])
+@pytest.mark.sim_truth("reliability.tddb_cvs")
 def test_tddb_breakdown_time_is_within_one_interval_of_the_model(recipe_id: str, world: World) -> None:
     world.use_scenario("dielectric_tddb")
     service = world.service()
@@ -192,6 +194,7 @@ def generic_world(world: World, faults: list[dict[str, Any]] | None = None) -> N
 
 
 @pytest.mark.parametrize("recipe_id", ["generic.smu_sampling"])
+@pytest.mark.sim_truth("generic.smu_sampling")
 def test_generic_sampling_measures_the_resistor_current(recipe_id: str, world: World) -> None:
     generic_world(world)
     service = world.service()

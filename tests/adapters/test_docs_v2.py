@@ -149,9 +149,11 @@ def test_the_dependency_lines_are_the_layering_test() -> None:
 # -- README.md ------------------------------------------------------------------------------------------------------
 
 
-def test_the_readme_status_names_the_totals_and_the_hardware_session() -> None:
+def test_the_readme_status_names_the_hardware_session_and_where_the_totals_are() -> None:
+    """The totals (recipes, kinds, cards) live in the generated ``docs/coverage.md`` (checked by ``b1500 dev
+    coverage --check``); the README points there."""
     readme = " ".join(_read("README.md").replace("\n> ", "\n").split())  # the status is a block quote
-    for needle in ("68 recipes, 14 measurement kinds and 34 test cards", "M12", "WP11.5",
+    for needle in ("M12", "WP11.5",
                    "No code path has run against a real instrument yet", "docs/deployment-windows.md",
                    "docs/hardware-bringup.md", "docs/coverage.md"):
         assert needle in readme, needle

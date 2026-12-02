@@ -17,41 +17,26 @@ from b1500_test_agent.analysis import (
     run_method,
 )
 from b1500_test_agent.analysis.plots import PlotSet, new_figure, plot_iv, save_figure
-from b1500_test_agent.analysis.registry import AnalysisMethod, methods_for
+from b1500_test_agent.analysis.registry import FAMILIES, AnalysisMethod, methods_for
+from b1500_test_agent.bringup import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.devtools.skills.common import CardFrontmatter
+from b1500_test_agent.devtools.skills.markdown import parse_markdown
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.recipe import AnalysisSpec, QualityCriteria, RecipeFamily
+from b1500_test_agent.models.validation import STAGES
 from tests.unit.analysis_helpers import VTH, idvg_table, linear_region_id, manifest, measured
 from tests.unit.helpers import REPO_ROOT
 
 VG = np.linspace(-1.0, 3.0, 101)
-CV_METHODS = {"cv_cox", "cv_flatband", "cv_doping_profile", "cv_vth", "cv_hysteresis", "impedance_convert", "plot_cv",
-              "cf_dispersion", "ct_recovery", "cv_ac_dependence", "cv_butterfly", "cv_pulsed_vs_dc", "dit_high_low",
-              "dit_conductance"}
-"""The capacitance methods (MFCMU and QSCV runs)."""
-METHODS = {
-    "quality_report", "plot_iv", "plot_timeseries",  # every table
-    "vth_linear_extrapolation", "vth_constant_current", "vth_max_gm", "subthreshold_swing", "gm_max", "ion_ioff",
-    "output_metrics", "dibl", "body_effect", "vth_search_value", "compact_model_fit", "model_compare",
-    "export_spice_netlist",  # MOSFET
-    "resistance", "kelvin_resistance", "zero_floor", "diode_fit", "forward_voltage", "leakage_at",  # two-terminal
-    "pulsed_vs_dc", "pulse_plateau", "breakdown_voltage",  # pulses and searches
-    "sampling_summary", "time_to_breakdown", "bti_power_law", "degradation_vs_time", "silc", "fast_bti_shift",
-    "memory_window", "memory_window_pulse", "switching_kinetics_fit", "endurance_summary", "retention_fit",
-    "charge_pumping", "pund_polarization", "plot_pund",  # NVM
-    "it_statistics", "psd_welch", "rtn_levels", "plot_psd",  # noise
-} | CV_METHODS
-"""Every registered method."""
-
-
 def idvg_run(recipe_id: str = "mosfet.idvg", drain_status: list[str] | None = None) -> RunData:
     table = idvg_table(VG, measured(linear_region_id(VG)), drain_status=drain_status)
     return RunData(manifest(recipe_id=recipe_id), table)
 
 
 def test_registry_lists_every_method_as_implemented() -> None:
-    assert set(ANALYSIS_METHODS) == METHODS
+    assert ANALYSIS_METHODS
     for name, method in ANALYSIS_METHODS.items():
         assert method.name == name and callable(method.fn) and method.summary
         assert "criteria" not in method.options and "d" not in method.options and "out_dir" not in method.options
@@ -71,6 +56,23 @@ def test_no_method_is_only_declared() -> None:
     assert not hasattr(registry_module, "_declared") and "status" not in AnalysisMethod.__dataclass_fields__
     assert all(callable(m.fn) and m.fn.__module__.startswith("b1500_test_agent.analysis")
                for m in ANALYSIS_METHODS.values())
+
+
+def test_every_named_method_is_registered_and_every_method_serves_a_recipe() -> None:
+    """The methods the recipes (``analysis_defaults``), the cards (``analysis``) and the bring-up stage checks
+    (``method``; ``kind_result``: a value of the run manifest, read without a method) name are registered, and every
+    registered method applies to at least one registered recipe (no method an agent could never run)."""
+    registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
+    named = {spec.method for r in registry.ids() for spec in registry.get(r).analysis_defaults}
+    for card in (REPO_ROOT / ".agents" / "skills" / "b1500-test" / "cards").glob("*/*.md"):
+        named |= set(CardFrontmatter.model_validate(parse_markdown(card, card.name).front).analysis)
+    for stage in STAGES:
+        front = load_stage(REPO_ROOT, stage)[1]
+        named |= {c.method for c in (front.checks if front else []) if c.method not in (None, "kind_result")}
+    assert named and named - set(ANALYSIS_METHODS) == set()
+    idle = [name for name, method in ANALYSIS_METHODS.items()
+            if not any(method.applies_to(r, registry.get(r).kind) for r in registry.ids())]
+    assert idle == []
 
 
 @pytest.mark.parametrize(("name", "quantities"), [
@@ -204,7 +206,10 @@ def test_methods_for_a_family() -> None:
     assert {"quality_report", "vth_linear_extrapolation", "resistance", "plot_iv", "plot_timeseries"} <= smu
     assert {m.name for m in methods_for("nvm")} >= {"memory_window", "quality_report", "plot_timeseries"}
     assert "resistance" not in {m.name for m in methods_for("nvm")}
-    assert {m.name for m in methods_for("cmu")} == {"quality_report", "plot_timeseries", *CV_METHODS} - {"cv_butterfly"}
+    for family in FAMILIES:  # the family filter, in registry order
+        assert methods_for(family) == [m for m in ANALYSIS_METHODS.values() if family in m.families], family
+    assert {"cv_cox", "cv_flatband", "plot_cv", "dit_high_low"} <= {m.name for m in methods_for("cmu")}
+    assert "cv_butterfly" not in {m.name for m in methods_for("cmu")}  # FeCap C-V: family nvm
     assert {"cv_butterfly", "plot_cv", "impedance_convert"} <= {m.name for m in methods_for("nvm")}  # WP8.4: FeCap C-V
     assert {m.name for m in methods_for("system")} == {"quality_report", "plot_iv", "plot_timeseries", "zero_floor"}
     assert {"kelvin_resistance", "zero_floor"} <= {m.name for m in methods_for("smu")}

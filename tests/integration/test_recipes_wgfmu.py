@@ -10,10 +10,13 @@ tier, run, default analysis vs the 4.2 target). These tests set ``status: sim_va
   readback ``raw/wgfmu-<ch>-000.npz`` and ``program.json`` (the WP ACs); a CSV changed after validation makes the
   run ``plan_stale``.
 - WGFMU engine targets (4.2): event timing exact on the 10 ns grid, point counts exact.
+- The library sample of ``wgfmu.custom_waveform`` on ``nmos_rtn``: every gate plateau reads the model's drain current
+  within the telegraph step and the scenario's noise.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any
@@ -28,7 +31,7 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.integration.helpers import World
+from tests.integration.helpers import REPO_ROOT, World
 
 pytestmark = pytest.mark.wgfmu
 
@@ -76,6 +79,7 @@ def run_dir(world: World, run_id: str | None) -> Path:
 # -- wgfmu.pulsed_iv -------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.sim_truth("wgfmu.pulsed_iv")
 def test_pulsed_iv_at_low_duty_equals_the_dc_id(world: World) -> None:
     """The WP AC: pulsed Id (10 us at 1 % duty) = DC Id +-2 % at every gate level above 1 % of the largest current."""
     world.use_scenario("nmos_wgfmu")
@@ -139,6 +143,7 @@ def test_pulsed_iv_needs_its_rsu_and_a_pulse_envelope(world: World) -> None:
 # -- wgfmu.fast_iv and wgfmu.pulse_train -----------------------------------------------------------------------------
 
 
+@pytest.mark.sim_truth("wgfmu.fast_iv")
 def test_fast_iv_up_and_down_ramps_follow_the_quasi_static_curve(world: World) -> None:
     world.use_scenario("nmos_wgfmu")
     service = world.service()
@@ -163,6 +168,7 @@ def test_fast_iv_up_and_down_ramps_follow_the_quasi_static_curve(world: World) -
     service.close()
 
 
+@pytest.mark.sim_truth("wgfmu.pulse_train")
 def test_pulse_train_reads_every_pulse_plateau(world: World) -> None:
     world.use_scenario("nmos_wgfmu")
     service = world.service()
@@ -212,6 +218,7 @@ def test_pulse_train_long_confirms_soft_pulse(world: World) -> None:
 # -- wgfmu.dc_spot ---------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.sim_truth("wgfmu.dc_spot")
 def test_dc_spot_reads_the_known_resistor_through_the_rsu(world: World) -> None:
     """Bring-up L8 target on the simulator: I(R) +-3 %, the resistance line of the DC steps; several readings per
     level are rows of their own."""
@@ -259,6 +266,60 @@ def test_custom_waveform_library_sample_runs_with_exact_event_timing(world: Worl
     assert any("WGFMU waveform" in a for a in manifest["assumptions"])
     assert any("WGFMU phase 1" in a for a in manifest["assumptions"])
     assert result.artifacts["program"].endswith("program.json")
+    service.close()
+
+
+def flat_levels(csv: Path, starts: np.ndarray, width: float) -> np.ndarray:
+    """The programmed level of a waveform CSV (``time_s,level_v`` vertices, linear in between) over each window
+    ``[start, start + width]``, NaN where the window touches a ramp."""
+    lines = [line for line in csv.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    rows = np.array([[float(x) for x in line.split(",")] for line in lines[1:]])  # after the header row
+    times, levels = rows[:, 0], rows[:, 1]
+    out = np.full(starts.shape, np.nan)
+    for (t0, v0), (t1, v1) in itertools.pairwise(rows):
+        if v0 == v1:
+            inside = (starts >= t0 - 1e-12) & (starts + width <= t1 + 1e-12)
+            out[inside] = v0
+    after = starts >= times[-1] - 1e-12  # the last level holds to the end
+    out[after] = levels[-1]
+    return out
+
+
+@pytest.mark.sim_truth("wgfmu.custom_waveform")
+def test_custom_waveform_library_sample_reads_the_model_current(world: World) -> None:
+    """The library sample (gate plateaus at 0, +4 and -4 V, drain held at 0.1 V) on ``nmos_rtn`` against the model:
+    on every gate plateau the gate reads its programmed level, and the drain current is the transistor's quasi-static
+    current, lowered by the telegraph step (``rtn_delta_rel`` of Id) while the trap holds an electron (both levels
+    occur), within the expected extreme of the scenario's noise: the 1/f part of the mean current (one-sided PSD
+    ``flicker_k I^2/f`` from 1/record to the Nyquist frequency), the attached white noise (``white_frac`` of the
+    range) and the WGFMU floor (``floor_a`` per 5 ns sample on the 10 mA range, averaged over the 100 ns window)."""
+    world.use_scenario("nmos_rtn")
+    service = world.service()
+    _, result = run_confirmed(service, "wgfmu.custom_waveform", MOSFET)
+    table = load_run(result.run_id or "", data_root=world.data).table
+    measured, n = table["drain_I"].to_numpy(), len(table)
+    starts = table["t_s"].to_numpy() - 5e-8  # each point averages the 100 ns around its time stamp
+    gate = flat_levels(REPO_ROOT / "recipes/waveforms/lwp_sample.csv", starts, 1e-7)
+    drain = flat_levels(REPO_ROOT / "recipes/waveforms/lwp_sample_drain.csv", starts, 1e-7)
+    scenario = load_config(world.paths).sim_scenario
+    assert scenario is not None
+    circuit = Circuit(scenario)
+    dut, rtn = circuit.devices["dut"], circuit.devices["rtn"].params  # type: ignore[attr-defined]
+    range_a = 1e-4  # the events file's drain range code 3
+    flicker = np.sqrt(rtn.flicker_k * (np.log(n / 2) + np.euler_gamma)) * np.mean(np.abs(measured))
+    floor = scenario.noise.floor_a["WGFMU"] * range_a / 1e-2 / np.sqrt(1e-7 / 5e-9)
+    sigma = float(np.sqrt(flicker**2 + (rtn.white_frac * range_a) ** 2 + floor**2))
+    bound = (np.sqrt(2 * np.log(n)) + 1.0) * sigma  # the expected extreme of n samples plus one sigma
+    plateau = ~np.isnan(gate) & (drain == 0.1)
+    assert {float(v) for v in np.unique(gate[plateau])} == {-4.0, 0.0, 1.5, 4.0} and plateau.sum() > 0.5 * n
+    assert table["gate_V"].to_numpy()[plateau] == pytest.approx(gate[plateau], abs=1e-9)
+    for level in (-4.0, 0.0, 1.5, 4.0):
+        current = model_id(dut, level, 0.1)
+        points = measured[plateau & (gate == level)]
+        low, high = sorted((current, (1.0 - rtn.rtn_delta_rel) * current))
+        assert points.min() >= low - bound and points.max() <= high + bound, level
+    on = measured[plateau & (gate == 4.0)] / model_id(dut, 4.0, 0.1)
+    assert 0 < np.sum(on < 1.0 - rtn.rtn_delta_rel / 2.0) < on.size  # both telegraph levels on the +4 V plateaus
     service.close()
 
 

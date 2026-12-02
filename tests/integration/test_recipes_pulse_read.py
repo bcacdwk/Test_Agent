@@ -109,6 +109,7 @@ def test_card_example_needs_confirmation_and_lists_routes_per_phase(recipe_id: s
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.pulse_write_read"])
+@pytest.mark.sim_truth("fefet.pulse_write_read")
 def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world: World) -> None:
     """The WP9.4 AC: MW +-10 % of memory_window_truth; manifest routes PGU -> SMU per operation, rest at the end;
     selector at rest (verified)."""
@@ -196,6 +197,7 @@ def test_a_read_in_compliance_stops_the_run_and_still_rests(recipe_id: str, worl
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.program_smu_read"])
+@pytest.mark.sim_truth("spgu.program_smu_read")
 def test_program_smu_read_is_ad_hoc_and_reads_the_model_currents(recipe_id: str, world: World) -> None:
     world.use_scenario(SCENARIO)
     validation, result = confirmed(world, PROGRAM_READ)

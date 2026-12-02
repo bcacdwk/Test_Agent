@@ -103,6 +103,7 @@ def library_calls(world: World, run_id: str) -> list[str]:
 # -- the WP AC: dVth vs the model with recovery suppressed -----------------------------------------------------------
 
 
+@pytest.mark.sim_truth("wgfmu.fast_bti")
 def test_fast_bti_reads_the_model_shift_without_recovery(world: World) -> None:
     """The card example (2 V, 100 s, 3 reads per decade from 1 ms): every read's dVth = A V^gamma t^n of the model
     within 3 % (the model's recovery term never enters: the gate leaves the stress for 19 us per read), and the fit

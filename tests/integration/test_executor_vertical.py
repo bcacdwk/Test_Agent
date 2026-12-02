@@ -38,6 +38,7 @@ def noiseless_reference(world: World, data: RunData) -> RunData:
     return RunData(manifest=data.manifest, table=with_trust(table))
 
 
+@pytest.mark.sim_truth("mosfet.idvg")
 def test_vertical_path_idvg_vth(world: World) -> None:
     executor = world.executor()
     record = plan(executor, label="W3 batch")

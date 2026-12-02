@@ -77,6 +77,7 @@ def preview(world: World, request: dict[str, Any], **params: Any) -> list[str]:
 
 
 @pytest.mark.parametrize("recipe_id", ["mosfet.vth_search"])
+@pytest.mark.sim_truth("mosfet.vth_search")
 def test_vth_search_is_within_5_mv_of_the_constant_current_vth(recipe_id: str, world: World) -> None:
     """AC: Vth(search) within 5 mV of the constant-current Vth (blueprint 10.3 row 7.5)."""
     world.use_scenario("nmos_basic")
@@ -139,6 +140,7 @@ def test_vth_search_normal_control_agrees_and_a_wrong_range_is_not_found(world: 
 
 
 @pytest.mark.parametrize("recipe_id", ["basic.breakdown_search"])
+@pytest.mark.sim_truth("basic.breakdown_search")
 def test_breakdown_search_finds_the_junction_breakdown_within_one_step(recipe_id: str, world: World) -> None:
     world.use_scenario("diode_basic")
     service = world.service()
@@ -171,6 +173,7 @@ def test_breakdown_search_without_breakdown_reports_a_lower_bound(world: World) 
 
 
 @pytest.mark.parametrize("recipe_id", ["dielectric.bdv"])
+@pytest.mark.sim_truth("dielectric.bdv")
 def test_bdv_linear_ramp_on_the_tddb_film_within_two_percent(recipe_id: str, world: World) -> None:
     """Blueprint 4.2 ``dielectric``: BDV +-2 % (method linear on the 5 nm film of ``dielectric_tddb``)."""
     world.use_scenario("dielectric_tddb")

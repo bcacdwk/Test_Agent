@@ -54,6 +54,7 @@ extend-select = ["E501"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--strict-markers"
+empty_parameter_set_mark = "fail_at_collect"
 markers = [
   "hardware: needs a real B1500A over VISA (lab PC, owner present); read-only probe and record checks of tests/hardware/; skipped unless B1500_HW=1 and backend visa",
   "hw_s0: hardware test of bring-up stage S0 (physical prerequisites)",
@@ -76,4 +77,5 @@ markers = [
   "wgfmu: WGFMU instrument library, simulator and recipes (blueprint v2 8.1 family marker)",
   "wall_clock: asserts a wall-clock bound of the plan (e.g. a 4 h instant run < 2 s); CI runs these alone",
   "rehearsal: the bring-up rehearsal (v2.1 plan 4.4): the whole steps.yaml sequence on the simulator, S0-L2 on the visa-loop, failure routing, resume, tamper; CI runs these alone, serially",
+  "sim_truth(*recipe_ids): an integration test that runs these recipes on the simulator and compares their results with the simulator's model truth; tests/unit/test_sim_truth_coverage.py requires one for every validated recipe",
 ]

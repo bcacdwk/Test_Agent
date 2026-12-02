@@ -9,12 +9,13 @@ from __future__ import annotations
 import os
 import re
 import threading
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TypeVar, get_args
+from typing import Any, Final, TypeVar, get_args
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from b1500_test_agent.catalog.executor import BusFactory, Executor
 from b1500_test_agent.catalog.registry import RecipeRegistry
@@ -22,7 +23,7 @@ from b1500_test_agent.config import ConfigBundle, ConfigLoader
 from b1500_test_agent.errors import B1500Error, InvalidConfigError, InvalidInputError
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import Backend, ErrorCode, ResultEnvelope
-from b1500_test_agent.models.plan import PlanRecord, PlanRequest, RunProgress
+from b1500_test_agent.models.plan import PlanRecord, PlanRequest, RuleFinding, RunProgress
 from b1500_test_agent.models.recipe import RecipeFamily, RecipeSummary
 from b1500_test_agent.models.results import (
     AnalysisResult,
@@ -48,6 +49,7 @@ from b1500_test_agent.service.common import (
     DEFAULT_MAX_POINTS,
     DEFAULT_RUN_LIMIT,
     ENV_SESSION_TAG,
+    MESSAGE_MAX,
     TRIM_TARGET,
     approx_tokens,
     args_digest,
@@ -70,6 +72,85 @@ def card_id(card: str | None) -> str | None:
     if card is None or "/cards/" not in card:
         return card
     return card.split("/cards/", 1)[1].removesuffix(".md")
+
+
+SPAN_MIN: Final = 8
+"""A list parameter with more values than this shows as a span (``first..last unit (n values)``) in a ``validate_plan``
+result trimmed to the response budget."""
+SEVERITY_ORDER: Final = {"block": 0, "confirm": 1, "warn": 2, "info": 3}
+"""The findings a trimmed ``validate_plan`` result keeps first."""
+
+
+def fits(result: ResultEnvelope) -> bool:
+    """``result`` is within the response budget (``approx_tokens`` of its JSON at most ``TRIM_TARGET``)."""
+    return approx_tokens(result.model_dump_json()) <= TRIM_TARGET
+
+
+def _without(detail: RecipeDetail, part: str, name: str | None, empty: Any) -> RecipeDetail:
+    """``detail`` with field ``name`` of every entry of ``part`` (``params``/``roles``) set to ``empty``, or the whole
+    ``part`` emptied (``name`` ``None``)."""
+    items = getattr(detail, part)
+    value = {} if name is None else {key: item.model_copy(update={name: empty}) for key, item in items.items()}
+    return detail.model_copy(update={part: value})
+
+
+DETAIL_TRIMS: Final[tuple[tuple[str, str | None, Any, str], ...]] = (
+    ("params", "doc", "", "parameter docs"), ("params", "recommended", None, "recommended windows"),
+    ("roles", "settings", {}, "role settings"), ("roles", None, None, "roles"))
+"""What ``fit_recipe_detail`` drops, in this order."""
+
+
+def fit_recipe_detail(result: RecipeList) -> RecipeList:
+    """``list_recipes(recipe_id)`` within the response budget: over it, the parameters' ``doc`` texts are dropped
+    first (the test card's section 4 explains each parameter), then their ``recommended`` windows (the card's
+    recommended column), then the roles' ``settings``, then the roles (the card's section 2 lists them;
+    ``validate_plan`` binds them and shows the resolved channels and values), and the message names what was
+    omitted. Parameter names, types, units, defaults, ranges and choices and the analysis defaults always stay."""
+    if result.recipe is None or fits(result):
+        return result
+    detail, dropped, trimmed = result.recipe, [], result
+    for part, name, empty, label in DETAIL_TRIMS:
+        detail = _without(detail, part, name, empty)
+        dropped.append(label)
+        note = (f"; {', '.join(dropped)} omitted to fit the response budget (the test card has them; validate_plan "
+                "resolves the plan)")
+        trimmed = result.model_copy(update={"recipe": detail, "message": clip(result.message + note)})
+        if fits(trimmed):
+            break
+    return trimmed
+
+
+def span(values: list[Any], unit: str | None) -> str:
+    """A long list parameter as ``first..last unit (n values)``."""
+    tail = f" {unit}" if unit else ""
+    return f"{values[0]}..{values[-1]}{tail} ({len(values)} values)"
+
+
+def fit_plan_validation(result: PlanValidation, spans: Mapping[str, JsonValue]) -> PlanValidation:
+    """``validate_plan`` within the response budget: over it, list parameters of more than ``SPAN_MIN`` values show as
+    spans (``spans``), then the findings are cut to the first N by severity (block, confirm, warn, info; in their
+    order within a severity) and the message counts the ones not shown. The tier, the confirmation reasons and the
+    summary the human approves are never trimmed."""
+    if fits(result):
+        return result
+    if spans and result.resolved is not None:
+        resolved = result.resolved.model_copy(update={"params": {**result.resolved.params, **spans}})
+        result = result.model_copy(update={"resolved": resolved,
+                                           "message": clip(result.message + "; long parameter lists shown as spans")})
+        if fits(result):
+            return result
+    findings: list[RuleFinding] = list(result.findings)
+    ranked = sorted(range(len(findings)), key=lambda i: (SEVERITY_ORDER[findings[i].severity], i))
+    trimmed, count = result, len(findings)
+    while count > 1 and not fits(trimmed):
+        count = count * 3 // 4
+        rest = Counter(findings[i].severity for i in ranked[count:])
+        hidden = ", ".join(f"{rest[s]} {s}" for s in SEVERITY_ORDER if rest[s])
+        note = (f"; showing {count} of {len(findings)} findings ({hidden} not shown: fix the shown ones and validate "
+                "again)")
+        trimmed = result.model_copy(update={"findings": [findings[i] for i in sorted(ranked[:count])],
+                                            "message": clip(result.message, MESSAGE_MAX - len(note)) + note})
+    return trimmed
 
 
 class B1500Service:
@@ -336,8 +417,9 @@ class B1500Service:
                 state = f"{recipe.status}, not runnable on {backend} (kind {recipe.kind} has no {backend} code path)"
                 next_steps = [("not runnable here: say so and offer a runnable alternative; never improvise "
                               "instrument code")]
-            return RecipeList(ok=True, status="ok", **self._envelope(backend), recipe=detail,
-                              message=f"{recipe.id}@{recipe.version}: {state}{warning}", next_steps=next_steps)
+            return fit_recipe_detail(RecipeList(ok=True, status="ok", **self._envelope(backend), recipe=detail,
+                                                message=f"{recipe.id}@{recipe.version}: {state}{warning}",
+                                                next_steps=next_steps))
         if family is not None and family not in RECIPE_FAMILIES:
             raise InvalidInputError(f"unknown recipe family {family!r}; families: {', '.join(RECIPE_FAMILIES)}")
         recipes = registry.list(device_type=device_type)
@@ -478,14 +560,17 @@ class B1500Service:
         for role, bound in sorted(plan.binding.roles.items()):
             channels[role] = "GNDU" if bound.gndu else f"{bound.alias or f'CH{bound.channel}'}({bound.module_type})"
         params: dict[str, Any] = {}
+        spans: dict[str, JsonValue] = {}
         for name, quantity in sorted(plan.resolved_params.items()):
             params[name] = quantity.value if quantity.unit is None else f"{quantity.value} {quantity.unit}"
+            if isinstance(quantity.value, list) and len(quantity.value) > SPAN_MIN:
+                spans[name] = span(quantity.value, quantity.unit)
         routes = {phase: [str(r) for r in items] for phase, items in plan.routes_by_phase.items()}
         resolved = ResolvedPlan(channels=channels, max_v=plan.envelope.max_abs_v, max_i=plan.envelope.max_abs_i,
                                 points=plan.estimate.points, est_s=round(plan.estimate.duration_s, 3),
                                 mode=plan.mode, routes=routes, params=params)
-        return PlanValidation(ok=ok, status=result_status, error_code=code, **self._envelope(backend),
-                              message=clip(message), next_steps=next_steps, plan_id=plan.plan_id,
-                              recipe_id=plan.recipe_id, tier=plan.tier, summary=plan.summary,
-                              findings=list(plan.rules.findings), confirm_reasons=list(plan.rules.confirm_reasons),
-                              resolved=resolved, expires_at=plan.expires_at)
+        return fit_plan_validation(PlanValidation(
+            ok=ok, status=result_status, error_code=code, **self._envelope(backend), message=clip(message),
+            next_steps=next_steps, plan_id=plan.plan_id, recipe_id=plan.recipe_id, tier=plan.tier, summary=plan.summary,
+            findings=list(plan.rules.findings), confirm_reasons=list(plan.rules.confirm_reasons), resolved=resolved,
+            expires_at=plan.expires_at), spans)

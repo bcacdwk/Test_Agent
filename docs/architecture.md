@@ -132,9 +132,10 @@ catalogue rows, §7.4 stage): the steps implement a decided scope, they do not d
    checkpoints (long kinds: `tx.checkpoint` per segment, `tx.check_abort` at least once a second); recipes in
    `recipes/<prefix>/<name>.yaml` (`uv run b1500 dev recipe-check`); analyses registered in `ANALYSIS_METHODS`
    (`analysis/registry.py`) with their family tags. A recipe is `sim_validated` only when its integration test
-   against model truth passes (`tests/integration`); `hw_validated` counts only with its reviewed record in
-   `validation/hw/` whose digest matches the recipe file (`recipe-check`, and R-REC-01 at run time:
-   `RecipeRegistry.hw_record`).
+   against model truth passes (`tests/integration`, marked `@pytest.mark.sim_truth("<recipe id>")`;
+   `tests/unit/test_sim_truth_coverage.py` fails for a validated recipe without one); `hw_validated` counts only with
+   its reviewed record in `validation/hw/` whose digest matches the recipe file (`recipe-check`, and R-REC-01 at run
+   time: `RecipeRegistry.hw_record`).
 10. **Skills.** A card folder `.agents/skills/b1500-test/cards/<family>/` (frontmatter v2, the ten sections, an
     example plan per card that lint validates on its scenario), then `uv run b1500 dev gen-index`; a family row in
     the entry skill's router; a knowledge file (≤ 300 lines); runbooks in `b1500-debug` and a row of its symptom

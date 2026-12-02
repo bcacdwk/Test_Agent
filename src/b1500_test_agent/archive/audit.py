@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from b1500_test_agent.fsio import read_lines
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.transport.audit import JsonlAuditSink
 
@@ -25,13 +26,17 @@ class RunAuditSink(JsonlAuditSink):
 def read_audit(run_dir: Path, *, events: Iterable[str] | None = None, limit: int | None = None) -> list[AuditEvent]:
     """The run's audit events in order, optionally only ``events`` names and only the last ``limit`` of them.
 
-    Unparsable lines are skipped (the file is append-only and never rewritten)."""
+    The lines are split at ``\\n`` only and decoded one by one (``fsio.read_lines``: an instrument answer or a reason
+    may hold U+0085 or U+2028); a line that is not UTF-8 or does not parse is skipped (the file is append-only and
+    never rewritten)."""
     path = Path(run_dir) / RUN_AUDIT_FILE
-    if not path.is_file():
+    try:
+        lines = read_lines(path)
+    except FileNotFoundError:
         return []
     wanted = None if events is None else set(events)
     found: list[AuditEvent] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in lines:
         try:
             event = AuditEvent.from_json_line(line)
         except ValueError:

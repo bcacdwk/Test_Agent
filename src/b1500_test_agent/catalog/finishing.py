@@ -193,6 +193,7 @@ class RunFinishing:
         analyses: list[ExtractionResult] = []
         flags: list[str] = []
         artifacts: dict[str, str] = {}
+        table_rows: int | None = None  # the manifest records it before the table is written, a failed write too
         outcome: RunOutcome
         if isinstance(state.error, RunCancelled):
             outcome, error_code = "cancelled", "run_cancelled"
@@ -222,7 +223,9 @@ class RunFinishing:
             try:
                 table = kind.to_table(state.raw, plan)
                 if table is not None:  # the default analyses see the kind_result the archived manifest gets
-                    analysed = manifest.model_copy(update={"kind_result": dict(state.raw.kind_result)})
+                    table_rows = len(table)
+                    analysed = manifest.model_copy(update={"kind_result": dict(state.raw.kind_result),
+                                                           "table_rows": table_rows})
                     quality, analyses, flags = self._analyse(folder, table, analysed, recipe, artifacts)
             except Exception as exc:  # noqa: BLE001 - the raw data stay archived; the run is failed
                 outcome, error_code = "failed", _error_code(exc)
@@ -258,7 +261,7 @@ class RunFinishing:
         finished = self._clock()
         manifest = manifest.model_copy(update={
             "outcome": outcome, "error_code": error_code, "message": message[:2000], "finished_at": finished,
-            "status_counts": counts, "quality_verdict": quality.verdict if quality else None,
+            "status_counts": counts, "table_rows": table_rows, "quality_verdict": quality.verdict if quality else None,
             "quality_findings": quality_findings,
             "timings": {"transaction_s": round(transaction_s, 6),
                         "total_s": round(max(0.0, (finished - started).total_seconds()), 6)},

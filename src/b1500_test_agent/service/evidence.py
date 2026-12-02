@@ -83,7 +83,7 @@ from b1500_test_agent.driver.errors import (
 )
 from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import sha256_file
+from b1500_test_agent.fsio import read_lines, sha256_file
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import ProbeReport
@@ -313,7 +313,8 @@ class _Timings:
 def audit_facts(folder: Path) -> tuple[list[CapturedExchange], dict[str, float]]:
     """The instrument answers and the timings of a run's ``audit.jsonl``: every query with a fixture kind, every data
     block (``raw/block-NNN.txt``) read in format 1 or 5 with the setting commands since the last format command, every
-    WGFMU library string (``wgfmu_exchange``); the timings of the module docstring."""
+    WGFMU library string (``wgfmu_exchange``); the timings of the module docstring. Lines are split at ``\\n`` only
+    (``fsio.read_lines``): an instrument answer may hold U+0085, which ``str.splitlines`` would cut a line at."""
     path = folder / AUDIT_FILE
     if not path.is_file():
         return [], {}
@@ -321,7 +322,7 @@ def audit_facts(folder: Path) -> tuple[list[CapturedExchange], dict[str, float]]
     timings = _Timings()
     setup: list[str] = []
     fmt: int | None = None
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_lines(path):
         try:
             event = AuditEvent.from_json_line(line)
         except (ValueError, ValidationError):

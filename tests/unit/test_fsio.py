@@ -2,7 +2,9 @@
 shared ``<name>.tmp-<pid>``, and the loser of each ``AbortFile.request`` pair got ``FileNotFoundError``), named so
 that no state glob matches it; Windows sharing violations are retried for ``RETRY_BUDGET_S`` and POSIX permission
 errors are not (the platform is injected); exclusive publication refuses an existing file on both branches and an
-interrupt before it leaves no file; locked line appends; file digests; the host name."""
+interrupt before it leaves no file; a write that fails half way (a full disk) publishes nothing, also for content
+streamed by a callable; locked line appends, also one that decides under the lock to write nothing; line reads split
+at ``\\n`` only and skip a line that is not UTF-8; file digests; the host name."""
 
 from __future__ import annotations
 
@@ -291,6 +293,39 @@ def test_an_interrupt_before_the_exclusive_publish_leaves_no_file(tmp_path: Path
     assert json.loads(target.read_text(encoding="utf-8")) == {"run": 1}
 
 
+# -- atomic_write: bytes, streamed content, a failure half way ------------------------------------------------------
+
+
+def test_atomic_write_takes_bytes_or_a_writer(tmp_path: Path) -> None:
+    target = tmp_path / "deep" / "data.csv"
+    fsio.atomic_write(target, b"step,trust\n0,ok\n")
+    assert target.read_bytes() == b"step,trust\n0,ok\n"
+    fsio.atomic_write(target, lambda stream: stream.write(b"replaced\n"))
+    assert target.read_bytes() == b"replaced\n"
+    with pytest.raises(FileExistsError):
+        fsio.atomic_write(target, b"never", exclusive=True)
+    assert target.read_bytes() == b"replaced\n"
+    assert sorted(p.name for p in target.parent.iterdir()) == ["data.csv"]
+
+
+@pytest.mark.parametrize("exclusive", [False, True])
+def test_a_write_that_fails_half_way_publishes_nothing(tmp_path: Path, exclusive: bool) -> None:
+    """A full disk after part of the content: the target keeps its old content (or does not exist), no temporary file
+    is left; before ``atomic_write`` the archive's table writer left the part in place."""
+    target = tmp_path / "data.csv"
+    if not exclusive:
+        target.write_bytes(b"old\n")
+
+    def half(stream: Any) -> None:
+        stream.write(b"0,ok\n" * 1000)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with pytest.raises(OSError, match="No space left"):
+        fsio.atomic_write(target, half, exclusive=exclusive)
+    assert (target.read_bytes() == b"old\n") if not exclusive else not target.exists()
+    assert [p.name for p in tmp_path.iterdir() if fsio.is_temp_name(p.name)] == []
+
+
 # -- remove_file -----------------------------------------------------------------------------------------------------
 
 
@@ -387,6 +422,18 @@ def test_append_line_closes_a_torn_last_line(tmp_path: Path) -> None:
     assert path.read_bytes().endswith(b'{"run_id":"b"}\n{"run_id":"c"}\n')
 
 
+def test_append_line_writes_nothing_when_the_callable_says_so(tmp_path: Path) -> None:
+    """The line callable may decide under the lock that the file holds the line already (``None``)."""
+    path = tmp_path / "index.jsonl"
+    fsio.append_line(path, '{"run_id":"a"}')
+
+    def unless_listed() -> str | None:
+        return None if '"a"' in path.read_text(encoding="utf-8") else '{"run_id":"a"}'
+
+    assert fsio.append_line(path, unless_listed) is None
+    assert path.read_bytes() == b'{"run_id":"a"}\n'
+
+
 def test_append_line_from_many_threads(tmp_path: Path) -> None:
     path = tmp_path / "index.jsonl"
     errors: list[BaseException] = []
@@ -408,6 +455,22 @@ def test_append_line_from_many_threads(tmp_path: Path) -> None:
     assert len(records) == 800
     for n in range(8):
         assert [r["i"] for r in records if r["writer"] == n] == list(range(100))
+
+
+# -- read_lines ------------------------------------------------------------------------------------------------------
+
+
+def test_read_lines_splits_at_newline_only_and_skips_undecodable_lines(tmp_path: Path) -> None:
+    """JSON written with ``ensure_ascii=False`` keeps U+2028, U+2029 and U+0085 raw inside a line (``str.splitlines``
+    cut there); a multi-byte character torn by a killed writer or a power cut is skipped with its line only."""
+    path = tmp_path / "index.jsonl"
+    inside = json.dumps({"label": "a\u2028b\u2029c\u0085d"}, ensure_ascii=False)
+    assert len(inside.splitlines()) == 4
+    path.write_bytes(inside.encode() + b"\r\n" + b'{"label":"\xe6\x99\n\n{"run_id":"b"}\n{"run_id":"torn')
+    assert fsio.read_lines(path) == [inside, '{"run_id":"b"}', '{"run_id":"torn']
+    assert json.loads(fsio.read_lines(path)[0])["label"] == "a\u2028b\u2029c\u0085d"
+    with pytest.raises(FileNotFoundError):
+        fsio.read_lines(tmp_path / "missing.jsonl")
 
 
 # -- sha256_file, host_name, is_temp_name ----------------------------------------------------------------------------

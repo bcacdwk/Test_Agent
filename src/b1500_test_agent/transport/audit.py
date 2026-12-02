@@ -9,12 +9,15 @@ failing sink never changes whether the link is open or locked. The session (WP1.
 (``session_open``, ``cleanup_step`` ...) to the same sink with ``AuditEvent.now``.
 
 Sinks number events (``seq``) in the order they record them. ``JsonlAuditSink`` appends one UTF-8 line per event,
-``\\n``-terminated, opening the file per event so no handle stays open between operations (Windows-safe, several
-processes may append to the same daily file). Inside ``JsonlAuditSink.held()`` (``hold_audit``; the transaction holds
-its sink for its lifetime) the file is opened once and every event is still written and flushed at once, so readers in
-other processes and a killed process lose nothing, while a long run no longer pays one open/close per event: on
-Windows each open/close of a written file costs ~0.3-1 ms (anti-virus scan on close), i.e. seconds for the thousands
-of events of a 4 h simulated run (WP6.5, blueprint v2 4.1: < 2 s wall).
+``\\n``-terminated, opening the file per event so no handle stays open between operations (Windows-safe). A file that
+several processes append to (the session's daily file: MCP servers and the CLI at once) is a *shared* sink
+(``lock_path`` given): each event is appended by ``fsio.append_line`` under that inter-process file lock, because on
+Windows an append is a seek to the end and a write, so two unlocked writers can overwrite each other's line; a shared
+sink never holds its file open. A run's own ``audit.jsonl`` has one writer at a time: inside ``JsonlAuditSink.held()``
+(``hold_audit``; the transaction holds its sink for its lifetime) the file is opened once and every event is still
+written and flushed at once, so readers in other processes and a killed process lose nothing, while a long run no
+longer pays one open/close per event: on Windows each open/close of a written file costs ~0.3-1 ms (anti-virus scan
+on close), i.e. seconds for the thousands of events of a 4 h simulated run (WP6.5, blueprint v2 4.1: < 2 s wall).
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol, TextIO, TypeVar, runtime_checkable
 
+from b1500_test_agent.fsio import append_line
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.transport.base import Transport, TransportError
@@ -81,11 +85,13 @@ class MemoryAuditSink(_NumberingSink):
 
 class JsonlAuditSink(_NumberingSink):
     """Appends one JSON line per event to ``path`` (parents created on first write; see the module docstring for
-    ``held``)."""
+    ``held``). With ``lock_path`` the sink is shared by several processes: every event is appended under that file
+    lock (``fsio.append_line``) and ``held`` keeps nothing open."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, lock_path: Path | None = None) -> None:
         super().__init__()
         self.path = Path(path)
+        self.lock_path = Path(lock_path) if lock_path is not None else None
         self._ready_dir: Path | None = None
         self._holds = 0
         self._handle: TextIO | None = None
@@ -127,6 +133,9 @@ class JsonlAuditSink(_NumberingSink):
                     self._close_handle()
 
     def _record(self, event: AuditEvent) -> None:
+        if self.lock_path is not None:  # shared by several processes: one locked append per event
+            append_line(self.path, event.to_json_line(), lock_path=self.lock_path)
+            return
         line = event.to_json_line() + "\n"
         if not self._holds:
             with self._open() as handle:

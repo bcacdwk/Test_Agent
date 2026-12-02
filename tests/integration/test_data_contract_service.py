@@ -80,7 +80,8 @@ def test_get_run_and_analyze_run_on_a_large_npz_run(world: World, monkeypatch: p
     }))
     folder = RunStore(world.runs_dir).create("sim")
     assert folder.write_table(table).name == "data.npz"
-    final = folder.finalize(load_manifest(real.path).model_copy(update={"run_id": folder.run_id, "files": {}}))
+    final = folder.finalize(load_manifest(real.path).model_copy(update={"run_id": folder.run_id, "files": {},
+                                                                        "table_rows": n}))
     assert {"data.npz", "preview.csv"} <= set(final.files)
 
     detail = service.get_run(folder.run_id, include=["summary", "data"], max_points=10_000)

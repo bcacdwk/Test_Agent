@@ -10,7 +10,11 @@ table: ``data.csv`` for at most ``CSV_MAX_ROWS`` (200,000) rows, otherwise ``dat
 and ``data.npz`` exists. The date folders come from the run id (``S|H`` + UTC ``YYYYMMDDThhmmssZ`` + ``-`` + 4 hex).
 ``runs/index.jsonl`` holds one JSON object per finalized run with at least ``run_id`` and ``path`` (the run folder
 relative to ``runs/``, POSIX separators, e.g. ``2026/11/17/S20261117T063012Z-7f3a``); ``load_run`` falls back to it
-when the derived folder has no manifest.
+when the derived folder has no manifest. Its lines are split at ``\\n`` only and decoded one by one
+(``fsio.read_lines``: a line that is not UTF-8 or not JSON is skipped).
+
+The manifest records the table's row count (``table_rows``; runs archived before it existed have none):
+``load_run`` refuses a table that holds a different number of rows (a table cut short by a failed write).
 
 **Columns** (one row per measurement point in acquisition order):
 
@@ -46,6 +50,11 @@ table (``step``, ``segment``, ``V``/``I`` values, ``trust``) keeps its v1 bytes.
 **CSV files** (``data.csv``, ``preview.csv``, ``partial.csv``): UTF-8 without BOM, ``\\n`` line ends, written with
 ``newline=""``, one header row, floats in Python's shortest round-trip form.
 
+**Writes are atomic** (``fsio.atomic_write``: a temporary file, then a replace): ``data.csv``, ``preview.csv`` and
+``data.npz`` exist complete or not at all, so a write that fails half way (a full disk, an I/O error, a kill) never
+leaves a truncated table that a later finalize would hash. ``partial.csv`` is appended chunk by chunk instead
+(``archive/runfiles.py``).
+
 **data.npz** (``numpy.savez``, uncompressed: a 4 M-point table loads in well under a second; floats compress poorly):
 ``schema`` = JSON text ``{"format": "b1500-run-table", "version": 1, "rows": n, "columns": [...]}`` (canonical
 order); ``col.<name>`` = the column's values (``int64`` for ``step``/``cycle``, ``float64`` for numbers, an unsigned
@@ -71,7 +80,7 @@ from pydantic import ValidationError
 from b1500_test_agent.analysis.errors import RunFormatError, RunNotFoundError
 from b1500_test_agent.config import load_config
 from b1500_test_agent.errors import InvalidConfigError, InvalidInputError
-from b1500_test_agent.fsio import sha256_file
+from b1500_test_agent.fsio import atomic_write, read_lines, sha256_file
 from b1500_test_agent.models.analysis import Quantity, TrustLevel, TrustPolicy, Unit
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.paths import Paths
@@ -361,16 +370,17 @@ def table_csv(table: pd.DataFrame, *, header: bool = True) -> str:
     return buffer.getvalue()
 
 
-def _write_csv(tidy: pd.DataFrame, path: Path) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding=CSV_ENCODING, newline="") as handle:
-        tidy.to_csv(handle, index=False, lineterminator="\n")
+def _write_csv(tidy: pd.DataFrame, path: Path, *, exclusive: bool = False) -> Path:
+    """Write ``tidy`` as CSV at ``path`` atomically (``exclusive``: only if ``path`` does not exist yet). The text is
+    rendered first (``table_csv``: at most ``CSV_MAX_ROWS`` rows, tens of MB) and written as one block."""
+    atomic_write(path, table_csv(tidy).encode(CSV_ENCODING), exclusive=exclusive)
     return path
 
 
 def write_table(table: pd.DataFrame, path: Path) -> Path:
-    """Validate ``table`` and write it as CSV at ``path`` (UTF-8, ``newline=""``, ``\\n`` line ends); for any row
-    count (``write_run_table`` chooses the archive format)."""
+    """Validate ``table`` and write it as CSV at ``path`` (UTF-8, ``newline=""``, ``\\n`` line ends; atomically: the
+    old file or the complete new one, never a partial one); for any row count (``write_run_table`` chooses the archive
+    format)."""
     return _write_csv(validate_table(table), path)
 
 
@@ -385,11 +395,11 @@ def read_csv_table(path: Path) -> pd.DataFrame:
 
 
 def write_npz_table(table: pd.DataFrame, path: Path) -> Path:
-    """Validate ``table`` and write it as ``data.npz`` (module docstring) at ``path``."""
+    """Validate ``table`` and write it as ``data.npz`` (module docstring) at ``path`` (atomically)."""
     return _write_npz(validate_table(table), path)
 
 
-def _write_npz(tidy: pd.DataFrame, path: Path) -> Path:
+def _write_npz(tidy: pd.DataFrame, path: Path, *, exclusive: bool = False) -> Path:
     arrays: dict[str, np.ndarray] = {}
     for column in tidy.columns:
         series = tidy[column]
@@ -400,9 +410,8 @@ def _write_npz(tidy: pd.DataFrame, path: Path) -> Path:
             arrays[f"col.{column}"] = codes.astype(np.min_scalar_type(max(len(levels) - 1, 0)))
             arrays[f"lev.{column}"] = np.asarray([str(level) for level in levels], dtype=str)
     schema = {"format": NPZ_FORMAT, "version": NPZ_VERSION, "rows": len(tidy), "columns": list(tidy.columns)}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as handle:
-        np.savez(handle, schema=np.asarray(json.dumps(schema)), **arrays)  # type: ignore[arg-type]
+    atomic_write(path, lambda handle: np.savez(handle, schema=np.asarray(json.dumps(schema)), **arrays),  # type: ignore[arg-type]
+                 exclusive=exclusive)
     return path
 
 
@@ -473,16 +482,17 @@ def read_table_excerpt(path: Path, max_rows: int | None = None) -> tuple[pd.Data
 
 
 def write_run_table(table: pd.DataFrame, run_dir: Path) -> Path:
-    """Archive ``table`` in ``run_dir``: ``data.csv`` for at most ``CSV_MAX_ROWS`` rows, else ``data.npz`` and
-    ``preview.csv`` (``PREVIEW_MAX_ROWS`` evenly spaced rows). Never overwrites; returns the data file's path."""
+    """Archive ``table`` in ``run_dir``: ``data.csv`` for at most ``CSV_MAX_ROWS`` rows, else ``data.npz`` and then
+    ``preview.csv`` (``PREVIEW_MAX_ROWS`` evenly spaced rows). Each file is published atomically and only if it does not
+    exist yet (never overwrites); a write that fails publishes no table. Returns the data file's path."""
     tidy = validate_table(table)
     for name in (DATA_FILE, NPZ_FILE, PREVIEW_FILE):
         if (run_dir / name).exists():
             raise FileExistsError(f"{(run_dir / name).as_posix()} already exists")
     if len(tidy) <= CSV_MAX_ROWS:
-        return _write_csv(tidy, run_dir / DATA_FILE)
-    path = _write_npz(tidy, run_dir / NPZ_FILE)
-    _write_csv(tidy.iloc[sample_indices(len(tidy), PREVIEW_MAX_ROWS)], run_dir / PREVIEW_FILE)
+        return _write_csv(tidy, run_dir / DATA_FILE, exclusive=True)
+    path = _write_npz(tidy, run_dir / NPZ_FILE, exclusive=True)  # the table first: a preview never stands alone
+    _write_csv(tidy.iloc[sample_indices(len(tidy), PREVIEW_MAX_ROWS)], run_dir / PREVIEW_FILE, exclusive=True)
     return path
 
 
@@ -532,7 +542,7 @@ def _index_lookup(runs_dir: Path, run_id: str) -> Path | None:
     index = runs_dir / INDEX_FILE
     if not index.is_file():
         return None
-    for line in reversed(index.read_text(encoding="utf-8").splitlines()):
+    for line in reversed(read_lines(index)):
         try:
             entry = json.loads(line)
         except ValueError:
@@ -569,7 +579,7 @@ def load_manifest(run_dir: Path) -> RunManifest:
     path = run_dir / MANIFEST_FILE
     try:
         return RunManifest.model_validate_json(path.read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise RunFormatError(f"Cannot read {path.as_posix()}: {exc}") from exc
     except ValidationError as exc:
         raise RunFormatError(f"{path.as_posix()} does not validate as a run manifest: {exc}") from exc
@@ -669,11 +679,22 @@ class RunData:
         return self.table[self.trust_levels(policy, columns=columns) == "ok"]
 
 
+def check_table_rows(manifest: RunManifest, rows: int, name: str = DATA_FILE) -> None:
+    """Raise ``RunFormatError`` when the manifest records a row count (``table_rows``) and the table ``name`` holds a
+    different number of rows ``rows`` (a table cut short, or not the run's table)."""
+    expected = manifest.table_rows
+    if expected is not None and rows != expected:
+        short = " (the table is incomplete)" if rows < expected else ""
+        raise RunFormatError(f"{name} of run {manifest.run_id} holds {rows} rows; its manifest records {expected}"
+                             f"{short}.")
+
+
 def load_run(run_id: str, *, data_root: Path | str | None = None) -> RunData:
     """Load an archived run: find its folder (``find_run``), validate ``manifest.json`` and the run table
-    (``data.csv`` or ``data.npz``) and check the table file's sha256 against ``manifest.files`` when listed there.
-    ``data_root`` defaults to the configured data root (``default_paths``). Raises ``RunNotFoundError``/
-    ``RunFormatError`` (code ``invalid_input``)."""
+    (``data.csv`` or ``data.npz``), check the table file's sha256 against ``manifest.files`` when listed there and its
+    row count against ``manifest.table_rows`` when recorded (``check_table_rows``). ``data_root`` defaults to the
+    configured data root (``default_paths``). Raises ``RunNotFoundError``/``RunFormatError`` (code
+    ``invalid_input``)."""
     run_dir = find_run(run_id, data_root=data_root)
     manifest = load_manifest(run_dir)
     if manifest.run_id != run_id:
@@ -684,7 +705,9 @@ def load_run(run_id: str, *, data_root: Path | str | None = None) -> RunData:
     expected = manifest.files.get(data_path.name)
     if expected is not None and sha256_file(data_path) != expected:
         raise RunFormatError(f"{data_path.name} of run {run_id} does not match the sha256 recorded in its manifest.")
-    return RunData(manifest=manifest, table=read_table(data_path), path=run_dir)
+    table = read_table(data_path)
+    check_table_rows(manifest, len(table), data_path.name)
+    return RunData(manifest=manifest, table=table, path=run_dir)
 
 
 def work_dir_for(run_id: str, *, work_root: Path | str | None = None, create: bool = True) -> Path:

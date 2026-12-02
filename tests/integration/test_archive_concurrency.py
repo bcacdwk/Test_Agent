@@ -138,10 +138,10 @@ def test_an_interrupt_before_the_manifest_publish_leaves_no_manifest(tmp_path: P
             raise KeyboardInterrupt
         real(src, dst)
 
-    monkeypatch.setattr(os, name, publish)
     store = RunStore(tmp_path / "runs")
     folder = store.create("sim")
-    folder.write_table(table())
+    folder.write_table(table())  # published through the same primitive: the crash is armed after it
+    monkeypatch.setattr(os, name, publish)
     before = sorted(p.name for p in folder.path.iterdir())
     with pytest.raises(KeyboardInterrupt):
         folder.finalize(manifest(folder.run_id))

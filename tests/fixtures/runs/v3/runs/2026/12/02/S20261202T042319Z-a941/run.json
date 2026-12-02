@@ -1,0 +1,614 @@
+{
+ "run_id": "S20261202T042319Z-a941",
+ "plan": {
+  "plan_id": "P-ELYMIXZ2CY",
+  "plan_hash": "22f0c45f3a161fcdb02fa195970741af032f7bdfaafe53dede13a1892f4b9136",
+  "request": {
+   "recipe_id": "mosfet.idvg",
+   "params": {},
+   "pin_map": "mosfet-4t",
+   "dut_profile": "nmos-generic",
+   "label": "fixture v3"
+  },
+  "recipe_id": "mosfet.idvg",
+  "recipe_version": 1,
+  "recipe_sha": "b3650d8ac66ae6b5707749a4f68914aa60f055e11d56b0befe276ca8ae86ee7b",
+  "kind": "smu_staircase",
+  "resolved_params": {
+   "vg_start": {
+    "value": -1.0,
+    "unit": "V",
+    "bound": "exact"
+   },
+   "vg_stop": {
+    "value": 3.0,
+    "unit": "V",
+    "bound": "exact"
+   },
+   "vg_points": {
+    "value": 101,
+    "unit": null,
+    "bound": "exact"
+   },
+   "vd": {
+    "value": 0.05,
+    "unit": "V",
+    "bound": "exact"
+   },
+   "icomp_gate": {
+    "value": 1e-06,
+    "unit": "A",
+    "bound": "exact"
+   },
+   "icomp_drain": {
+    "value": 0.001,
+    "unit": "A",
+    "bound": "exact"
+   },
+   "hold_s": {
+    "value": 0.0,
+    "unit": "s",
+    "bound": "exact"
+   },
+   "delay_s": {
+    "value": 0.0,
+    "unit": "s",
+    "bound": "exact"
+   },
+   "integration": {
+    "value": "medium",
+    "unit": null,
+    "bound": "exact"
+   }
+  },
+  "binding": {
+   "pin_map": "mosfet-4t",
+   "roles": {
+    "gate": {
+     "role": "gate",
+     "terminal": "gate",
+     "gndu": false,
+     "channel": 4,
+     "slot": 4,
+     "module_type": "HRSMU",
+     "module_model": "B1517A",
+     "alias": "SMU4",
+     "cmu_side": null,
+     "via": null
+    },
+    "drain": {
+     "role": "drain",
+     "terminal": "drain",
+     "gndu": false,
+     "channel": 3,
+     "slot": 3,
+     "module_type": "HRSMU",
+     "module_model": "B1517A",
+     "alias": "SMU3",
+     "cmu_side": null,
+     "via": null
+    },
+    "source": {
+     "role": "source",
+     "terminal": "source",
+     "gndu": true,
+     "channel": null,
+     "slot": null,
+     "module_type": null,
+     "module_model": null,
+     "alias": null,
+     "cmu_side": null,
+     "via": null
+    }
+   }
+  },
+  "envelope": {
+   "channels": {
+    "4": {
+     "role": "gate",
+     "max_abs_v": 3.0,
+     "max_abs_i": 1e-06,
+     "function": "sweep_v",
+     "v_start": -1.0,
+     "v_stop": 3.0,
+     "pulse": null,
+     "ac": null
+    },
+    "3": {
+     "role": "drain",
+     "max_abs_v": 0.05,
+     "max_abs_i": 0.001,
+     "function": "bias_v",
+     "v_start": 0.05,
+     "v_stop": 0.05,
+     "pulse": null,
+     "ac": null
+    }
+   },
+   "routes": [],
+   "waveform": {}
+  },
+  "estimate": {
+   "points": 101,
+   "duration_s": 5.04,
+   "max_segment_s": null
+  },
+  "flex_preview": [
+   "TM 1",
+   "AZ 0",
+   "PAD 0",
+   "HSS 0",
+   "WAT 1,1,0",
+   "WAT 2,1,0",
+   "SSR 3,0",
+   "SSR 4,0",
+   "RM 3,1",
+   "RM 4,1",
+   "FL 0,3,4",
+   "FMT 1,1",
+   "TSC 0",
+   "AAD 4,0",
+   "AAD 3,0",
+   "AIT 0,2,1",
+   "CN 4,3",
+   "DV 3,0,0.05,0.001",
+   "MM 2,4,3",
+   "CMM 4,1",
+   "CMM 3,1",
+   "WV 4,1,0,-1,3,101,1E-06",
+   "WT 0,0",
+   "WM 2,1",
+   "XE"
+  ],
+  "hashes": {
+   "station": "b110577d2f4bf1f4d64d781f48c2f5c5f339fcca1cc0d3012dc5e7961d8410ec",
+   "policy": "ccba39c1c5dfb67a6b74206a68515ce09f3e4a789352da8cefbef6d431fb27c7",
+   "pin_map": "cb7ff6b21a170dbc1c98ac4fe0cffe94a41115a97de3880c3431bf82375339d8",
+   "dut_profile": "af14b8c3533417c6c95c1f36163b191b4b8fdc9e02666fa8dbfa3bda5b99b334"
+  },
+  "backend": "sim",
+  "program": {
+   "data_format": [
+    1,
+    1
+   ],
+   "integration": {
+    "adc": "high_speed",
+    "mode": "plc",
+    "n": 1
+   },
+   "enable": [
+    4,
+    3
+   ],
+   "biases": [
+    {
+     "role": "drain",
+     "channel": 3,
+     "source": "V",
+     "level": 0.05,
+     "comp": 0.001
+    }
+   ],
+   "sweep_role": "gate",
+   "sweep": {
+    "channel": 4,
+    "start": -1.0,
+    "stop": 3.0,
+    "points": 101,
+    "source": "V",
+    "icomp": 1e-06,
+    "vcomp": null,
+    "vrange": 0,
+    "irange": 0,
+    "sweep": "linear",
+    "double": false,
+    "sync": null,
+    "multi_channel": false,
+    "sources": [],
+    "measure": [
+     4,
+     3
+    ],
+    "operation": {
+     "4": 1,
+     "3": 1
+    },
+    "timing": {
+     "hold_s": 0.0,
+     "delay_s": 0.0,
+     "step_delay_s": 0.0,
+     "trigger_delay_s": 0.0,
+     "measure_delay_s": 0.0
+    },
+    "auto_abort": true,
+    "post": "start"
+   },
+   "follower_roles": [],
+   "measure": [
+    {
+     "channel": 4,
+     "role": "gate",
+     "quantity": "I"
+    },
+    {
+     "channel": 3,
+     "role": "drain",
+     "quantity": "I"
+    }
+   ],
+   "source_columns": {
+    "drain_V": 0.05
+   }
+  },
+  "mode": "sync",
+  "routes_by_phase": {},
+  "files": {},
+  "settings": {
+   "smu": [
+    3,
+    4
+   ],
+   "series_resistor": [
+    3,
+    4
+   ],
+   "response_mode": true,
+   "cmu": false
+  },
+  "rules": {
+   "phase": "plan",
+   "tier": "ok",
+   "findings": [],
+   "confirm_reasons": [],
+   "policy_digest": "ccba39c1c5dfb67a6b74206a68515ce09f3e4a789352da8cefbef6d431fb27c7",
+   "evaluated_at": "2026-12-02T04:23:19.302110Z"
+  },
+  "tier": "ok",
+  "summary": "mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU4(HRSMU) sweep -1..3 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~5.04 s 101 pts",
+  "created_at": "2026-12-02T04:23:18.190087Z",
+  "expires_at": "2026-12-03T04:23:18.190087Z"
+ },
+ "recipe_status": "sim_validated",
+ "backend": "sim",
+ "confirmed_summary": null,
+ "confirmed_via": null,
+ "client": {
+  "adapter": "cli",
+  "session_tag": null
+ },
+ "dut_instance": "W1-D03",
+ "dut_geometry": null,
+ "config_files": [
+  {
+   "key": "settings",
+   "path": "config/settings.example.yaml",
+   "source": "example",
+   "sha256": "3f46718304b100b7186c96506abac0060fc923ac169a84cef5c57603466e78dc"
+  },
+  {
+   "key": "station",
+   "path": "config/station.example.yaml",
+   "source": "example",
+   "sha256": "b110577d2f4bf1f4d64d781f48c2f5c5f339fcca1cc0d3012dc5e7961d8410ec"
+  },
+  {
+   "key": "policy",
+   "path": "config/policy.example.yaml",
+   "source": "example",
+   "sha256": "ccba39c1c5dfb67a6b74206a68515ce09f3e4a789352da8cefbef6d431fb27c7"
+  },
+  {
+   "key": "pinmaps/capacitor-cmu",
+   "path": "config/pinmaps/capacitor-cmu.example.yaml",
+   "source": "example",
+   "sha256": "35c48cf533e9aed4864e41010040d4aa709eeb5b669a4f2f0ac9ed09b6ad6412"
+  },
+  {
+   "key": "pinmaps/diode-2t",
+   "path": "config/pinmaps/diode-2t.example.yaml",
+   "source": "example",
+   "sha256": "6819c4502913a0592de24b03294b045eac750dbc7766d9a7c4c2b9981020f7ef"
+  },
+  {
+   "key": "pinmaps/fecap-cmu",
+   "path": "config/pinmaps/fecap-cmu.example.yaml",
+   "source": "example",
+   "sha256": "a4074799dd24cc30a7262e1e7ef5b4a840e03fa79ebf67574dbb1312ea8ab625"
+  },
+  {
+   "key": "pinmaps/fecap-wgfmu",
+   "path": "config/pinmaps/fecap-wgfmu.example.yaml",
+   "source": "example",
+   "sha256": "d939518350ed17a5e38999b45d9116f7003b271083e7f57966afc6a3be65c654"
+  },
+  {
+   "key": "pinmaps/fefet-sel",
+   "path": "config/pinmaps/fefet-sel.example.yaml",
+   "source": "example",
+   "sha256": "3e4f71ec6dd7ffcfb31a3bd2ebad3d435f89c7e540e04726fb31443cb3f5ea10"
+  },
+  {
+   "key": "pinmaps/fefet-wgfmu",
+   "path": "config/pinmaps/fefet-wgfmu.example.yaml",
+   "source": "example",
+   "sha256": "23848678e8dd353a690c53576255fdb682d0d406f37e18f73731bf68a0163f1d"
+  },
+  {
+   "key": "pinmaps/moscap-cmu",
+   "path": "config/pinmaps/moscap-cmu.example.yaml",
+   "source": "example",
+   "sha256": "e3f714e88b77a01567fbc349f5b7dc3fdf8de74602d4ba847eecddb610858bf8"
+  },
+  {
+   "key": "pinmaps/moscap-scuu",
+   "path": "config/pinmaps/moscap-scuu.example.yaml",
+   "source": "example",
+   "sha256": "4367fd4b549f4a6ef73efc2fb7cbca9970d0a734841c3179647d4833b4543dfd"
+  },
+  {
+   "key": "pinmaps/mosfet-3t-lab",
+   "path": "config/pinmaps/mosfet-3t-lab.example.yaml",
+   "source": "example",
+   "sha256": "88471779d5c812c07a01e523d9f8fff98b9b46be28474dc3468555c5086b8af2"
+  },
+  {
+   "key": "pinmaps/mosfet-4t",
+   "path": "config/pinmaps/mosfet-4t.example.yaml",
+   "source": "example",
+   "sha256": "cb7ff6b21a170dbc1c98ac4fe0cffe94a41115a97de3880c3431bf82375339d8"
+  },
+  {
+   "key": "pinmaps/mosfet-4t-body",
+   "path": "config/pinmaps/mosfet-4t-body.example.yaml",
+   "source": "example",
+   "sha256": "463638b29836d08b515cbbf878e63984c84172e6eb383b58ae185ad0ed516941"
+  },
+  {
+   "key": "pinmaps/mosfet-cp",
+   "path": "config/pinmaps/mosfet-cp.example.yaml",
+   "source": "example",
+   "sha256": "7da1d94e02f4a861636467ebc7553a5e14a8c16fe656094c6b5bf766690b6239"
+  },
+  {
+   "key": "pinmaps/mosfet-gd-2t",
+   "path": "config/pinmaps/mosfet-gd-2t.example.yaml",
+   "source": "example",
+   "sha256": "abc9b630952dfdd56f7c73cb2e673b3db3798cee20a558fd6d202fb9659144be"
+  },
+  {
+   "key": "pinmaps/mosfet-split-cv",
+   "path": "config/pinmaps/mosfet-split-cv.example.yaml",
+   "source": "example",
+   "sha256": "10fd9c42083f48bc2fe6ffa95175a6cb2cc0751ef7dd45a65b5271f78826b095"
+  },
+  {
+   "key": "pinmaps/mosfet-wgfmu",
+   "path": "config/pinmaps/mosfet-wgfmu.example.yaml",
+   "source": "example",
+   "sha256": "358b3e67c7cd270c0c7a9835dfc9227aa82c388bfa5c853ba54b68cc906df3a3"
+  },
+  {
+   "key": "pinmaps/mosfet-wgfmu-body",
+   "path": "config/pinmaps/mosfet-wgfmu-body.example.yaml",
+   "source": "example",
+   "sha256": "34a993dacbb2d9e8af0d55e7475aa3056aec528dca8ac25f16260e004d84db1c"
+  },
+  {
+   "key": "pinmaps/open-smus",
+   "path": "config/pinmaps/open-smus.example.yaml",
+   "source": "example",
+   "sha256": "cc89bca5aedafad34f5d59243e6063157cbf9d66f42bbd62477f67d5e6e4f19d"
+  },
+  {
+   "key": "pinmaps/resistor-2t",
+   "path": "config/pinmaps/resistor-2t.example.yaml",
+   "source": "example",
+   "sha256": "f10628066c35d2bcc9452f4aa2d04178529d5cc532b552f4f873f594c3644ffa"
+  },
+  {
+   "key": "pinmaps/resistor-4w",
+   "path": "config/pinmaps/resistor-4w.example.yaml",
+   "source": "example",
+   "sha256": "bd3c24f70eae0d841cc7beada769af4980aa5bb5e5825cae8a6e128d84c07337"
+  },
+  {
+   "key": "pinmaps/resistor-wgfmu",
+   "path": "config/pinmaps/resistor-wgfmu.example.yaml",
+   "source": "example",
+   "sha256": "e4dec77dff8ef2249e8d0f8d261dd8505d0edf2081adc922c4249f499a49ae09"
+  },
+  {
+   "key": "duts/capacitor-100p",
+   "path": "config/duts/capacitor-100p.example.yaml",
+   "source": "example",
+   "sha256": "aff175175354c61642084ee02fa89e099e25ac2d438fc5a1b23bce2a4e3c795c"
+  },
+  {
+   "key": "duts/dielectric-generic",
+   "path": "config/duts/dielectric-generic.example.yaml",
+   "source": "example",
+   "sha256": "58f1ed93258bc5e2423cb252e1ba137aced51e3b7b311923436d6e20bb53dab9"
+  },
+  {
+   "key": "duts/dielectric-thick",
+   "path": "config/duts/dielectric-thick.example.yaml",
+   "source": "example",
+   "sha256": "280ae999cca0c2b2ac6af182258ae27c51ba515abd4ca118e9379e28c44d8e88"
+  },
+  {
+   "key": "duts/diode-generic",
+   "path": "config/duts/diode-generic.example.yaml",
+   "source": "example",
+   "sha256": "ce59acae33b04edb18c118a645085276bb39a17833c7c5380dbd75f36e4ed09e"
+  },
+  {
+   "key": "duts/fecap-generic",
+   "path": "config/duts/fecap-generic.example.yaml",
+   "source": "example",
+   "sha256": "1e3b6a1ae625caa0d4e8b4d1986a5d2bf0ad67aa3d3baa958c2ff9d35894ea47"
+  },
+  {
+   "key": "duts/fefet-generic",
+   "path": "config/duts/fefet-generic.example.yaml",
+   "source": "example",
+   "sha256": "f7344b6df48991b262bce32e4ac75c611b5559fcf8c3aec1841afbe33a3b18fa"
+  },
+  {
+   "key": "duts/fefet-lab",
+   "path": "config/duts/fefet-lab.example.yaml",
+   "source": "example",
+   "sha256": "0f8c91f8bc2d6f3bcb17dcfd825d524310d4e607087501bc5e5135ca992ca5a1"
+  },
+  {
+   "key": "duts/moscap-generic",
+   "path": "config/duts/moscap-generic.example.yaml",
+   "source": "example",
+   "sha256": "4b1ec2b78ced1d94a266e71fb71d860a670873c1805a1c0c541f03041640c6bc"
+  },
+  {
+   "key": "duts/nmos-cv",
+   "path": "config/duts/nmos-cv.example.yaml",
+   "source": "example",
+   "sha256": "aa05b28683561f8f85d6cfc4dfd049caf4e3d0ba7f57fe81ff108e65352f3265"
+  },
+  {
+   "key": "duts/nmos-generic",
+   "path": "config/duts/nmos-generic.example.yaml",
+   "source": "example",
+   "sha256": "af14b8c3533417c6c95c1f36163b191b4b8fdc9e02666fa8dbfa3bda5b99b334"
+  },
+  {
+   "key": "duts/nmos-pulsed",
+   "path": "config/duts/nmos-pulsed.example.yaml",
+   "source": "example",
+   "sha256": "9c45e6cb825f7fe601125a17ffa2c6d18e49ed28f89a87e166880928ef31b04b"
+  },
+  {
+   "key": "duts/nmos-wgfmu",
+   "path": "config/duts/nmos-wgfmu.example.yaml",
+   "source": "example",
+   "sha256": "480e9307a513a7dc49fbd9f5ac953f34b587f92b857d0642aaf9998a96a6bcda"
+  },
+  {
+   "key": "duts/open-circuit",
+   "path": "config/duts/open-circuit.example.yaml",
+   "source": "example",
+   "sha256": "1b8dff90662aa9c8be46633e72c7ae2473682abff5c91da13c2a0b8ce2bc0f5a"
+  },
+  {
+   "key": "duts/resistor-1r",
+   "path": "config/duts/resistor-1r.example.yaml",
+   "source": "example",
+   "sha256": "f9b9171b59059d18bab56987d5d4dcca4aac251f003f5f718dc207c852497833"
+  },
+  {
+   "key": "duts/resistor-generic",
+   "path": "config/duts/resistor-generic.example.yaml",
+   "source": "example",
+   "sha256": "8b51bffae6b202710e82854da683f48e9c7f850871eee22cd448c764bc7daf80"
+  },
+  {
+   "key": "duts/resistor-pulsed",
+   "path": "config/duts/resistor-pulsed.example.yaml",
+   "source": "example",
+   "sha256": "058ab95d2bb2aeab7d7b3038c68cde616785d252c0f09ea2b18db13725f7e5f7"
+  },
+  {
+   "key": "sim/scenarios/nmos_basic",
+   "path": "config/sim/scenarios/nmos_basic.yaml",
+   "source": "example",
+   "sha256": "43ef76f4cd596a277dac5ac2d7b85b1807b2a7c2ea8c1ba44d0267f4b8aa16f3"
+  }
+ ],
+ "software_version": "0.1.0+plan-v1-98-g8c4a789-dirty",
+ "assumptions": [
+  "SIMULATED: data come from the simulator scenario nmos_basic, not from a device",
+  "sweep with automatic abort on compliance/overflow/oscillation (WM 2,1); duration estimate assumes 50 Hz line frequency"
+ ],
+ "started_at": "2026-12-02T04:23:19.067487Z",
+ "identity": {
+  "vendor": "Keysight Technologies",
+  "model": "B1500A",
+  "serial": "SIM0000001",
+  "firmware": "A.06.01.2024.0101",
+  "raw": "Keysight Technologies,B1500A,SIM0000001,A.06.01.2024.0101"
+ },
+ "inventory": {
+  "modules": [
+   {
+    "slot": 1,
+    "model": "B1525A",
+    "revision": "0"
+   },
+   {
+    "slot": 2,
+    "model": "B1530A",
+    "revision": "0"
+   },
+   {
+    "slot": 3,
+    "model": "B1517A",
+    "revision": "0"
+   },
+   {
+    "slot": 4,
+    "model": "B1517A",
+    "revision": "0"
+   },
+   {
+    "slot": 5,
+    "model": "B1511B",
+    "revision": "0"
+   },
+   {
+    "slot": 6,
+    "model": "B1511B",
+    "revision": "0"
+   },
+   {
+    "slot": 7,
+    "model": "B1520A",
+    "revision": "0"
+   }
+  ],
+  "raw": "B1525A,0;B1530A,0;B1517A,0;B1517A,0;B1511B,0;B1511B,0;B1520A,0;0,0;0,0;0,0"
+ },
+ "persistent_settings": {
+  "*LRN? 30": "FL0",
+  "*LRN? 53": "SSR3,0;SSR4,0;SSR5,0;SSR6,0",
+  "*LRN? 54": "RM3,1;RM4,1;RM5,1;RM6,1",
+  "*LRN? 56": "AIT0,0,1;AIT1,0,6;AIT2,2,1;AZ0",
+  "*LRN? 57": "WAT1,1,0;WAT2,1,0;WAT3,1,0",
+  "*LRN? 60": "TSC0"
+ },
+ "pre_execute": {
+  "phase": "pre_execute",
+  "tier": "ok",
+  "findings": [
+   {
+    "rule_id": "R-CAL-01",
+    "severity": "info",
+    "message": "auto-calibration is off",
+    "subject": null,
+    "observed": false,
+    "limit": null,
+    "source": "live:auto_calibration",
+    "reason": null
+   },
+   {
+    "rule_id": "R-CAL-01",
+    "severity": "warn",
+    "message": "no completed self-calibration is recorded (recipe system.self_cal)",
+    "subject": null,
+    "observed": null,
+    "limit": "recorded",
+    "source": "data/runs/index.jsonl",
+    "reason": null
+   }
+  ],
+  "confirm_reasons": [],
+  "policy_digest": "ccba39c1c5dfb67a6b74206a68515ce09f3e4a789352da8cefbef6d431fb27c7",
+  "evaluated_at": "2026-12-02T04:23:19.329922Z"
+ }
+}

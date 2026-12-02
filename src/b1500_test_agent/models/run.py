@@ -238,6 +238,11 @@ class RunManifest(StrictModel):
     error_code: ErrorCode | None = None
     status_counts: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict)
     """Measured values per status letter over all measured columns (``N``, ``C``, ``T``, ``V`` ...)."""
+    table_rows: Annotated[int, Field(ge=0)] | None = None
+    """Rows of the run table the run built from its data, recorded also when writing the table failed: ``load_run``
+    (and so ``analyze_run``) refuses a ``data.csv``/``data.npz`` that holds a different number of rows. ``None``: the
+    run built no table (refused, cancelled, failed before its data were processed, archived by a later process) or
+    was archived by an earlier release."""
     quality_verdict: TrustLevel | None = None
     quality_findings: list[RuleFinding] = Field(default_factory=list)
     """R-QUAL-* findings of the post-run classification (blueprint 4.1 point 4)."""

@@ -92,7 +92,9 @@ def test_run_folder_contract(world: World) -> None:
     start = RunStart.model_validate_json((folder / "run.json").read_text(encoding="utf-8"))
     assert start.manifest(outcome=manifest.outcome) == manifest.model_copy(update={  # the manifest's start part
         "assumptions": start.assumptions, "cleanup": None, "finished_at": None, "files": {}, "message": "",
-        "status_counts": {}, "quality_verdict": None, "quality_findings": [], "kind_result": {}, "timings": {}})
+        "status_counts": {}, "table_rows": None, "quality_verdict": None, "quality_findings": [], "kind_result": {},
+        "timings": {}})
+    assert manifest.table_rows == len(load_run(result.run_id, data_root=world.data).table) == 101
     for rel, digest in manifest.files.items():
         assert hashlib.sha256((folder / rel).read_bytes()).hexdigest() == digest, rel
     reads = [e.resp for e in read_audit(folder) if e.ev == "read" and e.error is None]

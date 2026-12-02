@@ -1,0 +1,29 @@
+{
+ "counts": {
+  "N": 202
+ },
+ "fractions": {
+  "ok": 1.0,
+  "limited": 0.0,
+  "untrusted": 0.0
+ },
+ "noise": {
+  "gate_I": 1.0506136780454344e-13,
+  "drain_I": 6.355323612136445e-08
+ },
+ "verdict": "ok",
+ "warnings": [],
+ "points": 101,
+ "columns": {
+  "gate_I": {
+   "N": 101
+  },
+  "drain_I": {
+   "N": 101
+  }
+ },
+ "snr": {
+  "gate_I": 38.255546105941605,
+  "drain_I": 2339.0626353652856
+ }
+}

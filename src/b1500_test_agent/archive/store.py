@@ -27,12 +27,18 @@ Layout under ``<data_root>/runs/`` (``run_relpath`` of ``analysis/dataset.py`` i
                               line that is not well formed is skipped by every reader
     append.lock               inter-process lock held while a line is appended to ``index.jsonl`` or a ``notes.jsonl``
                               (``fsio.append_line``: lines of concurrent writers never interleave; note ids are
-                              numbered under it)
+                              numbered under it, and an index line is appended only if the index does not list the
+                              run yet)
 
 Run id: ``S`` (simulator) or ``H`` (hardware) + UTC ``YYYYMMDDThhmmssZ`` + ``-`` + 4 hex digits. Files are UTF-8 with
-``\\n`` line ends (JSONL), ``newline=""`` for CSV; no ``:`` in file names (Windows). A temporary file of an atomic
-write (``fsio.is_temp_name``) that a killed process left in a run folder is not a run file and is not listed in the
-manifest.
+``\\n`` line ends (JSONL), ``newline=""`` for CSV; no ``:`` in file names (Windows). Every run file but the appended
+ones (``audit.jsonl``, ``notes.jsonl``, ``partial.csv``) and the raw blocks is written atomically
+(``fsio.atomic_write``): the table, ``quality.json``, the analysis files, plots and exports, ``program.json`` and the
+raw WGFMU blocks exist complete or not at all, and a write that fails publishes nothing. A temporary file of an
+atomic write (``fsio.is_temp_name``) that a killed process left in a run folder is not a run file and is not listed
+in the manifest. The JSONL readers split at ``\\n`` only and decode each line on its own (``fsio.read_lines``): a
+line that is not UTF-8 or not JSON is skipped, and U+2028 or U+0085 inside an old line (a label of an earlier
+release) does not cut it.
 """
 
 from __future__ import annotations
@@ -76,7 +82,15 @@ from b1500_test_agent.archive.runfiles import (
     write_wgfmu_raw,
 )
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import append_line, atomic_write_json, is_temp_name, remove_file, sha256_file
+from b1500_test_agent.fsio import (
+    append_line,
+    atomic_write,
+    atomic_write_json,
+    is_temp_name,
+    read_lines,
+    remove_file,
+    sha256_file,
+)
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, TrustPolicy
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.plan import RunProgress
@@ -96,6 +110,11 @@ def new_run_id(backend: Backend, now: datetime | None = None) -> str:
     """``S|H`` + UTC ``YYYYMMDDThhmmssZ`` + ``-`` + 4 random hex digits."""
     stamp = (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     return f"{'S' if backend == 'sim' else 'H'}{stamp}-{secrets.token_hex(2)}"
+
+
+def run_backend(run_id: str) -> Backend:
+    """The backend a run id names: ``sim`` for ``S…``, ``visa`` for ``H…`` (``InvalidInputError`` for no run id)."""
+    return "sim" if check_run_id(run_id).startswith("S") else "visa"
 
 
 def software_version() -> str:
@@ -134,10 +153,9 @@ def _json_text(data: Any) -> str:
 
 
 def _write_new(path: Path, text: str) -> None:
-    """Create ``path`` (UTF-8, ``\\n``); refuses to overwrite (run files are never rewritten)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
+    """Create ``path`` (UTF-8, ``\\n``) atomically; refuses to overwrite (``FileExistsError``: run files are never
+    rewritten)."""
+    atomic_write(path, text.encode("utf-8"), exclusive=True)
 
 
 def _json_line(record: Mapping[str, Any]) -> str:
@@ -149,7 +167,7 @@ def _next_note_id(path: Path) -> str:
     Called under the append lock, so two writers never take the same id."""
     highest = 0
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = read_lines(path)
     except FileNotFoundError:
         lines = []
     for line in lines:
@@ -272,8 +290,7 @@ class RunFolder:
         n = len(list(directory.glob(f"{name}-*.png"))) + 1
         for _ in range(_ID_ATTEMPTS):
             try:
-                with (directory / f"{name}-{n}.png").open("xb") as handle:
-                    handle.write(png)
+                atomic_write(directory / f"{name}-{n}.png", png, exclusive=True)
                 return f"{PLOTS_DIR}/{name}-{n}.png"
             except FileExistsError:
                 n += 1
@@ -316,6 +333,7 @@ class RunFolder:
                                "tags": tag_list, "author": author})
 
         written = append_line(path, line, lock_path=self.runs_dir / APPEND_LOCK)
+        assert written is not None  # the line callable always returns a line
         return str(json.loads(written)["id"])
 
     def files(self) -> dict[str, str]:
@@ -373,11 +391,16 @@ class RunFolder:
 
     def ensure_indexed(self, manifest: RunManifest) -> None:
         """Append the index line of the published ``manifest`` unless ``index.jsonl`` lists this run already: completes
-        a finalize that failed or was interrupted between the manifest publish and the index append."""
-        if any(entry.get("run_id") == self.run_id for entry in RunStore(self.runs_dir).index()):
-            return
-        append_line(self.runs_dir / INDEX_FILE, _json_line(index_entry(manifest, self.relpath.as_posix())),
-                    lock_path=self.runs_dir / APPEND_LOCK)
+        a finalize that failed or was interrupted between the manifest publish and the index append. The index is read
+        under the append lock, so two processes completing the same run write one line."""
+        store = RunStore(self.runs_dir)
+
+        def line() -> str | None:
+            if any(entry.get("run_id") == self.run_id for entry in store.index()):
+                return None
+            return _json_line(index_entry(manifest, self.relpath.as_posix()))
+
+        append_line(self.runs_dir / INDEX_FILE, line, lock_path=self.runs_dir / APPEND_LOCK)
 
     def finalize(self, manifest: RunManifest) -> RunManifest:
         """Publish ``manifest.json`` once (with the sha256 of every file now in the folder; atomically and only if
@@ -450,12 +473,15 @@ class RunStore:
         return folder
 
     def index(self) -> list[dict[str, Any]]:
-        """Every parsable ``index.jsonl`` line, oldest first."""
+        """Every parsable ``index.jsonl`` line, oldest first (split at ``\\n`` only; a line that is not UTF-8 or not a
+        JSON object with a ``run_id`` is skipped)."""
         path = self.runs_dir / INDEX_FILE
-        if not path.is_file():
+        try:
+            lines = read_lines(path)
+        except FileNotFoundError:
             return []
         entries = []
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in lines:
             try:
                 entry = json.loads(line)
             except ValueError:

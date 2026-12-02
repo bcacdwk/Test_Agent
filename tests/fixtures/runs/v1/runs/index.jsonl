@@ -1,0 +1,1 @@
+{"run_id":"S20261202T040429Z-9d20","path":"2026/12/02/S20261202T040429Z-9d20","recipe_id":"mosfet.idvg","recipe_version":1,"plan_id":"P-JVCRVBQKGM","backend":"sim","outcome":"completed","tier":"ok","quality_verdict":"ok","dut_instance":"W1-D01","label":"fixture v1","started_at":"2026-12-02T04:04:29.866265+00:00","finished_at":"2026-12-02T04:04:29.948458+00:00"}

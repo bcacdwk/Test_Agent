@@ -22,7 +22,7 @@ in-flight marker per resource, ``session/inflight.py``), ``abort-<resource slug>
 ``finalizing-<run id>.json`` (``session/inflight.py``: a run whose transaction ended and whose archive may still be
 missing), ``locks/runs/<run id>.lock`` (``RunLock``: held by the process running or archiving that run),
 ``sim/<scenario>.state.json`` (simulator), ``audit/YYYY-MM-DD.jsonl`` (``DailyAuditSink``: non-run actions and
-lifecycle events; runs log to their own ``audit.jsonl``).
+lifecycle events, appended under ``audit/append.lock`` by every process; runs log to their own ``audit.jsonl``).
 
 A run is *running* while its transaction's in-flight marker names it and the instrument lock is held
 (``running_marker``): any process can see it (``station_status``, ``list_runs``) without touching the instrument. A
@@ -80,11 +80,13 @@ RecoveryHook = Callable[[InflightMarker, CleanupReport], None]
 
 
 class DailyAuditSink(JsonlAuditSink):
-    """Appends each event to ``<audit_dir>/YYYY-MM-DD.jsonl`` by the event's UTC date (blueprint 2.7)."""
+    """Appends each event to ``<audit_dir>/YYYY-MM-DD.jsonl`` by the event's UTC date (blueprint 2.7). Shared by every
+    process of the station (MCP servers, the CLI): each line is appended under the file lock
+    ``<audit_dir>/append.lock`` (``JsonlAuditSink`` with ``lock_path``)."""
 
     def __init__(self, audit_dir: Path) -> None:
         self.audit_dir = Path(audit_dir)
-        super().__init__(self.path_for(datetime.now(UTC)))
+        super().__init__(self.path_for(datetime.now(UTC)), lock_path=self.audit_dir / DAILY_AUDIT_LOCK)
 
     def path_for(self, ts: datetime) -> Path:
         """The daily file that holds events stamped ``ts``."""
@@ -93,6 +95,10 @@ class DailyAuditSink(JsonlAuditSink):
     def _record(self, event: AuditEvent) -> None:
         self.path = self.path_for(event.ts)
         super()._record(event)
+
+
+DAILY_AUDIT_LOCK = "append.lock"
+"""File lock beside the daily audit files, held while one line is appended."""
 
 
 def state_audit_sink(state_dir: Path) -> DailyAuditSink:

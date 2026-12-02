@@ -1,0 +1,1 @@
+{"run_id":"S20261202T042319Z-a941","path":"2026/12/02/S20261202T042319Z-a941","recipe_id":"mosfet.idvg","recipe_version":1,"plan_id":"P-ELYMIXZ2CY","backend":"sim","outcome":"completed","tier":"ok","quality_verdict":"ok","dut_instance":"W1-D03","label":"fixture v3","started_at":"2026-12-02T04:23:19.067487+00:00","finished_at":"2026-12-02T04:23:19.351157+00:00"}

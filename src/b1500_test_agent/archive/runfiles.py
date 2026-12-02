@@ -15,12 +15,16 @@ program) and the raw WGFMU blocks ``raw/wgfmu-<ch>-<n>.npz``. Writers are used b
   every later chunk must have the same columns and continue the strictly increasing ``step``. Each chunk is one
   write; a torn last line (a writer killed mid-write) is ignored by ``read_partial`` and cut off by the next
   ``append_partial``. ``data.csv``/``data.npz`` stay the complete table of a finished run.
-- ``program.json``: ``RunProgram`` (``models/run.py``), written once.
+- ``program.json``: ``RunProgram`` (``models/run.py``), written once (atomically: complete or not at all).
 - ``raw/wgfmu-<ch>-<n>.npz``: exact WGFMU readback of channel ``<ch>`` (``slot*100+1|2``), ``<n>`` = 0, 1, ... per
   channel (three digits), one file per readback the kind chooses to keep (recommended: one per channel and
   execution, the 100,000-point chunks concatenated). ``numpy.savez`` (uncompressed, no pickle) with ``format``,
   ``channel``, ``index``, ``offset`` (index of the first point in the channel's measurement), ``quantity``
-  (``V``, ``I`` or empty), ``time_s`` and ``value`` (``float64``, equal length). Never overwritten.
+  (``V``, ``I`` or empty), ``time_s`` and ``value`` (``float64``, equal length). Written atomically, never
+  overwritten.
+
+Readers raise ``RunFormatError`` for a file that cannot be read, is not UTF-8 or does not validate, so a caller can
+show the rest of the run (``get_run`` degrades per section).
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ import io
 import re
 import zipfile
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -46,7 +51,7 @@ from b1500_test_agent.analysis.dataset import (
 )
 from b1500_test_agent.analysis.errors import RunFormatError
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import atomic_write_json
+from b1500_test_agent.fsio import atomic_write, atomic_write_json
 from b1500_test_agent.models.analysis import TrustPolicy
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import RunProgram, RunStart
@@ -65,6 +70,12 @@ _ID_ATTEMPTS = 1000
 
 
 # -- run.json ----------------------------------------------------------------------------------------------------------
+
+
+def _first_line(exc: BaseException) -> str:
+    """The first line of an exception's text (a pydantic ``ValidationError`` spans several)."""
+    text = str(exc).strip()
+    return text.split("\n", 1)[0] if text else type(exc).__name__
 
 
 def write_run_start(run_dir: Path, start: RunStart) -> Path:
@@ -108,8 +119,8 @@ def read_progress(run_dir: Path) -> RunProgress | None:
         return None
     try:
         return RunProgress.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError) as exc:
-        raise RunFormatError(f"{PROGRESS_FILE} of {Path(run_dir).name} is unreadable: {exc}") from exc
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8, or a ValidationError
+        raise RunFormatError(f"{PROGRESS_FILE} of {Path(run_dir).name} is unreadable: {_first_line(exc)}") from exc
 
 
 # -- partial.csv -----------------------------------------------------------------------------------------------------
@@ -205,11 +216,9 @@ def read_partial(run_dir: Path) -> pd.DataFrame | None:
 
 
 def write_program(run_dir: Path, program: RunProgram) -> Path:
-    """Write ``<run_dir>/program.json`` once (``FileExistsError`` when it exists)."""
+    """Write ``<run_dir>/program.json`` once, atomically (``FileExistsError`` when it exists)."""
     path = Path(run_dir) / PROGRAM_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="\n") as handle:
-        handle.write(program.model_dump_json(indent=1) + "\n")
+    atomic_write(path, (program.model_dump_json(indent=1) + "\n").encode("utf-8"), exclusive=True)
     return path
 
 
@@ -220,8 +229,8 @@ def read_program(run_dir: Path) -> RunProgram | None:
         return None
     try:
         return RunProgram.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError) as exc:
-        raise RunFormatError(f"{PROGRAM_FILE} of {Path(run_dir).name} is unreadable: {exc}") from exc
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8, or a ValidationError
+        raise RunFormatError(f"{PROGRAM_FILE} of {Path(run_dir).name} is unreadable: {_first_line(exc)}") from exc
 
 
 # -- raw/wgfmu-<ch>-<n>.npz ------------------------------------------------------------------------------------------
@@ -290,10 +299,10 @@ def write_wgfmu_raw(run_dir: Path, channel: int, time_s: np.ndarray, value: np.n
     for _ in range(_ID_ATTEMPTS):
         name = wgfmu_raw_name(channel, index)
         try:
-            with (directory / name).open("xb") as handle:
-                np.savez(handle, format=np.asarray(WGFMU_RAW_FORMAT), channel=np.int64(channel),
-                         index=np.int64(index), offset=np.int64(offset), quantity=np.asarray(quantity or ""),
-                         time_s=times, value=values)
+            atomic_write(directory / name, partial(np.savez, format=np.asarray(WGFMU_RAW_FORMAT),
+                                                   channel=np.int64(channel), index=np.int64(index),
+                                                   offset=np.int64(offset), quantity=np.asarray(quantity or ""),
+                                                   time_s=times, value=values), exclusive=True)
             return f"{RAW_DIR}/{name}"
         except FileExistsError:
             index += 1

@@ -52,6 +52,7 @@ from b1500_test_agent.errors import B1500Error, InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import InventoryReading, ProbeReport
 from b1500_test_agent.models.common import Backend, ResultEnvelope
+from b1500_test_agent.models.plan import printable_text
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
 from b1500_test_agent.models.run import AbortRequest, CleanupReport, RunSummary
 from b1500_test_agent.service import probe as probing
@@ -75,8 +76,10 @@ log = logging.getLogger("b1500.shutdown")
 
 
 def clean_reason(reason: str) -> str:
-    """One line of at most ``REASON_MAX`` characters (``no reason given`` when empty)."""
-    text = " ".join(str(reason or "").split())
+    """One line of printable text of at most ``REASON_MAX`` characters (``no reason given`` when empty): runs of
+    white space (line breaks and U+2028 included) become one space, other characters that are not printable (controls,
+    bidi overrides such as U+202E) are shown escaped (``printable_text``). Never refused: the stop goes through."""
+    text = printable_text(" ".join(str(reason or "").split()))
     return clip(text, REASON_MAX) or "no reason given"
 
 

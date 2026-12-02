@@ -10,6 +10,12 @@ v2 additions: a role may be bound through a switch (``BoundChannel.via``, the ro
 and an AC envelope (MFCMU); the compiled envelope lists the allowed routes and per-channel waveform limits; the
 plan record names its execution ``mode`` (sync/async), its routes per phase and the ``file`` parameters it read
 (with their sha256, so the plan hash covers the file content); ``RunProgress`` is the progress record of a run.
+
+Free text that later agents and humans read (``label``, the ``safe_shutdown`` reason) is printable text
+(``str.isprintable``: no line break, tab, control, format or bidi character, no separator other than the space): a
+new ``label`` that is not is refused where a plan is made (``check_label``), like the ``dut_instance`` of a run; a
+reason is never refused (a stop always goes through) but shown with such characters escaped (``printable_text``).
+The models themselves accept any label, so plans and runs stored by an earlier release still load.
 """
 
 from __future__ import annotations
@@ -51,6 +57,30 @@ RuleId = Annotated[str, Field(pattern=r"^R-[A-Z]+-(\d{2}|\*)$")]
 ParamInput = float | int | str | bool | list[float]
 """A parameter value as submitted by the agent (``PlanRequest.params``)."""
 
+LABEL_MAX = 200
+"""Longest ``PlanRequest.label`` in characters."""
+
+
+def check_label(label: str | None) -> str | None:
+    """``label`` when it is printable text (module docstring) of at most ``LABEL_MAX`` characters, or ``None``.
+
+    Raises:
+        ValueError: The label holds a character that is not printable (a line break, a tab, U+2028, a bidi control
+            such as U+202E) or is longer.
+    """
+    if label is not None and (not label.isprintable() or len(label) > LABEL_MAX):
+        raise ValueError(f"label must be printable text of at most {LABEL_MAX} characters: no line break, tab, "
+                         "control, format (bidi) or separator character other than the space")
+    return label
+
+
+def printable_text(text: str) -> str:
+    """``text`` with every character that is not printable (module docstring) replaced by its escape, e.g. U+202E by
+    ``\\u202e``: free text kept, nothing in it can break a line or reorder what a reader sees."""
+    if text.isprintable():
+        return text
+    return "".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii") for ch in text)
+
 
 class PlanRequest(StrictModel):
     """What the agent submits to ``validate_plan``. ``label`` is audit text and excluded from the plan hash; the
@@ -60,7 +90,8 @@ class PlanRequest(StrictModel):
     params: dict[str, ParamInput] = Field(default_factory=dict)
     pin_map: ConfigName
     dut_profile: ConfigName | None = None
-    label: str | None = Field(default=None, max_length=200)
+    label: str | None = Field(default=None, max_length=LABEL_MAX)
+    """Audit text; a new one must be printable (``check_label``, applied where a plan is made)."""
 
 
 class BoundChannel(StrictModel):

@@ -15,6 +15,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, RunId, TrustLevel
 from b1500_test_agent.models.common import (
+    Backend,
     ConfigProblem,
     ConfigSource,
     ConfirmReason,
@@ -237,9 +238,12 @@ class PlanValidation(ResultEnvelope):
 
 
 class RunIndexEntry(StrictModel):
-    """One ``index.jsonl`` line as ``list_runs`` shows it."""
+    """One ``index.jsonl`` line as ``list_runs`` shows it. ``backend``/``simulated`` are the run's own (simulator and
+    hardware runs share the data folder), whatever backend the server now has."""
 
     run_id: str
+    backend: Backend | None = None
+    simulated: bool | None = None
     recipe_id: str | None = None
     plan_id: str | None = None
     outcome: str | None = None
@@ -330,6 +334,9 @@ class RunDetail(ResultEnvelope):
     """Number of notes of the run; ``notes`` shows the newest ones that fit the response budget."""
     progress: RunProgress | None = None
     """``progress.json`` of an asynchronous run (section ``progress``): live while it runs, final afterwards."""
+    errors: list[str] = Field(default_factory=list)
+    """One line per requested section whose run file could not be read (``quality: quality.json ...``); the other
+    sections are shown."""
     paths: dict[str, str] = Field(default_factory=dict)
 
 

@@ -553,10 +553,11 @@ work package adds (written here as text, not as a command, until the CLI has it)
 "Bash(uv run b1500 bringup check --repair-tail*)".
 
 and the guard hook runs isolated (`-I`: the hook's own folder, the user site and `PYTHON*` variables are ignored, so
-a file placed beside the hook cannot replace a standard-library module; `-B`: no bytecode written):
+a file placed beside the hook cannot replace a standard-library module; `-B`: no bytecode written; `-S`: the `site`
+module is not imported, so no `.pth` file in an environment's `site-packages` runs inside the hook):
 
 ```json
-"args": ["run", "--no-project", "python", "-I", "-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"]
+"args": ["run", "--no-project", "python", "-I", "-B", "-S", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"]
 ```
 
 **Codex, `.codex/rules/b1500.rules`.** Four `forbidden` prefix rules, each with `match`/`not_match` examples that

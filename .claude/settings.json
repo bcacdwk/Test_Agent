@@ -57,7 +57,7 @@
           {
             "type": "command",
             "command": "uv",
-            "args": ["run", "--no-project", "python", "-I", "-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"],
+            "args": ["run", "--no-project", "python", "-I", "-B", "-S", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"],
             "timeout": 30,
             "onFailure": "block"
           }

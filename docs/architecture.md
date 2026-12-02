@@ -232,5 +232,5 @@ decision 2026-11-27; `--wgfmu-session` still asks) run without a prompt in Claud
 bootstrap (`b1500 config init|adopt`) is denied to agents (owner decision OD-5,
 [deployment-windows.md](deployment-windows.md) §"Harness permissions"), and every human-only command refuses in the
 CLI itself without an interactive terminal or with an agent session marker (`update.human_terminal_refusal`). The
-guard hook runs as `python -I -B`; `harness init --check`, `doctor` and `update` compare it with the committed one
+guard hook runs as `python -I -B -S`; `harness init --check`, `doctor` and `update` compare it with the committed one
 and flag any other file in `scripts/hooks/` (owner decision OD30-7).

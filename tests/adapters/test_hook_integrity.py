@@ -3,7 +3,7 @@
 The review planted a five-line ``scripts/hooks/json.py`` beside a copy of the hook: run as the settings ran it (``uv
 run --no-project python <hook>``, no ``-I``), the hook imported that file instead of the standard library and let a
 human-only command through, and nothing noticed the file (``harness init --check`` only checked that the hook
-existed, ``doctor`` had no git check, ``update`` ignores untracked files). Now the hook runs as ``python -I -B``
+existed, ``doctor`` had no git check, ``update`` ignores untracked files). Now the hook runs as ``python -I -B -S``
 (the settings, OD30-7) and ``harness init --check`` (so ``doctor`` and ``update``) compares the hook with ``git show
 HEAD:scripts/hooks/b1500_guard.py`` and flags every other file in ``scripts/hooks/``; ``doctor`` also lists changed
 and untracked files of the clone (``clone files``: WARN on backend visa).

@@ -3,7 +3,7 @@
 OD21-6 (v2.1 plan §9; WP21.5: the three step-ledger commands ``bringup next|done|check``) to ``.claude/settings.json``,
 the owner decision of 2026-11-27 (WP21.9: the four exact read-only ``doctor`` lines; ``--wgfmu-session`` still
 asks) to ``.claude/settings.json``, and OD30-7 (plan-v3 §8; committed by WP30.25) to both: the guard hook run as
-``python -I -B``, edits of ``scripts/hooks/``, ``validation/hw/`` and ``tests/fixtures/hw/`` and ``bringup check
+``python -I -B -S``, edits of ``scripts/hooks/``, ``validation/hw/`` and ``tests/fixtures/hw/`` and ``bringup check
 --repair-tail`` denied, OD-5's ``manual *`` narrowed to ``search|page|toc|status``, and the ``.exe``, ``uv run
 --frozen`` and ``env`` spellings of the human-only commands forbidden for Codex.
 
@@ -161,7 +161,7 @@ def test_claude_settings_carry_the_od30_7_lines() -> None:
     assert sorted(rule for rule in perms["allow"] if " manual " in rule) == sorted(MANUAL_ALLOW)
     (hook,) = [h for entry in settings["hooks"]["PreToolUse"] for h in entry["hooks"]]
     script = next(i for i, arg in enumerate(hook["args"]) if arg.endswith("b1500_guard.py"))
-    assert hook["args"][:script] == ["run", "--no-project", "python", "-I", "-B"]
+    assert hook["args"][:script] == ["run", "--no-project", "python", "-I", "-B", "-S"]
 
 
 def test_codex_rules_forbid_the_configuration_bootstrap() -> None:
@@ -191,7 +191,7 @@ def test_the_code_expects_exactly_the_documented_change_set() -> None:
     for line in [*OD5_ALLOW, *OD21_6_ALLOW, *DOCTOR_ALLOW, *OD5_DENY, *OD30_7_DENY]:
         assert f'"{line}"' in section, line
     assert "OD21-6" in section and "2026-11-27" in section and "--wgfmu-session" in section
-    assert "OD30-7" in section and '"-I", "-B"' in section
+    assert "OD30-7" in section and '"-I", "-B", "-S"' in section
     for prefix in OD5_FORBIDDEN:
         assert json.dumps(prefix) in section, prefix
     for launcher in ('["b1500", "b1500.exe"]', '["uv", "uv.exe"], "run", "--frozen"', '"env", ["b1500", "b1500.exe"]'):

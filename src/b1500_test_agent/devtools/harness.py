@@ -14,7 +14,7 @@ exactly the nine other ``mcp__b1500__*`` tools plus the read-only ``uv run b1500
 ``bringup status|propose-station|capture|record`` commands of OD-5 (its ``manual *`` narrowed by OD30-7), the three
 step-ledger commands ``uv run b1500 bringup next|done|check`` of OD21-6 and the four exact read-only ``uv run b1500
 doctor`` checks of the owner decision of 2026-11-27, ``ask`` exactly ``run_confirmed_plan``, the deny rules incl.
-``config init|adopt`` and the OD30-7 lines, the ``PreToolUse`` guard hook run by ``python -I -B``),
+``config init|adopt`` and the OD30-7 lines, the ``PreToolUse`` guard hook run by ``python -I -B -S``),
 ``.codex/rules/b1500.rules`` (``forbidden`` for ``fault``, ``run --confirm``, ``config init`` and ``config adopt``
 after every launcher spelling of ``LAUNCHERS``: ``b1500`` and ``uv run b1500`` of OD-5, the ``.exe``, ``uv run
 --frozen`` and ``env`` spellings of OD30-7) and ``scripts/hooks/b1500_guard.py``: byte for byte the committed hook
@@ -57,7 +57,7 @@ CLAUDE_SETTINGS = ".claude/settings.json"
 CODEX_RULES = ".codex/rules/b1500.rules"
 GUARD_HOOK = "scripts/hooks/b1500_guard.py"
 HOOK_DIR = "scripts/hooks"
-HOOK_PYTHON_FLAGS = ("-I", "-B")
+HOOK_PYTHON_FLAGS = ("-I", "-B", "-S")
 """The interpreter flags the guard hook runs with (OD30-7 (1)): ``-I`` isolated (the script's folder, the user site
 and ``PYTHON*`` variables are ignored, so a file beside the hook cannot shadow the standard library), ``-B`` no
 bytecode written."""

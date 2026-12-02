@@ -87,11 +87,12 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
         (lambda s: s["permissions"]["deny"].remove("Edit(scripts/hooks/**)"), "deny lacks"),
         (lambda s: s["permissions"]["deny"].remove("Edit(validation/hw/**)"), "deny lacks"),
         (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 manual *)"), "allow must be exactly"),
-        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-I"), "must run as python -I -B"),
-        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-B"), "must run as python -I -B"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-I"), "must run as python -I -B -S"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-B"), "must run as python -I -B -S"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-S"), "must run as python -I -B -S"),
         (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0].update(
             command="python", args=["-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py", "-I"]),
-         "must run as python -I -B"),
+         "must run as python -I -B -S"),
     ],
 )
 def test_settings_check_detects_weakening(mutate: Callable[[dict], object], fragment: str) -> None:

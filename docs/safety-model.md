@@ -743,8 +743,9 @@ used.
   counts only with a reviewed record whose digest matches (R-REC-01; a forged record is still a record, the human's
   commit review and `b1500 dev recipe-check` are its backstop); `b1500 doctor` lists every changed or untracked file
   outside `work/`, `data/` and `config/local/` (`clone files`, WARN on backend visa), and `harness init --check`,
-  `doctor` and `update` compare the guard hook with the committed one. The Python environment the hook runs in
-  (`.venv`, git-ignored) is outside these checks: a `.pth` file planted in its `site-packages` still runs.
+  `doctor` and `update` compare the guard hook with the committed one. The hook runs as `python -I -B -S` (owner
+  decision 2026-12-02): `-S` skips the `site` module, so a `.pth` file planted in an environment's `site-packages`
+  does not run inside the hook either.
 
 **Remaining mitigations.** The separate confirmation tool and the server-checked summary echo; the hard-limit code
 ceiling; the human-only commands' own check (`b1500 fault clear`, `run --confirm`, `config init|adopt` refuse without
@@ -769,7 +770,7 @@ CLI-written ledger under `data/state/bringup/`, which agents can never edit) and
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
 for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
 settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures
-`tests/fixtures/hw/**` (OD30-7), and runs `scripts/hooks/b1500_guard.py` as `python -I -B` (isolated: no file beside
+`tests/fixtures/hw/**` (OD30-7), and runs `scripts/hooks/b1500_guard.py` as `python -I -B -S` (isolated: no file beside
 it can stand in for a standard-library module) before every shell or file-editing call. The hook itself is checked:
 it must equal the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and be the only file in
 `scripts/hooks/`. The hook fails closed (`onFailure: block`, Claude Code 2.1.295 or later): if it cannot run (for

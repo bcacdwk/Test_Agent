@@ -34,17 +34,29 @@ the standard errors from the Jacobian. A ``tau`` beyond 3x the last time or a ``
 (poorly constrained). Trust as every method: untrusted points refuse the call unless ``force``; limited (``C``/``T``)
 points are excluded and counted.
 
-``time_to_breakdown`` (definition): the time to dielectric breakdown under constant stress from the stressed
-terminal's current ``y`` (default as ``sampling_summary``). The breakdown sample is the first sample (in ``t_s``
-order) that reports compliance on ``y`` (status ``C``: the stress source current-limited by the breakdown path),
-or whose |I| is at least ``jump_factor`` (default 10) x the median |I| of the ``window`` (default 5) samples before
-it (a hard breakdown below the compliance), or reaches ``i_bd_a`` when given. ``t_bd`` = its ``t_s``: the breakdown
-happened after the previous sample, so the resolution is one sampling interval (``fit.t_prev_s``,
-``fit.resolution_s``); a breakdown at the very first sample is flagged (the site may have been broken before the
-stress). ``classification`` ``breakdown``; with no breakdown sample the result is the last time with
-``bound="lower"`` and ``classification`` ``no_breakdown`` (a right-censored life for ``weibull_fit``). ``fit`` also
-holds the current before and at breakdown and the criterion (1 compliance, 2 jump, 3 threshold). Untrusted points
-before the breakdown sample refuse the call unless ``force``; points after it are ignored (post-breakdown data).
+``time_to_breakdown`` (definition): the time to dielectric breakdown under constant stress from the stressed terminal's
+current ``y`` (default as ``sampling_summary``). The breakdown sample is the first sample (in ``t_s`` order) that
+reports compliance on ``y`` (criterion 1, status ``C``: the stress source current-limited by the breakdown path), or
+reaches ``i_bd_a`` when given (criterion 3), or starts a **current jump** (criterion 2, a hard breakdown below the
+compliance): its |I| is at least ``jump_factor`` (default 10) x the reference level ``m`` (the median |I| of the
+``window``, default 5, trusted samples before it), exceeds ``m`` by more than ``JUMP_SIGMAS`` x the noise scale of the
+trusted samples before it, and the jump **persists**: the next ``JUMP_PERSIST`` - 1 samples that are not untrusted meet
+both bounds too (a compliance sample counts as high). The noise scale is the robust noise estimate of the trusted
+samples before the jump (``quality.noise_sigma``, 0 with fewer than ``quality.MIN_NOISE_POINTS``), at least their
+reading resolution (the smallest step between their distinct values: the least significant digit of a fixed range); a
+history of one value has no resolution: a constant non-zero level leaves the ratio to decide, a history of exact zeros
+takes the resolution of the whole record. So the test works on auto-ranged (continuous) and fixed-range (quantized,
+exact-zero) readings alike, and a median of a few noise samples (far below the noise) no longer makes a 2-3 sigma sample
+a "10x jump". A record that is noise-dominated as a whole (``quality.signal_to_noise`` between 0 and ``MIN_SNR``: no
+current above the floor anywhere) has no jump test: only compliance and ``i_bd_a`` count, with a warning (a record whose
+noise is not estimable, quantized readings, keeps the test against its resolution); a jump that the record ends before
+confirming is named in a warning. ``t_bd`` = the breakdown sample's ``t_s``: the breakdown happened after the previous
+sample, so the resolution is one sampling interval (``fit.t_prev_s``, ``fit.resolution_s``); a breakdown at the very
+first sample is flagged (the site may have been broken before the stress). ``classification`` ``breakdown``; with no
+breakdown sample the result is the last time with ``bound="lower"`` and ``classification`` ``no_breakdown`` (a
+right-censored life for ``weibull_fit``). ``fit`` also holds the current before and at breakdown, the criterion and, for
+a jump, the reference level ``i_ref_a`` and the noise scale ``noise_a``. Untrusted points before the breakdown sample
+refuse the call unless ``force``; points after it are ignored (post-breakdown data).
 
 ``weibull_fit`` (library helper, not an ``analyze_run`` method: it reads a list of runs, e.g. one TDDB run per site
 at one stress): ``time_to_breakdown`` of each run (options passed through), then the two-parameter Weibull
@@ -100,6 +112,7 @@ from b1500_test_agent.analysis.plots import (
     figure_png,
     new_figure,
 )
+from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma, signal_to_noise
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
 
@@ -503,6 +516,32 @@ def sampling_summary(
 
 BD_COMPLIANCE, BD_JUMP, BD_THRESHOLD = 1, 2, 3
 
+JUMP_SIGMAS = MIN_SNR
+"""A breakdown jump exceeds the reference level by more than this many noise scales: the margin at which a response
+counts as signal at all (``quality.MIN_SNR``). TODO(verify)[L9.A7]: the pre-breakdown noise of the lab's films."""
+
+JUMP_PERSIST = 3
+"""Samples (the jump sample and the next two) that must all stay high: a hard breakdown is permanent, one or two
+high samples are a spike or a telegraph event. TODO(verify)[L9.A7]: the post-breakdown current of the lab's films."""
+
+
+def _resolution(values: np.ndarray) -> float:
+    """Smallest positive step between the distinct values (0 with fewer than two)."""
+    levels = np.unique(values)
+    return float(np.min(np.diff(levels))) if levels.size >= 2 else 0.0
+
+
+def _noise_scale(history: np.ndarray, record_resolution: float) -> float:
+    """Noise scale of the trusted samples before a jump candidate (module docstring)."""
+    sigma = noise_sigma(history) or 0.0
+    if np.unique(history).size >= 2:
+        return max(sigma, _resolution(history))
+    return record_resolution if history.size and history[0] == 0 else sigma
+
+
+def _high(value: float, status: str, reference: float, scale: float, jump_factor: float) -> bool:
+    return status == "C" or (abs(value) >= jump_factor * reference and abs(value) - reference > JUMP_SIGMAS * scale)
+
 
 @validate_call(config=_CALL_CONFIG)
 def time_to_breakdown(
@@ -529,7 +568,18 @@ def time_to_breakdown(
     levels = trust_levels(table, policy, columns=[y]).to_numpy()[order]
     finite = np.isfinite(t) & np.isfinite(values)
     magnitude = np.abs(values)
+    usable = finite & (levels == "ok")
+    record = values[usable]
+    record_snr = signal_to_noise(record, noise_sigma(record))
+    jump_test = record_snr is None or record_snr == 0.0 or record_snr >= MIN_SNR
+    record_resolution = _resolution(record)
+    notes: list[str] = []
+    if not jump_test:
+        notes.append(f"{y} is at its noise floor over the whole record (range {record_snr:.1f}x the noise estimate, "
+                     f"< {MIN_SNR:g}): a current jump cannot be told from noise, so only the compliance and the "
+                     "threshold (i_bd_a) criteria count.")
     found: tuple[int, int] | None = None
+    jump_fit: dict[str, float] = {}
     history: list[float] = []
     for position in range(t.size):
         if not finite[position]:
@@ -540,13 +590,22 @@ def time_to_breakdown(
         if i_bd_a is not None and magnitude[position] >= i_bd_a and levels[position] != "untrusted":
             found = (position, BD_THRESHOLD)
             break
-        if len(history) >= window and levels[position] != "untrusted":
-            reference = float(np.median(history[-window:]))
-            if reference > 0 and magnitude[position] >= jump_factor * reference:
-                found = (position, BD_JUMP)
-                break
+        if jump_test and len(history) >= window and levels[position] != "untrusted":
+            reference = float(np.median(np.abs(history[-window:])))
+            if magnitude[position] >= jump_factor * reference:
+                scale = _noise_scale(np.asarray(history), record_resolution)
+                if _high(values[position], "N", reference, scale, jump_factor):
+                    later = [k for k in range(position + 1, t.size) if finite[k] and levels[k] != "untrusted"]
+                    later = later[:JUMP_PERSIST - 1]
+                    if len(later) < JUMP_PERSIST - 1:
+                        notes.append(f"a current jump at {t[position]:.6g} s is not confirmed: the record ends within "
+                                     f"{JUMP_PERSIST} samples of it.")
+                    elif all(_high(values[k], status[k], reference, scale, jump_factor) for k in later):
+                        found = (position, BD_JUMP)
+                        jump_fit = {"i_ref_a": reference, "noise_a": scale}
+                        break
         if levels[position] == "ok":
-            history.append(float(magnitude[position]))
+            history.append(float(values[position]))
     end = found[0] if found is not None else t.size
     before = levels[:end] == "untrusted"
     excluded = {"after_breakdown": int(t.size - end - 1)} if found is not None and t.size - end - 1 > 0 else {}
@@ -565,17 +624,17 @@ def time_to_breakdown(
         return out.ok("t_bd", float(t[last]), "s", excluded=excluded, points_used=used, bound="lower",
                       classification="no_breakdown",
                       fit={"t_last_s": float(t[last]), "i_last_a": float(values[last])},
-                      warnings=[f"no breakdown within {t[last]:.6g} s: the life is longer (right-censored)."])
+                      warnings=[f"no breakdown within {t[last]:.6g} s: the life is longer (right-censored).", *notes])
     position, criterion = found
     previous = np.flatnonzero(finite[:position])
     t_prev = float(t[previous[-1]]) if previous.size else 0.0
     fit = {"criterion": float(criterion), "t_prev_s": t_prev, "resolution_s": float(t[position]) - t_prev,
-           "i_at_bd_a": float(values[position])}
+           "i_at_bd_a": float(values[position]), **jump_fit}
     if previous.size:
         fit["i_before_bd_a"] = float(values[previous[-1]])
     if history:
-        fit["i_initial_a"] = float(history[0])
-    warnings = [] if previous.size else [(
+        fit["i_initial_a"] = abs(history[0])
+    warnings = list(notes) if previous.size else [*notes, (
         "breakdown at the first sample: the site may have been broken or leaky before the stress (check it with a "
         "low-voltage leakage measurement); t_bd is at most this time.")]
     return out.ok("t_bd", float(t[position]), "s", excluded=excluded, points_used=used, classification="breakdown",

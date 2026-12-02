@@ -79,7 +79,7 @@ def test_compliance_stops_the_host_loop(world: World) -> None:
     assert record.tier == "ok"
     result = run(executor, record.plan_id)
     assert result.ok and result.outcome == "completed_with_flags", result.message
-    assert result.quality_verdict == "untrusted" and result.status_counts["C"] == 1
+    assert result.quality_verdict == "limited" and result.status_counts["C"] == 1  # a compliance stop
     manifest = load_run(result.run_id, data_root=world.data).manifest
     assert manifest.kind_result["steps_done"] == 1 and manifest.kind_result["stopped_early"] is True
     assert "3 step(s) were not run" in str(manifest.kind_result["stop_reason"])

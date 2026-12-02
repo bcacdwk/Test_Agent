@@ -16,13 +16,19 @@ structure below 100 Ohm (a metal line, two probes on one pad) reaches the compli
   that bound is at most ``r_short_ohm``; or a fitted R ≤ ``r_short_ohm``. A compliance stop with a bound above
   ``r_short_ohm`` cannot be classified → ``failed`` (raise the compliance or lower |V| within the card's limits).
 - ``open``: the current is noise-dominated (range < ``MIN_SNR`` x noise; the probe measures only the noise floor) →
-  R ≥ ΔV / (``MIN_SNR`` x noise), reported as that lower bound (``bound="lower"``); or a fitted R ≥ ``r_open_ohm``.
+  R ≥ ΔV / (``MIN_SNR`` x noise), reported as that lower bound (``bound="lower"``); or, when no noise estimate can be
+  made (fewer than ``quality.MIN_NOISE_POINTS`` points, or readings quantized so that the noise is not estimable),
+  the fitted conductance is not resolved: |G| ≤ ``MIN_SNR`` x its standard error (from the fit residual, n - 2
+  degrees of freedom) → R ≥ 1 / (``MIN_SNR`` x standard error), the same lower bound; or a fitted R ≥
+  ``r_open_ohm``. Readings that do not change at all over the sweep resolve no conductance → ``failed`` (open, or a
+  range far above the current).
 - ``in_range``: otherwise.
 
 Trust: as every method (``mosfet.py`` docstring), except that the dummy rows after a compliance abort count as
 ``aborted`` (they carry no data), the compliance point itself is the evidence for ``short`` and a noise-dominated
 current is the evidence for ``open`` (not a refusal). Any other untrusted point refuses the call unless ``force``.
-A non-positive fitted conductance with a clean signal → ``failed`` (not a resistor: check the wiring).
+A non-positive fitted conductance with a clean signal (resolved above its noise or its standard error) →
+``failed`` (not a resistor: check the wiring).
 
 **Four-wire resistance** (``kelvin_resistance``; force current, sense voltage, ``resistor.kelvin_4w``; the source
 of knowledge file ``03-probe-station-wiring.md`` section "Four-wire resistance", change both together): a
@@ -59,7 +65,7 @@ from b1500_test_agent.analysis.common import (
 )
 from b1500_test_agent.analysis.dataset import RunData, Segment, parse_value_column
 from b1500_test_agent.analysis.mosfet import MIN_R2
-from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma
+from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma, not_estimable
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy
 
@@ -127,13 +133,27 @@ def resistance(
     offset_fit = {"v_offset": -intercept / slope} if slope != 0 else {}
     offset = out.ok("offset_current", intercept, "A", excluded=excluded, points_used=int(xs.size), window=window,
                     fit=offset_fit)
-    if sigma and float(np.ptp(ys)) / sigma < MIN_SNR:
+    noise_known = sigma is not None and sigma > 0 and not_estimable(ys, sigma) is None
+    if sigma is not None and noise_known and float(np.ptp(ys)) / sigma < MIN_SNR:
         snr = float(np.ptp(ys)) / sigma
         lower = span / (MIN_SNR * sigma)
         return [out.ok("resistance", lower, "Ohm", excluded=excluded, points_used=int(xs.size), window=window,
                        bound="lower", classification="open", fit={"noise_a": sigma, "snr": snr},
                        warnings=[(f"{y} is at the noise floor (range {snr:.1f}x the noise estimate): open, R >= "
                                  f"{lower:.3g} Ohm. Check the probe landing.")]), offset]
+    if not noise_known:
+        se = slope_standard_error(xs, ys, slope, intercept)
+        if se == 0 and float(np.ptp(ys)) == 0:
+            return [out.failed("resistance", "Ohm", f"Every reading of {y} is the same over the sweep: no conductance "
+                               "is resolved (open, or a range far above the current: measure on a lower range).",
+                               excluded=excluded)]
+        if abs(slope) <= MIN_SNR * se:
+            lower = 1.0 / (MIN_SNR * se)
+            return [out.ok("resistance", lower, "Ohm", excluded=excluded, points_used=int(xs.size), window=window,
+                           bound="lower", classification="open", fit={"conductance": slope, "conductance_se": se},
+                           warnings=[(f"{y} resolves no conductance: |G| = {abs(slope):.3g} S is within {MIN_SNR:g}x "
+                                      f"its standard error {se:.3g} S ({xs.size} points, no noise estimate): open, "
+                                      f"R >= {lower:.3g} Ohm. Check the probe landing.")]), offset]
     if slope <= 0:
         return [out.failed("resistance", "Ohm", f"Non-positive conductance {slope:.3g} S with a clean signal: not a "
                            "resistor (check the wiring and the pin map).", excluded=excluded)]
@@ -149,6 +169,16 @@ def resistance(
         out.ok("linearity_r2", r2, "1", excluded=excluded, points_used=int(xs.size), window=window),
         offset,
     ]
+
+
+def slope_standard_error(x: np.ndarray, y: np.ndarray, slope: float, intercept: float) -> float:
+    """Standard error of a least-squares slope: the residual standard deviation (n - 2 degrees of freedom) over
+    sqrt(sum((x - mean x)^2)); 0 for a perfect fit or fewer than three points."""
+    if x.size < 3:
+        return 0.0
+    residual = y - (intercept + slope * x)
+    spread = float(np.sum((x - x.mean()) ** 2))
+    return float(np.sqrt(np.sum(residual**2) / (x.size - 2) / spread)) if spread > 0 else 0.0
 
 
 def kelvin_columns(d: RunData, x: str | None, y: str | None) -> tuple[str, str]:

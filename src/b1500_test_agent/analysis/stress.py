@@ -14,10 +14,13 @@ Definitions (the single source of the section "Stress-measure analysis" of knowl
   stress reads used by the fits (the reference read is always used).
 - **Per-read quantity** ``X``: ``vth`` = the threshold voltage of a staircase read (x default ``gate_V``, y default
   ``drain_I``, segment ``fwd``) by the ``mosfet.py`` method ``vth_method``: ``constant_current`` (default; ``i_crit_a``
-  x ``w_over_l``, 100 nA by default as in ``mosfet.py``, log10|Id| interpolated) or ``linear_extrapolation`` (max-gm
-  tangent minus Vd/2, Vd from the plan parameter ``vd``); ``id``/``ig`` = the current ``y`` at the read: the mean of a
-  spot read's trusted samples, or the value of a staircase read at ``x = at_v`` (linear interpolation between the
-  bracketing trusted points; a read that does not sweep ``x`` has no ``vth``). Each read is judged like the method it
+  x ``w_over_l``, 100 nA by default as in ``mosfet.py``, log10|Id| interpolated) or ``linear_extrapolation`` (the
+  max-gm tangent's gate-voltage intercept Vg0 = Vth + Vd/2: every read has the same read bias, so the Vd/2 term
+  cancels in the shift and no drain-bias parameter is needed; the reference value in ``fit`` (``x0``,
+  ``vth0_v``) and a relative change are that intercept);
+  ``id``/``ig`` = the current ``y`` at the read: the mean of a spot read's trusted samples, or the value of a
+  staircase read at ``x = at_v`` (linear interpolation between the bracketing trusted points; a read that does not
+  sweep ``x`` has no ``vth``). Each read is judged like the method it
   uses: untrusted points refuse that read unless ``force`` (forced reads are flagged); limited (``C``/``T``) points
   never enter. A refused or failed read drops out with a warning; a refused or failed reference read refuses or fails
   every result.
@@ -172,7 +175,7 @@ def _vth(d: RunData, read: Read, *, method: VthMethod, i_crit_a: float, w_over_l
         found = vth_constant_current(sub, i_crit_a=i_crit_a, w_over_l=w_over_l, force=force, x=x, y=y,
                                      criteria=policy)
     else:
-        found = vth_linear_extrapolation(sub, force=force, x=x, y=y, criteria=policy)
+        found = vth_linear_extrapolation(sub, subtract_half_vd=False, force=force, x=x, y=y, criteria=policy)
     if found.value is None:
         return Value(None, why=found.error or found.outcome, refused=found.outcome == "refused")
     return Value(float(found.value), forced=found.forced_on_untrusted, warnings=list(found.warnings))

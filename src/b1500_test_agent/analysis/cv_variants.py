@@ -67,6 +67,7 @@ from b1500_test_agent.analysis.common import (
     excluded_counts,
     peak_index,
     policy_params,
+    reference_check,
     trust_policy,
     window_of,
 )
@@ -433,6 +434,7 @@ def cv_pulsed_vs_dc(d: RunData, *, reference: RunData, freq_hz: float | None = N
                     criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
     """Pulsed against DC C-V (module docstring): ``delta_vfb`` (V), ``cox_ratio`` and ``c_ratio_inversion`` (1)."""
     names: list[tuple[str, Unit]] = [("delta_vfb", "V"), ("cox_ratio", "1"), ("c_ratio_inversion", "1")]
+    provenance = reference_check("cv_pulsed_vs_dc", d, reference)
     for run in (d, reference):
         if len(pd.unique(run.table[DC_V])) < 2 * 3:
             raise InvalidInputError(f"cv_pulsed_vs_dc compares two C-V (DC bias) sweeps; run {run.run_id} "
@@ -443,6 +445,7 @@ def cv_pulsed_vs_dc(d: RunData, *, reference: RunData, freq_hz: float | None = N
     dc = load_curve(reference, policy, freq_hz=freq, segment="fwd" if reference.has_segments else None, rs_ohm=0.0)
     out = Results("cv_pulsed_vs_dc", {"reference_run": reference.run_id, "freq_hz": freq, "acc_frac": acc_frac,
                                       "force": force, "trust_policy": policy_params(policy)})
+    out.warnings.extend(provenance)
     excluded = excluded_counts(pd.concat([pulsed.rows.reasons, dc.rows.reasons]))
     problems = pulsed.problems + [f"reference {p}" for p in dc.problems]
     if problems and not force:

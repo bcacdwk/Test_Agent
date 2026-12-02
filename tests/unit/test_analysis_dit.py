@@ -120,7 +120,8 @@ def test_high_low_refusals_and_failures() -> None:
     assert all(r.outcome == "refused" for r in dit_high_low(bad, reference=hf_run(), criteria=CRITERIA))
     forced = dit_high_low(bad, reference=hf_run(), force=True, criteria=CRITERIA)
     assert one(forced, "dit_mid").forced_on_untrusted
-    no_area = dit_high_low(qscv_run(geometry=DutGeometry(tox_nm=5.0)), reference=hf_run())
+    no_area_profile = DutGeometry(tox_nm=5.0)
+    no_area = dit_high_low(qscv_run(geometry=no_area_profile), reference=hf_run(geometry=no_area_profile))
     assert all(r.outcome == "refused" and "area_um2" in (r.error or "") for r in no_area)
     short = dit_high_low(qscv_run(start=2.0, stop=0.0), reference=hf_run())  # never reaches flatband
     assert all(r.outcome == "failed" and "flatband" in (r.error or "") for r in short)

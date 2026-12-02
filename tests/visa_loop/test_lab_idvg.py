@@ -102,7 +102,7 @@ def test_status_letters_survive_where_the_lab_parser_drops_them(world: VisaWorld
     service = world.service(bus)
     validation = service.validate_plan(**LAB_IDVG_REQUEST)
     result = service.run_confirmed_plan(validation.plan_id, summary=validation.summary)
-    assert result.outcome == "completed_with_flags" and result.quality_verdict == "untrusted", result.message
+    assert result.outcome == "completed_with_flags" and result.quality_verdict == "limited", result.message
     assert result.status_counts["C"] == 1 and result.status_counts["V"] > 0
     assert result.cleanup_verified == "lop"
 

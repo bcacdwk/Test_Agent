@@ -17,7 +17,14 @@ Two-run methods (blueprint v2 2.9 ``analyze_run`` ``options.reference_run``; WP7
 keyword ``reference`` (a ``RunData``) is offered the option ``reference_run`` (a run id) instead; ``run`` loads that
 run with ``load_reference`` (the service passes one that only accepts finished runs of its data root) or, without one,
 ``load_run`` from the data root that holds ``data`` (the ``runs/`` folder above its run folder), and passes it as
-``reference``. A missing or unknown ``reference_run`` is ``InvalidInputError``.
+``reference``. A missing or unknown ``reference_run`` is ``InvalidInputError``, and so is a reference from another
+backend or with another DUT geometry (``common.reference_check``: the two runs are not one device on one backend, so
+the result is SIMULATED exactly when the analysed run is); a different DUT profile, pin map or DUT instance adds a
+warning to every result.
+
+Quality verdict: ``primary_columns`` names the run's analysed response, the default response column of every method
+that refuses a response at its noise floor (``NOISE_GATED``) and applies to the run's recipe by name; the
+``quality_report`` method passes it to ``assess_quality`` (as the run's ``quality.json`` does).
 
 File methods (output ``files``, WP7.7): ``export_spice_netlist`` returns a ``SpiceExport`` (text files plus results)
 that the server stores under the run folder's ``analysis/`` (``RunFolder.add_export``), like the PNGs of a
@@ -37,6 +44,7 @@ from typing import Any, Literal, get_args
 from pydantic import ValidationError
 
 from b1500_test_agent.analysis.charge_pumping import charge_pumping
+from b1500_test_agent.analysis.common import reference_check
 from b1500_test_agent.analysis.cv import (
     cv_cox,
     cv_doping_profile,
@@ -54,7 +62,7 @@ from b1500_test_agent.analysis.cv_variants import (
     cv_pulsed_vs_dc,
 )
 from b1500_test_agent.analysis.dataset import RunData, load_run
-from b1500_test_agent.analysis.diode import diode_fit, forward_voltage
+from b1500_test_agent.analysis.diode import diode_fit, forward_voltage, iv_columns
 from b1500_test_agent.analysis.dit import dit_conductance, dit_high_low
 from b1500_test_agent.analysis.fefet import memory_window
 from b1500_test_agent.analysis.floor import zero_floor
@@ -194,13 +202,19 @@ class AnalysisMethod:
                 f"{self.name} does not apply to run {data.run_id} (recipe {recipe_id}, kind {kind}); it applies to "
                 f"recipes {list(self.recipes)} of kinds {list(self.kinds)}."
             )
+        provenance: list[str] = []
         if self.two_run:
             opts["reference"] = _reference(self.name, data, opts.pop(REFERENCE_OPTION, None), load_reference)
+            provenance = reference_check(self.name, data, opts["reference"])
         try:
             out = self.fn(data, criteria=criteria, **opts)
         except ValidationError as exc:
             raise InvalidInputError(f"Invalid options for {self.name}: {exc}") from exc
-        return [out] if isinstance(out, ExtractionResult) else out
+        out = [out] if isinstance(out, ExtractionResult) else out
+        if provenance and isinstance(out, list):
+            out = [r.model_copy(update={"warnings": [*r.warnings, *(w for w in provenance if w not in r.warnings)]})
+                   for r in out]
+        return out
 
 
 def _reference(method: str, data: RunData, run_id: Any, load_reference: ReferenceLoader | None) -> RunData:
@@ -217,7 +231,7 @@ def _reference(method: str, data: RunData, run_id: Any, load_reference: Referenc
 
 
 def _quality_report(d: RunData, *, criteria: TrustPolicy | None = None) -> QualityReport:
-    return assess_quality(d, criteria)
+    return assess_quality(d, criteria, primary=primary_columns(d))
 
 
 def _method(name: str, output: MethodOutput, fn: Callable[..., Any], summary: str, recipes: tuple[str, ...],
@@ -231,7 +245,7 @@ _METHODS = [
     AnalysisMethod(
         name="quality_report", output="quality_report", fn=_quality_report, families=_TABLES,
         summary="Status-letter counts, trust fractions, noise and SNR per measured column; verdict ok|limited|"
-                "untrusted.",
+                "untrusted (limited also for a compliance stop or an analysed response at its noise floor).",
     ),
     AnalysisMethod(
         name="vth_linear_extrapolation", output="extraction", fn=vth_linear_extrapolation,
@@ -441,6 +455,41 @@ _METHODS += [
 
 ANALYSIS_METHODS: Mapping[str, AnalysisMethod] = MappingProxyType({m.name: m for m in _METHODS})
 """All analysis methods by name (implemented and declared)."""
+
+NOISE_GATED = frozenset({
+    "vth_linear_extrapolation", "vth_constant_current", "vth_max_gm", "subthreshold_swing", "gm_max", "ion_ioff",
+    "output_metrics", "dibl", "body_effect", "memory_window", "diode_fit", "forward_voltage", "compact_model_fit",
+    "model_compare", "export_spice_netlist",
+})
+"""Methods that refuse a response which is no signal above its noise (``common.Rows.problems``): their default
+response column is the run's analysed response (``primary_columns``). Classifying methods (``resistance``,
+``leakage_at``, ``zero_floor``), time series and the noise methods read a floor as a result instead."""
+
+
+def _response(method: AnalysisMethod, d: RunData) -> str | None:
+    """The measured column ``method`` reads as its response by default (its ``y`` default, or the I-V columns of the
+    diode methods: the measured one of the two), ``None`` when the run has none."""
+    default = inspect.signature(method.fn).parameters["y"].default
+    if isinstance(default, str):
+        column: str | None = default
+    else:
+        try:
+            x, y = iv_columns(d, None, None, method.name)
+        except InvalidInputError:
+            return None
+        column = y if y in d.measured_columns else x
+    return column if column in d.measured_columns else None
+
+
+def primary_columns(d: RunData) -> list[str]:
+    """The run's analysed response (quality verdict, ``assess_quality(primary=...)``): the default response column of
+    every ``NOISE_GATED`` method that applies to the run's kind and names its recipe (not through a pattern such as
+    ``generic.*``: a generic run has no defined response), in table order."""
+    recipe_id, kind = d.manifest.recipe_id, d.manifest.plan.kind
+    found = {column for name in NOISE_GATED
+             if recipe_id in (method := ANALYSIS_METHODS[name]).recipes and method.applies_to(recipe_id, kind)
+             and (column := _response(method, d)) is not None}
+    return [c for c in d.measured_columns if c in found]
 
 
 def methods_for(family: RecipeFamily) -> list[AnalysisMethod]:

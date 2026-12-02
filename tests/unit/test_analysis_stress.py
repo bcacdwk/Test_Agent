@@ -16,7 +16,7 @@ from b1500_test_agent.analysis import ANALYSIS_METHODS, bti_power_law, degradati
 from b1500_test_agent.analysis.dataset import with_trust
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, Quantity
-from tests.unit.analysis_helpers import linear_region_id, run_of, subthreshold_id
+from tests.unit.analysis_helpers import VD, linear_region_id, run_of, subthreshold_id
 
 pytestmark = pytest.mark.smu
 
@@ -135,10 +135,12 @@ def test_a_limited_read_point_never_enters_the_threshold() -> None:
 
 def test_linear_extrapolation_gives_the_same_shift() -> None:
     """Linear-region curves (``linear_region_id``: exactly linear above Vth + Vd): the max-gm tangent intercept shifts
-    with the curve, so the extrapolated Vth recovers the power law too."""
+    with the curve, so the extrapolated Vth recovers the power law too. The reads keep their Vd/2 (it cancels in the
+    shift; no drain-bias parameter needed): the reference value is the intercept Vth + Vd/2."""
     table = stress_table(power(0.02, 0.2, TIMES), curve=lambda vg: linear_region_id(vg, vth=0.42))
     out = found(bti_power_law(bti_run(table), vth_method="linear_extrapolation"))
-    assert out["n"].value == pytest.approx(0.2, abs=2e-3) and out["n"].fit["vth0_v"] == pytest.approx(0.42, abs=1e-6)
+    assert out["n"].value == pytest.approx(0.2, abs=2e-3)
+    assert out["n"].fit["vth0_v"] == pytest.approx(0.42 + VD / 2, abs=1e-6)
 
 
 # -- degradation_vs_time ---------------------------------------------------------------------------------------------

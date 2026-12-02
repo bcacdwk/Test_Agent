@@ -22,7 +22,8 @@ together; trust, refusal and the constant-current criterion as in ``mosfet.py``)
   column is used when the run has one), positive for an n- or p-channel device under reverse body bias, plus
   ``vth_vsb0`` (V), the fitted Vth at Vsb = 0; ``fit`` adds every curve's Vth, the Vsb range and r2 (r2 < 0.99 with
   three or more curves: a warning that the square-root law bends over the range).
-- **Refusal**: a curve with untrusted rows or a noise-dominated current has no Vth (refused, unless ``force``); a
+- **Refusal**: a curve with untrusted rows, a current that is no signal above its noise or that rises less than two
+  decades above its noise floor (the transfer gate of ``mosfet.py``) has no Vth (refused, unless ``force``); a
   curve without a crossing has none either (failed). Such curves are left out with a warning; each method needs two
   curves with a Vth (two different |Vd| for DIBL), and a DIBL end curve without one refuses or fails the result.
 
@@ -57,6 +58,7 @@ from b1500_test_agent.analysis.mosfet import (
     PositiveFloat,
     _base_params,
     _cc_crossing,
+    transfer_gate,
 )
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
@@ -105,11 +107,12 @@ def _family_vths(d: RunData, rows: pd.DataFrame, x: str, y: str, step: str, i_cr
         r = analysed_rows(d, x, y, policy, rows=curve)
         if r.size >= 2 and not strictly_monotonic(r.xs):
             raise InvalidInputError(f"{x} is not strictly monotonic within {where}.")
-        problems = r.problems(where)
+        problems, notes = transfer_gate(r, where)
         if problems and not force:
             found.append(_Curve(float(level), None, "refused: " + "; ".join(problems), r.excluded()))
             continue
         out.flag(problems)
+        out.warnings.extend(notes)
         crossing = _cc_crossing(r, i_crit, y, where)
         if isinstance(crossing, str):
             found.append(_Curve(float(level), None, crossing, r.excluded()))

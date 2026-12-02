@@ -259,9 +259,11 @@ class QualityReport(StrictModel):
 
     ``counts`` maps each status letter seen (unknown codes included verbatim) to its number of measured values over
     all measured columns, ``columns`` gives the same counts per measured column; ``points`` is the number of table
-    rows and ``fractions`` the share of rows per trust level (a row takes the worst level of its measured values);
-    ``noise`` holds a robust noise estimate per measured column (in the column's unit) and ``snr`` its signal range
-    over that noise (omitted when the noise estimate is zero); ``verdict`` is the worst row trust level.
+    rows and ``fractions`` the share of rows per trust level (a row takes the worst level of its measured values; the
+    ``aborted`` dummy rows after a compliance stop count as limited); ``noise`` holds a robust noise estimate per
+    measured column (in the column's unit) and ``snr`` its signal range over that noise (0 when the noise of a varying
+    column is not estimable; omitted for a constant column or too few points); ``verdict`` is the worst row trust
+    level, at least ``limited`` when an analysed response column (``noise_floor``) is at its noise floor.
     """
 
     counts: dict[str, Annotated[int, Field(ge=0)]]
@@ -272,6 +274,10 @@ class QualityReport(StrictModel):
     points: Annotated[int, Field(ge=0)] = 0
     columns: dict[str, dict[str, Annotated[int, Field(ge=0)]]] = Field(default_factory=dict)
     snr: dict[str, Annotated[float, Field(ge=0)]] = Field(default_factory=dict)
+    aborted: Annotated[int, Field(ge=0)] = 0
+    """Rows of dummy data after an automatic abort on compliance (``WM 2``): no data, counted as limited."""
+    noise_floor: list[str] = Field(default_factory=list)
+    """Analysed response columns (``primary``) that are noise-dominated or whose noise is not estimable."""
 
 
 class ExtractionResult(StrictModel):

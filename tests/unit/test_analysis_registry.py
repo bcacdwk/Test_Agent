@@ -22,7 +22,7 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.recipe import AnalysisSpec, QualityCriteria, RecipeFamily
-from tests.unit.analysis_helpers import VTH, idvg_table, linear_region_id, manifest
+from tests.unit.analysis_helpers import VTH, idvg_table, linear_region_id, manifest, measured
 from tests.unit.helpers import REPO_ROOT
 
 VG = np.linspace(-1.0, 3.0, 101)
@@ -47,7 +47,7 @@ M10 = {"it_statistics", "psd_welch", "rtn_levels", "plot_psd",  # WP10.5
 
 
 def idvg_run(recipe_id: str = "mosfet.idvg", drain_status: list[str] | None = None) -> RunData:
-    table = idvg_table(VG, linear_region_id(VG), drain_status=drain_status)
+    table = idvg_table(VG, measured(linear_region_id(VG)), drain_status=drain_status)
     return RunData(manifest(recipe_id=recipe_id), table)
 
 

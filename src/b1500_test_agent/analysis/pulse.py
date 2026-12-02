@@ -77,6 +77,7 @@ from b1500_test_agent.analysis.common import (
     analysed_rows,
     interpolate,
     policy_params,
+    reference_check,
     sig,
     sweep_columns,
     trust_policy,
@@ -176,6 +177,7 @@ def pulsed_vs_dc(
     """Pulsed minus DC current (module docstring): ``pulsed_minus_dc``, ``pulsed_over_dc`` at ``v`` and
     ``max_rel_difference`` over the common window."""
     policy = trust_policy(criteria)
+    provenance = reference_check("pulsed_vs_dc", d, reference)
     x, y = sweep_columns(d, x, y if y is not None else _output_current(d, x), "pulsed_vs_dc")
     for column in (x, y):
         if column not in reference.table.columns:
@@ -196,9 +198,6 @@ def pulsed_vs_dc(
     def failed(error: str, excluded: dict[str, int] | None = None) -> list[ExtractionResult]:
         return [out.failed(n, u, error, excluded=excluded or {}) for n, u in zip(names, units, strict=True)]
 
-    if d.manifest.backend != reference.manifest.backend:
-        return failed(f"run {d.run_id} ({d.manifest.backend}) and the reference {reference.run_id} "
-                      f"({reference.manifest.backend}) come from different backends")
     mismatch = _bias_mismatch(d, reference, x, step)
     if mismatch:
         return failed("bias conditions differ between the pulsed run and the reference: " + "; ".join(mismatch))
@@ -246,10 +245,7 @@ def pulsed_vs_dc(
     y_p = at[0]
     y_d = float(np.interp(v, rx[order], ry[order]))
     delta = y_p - y_d
-    warnings: list[str] = []
-    if d.manifest.dut_instance != reference.manifest.dut_instance:
-        warnings.append(f"different DUT instances: {d.manifest.dut_instance!r} vs "
-                        f"{reference.manifest.dut_instance!r}")
+    warnings = provenance
     results = [out.ok("pulsed_minus_dc", delta, unit, excluded=pulsed.excluded(), points_used=int(inside.sum()),
                       window=window, fit={"v": v, "y_pulsed": y_p, "y_dc": y_d, **fit_common}, warnings=warnings)]
     if y_d == 0:

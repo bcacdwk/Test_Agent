@@ -28,17 +28,21 @@ together). Transfer-curve methods default to ``x="gate_V"``, ``y="drain_I"`` and
   which must be a scalar in volts. Missing → ``InvalidInputError`` (pass ``vd=`` or ``subtract_half_vd=False``).
 - **Subthreshold swing** (``subthreshold_swing``, mV/dec): SS = 1000 / |d log10|Id| / dVg| from a straight-line fit
   of log10|Id| against Vg over a sliding window, reported for the window with the smallest SS (the steepest part of
-  the subthreshold region). Window: ``fit_points`` consecutive trusted points, or, with ``decades``, the shortest
-  run of consecutive points whose |Id| spans at least ``decades`` decades. A window counts only when |Id| is non-zero
-  and strictly monotonic in it, grows in the transfer direction and its fit has r2 >= ``min_r2`` (this rejects the
-  noise floor, where log10|Id| scatters).
+  the subthreshold region). Window: from each trusted point, the shortest run of at least ``fit_points`` (default 5)
+  consecutive points whose |Id| spans at least ``decades`` (default 1) decades: on a fine sweep the minimum over
+  many short windows of noisy points is biased low (a selection bias), a decade-wide window is not. A window counts
+  only when |Id| is non-zero and strictly monotonic in it, grows in the transfer direction and its fit has r2 >=
+  ``min_r2`` (this rejects the noise floor, where log10|Id| scatters). ``fit`` reports the window's decade span
+  (``decades``) and the thermionic limit ln(10) kT/q at ``temperature_k`` (default 300 K: 59.5 mV/dec); an SS below
+  it is impossible for a conventional MOSFET and is warned about.
 - **Maximum gm** (``gm_max``, S): gm at the trusted point of maximum |gm| (signed value), with its gate voltage and
   drain current in ``fit``.
 - **Ion/Ioff** (``ion_ioff``): Ion = |Id| at ``v_on``, Ioff = |Id| at ``v_off`` (linear interpolation between the
   bracketing trusted points), on/off ratio = Ion/Ioff. Defaults: ``v_on`` = the sweep end with the larger |Id|,
-  ``v_off`` = the other end. A current at the noise floor (log10|Id| rough around the point, see
-  ``common.floor_limit``) is reported as an upper bound of 3 noise standard deviations (``bound="upper"``; the ratio
-  is then a lower bound).
+  ``v_off`` = the other end. A bias on the curve's off branch (``common.off_branch``: from the low-current end up to
+  the last point within 3 noise standard deviations of zero, the noise estimated over the whole branch) is at the
+  noise floor: its current is reported as the upper bound max(|Id|, 3 noise standard deviations)
+  (``bound="upper"``; the ratio is then a lower bound), also when the reading there is a settling transient.
 - **Output metrics** (``output_metrics``; Id-Vd family, ``x="drain_V"``, ``y="drain_I"``, curves grouped by the
   step column ``step``, default the other varying source voltage, e.g. ``gate_V``): per curve, **Ron** = 1/gd at the
   lowest |Vd| (gd = dId/dVd, local quadratic fit over ``smooth`` points: the deep-linear-region on-resistance incl.
@@ -56,8 +60,14 @@ measured values. Limited (``C``/``T``) and untrusted rows never enter a derivati
 ``points_excluded`` counts them by deciding status letter, rows with missing values as ``missing`` and trusted rows
 outside the window as ``outside_window`` (``points_used`` + excluded = rows of the analysed segment). The extraction
 is **refused** (``outcome="refused"``, ``value=None``) when the analysed segment (curve) contains any untrusted row
-or its trusted response is noise-dominated (range < ``MIN_SNR`` x noise), unless ``force=True``: then the value is
-computed from the trusted rows only and flagged (``forced_on_untrusted=True`` + warning). More limited rows inside
+or its trusted response is no signal above its noise (``quality.noise_problem``: noise-dominated, range <
+``MIN_SNR`` x noise, or a noise level that is not estimable: a zero estimate or fewer than five distinct readings,
+the pattern of readings quantized coarser than the noise), and, for the transfer-curve methods (Vth, SS, gm_max,
+Ion/Ioff, the threshold families), when |Id| rises less than two decades above its noise floor
+(``common.transfer_checks``: 3 noise standard deviations of the off branch, judged when the curve reaches its floor;
+knowledge 01), unless ``force=True``: then the value is computed from the trusted rows only
+and flagged (``forced_on_untrusted=True`` + warning). A transfer curve whose sweep starts at its off end with |Id|
+decaying monotonically from the first point (a settling transient) gets a warning. More limited rows inside
 the window than ``criteria.max_limited_fraction_in_fit`` → warning. Data that do not allow the method (too few
 points, no crossing, no subthreshold region) → ``outcome="failed"``. A refused or failed call returns one result for
 its primary quantity (``output_metrics``: its three quantities). Derived numbers (values, windows, ``fit``) of the
@@ -70,6 +80,7 @@ measurement at the floor.
 from __future__ import annotations
 
 import itertools
+import math
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -77,23 +88,26 @@ import pandas as pd
 from pydantic import AfterValidator, ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import (
+    BOLTZMANN_OVER_Q,
+    ROOM_TEMPERATURE_K,
     Results,
     Rows,
     analysed_rows,
-    floor_limit,
     increasing_with_x,
     interpolate,
     line_fit,
+    off_branch,
     peak_index,
     policy_params,
     require_iv,
     strictly_monotonic,
+    transfer_checks,
     trust_policy,
     varying_sources,
     window_of,
 )
 from b1500_test_agent.analysis.dataset import RunData, Segment, row_reasons, trust_levels
-from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma, signal_to_noise
+from b1500_test_agent.analysis.quality import noise_problem
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import (
     Bound,
@@ -290,9 +304,11 @@ def vth_linear_extrapolation(
     if len(untrusted):
         letters = ", ".join(f"{k}: {v}" for k, v in _excluded(untrusted).items())
         problems.append(f"{len(untrusted)} untrusted point(s) in segment {segment} ({letters})")
-    snr = signal_to_noise(ys, noise_sigma(ys))
-    if snr is not None and snr < MIN_SNR:
-        problems.append(f"{y} is noise-dominated (range {snr:.1f}x the noise estimate, < {MIN_SNR:g})")
+    noisy = noise_problem(ys)
+    if noisy is not None:
+        problems.append(f"{y} in segment {segment} {noisy}")
+    extra, notes = transfer_checks(xs, ys, x, y, f"segment {segment}")
+    problems += extra
     warnings: list[str] = []
     if problems and not force:
         return result(
@@ -302,6 +318,7 @@ def vth_linear_extrapolation(
         )
     if problems:
         warnings.append("Forced on untrusted data: " + "; ".join(problems) + ".")
+    warnings += notes
     forced = bool(problems)
 
     if xs.size >= 2 and not _strictly_monotonic(xs):
@@ -371,6 +388,7 @@ PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Fraction = Annotated[float, Field(gt=0, lt=1)]
 Decades = Annotated[float, Field(gt=0, le=12)]
 MinR2 = Annotated[float, Field(ge=0, le=1)]
+Kelvin = Annotated[float, Field(gt=0, le=1000)]
 WindowPoints = Annotated[int, Field(ge=3, le=101)]
 
 DEFAULT_I_CRIT_A = 1e-7
@@ -389,6 +407,13 @@ def _transfer_rows(d: RunData, x: str, y: str, segment: Segment, policy: TrustPo
 
 def _base_params(policy: TrustPolicy, **options: Any) -> dict[str, Any]:
     return {**options, "trust_policy": policy_params(policy)}
+
+
+def transfer_gate(r: Rows, where: str) -> tuple[list[str], list[str]]:
+    """``(problems, warnings)`` of the analysed rows of a transfer curve: the trust and noise gate
+    (``Rows.problems``) plus ``common.transfer_checks`` (dynamic range above the noise floor, settling transient)."""
+    extra, warnings = transfer_checks(r.xs, r.ys, r.x, r.y, where)
+    return r.problems(where) + extra, warnings
 
 
 @validate_call(config=_CALL_CONFIG)
@@ -410,10 +435,11 @@ def vth_constant_current(
     i_crit = i_crit_a * (w_over_l if w_over_l is not None else 1.0)
     out = Results("vth_constant_current", _base_params(policy, i_crit_a=i_crit_a, w_over_l=w_over_l, i_crit=i_crit,
                                                        segment=segment, force=force, x=x, y=y))
-    problems = r.problems(f"segment {segment}")
+    problems, notes = transfer_gate(r, f"segment {segment}")
     if problems and not force:
         return out.refused("vth", "V", problems, excluded=r.excluded())
     out.flag(problems)
+    out.warnings += notes
     found = _cc_crossing(r, i_crit, y, f"segment {segment}")
     if isinstance(found, str):
         return out.failed("vth", "V", found, excluded=r.excluded())
@@ -471,10 +497,11 @@ def vth_max_gm(
     out = Results("vth_max_gm", _base_params(
         policy, subtract_half_vd=subtract_half_vd, segment=segment, force=force, x=x, y=y, smooth=smooth,
         derivative=derivative_method(smooth).model_dump(exclude_none=True), vd=bias, vd_source=bias_source))
-    problems = r.problems(f"segment {segment}")
+    problems, notes = transfer_gate(r, f"segment {segment}")
     if problems and not force:
         return out.refused("vth", "V", problems, excluded=r.excluded())
     out.flag(problems)
+    out.warnings += notes
     xs, ys = r.xs, r.ys
     need = max(smooth, 3) + 2
     if xs.size < need:
@@ -508,13 +535,19 @@ def vth_max_gm(
                   window=window_of(xs[used], "V"), fit=fit, warnings=warnings)
 
 
+def thermionic_limit_mv(temperature_k: float) -> float:
+    """The smallest subthreshold swing of a thermionic MOSFET, ln(10) kT/q in mV/dec (59.5 at 300 K)."""
+    return 1000.0 * math.log(10.0) * BOLTZMANN_OVER_Q * temperature_k
+
+
 @validate_call(config=_CALL_CONFIG)
 def subthreshold_swing(
     d: RunData,
     *,
-    decades: Decades | None = None,
+    decades: Decades = 1.0,
     fit_points: WindowPoints = 5,
     min_r2: MinR2 = 0.99,
+    temperature_k: Kelvin = ROOM_TEMPERATURE_K,
     segment: Segment = "fwd",
     force: bool = False,
     x: str = "gate_V",
@@ -524,12 +557,15 @@ def subthreshold_swing(
     """Minimum subthreshold swing in mV/dec (module docstring). One ``ExtractionResult`` (``quantity="ss"``)."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "subthreshold_swing")
+    limit = thermionic_limit_mv(temperature_k)
     out = Results("subthreshold_swing", _base_params(policy, decades=decades, fit_points=fit_points, min_r2=min_r2,
-                                                     segment=segment, force=force, x=x, y=y))
-    problems = r.problems(f"segment {segment}")
+                                                     temperature_k=temperature_k, segment=segment, force=force, x=x,
+                                                     y=y))
+    problems, notes = transfer_gate(r, f"segment {segment}")
     if problems and not force:
         return out.refused("ss", "mV/dec", problems, excluded=r.excluded())
     out.flag(problems)
+    out.warnings += notes
     xs, ys = r.xs, r.ys
     order = np.argsort(xs)
     sx, logs = xs[order], np.log10(np.maximum(np.abs(ys[order]), 1e-300))
@@ -537,18 +573,12 @@ def subthreshold_swing(
     sign = 1.0 if increasing_with_x(xs, ys) else -1.0
     best: tuple[float, int, int, float, float] | None = None
     for start in range(sx.size):
-        if decades is None:
-            stop = start + fit_points
-            if stop > sx.size:
-                break
-        else:
-            span = np.abs(logs[start:] - logs[start])
-            reach = np.flatnonzero(span >= decades)
-            if not reach.size:
-                continue
-            stop = start + int(reach[0]) + 1
-            if stop - start < 3:
-                continue
+        reach = np.flatnonzero(np.abs(logs[start:] - logs[start]) >= decades)
+        if not reach.size:
+            continue
+        stop = start + max(int(reach[0]) + 1, fit_points)
+        if stop > sx.size:
+            continue
         wx, wl = sx[start:stop], logs[start:stop]
         if not nonzero[start:stop].all():
             continue
@@ -562,17 +592,23 @@ def subthreshold_swing(
         if best is None or ss < best[0]:
             best = (ss, start, stop, slope, r2)
     if best is None:
-        rule = f"{decades:g} decade(s)" if decades is not None else f"{fit_points} points"
-        return out.failed("ss", "mV/dec", f"No subthreshold window: no run of {rule} with |{y}| rising strictly "
-                          f"monotonically and r2 >= {min_r2:g} (log10|I| vs V).", excluded=r.excluded())
+        return out.failed("ss", "mV/dec", f"No subthreshold window: no run of at least {fit_points} points spanning "
+                          f"{decades:g} decade(s) with |{y}| rising strictly monotonically and r2 >= {min_r2:g} "
+                          "(log10|I| vs V).", excluded=r.excluded())
     ss, start, stop, slope, r2 = best
     used = order[start:stop]
     r.use(used)
     window = window_of(sx[start:stop], "V")
     i_low, i_high = sorted((float(abs(ys[used[0]])), float(abs(ys[used[-1]]))))
+    span = float(np.log10(i_high / i_low)) if i_low > 0 else 0.0
+    warnings = []
+    if ss < limit:
+        warnings.append(f"SS {ss:.4g} mV/dec is below the thermionic limit ln(10) kT/q = {limit:.3g} mV/dec at "
+                        f"{temperature_k:g} K: impossible for a conventional MOSFET (noise steps, hysteresis, gate "
+                        "compliance or a ferroelectric/charge-trapping transient?).")
     return out.ok("ss", ss, "mV/dec", excluded=r.excluded(), points_used=int(stop - start), window=window,
-                  fit={"slope_dec_per_v": slope, "r2": r2, "i_low": i_low, "i_high": i_high,
-                       "decades": float(np.log10(i_high / i_low)) if i_low > 0 else 0.0})
+                  fit={"slope_dec_per_v": slope, "r2": r2, "i_low": i_low, "i_high": i_high, "decades": span,
+                       "thermionic_limit_mv": limit}, warnings=warnings)
 
 
 @validate_call(config=_CALL_CONFIG)
@@ -591,10 +627,11 @@ def gm_max(
     r = _transfer_rows(d, x, y, segment, policy, "gm_max")
     out = Results("gm_max", _base_params(policy, segment=segment, force=force, x=x, y=y, smooth=smooth,
                                          derivative=derivative_method(smooth).model_dump(exclude_none=True)))
-    problems = r.problems(f"segment {segment}")
+    problems, notes = transfer_gate(r, f"segment {segment}")
     if problems and not force:
         return out.refused("gm_max", "S", problems, excluded=r.excluded())
     out.flag(problems)
+    out.warnings += notes
     xs, ys = r.xs, r.ys
     if xs.size < 3:
         return out.failed("gm_max", "S", f"Only {xs.size} trusted point(s); gm_max needs 3.", excluded=r.excluded())
@@ -635,10 +672,11 @@ def ion_ioff(
         v_on = high_end if v_on is None else v_on
         v_off = low_end if v_off is None else v_off
     out = Results("ion_ioff", _base_params(policy, v_on=v_on, v_off=v_off, segment=segment, force=force, x=x, y=y))
-    problems = r.problems(f"segment {segment}")
+    problems, notes = transfer_gate(r, f"segment {segment}")
     if problems and not force:
         return [out.refused("ion", "A", problems, excluded=r.excluded())]
     out.flag(problems)
+    out.warnings += notes
     if xs.size < 2 or v_on is None or v_off is None:
         return [out.failed("ion", "A", f"Only {xs.size} trusted point(s) in segment {segment}.",
                            excluded=r.excluded())]
@@ -653,19 +691,21 @@ def ion_ioff(
     order = np.argsort(xs, kind="stable")
     r.use([int(order[p]) for p in near])
     excluded = r.excluded()
-    floor_on, floor_off = floor_limit(xs, ys, on[1]), floor_limit(xs, ys, off[1])
+    branch = off_branch(xs, ys)
     on_bound: Bound = "exact"
     off_bound: Bound = "exact"
     warnings_off: list[str] = []
-    if floor_off is not None and i_off <= floor_off:
-        i_off, off_bound = floor_off, "upper"
-        warnings_off.append(f"Ioff at {v_off:g} V is at the noise floor; reported as the upper bound "
-                            f"{floor_off:.3g} A.")
+    if branch is not None and branch.member[order[off[1]]]:
+        floor, read = branch.limit, i_off
+        i_off, off_bound = max(read, floor), "upper"
+        reading = (f"; the reading {read:.3g} A there is no device current either (transient or noise spike)"
+                   if read > floor else "")
+        warnings_off.append(f"Ioff at {v_off:g} V is at the noise floor (off branch of {branch.size} points, "
+                            f"detection limit {floor:.3g} A){reading}; reported as the upper bound {i_off:.3g} A.")
     warnings_on = []
-    if floor_on is not None and i_on <= floor_on:
-        warnings_on.append(f"Ion at {v_on:g} V is at the noise floor (< {floor_on:.3g} A): no on state.")
-        on_bound = "upper"
-        i_on = floor_on
+    if branch is not None and branch.member[order[on[1]]]:
+        i_on, on_bound = max(i_on, branch.limit), "upper"
+        warnings_on.append(f"Ion at {v_on:g} V is at the noise floor (< {i_on:.3g} A): no on state.")
     results = [
         out.ok("ion", i_on, "A", excluded=excluded, points_used=1, fit={"v": v_on}, warnings=warnings_on,
                bound=on_bound),

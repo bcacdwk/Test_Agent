@@ -45,7 +45,14 @@ import numpy as np
 import pandas as pd
 from pydantic import ConfigDict, Field, validate_call
 
-from b1500_test_agent.analysis.common import Results, excluded_counts, policy_params, trust_policy, window_of
+from b1500_test_agent.analysis.common import (
+    Results,
+    excluded_counts,
+    policy_params,
+    reference_check,
+    trust_policy,
+    window_of,
+)
 from b1500_test_agent.analysis.cv import (
     ACC_FRAC,
     DEFAULT_NI_CM3,
@@ -151,6 +158,7 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
     ``dit_min``, ``dit_max`` (cm^-2 eV^-1)."""
     names: list[tuple[str, Unit]] = [("dit_mid", DIT_UNIT), ("dit_mean", DIT_UNIT), ("dit_min", DIT_UNIT),
                                      ("dit_max", DIT_UNIT)]
+    provenance = reference_check("dit_high_low", d, reference)
     lf_run, hf_run = (d, reference) if quasi_static_role(d) is not None else (reference, d)
     if quasi_static_role(lf_run) is None or quasi_static_role(hf_run) is not None:
         raise InvalidInputError("dit_high_low needs one quasi-static C-V run (moscap.qscv) and one high-frequency C-V "
@@ -168,6 +176,7 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
                                    "psi_min": lo, "psi_margin": margin, "e_step": e_step, "ni_cm3": ni_cm3,
                                    "temperature_k": temperature_k, "force": force,
                                    "trust_policy": policy_params(policy)})
+    out.warnings.extend(provenance)
     lf_rows, v_lf, c_lf, lf_problems = qscv_curve(lf_run, policy, segment=segment)
     hf = load_curve(hf_run, policy, freq_hz=freq, segment=segment if hf_run.has_segments else None, rs_ohm=0.0)
     excluded = excluded_counts(pd.concat([lf_rows.reasons, hf.rows.reasons]))

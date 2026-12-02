@@ -109,8 +109,10 @@ def test_compliance_aborts_the_sweep_and_flags_the_run(world: World) -> None:
     executor = world.executor()
     result = run(executor, plan(executor).plan_id)
     assert result.ok and result.outcome == "completed_with_flags", result.message
-    assert result.quality_verdict == "untrusted" and result.status_counts["C"] == 1
+    assert result.quality_verdict == "limited" and result.status_counts["C"] == 1  # a compliance stop, not untrusted
     assert result.status_counts["V"] == 2 * 40  # automatic abort (WM 2): later steps read 199.999E+99
-    assert result.analyses[0].outcome == "refused" and "data quality untrusted" in result.message
+    assert result.analyses[0].outcome == "refused" and "data quality limited" in result.message
+    quality = load_run(result.run_id, data_root=world.data).path / "quality.json"
+    assert '"aborted": 40' in quality.read_text(encoding="utf-8")  # the 40 dummy rows, counted apart
     manifest = load_run(result.run_id, data_root=world.data).manifest
     assert {f.rule_id for f in manifest.quality_findings} == {"R-QUAL-01", "R-QUAL-02", "R-QUAL-03"}

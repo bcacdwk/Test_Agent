@@ -110,6 +110,19 @@ def linear_region_id(vg: np.ndarray, *, vth: float = VTH, vd: float = VD, beta: 
     return np.where(u <= 0, 0.0, np.where(u < vd, beta * u * u / 2, beta * (u - vd / 2) * vd))
 
 
+FLOOR_A = 1e-13
+"""Noise floor of the synthetic readings (A, one standard deviation): an HRSMU at 1 PLC reads an open probe within
+about +-2e-13 A (knowledge 01, the lab's open-probe Id-Vg runs)."""
+
+
+def measured(current: np.ndarray, *, floor_a: float = FLOOR_A, seed: int = 0) -> np.ndarray:
+    """``current`` as an SMU reads it: plus Gaussian noise of ``floor_a`` (fixed ``seed``). An analytic curve whose off
+    branch is exact zeros has a zero noise estimate there, which the noise gate reads as readings quantized coarser
+    than the noise (not estimable) and refuses; a measured curve always carries its floor."""
+    values = np.asarray(current, dtype=float)
+    return values + floor_a * np.random.default_rng(seed).standard_normal(values.size)
+
+
 def ekv_like_id(vg: np.ndarray, *, vth: float = VTH, vd: float = VD, beta: float = BETA, n: float = 1.3,
                 theta: float = 0.2, phi_t: float = 0.02585) -> np.ndarray:
     """Smooth EKV-style transfer curve (subthreshold to strong inversion) with mobility degradation, so gm has a

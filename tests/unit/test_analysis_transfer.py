@@ -28,6 +28,7 @@ from tests.unit.analysis_helpers import (
     idvg_table,
     linear_region_id,
     manifest,
+    measured,
     subthreshold_id,
 )
 from tests.unit.helpers import assert_roundtrip
@@ -82,10 +83,10 @@ def test_constant_current_fails_without_a_crossing() -> None:
 
 @pytest.mark.parametrize("vth", [0.42, -0.3, 1.1])
 def test_max_gm_change_vth_on_the_square_law(vth: float) -> None:
-    result = vth_max_gm(run_of(linear_region_id(VG, vth=vth)))
+    result = vth_max_gm(run_of(measured(linear_region_id(VG, vth=vth))))
     assert result.outcome == "ok" and result.value == pytest.approx(vth, abs=5e-3)
     assert result.fit["x_peak"] == pytest.approx(vth + VD / 2, abs=5e-3)  # gm turns on between Vth and Vth + Vd
-    uncorrected = vth_max_gm(run_of(linear_region_id(VG, vth=vth)), subtract_half_vd=False)
+    uncorrected = vth_max_gm(run_of(measured(linear_region_id(VG, vth=vth))), subtract_half_vd=False)
     assert uncorrected.value == pytest.approx(vth + VD / 2, abs=5e-3)
 
 
@@ -102,7 +103,12 @@ def test_max_gm_change_vth_on_a_smooth_curve_is_near_threshold() -> None:
 def test_subthreshold_swing_is_recovered(ss_mv: float) -> None:
     result = subthreshold_swing(run_of(subthreshold_id(VG, ss_mv=ss_mv)))
     assert result.outcome == "ok" and result.unit == "mV/dec" and result.value == pytest.approx(ss_mv, rel=0.01)
-    assert result.fit["r2"] >= 0.99 and result.points_used == 5
+    # the default window: the shortest run of at least 5 points that spans one decade (10 mV steps)
+    spanned = (result.points_used - 1) * 10.0 / ss_mv
+    shorter = (result.points_used - 2) * 10.0 / ss_mv
+    assert result.fit["r2"] >= 0.99 and result.fit["decades"] >= 1.0 and spanned >= 1.0 - 1e-9
+    assert result.points_used == 5 or shorter < 1.0 + 1e-9  # one point fewer spans less (at the float boundary)
+    assert not result.warnings
     by_decades = subthreshold_swing(run_of(subthreshold_id(VG, ss_mv=ss_mv)), decades=2.0)
     assert by_decades.value == pytest.approx(ss_mv, rel=0.01) and by_decades.fit["decades"] >= 2.0
 

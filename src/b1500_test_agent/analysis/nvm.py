@@ -14,7 +14,9 @@ Definitions (the single source of the sections "Program/read memory window", "Sw
 - **Per-read quantity** (``quantity``): ``vth`` = the threshold voltage of a staircase read (``x`` default ``gate_V``,
   else the only swept source column; ``y`` default ``drain_I``) by ``vth_method`` ``constant_current`` (default;
   ``i_crit_a`` x ``w_over_l``, 100 nA by default as in ``mosfet.py``, log10|Id| interpolated) or
-  ``linear_extrapolation`` (max-gm tangent minus Vd/2); ``current`` = ``y`` at the read: the mean of a spot read's
+  ``linear_extrapolation`` (the max-gm tangent's gate-voltage intercept Vg0 = Vth + Vd/2: every read has the same
+  read bias, so the Vd/2 term cancels in every window and shift and no drain-bias parameter is needed; reported Vth
+  values are then that intercept); ``current`` = ``y`` at the read: the mean of a spot read's
   trusted samples, or a sweep's value at ``x = at_v`` (default: the plan parameter ``vg_read``). ``auto`` (default)
   takes ``vth`` when the reads sweep ``x``, else ``current``. Each read is judged like the method it uses: untrusted
   points refuse that read unless ``force`` (forced reads are flagged); limited (``C``/``T``) points never enter. A
@@ -165,7 +167,7 @@ def _vth(d: RunData, read: PulseRead, *, method: VthMethod, i_crit_a: float, w_o
         found = vth_constant_current(sub, i_crit_a=i_crit_a, w_over_l=w_over_l, force=force, x=x, y=y,
                                      criteria=policy)
     else:
-        found = vth_linear_extrapolation(sub, force=force, x=x, y=y, criteria=policy)
+        found = vth_linear_extrapolation(sub, subtract_half_vd=False, force=force, x=x, y=y, criteria=policy)
     if found.value is None:
         return ReadValue(None, why=f"cycle {read.cycle} {read.state}: {found.error or found.outcome}",
                          refused=found.outcome == "refused")

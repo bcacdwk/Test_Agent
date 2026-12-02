@@ -14,7 +14,16 @@ from b1500_test_agent.analysis import RunData, gm, local_derivative, vth_linear_
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, Quantity
 from b1500_test_agent.models.recipe import QualityCriteria
-from tests.unit.analysis_helpers import BETA, VD, VTH, ekv_like_id, idvg_table, linear_region_id, manifest
+from tests.unit.analysis_helpers import (
+    BETA,
+    VD,
+    VTH,
+    ekv_like_id,
+    idvg_table,
+    linear_region_id,
+    manifest,
+    measured,
+)
 from tests.unit.helpers import assert_roundtrip
 
 pytestmark = pytest.mark.smu
@@ -27,9 +36,15 @@ INVALID = 199.999e99
 def mosfet_run(
     vg: np.ndarray = VG, drain_i: np.ndarray | None = None, *, vd: float = VD, **table_kwargs: object
 ) -> RunData:
-    current = linear_region_id(vg, vd=vd) if drain_i is None else drain_i
+    current = measured(linear_region_id(vg, vd=vd)) if drain_i is None else drain_i
     run_manifest = manifest(params={"vd": Quantity(value=vd, unit="V"), "vg_points": Quantity(value=len(vg))})
     return RunData(run_manifest, idvg_table(vg, current, **table_kwargs))  # type: ignore[arg-type]
+
+
+def flat_top() -> np.ndarray:
+    """The analytic curve with a floor far below the 1e-9 relative tie of ``peak_index``: its gm above threshold stays
+    exactly flat (a measured floor of 0.1 pA moves the gm maximum within the flat top)."""
+    return measured(linear_region_id(VG), floor_a=1e-20)
 
 
 # -- Analytic accuracy (AC) ------------------------------------------------------------------------------------------
@@ -41,7 +56,7 @@ def mosfet_run(
 def test_vth_error_is_below_5_mv_on_the_analytic_curve(vth: float, vd: float, points: int) -> None:
     vg = np.linspace(-1.0, 3.0, points)
     run_manifest = manifest(params={"vd": Quantity(value=vd, unit="V")})
-    data = RunData(run_manifest, idvg_table(vg, linear_region_id(vg, vth=vth, vd=vd)))
+    data = RunData(run_manifest, idvg_table(vg, measured(linear_region_id(vg, vth=vth, vd=vd))))
     corrected = vth_linear_extrapolation(data)
     assert corrected.outcome == "ok" and abs(corrected.value - vth) < TOL
     assert corrected.fit["vd"] == vd and corrected.method_record.params["vd_source"] == "plan.resolved_params.vd"
@@ -59,7 +74,7 @@ def test_without_the_vd_correction_the_error_exceeds_the_bound() -> None:
 def test_pmos_transfer_curve() -> None:
     vg = np.linspace(1.0, -3.0, 101)
     vd = -0.05
-    drain_i = -linear_region_id(-vg, vth=0.42, vd=0.05)  # mirror image of an nmos with Vth 0.42 V
+    drain_i = measured(-linear_region_id(-vg, vth=0.42, vd=0.05))  # mirror image of an nmos with Vth 0.42 V
     result = vth_linear_extrapolation(mosfet_run(vg, drain_i, vd=vd))
     assert abs(result.value - (-0.42)) < TOL and result.fit["x_intercept"] == pytest.approx(-0.445)
 
@@ -96,7 +111,7 @@ def test_extraction_result_value_matches_outcome(change: dict[str, object]) -> N
 
 
 def test_drain_bias_comes_from_the_manifest_unless_overridden() -> None:
-    curve = linear_region_id(VG, vd=0.05)
+    curve = measured(linear_region_id(VG, vd=0.05))
     data = RunData(manifest(params={"vd": Quantity(value=0.1, unit="V")}), idvg_table(VG, curve))
     assert vth_linear_extrapolation(data).value == pytest.approx(VTH + 0.025 - 0.05, abs=1e-9)
     override = vth_linear_extrapolation(data, vd=0.05)
@@ -106,7 +121,7 @@ def test_drain_bias_comes_from_the_manifest_unless_overridden() -> None:
 
 
 def test_missing_or_non_voltage_drain_bias_is_an_input_error() -> None:
-    curve = linear_region_id(VG)
+    curve = measured(linear_region_id(VG))
     no_vd = RunData(manifest(params={}), idvg_table(VG, curve))
     with pytest.raises(InvalidInputError, match="pass vd="):
         vth_linear_extrapolation(no_vd)
@@ -120,7 +135,7 @@ def test_missing_or_non_voltage_drain_bias_is_an_input_error() -> None:
 
 
 def test_compliance_points_are_excluded_from_the_fit() -> None:
-    drain_i = linear_region_id(VG)
+    drain_i = measured(linear_region_id(VG))
     status = ["N"] * len(VG)
     clamped = [60, 61, 62]  # Vg = 1.4 .. 1.48 V inside the window below; a clamped current would bend the line
     for i in clamped:
@@ -143,7 +158,7 @@ def test_compliance_points_are_excluded_from_the_fit() -> None:
 
 @pytest.mark.parametrize("letter", ["V", "X", "F", "D", "G", "S", "U", "W"])
 def test_untrusted_points_refuse_the_extraction_unless_forced(letter: str) -> None:
-    drain_i = linear_region_id(VG)
+    drain_i = measured(linear_region_id(VG))
     status = ["N"] * len(VG)
     for i in (10, 90):
         status[i] = letter
@@ -175,12 +190,12 @@ def test_a_flat_gm_top_gives_the_same_peak_on_every_platform() -> None:
     assert peak_index(flat) == 2 and peak_index(flat[::-1]) == 0
     assert peak_index(np.array([0.1, np.nan, 0.3, 0.2])) == 2
     assert peak_index(np.array([0.1, 0.3, 0.3 * (1 + 1e-6)])) == 2  # a real difference still wins
-    result = vth_linear_extrapolation(mosfet_run())
+    result = vth_linear_extrapolation(mosfet_run(drain_i=flat_top()))
     assert result.fit["x_at_gm_max"] < VG[-1] and not result.warnings
 
 
 def test_force_without_untrusted_data_is_not_flagged() -> None:
-    result = vth_linear_extrapolation(mosfet_run(), force=True)
+    result = vth_linear_extrapolation(mosfet_run(drain_i=flat_top()), force=True)
     assert result.outcome == "ok" and result.forced_on_untrusted is False and result.warnings == []
 
 
@@ -245,7 +260,7 @@ def test_edge_maximum_warns() -> None:
 def test_double_sweep_segments_are_analysed_separately() -> None:
     vg = np.concatenate([VG, VG[::-1]])
     shift = 0.1  # reverse branch shifted, like a hysteretic FeFET
-    drain_i = np.concatenate([linear_region_id(VG), linear_region_id(VG[::-1], vth=VTH + shift)])
+    drain_i = measured(np.concatenate([linear_region_id(VG), linear_region_id(VG[::-1], vth=VTH + shift)]))
     drain_status = ["N"] * len(VG) + ["V" if i == 5 else "N" for i in range(len(VG))]
     data = mosfet_run(vg, drain_i, drain_status=drain_status, segment=["fwd"] * len(VG) + ["rev"] * len(VG))
     fwd = vth_linear_extrapolation(data)  # the invalid point lies in the reverse branch only
@@ -296,7 +311,7 @@ def test_bad_arguments_raise(kwargs: dict[str, object], error: type[Exception]) 
 def test_non_monotonic_sweep_without_segments_is_rejected() -> None:
     vg = np.concatenate([VG, VG[::-1]])
     with pytest.raises(InvalidInputError, match="monotonic"):
-        vth_linear_extrapolation(mosfet_run(vg, linear_region_id(vg)))
+        vth_linear_extrapolation(mosfet_run(vg, measured(linear_region_id(vg))))
 
 
 # -- gm --------------------------------------------------------------------------------------------------------------
@@ -324,7 +339,7 @@ def test_gm_on_the_analytic_curve() -> None:
 
 def test_gm_per_segment() -> None:
     vg = np.concatenate([VG, VG[::-1]])
-    data = mosfet_run(vg, linear_region_id(vg), segment=["fwd"] * len(VG) + ["rev"] * len(VG))
+    data = mosfet_run(vg, measured(linear_region_id(vg)), segment=["fwd"] * len(VG) + ["rev"] * len(VG))
     both = gm(data)
     assert np.allclose(both[np.concatenate([VG, VG[::-1]]) > 1.0], BETA * VD)
     only_rev = gm(data, segment="rev")

@@ -4,7 +4,7 @@ Ad-hoc use from agent scripts in ``work/``::
 
     from b1500_test_agent.analysis import load_run, assess_quality, vth_linear_extrapolation, plot_iv, work_dir_for
     d = load_run("S20261117T063012Z-7f3a")
-    report = assess_quality(d)
+    report = assess_quality(d, primary=primary_columns(d))   # or run_method("quality_report", d)
     vth = vth_linear_extrapolation(d)          # value=None with outcome "refused"/"failed" and an error message
     pngs = plot_iv(d, scale="log")             # PNGs under work/<run_id>/plots/
     pngs = plot_timeseries(d, log_time=True)   # time-series runs (t_s, cycle or step on x)
@@ -124,7 +124,13 @@ from b1500_test_agent.analysis.plots import PlotSet, plot_iv, render_iv
 from b1500_test_agent.analysis.pund import plot_pund, pund_polarization, render_pund
 from b1500_test_agent.analysis.qscv import quasi_static_role, render_qscv
 from b1500_test_agent.analysis.quality import MIN_SNR, assess_quality, noise_sigma, signal_to_noise
-from b1500_test_agent.analysis.registry import ANALYSIS_METHODS, AnalysisMethod, methods_for, run_method
+from b1500_test_agent.analysis.registry import (
+    ANALYSIS_METHODS,
+    AnalysisMethod,
+    methods_for,
+    primary_columns,
+    run_method,
+)
 from b1500_test_agent.analysis.reliability import (
     fit_stretched_exponential,
     plot_timeseries,
@@ -212,6 +218,7 @@ __all__ = [
     "plot_psd",
     "plot_pund",
     "plot_timeseries",
+    "primary_columns",
     "psd_welch",
     "pulse_reads",
     "pund_polarization",

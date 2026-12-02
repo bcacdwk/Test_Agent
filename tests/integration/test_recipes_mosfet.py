@@ -117,7 +117,8 @@ def test_gate_leakage_matches_the_model_and_passes(world: World) -> None:
 
 def test_gate_leakage_flags_the_gate_drain_short_by_compliance(world: World) -> None:
     result = run_on(world, "gd_short", LEAK)
-    assert result.ok and result.outcome == "completed_with_flags" and result.quality_verdict == "untrusted"
+    # a compliance stop: the dummy rows after the automatic abort carry no data (verdict limited, not untrusted)
+    assert result.ok and result.outcome == "completed_with_flags" and result.quality_verdict == "limited"
     assert result.status_counts["C"] == 1
     [leakage] = result.analyses
     assert (leakage.outcome, leakage.bound, leakage.classification) == ("ok", "lower", "fail")

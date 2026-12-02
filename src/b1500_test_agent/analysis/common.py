@@ -7,6 +7,7 @@ module implements them so that every method applies them identically.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,7 +23,14 @@ from b1500_test_agent.analysis.dataset import (
     status_column,
     trust_levels,
 )
-from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma, signal_to_noise
+from b1500_test_agent.analysis.quality import (
+    COMPLIANCE_LETTERS,
+    MIN_NOISE_POINTS,
+    aborted_rows,
+    noise_problem,
+    noise_sigma,
+    signal_to_noise,
+)
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import (
     Bound,
@@ -41,12 +49,6 @@ METHOD_VERSION = "1"
 REFUSAL_HINT = ("Re-check the data (quality report); force=True extracts from the trusted points anyway and flags "
                 "the result.")
 
-COMPLIANCE_LETTERS = frozenset("CT")
-"""Status letters of a compliance event (on the channel itself or on another channel of the step)."""
-
-ABORT_LETTER = "V"
-"""Status of the dummy data (``199.999E+99``) that follows an automatic abort (``WM 2``)."""
-
 FLOOR_SIGMAS = 3.0
 """A current at the noise floor is reported as an upper bound of this many noise standard deviations."""
 
@@ -55,6 +57,12 @@ LOG_ROUGHNESS = 0.3
 
 FLOOR_HALF_WINDOW = 4
 """Neighbours on each side of a point used by the local noise-floor test (window shifted inward at the ends)."""
+
+BOLTZMANN_OVER_Q = 8.617333262e-5
+"""k/q in V/K (CODATA, exact in the 2019 SI)."""
+
+ROOM_TEMPERATURE_K = 300.0
+"""Default device temperature of the temperature-dependent bounds (the usual room-temperature convention)."""
 
 SIGNIFICANT_DIGITS = 7
 """Derived numbers of the M2 methods are rounded to this many significant digits (keeps results compact)."""
@@ -167,22 +175,23 @@ class Rows:
         return self.reasons[mask]
 
     def problems(self, where: str, *, noise: bool = True) -> list[str]:
-        """Why an extraction from these rows must be refused: untrusted rows, or (``noise``) a noise-dominated
-        ``y`` (signal range below ``MIN_SNR`` times the noise estimate)."""
+        """Why an extraction from these rows must be refused: untrusted rows, or (``noise``) a ``y`` that is no
+        signal above its noise (``quality.noise_problem``: noise-dominated, or a noise level that is not
+        estimable)."""
         out: list[str] = []
         untrusted = self.untrusted()
         if len(untrusted):
             letters = ", ".join(f"{k}: {v}" for k, v in excluded_counts(untrusted).items())
             out.append(f"{len(untrusted)} untrusted point(s) in {where} ({letters})")
         if noise:
-            ratio = self.snr()
-            if ratio is not None and ratio < MIN_SNR:
-                out.append(f"{self.y} is noise-dominated in {where} (range {ratio:.1f}x the noise estimate, "
-                           f"< {MIN_SNR:g})")
+            problem = noise_problem(self.ys)
+            if problem is not None:
+                out.append(f"{self.y} in {where} {problem}")
         return out
 
     def snr(self) -> float | None:
-        """Signal range of the usable ``y`` over its noise estimate (``None`` when not estimable)."""
+        """Signal range of the usable ``y`` over its noise estimate (``quality.signal_to_noise``: 0 when the noise
+        is not estimable, ``None`` when it cannot be judged)."""
         ys = self.ys
         return signal_to_noise(ys, noise_sigma(ys))
 
@@ -226,10 +235,8 @@ def analysed_rows(d: RunData, x: str, y: str, policy: TrustPolicy, *, segment: S
     letters = rows[[status_column(c) for c in measured]].astype(str) if measured else pd.DataFrame(index=rows.index)
     compliance = letters.isin(COMPLIANCE_LETTERS).any(axis=1).to_numpy() if measured else np.zeros(len(rows), bool)
     first = int(np.argmax(compliance)) if compliance.any() else None
-    if abort_aware and first is not None:
-        dummy = (letters == ABORT_LETTER).all(axis=1).to_numpy()
-        after = np.arange(len(rows)) > first
-        reasons = reasons.where(~(dummy & after), "aborted")
+    if abort_aware:
+        reasons = reasons.where(~aborted_rows(rows, measured), "aborted")
     ok = (levels == "ok").to_numpy() & finite_xy
     return Rows(rows=rows, x=x, y=y, levels=levels, reasons=reasons, ok=ok, compliance_at=first)
 
@@ -308,6 +315,108 @@ def floor_limit(xs: np.ndarray, ys: np.ndarray, position: int) -> float | None:
     return FLOOR_SIGMAS * sigma if sigma > 0 else None
 
 
+# -- transfer curves: off branch, dynamic range, settling ------------------------------------------------------------
+
+MIN_TRANSFER_DECADES = 2.0
+"""Decades of |I| a transfer curve must rise above its noise floor before a threshold, swing, transconductance or
+on/off value is extracted from it (knowledge 01: two or more decades of trusted current above the noise floor)."""
+
+FLOOR_WINDOW = 2 * FLOOR_HALF_WINDOW + 1
+"""Points at the low-current end of a transfer curve that start the search for its off branch (as many as the local
+noise-floor test ``floor_limit`` judges)."""
+
+
+@dataclass(frozen=True)
+class OffBranch:
+    """The off branch of a transfer curve (``off_branch``): ``member`` marks its points (a mask over the given
+    points), ``sigma`` is the noise over the whole branch and ``limit`` = ``FLOOR_SIGMAS`` x ``sigma`` its detection
+    limit."""
+
+    member: np.ndarray
+    sigma: float
+
+    @property
+    def limit(self) -> float:
+        return FLOOR_SIGMAS * self.sigma
+
+    @property
+    def size(self) -> int:
+        return int(self.member.sum())
+
+
+def _low_current_first(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Indices of the points in x order, starting at the low-current end of the transfer curve."""
+    order = np.argsort(xs, kind="stable")
+    return order if increasing_with_x(xs, ys) else order[::-1]
+
+
+def off_branch(xs: np.ndarray, ys: np.ndarray) -> OffBranch | None:
+    """The off branch of the transfer curve ``(xs, ys)``: the points from its low-current end up to the last point
+    whose |y| lies within ``FLOOR_SIGMAS`` noise standard deviations of zero, the noise estimated (``noise_sigma``)
+    over the branch itself. The search starts with the ``FLOOR_WINDOW`` points at that end and repeats until the
+    branch no longer changes, so the floor is judged on every point of the branch, not on a few around one bias.
+    ``None`` when fewer than ``MIN_NOISE_POINTS`` points lie on it (the curve does not reach a zero-centred floor) or
+    its noise estimate is zero."""
+    order = _low_current_first(xs, ys)
+    ordered = ys[order]
+    size = min(FLOOR_WINDOW, ordered.size)
+    seen: set[int] = set()
+    while size >= MIN_NOISE_POINTS and size not in seen:
+        seen.add(size)
+        sigma = noise_sigma(ordered[:size])
+        if sigma is None or sigma <= 0:
+            return None
+        hits = np.flatnonzero(np.abs(ordered) <= FLOOR_SIGMAS * sigma)
+        size = int(hits[-1]) + 1 if hits.size else 0
+    sigma = noise_sigma(ordered[:size]) if size >= MIN_NOISE_POINTS else None
+    if sigma is None or sigma <= 0:
+        return None
+    member = np.zeros(ys.size, dtype=bool)
+    member[order[:size]] = True
+    return OffBranch(member=member, sigma=sigma)
+
+
+def decades_above_floor(ys: np.ndarray, branch: OffBranch | None) -> tuple[float, float] | None:
+    """``(decades, floor)``: how far the largest |y| of a transfer curve rises above its noise floor, in decades
+    (log10), and that floor, the detection limit of its off branch (``branch``). ``None`` when the curve has no off
+    branch: it never reaches its floor, so its |y| rises above the floor by more than its own span, a lower bound no
+    test can turn into a refusal (an open device is then refused by the noise gate)."""
+    if branch is None:
+        return None
+    top = float(np.max(np.abs(ys))) if ys.size else 0.0
+    floor = branch.limit
+    return (math.log10(top / floor) if top > 0 else -math.inf), floor
+
+
+def transfer_checks(xs: np.ndarray, ys: np.ndarray, x: str, y: str, where: str) -> tuple[list[str], list[str]]:
+    """``(problems, warnings)`` of a transfer curve's usable points ``(xs, ys)`` in acquisition order, beyond the
+    trust and noise gate (``Rows.problems``): a problem when |y| rises less than ``MIN_TRANSFER_DECADES`` above the
+    noise floor of its off branch (``decades_above_floor``: no device response to extract from); a warning when the
+    sweep starts on the off branch and |y| decays monotonically from the first point over at least the next two
+    points, the first point above the branch's detection limit (a settling transient: the off current read before
+    the terminal settled, not the device's off current)."""
+    if xs.size == 0 or noise_problem(ys) is not None:
+        return [], []
+    branch = off_branch(xs, ys)
+    problems: list[str] = []
+    found = decades_above_floor(ys, branch)
+    if found is not None and found[0] < MIN_TRANSFER_DECADES:
+        decades, floor = found
+        problems.append(f"|{y}| rises only {max(decades, 0.0):.1f} decade(s) above its noise floor ({floor:.3g} A) in "
+                        f"{where}, < {MIN_TRANSFER_DECADES:g} (no device response: check the landing, the pin map "
+                        "and the range)")
+    warnings: list[str] = []
+    a = np.abs(ys)
+    falls = 0
+    while falls + 1 < a.size and a[falls + 1] < a[falls]:
+        falls += 1
+    if branch is not None and branch.member[0] and falls >= 2 and a[0] > branch.limit:
+        warnings.append(f"|{y}| decays monotonically over the first {falls + 1} points from {a[0]:.3g} A at {x} = "
+                        f"{xs[0]:g} V: a settling transient at the sweep start (raise hold_s/delay_s), not the off "
+                        "current.")
+    return problems, warnings
+
+
 def line_fit(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
     """Least-squares ``y = intercept + slope x``: ``(slope, intercept, r2)``."""
     slope, intercept = (float(c) for c in np.polyfit(x, y, 1))
@@ -376,6 +485,50 @@ class Results:
     def failed(self, quantity: str, unit: Unit, error: str, *, excluded: dict[str, int],
                fit: dict[str, float] | None = None) -> ExtractionResult:
         return self.not_ok(quantity, unit, "failed", error, excluded=excluded, fit=fit)
+
+
+# -- two-run methods -------------------------------------------------------------------------------------------------
+
+
+def reference_check(method: str, d: RunData, reference: RunData) -> list[str]:
+    """Provenance check of a two-run method (the run ``d`` against its ``reference``).
+
+    Raises ``InvalidInputError`` (the call cannot be served) when the runs come from different backends (a simulated
+    run never serves as the reference of a hardware run, nor the other way round: the result would be neither) or
+    record different DUT geometries (two devices, or a profile edited between the runs: an area-based result would
+    mix them). Returns the warnings of a weaker mismatch: different DUT profiles, an edited DUT profile, a geometry
+    recorded by one run only, different pin maps (expected for an MFCMU and an SMU run of one device) or different DUT
+    instances.
+    """
+    a, b = d.manifest, reference.manifest
+    if a.backend != b.backend or a.simulated != b.simulated:
+        raise InvalidInputError(
+            f"{method}: run {d.run_id} (backend {a.backend}) and the reference run {reference.run_id} (backend "
+            f"{b.backend}) come from different backends; compare runs of one backend (simulated data never serve "
+            "as the reference of hardware data, nor the other way round)."
+        )
+    if a.dut_geometry is not None and b.dut_geometry is not None and a.dut_geometry != b.dut_geometry:
+        raise InvalidInputError(
+            f"{method}: run {d.run_id} and the reference run {reference.run_id} record different DUT geometries "
+            f"({a.dut_geometry.model_dump(exclude_none=True)} vs {b.dut_geometry.model_dump(exclude_none=True)}): "
+            "not one device; compare runs of the same device and profile."
+        )
+    warnings: list[str] = []
+    profile, other = a.plan.request.dut_profile, b.plan.request.dut_profile
+    if profile != other:
+        warnings.append(f"different DUT profiles: {profile!r} (run {d.run_id}) vs {other!r} (reference "
+                        f"{reference.run_id}); check that both runs measured the same device.")
+    elif a.hashes.get("dut_profile") != b.hashes.get("dut_profile"):
+        warnings.append(f"DUT profile {profile!r} changed between run {d.run_id} and the reference "
+                        f"{reference.run_id}.")
+    if (a.dut_geometry is None) != (b.dut_geometry is None):
+        warnings.append("only one of the two runs records a DUT geometry; an area-based value takes the one it has.")
+    if a.plan.request.pin_map != b.plan.request.pin_map:
+        warnings.append(f"different pin maps: {a.plan.request.pin_map!r} vs {b.plan.request.pin_map!r} (expected "
+                        "for an MFCMU and an SMU run of one device; otherwise check that they land the same pads).")
+    if a.dut_instance != b.dut_instance:
+        warnings.append(f"different DUT instances: {a.dut_instance!r} vs {b.dut_instance!r}")
+    return warnings
 
 
 def policy_params(policy: TrustPolicy) -> dict[str, Any]:

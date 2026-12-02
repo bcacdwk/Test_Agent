@@ -18,7 +18,7 @@ from typing import Any
 from b1500_test_agent.analysis.dataset import MANIFEST_FILE, PREVIEW_FILE, RunData, with_trust
 from b1500_test_agent.analysis.plots import PlotSet
 from b1500_test_agent.analysis.quality import assess_quality
-from b1500_test_agent.analysis.registry import run_method
+from b1500_test_agent.analysis.registry import primary_columns, run_method
 from b1500_test_agent.archive.audit import RUN_AUDIT_FILE
 from b1500_test_agent.archive.corrections import CorrectionStore
 from b1500_test_agent.archive.runfiles import PARTIAL_FILE, PROGRAM_FILE, PROGRESS_FILE
@@ -310,7 +310,7 @@ class RunFinishing:
         if (folder.path / PREVIEW_FILE).is_file():
             artifacts["preview"] = PREVIEW_FILE
         data = RunData(manifest=manifest, table=tidy, path=folder.path)
-        quality = assess_quality(data, recipe.quality)
+        quality = assess_quality(data, recipe.quality, primary=primary_columns(data))
         folder.write_quality(quality)
         artifacts["quality"] = QUALITY_FILE
         flags: list[str] = []

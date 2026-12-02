@@ -3,10 +3,12 @@
 
 What must hold however a run is interrupted:
 
-- **Every started run is archived.** An exception or interrupt anywhere in step 6 (table, default analyses, MFCMU
-  correction store, final progress, audit, manifest publish, index append; a second Ctrl-C included) still leaves a
-  manifest and exactly one index line, and ``progress.json`` of an asynchronous run never stays ``running``. A
-  synchronous run re-raises the interrupt only after its folder is finalized.
+- **Every started run is archived.** An exception or interrupt anywhere in step 6 (table, default analyses, final
+  progress, audit, manifest publish, index append; a second Ctrl-C included) still leaves a manifest and exactly one
+  index line, and ``progress.json`` of an asynchronous run never stays ``running``. A synchronous run re-raises the
+  interrupt only after its folder is finalized. The MFCMU correction store is written at the end of the transaction,
+  under the instrument lock: an exception there is a note of the run (its table still follows), an interrupt there
+  aborts it as one during the cleanup does (the raw blocks kept), and the run is archived either way.
 - **Ctrl-C while ``b1500 run`` waits for an asynchronous run to start** (lock, recovery, snapshot, ``*LRN? 31``, rules:
   seconds on hardware) asks the run to stop at once: it ends ``cancelled`` before anything is sourced, and the CLI
   follows it to that end instead of leaving the non-daemon worker to run the whole plan unattended.
@@ -116,14 +118,14 @@ def _run_status(self: Any, event: AuditEvent) -> bool:
 
 STEP6: dict[str, tuple[Any, str, Callable[..., bool]]] = {
     "analysis": (finishing_module, "run_method", lambda *a, **k: True),
-    "corrections": (finishing_module, "record_run", lambda *a, **k: True),
     "progress": (RunControl, "finish", lambda *a, **k: True),
     "audit": (RunAuditSink, "emit", _run_status),
     "manifest": (RunFolder, "finalize", lambda *a, **k: True),
     "index": (store_module, "append_line", _index_append),
 }
-"""Where step 6 fails: the default analysis, the MFCMU correction store (``record_run``), the final progress record,
-the ``run_status`` audit line, the manifest publish and the index append (after the manifest is published)."""
+"""Where step 6 fails: the default analysis, the final progress record, the ``run_status`` audit line, the manifest
+publish and the index append (after the manifest is published). The MFCMU correction store (``record_run``) left step 6
+for the end of the transaction: ``test_a_failing_correction_store_at_the_end_of_the_transaction``."""
 FAILURES = {"interrupt": KeyboardInterrupt("Ctrl-C while the run is finalized"),
             "oserror": PermissionError(13, "The process cannot access the file because it is being used by another "
                                            "process")}
@@ -194,7 +196,9 @@ def test_r7_an_asynchronous_run_failing_in_step_6_is_archived_and_its_progress_e
 def test_r7_the_reproduction_the_correction_store_step_raises_in_an_async_run(world: World,
                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
     """The repro as found: step 6 of an asynchronous run raised (``record_run`` met a Windows sharing violation), the
-    worker died with it, ``progress.json`` stayed ``running 0/21`` and no later transaction finalized the run."""
+    worker died with it, ``progress.json`` stayed ``running 0/21`` and no later transaction finalized the run. The store
+    is now written at the end of the transaction, and its failure is a note of the run: the measured table, the final
+    progress and the archive follow as for any completed run (before, the run was archived ``failed``)."""
     timed_world(world)
     service = world.service(adapter="mcp")
 
@@ -205,16 +209,58 @@ def test_r7_the_reproduction_the_correction_store_step_raises_in_an_async_run(wo
     started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     final = service.follow_run(started.run_id or "")
     run_id = started.run_id or ""
-    assert final is not None and (final.outcome, final.error_code) == ("failed", "internal")
-    assert "PermissionError" in final.message and final.cleanup_verified == "sim_state"
+    assert final is not None and final.outcome == "completed_with_flags", final.message
+    assert "correction store not updated: PermissionError" in final.message and final.cleanup_verified == "sim_state"
+    assert (run_dir(world, run_id) / "data.csv").is_file()
     progress = progress_of(world, run_id)
-    assert progress is not None and (progress.state, progress.done, progress.total) == ("failed", 21, 21)
+    assert progress is not None and (progress.state, progress.done, progress.total) == ("completed", 21, 21)
     assert_archived(world, run_id)
     assert service.safe_shutdown("later transaction").ok
     assert service.list_runs().total == 1
     detail = service.get_run(run_id, include=["summary", "progress"])
-    assert detail.run is not None and detail.run.outcome == "failed"
-    assert detail.progress is not None and detail.progress.state == "failed"
+    assert detail.run is not None and detail.run.outcome == "completed_with_flags"
+    assert detail.progress is not None and detail.progress.state == "completed"
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("failure", list(FAILURES))
+def test_a_failing_correction_store_at_the_end_of_the_transaction(world: World, monkeypatch: pytest.MonkeyPatch,
+                                                                  failure: str, mode: str) -> None:
+    """The MFCMU correction store is written at the end of the transaction (under the instrument lock, after the
+    cleanup). An exception there is a note: the run completes with its table. An interrupt there ends the run as an
+    interrupt during the cleanup does: archived ``aborted`` with the raw blocks it read (a synchronous run re-raises
+    it then)."""
+    timed_world(world)
+    service = world.service()
+    plan = service.validate_plan(**(IDVG if mode == "sync" else IDVD_LONG))
+    calls = fail_once(monkeypatch, finishing_module, "record_run", FAILURES[failure])
+    result: RunSummary | None = None
+    if mode == "async":
+        started = service.run_plan(plan.plan_id or "")
+        assert started.outcome == "running", started.message
+        result = service.follow_run(started.run_id or "")
+    elif failure == "interrupt":
+        with pytest.raises(KeyboardInterrupt):
+            service.run_plan(plan.plan_id or "")
+    else:
+        result = service.run_plan(plan.plan_id or "")
+    assert calls == [True]
+    monkeypatch.undo()
+    (folder,) = run_folders(world)
+    assert_archived(world, folder.name)
+    manifest = manifest_of(world, folder.name)
+    assert manifest is not None and manifest.cleanup is not None and manifest.cleanup.verified == "sim_state"
+    if result is not None:
+        assert result.outcome == manifest.outcome
+    if failure == "oserror":
+        assert manifest.outcome == "completed_with_flags", manifest.message
+        assert "correction store not updated: PermissionError" in manifest.message
+        assert (folder / "data.csv").is_file()
+    else:
+        assert manifest.outcome == "aborted" and "KeyboardInterrupt" in manifest.message
+        assert any(name.startswith("raw/") for name in manifest.files)
+    after = service.run_plan(service.validate_plan(**IDVG).plan_id or "")
+    assert after.outcome == "completed", after.message
 
 
 def test_r7_an_oserror_of_the_correction_store_is_a_note_of_the_completed_run(

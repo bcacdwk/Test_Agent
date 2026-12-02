@@ -22,6 +22,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ from b1500_test_agent.analysis.dataset import MANIFEST_FILE
 from b1500_test_agent.archive.runfiles import read_progress
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import RunProgress
-from b1500_test_agent.models.run import RunManifest, RunSummary
+from b1500_test_agent.models.run import ClientInfo, RunManifest, RunStart, RunSummary
 from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
@@ -126,6 +127,23 @@ def in_thread(call: Callable[[], RunSummary]) -> tuple[threading.Thread, dict[st
     thread = threading.Thread(target=lambda: box.setdefault("run", call()), name="tool-call")
     thread.start()
     return thread, box
+
+
+def start_record(world: World, plan_id: str, run_id: str, *, confirmed: bool = False, adapter: str = "mcp",
+                 dut_instance: str | None = None) -> RunStart:
+    """The start record (``run.json``) a run of ``plan_id`` writes before its transaction, as the executor builds it:
+    the stored plan, the consent (``confirmed``: the plan summary echoed through ``adapter``), the client and the
+    configuration files of ``world``."""
+    service = world.service()
+    plan = service.executor.load_plan(plan_id)
+    bundle = service.config.get()
+    status = service.executor.registry(bundle).get(plan.recipe_id).status
+    via = ("run_confirmed_plan" if adapter == "mcp" else "cli --confirm") if confirmed else None
+    return RunStart(run_id=run_id, plan=plan, recipe_status=status, backend="sim",
+                    confirmed_summary=plan.summary if confirmed else None, confirmed_via=via,
+                    client=ClientInfo(adapter=adapter), dut_instance=dut_instance,  # type: ignore[arg-type]
+                    config_files=list(bundle.files.values()), software_version="test",
+                    assumptions=["SIMULATED: test"], started_at=datetime.now(UTC))
 
 
 def run_dir(world: World, run_id: str) -> Path:

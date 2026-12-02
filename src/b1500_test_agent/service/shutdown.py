@@ -18,7 +18,9 @@ fault). The result names the cancelled run and its outcome.
 The result says how the run ended: ``cancelled_run`` names it only when it was cancelled; a run that completed, failed
 or was aborted before the request took effect is named with that outcome. Another process's run archives after it
 released the instrument, so the shutdown waits for its manifest up to ``ARCHIVE_WAIT_S`` (outputs already verified
-off); one still unarchived then is named as "asked to stop".
+off); one still unarchived then is named as "asked to stop". After its cleanup the shutdown archives the runs whose
+process died before writing their archive (``Executor.sweep_unfinalized``; the in-flight recovery inside the shutdown
+already archived a run that died inside its transaction) and names them.
 
 While the configuration is invalid (``shutdown_invalid``) the shutdown still runs, from any process: on this process's
 last valid configuration when it has one (the instrument and state folder its runs used), else on the files that load
@@ -175,6 +177,12 @@ def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own:
     finally:
         if request is not None and executor.active_run(bundle) is None:
             session.abort_file.withdraw(request.id)
+    swept = executor.sweep_unfinalized(bundle, by="safe_shutdown")
+    if swept:
+        result = result.model_copy(update={
+            "message": clip(f"{result.message}; archived {', '.join(swept)} as aborted (its process ended before "
+                            "writing its archive)"),
+            "next_steps": [*result.next_steps, f"get_run({swept[0]}) shows the archived run and its partial data"]})
     stopped = job
     if stopped is None and active is None and own is not None and own.done:
         stopped = own  # the synchronous run that the request written before the service lock ended

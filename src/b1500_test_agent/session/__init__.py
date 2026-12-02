@@ -22,8 +22,8 @@ from b1500_test_agent.session.fault import (
     latch_not_written,
     outputs_zero,
 )
-from b1500_test_agent.session.inflight import InflightMarker, read_inflight
-from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, canonical_resource, resource_slug
+from b1500_test_agent.session.inflight import FinalizeRecord, InflightMarker, read_inflight
+from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, RunLock, canonical_resource, resource_slug
 from b1500_test_agent.session.runner import RunControl, RunJob, Runner, RunnerBusy
 from b1500_test_agent.session.session import DailyAuditSink, Session, state_audit_sink
 from b1500_test_agent.session.transaction import RunHandle, Transaction, read_live_state
@@ -38,6 +38,7 @@ __all__ = [
     "FaultClearRefused",
     "FaultLatch",
     "FaultLatched",
+    "FinalizeRecord",
     "InflightMarker",
     "InstrumentBusy",
     "InstrumentLock",
@@ -46,6 +47,7 @@ __all__ = [
     "RunControl",
     "RunHandle",
     "RunJob",
+    "RunLock",
     "Runner",
     "RunnerBusy",
     "Session",

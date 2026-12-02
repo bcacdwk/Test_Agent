@@ -14,6 +14,7 @@ from b1500_test_agent.analysis import load_run, vth_linear_extrapolation, with_t
 from b1500_test_agent.analysis.dataset import RunData
 from b1500_test_agent.archive import read_audit
 from b1500_test_agent.config import load_config
+from b1500_test_agent.models.run import RunStart
 from b1500_test_agent.transport.sim.devices import Circuit
 from tests.integration.helpers import IDVG, MCP, World, plan, run
 from tests.sim.helpers import initial_settings
@@ -85,9 +86,13 @@ def test_run_folder_contract(world: World) -> None:
     assert manifest.cleanup is not None and manifest.cleanup.verified == "sim_state"
     assert manifest.outcome == "completed" and manifest.finished_at is not None
     assert any(a.startswith("SIMULATED") for a in manifest.assumptions)
-    expected = {"audit.jsonl", "raw/block-000.txt", "data.csv", "quality.json",
+    expected = {"audit.jsonl", "run.json", "raw/block-000.txt", "data.csv", "quality.json",
                 "analysis/vth_linear_extrapolation-1.json"}
     assert set(manifest.files) == expected
+    start = RunStart.model_validate_json((folder / "run.json").read_text(encoding="utf-8"))
+    assert start.manifest(outcome=manifest.outcome) == manifest.model_copy(update={  # the manifest's start part
+        "assumptions": start.assumptions, "cleanup": None, "finished_at": None, "files": {}, "message": "",
+        "status_counts": {}, "quality_verdict": None, "quality_findings": [], "kind_result": {}, "timings": {}})
     for rel, digest in manifest.files.items():
         assert hashlib.sha256((folder / rel).read_bytes()).hexdigest() == digest, rel
     reads = [e.resp for e in read_audit(folder) if e.ev == "read" and e.error is None]

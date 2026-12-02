@@ -11,10 +11,16 @@ a dead process is ignored because ``holder()`` reports a holder only while the O
 The lock is not re-entrant: a second ``acquire`` in the same process (another thread or a nested call) waits like a
 foreign process and times out with ``InstrumentBusy``. The sidecar is written and removed with the file
 primitives of ``fsio``.
+
+``RunLock`` (``<state_dir>/locks/runs/<run id>.lock``) is the same kind of OS file lock, one per run: the process
+that runs a run holds it from before the run's transaction until the run's archive (manifest and index line) is
+written, and whoever archives a run after that process died holds it while it does. A free run lock therefore means
+that no live process is running or archiving the run (``catalog/running.py`` sweeps such runs).
 """
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -137,3 +143,68 @@ class InstrumentLock:
         if not self.is_held():
             return None
         return self._read_sidecar()
+
+
+class RunLock:
+    """The OS file lock of one run (module docstring): held by the run's own process until its archive is written, or
+    by the process that archives the run after its own process died. Never waits: ``try_acquire`` answers at once.
+    Not re-entrant (a second attempt in the same process contends like a foreign process)."""
+
+    def __init__(self, state_dir: Path, run_id: str) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", run_id):
+            raise ValueError(f"{run_id!r} is not a run id")
+        self.run_id = run_id
+        self.lock_file = Path(state_dir) / "locks" / "runs" / f"{run_id}.lock"
+        self._held: filelock.BaseFileLock | None = None
+
+    def _file_lock(self) -> filelock.BaseFileLock:
+        return filelock.FileLock(self.lock_file, fallback_to_soft=False)
+
+    @property
+    def held(self) -> bool:
+        """True while this object holds the lock."""
+        return self._held is not None
+
+    def try_acquire(self) -> bool:
+        """Take the lock if it is free (True), else False at once; an ``OSError`` when the lock file cannot be made."""
+        if self._held is not None:
+            return True
+        self.lock_file.parent.mkdir(parents=True, exist_ok=True)
+        lock = self._file_lock()
+        try:
+            lock.acquire(timeout=0)
+        except filelock.Timeout:
+            return False
+        self._held = lock
+        return True
+
+    def release(self) -> None:
+        """Release the lock and remove its file (on POSIX while still held, so a later run of the same id or an
+        archiver never shares a lock file that is being unlinked; on Windows ``filelock`` removes it on release)."""
+        lock, self._held = self._held, None
+        if lock is None:
+            return
+        try:
+            if os.name != "nt":
+                try:
+                    remove_file(self.lock_file)
+                except OSError:
+                    pass  # an empty lock file stays; the next holder uses it
+        finally:
+            lock.release()
+
+    def is_held(self) -> bool:
+        """True while some process (this one included) holds the lock."""
+        if self._held is not None:
+            return True
+        if not self.lock_file.exists():
+            return False
+        probe = self._file_lock()
+        try:
+            probe.acquire(timeout=0)
+        except filelock.Timeout:
+            return True
+        except OSError:
+            return False  # the file went away meanwhile
+        probe.release()
+        return False

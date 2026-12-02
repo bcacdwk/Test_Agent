@@ -1,7 +1,9 @@
-"""Run lifecycle models: cleanup report, fault latch and lock records, abort request, run manifest, run program and
-run summary (blueprint 2.4, 2.6, 2.7, 5.1; v2 2.6, 2.10).
+"""Run lifecycle models: cleanup report, fault latch and lock records, abort request, run start record, run manifest,
+run program and run summary (blueprint 2.4, 2.6, 2.7, 5.1; v2 2.6, 2.10).
 
-``RunManifest`` is written once to ``<run>/manifest.json`` at finalize; ``RunProgram`` is ``<run>/program.json``
+``RunStart`` is ``<run>/run.json``, what a run started with (written before its transaction, completed before its
+kind starts); ``RunManifest`` is written once to ``<run>/manifest.json`` at finalize, built from it;
+``RunProgram`` is ``<run>/program.json``
 (the pulse/waveform program a run executed); ``RunSummary`` is what ``run_plan`` and ``run_confirmed_plan`` return;
 ``AbortRequest`` is ``<state_dir>/abort-<resource slug>.json``, written by ``safe_shutdown`` (any process) and
 consumed by the run it cancels (v2 2.6, ``session/abort.py``).
@@ -41,6 +43,8 @@ RunOutcome = Literal[
 ``partial.csv``)."""
 
 CleanupVerification = Literal["lop", "sim_state", "unverified"]
+ConfirmedVia = Literal["run_confirmed_plan", "cli --confirm"]
+"""How a human confirmed a run: the MCP tool or the CLI's ``run --confirm``."""
 
 
 class ClientInfo(StrictModel):
@@ -216,7 +220,7 @@ class RunManifest(StrictModel):
     rules: list[RulesReport]
     tier: Tier
     confirmed_summary: str | None = None
-    confirmed_via: Literal["run_confirmed_plan", "cli --confirm"] | None = None
+    confirmed_via: ConfirmedVia | None = None
     client: ClientInfo
     software_version: str
     dut_instance: str | None = None
@@ -253,6 +257,69 @@ class RunManifest(StrictModel):
         if self.plan_hash != self.plan.plan_hash:
             raise ValueError("plan_hash differs from the plan.")
         return self
+
+
+class RunStart(StrictModel):
+    """``<run>/run.json``: what a run started with (``archive/runfiles.py``). Written atomically before the run's
+    transaction and once more when the pre-execute snapshot and rules are in, before the kind sources anything, so it
+    exists whenever the run's in-flight marker or finalize record does (``session/inflight.py``).
+
+    It holds the plan as the admission checked it (``plan.tier``, ``plan.summary`` and ``plan.rules`` as approved,
+    ``plan.plan_id``, the request with its ``label`` and the config hashes), the echoed consent
+    (``confirmed_summary``, ``confirmed_via``), the client, the DUT instance and geometry, the configuration files
+    (path + sha256), the code version and the run's assumptions; after the snapshot the instrument identity,
+    inventory and persistent settings and the pre-execute report. A run is archived from it (``manifest``), also when
+    its process died: never from the plan store, whose unhashed report fields a later validation of the same request
+    rewrites."""
+
+    run_id: RunId
+    plan: PlanRecord
+    recipe_status: ValidationStatus
+    backend: Backend
+    confirmed_summary: str | None = None
+    confirmed_via: ConfirmedVia | None = None
+    client: ClientInfo
+    dut_instance: str | None = None
+    dut_geometry: DutGeometry | None = None
+    config_files: list[ConfigFile]
+    software_version: str
+    assumptions: list[str] = Field(default_factory=list)
+    started_at: AwareDatetime
+    identity: Identity | None = None
+    inventory: ModuleInventory | None = None
+    persistent_settings: dict[str, str] | None = None
+    pre_execute: RulesReport | None = None
+    """The pre-execute report (``None`` until the snapshot and the pre-execute rules ran)."""
+
+    @model_validator(mode="after")
+    def _consistent(self) -> RunStart:
+        if self.run_id[0] != ("S" if self.backend == "sim" else "H"):
+            raise ValueError("Simulator run ids start with S, hardware run ids with H.")
+        if (self.confirmed_summary is None) != (self.confirmed_via is None):
+            raise ValueError("confirmed_summary and confirmed_via are set together.")
+        return self
+
+    @property
+    def rules(self) -> list[RulesReport]:
+        """The plan-phase report the admission checked and, once known, the pre-execute report."""
+        return [self.plan.rules, *([self.pre_execute] if self.pre_execute is not None else [])]
+
+    def manifest(self, *, outcome: RunOutcome, extra_assumptions: list[str] | tuple[str, ...] = (),
+                 **fields: object) -> RunManifest:
+        """The run's manifest with everything this record holds, ``outcome`` and the other ``RunManifest`` ``fields``
+        (cleanup, message, timings ...); ``extra_assumptions`` follow the record's own."""
+        plan = self.plan
+        return RunManifest.model_validate({
+            "run_id": self.run_id, "plan": plan, "plan_hash": plan.plan_hash, "recipe_id": plan.recipe_id,
+            "recipe_version": plan.recipe_version, "recipe_sha": plan.recipe_sha,
+            "recipe_status": self.recipe_status, "backend": self.backend, "simulated": self.backend == "sim",
+            "identity": self.identity, "inventory": self.inventory, "persistent_settings": self.persistent_settings,
+            "hashes": dict(plan.hashes), "config_files": list(self.config_files), "rules": self.rules,
+            "tier": plan.tier, "confirmed_summary": self.confirmed_summary, "confirmed_via": self.confirmed_via,
+            "client": self.client, "software_version": self.software_version, "dut_instance": self.dut_instance,
+            "dut_geometry": self.dut_geometry, "started_at": self.started_at, "outcome": outcome,
+            "assumptions": [*self.assumptions, *extra_assumptions], **fields,
+        })
 
 
 class RunSummary(ResultEnvelope):

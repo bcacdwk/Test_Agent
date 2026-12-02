@@ -19,6 +19,8 @@ the lock is taken and released per transaction. ``session_open`` is audited once
 (``FaultLatch``, one for every resource of the folder), ``inflight-<resource slug>.json`` (``Transaction``; one
 in-flight marker per resource, ``session/inflight.py``), ``abort-<resource slug>.json`` (``session/abort.py``, v2
 2.6; one per resource like the marker),
+``finalizing-<run id>.json`` (``session/inflight.py``: a run whose transaction ended and whose archive may still be
+missing), ``locks/runs/<run id>.lock`` (``RunLock``: held by the process running or archiving that run),
 ``sim/<scenario>.state.json`` (simulator), ``audit/YYYY-MM-DD.jsonl`` (``DailyAuditSink``: non-run actions and
 lifecycle events; runs log to their own ``audit.jsonl``).
 
@@ -361,12 +363,14 @@ class Session:
 
     def transaction(self, *, intent: str, envelope: CompiledEnvelope | None, run: RunHandle | None,
                     lock_timeout_s: float = 5.0, plan_id: str | None = None,
-                    control: RunControl | None = None) -> Transaction:
+                    control: RunControl | None = None,
+                    on_cleanup: Callable[[CleanupReport], None] | None = None) -> Transaction:
         """A transaction context manager (see ``Transaction``); ``envelope=None`` means no source operation is
         allowed (no ``OutputGuard``), and such a transaction also runs while the fault latch is set. ``control``
-        carries a run's checkpoint state (progress, abort watch; ``session/runner.py``)."""
+        carries a run's checkpoint state (progress, abort watch; ``session/runner.py``); ``on_cleanup`` gets the
+        cleanup report under the lock, before the release (a run's correction store)."""
         return Transaction(self, intent=intent, envelope=envelope, run=run, lock_timeout_s=lock_timeout_s,
-                           plan_id=plan_id, control=control)
+                           plan_id=plan_id, control=control, on_cleanup=on_cleanup)
 
     def safe_shutdown(self, *, reason: str, abort: bool = True, lock_timeout_s: float = 5.0,
                       then: Callable[[CleanupReport], None] | None = None) -> CleanupReport:

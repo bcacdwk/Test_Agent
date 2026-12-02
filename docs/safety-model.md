@@ -428,7 +428,13 @@ resource, named by its canonical spelling (`GPIB0::17` and `GPIB0::17::INSTR` ar
 `data/state/inflight-<resource>.json`): a transaction or `safe_shutdown` on another resource that shares the data
 folder never recovers, archives or removes it (a legacy `inflight.json` only by the resource it names; `station_status`
 and `b1500 doctor` report the others), while the fault latch holds every resource of the folder; a crash during a
-recovery keeps the crashed run in the recovering transaction's marker. After the verification an asynchronous run's
+recovery keeps the crashed run in the recovering transaction's marker. A run's archive is written after its
+transaction: before the marker goes, the transaction leaves a finalize record (`data/state/finalizing-<run id>.json`,
+with the cleanup report), removed only once the manifest and the index line exist. A process killed after its cleanup
+blocks nothing (the outputs are verified off); the next run, `safe_shutdown` or `list_runs` archives that run
+`aborted`, as does a recovery for a run killed inside its transaction, from the run's start record `run.json` (plan,
+tier, summary and consent as approved at its start; never from the plan store, which a later validation of the same
+request rewrites). After the verification an asynchronous run's
 cleanup adds a `restore` step (the auto-calibration switch, R-CAL-02); a recovery adds it for the crashed run when
 its marker recorded a suspended state (a crash during the recovery keeps that state in the recovering transaction's
 marker). It never touches an output and is skipped when the cleanup could not verify the safe state.

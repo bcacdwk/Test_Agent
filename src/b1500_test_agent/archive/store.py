@@ -7,6 +7,9 @@ Layout under ``<data_root>/runs/`` (``run_relpath`` of ``analysis/dataset.py`` i
     YYYY/MM/DD/<run_id>/
         manifest.json         published exactly once, at finalize, atomically (sha256 of every other file at that
                               moment; a crash before the publish leaves no manifest, and finalize can run again)
+        run.json              ``RunStart``: what the run started with (plan as approved, consent, client, DUT
+                              instance, config files; identity and inventory once read), replaced atomically; the
+                              manifest is built from it, also by the archive of a run whose process died
         audit.jsonl           the run's transport and lifecycle events
         raw/block-NNN.txt     exact text of every measurement read, latin-1 bytes, kept even on failure
         raw/wgfmu-<ch>-<n>.npz  raw WGFMU readback blocks (``archive/runfiles.py``)
@@ -63,18 +66,21 @@ from b1500_test_agent.analysis.spice import SpiceExport
 from b1500_test_agent.archive.audit import RunAuditSink
 from b1500_test_agent.archive.runfiles import (
     RAW_DIR,
+    START_FILE,
     WgfmuQuantity,
     append_partial,
+    read_run_start,
     write_program,
     write_progress,
+    write_run_start,
     write_wgfmu_raw,
 )
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import append_line, atomic_write_json, is_temp_name, sha256_file
+from b1500_test_agent.fsio import append_line, atomic_write_json, is_temp_name, remove_file, sha256_file
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, TrustPolicy
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.plan import RunProgress
-from b1500_test_agent.models.run import RunManifest, RunProgram
+from b1500_test_agent.models.run import RunManifest, RunProgram, RunStart
 
 QUALITY_FILE = "quality.json"
 ANALYSIS_DIR = "analysis"
@@ -221,10 +227,18 @@ class RunFolder:
         """Replace ``progress.json`` atomically (async runs, at every checkpoint and once more before finalize)."""
         return write_progress(self.path, progress)
 
-    def append_partial(self, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
-        """Append rows to ``partial.csv`` (async runs; ``trust`` computed under ``policy`` when missing); returns
-        the number of rows appended."""
-        return append_partial(self.path, rows, policy)
+    def append_partial(self, rows: pd.DataFrame, policy: TrustPolicy | None = None, *, resume: bool = False) -> int:
+        """Append rows to ``partial.csv`` (``trust`` computed under ``policy`` when missing); returns the number of
+        rows appended. ``resume``: a retry of an append that failed (rows the file already holds are skipped)."""
+        return append_partial(self.path, rows, policy, resume=resume)
+
+    def write_start(self, start: RunStart) -> Path:
+        """Replace ``run.json`` atomically with the run's start record."""
+        return write_run_start(self.path, start)
+
+    def start(self) -> RunStart | None:
+        """The run's start record, ``None`` without one (``RunFormatError`` when it is unreadable)."""
+        return read_run_start(self.path)
 
     def write_json(self, rel: str, data: Any) -> Path:
         """A new JSON file at run-relative ``rel`` (never overwrites)."""
@@ -333,11 +347,17 @@ class RunFolder:
         return out
 
     def is_empty(self) -> bool:
-        return not self.path.exists() or not any(self.path.iterdir())
+        """True when nothing but the run's start record was written into the folder (no audit line, no raw data)."""
+        if not self.path.exists():
+            return True
+        return all(entry.name == START_FILE or is_temp_name(entry.name) for entry in self.path.iterdir())
 
     def discard(self) -> None:
-        """Remove the folder if nothing was written into it (a request refused before any instrument I/O)."""
+        """Remove the folder if nothing but its start record was written into it (a request refused before any
+        instrument I/O, or a failure before the transaction)."""
         if self.path.is_dir() and self.is_empty():
+            for entry in self.path.iterdir():
+                remove_file(entry)
             self.path.rmdir()
 
     # -- finalize ---------------------------------------------------------------------------------------------------

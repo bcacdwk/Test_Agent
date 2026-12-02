@@ -32,6 +32,7 @@ from tests.integration.async_helpers import (
     run_dir,
     run_events,
     sim_state_safe,
+    start_record,
     timed_world,
 )
 from tests.integration.helpers import World, abort_file, abort_files
@@ -188,13 +189,16 @@ def test_safe_shutdown_without_a_run_leaves_no_abort_request(world: World) -> No
 # -- orphaned runs -----------------------------------------------------------------------------------------------------
 
 
-def _orphan(world: World, *, confirmed: bool = False) -> tuple[str, str]:
-    """A run folder and in-flight marker as a killed async run leaves them: progress running, rows so far,
-    outputs on in the simulator state; ``confirmed``: the run's ``tier_check`` audit event says the human confirmed
-    it (``run_confirmed_plan``)."""
+def _orphan(world: World, *, confirmed: bool = False, start: bool = True) -> tuple[str, str]:
+    """A run folder and in-flight marker as a killed async run leaves them: its start record ``run.json`` (``start``;
+    without it, a run of an earlier release), progress running, rows so far, outputs on in the simulator state;
+    ``confirmed``: the human confirmed it (``run_confirmed_plan``: the start record's consent and the run's
+    ``tier_check`` audit event)."""
     service = world.service()
     plan = service.validate_plan(**IDVD_LONG)
     folder = RunStore(world.runs_dir).create("sim")
+    if start:
+        folder.write_start(start_record(world, plan.plan_id or "", folder.run_id, confirmed=confirmed))
     if confirmed:
         folder.audit.emit(AuditEvent.now("tier_check", "sim", run=folder.run_id, data={
             "plan_id": plan.plan_id, "tier": "needs_confirmation", "confirm_reasons": "long_run", "confirmed": True,
@@ -246,7 +250,8 @@ def test_the_next_transaction_recovers_and_finalizes_an_orphaned_run(world: Worl
 
 def test_an_orphaned_confirmed_run_keeps_its_consent_record(world: World) -> None:
     """WP7.7 (acceptance S15 on Codex: the harness killed the MCP server mid-run): the recovery finalizes a run the
-    human had confirmed with ``confirmed_summary`` = the plan summary and ``confirmed_via`` from the adapter."""
+    human had confirmed with the consent of its start record: ``confirmed_summary`` = the summary approved at its start
+    and ``confirmed_via`` from the adapter."""
     timed_world(world)
     run_id, plan_id = _orphan(world, confirmed=True)
     service = world.service()
@@ -255,6 +260,21 @@ def test_an_orphaned_confirmed_run_keeps_its_consent_record(world: World) -> Non
     assert manifest is not None and manifest.outcome == "aborted"
     assert manifest.confirmed_summary == manifest.plan.summary and manifest.plan.plan_id == plan_id
     assert manifest.confirmed_via == "run_confirmed_plan"
+
+
+def test_an_orphan_without_a_start_record_never_takes_its_consent_from_the_plan_store(world: World) -> None:
+    """Turned around (it took ``confirmed_summary`` from the stored plan, review-v3 T16): a run of an earlier release
+    has no start record, and the stored plan's summary may be a later validation's, so the consent text is not
+    claimed; the manifest says the ``tier_check`` audit event recorded a confirmation."""
+    timed_world(world)
+    run_id, plan_id = _orphan(world, confirmed=True, start=False)
+    service = world.service()
+    assert service.safe_shutdown("after a crash").ok
+    manifest = manifest_of(world, run_id)
+    assert manifest is not None and manifest.outcome == "aborted" and manifest.plan.plan_id == plan_id
+    assert manifest.confirmed_summary is None and manifest.confirmed_via is None
+    assert manifest.tier == "needs_confirmation"  # from the run's tier_check event
+    assert "consent text is not recorded" in manifest.message and "confirmed it" in manifest.message
 
 
 # -- faults (blueprint v2 4.3) -----------------------------------------------------------------------------------------

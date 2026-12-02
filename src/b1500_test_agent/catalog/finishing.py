@@ -1,7 +1,9 @@
 """Step 6 of ``Executor.run`` (``catalog/executor.py`` describes it), after the transaction's cleanup: the run table,
-``quality.json``, the recipe's default analyses, the MFCMU correction store, the final progress, the manifest and its
-index line, and the run's result. A step 6 that raises or is interrupted is archived by ``_finish_failed``
-(``catalog/running.py``). ``_RunContext`` and ``_RunState`` carry one run from its transaction to step 6.
+``quality.json``, the recipe's default analyses, the final progress, the manifest (built from the run's start record
+``run.json``) and its index line, and the run's result. The MFCMU correction store is written before, at the end of
+the transaction (``_record_corrections``, the transaction's ``on_cleanup`` hook: under the instrument lock, after the
+cleanup). A step 6 that raises or is interrupted is archived by ``_finish_failed`` (``catalog/running.py``).
+``_RunContext`` and ``_RunState`` carry one run from its transaction to step 6.
 
 ``RunFinishing`` is a mixin of ``Executor``. Archive writes only: nothing here talks to the instrument.
 """
@@ -22,7 +24,7 @@ from b1500_test_agent.archive.corrections import CorrectionStore
 from b1500_test_agent.archive.runfiles import PARTIAL_FILE, PROGRAM_FILE, PROGRESS_FILE
 from b1500_test_agent.archive.store import QUALITY_FILE, RunFolder, analysis_payload, process_software_version
 from b1500_test_agent.catalog.admission import _Checked, _flags
-from b1500_test_agent.catalog.corrections import record_run
+from b1500_test_agent.catalog.corrections import CorrectionChanges, record_run
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.running import progress_state
 from b1500_test_agent.catalog.schema import RawAcquisition
@@ -40,6 +42,7 @@ from b1500_test_agent.models.run import (
     ClientInfo,
     RunManifest,
     RunOutcome,
+    RunStart,
     RunSummary,
 )
 from b1500_test_agent.models.station import LiveState
@@ -64,6 +67,10 @@ class _RunState:
     """The outcome step 6 decided (its final progress state)."""
     interrupt: BaseException | None = None
     """The first interrupt of the run or its step 6 (re-raised by a synchronous run once it is archived)."""
+    corrections: CorrectionChanges | None = None
+    """What the end of the transaction changed in the MFCMU correction store (``_record_corrections``)."""
+    archived: bool = False
+    """True once the run's manifest and index line exist (its finalize record may go)."""
 
 
 @dataclass
@@ -79,6 +86,8 @@ class _RunContext:
     dut_instance: str | None
     client: ClientInfo
     started: datetime
+    start: RunStart
+    """The run's start record (``run.json``), completed with the snapshot and the pre-execute report."""
 
 
 class RunFinishing:
@@ -108,54 +117,76 @@ class RunFinishing:
                 transaction_s: float) -> RunSummary:
         """Step 6 (``_finish_run``) such that no started run stays unarchived: whatever it raises, an interrupt
         included, ``_finish_failed`` (``catalog/running.py``) archives the run, and the final progress is recorded
-        in every case, so ``progress.json`` never stays ``running``."""
+        in every case, so ``progress.json`` never stays ``running``. ``state.archived`` says whether the manifest and
+        the index line exist."""
         try:
+            run.control.flush()  # an asynchronous run's rows and progress on disk before its archive is written
             if isinstance(state.error, RunCancelled):
                 self._cancelled(run, state.error, cleanup)
-            return self._finish_run(run.checked, run.bundle, run.folder, state, cleanup,
-                                    confirmed_summary=run.confirmed_summary, dut_instance=run.dut_instance,
-                                    client=run.client, started=run.started, transaction_s=transaction_s,
-                                    control=run.control)
+            return self._finish_run(run, state, cleanup, transaction_s=transaction_s)
         except BaseException as exc:  # noqa: BLE001 - archived first; an interrupt is re-raised by _transact
             return self._finish_failed(run, state, cleanup, exc, transaction_s)
         finally:
             if not run.control.finished:
                 self._final_progress(run.control, progress_state(state.outcome), run.folder.run_id)
 
-    def _manifest(self, checked: _Checked, bundle: ConfigBundle, folder: RunFolder, state: _RunState,
-                  cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
-                  client: ClientInfo, started: datetime) -> RunManifest:
-        """The run's manifest before step 6 decides its outcome (``completed``; no timings yet)."""
-        plan, recipe, live = checked.plan, checked.recipe, state.live
-        backend = bundle.backend
-        reports = [checked.report] + ([state.pre_report] if state.pre_report is not None else [])
-        return RunManifest(
-            run_id=folder.run_id, plan=plan, plan_hash=plan.plan_hash, recipe_id=recipe.id,
-            recipe_version=recipe.version, recipe_sha=recipe.sha256,
-            recipe_status=recipe.status, backend=backend,
-            simulated=backend == "sim",
-            identity=live.identity if live else None, inventory=live.inventory if live else None,
-            persistent_settings=live.persistent_settings if live else None,
-            hashes=dict(plan.hashes), config_files=list(bundle.files.values()), rules=reports, tier=plan.tier,
+    def _run_start(self, checked: _Checked, bundle: ConfigBundle, run_id: str, *, confirmed_summary: str | None,
+                   dut_instance: str | None, client: ClientInfo, started: datetime) -> RunStart:
+        """The run's start record before its transaction (``run.json``): the plan as the admission checked it, the
+        consent, the client, the DUT instance and geometry, the configuration files, this process's code version and
+        the run's assumptions."""
+        plan = checked.plan
+        return RunStart(
+            run_id=run_id, plan=plan, recipe_status=checked.recipe.status, backend=bundle.backend,
             confirmed_summary=confirmed_summary.strip() if confirmed_summary is not None else None,
             confirmed_via=None if confirmed_summary is None else (
                 "run_confirmed_plan" if client.adapter == "mcp" else "cli --confirm"),
-            client=client, software_version=process_software_version(), dut_instance=dut_instance,
-            dut_geometry=self._dut_geometry(bundle, plan), started_at=started,
-            outcome="completed", cleanup=cleanup, assumptions=self._assumptions(bundle, plan) + [
-                f"WGFMU phase {i}: GPIB link {how} while the WGFMU library had its own session (ATV-14)"
-                for i, how in enumerate(state.wgfmu_phases, 1)],
-        )
+            client=client, dut_instance=dut_instance, dut_geometry=self._dut_geometry(bundle, plan),
+            config_files=list(bundle.files.values()), software_version=process_software_version(),
+            assumptions=self._assumptions(bundle, plan), started_at=started)
 
-    def _finish_run(self, checked: _Checked, bundle: ConfigBundle, folder: RunFolder, state: _RunState,
-                    cleanup: CleanupReport | None, *, confirmed_summary: str | None, dut_instance: str | None,
-                    client: ClientInfo, started: datetime, transaction_s: float,
-                    control: RunControl | None = None) -> RunSummary:
+    @staticmethod
+    def _started_with(start: RunStart, live: LiveState | None, pre_report: RulesReport | None) -> RunStart:
+        """``start`` completed with the pre-execute snapshot (identity, inventory, persistent settings) and report."""
+        return start.model_copy(update={
+            "identity": live.identity if live else None, "inventory": live.inventory if live else None,
+            "persistent_settings": live.persistent_settings if live else None, "pre_execute": pre_report})
+
+    def _record_corrections(self, run: _RunContext, state: _RunState, cleanup: CleanupReport) -> None:
+        """The transaction's ``on_cleanup`` hook (under the instrument lock, after the cleanup, whatever ended the
+        body): keep the MFCMU correction store in step with the instrument (``catalog/corrections.py``: the record
+        of a completed correction run, records a device clear in the cleanup invalidated) and audit what changed. A
+        failure is a note of the run, never its end: the run is measured and cleaned up, its table still follows, and
+        the next MFCMU run reads ``CORRST?``/``ADJ?`` and reconciles the store before it runs (an interrupt is
+        deferred by the transaction like any of its steps)."""
+        raw = state.raw
+        completed = state.error is None and not state.refused and raw is not None and raw.ok
+        try:
+            changes = record_run(CorrectionStore(run.bundle.paths.state_dir), plan=run.checked.plan, raw=raw,
+                                 live=state.live, cleanup=cleanup, completed=completed, run_id=run.folder.run_id,
+                                 now=self._clock(), station=run.bundle.station)
+        except Exception as exc:  # noqa: BLE001 - bookkeeping; the measured run goes on to its archive
+            changes = CorrectionChanges(notes=[f"correction store not updated: {type(exc).__name__}: {exc}"])
+        state.corrections = changes
+        if changes.changed:
+            run.folder.audit.emit(AuditEvent.now("checkpoint", run.bundle.backend, run=run.folder.run_id,
+                                                 data={"label": "corrections_after_run", **changes.audit()}))
+
+    def _manifest(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None) -> RunManifest:
+        """The run's manifest from its start record before step 6 decides its outcome (``completed``; no timings
+        yet)."""
+        return run.start.manifest(outcome="completed", cleanup=cleanup, extra_assumptions=[
+            f"WGFMU phase {i}: GPIB link {how} while the WGFMU library had its own session (ATV-14)"
+            for i, how in enumerate(state.wgfmu_phases, 1)])
+
+    def _finish_run(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None, *,
+                    transaction_s: float) -> RunSummary:
+        checked, bundle, folder, control = run.checked, run.bundle, run.folder, run.control
+        confirmed_summary, started = run.confirmed_summary, run.started
         plan, recipe, kind = checked.plan, checked.recipe, checked.kind
         backend = bundle.backend
         registry = self.registry(bundle)  # once per finalize: each call hashes every recipe file to see a change
-        manifest = self._manifest(checked, bundle, folder, state, cleanup, confirmed_summary=confirmed_summary,
-                                  dut_instance=dut_instance, client=client, started=started)
+        manifest = self._manifest(run, state, cleanup)
         error_code: ErrorCode | None = None
         message = ""
         quality: QualityReport | None = None
@@ -196,12 +227,7 @@ class RunFinishing:
             except Exception as exc:  # noqa: BLE001 - the raw data stay archived; the run is failed
                 outcome, error_code = "failed", _error_code(exc)
                 message = f"processing the acquired data failed: {type(exc).__name__}: {exc}"
-        corrections = record_run(CorrectionStore(bundle.paths.state_dir), plan=plan, raw=state.raw, live=state.live,
-                                 cleanup=cleanup, completed=outcome == "completed", run_id=folder.run_id,
-                                 now=self._clock(), station=bundle.station)
-        if corrections.changed:
-            folder.audit.emit(AuditEvent.now("checkpoint", backend, run=folder.run_id,
-                                             data={"label": "corrections_after_run", **corrections.audit()}))
+        corrections = state.corrections or CorrectionChanges()
         correction_notes = state.correction_notes + corrections.notes
         if outcome == "completed":
             flags.extend(correction_notes)
@@ -220,8 +246,12 @@ class RunFinishing:
                                                          recipe_source=registry.source(recipe.id))
                             if quality is not None else [])
         state.outcome = outcome
-        if control is not None:
-            self._final_progress(control, progress_state(outcome), folder.run_id)
+        self._final_progress(control, progress_state(outcome), folder.run_id)
+        written = control.write_note(completed=outcome in ("completed", "completed_with_flags"))
+        if written is not None:  # partial data with a gap, or a progress record that failed: named, never silent
+            message = f"{message}; {written}" if message else written
+            if outcome == "completed":
+                outcome = state.outcome = "completed_with_flags"
         folder.audit.emit(AuditEvent.now("run_status", backend, run=folder.run_id, data={
             "outcome": outcome, "error_code": error_code, "verdict": quality.verdict if quality else None,
             "cleanup": cleanup.verified if cleanup else None}))
@@ -234,6 +264,7 @@ class RunFinishing:
                         "total_s": round(max(0.0, (finished - started).total_seconds()), 6)},
         })
         final = folder.finalize(manifest)
+        state.archived = True
         run_dir = bundle.paths.display(folder.path)  # resolved once; files inside are named from it (WP6.5)
         artifacts = {"run_dir": run_dir,
                      "manifest": f"{run_dir}/{MANIFEST_FILE}",

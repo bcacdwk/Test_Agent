@@ -14,13 +14,17 @@ of the plan's envelope (no envelope: no guard, so every source operation refuses
 ``session/cleanup.py`` (``run_cleanup``: abort, SPGU stop, WGFMU safe state, zero, routes, ``CL``, ``ERRX?`` drain,
 verify; one retry after a device clear), then
 7 still unverified (``DZ``, ``CL`` or the verification failed in the last attempt) -> fault latch written + audit
-``cleanup_unverified`` 8 save the simulator state, settle the in-flight marker, unlock and close the bus (``process``
-mode: unlock only), release the lock.
+``cleanup_unverified``, then the ``on_cleanup`` hook with the report (a run's correction store; also after an
+exception or interrupt) 8 save the simulator state, hand a run over to its archive (``finalizing-<run id>.json``
+with the cleanup report, ``session/inflight.py``), settle the in-flight marker, unlock and close the bus
+(``process`` mode: unlock only), release the lock.
 Each step runs to its end: what is raised meanwhile (a second Ctrl-C during an audit write) is deferred until the
 lock is released, also in a recovery. The marker goes only after a verified cleanup or a latch written to
-``fault.json``; when the latch cannot be written this process holds it (``FaultLatch.held``, sourcing refused), the
-report says so (``latch_error``, ``latched_fault`` false) and the marker stays (an unrecovered crashed transaction's
-own marker put back: its run and auto-calibration state), so every process on this resource recovers first.
+``fault.json``, and for a transaction with a run only once its finalize record is written (else the marker stays, so
+a recovery hands the run over again); when the latch cannot be written this process holds it (``FaultLatch.held``,
+sourcing refused), the report says so (``latch_error``, ``latched_fault`` false) and the marker stays (an
+unrecovered crashed transaction's own marker put back: its run and auto-calibration state), so every process on this
+resource recovers first.
 The original exception is never suppressed (a deferred one becomes a note on it). When the body succeeded,
 ``__exit__`` raises a deferred exception or interrupt, else ``CleanupUnverified`` if the cleanup is unverified.
 
@@ -51,8 +55,9 @@ that cleanup (the run's own or the recovery) cannot verify the safe state, the s
 keeps it (``FaultRecord.auto_calibration``); after ``b1500 fault clear`` the first transaction on the resource whose
 cleanup is verified while no fault is latched restores it in one more ``restore`` step (``session/fault.py``). A
 recovery cleanup of a stale in-flight marker is reported to ``Session.on_recovery`` for every crashed transaction it
-stands for (the executor finalizes each orphaned run folder); until then the recovering transaction's own marker lists
-them (``InflightMarker.recovering``), so a crash during the recovery loses no run.
+stands for (the executor finalizes each orphaned run folder), after a finalize record for each crashed run is on disk
+(a failed hook leaves the run to the sweep of ``catalog/running.py``); until then the recovering transaction's own
+marker lists them (``InflightMarker.recovering``), so a crash during the recovery loses no run.
 
 ``LOP?`` positive control (blueprint v2 10.2 row 6.2; v1 ATV-1, ATV-23): on hardware a kind calls
 ``lop_positive_control(channels)`` right after ``CN`` (outputs on at 0 V, before any level): ``LOP?`` must report a
@@ -102,11 +107,13 @@ from b1500_test_agent.session.fault import (
     restore_path,
 )
 from b1500_test_agent.session.inflight import (
+    FinalizeRecord,
     InflightMarker,
     crashed_markers,
     merge_markers,
     new_tx_id,
     read_inflight,
+    write_finalizing,
     write_inflight,
 )
 from b1500_test_agent.session.raw_capture import RawCapture
@@ -220,7 +227,9 @@ class Transaction:
     Created by ``Session.transaction`` (and, in ``shutdown`` mode, by ``Session.safe_shutdown``: no latch check,
     no recovery or baseline drain, cleanup with an unconditional ``AB`` when ``abort``, never raises
     ``CleanupUnverified``; ``after_cleanup`` gets the cleanup report before the release, under the lock, unless an
-    interrupt arrived). Single use; not re-entrant.
+    interrupt arrived). ``on_cleanup`` gets the report of every cleanup that ran, under the lock, whatever ended the
+    body (an exception or an interrupt included); what it raises is deferred like any step of the exit. Single use;
+    not re-entrant.
     """
 
     driver: B1500Driver
@@ -230,9 +239,11 @@ class Transaction:
                  lock_timeout_s: float = 5.0, plan_id: str | None = None,
                  mode: Literal["transaction", "shutdown"] = "transaction", abort: bool = True,
                  control: RunControl | None = None,
-                 after_cleanup: Callable[[CleanupReport], None] | None = None) -> None:
+                 after_cleanup: Callable[[CleanupReport], None] | None = None,
+                 on_cleanup: Callable[[CleanupReport], None] | None = None) -> None:
         self._session = session
         self._after_cleanup = after_cleanup
+        self._on_cleanup = on_cleanup
         self.intent = intent
         self.envelope = envelope
         self.run = run
@@ -469,27 +480,45 @@ class Transaction:
             what = "fault latched" if report.latched_fault else latch_not_written(report.latch_error or "unknown")
             return CleanupUnverified(report, f"inflight recovery could not verify the safe state; {what}")
         report = self.recovery = self._defer(lambda: self._restore_previous_auto_calibration(previous, report), report)
-        self._defer(lambda: self._notify_recovery(previous, report), None)
+        if not self._defer(lambda: self._notify_recovery(previous, report), False):
+            return None  # a crashed run's finalize record is not on disk: the marker keeps it for the next recovery
         self._unrecovered = None
         if self._holder is not None:  # recovered, restored and handed over: this transaction's marker drops them
             self._pending_restore = None
             self._write_marker(self._holder)
         return None
 
-    def _notify_recovery(self, previous: InflightMarker, report: CleanupReport) -> None:
-        """Hand a recovery to ``Session.on_recovery`` once per crashed transaction with a run (the found marker and
-        those it was recovering; the executor finalizes each orphaned run); never raises an ``Exception``."""
+    def _notify_recovery(self, previous: InflightMarker, report: CleanupReport) -> bool:
+        """Hand a recovery over once per crashed transaction with a run (the found marker and those it was
+        recovering): its finalize record with the recovery's report first, then ``Session.on_recovery`` (the executor
+        archives the orphaned run and removes the record; when that fails the record stays for the sweep). Returns
+        whether every such run's record is on disk; never raises an ``Exception``. A marker whose run is no run id
+        (edited by hand) names no run folder: it is audited and skipped, so it cannot keep the marker forever."""
         hook = self._session.on_recovery
-        if hook is None:
-            return
+        recorded = True
         for crashed in crashed_markers(previous):
             if crashed.run is None:
+                continue
+            try:
+                record = FinalizeRecord.of(crashed, crashed.run, report, recovered=True)
+            except ValueError:
+                self._emit("checkpoint", {"label": "finalize_record_skipped", "previous_run": crashed.run[:80]},
+                           error="the marker's run is not a run id")
+                continue
+            try:
+                write_finalizing(self._session.state_dir, record)
+            except OSError as exc:
+                recorded = False
+                self._emit("checkpoint", {"label": "finalize_record_failed", "previous_run": crashed.run},
+                           error=f"{type(exc).__name__}: {exc}")
+            if hook is None:
                 continue
             try:
                 hook(crashed, report)
             except Exception as exc:  # noqa: BLE001 - archiving an orphan must never stop a recovery
                 self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": crashed.run},
                            error=f"{type(exc).__name__}: {exc}")
+        return recorded
 
     def _latch(self, report: CleanupReport, reason: str, run_id: str | None,
                restore: AutoCalibrationState | None = None) -> CleanupReport:
@@ -733,6 +762,10 @@ class Transaction:
                 interrupted = exc is not None or any(not isinstance(d, Exception) for d in self._deferred)
                 if then is not None and report is not None and not interrupted:
                     self._defer(lambda: then(report), None)
+            hook, report = self._on_cleanup, self.cleanup
+            if hook is not None and report is not None:
+                self._on_cleanup = None  # once per transaction (a recovery that failed already ran the cleanup)
+                self._defer(lambda: hook(report), None)
         finally:
             self._release(save_state=True)
         deferred = self._pop_deferred()
@@ -777,8 +810,8 @@ class Transaction:
             report = self.cleanup = self._defer(lambda: self._restore_previous_auto_calibration(previous, report),
                                                 report)
             self._emit_recovery(previous, report)
-            self._defer(lambda: self._notify_recovery(previous, report), None)
-            if report.verified != "unverified":
+            recorded = self._defer(lambda: self._notify_recovery(previous, report), False)
+            if report.verified != "unverified" and recorded:
                 self._unrecovered = None
         if self.mode == "transaction" and report.verified != "unverified" and self._unrecovered is None:
             report = self.cleanup = self._defer(lambda: self._restore_after_fault_clear(report), report)
@@ -841,18 +874,21 @@ class Transaction:
                 self._emit("checkpoint", {"label": "save_state_failed"}, error=f"{type(exc).__name__}: {exc}")
 
     def _settle_marker(self) -> None:
-        """Remove this resource's in-flight marker only after a verified cleanup (with any crashed transaction found
-        at the start recovered) or a fault latch written to ``fault.json``. Otherwise it stays: the crashed
-        transaction's own marker goes back in place when its recovery was not verified, so the next transaction of
-        any process on this resource recovers it (its run, plan, auto-calibration state and the transactions it was
-        recovering included). A recovered legacy ``inflight.json`` goes in every case (its transactions are in this
-        resource's marker)."""
+        """Hand this transaction's run over to its archive (``_hand_over``), then remove this resource's in-flight
+        marker only after a verified cleanup (with any crashed transaction found at the start recovered) or a fault
+        latch written to ``fault.json``, and only once the run's finalize record is on disk. Otherwise it stays: the
+        crashed transaction's own marker goes back in place when its recovery was not verified, so the next
+        transaction of any process on this resource recovers it (its run, plan, auto-calibration state and the
+        transactions it was recovering included); this transaction's own marker stays when its run's record could
+        not be written, so the recovery hands the run over again. A recovered legacy ``inflight.json`` goes in every
+        case (its transactions are in this resource's marker)."""
         path = self._session.inflight_path
         if self._legacy_left:
             self._remove_legacy()
+        handed = self._hand_over()
         cleanup = self.cleanup
         verified = cleanup is not None and cleanup.verified != "unverified" and self._unrecovered is None
-        if verified or self._latch_durable:
+        if (verified or self._latch_durable) and handed:
             try:
                 remove_file(path)
                 self._marker_written = False
@@ -867,3 +903,22 @@ class Transaction:
             self._emit("checkpoint", {"label": "inflight_restore_failed"}, error=f"{type(exc).__name__}: {exc}")
             kept = None
         self._emit("checkpoint", {"label": "inflight_marker_kept", "marker_tx": kept.tx if kept else self.tx_id})
+
+    def _hand_over(self) -> bool:
+        """Write this transaction's run's finalize record (``finalizing-<run id>.json`` with the cleanup report,
+        ``session/inflight.py``): the run's archive is written after the lock is released, so the record keeps the run
+        findable until its manifest and index line exist. True when the transaction has no run or the record is on
+        disk."""
+        if self.run is None or self._holder is None:
+            return True
+        holder = self._holder
+        marker = InflightMarker(tx=self.tx_id, run=self.run_id, intent=self.intent, plan_id=self.plan_id,
+                                resource=self._session.transport.resource, backend=self._session.backend,
+                                pid=holder.pid, host=holder.host, adapter=holder.adapter, since=holder.since)
+        try:
+            write_finalizing(self._session.state_dir,
+                             FinalizeRecord.of(marker, self.run.run_id, self.cleanup, recovered=False))
+        except (OSError, ValueError) as exc:  # the marker stays: a recovery hands the run over again
+            self._emit("checkpoint", {"label": "finalize_record_failed"}, error=f"{type(exc).__name__}: {exc}")
+            return False
+        return True

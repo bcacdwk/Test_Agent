@@ -1,5 +1,6 @@
 """The in-flight markers of a state folder (``InflightMarker``, ``read_inflight``, ``marker_path``,
-``marker_files``) and the transaction ids (``new_tx_id``) that a marker and every audit event of a transaction carry.
+``marker_files``), the finalize records of runs whose transaction has ended (``FinalizeRecord``) and the transaction
+ids (``new_tx_id``) that a marker and every audit event of a transaction carry.
 
 One marker per instrument resource, ``<state_dir>/inflight-<resource slug>.json``, the slug of the resource's
 instrument lock (``session/lock.py``): marker and lock have the same scope, so a transaction or ``safe_shutdown`` on
@@ -17,10 +18,22 @@ loses neither the crashed run nor its auto-calibration state.
 ``inflight.json`` (``LEGACY_MARKER``) is the single marker of earlier releases: it is recovered only by a transaction
 on the resource it names (``names_resource``) and otherwise left in place and reported (``station_status``,
 ``b1500 doctor``); one that cannot be read names no resource.
+
+A run outlives its transaction: the archive (table, analyses, manifest, index line) is written after the lock is
+released. So a transaction that has a run hands it over before its marker may go: ``<state_dir>/finalizing-<run
+id>.json`` (``FinalizeRecord``: the run, its transaction and process, the cleanup report) is written under the lock
+first, and the marker is removed only once that record is on disk; a recovery writes one for every crashed run it
+recovered (with the recovery's cleanup report) before it hands the run to ``Session.on_recovery``. The record goes only
+when the run's manifest and index line exist. It never blocks anything (the cleanup it carries has ended; the marker,
+not the record, says whether outputs may be on): the run's own process removes it after its archive, and when that
+process died (its run lock is free, ``session/lock.py``) the next run, ``safe_shutdown`` or ``list_runs`` archives
+the run from its start record and removes it (``catalog/running.py``). One record per run, so the next transaction
+on the resource, which owns the marker file as soon as the lock is free, never overwrites it.
 """
 
 from __future__ import annotations
 
+import re
 import secrets
 import threading
 from dataclasses import dataclass
@@ -30,9 +43,10 @@ from typing import Literal
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from b1500_test_agent.fsio import atomic_write_json
+from b1500_test_agent.fsio import atomic_write_json, remove_file
+from b1500_test_agent.models.analysis import RunId
 from b1500_test_agent.models.common import Backend, StrictModel
-from b1500_test_agent.models.run import Adapter
+from b1500_test_agent.models.run import Adapter, CleanupReport
 from b1500_test_agent.session.lock import InstrumentLock, resource_slug
 
 LEGACY_MARKER = "inflight.json"
@@ -196,6 +210,90 @@ def marker_files(state_dir: Path) -> list[MarkerFile]:
         slug = None if path.name == LEGACY_MARKER else path.name[len(MARKER_PREFIX):-len(".json")]
         found.append(MarkerFile(path=path, marker=marker, slug=slug))
     return found
+
+
+FINALIZING_PREFIX = "finalizing-"
+_RUN_ID = re.compile(r"^[SH]\d{8}T\d{6}Z-[0-9a-f]{4}$")
+
+
+class FinalizeRecord(StrictModel):
+    """``<state_dir>/finalizing-<run id>.json`` (module docstring): a run whose transaction has ended and whose archive
+    may not be written yet. ``cleanup`` is the cleanup report of the run's own transaction or, with ``recovered``, of
+    the recovery that ran it after the run's process died inside its transaction; ``note`` says why a record that
+    could not be read has neither."""
+
+    run: RunId
+    tx: str = UNKNOWN
+    plan_id: str | None = None
+    resource: str = UNKNOWN
+    backend: Backend | None = None
+    pid: int = 0
+    host: str = UNKNOWN
+    adapter: Adapter | None = None
+    since: AwareDatetime | None = None
+    ended_at: AwareDatetime | None = None
+    cleanup: CleanupReport | None = None
+    recovered: bool = False
+    note: str = ""
+
+    @classmethod
+    def of(cls, marker: InflightMarker, run_id: str, cleanup: CleanupReport | None, *,
+           recovered: bool) -> FinalizeRecord:
+        """The record of ``marker``'s run (``run_id``) with ``cleanup``."""
+        return cls(run=run_id, tx=marker.tx, plan_id=marker.plan_id, resource=marker.resource, backend=marker.backend,
+                   pid=marker.pid, host=marker.host, adapter=marker.adapter, since=marker.since,
+                   ended_at=datetime.now(UTC), cleanup=cleanup, recovered=recovered)
+
+
+def finalizing_path(state_dir: Path, run_id: str) -> Path:
+    """``<state_dir>/finalizing-<run id>.json``."""
+    if not _RUN_ID.match(run_id):
+        raise ValueError(f"{run_id!r} is not a run id")
+    return Path(state_dir) / f"{FINALIZING_PREFIX}{run_id}.json"
+
+
+def write_finalizing(state_dir: Path, record: FinalizeRecord) -> Path:
+    """Write ``record`` atomically (replacing an earlier record of the same run); returns its path."""
+    path = finalizing_path(state_dir, record.run)
+    atomic_write_json(path, record.model_dump(mode="json"))
+    return path
+
+
+def remove_finalizing(state_dir: Path, run_id: str) -> None:
+    """Remove the finalize record of ``run_id`` if there is one."""
+    remove_file(finalizing_path(state_dir, run_id))
+
+
+def read_finalizing(path: Path) -> FinalizeRecord | None:
+    """The record at ``path`` (``None`` when absent or when its name is no run id); one that cannot be read still names
+    its run (from the file name), with ``note`` saying why and no cleanup report."""
+    name = Path(path).name
+    run_id = name[len(FINALIZING_PREFIX):-len(".json")] if name.startswith(FINALIZING_PREFIX) else ""
+    if not _RUN_ID.match(run_id):
+        return None
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8
+        return FinalizeRecord(run=run_id, note=f"unreadable finalize record: {exc}")
+    try:
+        record = FinalizeRecord.model_validate_json(text)
+    except (ValueError, ValidationError) as exc:
+        return FinalizeRecord(run=run_id, note=f"corrupt finalize record: {str(exc).splitlines()[0]}")
+    if record.run != run_id:
+        return FinalizeRecord(run=run_id, note=f"finalize record names run {record.run}, not its file's")
+    return record
+
+
+def finalizing_records(state_dir: Path) -> list[FinalizeRecord]:
+    """Every finalize record of ``state_dir``, oldest run first (file reads only, no lock; temporary files of an
+    atomic write are not records)."""
+    folder = Path(state_dir)
+    if not folder.is_dir():
+        return []
+    found = [read_finalizing(path) for path in sorted(folder.glob(f"{FINALIZING_PREFIX}*.json"))]
+    return sorted((r for r in found if r is not None), key=lambda r: r.run[1:])
 
 
 _TX_IDS_LOCK = threading.Lock()

@@ -1,9 +1,12 @@
-"""Run-folder files besides the table and the manifest (blueprint v2 2.6, 2.10): ``progress.json`` and
-``partial.csv`` of running (async) runs, ``program.json`` (the pulse/waveform program) and the raw WGFMU blocks
-``raw/wgfmu-<ch>-<n>.npz``. Writers are used by the server only (through ``RunFolder``); readers by the service
-(``get_run`` on running runs) and by tests. Every file present at finalize is listed with its sha256 in the
-manifest.
+"""Run-folder files besides the table and the manifest (blueprint v2 2.6, 2.10): ``run.json`` (the run's start
+record), ``progress.json`` and ``partial.csv`` of running (async) runs, ``program.json`` (the pulse/waveform
+program) and the raw WGFMU blocks ``raw/wgfmu-<ch>-<n>.npz``. Writers are used by the server only (through
+``RunFolder``); readers by the service (``get_run`` on running runs), the archive of a run whose process died
+(``catalog/running.py``) and by tests. Every file present at finalize is listed with its sha256 in the manifest.
 
+- ``run.json``: ``RunStart`` (``models/run.py``): the plan as approved, the consent, the client, the DUT instance and
+  the configuration files, written atomically (temporary file + ``os.replace``) before the run's transaction and
+  replaced once more with the instrument identity, inventory and the pre-execute report before the kind starts.
 - ``progress.json``: one ``RunProgress`` (``models/plan.py``), replaced atomically at every checkpoint (temporary
   file + ``os.replace``), so a reader never sees a half-written file; the only run file that is rewritten, and only
   until the run is finalized (the runner writes the final state before ``finalize``).
@@ -46,8 +49,9 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.fsio import atomic_write_json
 from b1500_test_agent.models.analysis import TrustPolicy
 from b1500_test_agent.models.plan import RunProgress
-from b1500_test_agent.models.run import RunProgram
+from b1500_test_agent.models.run import RunProgram, RunStart
 
+START_FILE = "run.json"
 PROGRESS_FILE = "progress.json"
 PARTIAL_FILE = "partial.csv"
 PROGRAM_FILE = "program.json"
@@ -58,6 +62,33 @@ WgfmuQuantity = Literal["V", "I"]
 _WGFMU_RAW_RE = re.compile(r"^wgfmu-(?P<ch>\d{3,4})-(?P<n>\d{3,})\.npz$")
 _TAIL_BYTES = 1 << 16
 _ID_ATTEMPTS = 1000
+
+
+# -- run.json ----------------------------------------------------------------------------------------------------------
+
+
+def write_run_start(run_dir: Path, start: RunStart) -> Path:
+    """Replace ``<run_dir>/run.json`` atomically with ``start`` (a reader sees the old record or the new one)."""
+    path = Path(run_dir) / START_FILE
+    atomic_write_json(path, start.model_dump(mode="json"))
+    return path
+
+
+def read_run_start(run_dir: Path) -> RunStart | None:
+    """The run's start record, ``None`` when it has none (a run of an earlier release). Raises ``RunFormatError``
+    when the file cannot be read or is not a start record."""
+    path = Path(run_dir) / START_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8
+        raise RunFormatError(f"{START_FILE} of {Path(run_dir).name} is unreadable: {exc}") from exc
+    try:
+        return RunStart.model_validate_json(text)
+    except ValidationError as exc:
+        raise RunFormatError(f"{START_FILE} of {Path(run_dir).name} is not a run start record: "
+                             f"{str(exc).splitlines()[0]}") from exc
 
 
 # -- progress.json ---------------------------------------------------------------------------------------------------
@@ -119,10 +150,15 @@ def _last_step(path: Path, length: int) -> int | None:
         raise RunFormatError(f"{path.name}: cannot read the step of its last line") from exc
 
 
-def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
+def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None, *,
+                   resume: bool = False) -> int:
     """Append ``rows`` (data-table columns; ``trust`` is computed under ``policy`` when missing) to
     ``<run_dir>/partial.csv`` and return the number of rows appended. Raises ``RunFormatError`` when the columns
-    differ from the file's header or ``step`` does not continue."""
+    differ from the file's header or ``step`` does not continue.
+
+    ``resume``: the rows are a retry of an append that failed, possibly after it had written some of them; the leading
+    rows whose ``step`` the file already holds are skipped (only then: otherwise a ``step`` that does not continue is
+    an error), so a retried chunk leaves neither a gap nor a duplicate."""
     tidy = validate_table(rows if TRUST in rows.columns else with_trust(rows, policy))
     path = Path(run_dir) / PARTIAL_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -136,6 +172,8 @@ def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None
         if columns != list(tidy.columns):
             raise RunFormatError(f"{PARTIAL_FILE} has columns {columns}; the new rows have {list(tidy.columns)}.")
         last = _last_step(path, length)
+        if resume and last is not None and len(tidy):
+            tidy = tidy[tidy[STEP] > last].reset_index(drop=True)  # steps increase: a prefix written before
         if last is not None and len(tidy) and int(tidy[STEP].iloc[0]) <= last:
             raise RunFormatError(f"{PARTIAL_FILE}: step must continue after {last}; the new rows start at "
                                  f"{int(tidy[STEP].iloc[0])}.")

@@ -11,14 +11,18 @@ blueprint 2.6 docstring:
    ``needs_confirmation`` without a summary → ``confirmation_required``; a summary that differs from the fresh
    ``plan_summary`` → ``summary_mismatch`` (the fresh summary is returned). Steps 1-3 do ZERO transport I/O (they
    read only plan, config, recipe and state files);
-4. ``Session.transaction`` (fault-latch check, lock, bus open + lock (``BusLocked`` -> refused, ``busy``, nothing
-   sent), inflight marker, recovery, baseline drain), a live snapshot and the ``pre_execute`` rules under the lock
-   (``blocked`` → refuse; no source command is ever sent);
-5. ``kind.acquire`` through the guarded driver; every raw read lands in ``raw/block-NNN.txt`` before parsing;
-6. after the transaction's cleanup: table (``data.csv`` or ``data.npz``), ``quality.json``, the recipe's default
-   analyses (``analysis/<method>-<n>.json``), the MFCMU correction store (``catalog/corrections.py``: a record after a
-   successful correction run, records the instrument lost discarded, all cleared after a device clear), then the
-   manifest (written once) and the index line.
+4. the run's start record ``run.json`` (``RunStart``: the plan as checked in 3, the consent, the client, the DUT
+   instance, the configuration files) is written, then ``Session.transaction`` (fault-latch check, lock, bus open +
+   lock (``BusLocked`` -> refused, ``busy``, nothing sent), inflight marker, recovery, baseline drain), a live
+   snapshot and the ``pre_execute`` rules under the lock (``blocked`` → refuse; no source command is ever sent);
+   ``run.json`` gets the snapshot's identity, inventory and settings and the pre-execute report before the kind;
+5. ``kind.acquire`` through the guarded driver; every raw read lands in ``raw/block-NNN.txt`` before parsing; at the
+   end of the transaction, after its cleanup and still under the lock, the MFCMU correction store
+   (``catalog/corrections.py``: a record after a successful correction run, records the instrument lost discarded,
+   all cleared after a device clear) and the run's finalize record (``session/inflight.py``) before the marker goes;
+6. after the transaction: table (``data.csv`` or ``data.npz``), ``quality.json``, the recipe's default analyses
+   (``analysis/<method>-<n>.json``), then the manifest (written once, from ``run.json``) and the index line; then the
+   finalize record goes.
 
 ``run`` never raises to adapters (except a ``KeyboardInterrupt``/``SystemExit``, re-raised after the run folder is
 finalized as ``aborted``); every outcome is a ``RunSummary``. The run folder is created right before the
@@ -47,6 +51,12 @@ instrument (the lock). A run whose process died is finalized as ``aborted`` by t
 in-flight marker (``Session.on_recovery``). Before the pre-execute rules the snapshot reads the settings that outlive a
 transaction (``*LRN?`` 30, 53, 54, 56, 57, 60; kept in the manifest), the auto-calibration state (``*LRN? 31``;
 R-CAL-01, R-CAL-02) and, for an MFCMU plan, its correction state (``CORRST?``, ``ADJ?``; R-CORR-01, WP8.2).
+
+Unfinalized runs: the process running a run holds the run's lock (``RunLock``, ``session/lock.py``) from before its
+transaction until the finalize record is gone. A process that dies after the cleanup (a hard kill while step 6 writes
+the table) leaves the record; the next run of any process, ``safe_shutdown`` and ``list_runs`` archive such a run as
+``aborted`` from its ``run.json`` (``RunningRuns.sweep_unfinalized``), so a run is never left without a manifest, and
+the consent it records is the one the human gave when it started, whatever the plan store says by then.
 
 Steps 1-3 are ``RunAdmission`` (``catalog/admission.py``), step 6 is ``RunFinishing`` (``catalog/finishing.py``) and
 the running runs are ``RunningRuns`` (``catalog/running.py``), the mixins of ``Executor``.
@@ -79,7 +89,7 @@ from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend, ResultStatus
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
-from b1500_test_agent.models.run import Adapter, ClientInfo, RunSummary
+from b1500_test_agent.models.run import Adapter, CleanupReport, ClientInfo, RunSummary
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
 from b1500_test_agent.models.station import LiveState
 from b1500_test_agent.rules import CalibrationState, RulesEngine
@@ -90,12 +100,14 @@ from b1500_test_agent.session import (
     InstrumentBusy,
     RunControl,
     RunJob,
+    RunLock,
     Runner,
     RunnerBusy,
     Session,
     Transaction,
     state_audit_sink,
 )
+from b1500_test_agent.session.inflight import remove_finalizing
 from b1500_test_agent.transport.audit import AuditSink
 from b1500_test_agent.transport.base import Bus, Transport
 from b1500_test_agent.transport.factory import make_bus
@@ -294,6 +306,7 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         busy = self.active_run(bundle, include_foreign=False)
         if busy is not None:
             return self._busy_summary(bundle, checked.plan.plan_id, busy)
+        self.sweep_unfinalized(bundle, by="the next run")  # runs whose process died before their archive
         try:
             return self._execute(checked, bundle, confirmed_summary=confirmed_summary, dut_instance=dut_instance,
                                  client=client, started=started)
@@ -332,11 +345,18 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         quality = checked.recipe.quality
         control = RunControl(run_id=folder.run_id, mode=plan.mode, abort=watch,
                              progress_sink=folder.write_progress if asynchronous else None,
-                             partial_sink=lambda rows: folder.append_partial(rows, quality),
+                             partial_sink=lambda rows, resume=False: folder.append_partial(rows, quality,
+                                                                                         resume=resume),
                              estimate_s=plan.estimate.duration_s)
+        try:
+            start = self._run_start(checked, bundle, folder.run_id, confirmed_summary=confirmed_summary,
+                                    dut_instance=dut_instance, client=client, started=started)
+        except BaseException:
+            folder.discard()
+            raise
         run = _RunContext(checked=checked, bundle=bundle, session=session, folder=folder, control=control,
                           confirmed_summary=confirmed_summary, dut_instance=dut_instance, client=client,
-                          started=started)
+                          started=started, start=start)
         job = RunJob(run_id=folder.run_id, plan_id=plan.plan_id, recipe_id=plan.recipe_id, control=control,
                      adapter=client.adapter + (f":{client.session_tag}" if client.session_tag else ""),
                      started_at=started, mode=plan.mode, dut_instance=dut_instance,
@@ -400,16 +420,43 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
 
     def _transact(self, run: _RunContext, *, on_started: Callable[[], None] | None) -> RunSummary:
         """Steps 4-6 of one run on the calling (synchronous) or worker (asynchronous) thread; ``on_started`` is
-        called once the pre-execute rules passed (and, asynchronously, auto-calibration is off)."""
+        called once the pre-execute rules passed (and, asynchronously, auto-calibration is off). The run's lock is
+        held throughout, and its finalize record removed once the run is archived (module docstring)."""
+        state = _RunState()
+        claim = RunLock(run.bundle.paths.state_dir, run.folder.run_id)
+        try:
+            if not claim.try_acquire():  # a new run id: nothing else can hold its lock
+                raise RuntimeError(f"the lock of run {run.folder.run_id} is held elsewhere")
+        except BaseException:
+            with contextlib.suppress(OSError):
+                run.folder.discard()  # nothing was recorded or sent
+            raise
+        try:
+            return self._transact_held(run, state, on_started=on_started)
+        finally:
+            try:
+                if state.archived:  # manifest and index line exist: the run needs no sweep
+                    with contextlib.suppress(OSError):
+                        remove_finalizing(run.bundle.paths.state_dir, run.folder.run_id)
+            finally:
+                claim.release()
+
+    def _transact_held(self, run: _RunContext, state: _RunState, *,
+                       on_started: Callable[[], None] | None) -> RunSummary:
+        """``_transact`` with the run's lock held."""
         checked, bundle, session, folder = run.checked, run.bundle, run.session, run.folder
         plan, kind = checked.plan, checked.kind
-        state = _RunState()
+
+        def on_cleanup(report: CleanupReport) -> None:
+            self._record_corrections(run, state, report)
+
         try:
+            folder.write_start(run.start)  # before the marker exists: a run with a marker always has its record
             calibration = self._calibration(bundle)
             planner = self._planner(bundle, checked.registry)
             tx = session.transaction(intent=f"run {plan.recipe_id} ({plan.plan_id})", envelope=plan.envelope,
                                      run=folder, lock_timeout_s=self.lock_timeout_s, plan_id=plan.plan_id,
-                                     control=run.control)
+                                     control=run.control, on_cleanup=on_cleanup)
         except BaseException:
             with contextlib.suppress(OSError):
                 folder.discard()  # nothing was recorded or sent: no empty run folder stays behind
@@ -436,6 +483,8 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
                     "phase": "pre_execute", "tier": state.pre_report.tier,
                     "blocks": _flags(state.pre_report.findings, "block")[:500],
                     "warnings": _flags(state.pre_report.findings, "warn")[:500]})
+                run.start = self._started_with(run.start, state.live, state.pre_report)
+                folder.write_start(run.start)  # identity, inventory, settings, pre-execute report: before any source
                 if state.pre_report.tier == "blocked":
                     state.refused = True
                 else:

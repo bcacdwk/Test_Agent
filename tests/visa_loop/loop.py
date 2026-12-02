@@ -49,7 +49,10 @@ What the wire does here:
   changed, ``closeSession`` saves it;
 - ``library_needs_closed_link`` (default off, test switch): the library's online calls also fail while any FLEX
   session of this bus is open, locked or not: the instrument for which releasing the lock is not enough, so only
-  ``settings.wgfmu.flex_during_phase: close`` (the ATV-14 fallback) reaches the library.
+  ``settings.wgfmu.flex_during_phase: close`` (the ATV-14 fallback) reaches the library;
+- ``abort_source_status`` (default ``None``, test switch): the status letter the ``Source_data`` dummy
+  (``199.999E+99``) of the steps after an automatic abort carries in FMT 1 data, in place of the simulator's ``W``/``E``
+  (the manual does not give it; ``V`` is the letter of the dummy measurement data, PG p53 (1-33); review-v3 T29).
 """
 
 from __future__ import annotations
@@ -95,6 +98,8 @@ ENV_CHUNK = "B1500_VISA_LOOP_CHUNK"
 
 _ERRX_ANSWER = re.compile(r'^\d+,"')
 _LOP_ANSWER = re.compile(r"^LOP ?\d\d(,\d\d){9}\r?\n?$")
+_DUMMY_SOURCE = re.compile(r"(^|,)[WE]([A-Ja-j][VI]\+199\.999E\+99)")
+"""A ``Source_data`` element holding the dummy (status ``W``/``E``, a channel letter, data type ``V``/``I``)."""
 LOP_ALL_OFF = "LOP" + ",".join(["00"] * 10)
 
 
@@ -155,6 +160,7 @@ class LoopBus:
         self.signed_errx = signed_errx
         self.lop_reads_off = False
         self.library_needs_closed_link = False
+        self.abort_source_status: str | None = None
         self.instrument = SimInstrument(scenario, faults=faults)
         slug = resource_slug(resource)
         self.state_file = self.directory / f"{slug}.{scenario.name}.state.json"
@@ -285,12 +291,15 @@ class LoopBus:
 
     def quirks(self, message: str) -> str:
         """The answer as the lab firmware sends it (``signed_errx``: ``+`` before an ``ERRX?`` code; ``lop_reads_off``:
-        an all-``00`` ``LOP?`` answer)."""
+        an all-``00`` ``LOP?`` answer; ``abort_source_status``: that letter on the dummy source data of FMT 1 data)."""
         if self.signed_errx and _ERRX_ANSWER.match(message):
             self.stats.signed_errx += 1
             return "+" + message
         if self.lop_reads_off and _LOP_ANSWER.match(message):
             return LOP_ALL_OFF + message[len(message.rstrip("\r\n")):]
+        letter = self.abort_source_status
+        if letter is not None:
+            return _DUMMY_SOURCE.sub(lambda m: f"{m.group(1)}{letter}{m.group(2)}", message)
         return message
 
 

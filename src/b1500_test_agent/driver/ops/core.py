@@ -48,6 +48,9 @@ class RawBlock:
     ``points`` holds every element in order (measurement data, then ``Source_data`` when ``FMT`` mode requests it;
     ``Time`` elements first when ``TSC`` is on). ``complete`` is false when fewer or more elements arrived than
     ``expected_points`` (for example after ``AB``, which returns only the data measured before the abort).
+    ``xe_at`` is the wall-clock time of the trigger (records; it steps when the host clock is set) and
+    ``xe_monotonic`` the host's monotonic clock then (``time.monotonic()``: never steps; only differences between
+    blocks of one process mean anything; ``None`` for a block built elsewhere).
     """
 
     raw: str
@@ -57,6 +60,7 @@ class RawBlock:
     xe_at: datetime
     read_at: datetime
     duration_s: float
+    xe_monotonic: float | None = None
 
     @property
     def complete(self) -> bool:
@@ -138,6 +142,10 @@ class DriverBase:
         if self.guard is None:
             raise EnvelopeViolation("no_guard", f"{operation} refused: no OutputGuard installed", channel=ch)
         return self.guard
+
+    def _outputs_initialized(self, chs: Sequence[int]) -> None:
+        """Called after ``CL`` of ``chs`` (every channel when empty), ``*RST`` (``chs`` empty) and a device clear
+        (``chs`` empty): a family mixin that remembers what it programmed forgets those channels (``CmuOps``)."""
 
 
 class CoreOps(DriverBase):
@@ -226,9 +234,11 @@ class CoreOps(DriverBase):
         return self.transport.read(timeout_s=timeout_s)
 
     def device_clear(self) -> None:
-        """Device clear on the transport (recovery path only); ends a pending measurement."""
+        """Device clear on the transport (recovery path only); ends a pending measurement and initialises the
+        instrument like ``*RST`` (PG p175 (2-87))."""
         self.transport.device_clear()
         self._measurement_pending = False
+        self._outputs_initialized(())
 
     def zero(self, chs: Sequence[int] = ()) -> None:
         """``DZ``: set the channels (all when empty) to 0 V (PG PDF 397). Never gated; aborts a pending measurement
@@ -244,11 +254,13 @@ class CoreOps(DriverBase):
         if self._measurement_pending:
             self.abort()
         self._write(cmd)
+        self._outputs_initialized(chs)
 
     def reset(self) -> None:
         """``*RST`` alone (PG PDF 502); the data format returns to ``FMT 1,0``."""
         self._write(flex.RST)
         self._format = (1, 0)
+        self._outputs_initialized(())
 
     def self_test(self, *, timeout_s: float | None = None) -> int:
         """``*TST?``: self-test and self-calibration of all modules (PG PDF 540-541); 0 = passed, else failure bits
@@ -314,4 +326,5 @@ class CoreOps(DriverBase):
             xe_at=xe_at,
             read_at=read_at,
             duration_s=duration,
+            xe_monotonic=started,
         )

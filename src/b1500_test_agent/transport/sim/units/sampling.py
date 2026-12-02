@@ -17,6 +17,12 @@ engine evaluates the whole measurement at ``XE`` on the scenario circuit, in vir
 - If the channels' integration time exceeds the interval, the instrument shortens the averaging to keep the
   interval (PDF 475): the simulator measures for at most the interval and raises the noise to that of the shorter
   integration.
+- Intervals below 2 ms: every channel measures with the high-speed ADC on the smallest range that covers its
+  compliance, fixed (PDF 474 ``MT`` NOTE). The simulator times the samples with the high-speed ADC settings and
+  rounds a reading of the compliance side (current of a voltage source, voltage of a current source) to that range's
+  resolution, for which it takes the 4-byte binary data resolution, range / 50000 (PG p57 (1-37)): the manuals give
+  none for the high-speed ADC on a fixed range (TODO(verify)[L5.A7]), so a current far below the range reads as 0 or
+  coarse steps.
 - Dynamic devices evolve between samples (``Circuit.advance`` under the voltages applied, split at the bias step);
   each sample is a quasi-static solve with compliance (``SmuUnit.solve``); current sources (``MI``, ``DI``) are
   solved for the voltage that carries their current within Vcomp (status ``C`` when Vcomp is reached). The
@@ -61,6 +67,13 @@ MAX_SMU_CURRENT_A = 0.1
 
 ABORT_STATUSES = frozenset("CTVX")
 """Sample statuses that stop an ``MSC 2`` measurement: compliance (this or another channel), overflow, oscillation."""
+
+FIXED_RANGE_STEPS = 50000
+"""A fixed range's resolution in the simulator's fast sampling: range / 50000, the 4-byte binary data resolution of
+an SMU measurement value (PG p57 (1-37)); a stand-in (module docstring)."""
+
+V_MEASURE_RANGES = (0.5, 2.0, 5.0, 20.0, 40.0, 100.0)
+"""MP/HRSMU voltage measurement ranges (V; Table 4-2, PDF 335)."""
 
 
 @dataclass(frozen=True)
@@ -341,7 +354,7 @@ class SamplingUnit:
         fast = interval < FAST_INTERVAL_S
         factor = self.faults.slow_factor()
         t_origin = t0 + h_base
-        nominal = {ch: self.integration_time(ch) for ch in channels}
+        nominal = {ch: self.integration_time(ch, adc=0 if fast else None) for ch in channels}
         total = max(nominal.values()) if fast else sum(nominal.values())
         scale = min(1.0, interval / total) if total > 0 else 1.0  # MT: averaging shortened to keep the interval
         tmeas = {ch: t * scale for ch, t in nominal.items()}
@@ -459,6 +472,8 @@ class SamplingUnit:
                     status = worst_status([status, "V"])
             else:
                 reading = applied.get(channel, 0.0)
+            if fast:
+                reading = self._on_fixed_range(channel, quantity, reading, icomps, currents)
             if oscillating:
                 status = worst_status([status, "X"])
             if self._tsc:
@@ -470,6 +485,24 @@ class SamplingUnit:
         if self.faults.garbage_at(position):
             texts[(1 if self._fmt_mode != 0 else 0) + (1 if self._tsc else 0)] = GARBAGE_ELEMENT
         return texts, statuses
+
+    def _on_fixed_range(self, channel: int, quantity: str, reading: float, icomps: dict[int, float],
+                        currents: dict[int, tuple[float, float]]) -> float:
+        """A reading below 2 ms (module docstring): the compliance side rounded to the resolution of the smallest
+        range that covers the compliance; a forced-side reading unchanged."""
+        if quantity == "I" and channel not in currents:
+            compliance = abs(icomps.get(channel, DEFAULT_ICOMP))
+            scales = sorted(flex.current_range(code) for code in self._i_codes(channel))
+        elif quantity == "V" and channel in currents:
+            compliance = abs(currents[channel][1])
+            scales = list(V_MEASURE_RANGES)
+        else:
+            return reading
+        full_scale = next((r for r in scales if r >= compliance * (1 - 1e-9)), scales[-1] if scales else 0.0)
+        if full_scale <= 0:
+            return reading
+        step = full_scale / FIXED_RANGE_STEPS
+        return round(reading / step) * step
 
     def _dummy_sample(self, channels: list[int], index: int, stamp: float, tmeas: dict[int, float],
                       fast: bool) -> list[str]:

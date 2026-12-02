@@ -500,6 +500,9 @@ class CmuMeasureKind:
             driver.enable(program.enable)
         drain_or_raise(tx, "connecting the outputs")
         tx.mark("outputs connected")
+        # The MFCMU's own slot is in the control: Table 4-26 gives it code 40 "MFCMU applies DC bias" (PG p446
+        # (4-128)) and no other; whether a module switched on at 0 V DC bias reads 40 or 00 here is
+        # TODO(verify)[L6.A2]. A 00 stops the run before any level and latches the fault (fail closed).
         tx.lop_positive_control(sorted({ch, *program.enable}))
         for bias in program.biases:
             force_bias(tx, bias)

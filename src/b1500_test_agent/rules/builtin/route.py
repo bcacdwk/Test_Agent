@@ -5,8 +5,8 @@ The plan's routes are ``envelope.routes`` (what the ``OutputGuard`` admits besid
 ``routes_by_phase`` (what the kind applies, phase by phase, in order) and each role's ``via`` (the route its terminal
 needs). R-PIN-01 already checks a role's own switch target against the pin map (declared, not absent, the state its
 resource needs, wiring recorded, route in the envelope); these rules check every route of the plan as a whole, the
-live switch states before execution, the certainty of the topology, the ASU current ranges and the RSU's "From SMU"
-input limit.
+live switch states before execution, the certainty of the topology, the ASU current ranges (and the fixed range a
+sampling interval below 2 ms forces, a warning) and the RSU's "From SMU" input limit.
 
 Facts (``models/routing.py``): ``ERSSP`` 0 = open, 1 = SMU, 2 = PGU, 3 = PGU open; the PGU-open state exists only on
 CH 1 of each 16440A (ports 0 and 2); a selector's SMU path carries Force only (Sense open) (PG p154 (2-66)); after
@@ -20,14 +20,17 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator
 
-from b1500_test_agent.driver.modules import SPEC_SYMBOL, WGFMU_SPEC, module_spec
+from b1500_test_agent.driver.flex import MT_FAST_INTERVAL_S
+from b1500_test_agent.driver.modules import SPEC_SYMBOL, WGFMU_SPEC, RangeSpec, module_spec
 from b1500_test_agent.models.plan import ChannelEnvelope
 from b1500_test_agent.models.routing import RSU_KIND, Route, RsuSmuInput, SwitchSpec, rsu_smu_inputs
 from b1500_test_agent.models.station import SMU_TYPES
 from b1500_test_agent.rules.builtin.common import (
     ASU_1PA_SETTING,
+    CURRENT_SOURCING_FUNCTIONS,
     MEASURE_RANGE_SETTING,
     PlanRoute,
+    channel_envelope,
     envelope_items,
     is_real,
     measure_range_a,
@@ -36,7 +39,7 @@ from b1500_test_agent.rules.builtin.common import (
     scalar,
     who,
 )
-from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule
+from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule, warn
 
 
 def _switch_index(ctx: RuleContext, switch_id: str) -> int:
@@ -216,7 +219,14 @@ def asu_ranges(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     B1511B MPSMU) is allowed only on an SMU with a declared ASU recorded ``present: true`` (PG p505 (4-187) "SAP"),
     whose port is that SMU's channel (``n`` and ``n*100+1`` alike). On the instrument the ASU's presence shows again
     before the trigger: without it ``RI ch,8`` is an instrument error, which the kinds' ``ERRX?`` drain turns into an
-    abort before ``XE``."""
+    abort before ``XE``.
+
+    A sampling plan (kind ``smu_sampling``) with an interval below 2 ms gets a warning per measured role: the
+    instrument then measures every channel with the high-speed ADC on the smallest range that covers its compliance,
+    fixed, whatever the plan's ADC preset (PG p474 (4-156) ``MT`` NOTE), so readings far below that range lose the
+    resolution of the lower ranges. The warning names that range when the role measures its compliance side (current
+    of a voltage source, voltage of a current source)."""
+    yield from _fast_sampling_ranges(ctx, env)
     for role, spec in sorted(ctx.recipe.roles.items()):
         value = measure_range_a(spec, ctx.plan.resolved_params)
         bound = ctx.plan.binding.roles.get(role)
@@ -263,6 +273,71 @@ def asu_ranges(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                         f"{'of unknown presence' if asu.present is None else 'declared absent'}", subject=role,
                         source=env.station(f"switches[{_switch_index(ctx, asu.id)}].present"), observed=asu.present,
                         limit=True)
+
+
+FAST_SAMPLING_SOURCE = "PG p474 (4-156) MT NOTE"
+
+
+def _fast_sampling_ranges(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
+    """R-ASU-01's warning for a sampling interval below 2 ms (the rule's docstring)."""
+    if ctx.recipe.kind != "smu_sampling":
+        return
+    program = ctx.plan.program
+    raw_interval, measure = program.get("interval"), program.get("measure")
+    if not isinstance(raw_interval, int | float) or not is_real(raw_interval) or not isinstance(measure, list):
+        return
+    interval = float(raw_interval)
+    if interval >= MT_FAST_INTERVAL_S:
+        return
+    for item in measure:
+        if not isinstance(item, dict):
+            continue
+        role, channel, quantity = item.get("role"), item.get("channel"), item.get("quantity")
+        if not isinstance(role, str) or not isinstance(channel, int) or quantity not in ("I", "V"):
+            continue
+        forced = _covering_range(ctx, role, channel, str(quantity))
+        where = (f"the {forced} range, fixed (the smallest that covers its compliance)" if forced is not None
+                 else "the smallest range that covers its compliance, fixed")
+        yield warn(f"sampling interval {interval:g} s is below {MT_FAST_INTERVAL_S:g} s: the instrument measures "
+                   f"{role} (channel {channel}) with the high-speed ADC on {where}, whatever the integration preset "
+                   f"({FAST_SAMPLING_SOURCE}); readings far below that range lose the resolution of the lower ranges",
+                   subject=role, source=env.plan("program.interval"), observed=interval, limit=MT_FAST_INTERVAL_S)
+
+
+def _covering_range(ctx: RuleContext, role: str, channel: int, quantity: str) -> str | None:
+    """``"100 uA"``-style text of the smallest range of ``channel``'s SMU covering the role's compliance when the role
+    measures its compliance side (``None`` otherwise, or when the module or envelope is unknown). Pulse-only ranges
+    never count; an ASU-only range only with a declared, present ASU on that channel."""
+    spec = ctx.recipe.roles.get(role)
+    entry = channel_envelope(ctx, channel)
+    module = ctx.station.module_for_channel(channel)
+    if spec is None or entry is None or module is None:
+        return None
+    current_source = spec.function in CURRENT_SOURCING_FUNCTIONS
+    if (quantity == "V") != current_source:
+        return None  # the role measures its forced side: the manual names no range for it
+    compliance = entry.max_abs_v if current_source else entry.max_abs_i
+    if not is_real(compliance):
+        return None
+    try:
+        dc = module_spec(module.model)
+    except KeyError:
+        return None
+    asu = any(s.kind == "asu" and s.present is True and any(norm_channel(p.index) == norm_channel(channel)
+                                                           for p in s.ports.values()) for s in ctx.station.switches)
+    ranges: tuple[RangeSpec, ...] = dc.v_ranges if current_source else dc.i_ranges
+    usable = sorted((r for r in ranges if not r.pulse_only and (asu or not r.requires_asu)), key=lambda r: r.full_scale)
+    found = next((r for r in usable if r.full_scale >= abs(compliance) * (1 - 1e-9)), None)
+    if found is None:
+        return None
+    return _range_text(found.full_scale, "V" if current_source else "A")
+
+
+def _range_text(full_scale: float, unit: str) -> str:
+    for scale, prefix in ((1.0, ""), (1e-3, "m"), (1e-6, "u"), (1e-9, "n"), (1e-12, "p")):
+        if full_scale >= scale * (1 - 1e-9):
+            return f"{full_scale / scale:g} {prefix}{unit}"
+    return f"{full_scale:g} {unit}"
 
 
 # -- R-RSU-01 --------------------------------------------------------------------------------------------------------

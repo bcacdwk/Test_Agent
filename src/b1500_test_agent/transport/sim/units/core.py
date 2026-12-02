@@ -398,10 +398,11 @@ class CoreUnit:
             raise flex.FlexError(flex.ERR_PARAMETER, f"AZ mode {mode}")
         self._adc_zero = bool(mode)
 
-    def integration_time(self, channel: int) -> float:
+    def integration_time(self, channel: int, adc: int | None = None) -> float:
         """Nominal time (s) of one measurement on ``channel`` from ``AAD``/``AIT``/``AV`` (Table 4-21); the ADC zero
-        function (``AZ 1``) doubles a high-resolution measurement (PDF 363: off roughly halves it)."""
-        adc = self._adc.get(channel, 0)
+        function (``AZ 1``) doubles a high-resolution measurement (PDF 363: off roughly halves it). ``adc`` overrides
+        the channel's ``AAD`` type (sampling below 2 ms uses the high-speed ADC, 0; PDF 474)."""
+        adc = self._adc.get(channel, 0) if adc is None else adc
         mode, n = self._ait[adc]
         plc = 1.0 / flex.LINE_FREQUENCY_HZ
         if adc == 1:

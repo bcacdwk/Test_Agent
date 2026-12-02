@@ -1,7 +1,8 @@
 """MFCMU and SCUU driver operations (``driver/ops/cmu.py``, ``driver/ops/switch.py``; blueprint v2 2.5, WP8.1):
 every source-like call passes ``OutputGuard.check_ac``/``check_route`` before anything is written, the setups write
 the manual's command sequences, the measurement reads parse into ``CmuReading``s, correction and phase compensation
-work end to end against the simulator, and the cleanup zeroing reaches exactly the MFCMUs that are still on."""
+work end to end against the simulator, and the cleanup zeroing reaches exactly the MFCMUs the driver drove and has
+not initialised since (``CL``, ``*RST``, device clear), without asking ``LOP?``."""
 
 from __future__ import annotations
 
@@ -206,21 +207,21 @@ def test_phase_compensation_needs_the_channel_in_the_allowlist() -> None:
 # -- cleanup zeroing ----------------------------------------------------------------------------------------------
 
 
-def test_zero_cmu_reaches_the_mfcmus_still_on() -> None:
+def test_zero_cmu_reaches_every_mfcmu_the_driver_drove_and_still_holds() -> None:
     driver, transport = sim_driver()
     assert driver.zero_cmu() == []  # nothing driven: no I/O at all
     driver.apply_cmu_signal(CMU, CmuSignal(freq_hz=1e5, ac_vrms=0.03, dc_v=1))
     log_start = len(transport.instrument.command_log)
     assert driver.zero_cmu() == [CMU]
-    assert sent(transport)[log_start:] == ["LOP?", "DCV 7,0", "ACV 7,0"]
+    assert sent(transport)[log_start:] == ["DCV 7,0", "ACV 7,0"]  # whatever LOP? would say: not asked
     state = transport.instrument.outputs()[CMU]
     assert (state.voltage, state.ac_vrms, state.output_on) == (0.0, 0.0, True)
     assert driver.cmu_channels_in_use == []
     driver.set_cmu_ac(CMU, 0.02)
-    driver.disconnect([CMU])
+    driver.disconnect([CMU])  # CL: DC 0 V, AC 0 V, 1 kHz, switch off (PG p378 (4-60)): the driver forgets it
     log_start = len(transport.instrument.command_log)
-    assert driver.zero_cmu() == []  # the switch is off: LOP? 00, no DCV/ACV (they need it on)
-    assert sent(transport)[log_start:] == ["LOP?"] and transport.instrument.errors == []
+    assert driver.zero_cmu() == []  # no DCV/ACV to a switched-off MFCMU (they need it on)
+    assert sent(transport)[log_start:] == [] and transport.instrument.errors == []
 
 
 # -- SCUU ---------------------------------------------------------------------------------------------------------

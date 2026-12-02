@@ -31,7 +31,8 @@ with ``WM 2,1`` (automatic abort; the sources return to base and start). Cleanup
 
 Table (``data.csv`` contract): one row per step (per trigger for the spot modes), ``step`` over the whole run,
 ``segment`` for double sweeps, the returned source column ``<role>_V``/``<role>_I`` (the value the instrument returns
-with each step), the programmed per-step values of the other sweeping sources, the pulse level of each pulsed bias
+with each step; empty after an automatic abort, whose dummy ``199.999E+99`` fills the source slot too), the programmed
+per-step values of the other sweeping sources, the pulse level of each pulsed bias
 role (``<role>_V``: its ``peak``, or the host value of the trigger), constant bias columns, and ``<role>_<I|V>`` +
 ``_status`` per measured role. A role that measures what it forces gets no source column.
 """
@@ -474,10 +475,10 @@ def trigger_rows(program: PulsedProgram, index: int, value: float | None, block:
             row["segment"] = "fwd" if position < setup.points else "rev"
         if returned is not None:
             source = elements[-1]
-            if not source.is_source:
+            if not source.fills_source_slot:  # source data, or the dummy after an automatic abort
                 raise ValueError(f"step {position}: the last element is not the source value")
             if returned not in measured:
-                row[returned] = source.value
+                row[returned] = source.source_value
         for column, values in per_step.items():
             row[column] = values[position]
         row.update(levels)

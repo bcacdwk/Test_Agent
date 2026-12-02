@@ -234,7 +234,7 @@ class QscvOps(DriverBase):
         except FlexParseError as exc:
             raise FlexParseError(str(exc), raw=raw) from exc
         return RawBlock(raw=raw, points=tuple(points), fmt=fmt, expected_points=1, xe_at=started_at,
-                        read_at=datetime.now(UTC), duration_s=duration)
+                        read_at=datetime.now(UTC), duration_s=duration, xe_monotonic=started)
 
 
 __all__ = ["OFFSET_QSZ", "OffsetMode", "QscvOps", "QscvSetup", "QscvSource"]

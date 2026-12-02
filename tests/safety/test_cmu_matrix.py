@@ -241,8 +241,10 @@ def test_cleanup_zeroes_the_mfcmu_before_dz_and_cl(tmp_path: Path) -> None:
     with h.transaction(envelope=ENVELOPE, intent="safety mfcmu") as tx:
         acquire_cmu(tx, h.hook)
     commands = [r.command for r in h.log]
-    tail = commands[commands.index("LOP?"):]
-    assert tail[:5] == ["LOP?", f"DCV {CMU},0", f"ACV {CMU},0", "DZ", "CL"]
+    dz = commands.index("DZ")
+    # zeroed whatever LOP? would say (an MFCMU at 0 V DC bias may read 00): no LOP? asked first
+    assert commands[dz - 2:dz + 2] == [f"DCV {CMU},0", f"ACV {CMU},0", "DZ", "CL"]
+    assert "LOP?" not in commands[commands.index("XE"):dz]
     zero = next(s for s in tx.cleanup.steps if s.step == "zero")  # type: ignore[union-attr]
     assert zero.ok and "MFCMU 7 DC 0 V, AC 0 V" in zero.detail
     assert_cmu_invariant(h)

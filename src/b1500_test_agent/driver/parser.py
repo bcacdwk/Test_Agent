@@ -13,6 +13,7 @@ data strings; the golden fixtures in ``tests/fixtures/flex/`` are assembled fiel
 This module shares no code with the simulator's output formatter (``transport/sim/format.py``).
 """
 
+import math
 import re
 from dataclasses import dataclass
 from enum import IntFlag, StrEnum
@@ -279,6 +280,21 @@ class MeasurementPoint:
         """True when the value is the meaningless dummy ``199.999E+99`` (status ``V``, Table 1-10; data after an
         automatic sweep abort, PG ``WM`` PDF 553)."""
         return self.value == INVALID_DATA_VALUE
+
+    @property
+    def fills_source_slot(self) -> bool:
+        """True when the element can stand in a step's ``Source_data`` slot (``FMT x,1``): source data (status
+        ``W``/``E``), or the dummy ``199.999E+99`` with status ``V``, ``W`` or ``E``. After an automatic abort the
+        instrument returns the dummy "for the data after abort" (PG p553 (4-235)), the source slot included, and the
+        manual does not say which letter that element carries (Table 1-7 lists only ``W``/``E``, PG p52 (1-32);
+        Table 1-10's ``V`` marks the dummy measurement data, p53 (1-33)): TODO(verify)[L3.A6]."""
+        return self.is_source or (self.invalid and self.status is MeasurementStatus.OVER_RANGE_OR_SWEEP_ABORTED)
+
+    @property
+    def source_value(self) -> float:
+        """The value of a source-slot element as a table holds it: NaN (an empty cell) for the dummy, which has no
+        meaning, else the source value the instrument reports."""
+        return math.nan if self.invalid else self.value
 
 
 def parse_element(element: str) -> MeasurementPoint:

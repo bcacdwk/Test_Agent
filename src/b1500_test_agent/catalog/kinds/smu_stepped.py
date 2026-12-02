@@ -23,12 +23,13 @@ segment between checkpoints, blueprint v2 2.6), and the FLEX preview = the stair
 Acquire (inside ONE transaction, through the guarded driver): the staircase setup (``configure_staircase``: FMT,
 ADC, CN, ``ERRX?`` drain, bias DV/DIs, the sweep setup, ``ERRX?`` drain), then for each step value: ``DV``/``DI``
 on the step channel, ``ERRX?`` drain (any error aborts before ``XE``), ``XE`` and one read (timeout ``2 x sweep
-estimate + 10 s``). Each sweep runs with ``WM 2,1`` as in ``smu_staircase`` (automatic abort on compliance, overflow
-or oscillation); in addition the host loop stops after a sweep that reported any of ``STOP_STATUSES`` (the later
-steps usually drive harder), and ``kind_result`` records it: ``steps_planned``, ``steps_done``, ``stopped_early``,
-``stop_reason``. After every step ``tx.checkpoint(step, steps, "sweep", rows)`` hands over the curve's table rows:
-an asynchronous run (longer than ``max_sync_run_s``, e.g. many gate steps at long integration) records them in
-``progress.json``/``partial.csv``, and any run stops there when ``safe_shutdown`` asked (``RunCancelled``).
+estimate + 10 s`` plus the staircase's ranging allowance, ``smu_staircase.read_timeout_s``). Each sweep runs with
+``WM 2,1`` as in ``smu_staircase`` (automatic abort on compliance, overflow or oscillation); in addition the host
+loop stops after a sweep that reported any of ``STOP_STATUSES`` (the later steps usually drive harder), and
+``kind_result`` records it: ``steps_planned``, ``steps_done``, ``stopped_early``, ``stop_reason``. After every step
+``tx.checkpoint(step, steps, "sweep", rows)`` hands over the curve's table rows: an asynchronous run (longer than
+``max_sync_run_s``, e.g. many gate steps at long integration) records them in ``progress.json``/``partial.csv``, and
+any run stops there when ``safe_shutdown`` asked (``RunCancelled``).
 Cleanup is the transaction's (``AB → DZ → CL → verify``).
 
 Table (``data.csv`` contract of ``analysis/dataset.py``): the rows of each sweep in acquisition order with
@@ -247,7 +248,7 @@ class SmuSteppedKind:
         sweep = program.staircase
         apply_plan_settings(tx, plan)
         configure_staircase(tx, sweep)
-        timeout = read_timeout_s(Estimate(points=sweep.steps, duration_s=program.sweep_estimate_s))
+        timeout = read_timeout_s(program.sweep_estimate_s, sweep.unknown_readings)
         blocks: list[RawBlock] = []
         stop_reason = ""
         last = len(program.step_values) - 1

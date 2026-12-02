@@ -13,8 +13,9 @@ holds after an ``AB`` is TODO(verify)[L1.A6]
 1c (v2 step 3, WP10.3: after a WGFMU phase whose safe state is unconfirmed; in ``safe_shutdown`` and recovery on a
 mainframe with a WGFMU when the library is available) WGFMU ``abort``, ``initialize``, every channel disconnected,
 library session closed, FLEX link locked again (``session/wgfmu_phase.py``)
-2 ``DZ`` (v2 step 4: first ``DCV ch,0`` and ``ACV ch,0`` on every MFCMU the transaction drove whose ``LOP?`` code
-still shows its output switch on, WP8.1) 2b ``routes`` (v2 step 5, WP9.2; on stations that declare switches): every
+2 ``DZ`` (v2 step 4: first ``DCV ch,0`` and ``ACV ch,0`` on every MFCMU the transaction drove and has not
+initialised since, whatever ``LOP?`` reads: an MFCMU at 0 V DC bias may read ``00`` with its AC level on, WP8.1,
+``driver/ops/cmu.py``) 2b ``routes`` (v2 step 5, WP9.2; on stations that declare switches): every
 declared 16440A selector, SCUU and ASU back to its ``rest`` state (``session/routes.py``) 3 ``CL`` 4 ``ERRX?`` drain
 5 verify outputs off (``LOP?`` plus ``SPST?`` = 0 with an SPGU on hardware, simulator state on sim, which includes
 the MFCMU DC bias and AC level and the SPGU output; on hardware a failed ``LOP?`` positive control makes the

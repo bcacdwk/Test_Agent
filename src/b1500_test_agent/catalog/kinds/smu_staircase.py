@@ -41,11 +41,15 @@ primary sweep source value), ``TSC 0`` (the time stamps a sampling run leaves on
 aborts: ATV-10 fallback), on hardware the ``LOP?`` positive control (v2 WP6.2), ``DV``/``DI`` per bias/ground SMU,
 ``MM``/``CMM``/``WV``|``WI``/``WSV``|``WSI``|``WNX``/``WT``/``WM``, ``RI`` per ranged role, ``ERRX?`` drain (any
 error aborts: also a range the SMU lacks, e.g. 1 pA without an ASU), ``XE`` and one read of
-``steps × (measured channels + 1)`` elements with a timeout of ``2 × estimate + 10 s`` (blueprint 7). The FLEX
-preview lists exactly these writes in this order (queries are not listed).
+``steps × (measured channels + 1)`` elements with a timeout of ``2 × estimate + 10 s`` (blueprint 7) plus
+``RANGING_ALLOWANCE_S`` per step and auto-ranged measured channel (the estimate counts integration time only). On a
+read timeout the transaction's cleanup sends ``AB`` and keeps what the instrument measured before it in ``raw/``
+(``session/cleanup.py`` step 1). The FLEX preview lists exactly these writes in this order (queries are not
+listed).
 
 Table columns (``analysis/dataset.py`` contract): ``step``, ``segment`` (double sweeps), the primary source
-``<role>_V``|``<role>_I`` (the value the instrument returns with each step), the synchronous or ``WNX`` sources'
+``<role>_V``|``<role>_I`` (the value the instrument returns with each step; empty after an automatic abort, where
+the instrument returns the dummy ``199.999E+99`` in the source slot too), the synchronous or ``WNX`` sources'
 programmed values ``<role>_V``|``<role>_I`` (in source order), measured ``<role>_<I|V>`` + ``_status`` per measured
 channel, constant bias source columns ``<role>_V`` (``bias_v``) or ``<role>_I`` (``bias_i``). A source column is left
 out when its role measures the quantity it forces (the measured column holds it).
@@ -58,6 +62,7 @@ up to ``XE``) and ``staircase_rows`` (table rows of one block) are shared with `
 from __future__ import annotations
 
 import math
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 import pandas as pd
@@ -136,6 +141,17 @@ SETUP_OVERHEAD_S = 1.0
 """Fixed allowance for setup commands and the data transfer in the duration estimate."""
 
 READ_TIMEOUT_MARGIN_S = 10.0
+
+RANGING_ALLOWANCE_S = 1.0 / ESTIMATE_LINE_HZ
+"""Read-timeout allowance per reading whose time the estimate cannot know (``unknown_time_channels``), on top of
+``2 x estimate + 10 s``: the estimate counts integration time only, while range changes of an auto or limited-auto
+ranged channel add an overhead that "depends on the measurement condition, and cannot be specified" (EX p363 (4-69);
+auto ranging makes measurements take longer, EX p572 (10-6)) and the high-speed ADC in auto mode averages an
+"initial averaging" the instrument sets (PG p358 (4-40)). Neither manual gives a number, so this is a host-side
+margin, not an instrument figure: one power-line cycle at the estimate's line frequency per such reading. It only
+delays the detection of a hung measurement (the estimate, the summary and the run mode do not use it).
+TODO(verify)[L2.A3, L4.A4]: set it from the measured sweep time against the estimate (auto vs fixed ranging, short
+and medium integration, 101 and 1001 points)."""
 
 
 class AcquisitionError(B1500Error):
@@ -219,6 +235,13 @@ class StaircaseProgram(StrictModel):
         """Sweep steps (``2 x points`` for a double sweep)."""
         return self.sweep.points * (2 if self.sweep.double else 1)
 
+    @property
+    def unknown_readings(self) -> int:
+        """Readings of one sweep whose time the estimate cannot know (``read_timeout_s``): steps x the measured
+        channels that auto-range (no ``RI``), range limited-auto (``RI +c``) or use the high-speed ADC in auto mode."""
+        fixed = [r.channel for r in self.ranges if r.code < 0]
+        return self.steps * unknown_time_channels(self.integration, [m.channel for m in self.measure], fixed)
+
 
 # -- helpers ---------------------------------------------------------------------------------------------------------
 
@@ -268,9 +291,20 @@ def measurement_time_s(integration: Integration) -> float:
     return integration.n * plc / ESTIMATE_HS_SAMPLES_PER_PLC
 
 
-def read_timeout_s(estimate: Estimate) -> float:
-    """Timeout of the measurement read: ``2 x estimate + 10 s`` (blueprint 7)."""
-    return 2.0 * estimate.duration_s + READ_TIMEOUT_MARGIN_S
+def unknown_time_channels(integration: Integration, measured: Sequence[int], fixed: Collection[int] = ()) -> int:
+    """How many of the ``measured`` channels take a time the estimate cannot know (``RANGING_ALLOWANCE_S``): all of
+    them with the high-speed ADC in auto mode, else those not on a fixed measurement range (``fixed``: channels
+    with one; auto and limited-auto ranging change ranges while they measure)."""
+    if integration.adc == "high_speed" and integration.mode == "auto":
+        return len(measured)
+    pinned = {_norm(ch) for ch in fixed}
+    return sum(1 for ch in measured if _norm(ch) not in pinned)
+
+
+def read_timeout_s(duration_s: float, unknown_readings: int = 0) -> float:
+    """Timeout of a measurement read: ``2 x estimate + 10 s`` (blueprint 7) plus ``RANGING_ALLOWANCE_S`` per reading
+    whose time the estimate cannot know (``unknown_readings``: steps x ``unknown_time_channels``)."""
+    return round(2.0 * duration_s + READ_TIMEOUT_MARGIN_S + unknown_readings * RANGING_ALLOWANCE_S, 6)
 
 
 def drain_or_raise(tx: Transaction, stage: str) -> None:
@@ -357,9 +391,11 @@ def source_values(start: float, stop: float, points: int, scale: str, double: bo
 
 def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: int = 0) -> list[dict[str, object]]:
     """Table rows of one sweep block: ``step`` (from ``first_step``), ``segment`` (double sweeps: ``fwd`` for the
-    first ``points`` steps, then ``rev``), the primary source column ``<sweep role>_V|I`` (the returned source value),
-    the follower source columns (programmed values), measured ``<role>_<I|V>`` + ``_status`` per measured channel,
-    constant bias source columns; a role that measures the quantity it forces gets no source column.
+    first ``points`` steps, then ``rev``), the primary source column ``<sweep role>_V|I`` (the returned source value;
+    empty for the steps after an automatic abort, whose source slot holds the dummy ``199.999E+99`` with status ``V``,
+    ``W`` or ``E``: ``MeasurementPoint.fills_source_slot``), the follower source columns (programmed values),
+    measured ``<role>_<I|V>`` + ``_status`` per measured channel (the dummy kept as read, status ``V``), constant bias
+    source columns; a role that measures the quantity it forces gets no source column.
 
     Raises:
         ValueError: If the block does not hold ``steps x width`` elements in the programmed order.
@@ -379,9 +415,9 @@ def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: in
             row["segment"] = "fwd" if index < program.sweep.points else "rev"
         source = elements[-1] if program.data_format[1] == 1 else None
         if sweep_source is not None:
-            if source is None or not source.is_source:
+            if source is None or not source.fills_source_slot:
                 raise ValueError(f"step {index}: the last element is not the sweep source value")
-            row[sweep_source] = source.value
+            row[sweep_source] = source.source_value
         for column, values in followers.items():
             row[column] = values[index]
         for column, element in zip(program.measure, elements, strict=False):
@@ -646,7 +682,7 @@ class SmuStaircaseKind:
         apply_plan_settings(tx, plan)
         configure_staircase(tx, program)
         block = tx.driver.execute_and_read(expected_points=program.steps * program.width,
-                                        timeout_s=read_timeout_s(plan.estimate))
+                                        timeout_s=read_timeout_s(plan.estimate.duration_s, program.unknown_readings))
         tx.mark("data read")
         return RawAcquisition(blocks=[block])
 

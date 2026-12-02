@@ -7,7 +7,10 @@ the capacitance, ``I`` for the leakage (``NCC``/``NCI`` headers on the measureme
 the sweep output. ``QSZ 2`` returns one ``C`` datum, the measured offset (p499 (4-181)).
 
 Status letters (Table 1-10, PG p53 (1-33)): ``N`` normal, ``C`` this channel's compliance, ``T`` another channel's,
-``V`` over range or data after an automatic abort (``199.999E+99``, ``QSM 2``; error 242), ``X`` oscillation.
+``V`` over range or data after an automatic abort (``199.999E+99``, ``QSM 2``; error 242), ``X`` oscillation. After an
+automatic abort the ``Source_data`` slot holds the dummy too, with a letter the manual does not give (``V``, ``W`` or
+``E`` accepted, ``MeasurementPoint.fills_source_slot``; its channel and data type are not checked: the dummy carries
+no meaning).
 
 What the manual does not print (TODO(verify)[L6.A6, L6.A8], real blocks): the channel letter of
 ``DataL``/``DataC`` (assumed: the ``MM 13`` measurement channel, as the example's ``C`` channel letter is its gate SMU)
@@ -45,6 +48,8 @@ class QscvStep:
 
 def _expect(point: MeasurementPoint, position: int, channel: int, data_type: str, what: str, *,
             source: bool = False) -> MeasurementPoint:
+    if source and point.fills_source_slot and point.invalid:
+        return point  # the dummy after an automatic abort (QSM 2): status V, W or E, TODO(verify)[L3.A6]
     number = point.channel_number
     if (point.is_source != source or number is None or _canonical(number) != _canonical(channel)
             or point.data_type != data_type):

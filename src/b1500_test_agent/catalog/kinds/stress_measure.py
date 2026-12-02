@@ -482,7 +482,8 @@ class StressMeasureKind:
                 raise CompileError("a stress read is a single sweep (mode single): the segment of a double sweep has "
                                    "no meaning on the stress rows")
             seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S
-            spec = ReadSpec(kind="staircase", staircase=staircase, timeout_s=read_timeout_s(base.estimate))
+            spec = ReadSpec(kind="staircase", staircase=staircase,
+                            timeout_s=read_timeout_s(base.estimate.duration_s, staircase.unknown_readings))
             return spec, staircase.integration, staircase.steps, seconds
         spot = SpotProgram.model_validate(base.program)
         seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S

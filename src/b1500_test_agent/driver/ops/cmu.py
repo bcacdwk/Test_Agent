@@ -14,8 +14,11 @@ from the ``CN`` condition 1 kHz, 0 V rms, 0 V, PG PDF 382/442), the channels it 
 bias, the ``IMP`` mode and ``LMN`` setting (for the data layout) and the correction frequency list it wrote (a
 ``CORR?`` applies the AC level at every listed frequency, so it is refused unless this driver wrote the list, or read
 it back with ``correction_frequencies``, and the guard admits every frequency). ``zero_cmu`` (cleanup step 4,
-blueprint v2 2.6) sends ``DCV ch,0`` and ``ACV ch,0`` to those channels whose ``LOP?`` code still shows the output
-switch on.
+blueprint v2 2.6) sends ``DCV ch,0`` and ``ACV ch,0`` to every channel this driver drove, whatever ``LOP?`` says: the
+only ``LOP?`` code of an MFCMU is ``40`` "MFCMU applies DC bias" (Table 4-26, PG p446 (4-128)), so a module at 0 V DC
+bias with its AC level on may read ``00`` (TODO(verify)[L6.A2]); a code-based choice would skip exactly that module.
+A channel leaves the record when this driver initialised it: ``CL`` (DC bias 0 V, AC level 0 V, 1 kHz, PG p378
+(4-60)), ``*RST`` or a device clear (PG p175 (2-87)), ``ADJ`` (the module's own initialisation, PG PDF 355).
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ from b1500_test_agent.driver.cmu_data import (
     parse_corrl_frequency,
     parse_dcorr,
 )
-from b1500_test_agent.driver.discovery import parse_adj, parse_corrst, parse_lop
+from b1500_test_agent.driver.discovery import parse_adj, parse_corrst
 from b1500_test_agent.driver.errors import DriverStateError
 from b1500_test_agent.driver.ops.core import DriverBase, RawBlock
 from b1500_test_agent.models.common import StrictModel
@@ -563,25 +566,36 @@ class CmuOps(DriverBase):
         return sorted(self.cmu_tracking.active)
 
     def zero_cmu(self) -> list[int]:
-        """Cleanup step 4 (blueprint v2 2.6): ``DCV ch,0`` and ``ACV ch,0`` for every channel of
-        ``cmu_channels_in_use`` whose ``LOP?`` code shows the output switch on (``DCV``/``ACV`` need it; a switch
-        already off left the MFCMU at 0 V and 0 V rms, PG PDF 382/442). Never gated (it only lowers levels); aborts a
-        pending measurement first. Returns the channels zeroed.
+        """Cleanup step 4 (blueprint v2 2.6): ``DCV ch,0`` and ``ACV ch,0`` (AC off before the relays open) for every
+        channel of ``cmu_channels_in_use``, whatever ``LOP?`` reads (module docstring: the MFCMU's ``LOP?`` code does
+        not show an AC level at 0 V DC bias). A channel this driver drove keeps its output switch on until this
+        driver's ``CL``, ``*RST`` or device clear, which drop it from the record (``_outputs_initialized``); one the
+        instrument switched off itself (error 320) answers ``DCV``/``ACV`` with an instrument error that the cleanup's
+        ``ERRX?`` drain records. Never gated (it only lowers levels); aborts a pending measurement first. Returns the
+        channels zeroed.
         """
         channels = self.cmu_channels_in_use
         if not channels:
             return []
         if self._measurement_pending:
             self.abort()
-        states = parse_lop(self._query(flex.LOP_Q))
-        zeroed = [ch for ch in channels if states.get(ch) is not None and states[ch].output_on]
-        for ch in zeroed:
+        for ch in channels:
             self._write(flex.dcv(ch, 0.0))
             self._write(flex.acv(ch, 0.0))
-        self.cmu_tracking.active.clear()
+        self._forget_cmu(channels)
+        return channels
+
+    def _outputs_initialized(self, chs: Sequence[int]) -> None:
+        """``CL`` of ``chs`` (every channel when empty), ``*RST`` or a device clear: the MFCMUs among them are at
+        0 V DC bias, 0 V rms, 1 kHz (PG p378 (4-60), p175 (2-87)), so the record forgets them."""
+        tracking = self.cmu_tracking
+        self._forget_cmu([*tracking.active, *tracking.signals] if not chs else [_canonical(ch) for ch in chs])
+
+    def _forget_cmu(self, channels: Sequence[int]) -> None:
+        tracking = self.cmu_tracking
         for ch in channels:
-            self.cmu_tracking.signals.pop(ch, None)
-        return zeroed
+            tracking.active.discard(_canonical(ch))
+            tracking.signals.pop(_canonical(ch), None)
 
 
 def _post(post: Post) -> int:

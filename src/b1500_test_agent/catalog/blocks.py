@@ -320,7 +320,8 @@ class ReadSpec(StrictModel):
     staircase: StaircaseProgram | None = None
     spot: SpotProgram | None = None
     timeout_s: float = Field(gt=0)
-    """Read timeout of a staircase sweep (``2 x estimate + 10 s``); spot reads derive theirs per measurement."""
+    """Read timeout of a staircase sweep (``smu_staircase.read_timeout_s``: ``2 x estimate + 10 s`` plus the ranging
+    allowance); spot reads derive theirs per measurement."""
 
     @property
     def measure(self) -> list[MeasureColumn]:

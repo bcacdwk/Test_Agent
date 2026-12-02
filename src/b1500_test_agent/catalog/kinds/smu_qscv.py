@@ -34,15 +34,19 @@ delay2; ``max_segment_s`` = the whole sweep: one ``XE`` that only ``AB`` interru
 Acquire (one transaction, guarded driver only): ``FMT 1,1``, ``TSC 0``, the SCUU ``measure`` routes, ``CN`` of the
 other channels, ``ERRX?`` drain, on hardware the ``LOP?`` positive control, ``DV`` per ground SMU, the QSCV setup
 (``qscv_setup``: ``MM 13``, ``QSC``, ``QSO 0``, ``QSL``, ``QSM``, ``QSR``, ``QST``, ``QSV``, ``QSZ``), ``ERRX?``
-drain, then ``XE`` and one read (or ``QSZ 2`` and its one datum), an ``ERRX?`` drain (error 242: the automatic abort
-stopped the sweep, recorded; any other error fails the run) and the ``rest`` routes. Cleanup is the transaction's.
+drain, then ``XE`` and one read (or ``QSZ 2`` and its one datum; timeout ``2 x estimate + 10 s``, without the SMU
+kinds' ranging allowance: ``QSR`` ranges are fixed, PG p496 (4-178), and ``QST`` sets the integration times, so the
+estimate holds them), an ``ERRX?`` drain (error 242: the automatic abort stopped the sweep, recorded; any other
+error fails the run) and the ``rest`` routes. Cleanup is the transaction's (on a read timeout its ``AB`` keeps the
+steps measured before it in ``raw/``).
 
 Table (``data.csv`` contract): one row per measured step, ``step``, ``segment`` (``fwd``/``rev`` of a double sweep),
-``dc_v`` (the step voltage the source reports), ``<role>_Cp`` (the quasi-static capacitance, F; leakage-compensated
-with ``leakage: compensate``) with its status and, unless ``leakage: off``, ``<role>_I`` (the leakage current, A) with
-its status. An offset measurement: one row, ``<role>_Cp`` = the offset. ``kind_result``: ``measurement_mode`` 13,
-``points``, ``offset`` mode, ``offset_f`` (offset run), ``leakage_max_a`` (the largest |leakage| of the sweep, unless
-``leakage: off``; WP8.6), ``aborted`` (error 242) and the column names.
+``dc_v`` (the step voltage the source reports; empty after an automatic abort, whose dummy fills the source slot),
+``<role>_Cp`` (the quasi-static capacitance, F; leakage-compensated with ``leakage: compensate``) with its status
+and, unless ``leakage: off``, ``<role>_I`` (the leakage current, A) with its status. An offset measurement: one row,
+``<role>_Cp`` = the offset. ``kind_result``: ``measurement_mode`` 13, ``points``, ``offset`` mode, ``offset_f``
+(offset run), ``leakage_max_a`` (the largest |leakage| of the sweep, unless ``leakage: off``; WP8.6), ``aborted``
+(error 242) and the column names.
 """
 
 from __future__ import annotations
@@ -54,7 +58,6 @@ import pandas as pd
 from pydantic import Field
 
 from b1500_test_agent.catalog.kinds.smu_staircase import (
-    READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     AcquisitionError,
     BiasOutput,
@@ -62,6 +65,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     bias_command,
     drain_or_raise,
     force_bias,
+    read_timeout_s,
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
@@ -274,7 +278,7 @@ class SmuQscvKind:
                               routes=routes, rest_routes=rest if differs else [],
                               ssp=[(cmu, path) for cmu, path, _ in ssp],
                               ssp_rest=[(cmu, path) for cmu, _, path in ssp] if differs else [],
-                              read_timeout_s=round(2.0 * duration + READ_TIMEOUT_MARGIN_S, 6),
+                              read_timeout_s=read_timeout_s(duration),  # no ranging allowance: QSR is fixed
                               setup=OFFSET_SETUP_PROMPT if setup.offset == "measure" else None)
         points = 1 if program.offset_run else setup.points
         estimate = Estimate(points=points, duration_s=duration, max_segment_s=duration)
@@ -460,7 +464,7 @@ def qscv_rows(program: QscvProgram, block: RawBlock) -> list[dict[str, object]]:
         row: dict[str, object] = {"step": index}
         if setup.source.double:
             row["segment"] = "fwd" if index < forward else "rev"
-        row["dc_v"] = item.source.value
+        row["dc_v"] = item.source.source_value  # empty after an automatic abort (the dummy)
         row[program.capacitance_column] = item.capacitance.value
         row[f"{program.capacitance_column}_status"] = item.status
         if item.leakage is not None and program.leakage_column is not None:

@@ -112,7 +112,7 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 | R-WG-02 | plan | The waveform program fits the module and the plan: channel setups for every WGFMU role and nothing else; PG mode only 3 V/5 V ranges, current measurement only in Fast IV/DC (3302/3303); ≤ 2,048 vectors per pattern (3307), ≤ 512 sequences per channel (3305), no empty pattern (3306), counts 1–1.1·10¹² (3309); vector times 10 ns–10995 s on the 10 ns grid (3311); levels in the force range (3310) and the envelope; measure events inside their pattern, interval 10 ns–1.342 s (3312), average 0 or 10 ns–20.97 ms (3315) and ≤ interval (3316); no two events of one type overlapping on a pattern (the later overwrites the earlier, WG p138 (4-68)); adjacent measure events that change the averaging ≥ 100 ns apart (run-time 3051, WG p126 (4-56)); range events only with Fast IV current measurement, outside averaging windows, three or more > 2 µs apart, never on a pattern a sequence repeats; stored values per channel ~4 M per execution and ≤ `max_points.wgfmu` over the whole run (a catalog run in several executions counts each, `SourcePlan.runs`); the program inside the channel's `WaveformLimits`; every nominal pulse train at least the minimum pulse width of its channel's mode (PG 100 ns, Fast IV 300 ns, WG p16 (1-4); v2.1 WP21.12) | block | `code:…WGFMU_SPEC`, `policy.yaml#run_limits.max_points.wgfmu`, `plan:envelope.{waveform,channels}.<ch>`, `plan:program.sources.waveform` |
 | R-ROUTE-01 | plan, pre | Every route of the plan (allowed routes, routes per phase, role `via`) resolves to a declared switch output that can take the state (`pgu_open` only on CH 1, ports 0 and 2); on visa the switch is `present: true`; phases apply only allowed routes or `rest` and name every allowed route; one source per switch output per phase; Kelvin roles never through a selector or an RSU (Force only: PG p154 (2-66), WG p20 (1-8)); pre: every output of the involved switches and every present selector port reads back its `rest` state | block | `station.yaml#switches[i].*`, `plan:routes_by_phase.*`, `plan:envelope.routes`, recipe `#roles.<role>.kelvin`, `live:switch_states.<switch>.<output>` |
 | R-ROUTE-02 | plan | A route through a switch recorded `certainty: unverified`, or switch outputs mapped by an `unverified` pin map | confirm `unverified_topology` | `station.yaml#switches[i].certainty`, `pinmaps/<name>.yaml#certainty` |
-| R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range; live since WP7.1: `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE` | block | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]` |
+| R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range; live since WP7.1: `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE`. A sampling plan (`smu_sampling`) with an interval below 2 ms: a warning per measured role naming the range the instrument then fixes (the smallest covering its compliance) and its high-speed ADC (PG p474 (4-156)) | block / warn | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]`, `plan:program.interval` |
 | R-RSU-01 | plan | An SMU cabled to an RSU's "From SMU" input (`switches[].ports.<out>.inputs.smu` of an RSU not recorded absent) stays within ±25 V and 100 mA whatever the RSU's state (WG p20 (1-8) "Or the RSU will be damaged", WG p16 (1-4) "SMU mode"; the 42 V ceiling does not protect it): every envelope channel recorded there (\|V\| = forced voltage or voltage compliance, \|I\| = compliance or forced current; a role bound through the RSU's SMU path or on the SMU's own channel alike); a plan route that puts an RSU output on its SMU path (not its `rest`) with that input unknown (`null`); on visa, while any RSU's input is unknown, every SMU channel of the plan above the limits (it may be the one cabled there) until bring-up L8 records the wiring or deletes the `smu` side. On the simulator the scenario's `rsu_smu` stands in for a `null` input (`planning_station`). The guard refuses the same levels per command (`rsu_input_exceeded`). v2.1 WP21.13. Also blocked: a role bound straight to an SMU recorded on the From SMU input of an RSU the plan routes through, since whenever that RSU is off its WGFMU path the SMU's level reaches the RSU's pad too (WG p19 (1-7)) | block | `code:…WGFMU_SPEC.smu_mode_max_v (WG p20 (1-8))`, `code:…WGFMU_SPEC.smu_mode_max_a (WG p16 (1-4))`, `station.yaml#switches[i].ports.<out>.inputs.smu` |
 | R-CMU-01 | plan | Every MFCMU source role (`cmu_high`) has an AC envelope inside the module (1 kHz–5 MHz, 10–250 mVrms, \|DC\| ≤ 25 V), the hard \|V\| limit and the `ac` envelope of every DUT pad on the MFCMU, High and Low side, co-wired pads included (missing → block); above `policy.cmu` → confirm. The MFCMU has no compliance: kinds book its current as the nominal peak AC current into a short through the smallest range, `sqrt(2) x Vac / 50 Ohm`, and its \|V\| as \|DC\| + `sqrt(2) x Vac`, which R-DUT-01 compares with the pads' `max_abs_i` and `max_abs_v` (`dut_envelope` above them; the message says "nominal AC current") | block / confirm `soft_cmu` | `code:…CMU_SPEC (UG p73 (2-33))`, `duts/<name>.yaml#terminals.<t>.ac`, `policy.yaml#cmu.*` |
 | R-CORR-01 | plan, pre | Capacitance (MFCMU) plans, except the correction recipes themselves: for every MFCMU used, records of each kind in `corrections.require` (default phase, open, short) from the server-written correction store, measured with this station profile and pin map, at most `corrections.max_age_h` old at validation, every plan frequency covered by some fresh record; the age of the oldest record in use is recorded (info, `corr <age>` in the summary, the age at validation); pre: every record in use still at most `corrections.max_age_h` old at the time of the run (a plan runs up to `plans.ttl_h` after its validation); pre (and at validation with a snapshot): `CORRST?` on for every required open/short/load, phase compensation in effect, the records' `*IDN?` = the instrument's (WP8.2: the executor reads `CORRST?`/`ADJ?`/`*LRN? 90` before every MFCMU plan and discards the records of corrections the instrument lost; a device clear in a cleanup clears the store); every block names the renewing recipe and the card `cmu/cmu-correction` (next step) | block / info | `policy.yaml#corrections.*`, `data/state/corrections/<cmu>.json`, `live:cmu_corrections.<cmu>.*`, `live:identity` |
@@ -444,10 +444,12 @@ frequency, AC level and DC bias (`FC`, `ACV`, `DCV`, both ends of every `WDCV`/`
 `PDCV`/`PWDCV`, base/bias/post of `MDCV`); a correction measurement (`CORR?`) is refused unless the same driver wrote
 the frequency list and the guard admits the AC level at every listed frequency, and the phase compensation (`ADJ?`
 mode 1) needs the channel in the plan's allowlist. Cleanup step 4 (blueprint v2 2.6) sends `DCV ch,0` and `ACV ch,0`
-to every MFCMU the transaction drove whose `LOP?` code still shows its output on, then `DZ` (which also zeroes every
-MFCMU DC bias); `CL` leaves the MFCMU at 0 V, 0 V rms, 1 kHz. The simulator's verification includes the MFCMU DC bias
-and AC level. A new driver (recovery, `safe_shutdown`) knows no MFCMU it drove and relies on the instrument-wide `DZ`
-and `CL` (PG p397 (4-79), p382 (4-64)). Every SCUU path change (`SSP`) is guarded by `check_route` per output: it
+to every MFCMU the transaction drove, whatever `LOP?` reads (its only MFCMU code, `40`, means "MFCMU applies DC
+bias", PG p446 (4-128): a module at 0 V DC bias with its AC level on may read `00`), then `DZ` (which also zeroes every
+MFCMU DC bias); `CL` leaves the MFCMU at 0 V, 0 V rms, 1 kHz. A module the driver itself initialised meanwhile (its
+`CL`, `*RST`, a device clear: PG p378 (4-60), p175 (2-87)) is not zeroed again. The simulator's verification includes
+the MFCMU DC bias and AC level. A new driver (recovery, `safe_shutdown`) knows no MFCMU it drove and relies on the
+instrument-wide `DZ` and `CL` (PG p397 (4-79), p382 (4-64)). Every SCUU path change (`SSP`) is guarded by `check_route` per output: it
 switches outputs on and resets the SMUs (ATV-27, PG p520 (4-202)); its modules are never named in `CN` (error 323).
 Returning the SCUU to its `rest` state belongs to the route step of the cleanup (WP9.2, below).
 
@@ -567,7 +569,9 @@ builders `pund` and `program_read` run one execution like every other `wgfmu_wav
 **`LOP?` positive control (hardware, WP6.2; v1 ATV-1, ATV-23).** On hardware the verification is `LOP?` reading `00`
 for every slot. An all-`00` answer proves the outputs off only if `LOP?` reports this instrument's output switches at
 all, so every run that switches outputs on reads `LOP?` once right after `CN`, before any level is applied (the
-outputs force 0 V): each switched-on SMU must report a non-`00` code. The reading is audited (`checkpoint`
+outputs force 0 V): each switched-on SMU, and the MFCMU of a C-V or correction run, must report a non-`00` code
+(whether an MFCMU at 0 V DC bias reads `40` there is `TODO(verify)[L6.A2]`; a `00` fails closed as below). The
+reading is audited (`checkpoint`
 `lop_positive_control`) and stored in the manifest (`cleanup.positive_control`) next to the cleanup's all-`00`
 answer; together they are the evidence behind `verified: lop`. A slot that reads `00` there stops the run before any
 level (`PositiveControlFailed`, result `cleanup_unverified`), and the cleanup then refuses to call its own all-`00`
@@ -632,6 +636,17 @@ above give the mechanism; this list gives the limit.
   manual's upper end, 12 % of the covering range, until a real unit is measured; the simulator keeps compliance
   symmetric, so no simulated run shows that margin.
 
+**Measurement time.**
+- The duration estimate counts integration time only. Range changes of auto-ranged channels and the high-speed
+  ADC's own averaging in auto mode add time the manuals do not quantify (EX p363 (4-69), PG p358 (4-40)); the SMU
+  sweep read timeouts add a host-side allowance of one line cycle per such reading, not an instrument figure, until
+  the bring-up records the measured sweep time against the estimate (`TODO(verify)[L2.A3, L4.A4]`). A sweep slower
+  than that fails with `transport_error` after the DUT was swept; the cleanup's `AB` keeps the steps measured before it
+  in `raw/`, no `data.csv` is written.
+- After an automatic abort the instrument returns the dummy `199.999E+99` in each later step's source slot too; its
+  status letter is not in the manual (`V`, `W` or `E` are accepted, `TODO(verify)[L3.A6]`) and the table holds an
+  empty source cell there.
+
 **Sources without compliance.**
 - HV-SPGU (decision 9): its envelope bounds the open-load level at the DUT, `|V|·(SER+50)/SER`, twice the set level
   at the initial 50 Ω (ATV-20, L7). A short behind a terminal would draw `V_open/(50 Ω + min_series_ohm)`; it must
@@ -658,9 +673,9 @@ a cancel waits for the segment to end:
 
 | Kind | One segment is | Bound of the wait |
 |---|---|---|
-| `smu_staircase` | one staircase sweep (`XE`; `WM 2,1` aborts it at compliance, overflow or oscillation) | the plan's estimate, ≤ 300 s; read timeout 2 × estimate + 10 s |
-| `smu_search` | one linear/binary search or quasi-pulsed spot (`XE`, interrupted only by `AB`) | the estimate (= `max_segment_s`), ≤ 300 s; read timeout 2 × estimate + 10 s |
-| `smu_qscv` | one quasi-static C-V sweep (`XE`; `QSM 2` aborts at compliance) | the estimate, ≤ 300 s; read timeout 2 × estimate + 10 s |
+| `smu_staircase` | one staircase sweep (`XE`; `WM 2,1` aborts it at compliance, overflow or oscillation) | the plan's estimate, ≤ 300 s; read timeout 2 × estimate + 10 s + one line cycle (20 ms) per step and auto-ranged measured channel (`TODO(verify)[L2.A3, L4.A4]`) |
+| `smu_search` | one linear/binary search or quasi-pulsed spot (`XE`, interrupted only by `AB`) | the estimate (= `max_segment_s`), ≤ 300 s; read timeout 2 × estimate + 10 s + 20 ms per monitor reading |
+| `smu_qscv` | one quasi-static C-V sweep (`XE`; `QSM 2` aborts at compliance) | the estimate, ≤ 300 s; read timeout 2 × estimate + 10 s (fixed `QSR` ranges: no allowance) |
 | `cmu_correction` | one open/short/load measurement over its frequency list (`CORR?`), or the phase compensation (`ADJ?`) | `CORR?`: 2 s + 0.5 s per frequency (≤ 34 s for the 64-frequency maximum), read timeout 10 s + 2 s per frequency; `ADJ?`: about 35 s, read timeout 90 s (estimates, `TODO(verify)[L6.A2]`) |
 | `system` | one `*TST?`/`*CAL?` or the library's self-test/self-calibration call | `*TST?` 120 s, `*CAL?` 60 s (estimates, `TODO(verify)[L1.A3, L8.A2]`); read timeout 250 s / 130 s; the library's own call timeout 600 s |
 

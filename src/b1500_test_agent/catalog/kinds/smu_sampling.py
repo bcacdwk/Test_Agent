@@ -19,8 +19,10 @@ negative values, sampling before the step, are not supported because ``t_s`` cou
 (s of base output, default 0), ``sampling_mode`` (``linear``, the default, or ``log10``/``log25``/``log50``/
 ``log100``/``log250``/``log500`` = ``ML`` 2-7, data per decade) and ``integration`` (the ``smu_staircase`` ADC
 presets). Intervals: 2 ms to 65.535 s in 1 ms steps, or (linear, one block) 0.1-2 ms in 10 us steps with
-``interval >= 0.1 ms + 20 us x (channels - 1)``; holds in 10 ms steps (``MT``, PG p475 (4-157)). Log sampling holds
-at most ``1 + density x 11`` points.
+``interval >= 0.1 ms + 20 us x (channels - 1)``; holds in 10 ms steps (``MT``, PG p475 (4-157)). Below 2 ms the
+instrument measures every channel with the high-speed ADC on the smallest range that covers its compliance, fixed,
+whatever ``integration`` says (PG p474 (4-156) NOTE): rule R-ASU-01 warns with that range. Log sampling holds at most
+``1 + density x 11`` points.
 
 Blocks (blueprint v2 2.6, R-RUN-02): a linear run whose sampling lasts at most ``SINGLE_BLOCK_MAX_S`` (60 s), and
 every log or sub-2 ms run, is one ``MM 10`` block (one ``XE``; the lab's 40 s Id(t) run is one block). A longer
@@ -49,12 +51,12 @@ sources' base values and returns ``199.999E+99`` for the rest) ends the run:
 Table (``data.csv`` contract of ``analysis/dataset.py``): one row per measured sample in time order: ``step``
 (0-based over the run), ``t_s`` (seconds since the bias step: time stamp minus the origin ``T1 - hold_bias -
 (index1 - 1) x interval`` of the first sample; without time stamps the sampling index, with the host's trigger times
-between blocks, ``kind_result.time_source`` says which: ATV-22 fallback), measured ``<role>_<I|V>`` + ``_status``,
-and the programmed source columns of the bias roles not measuring that quantity (``<role>_V`` at the bias level,
-``<role>_I`` for current sources). The dummy samples after an automatic abort carry no information and are left out
-(counted in ``kind_result.samples_after_abort``; the raw blocks keep them). Index gaps (a sample skipped because the
-measurement took longer than the interval, or discarded by auto ranging, PG p49 (1-29)) show as larger ``t_s``
-steps and are counted in ``kind_result.index_gaps``.
+between blocks on its monotonic clock, ``kind_result.time_source`` says which: ATV-22 fallback), measured
+``<role>_<I|V>`` + ``_status``, and the programmed source columns of the bias roles not measuring that quantity
+(``<role>_V`` at the bias level, ``<role>_I`` for current sources). The dummy samples after an automatic abort
+carry no information and are left out (counted in ``kind_result.samples_after_abort``; the raw blocks keep them).
+Index gaps (a sample skipped because the measurement took longer than the interval, or discarded by auto ranging, PG
+p49 (1-29)) show as larger ``t_s`` steps and are counted in ``kind_result.index_gaps``.
 """
 
 from __future__ import annotations
@@ -301,6 +303,15 @@ def read_timeout_for(program: SamplingProgram, block: Block) -> float:
 # -- table -----------------------------------------------------------------------------------------------------------
 
 
+def host_gap_s(first: RawBlock, later: RawBlock) -> float:
+    """Host time (s) from ``first``'s trigger to ``later``'s: the monotonic clock when both blocks carry it (a step of
+    the wall clock, by time sync or a human, during an hours-long chain then shifts no ``t_s``), else their
+    wall-clock trigger times (blocks built elsewhere)."""
+    if first.xe_monotonic is not None and later.xe_monotonic is not None:
+        return later.xe_monotonic - first.xe_monotonic
+    return later.xe_at.timestamp() - first.xe_at.timestamp()
+
+
 class _Rows:
     """Turns the blocks of one run, in order, into table rows (shared by ``acquire``'s checkpoints and
     ``to_table``): time origin, ``t_s`` per sample, dropped dummy samples, index gaps."""
@@ -309,7 +320,7 @@ class _Rows:
         self.program = program
         self.origin: float | None = None
         self.time_source: Literal["timestamp", "index", "host"] = "timestamp"
-        self.first_xe: float | None = None
+        self.first_raw: RawBlock | None = None
         self.step = 0
         self.dummies = 0
         self.gaps = 0
@@ -331,11 +342,10 @@ class _Rows:
                 return max(t_s, 0.0)
         # ATV-22 fallback: no usable time stamp (missing, or running backwards): the sampling index, and between
         # blocks the host's trigger times (the bias step of the first block is hold_base after its trigger)
-        xe = raw.xe_at.timestamp()
-        if self.first_xe is None:
-            self.first_xe = xe
+        if self.first_raw is None:
+            self.first_raw = raw
         self.time_source = "index" if first_block and self.time_source != "host" else "host"
-        offset = 0.0 if first_block else xe - self.first_xe - self.program.blocks[0].h_base
+        offset = 0.0 if first_block else host_gap_s(self.first_raw, raw) - self.program.blocks[0].h_base
         return max(offset + nominal, 0.0)
 
     def add(self, block: Block, raw: RawBlock) -> list[dict[str, object]]:
@@ -344,7 +354,7 @@ class _Rows:
         first_block = self.blocks == 0
         self.blocks += 1
         if first_block:
-            self.first_xe = raw.xe_at.timestamp()
+            self.first_raw = raw
         data = parse_sampling(raw.points, [m.channel for m in program.measure])
         rows: list[dict[str, object]] = []
         previous_index: int | None = None

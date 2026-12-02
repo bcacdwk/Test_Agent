@@ -47,8 +47,9 @@ Acquire (one transaction, guarded driver only): the plan's settings (``apply_pla
 ``LOP?`` positive control, ``DV``/``DI`` per bias/ground SMU, the search setup (``search_setup``: ``MM 14``/``MM 15``,
 ``LSM``/``BSM``, ``LSVM 1``/``BSVM 1``, ``LSTM``/``BST``, monitor, source, synchronous source; or
 ``quasi_pulse_setup``: ``MM 9,ch``, ``BDT``, ``BDM``, ``BDV``), ``ERRX?`` drain (any error aborts before ``XE``),
-``XE`` and one read (``Data_search,Data_sense`` or the one quasi-pulsed datum; timeout ``2 x estimate + 10 s``).
-Cleanup is the transaction's.
+``XE`` and one read (``Data_search,Data_sense`` or the one quasi-pulsed datum; timeout ``2 x estimate + 10 s`` plus
+``smu_staircase.RANGING_ALLOWANCE_S`` per monitor reading, ``unknown_readings``: the monitor auto-ranges). Cleanup is
+the transaction's.
 
 Table (``data.csv`` contract): one row, ``step`` 0. Linear/binary: the search role's ``<role>_V|I`` = ``Data_search``
 (the value it forced at the result point) with ``_status`` (``N`` found, ``G`` not found in the range, ``S`` stopped
@@ -75,7 +76,6 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     INTEGRATION_PARAM,
     INTEGRATION_PRESETS,
     LEVEL_SETTINGS,
-    READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
     apply_plan_settings,
@@ -83,6 +83,8 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     drain_or_raise,
     force_bias,
     measurement_time_s,
+    read_timeout_s,
+    unknown_time_channels,
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
@@ -175,6 +177,16 @@ class SearchProgram(StrictModel):
             return self.search.monitor.channel
         assert self.quasi is not None
         return self.quasi.measured_channel
+
+    @property
+    def unknown_readings(self) -> int:
+        """Readings whose time the estimate cannot know (``smu_staircase.read_timeout_s``): every monitor reading of a
+        linear or binary search (``points``; the monitor auto-ranges unless its range code is fixed, i.e. negative)
+        and the one quasi-pulsed reading (auto ranging)."""
+        if self.search is not None:
+            fixed = [self.search.monitor.channel] if self.search.monitor.range < 0 else []
+            return self.search.points * unknown_time_channels(self.integration, [self.monitor_channel], fixed)
+        return unknown_time_channels(self.integration, [self.monitor_channel])
 
     @property
     def expected_points(self) -> int:
@@ -327,7 +339,7 @@ class SmuSearchKind:
                             if recipe.roles[b.role].function in BIAS_FUNCTIONS and b.column not in measured},
             read_timeout_s=1.0)
         duration = self._duration(program)
-        program = program.model_copy(update={"read_timeout_s": round(2.0 * duration + READ_TIMEOUT_MARGIN_S, 6)})
+        program = program.model_copy(update={"read_timeout_s": read_timeout_s(duration, program.unknown_readings)})
         points = search.points if search is not None else 1
         estimate = Estimate(points=points, duration_s=duration, max_segment_s=duration)
         try:

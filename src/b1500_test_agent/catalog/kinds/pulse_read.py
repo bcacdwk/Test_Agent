@@ -502,7 +502,8 @@ class PulseReadKind:
             if staircase.sweep.double:
                 raise CompileError("a pulse read is a single sweep (mode single): a double sweep would program the "
                                    "device on its way back")
-            spec = ReadSpec(kind="staircase", staircase=staircase, timeout_s=read_timeout_s(base.estimate))
+            spec = ReadSpec(kind="staircase", staircase=staircase,
+                            timeout_s=read_timeout_s(base.estimate.duration_s, staircase.unknown_readings))
             return spec, staircase.integration, staircase.steps, seconds
         spot = SpotProgram.model_validate(base.program)
         spec = ReadSpec(kind="spot", spot=spot, timeout_s=2.0 * spot.row_estimate_s + READ_TIMEOUT_MARGIN_S)

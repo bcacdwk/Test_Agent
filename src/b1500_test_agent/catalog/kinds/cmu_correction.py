@@ -313,6 +313,8 @@ class CmuCorrectionKind:
             tx.apply_routes(routes, phase=MEASURE_PHASE)  # SSP: the SCUU switches the MFCMU on (no CN)
         else:
             driver.enable([ch])
+        # code 40 "MFCMU applies DC bias" is the MFCMU's only LOP? code (PG p446 (4-128)): whether it reads 40 at
+        # 0 V DC bias is TODO(verify)[L6.A2]; a 00 stops the run before the signal and latches the fault
         tx.lop_positive_control([ch])
         alias = program.get("alias")
         result: dict[str, JsonScalar] = {"correction": correction, "alias": alias if isinstance(alias, str) else None,

@@ -52,6 +52,13 @@ SMU_TYPES: frozenset[str] = frozenset({"HPSMU", "MPSMU", "HRSMU", "MCSMU", "HCSM
 TWO_CHANNEL_TYPES: frozenset[str] = frozenset({"HVSPGU", "WGFMU"})
 """Module types with two subchannels, addressed as ``slot*100+1`` and ``slot*100+2`` (PG Table 4-1)."""
 
+TWO_SLOT_TYPES: Final[frozenset[str]] = frozenset({"HPSMU", "HCSMU", "HVSMU"})
+"""Module types that occupy two slots; the station names such a module (and its channel) by the smaller slot number
+(PG p334 (4-16) Table 4-1, note a: "use the channel number 301 or 3 to specify the HPSMU installed in slots 3 to 4")."""
+
+SLOT_COUNT: Final = 10
+"""Slots of the B1500A mainframe (PG Table 4-1: channels of slots 1 to 10)."""
+
 MeasureFamily = Literal["smu", "cmu", "wgfmu"]
 """Measuring module families with their own point limit (``policy.run_limits.max_points``)."""
 
@@ -71,7 +78,7 @@ ASU_SCUU_SMU_TYPES: Final = frozenset({"HRSMU", "MPSMU"})
 ASU_SMU_MODELS: Final = frozenset({"B1517A", "B1511B"})
 """SMU models an ASU adds the 1 pA range to (PG p337 (4-19) Table 4-3: HRSMU, and the B1511B MPSMU only)."""
 
-Slot = Annotated[int, Field(ge=1, le=10)]
+Slot = Annotated[int, Field(ge=1, le=SLOT_COUNT)]
 
 CmuSideTarget = Annotated[str, Field(pattern=r"^(10|[1-9])[HL]$")]
 """An MFCMU terminal pair: ``"7H"`` = High (Hc/Hp) and ``"7L"`` = Low (Lc/Lp) of the MFCMU in slot 7."""
@@ -241,7 +248,11 @@ class Mainframe(StrictModel):
 
 
 class ModuleSlot(StrictModel):
-    """One installed plug-in module. ``model`` must equal the ``UNT?`` entry of its slot (rule R-INV-01)."""
+    """One installed plug-in module. ``model`` must equal the ``UNT?`` entry of its slot (rule R-INV-01).
+
+    ``slot`` is the module's (smaller) slot number; an HPSMU, HCSMU or HVSMU also occupies the next slot (``width``
+    2), so it cannot sit in slot 10. A one-channel module's channel is its slot (``3`` or ``301``); only an HV-SPGU
+    or a WGFMU has a subchannel 2 (``302``; PG Table 4-1)."""
 
     slot: Slot
     model: str
@@ -265,7 +276,24 @@ class ModuleSlot(StrictModel):
                 raise ValueError(f"{self.type} channels are {sorted(allowed)} (subchannels 1 and 2 of the slot).")
         elif len(self.channels) != 1:
             raise ValueError(f"A {self.type} has one channel.")
+        elif self.channels[0] not in (self.slot, self.slot * 100 + 1):
+            raise ValueError(f"A {self.type} has one channel, {self.slot} (or {self.slot * 100 + 1}); "
+                             f"{self.channels[0]} is subchannel 2 of slot {self.slot}, which only an HV-SPGU or a "
+                             "WGFMU has (PG Table 4-1).")
+        if self.slot + self.width - 1 > SLOT_COUNT:
+            raise ValueError(f"A {self.type} occupies two slots, {self.slot} and {self.slot + 1}; the mainframe has "
+                             f"slots 1 to {SLOT_COUNT}, so it cannot sit in slot {self.slot} (PG p334 (4-16)).")
         return self
+
+    @property
+    def width(self) -> int:
+        """Slots the module occupies: 2 for an HPSMU, HCSMU or HVSMU (``TWO_SLOT_TYPES``), else 1."""
+        return 2 if self.type in TWO_SLOT_TYPES else 1
+
+    @property
+    def occupied(self) -> range:
+        """The slots the module occupies: ``slot`` and, for a two-slot module, ``slot + 1``."""
+        return range(self.slot, self.slot + self.width)
 
 
 class InterlockInfo(StrictModel):
@@ -415,6 +443,10 @@ class StationProfile(StrictModel):
     and rules resolve channels to module types through it. ``switches`` declares the switch accessories; every
     switch input must be a channel of a module type that can feed it (SMU → ``smu``, HV-SPGU → ``pgu``, MFCMU →
     ``cmu``, WGFMU → ``wgfmu``). ``corrections`` holds static MFCMU standard values keyed by the MFCMU alias.
+
+    Impossible inventories are refused: two modules in one slot (a two-slot module included), two switches of one
+    kind on the same channel (two RSUs of one WGFMU channel, two ASUs on one SMU), one SMU recorded on the From SMU
+    inputs of several RSUs.
     """
 
     name: str = Field(min_length=1)
@@ -431,6 +463,15 @@ class StationProfile(StrictModel):
         slots = [m.slot for m in self.modules]
         if len(set(slots)) != len(slots):
             raise ValueError("A slot is listed twice.")
+        occupied: dict[int, ModuleSlot] = {}
+        for module in self.modules:
+            for slot in module.occupied:
+                other = occupied.setdefault(slot, module)
+                if other is not module:
+                    first, second = sorted((other, module), key=lambda m: m.slot)
+                    raise ValueError(f"Slot {slot} is taken twice: the {first.type} in slot {first.slot} occupies "
+                                     f"slots {first.slot} and {first.slot + 1} (PG p334 (4-16)), and the "
+                                     f"{second.type} is listed in slot {second.slot}.")
         channels = [ch for m in self.modules for ch in m.channels]
         if len(set(channels)) != len(channels):
             raise ValueError("A channel is listed twice.")
@@ -455,6 +496,8 @@ class StationProfile(StrictModel):
         if clash:
             raise ValueError(f"Switch ids {clash} are also module aliases; use distinct names.")
         selector_ports: dict[int, str] = {}
+        indices: dict[tuple[str, int], str] = {}
+        from_smu: dict[int, str] = {}
         for switch in self.switches:
             for output, port in switch.ports.items():
                 where = f"switches.{switch.id}.{output}"
@@ -464,6 +507,17 @@ class StationProfile(StrictModel):
                         raise ValueError(f"{where}: ERSSP port {port.index} is already used by {other}.")
                 else:
                     self._check_switch_index(switch.kind, port.index, where)
+                    other = indices.setdefault((switch.kind, port.index), where)
+                    if other != where:
+                        label = switch.kind.upper()
+                        raise ValueError(f"{where}: {other} already declares the {label} on channel {port.index}; "
+                                         f"a channel has one {label}.")
+                smu = port.inputs.get("smu")
+                if switch.kind == "rsu" and smu is not None:
+                    other = from_smu.setdefault(channel_canonical(smu), where)
+                    if other != where:
+                        raise ValueError(f"{where}: SMU channel {smu} is already recorded on the From SMU input of "
+                                         f"{other}; an SMU's Force output is cabled to one RSU input.")
                 for side, channel in port.inputs.items():
                     if channel is None:
                         continue

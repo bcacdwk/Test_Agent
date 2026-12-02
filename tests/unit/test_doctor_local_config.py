@@ -104,6 +104,7 @@ def test_visa_notes_that_unknown_rsu_inputs_block_smus_above_25_v(repo: Path, re
         if switch["kind"] == "rsu":
             switch["ports"]["OUT"]["inputs"] = ({"wgfmu": 201, "smu": 4} if switch["id"] == "RSU201" else
                                                 {"wgfmu": 202})
+            switch["rest"] = "smu" if switch["id"] == "RSU201" else switch["rest"]  # WG p19 (1-7)
     write_yaml(local(repo, "station.yaml"), station)
     assert "RSU From SMU input unknown" not in check_local_config(load_config(repo_paths)).detail
 

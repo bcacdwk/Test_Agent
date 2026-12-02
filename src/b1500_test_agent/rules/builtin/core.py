@@ -221,8 +221,9 @@ def params_match_spec(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-PIN-01", {"plan"})
 def pin_map_complete(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """The pin map exists, maps every non-optional role, uses existing channels once each with an allowed module
-    type (``low_current`` needs an HRSMU), and the plan binding and envelope agree with it. MFCMU roles use an MFCMU
+    """The pin map exists (a disabled one, ``ConfigBundle.disabled``, blocks with the reason), maps every
+    non-optional role, uses existing channels once each with an allowed module type (``low_current`` needs an
+    HRSMU), and the plan binding and envelope agree with it. MFCMU roles use an MFCMU
     side target (``7H`` for ``cmu_high``, ``7L`` for ``cmu_low``) and only they may; a role with ``bind: cmu_side``
     (correction recipes) uses the pin map's terminal on its MFCMU side, whatever its name; a role with ``terminal``
     (a second role on one pad, kind ``pulse_read``) uses the terminal it names. A terminal wired through a
@@ -233,8 +234,13 @@ def pin_map_complete(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     name = plan.binding.pin_map
     pin_map = ctx.pin_map
     if pin_map is None:
-        yield block(f"pin map {name!r} not found; ask the human for the wiring (never invent a pin map)",
-                    source=env.pin_map(name), observed=name, limit="an existing pin map")
+        disabled = env.config.disabled.get(f"pinmaps/{name}")
+        if disabled is not None:
+            yield block(f"pin map {name!r} is disabled: {disabled}; a human fixes the file (b1500 config check); "
+                        "never edit it yourself", source=env.pin_map(name), observed=name, limit="a pin map that loads")
+        else:
+            yield block(f"pin map {name!r} not found; ask the human for the wiring (never invent a pin map)",
+                        source=env.pin_map(name), observed=name, limit="an existing pin map")
         return
     binding = plan.binding.roles
     for role_name in sorted(set(binding) - set(recipe.roles)):

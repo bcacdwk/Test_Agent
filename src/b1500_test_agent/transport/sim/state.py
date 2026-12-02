@@ -18,20 +18,21 @@ released (``SimTransport.load_state()`` / ``save_state()``, called by the sessio
 Everything else (buffers, the measurement setup that every reading kind sends before its trigger, the error queue,
 active faults) belongs to one process and one transaction.
 
-Writes are atomic: a temporary file in the same directory, then ``os.replace`` (Windows-safe).
+Writes are atomic (``fsio.atomic_write_text``/``atomic_write_json``): a temporary file of its own in the same
+directory, then ``os.replace``, so threads and processes never share a temporary name and a reader sees the old or
+the new file, never a partial one.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from b1500_test_agent.fsio import atomic_write_json
+from b1500_test_agent.fsio import atomic_write_json, atomic_write_text
 
 STATE_VERSION = 1
 MAINFRAME_VERSION = 1
@@ -287,25 +288,15 @@ def load_state_file(path: Path) -> SimPersistentState | None:
 
 
 def save_state_file(path: Path, state: SimPersistentState) -> None:
-    """Write ``state`` atomically (temporary file + ``os.replace``): the newest ``COMMAND_LOG_LIMIT`` command
+    """Write ``state`` atomically (``fsio.atomic_write_text``): the newest ``COMMAND_LOG_LIMIT`` command
     records (older ones counted in ``log_dropped``) and the save time. ``state`` itself is not modified, so callers
     pass the live state without a deep copy, and the compact JSON uses the C encoder: a 4 h simulated run saves its
     state at checkpoints, where a deep copy plus indented JSON of thousands of records cost tens of milliseconds a
     save (WP6.5)."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     record = state.model_dump(mode="json")
     excess = len(record["command_log"]) - COMMAND_LOG_LIMIT
     if excess > 0:
         record["command_log"] = record["command_log"][excess:]
         record["log_dropped"] = record["log_dropped"] + excess
     record["saved_at"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    data = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="\n") as handle:
-            handle.write(data + "\n")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    atomic_write_text(Path(path), json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")

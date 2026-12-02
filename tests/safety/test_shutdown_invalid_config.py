@@ -3,11 +3,12 @@
 
 What must hold, from a fresh process (a CLI call, or an MCP server that a harness restarted after a hard kill):
 
-- **An unrelated broken file never leaves outputs on.** A draft pin map with a typo, a DUT profile, the policy or the
-  station profile that does not load: ``safe_shutdown`` still runs on the files that do (settings; the station profile
-  when it loads; on the simulator its scenario), runs the in-flight recovery of a crashed run (outputs off and
-  verified, the marker gone, the run archived ``aborted``) and says which files it used. Every other tool stays
-  refused (``invalid_config``).
+- **An unrelated broken file never leaves outputs on.** The policy or the station profile that does not load:
+  ``safe_shutdown`` still runs on the files that do (settings; the station profile when it loads; on the simulator its
+  scenario), runs the in-flight recovery of a crashed run (outputs off and verified, the marker gone, the run archived
+  ``aborted``) and says which files it used. Every other tool stays refused (``invalid_config``). A draft pin map with
+  a typo or a broken DUT profile no longer invalidates the configuration at all (it disables that name only, WP30.30):
+  the shutdown and the recovery run on the full configuration and measurements stay possible.
 - **``station_status`` on an invalid configuration still tells the truth about the state folder:** the fault latch,
   this resource's in-flight marker of an interrupted run ("outputs may be on", ``safe_shutdown`` first), the lock
   holder; file reads only, nothing reaches the instrument.
@@ -18,6 +19,7 @@ What must hold, from a fresh process (a CLI call, or an MCP server that a harnes
 
 Repro r3 of the review (report R5): a killed asynchronous run plus a broken ``pinmaps/draft.yaml`` made the next
 process's ``safe_shutdown`` a no-op (0 commands, marker kept) and ``station_status`` report ``inflight_marker: false``.
+The same crash beside a broken policy keeps the invalid-configuration path covered.
 """
 
 from __future__ import annotations
@@ -46,6 +48,8 @@ from tests.visa_loop.loop import DEFAULT_RESOURCE
 
 BROKEN_YAML = "terminals: {gate: [oops}\n"
 """A YAML syntax error, as a half-edited draft pin map has it."""
+BROKEN_POLICY = "soft_limits: {voltage_v: [oops}\n"
+"""A half-edited policy: the configuration is invalid."""
 
 
 @pytest.fixture
@@ -72,6 +76,14 @@ def draft_pin_map(folder: Path) -> Path:
     return path
 
 
+def broken_policy(folder: Path) -> Path:
+    path = folder / "policy.yaml"
+    if path.exists():
+        path.with_name("policy.yaml.orig").write_bytes(path.read_bytes())
+    path.write_text(BROKEN_POLICY, encoding="utf-8")
+    return path
+
+
 def mnemonics(log: list[Any]) -> list[str]:
     return [r.mnemonic for r in log if r.outcome == "ok"]
 
@@ -89,11 +101,33 @@ def stale_marker(state_dir: Path, resource: str, run: str | None = None) -> Path
 
 
 def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_pin_map(world: World) -> None:
+    """Repro r3 as reported: the broken draft pin map is disabled by name, so the fresh process sees a valid
+    configuration, reports the interrupted run and recovers it on the full configuration."""
+    timed_world(world, timing="scaled(0.05)")
+    run_id = crash_inside_an_async_run(world)
+    assert sim_state_safe(world)  # the dead run left its outputs on
+    draft_pin_map(world.cfg)
+    service = world.service(adapter="mcp")
+    status = service.station_status()
+    assert (status.ok, status.error_code) == (False, "interrupted_run"), status.message
+    assert status.inflight_marker and "safe_shutdown" in status.next_steps[0]
+    assert status.config is not None and status.config.ok
+    assert any("pin map 'draft' is disabled" in w for w in status.config.warnings)
+    result = service.safe_shutdown("turn start")
+    assert result.ok and result.cleanup is not None and result.cleanup.verified == "sim_state", result.message
+    assert "configuration is invalid" not in result.message
+    assert not marker_files(world.state_dir) and sim_state_safe(world) == []
+    manifest = manifest_of(world, run_id)
+    assert manifest is not None and manifest.outcome == "aborted" and "in-flight recovery" in manifest.message
+    assert service.validate_plan(**IDVG).ok  # measurements stay possible
+
+
+def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_policy(world: World) -> None:
     timed_world(world, timing="scaled(0.05)")
     run_id = crash_inside_an_async_run(world)
     assert [m.marker.run for m in marker_files(world.state_dir)] == [run_id]
     assert sim_state_safe(world)  # the dead run left its outputs on
-    draft_pin_map(world.cfg)
+    broken_policy(world.cfg)
     service = world.service(adapter="mcp")  # a fresh process: it never loaded a valid configuration
     sent = len(world.sim_log(SCENARIO))
 
@@ -102,13 +136,13 @@ def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_pin_map(world: W
     assert status.inflight_marker and status.resource == f"SIM::{SCENARIO}", status.message
     assert f"run {run_id}" in status.message and "outputs may be on" in status.message
     assert "safe_shutdown" in status.next_steps[0] and "never edit" in status.next_steps[-1]
-    assert status.config is not None and any("draft.yaml" in (p.file or "") for p in status.config.problems)
+    assert status.config is not None and any("policy.yaml" in (p.file or "") for p in status.config.problems)
     assert len(world.sim_log(SCENARIO)) == sent  # file reads only
 
     result = service.safe_shutdown("turn start")
     assert result.ok and result.cleanup is not None and result.cleanup.verified == "sim_state", result.message
-    assert "draft.yaml does not load" in result.message
-    assert "used: settings, station profile, policy, sim scenario nmos_timed" in result.message
+    assert "policy.yaml does not load" in result.message
+    assert "used: settings, station profile, sim scenario nmos_timed" in result.message
     sent_now = mnemonics(world.sim_log(SCENARIO)[sent:])
     assert {"AB", "DZ", "CL"} <= set(sent_now), sent_now
     assert not marker_files(world.state_dir) and sim_state_safe(world) == []
@@ -126,7 +160,9 @@ def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_pin_map(world: W
 
 @pytest.mark.parametrize("broken", ["pin map", "DUT profile", "policy"])
 def test_a_fresh_process_shuts_down_with_an_unrelated_file_broken(world: World, broken: str) -> None:
-    """Repro r2: no crash, one broken file; the shutdown reaches the instrument and verifies the safe state."""
+    """Repro r2: no crash, one broken file; the shutdown reaches the instrument and verifies the safe state. A broken
+    pin map or DUT profile only disables its name (the configuration stays valid; a plan naming the broken
+    ``nmos-generic`` is blocked by R-DUT-01); a broken policy invalidates the configuration."""
     if broken == "pin map":
         draft_pin_map(world.cfg)
     elif broken == "DUT profile":
@@ -134,10 +170,16 @@ def test_a_fresh_process_shuts_down_with_an_unrelated_file_broken(world: World, 
     else:
         world.write_config("policy.yaml", {"soft_limits": {"voltage_v": 50.0}})  # soft above hard: invalid
     service = world.service(adapter="mcp")
-    assert service.validate_plan(**IDVG).error_code == "invalid_config"
+    plan = service.validate_plan(**IDVG)
+    expected = {"pin map": ("ok", None), "DUT profile": ("blocked", "blocked_by_rules"),
+                "policy": ("error", "invalid_config")}
+    assert (plan.status, plan.error_code) == expected[broken], plan.message
     result = service.safe_shutdown("")
     assert result.ok and result.cleanup is not None and result.cleanup.verified == "sim_state", result.message
-    assert "does not load" in result.message and "used: settings, station profile" in result.message
+    if broken == "policy":
+        assert "does not load" in result.message and "used: settings, station profile" in result.message
+    else:
+        assert "configuration is invalid" not in result.message
     assert {"DZ", "CL"} <= set(mnemonics(world.sim_log()))
 
 
@@ -173,7 +215,7 @@ def test_settings_that_do_not_load_leave_nothing_to_talk_to(world: World, broken
 
 
 def test_station_status_on_an_invalid_config_names_the_latch_and_the_lock_holder(world: World) -> None:
-    draft_pin_map(world.cfg)
+    broken_policy(world.cfg)
     FaultLatch(world.state_dir, audit=NullAuditSink(), backend="sim").write("cleanup unverified (test)", None)
     lock = InstrumentLock(world.state_dir, "SIM::nmos_basic")
     holder = LockHolder(pid=4242, host="lab-pc", adapter="cli", since=datetime.now(UTC))
@@ -190,18 +232,28 @@ def test_station_status_on_an_invalid_config_names_the_latch_and_the_lock_holder
 # -- backend visa (visa-loop) ----------------------------------------------------------------------------------------
 
 
-def test_on_visa_a_broken_pin_map_does_not_stop_the_shutdown_or_the_recovery(visa: VisaWorld) -> None:
+@pytest.mark.parametrize("broken", ["pin map", "policy"])
+def test_on_visa_a_broken_file_does_not_stop_the_shutdown_or_the_recovery(visa: VisaWorld, broken: str) -> None:
+    """A broken local pin map disables that name only (the configuration stays valid, the interrupted run is reported
+    as such); a broken local policy invalidates it, and the shutdown runs on the local settings and station."""
     bus = visa.bus("nmos_basic")
-    draft_pin_map(visa.local)
+    if broken == "pin map":
+        draft_pin_map(visa.local)
+    else:
+        broken_policy(visa.local)
     marker = stale_marker(visa.state_dir, DEFAULT_RESOURCE)
     service = visa.service(bus, adapter="mcp")
     status = service.station_status()
-    assert status.error_code == "invalid_config" and status.inflight_marker and status.backend == "visa"
-    assert "interrupted: transaction" in status.message and "safe_shutdown" in status.next_steps[0]
-    assert bus.instrument.command_log == []
+    expected = "interrupted_run" if broken == "pin map" else "invalid_config"
+    assert status.error_code == expected and status.inflight_marker and status.backend == "visa", status.message
+    assert "safe_shutdown" in status.next_steps[0]
+    if broken == "policy":
+        assert "interrupted: transaction" in status.message
+        assert bus.instrument.command_log == []
     result = service.safe_shutdown("turn start")
     assert result.ok and result.cleanup is not None and result.cleanup.verified == "lop", result.message
-    assert result.backend == "visa" and "used: settings, station profile, policy" in result.message
+    used = "used: settings, station profile" + (", policy" if broken == "pin map" else "")
+    assert result.backend == "visa" and (used in result.message) == (broken == "policy"), result.message
     assert not marker.exists()
     assert any(e.ev == "recovery_cleanup" for e in visa.audit_events())
     bus.instrument.assert_safe()

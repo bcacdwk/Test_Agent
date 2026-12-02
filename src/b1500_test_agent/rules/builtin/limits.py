@@ -176,8 +176,9 @@ def soft_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-DUT-01", {"plan"})
 def dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """A recipe with DUT roles needs an existing DUT profile that describes every pad the plan reaches (else block):
-    every bound role's terminal, GNDU and MFCMU Low ones included, every pad on a node an envelope channel drives
+    """A recipe with DUT roles needs an existing DUT profile that loads (a disabled one, ``ConfigBundle.disabled``,
+    blocks with the reason) and describes every pad the plan reaches (else block): every bound role's terminal,
+    GNDU and MFCMU Low ones included, every pad on a node an envelope channel drives
     (co-wired pads, through the plan's routes and an RSU's From SMU input; ``models/pads.py``) and, when the plan
     drives anything, every pad on the GNDU. Needs confirmation (``dut_envelope``): a pad's |V| above its
     ``max_abs_v`` (MFCMU High: |DC| + the AC peak; the Low side and the GNDU are 0 V); the worst current a channel
@@ -200,8 +201,14 @@ def dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
         return
     dut = ctx.dut
     if dut is None:
-        yield block(f"DUT profile {name!r} not found", source=env.dut(name), observed=name,
-                    limit="an existing DUT profile")
+        disabled = env.config.disabled.get(f"duts/{name}")
+        if disabled is not None:
+            yield block(f"DUT profile {name!r} is disabled: {disabled}; a human fixes the file (b1500 config check); "
+                        "never edit it yourself", source=env.dut(name), observed=name,
+                        limit="a DUT profile that loads")
+        else:
+            yield block(f"DUT profile {name!r} not found", source=env.dut(name), observed=name,
+                        limit="an existing DUT profile")
         return
     if recipe.device_types and dut.device_type not in recipe.device_types:
         yield confirm("dut_type", f"DUT {dut.name} is a {dut.device_type}; recipe {recipe.id} is meant for "

@@ -179,15 +179,21 @@ def test_config_adopt_names_pin_maps_and_duts_after_the_file(clone: Path) -> Non
     assert dut["target"] == "config/local/duts/nmos-generic.yaml" and dut["backup"] is None and dut["diff"]
 
 
-def test_config_adopt_reports_a_configuration_the_file_breaks(cli_world: World, tmp_path: Path) -> None:
+def test_config_adopt_refuses_a_file_that_breaks_the_configuration(cli_world: World, tmp_path: Path) -> None:
+    """The candidate configuration is checked in memory first (review T62/R6-8): a station without the switch a pin
+    map uses would disable that pin map, so the adopt is refused and nothing is written (before WP30.30 it wrote the
+    file and reported the broken configuration afterwards)."""
     station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
     station["switches"] = [s for s in station["switches"] if s["id"] != "SEL1"]  # pin map fefet-sel needs SEL1
     path = tmp_path / "station.yaml"
     path.write_text(yaml.safe_dump(station), encoding="utf-8")
     result = invoke("config", "adopt", str(path), "--as", "station", "--json")
     report = as_json(result)
-    assert result.exit_code == 1 and report["adopted"] is True and report["ok"] is False
-    assert any("SEL1" in p["message"] for p in report["check"]["problems"])
+    assert result.exit_code == 1 and report["adopted"] is False and report["ok"] is False
+    assert any("it would disable pin map fefet-sel" in p and "SEL1" in p for p in report["problems"])
+    assert not (cli_world.cfg / "station.yaml").exists() and not (cli_world.cfg / "station.yaml.bak").exists()
+    plain_out = invoke("config", "adopt", str(path), "--as", "station").stdout
+    assert "REFUSED, nothing written" in plain_out
 
 
 def test_config_adopt_rejects_an_unknown_kind(cli_world: World, tmp_path: Path) -> None:

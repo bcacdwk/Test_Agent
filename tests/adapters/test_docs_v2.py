@@ -129,9 +129,14 @@ def test_the_dependency_lines_are_the_layering_test() -> None:
     assert all(len(r) == 1 for r in ranks) and [r.pop() for r in ranks] == [7, 6, 5, 4, 3, 2]
     assert RANKS["bringup"] > RANKS["service"]
     architecture = " ".join(_read("docs/architecture.md").split())
-    assert set(ONLY) == {"fsio", "manuals", "bringup", "bringup_ledger", "bringup_verify", "bringup_steps"}
+    assert set(ONLY) == {"fsio", "manuals", "bringup", "bringup_ledger", "bringup_verify", "bringup_steps",
+                         "config_yaml", "config_lint"}
     assert ONLY["fsio"] == {"models", "errors"} and "fsio: file primitives" in architecture
     assert "imports only models and errors" in architecture
+    assert ONLY["config_yaml"] == set() and "config_yaml: the YAML 1.2 core scalars" in architecture
+    assert "imports no package module" in architecture
+    assert ONLY["config_lint"] == {"models"}
+    assert "config_lint: the plausibility warnings of config check; imports only models" in architecture
     assert ("manuals: imports only models, paths and fsio; bringup: imports only service, models and fsio"
             in architecture)
     # v2.1 (WP21.5): the bring-up step modules, a chain below bringup

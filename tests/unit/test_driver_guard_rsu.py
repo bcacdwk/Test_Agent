@@ -41,8 +41,19 @@ ENV = CompiledEnvelope(
 )
 """A deliberately wide envelope (40 V, 100 mA: what a stale or buggy plan could carry): the guard's RSU check alone
 must stop the levels the From SMU input cannot take."""
-STATION = lab_station(rsu_smu={201: None, 202: 3})
-"""SMU3 on RSU202's From SMU input; RSU201's input unknown (``null``)."""
+
+
+def resting_open(station: Any) -> Any:
+    """``station`` with every RSU resting ``open`` without validation. A recorded station rests an RSU on the SMU it
+    records there (``rest: smu``, WG p19 (1-7); ``StationProfile`` refuses ``open``), but the simulator's planning
+    station fills a null input from the scenario and keeps the recorded rest (``ConfigBundle.planning_station``, never
+    re-validated): the guard's check of an RSU switched to a non-rest SMU path stays reachable there."""
+    return station.model_copy(update={"switches": [s.model_copy(update={"rest": "open"}) if s.kind == "rsu" else s
+                                                   for s in station.switches]})
+
+
+STATION = resting_open(lab_station(rsu_smu={201: None, 202: 3}))
+"""SMU3 on RSU202's From SMU input; RSU201's input unknown (``null``); both resting ``open`` (``resting_open``)."""
 V_MAX, A_MAX = WGFMU_SPEC.smu_mode_max_v, WGFMU_SPEC.smu_mode_max_a
 
 

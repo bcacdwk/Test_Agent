@@ -248,7 +248,8 @@ class TimeoutFault(StrictModel):
     @model_validator(mode="before")
     @classmethod
     def _yaml_on_key(cls, data: object) -> object:
-        """YAML 1.1 reads a bare ``on:`` key as boolean true; accept it as the ``on`` field."""
+        """A YAML 1.1 reader (PyYAML's ``yaml.safe_load``) reads a bare ``on:`` key as boolean true; accept it as the
+        ``on`` field (``config.load_yaml`` reads it as text, YAML 1.2 core)."""
         if isinstance(data, dict) and True in data and "on" not in data:
             data = {("on" if key is True else key): value for key, value in data.items()}
         return data

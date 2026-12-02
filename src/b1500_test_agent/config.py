@@ -12,15 +12,25 @@ Items: ``settings``, ``station``, ``policy`` (required), ``pinmaps/<name>``, ``d
 and the sha256 of its raw bytes (for plan hashes and run manifests).
 
 R-CFG-01 (any violation → ``invalid_config``, reported as structured ``ConfigProblem``s, never a traceback):
-files parse and validate; an example file can never select ``backend: visa``; ``visa`` requires
-``config/local/{settings,station,policy}.yaml`` (no example, no ``$B1500_CONFIG_DIR`` file, and
-``$B1500_CONFIG_DIR`` must be unset), refuses ``$B1500_DATA_DIR`` and a ``$B1500_HOME`` that names another clone
-(``Paths.relocated_state``: the state folder must be the clone's own) and sees only ``config/local/`` pin maps and DUT
-profiles; ``policy.hard_limits``
-above the code ceiling (42 V / 0.1 A) does not validate; the station's switches must be wired to channels of
-fitting module types (schema), and every pin-map switch target (``SEL1.OUT1``) must name a declared switch and one
-of its outputs (blueprint v2 2.3). Channel and MFCMU-side targets without a fitting module stay warnings: the
-plan-phase rule R-PIN-01 blocks the plans that use them.
+the settings, station profile, policy and (simulator) the selected scenario and fault profile parse and validate; an
+example file can never select ``backend: visa``; ``visa`` requires ``config/local/{settings,station,policy}.yaml``
+(no example, no ``$B1500_CONFIG_DIR`` file, and ``$B1500_CONFIG_DIR`` must be unset), refuses ``$B1500_DATA_DIR`` and
+a ``$B1500_HOME`` that names another clone (``Paths.relocated_state``: the state folder must be the clone's own) and
+sees only ``config/local/`` pin maps and DUT profiles; ``policy.hard_limits`` above the code ceiling (42 V / 0.1 A)
+does not validate; the station's switches must be wired to channels of fitting module types (schema).
+
+One bad pin map or DUT profile never invalidates the configuration: a file that does not parse or validate (not
+UTF-8, a YAML syntax error with its line and column, a schema error, a name that is no ``ConfigName`` such as an
+Explorer copy ``mosfet-4t - Copy.yaml``, an unrenamed ``x.example.yaml`` in ``config/local/``), or a pin map whose
+switch target (``SEL1.OUT1``) names no declared switch or output (blueprint v2 2.3), disables that name only
+(``ConfigBundle.disabled``, with a warning): no file of a lower layer stands in, and R-PIN-01/R-DUT-01 block the
+plans that name it. Channel and MFCMU-side targets without a fitting module stay warnings: the plan-phase rule
+R-PIN-01 blocks the plans that use them.
+
+YAML is read by the YAML 1.2 core rules for booleans and integers (``config_yaml``: ``010`` is ten, ``1:30`` and
+``yes`` are text). ``config check`` also warns about YAML-looking files the loader never reads (``*.yml``,
+``*.YAML``, unscanned folders and names), envelopes and soft bands that can never limit a plan, and on backend visa
+the settings that loosen a protection (``config_lint``).
 
 ``ConfigLoader.get()`` re-reads the raw bytes on every call (cheap: a few small files) and re-parses only when a
 digest, the set of files or the effective paths (``$B1500_DATA_DIR`` included) changed (the "digest cache" of
@@ -28,8 +38,8 @@ blueprint 2.9). One loader serves every thread of its process (tool calls, the M
 worker) under its lock, so a caller never gets the bundle of other files than the ones it scanned.
 
 Emergency stop on an invalid configuration (``ConfigLoader.shutdown_config``): ``safe_shutdown`` and the in-flight
-recovery must reach the instrument from any process, also while an unrelated file (a draft pin map, a DUT profile, a
-policy edit) does not load. ``ShutdownConfig`` holds what they need from the files that do load: the settings
+recovery must reach the instrument from any process, also while a file that invalidates the configuration (a policy
+or station edit) does not load. ``ShutdownConfig`` holds what they need from the files that do load: the settings
 (backend, resource, VISA and WGFMU library, data folder; R-CFG-01's backend and state-location checks hold), the
 station profile when it loads (the switches the cleanup returns to rest), the policy when it loads (the cancel wait)
 and on the simulator its scenario and fault profile (the simulated instrument). It names the files that do not load.
@@ -37,9 +47,11 @@ It is never a plan's configuration: plans and runs need a valid ``ConfigBundle``
 
 Bootstrap (blueprint v2 7.1; human-only CLI, blocked for agents by the harness rules and the guard hook):
 ``init_local`` copies the missing core examples into ``config/local/`` (``config init [--visa]``, never overwrites)
-and ``adopt`` validates one file against its schema, shows the diff and copies it there (``config adopt FILE --as
-station|settings|policy|pinmap|dut``, previous file kept as ``<file>.bak``). With ``$B1500_CONFIG_DIR`` set (tests,
-M3 runner) both write into that directory instead, so tests never touch the clone's ``config/local/``.
+and ``adopt`` validates one file against its schema and against the configuration it would give (built in memory:
+a new problem or a pin map or DUT profile it would disable refuses it, nothing written), shows the diff and copies it
+there (``config adopt FILE --as station|settings|policy|pinmap|dut``, previous file kept as ``<file>.bak``). Both
+write atomically (``fsio.atomic_write_text``). With ``$B1500_CONFIG_DIR`` set (tests, M3 runner) both write into
+that directory instead, so tests never touch the clone's ``config/local/``.
 """
 
 from __future__ import annotations
@@ -52,12 +64,15 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
+from b1500_test_agent.config_lint import envelope_warnings, policy_warnings, visa_warnings
+from b1500_test_agent.config_yaml import INT_TAG, construct_int, core_resolvers, yaml_problem
 from b1500_test_agent.errors import InvalidConfigError
+from b1500_test_agent.fsio import atomic_write_text
 from b1500_test_agent.models.bringup import ConfigAdoptReport, ConfigInitReport, ConfigKind
 from b1500_test_agent.models.common import (
     Backend,
@@ -90,6 +105,11 @@ COLLECTIONS: tuple[str, ...] = ("pinmaps", "duts", "sim/scenarios", "sim/faults"
 _SIM_COLLECTIONS = frozenset({"sim/scenarios", "sim/faults"})
 _EXAMPLE_SUFFIX = ".example.yaml"
 _LOCAL_SUFFIX = ".yaml"
+_YAML_SUFFIXES = (".yaml", ".yml")
+
+DISABLED_LABELS: dict[str, tuple[str, str]] = {"pinmaps": ("pin map", "R-PIN-01"), "duts": ("DUT profile", "R-DUT-01")}
+"""Collections whose files are disabled one by one when they do not load (``ConfigBundle.disabled``): the label and
+the rule that blocks a plan naming a disabled file."""
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -98,7 +118,11 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate mapping keys (a repeated limit must never silently win)."""
+    """Safe YAML loader that rejects duplicate mapping keys (a repeated limit must never silently win) and reads
+    booleans and integers by the YAML 1.2 core schema (``config_yaml``: ``010`` is ten, ``1:30`` and ``yes`` are
+    text)."""
+
+    yaml_implicit_resolvers: ClassVar[dict[Any, Any]] = core_resolvers(yaml.SafeLoader)
 
 
 def _construct_unique_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode) -> dict[Any, Any]:
@@ -118,10 +142,13 @@ def _construct_unique_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode) 
 
 
 _UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping)
+_UniqueKeyLoader.add_constructor(INT_TAG, construct_int)
 
 
 def load_yaml(raw: bytes) -> Any:
-    """Parse UTF-8 (optionally BOM-prefixed) YAML with the safe loader, rejecting duplicate keys."""
+    """Parse UTF-8 (optionally BOM-prefixed) YAML with the safe loader, rejecting duplicate keys; booleans and
+    integers follow the YAML 1.2 core schema. Raises ``UnicodeDecodeError`` or ``yaml.YAMLError`` (worded for a
+    human by ``config_yaml.yaml_problem``)."""
     return yaml.load(raw.decode("utf-8-sig"), Loader=_UniqueKeyLoader)  # a SafeLoader subclass
 
 
@@ -182,6 +209,52 @@ def _scan(paths: Paths) -> list[_Found]:
     return found
 
 
+def _unread_reason(rel: Path, source: ConfigSource) -> str:
+    """Why the loader does not read the YAML-looking file ``rel`` (relative to its layer folder)."""
+    folder = rel.parent.as_posix()
+    if folder != "." and folder not in COLLECTIONS:
+        return f"the loader reads only the folders {', '.join(c + '/' for c in COLLECTIONS)} of a configuration folder"
+    collection = None if folder == "." else folder
+    suffix = _suffix(source, collection)
+    name = rel.name
+    stem = name[: name.lower().rfind(".y")]
+    if not name.endswith(suffix):
+        if source == "example" and name.endswith(_LOCAL_SUFFIX):
+            return "committed examples end in .example.yaml; your own files belong in config/local/"
+        return f"the loader reads only names ending in {suffix} (lower case); rename it to {stem}{suffix}"
+    item = stem.lower().removesuffix(".example")
+    hint = f"; rename it to {item}{suffix}" if item in CORE_ITEMS else ""
+    return f"at the top of a configuration folder the loader reads only {', '.join(CORE_ITEMS)}{hint}"
+
+
+def _unscanned(paths: Paths, found: list[_Found]) -> list[str]:
+    """Files that look like configuration (``*.yaml``/``*.yml`` in any letter case) but that the loader never reads:
+    a ``.yml`` or ``.YAML`` name, an example without ``.example``, a file in an unscanned folder or with an unknown
+    name at the top (``config check`` warns, so nobody believes such a file is in use). The example layer is checked
+    at its top and in its collection folders only (``config/harness/`` belongs to the harness tooling); ``.bak``
+    copies of ``config adopt`` are no YAML names."""
+    read = {f.path for f in found}
+    notes: list[str] = []
+
+    def is_read(path: Path) -> bool:  # a case-insensitive file system (Windows, macOS) reads Settings.yaml as settings
+        return path in read or any(r.parent == path.parent and r.name.lower() == path.name.lower()
+                                   and os.path.samefile(r, path) for r in read)
+
+    for source, base in _layers(paths):
+        if not base.is_dir():
+            continue
+        if source == "example":
+            folders = [base, *(base.joinpath(*c.split("/")) for c in COLLECTIONS)]
+            candidates = [path for folder in folders if folder.is_dir() for path in folder.iterdir()]
+        else:
+            candidates = list(base.rglob("*"))
+        for path in sorted(candidates):
+            if not path.name.lower().endswith(_YAML_SUFFIXES) or not path.is_file() or is_read(path):
+                continue
+            notes.append(f"{paths.display(path)} is not read: {_unread_reason(path.relative_to(base), source)}.")
+    return notes
+
+
 def _resolve(found: list[_Found]) -> dict[str, _Found]:
     """First match per key (``found`` is in layer order)."""
     resolved: dict[str, _Found] = {}
@@ -199,9 +272,10 @@ def _tried(paths: Paths, key: str, collection: str | None) -> str:
     return ", ".join(tried)
 
 
-def _fingerprint(paths: Paths, found: list[_Found]) -> str:
+def _fingerprint(paths: Paths, found: list[_Found], unread: list[str]) -> str:
     lines = [f"paths\t{paths.model_dump_json()}", f"layers\t{[(s, b.as_posix()) for s, b in _layers(paths)]}"]
     lines += [f"{f.source}\t{f.key}\t{f.path.as_posix()}\t{f.sha256}" for f in found]
+    lines += [f"unread\t{note}" for note in unread]
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
@@ -260,6 +334,11 @@ class ConfigBundle(StrictModel):
     backend_reason: str
     warnings: list[str]
     digest: str
+    disabled: dict[str, str] = Field(default_factory=dict)
+    """Pin maps and DUT profiles that do not load, by item key (``pinmaps/draft``) -> why (the file and its first
+    problems). The name is unavailable: it is not in ``pin_maps``/``dut_profiles``, no file of a lower layer stands in
+    for it, R-PIN-01/R-DUT-01 block a plan naming it, and every other name works (one bad file never invalidates the
+    configuration); ``warnings`` says so too."""
 
     @property
     def backend(self) -> Backend:
@@ -335,8 +414,8 @@ class ShutdownConfig(StrictModel):
         return list(_planning_station(self.station, self.sim_scenario, self.backend).switches)
 
     def describe(self) -> str:
-        """``the configuration is invalid (pinmaps/draft.yaml does not load); used: settings, station profile, sim
-        scenario nmos_basic``: what the shutdown ran on."""
+        """``the configuration is invalid (config/local/policy.yaml does not load); used: settings, station profile,
+        sim scenario nmos_basic``: what the shutdown ran on."""
         used = ["settings"]
         used += ["station profile"] if self.station is not None else []
         used += ["policy"] if self.policy is not None else []
@@ -367,16 +446,28 @@ class _Build:
 class _Builder:
     """Parses and checks one scan of the config files (rule R-CFG-01)."""
 
-    def __init__(self, paths: Paths, found: list[_Found]) -> None:
+    def __init__(self, paths: Paths, found: list[_Found], unread: list[str] | None = None) -> None:
         self.paths = paths
         self.resolved = _resolve(found)
+        self.unread = list(unread or [])
         self.problems: list[ConfigProblem] = []
         self.warnings: list[str] = []
         self.used: dict[str, _Found] = {}
+        self.disabled: dict[str, str] = {}
         self.sim_faults: SimFaultProfile | None = None
 
     def problem(self, file: str | None, message: str, location: str | None = None) -> None:
         self.problems.append(ConfigProblem(file=file, location=location, message=message))
+
+    def disable(self, key: str, where: str, problems: list[ConfigProblem]) -> None:
+        """Disable the pin map or DUT profile ``key`` (``ConfigBundle.disabled``) for ``problems``, with a warning."""
+        collection, name = key.split("/", 1)
+        label, rule = DISABLED_LABELS[collection]
+        reasons = [(f"{p.location}: {p.message}" if p.location else p.message).rstrip(".") for p in problems]
+        text = "; ".join(reasons[:3]) + (f" (and {len(reasons) - 3} more)" if len(reasons) > 3 else "")
+        self.disabled[key] = f"{where} does not load: {text}"
+        self.warnings.append(f"{label} {name!r} is disabled: {where} does not load ({text}). Plans that name it are "
+                             f"blocked ({rule}) until a human fixes the file; no other file of that name stands in.")
 
     def parse(self, found: _Found, model: type[ModelT], *, named: bool = False) -> ModelT | None:
         self.used[found.key] = found
@@ -388,7 +479,7 @@ class _Builder:
         try:
             data = load_yaml(found.raw)
         except (yaml.YAMLError, UnicodeDecodeError) as exc:
-            self.problem(where, f"Not valid UTF-8 YAML: {exc}")
+            self.problem(where, yaml_problem(exc, found.raw))
             return None
         if not isinstance(data, dict):
             self.problem(where, "The top level must be a mapping.")
@@ -450,8 +541,12 @@ class _Builder:
             if backend == "visa" and found.source != "local":
                 skipped += 1
                 continue
+            start = len(self.problems)
             parsed = self.parse(found, model, named=True)
-            if parsed is not None:
+            if parsed is None:  # this name only: R-PIN-01/R-DUT-01 block the plans that use it
+                self.disable(key, self.paths.display(found.path), self.problems[start:])
+                del self.problems[start:]
+            else:
                 items[found.name] = parsed
         if skipped:
             self.warnings.append(f"{skipped} {prefix} file(s) outside config/local/ ignored: backend visa uses "
@@ -476,21 +571,26 @@ class _Builder:
                 self.sim_faults = self.parse(fault, SimFaultProfile, named=True)
         return scenario
 
-    def cross_checks(self, station: StationProfile, pin_maps: Mapping[str, PinMap],
+    def cross_checks(self, station: StationProfile, pin_maps: dict[str, PinMap],
                      scenario: SimScenario | None) -> None:
-        """Pin-map switch targets must resolve in the station (problem); the rest are non-blocking hints, the
-        plan-phase rules (R-PIN-01, R-INV-01, R-ROUTE-01) make the binding decisions; pads two or more terminals can
-        share (``models/pads.co_wired``, not the GNDU) are named, since R-DUT-01 then holds every plan to the smallest
-        envelope of them."""
-        for name, pin_map in pin_maps.items():
+        """Pin-map switch targets must resolve in the station (else that pin map is disabled and leaves
+        ``pin_maps``); the rest are non-blocking hints, the plan-phase rules (R-PIN-01, R-INV-01, R-ROUTE-01) make
+        the binding decisions; pads two or more terminals can share (``models/pads.co_wired``, not the GNDU) are
+        named, since R-DUT-01 then holds every plan to the smallest envelope of them."""
+        for name, pin_map in list(pin_maps.items()):
             where = self.paths.display(self.resolved[f"pinmaps/{name}"].path)
+            unresolved = [ConfigProblem(file=where, location=f"terminals.{terminal}",
+                                        message=f"{terminal} -> {target}: {problem}")
+                          for terminal, target in pin_map.terminals.items()
+                          if (problem := station.target_problem(target)) is not None]
+            if unresolved:
+                self.disable(f"pinmaps/{name}", where, unresolved)
+                del pin_maps[name]
+                continue
             for terminal, target in pin_map.terminals.items():
-                problem = station.target_problem(target)
                 ref = switch_target(target)
                 side = cmu_side(target)
-                if problem is not None:
-                    self.problem(where, f"{terminal} -> {target}: {problem}.", f"terminals.{terminal}")
-                elif ref is not None:
+                if ref is not None:
                     switch = station.switch(ref[0])
                     if switch is not None and switch.present is False:
                         self.warnings.append(f"pin map {name}: {terminal} -> {target} goes through switch "
@@ -569,6 +669,11 @@ class _Builder:
         scenario = self.scenario(settings) if settings is not None and backend == "sim" else None
         if station is not None:
             self.cross_checks(station, pin_maps, scenario)
+        if policy is not None:
+            self.warnings += envelope_warnings(policy, dut_profiles) + policy_warnings(policy)
+        self.warnings += self.unread
+        if settings is not None:  # the knobs that loosen a protection on the instrument come first
+            self.warnings[:0] = visa_warnings(settings, policy)
         files = {
             key: ConfigFile(key=key, path=paths.display(f.path), source=f.source, sha256=f.sha256)
             for key, f in self.used.items()
@@ -601,6 +706,7 @@ class _Builder:
             backend_reason=reason,
             warnings=self.warnings,
             digest=digest,
+            disabled=self.disabled,
         )
         return _Build(bundle, bundle.report())
 
@@ -645,9 +751,10 @@ class ConfigLoader:
             self._fingerprint, self._last = None, None
             problem = ConfigProblem(file=getattr(exc, "filename", None), message=f"Cannot read config: {exc}")
             return _Build(None, ConfigReport(ok=False, error_code="invalid_config", problems=[problem]))
-        fingerprint = _fingerprint(paths, found)
+        unread = _unscanned(paths, found)
+        fingerprint = _fingerprint(paths, found, unread)
         if self._last is None or fingerprint != self._fingerprint:
-            self._last = _Builder(paths, found).build()
+            self._last = _Builder(paths, found, unread).build()
             self._fingerprint = fingerprint
         return self._last
 
@@ -709,21 +816,10 @@ def bootstrap_dir(paths: Paths) -> Path:
 
 
 def _write_text(path: Path, text: str, *, exclusive: bool = False) -> None:
-    """Write UTF-8 text with LF line ends: atomically (temporary file + ``os.replace``), or, with ``exclusive``,
-    only when the file does not exist yet (``FileExistsError`` otherwise)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if exclusive:
-        with path.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-        return
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    """Write UTF-8 text with LF line ends atomically (``fsio.atomic_write_text``: a temporary file of its own, so a
+    crash or a full disk never leaves a half-written configuration file); with ``exclusive`` only when the file does
+    not exist yet (``FileExistsError`` otherwise)."""
+    atomic_write_text(path, text.replace("\r\n", "\n").replace("\r", "\n"), exclusive=exclusive)
 
 
 def init_local(paths: Paths | None = None, *, visa: bool = False) -> ConfigInitReport:
@@ -794,13 +890,42 @@ def _adopted_name(source: Path, data: dict[str, Any]) -> str:
     return source.stem
 
 
+def _breaks(paths: Paths, key: str, destination: Path, text: str) -> list[str]:
+    """What adopting ``text`` as config item ``key`` at ``destination`` would break, found on the configuration in
+    memory before anything is written: a problem the configuration does not have now (the file's own cross-file
+    checks included, e.g. backend visa without local station and policy), the adopted pin map or DUT profile being
+    disabled (a switch target the station does not declare), or another pin map or DUT profile that loads now being
+    disabled (a station without a switch a pin map uses). Problems the configuration has already are not the file's
+    doing and do not refuse it."""
+    try:
+        found = _scan(paths)
+    except OSError as exc:
+        return [f"cannot read the configuration to check the file against it: {exc}"]
+    layer: ConfigSource = "override" if paths.override_config_dir is not None else "local"
+    raw = text.encode("utf-8")
+    candidate = _Found(key, key.split("/")[-1], destination, layer, raw, hashlib.sha256(raw).hexdigest())
+    before, after = _Builder(paths, found), _Builder(paths, [candidate, *(f for f in found if f.path != destination)])
+    before.build()
+    after.build()
+    known = {(p.file, p.location, p.message) for p in before.problems}
+    broken = [f"{p.file or 'config'}{f' [{p.location}]' if p.location else ''}: {p.message}"
+              for p in after.problems if (p.file, p.location, p.message) not in known]
+    if key in after.disabled:
+        broken.append(f"the file would be disabled: {after.disabled[key]}")
+    for other in sorted(set(after.disabled) - set(before.disabled) - {key}):
+        label = DISABLED_LABELS[other.split("/")[0]][0]
+        broken.append(f"it would disable {label} {other.split('/', 1)[1]}: {after.disabled[other]}")
+    return broken
+
+
 def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigAdoptReport:
     """``b1500 config adopt FILE --as KIND`` (human only): validate ``source`` against the schema of ``kind``,
-    diff it against the local file it replaces, back that file up as ``<file>.bak`` and copy ``source`` (its exact
-    text, comments included, with LF line ends) into ``bootstrap_dir``; then run the configuration check. A file
-    that does not validate is refused and nothing is written; an identical file is left alone. Line ends are
-    normalised before the comparison: a proposal saved with CRLF on Windows (Notepad, ``Out-File``) equals the LF
-    file it was copied from."""
+    check the configuration it would give in memory (``_breaks``), diff it against the local file it replaces, back
+    that file up as ``<file>.bak`` and copy ``source`` (its exact text, comments included, with LF line ends) into
+    ``bootstrap_dir``; then run the configuration check. A file that does not validate, or that would break the
+    configuration, is refused and nothing is written; an identical file is left alone. Line ends are normalised
+    before the comparison: a proposal saved with CRLF on Windows (Notepad, ``Out-File``) equals the LF file it was
+    copied from."""
     paths = paths if paths is not None else Paths.from_env()
     source = Path(source)
     shown = paths.display(source)
@@ -816,7 +941,7 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigA
     except OSError as exc:
         return refused(f"cannot read {shown}: {exc}")
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
-        return refused(f"{shown} is not valid UTF-8 YAML: {exc}")
+        return refused(f"{shown}: {yaml_problem(exc, raw)}")
     if not isinstance(data, dict):
         return refused(f"{shown}: the top level must be a mapping")
     target_dir = bootstrap_dir(paths)
@@ -824,9 +949,11 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigA
         name = _adopted_name(source, data)
         candidate = {**data, "name": name}
         destination = target_dir / where / f"{name}{_LOCAL_SUFFIX}"
+        key = f"{where}/{name}"
     else:
         candidate = data
         destination = target_dir / where
+        key = kind
     try:
         model.model_validate(candidate)
     except ValidationError as exc:
@@ -842,6 +969,9 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigA
     if current is not None and current == text:
         check = ConfigLoader(paths).check()
         return ConfigAdoptReport(ok=check.ok, kind=kind, source=shown, target=target, unchanged=True, check=check)
+    broken = _breaks(paths, key, destination, text)
+    if broken:
+        return refused(*broken, target=target)
     diff = list(difflib.unified_diff((current or "").splitlines(), text.splitlines(),
                                      fromfile=target if current is not None else "/dev/null", tofile=shown,
                                      lineterm=""))

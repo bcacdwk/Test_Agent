@@ -2,7 +2,8 @@
 digests and the host name. A leaf of the package (it imports no other package module), so the session, the archive,
 the analysis, the catalog, the service and the maintainer tools use one implementation each.
 
-- ``atomic_write`` (``atomic_write_json`` for JSON): the bytes go to a temporary file of its own in the target's
+- ``atomic_write`` (``atomic_write_json`` for JSON, ``atomic_write_text`` for UTF-8 text): the bytes go to a
+  temporary file of its own in the target's
   folder (``tempfile.mkstemp``, named ``.<name>.<random>.tmp``: no two writers share it, threads of one process
   included, and a state glob such as ``*.json`` or ``inflight-*`` never matches it; on POSIX it has ``mkstemp``'s
   owner-only mode, which the target keeps), then replaces the target with ``os.replace``, so a reader sees the old or
@@ -137,6 +138,16 @@ def atomic_write_json(path: Path, data: Any, *, exclusive: bool = False) -> None
         FileExistsError: With ``exclusive``, when ``path`` exists already (it is left unchanged).
     """
     atomic_write(path, (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"), exclusive=exclusive)
+
+
+def atomic_write_text(path: Path, text: str, *, exclusive: bool = False) -> None:
+    """Write ``text`` as UTF-8 to ``path`` atomically (``atomic_write``). The characters are written as given: no
+    line-end translation on any platform (a caller that wants LF line ends normalises ``text`` first).
+
+    Raises:
+        FileExistsError: With ``exclusive``, when ``path`` exists already (it is left unchanged).
+    """
+    atomic_write(path, text.encode("utf-8"), exclusive=exclusive)
 
 
 def remove_file(path: Path) -> None:

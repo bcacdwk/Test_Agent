@@ -38,11 +38,14 @@ SWEEP = {"recipe_id": "generic.smu_staircase", "pin_map": "generic-3t", "dut_pro
 
 
 def example_station(**rsu_inputs: dict[str, Any]) -> dict[str, Any]:
-    """``config/station.example.yaml`` with the ``inputs`` of RSU ``id`` replaced (``RSU202={"wgfmu": 202, ...}``)."""
+    """``config/station.example.yaml`` with the ``inputs`` of RSU ``id`` replaced (``RSU202={"wgfmu": 202, ...}``);
+    an RSU with an SMU recorded on its From SMU input rests on it (``rest: smu``, WG p19 (1-7))."""
     station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
     for switch in station["switches"]:
         if switch["id"] in rsu_inputs:
             switch["ports"]["OUT"]["inputs"] = rsu_inputs[switch["id"]]
+            if rsu_inputs[switch["id"]].get("smu") is not None:
+                switch["rest"] = "smu"
     return station
 
 

@@ -231,7 +231,7 @@ def test_schema_errors_are_structured(repo: Path, repo_paths: Paths) -> None:
     ("text", "message"),
     [
         ("backend: sim\nbackend: visa\n", "duplicate key"),
-        ("backend: [sim\n", "Not valid UTF-8 YAML"),
+        ("backend: [sim\n", "YAML syntax error at line 2, column 1"),  # not "Not valid UTF-8" (review T66)
         ("- sim\n", "top level must be a mapping"),
         ("", "top level must be a mapping"),
     ],
@@ -264,18 +264,26 @@ def test_missing_core_file_lists_where_it_looked(repo: Path, repo_paths: Paths) 
 
 
 def test_name_must_match_file_name(repo: Path, repo_paths: Paths) -> None:
+    """A DUT profile whose ``name`` differs from its file name is disabled (that name only, review T01/R6-1); the
+    configuration stays valid."""
     write_yaml(local(repo, "duts", "nmos-a.yaml"), {"name": "nmos-b", "device_type": "nmos",
                                                    "terminals": {"gate": {"max_abs_v": 1, "max_abs_i": 1e-6}}})
-    report = check_config(repo_paths)
-    assert [p.location for p in report.problems] == ["name"]
+    bundle = load_config(repo_paths)
+    assert "nmos-a" not in bundle.dut_profiles and "nmos-b" not in bundle.dut_profiles
+    assert "name: name 'nmos-b' differs from the file name 'nmos-a'" in bundle.disabled["duts/nmos-a"]
+    assert any("DUT profile 'nmos-a' is disabled" in w for w in bundle.warnings)
 
 
 def test_example_suffix_in_local_dir_is_flagged(repo: Path, repo_paths: Paths) -> None:
+    """An unrenamed ``x.example.yaml`` in ``config/local/`` is disabled with the rename hint; the configuration stays
+    valid and the committed example of that name still serves (it is another name)."""
     target = local(repo, "pinmaps", "mosfet-4t.example.yaml")
     target.parent.mkdir(parents=True)
     shutil.copyfile(repo / "config" / "pinmaps" / "mosfet-4t.example.yaml", target)
-    report = check_config(repo_paths)
-    assert any("Rename it to mosfet-4t.yaml" in p.message for p in report.problems)
+    bundle = load_config(repo_paths)
+    assert "Rename it to mosfet-4t.yaml" in bundle.disabled["pinmaps/mosfet-4t.example"]
+    assert any("Rename it to mosfet-4t.yaml" in w for w in bundle.warnings)
+    assert bundle.files["pinmaps/mosfet-4t"].source == "example" and "mosfet-4t" in bundle.pin_maps
 
 
 def test_missing_scenario_and_fault_profile(repo: Path, repo_paths: Paths) -> None:
@@ -330,15 +338,19 @@ def test_lab_example_is_unverified(repo_paths: Paths) -> None:
     ("SEL1.OUT3", "switch SEL1 has no output 'OUT3'"),
     ("RSU203.OUT", "switch 'RSU203' is not declared"),
 ])
-def test_unknown_switch_target_is_invalid_config(repo: Path, repo_paths: Paths, target: str, message: str) -> None:
+def test_unknown_switch_target_disables_that_pin_map(repo: Path, repo_paths: Paths, target: str,
+                                                     message: str) -> None:
+    """A pin map naming an undeclared switch or output is disabled (that name only; before WP30.30 it made the whole
+    configuration ``invalid_config``, review T01/R6-1): no problem, a warning, and R-PIN-01 blocks its plans."""
     write_yaml(local(repo, "pinmaps", "odd.yaml"), {"certainty": "unverified", "terminals": {"gate": target}})
     report = check_config(repo_paths)
-    assert not report.ok and report.error_code == "invalid_config"
-    [problem] = report.problems
-    assert problem.file == "config/local/pinmaps/odd.yaml" and problem.location == "terminals.gate"
-    assert message in problem.message and target in problem.message
-    with pytest.raises(InvalidConfigError):
-        load_config(repo_paths)
+    assert report.ok and report.problems == []
+    bundle = load_config(repo_paths)
+    assert "odd" not in bundle.pin_maps and "mosfet-4t" in bundle.pin_maps
+    reason = bundle.disabled["pinmaps/odd"]
+    assert reason.startswith("config/local/pinmaps/odd.yaml does not load: terminals.gate: ")
+    assert message in reason and target in reason
+    assert any("pin map 'odd' is disabled" in w and "R-PIN-01" in w for w in report.warnings)
 
 
 def test_switch_wiring_to_a_wrong_module_is_invalid_config(repo: Path, repo_paths: Paths) -> None:

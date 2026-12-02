@@ -180,8 +180,8 @@ class VisaWorld:
     def record_rsu_inputs(self, scenario: str) -> None:
         """Record in ``config/local/station.yaml`` which SMU feeds each RSU's "From SMU" input as committed scenario
         ``scenario`` cables it (``SimScenario.rsu_smu``; no entry: the ``smu`` side deleted, nothing cabled), as the
-        human does at bring-up L8. Until then the inputs are unknown and R-RSU-01 blocks every SMU plan above
-        +-25 V on visa (WP21.13)."""
+        human does at bring-up L8; an RSU with an SMU recorded there rests on it (``rest: smu``, WG p19 (1-7)). Until
+        then the inputs are unknown and R-RSU-01 blocks every SMU plan above +-25 V on visa (WP21.13)."""
         path = self.local / "station.yaml"
         station = yaml.safe_load(path.read_text(encoding="utf-8"))
         cabling = load_scenario(scenario).rsu_smu
@@ -192,6 +192,7 @@ class VisaWorld:
                 port["inputs"].pop("smu", None)
                 if port["index"] in cabling:
                     port["inputs"]["smu"] = cabling[port["index"]]
+                    switch["rest"] = "smu"
         self.write_local("station.yaml", station)
 
     def bus(self, scenario: str, **kwargs: Any) -> LoopBus:

@@ -231,7 +231,8 @@ def test_the_promotion_edits_do_not_change_it(status: str) -> None:
     ("id: mosfet.idvg\nversion: 1\n", "version: 1\nid: mosfet.idvg\n"),
     ("quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}",
      "quality:\n  max_limited_fraction_in_fit: 0.05\n  untrusted: [V, X, F, D, G, S, U]\n  limited:\n    - C\n    - T"),
-    ("  source: {function: ground, allow_gndu: true}", "  source:   {allow_gndu: yes,   function: 'ground'}"),
+    # another spelling of true: YAML 1.2 core reads True, not yes (text since WP30.30, config_yaml)
+    ("  source: {function: ground, allow_gndu: true}", "  source:   {allow_gndu: True,   function: 'ground'}"),
 ])  # fmt: skip
 def test_promotion_provenance_card_and_formatting_do_not_change_it(old: str, new: str) -> None:
     text = IDVG.read_text(encoding="utf-8")

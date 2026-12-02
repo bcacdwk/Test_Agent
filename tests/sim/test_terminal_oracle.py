@@ -123,12 +123,13 @@ def _verified(name: str) -> dict[str, Any]:
 
 def _rsu_station() -> dict[str, Any]:
     """The example station with both RSUs recorded present, verified and cabled as scenario ``nmos_wgfmu`` cables
-    them (SMU4 -> RSU201, SMU3 -> RSU202), as bring-up L8 records them."""
+    them (SMU4 -> RSU201, SMU3 -> RSU202), as bring-up L8 records them (each resting on its SMU: ``rest: smu``,
+    WG p19 (1-7))."""
     station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
     for switch in station["switches"]:
         if switch["kind"] == "rsu":
             index = switch["ports"]["OUT"]["index"]
-            switch.update(certainty="verified", present=True)
+            switch.update(certainty="verified", present=True, rest="smu")
             switch["ports"]["OUT"]["inputs"]["smu"] = {201: 4, 202: 3}[index]
     return station
 

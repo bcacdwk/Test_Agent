@@ -10,7 +10,9 @@ rank components
 ==== ==========================================================================================================
 0    ``models`` (leaf: imports only ``models``)
 1    ``errors``, ``paths``, ``config`` (shared foundations: import only ``models`` and each other), ``fsio`` (atomic
-     writes, locked appends, file digests, host name: imports only ``models`` and ``errors``)
+     writes, locked appends, file digests, host name: imports only ``models`` and ``errors``), ``config_yaml`` (the
+     YAML 1.2 core scalars of ``config.load_yaml``: imports no package module) and ``config_lint`` (the plausibility
+     warnings of ``config check``: imports only ``models``)
 2    ``transport``
 3    ``driver``
 4    ``session``
@@ -58,6 +60,8 @@ RANKS: dict[str, int] = {
     "paths": 1,
     "config": 1,
     "fsio": 1,
+    "config_yaml": 1,
+    "config_lint": 1,
     "transport": 2,
     "driver": 3,
     "session": 4,
@@ -76,6 +80,8 @@ RANKS: dict[str, int] = {
 }
 FORBIDDEN: dict[str, frozenset[str]] = {"analysis": frozenset({"session", "driver", "transport", "catalog"})}
 ONLY: dict[str, frozenset[str]] = {"fsio": frozenset({"models", "errors"}),
+                                   "config_yaml": frozenset(),
+                                   "config_lint": frozenset({"models"}),
                                    "manuals": frozenset({"models", "paths", "fsio"}),
                                    "bringup": frozenset({"service", "models", "fsio", "bringup_ledger",
                                                          "bringup_steps"}),

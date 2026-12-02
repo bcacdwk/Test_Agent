@@ -110,7 +110,8 @@ class SwitchSpec(StrictModel):
     ``present``: ``True`` installed, ``False`` declared absent, ``None`` unknown (routes through it are blocked on the
     visa backend, R-ROUTE-01). ``certainty: verified`` only after a human has checked the wiring; then no input may be
     ``None``. Any plan involving an ``unverified`` switch needs confirmation (``unverified_topology``, R-ROUTE-02).
-    ``rest`` is the state the transaction cleanup restores and verifies on every declared output.
+    ``rest`` is the state the transaction cleanup restores and verifies on every declared output; an RSU with an SMU
+    recorded on its From SMU input rests on it (``smu``: its normal path, WG p19 (1-7)).
     """
 
     id: Alias
@@ -144,6 +145,11 @@ class SwitchSpec(StrictModel):
         if self.kind == "asu" and self.rest != "smu":
             raise ValueError(f"Switch {self.id}: an ASU rests on its SMU side (rest smu): CL and CN return its path "
                              "there (PG p505 (4-187)), so no cleanup could keep another rest state.")
+        if self.kind == RSU_KIND and self.rest == "open" and any(
+                port.inputs.get("smu") is not None for port in self.ports.values()):
+            raise ValueError(f"Switch {self.id}: an RSU with an SMU recorded on its From SMU input rests on that SMU "
+                             "(rest smu): with its WGFMU channel disconnected the RSU makes the path from the SMU "
+                             "input to its output (WG p19 (1-7)), so the pad is not open.")
         return self
 
     def states(self) -> frozenset[str]:

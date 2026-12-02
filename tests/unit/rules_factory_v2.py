@@ -52,7 +52,8 @@ def lab_station(*, sel1: Mapping[str, Any] | None = None, rsu: Mapping[str, Any]
     """The example station with SEL1 wired (OUT1: SMU5/SPGU 101, OUT2: SMU6/SPGU 102), both RSUs and SEL1 verified
     and present; ``sel1``/``rsu``/``asu3`` replace fields of those switches. ``rsu_smu`` (WP21.13) records the SMU on
     an RSU's "From SMU" input by WGFMU channel (``{202: 3}``; ``None`` = unknown, which makes that RSU unverified);
-    without it the RSUs have no SMU input (nothing cabled)."""
+    an RSU with an SMU recorded there rests on it (``rest: smu``, WG p19 (1-7)); without it the RSUs have no SMU
+    input (nothing cabled)."""
     switches = []
     for spec in example_station().switches:
         data = spec.model_dump(mode="json")
@@ -68,6 +69,8 @@ def lab_station(*, sel1: Mapping[str, Any] | None = None, rsu: Mapping[str, Any]
                 inputs["smu"] = rsu_smu[index]
             certainty = "unverified" if inputs.get("smu", 0) is None else "verified"
             data.update(certainty=certainty, ports={"OUT": {"index": index, "inputs": inputs}})
+            if inputs.get("smu") is not None:
+                data["rest"] = "smu"
             data.update(rsu or {})
         elif spec.id == "ASU3":
             data.update(asu3 or {})

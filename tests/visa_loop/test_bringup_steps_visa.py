@@ -23,9 +23,11 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent import bringup, bringup_steps
-from b1500_test_agent.bringup_ledger import append_entry, ledger_path, load_steps, make_entry
-from b1500_test_agent.bringup_verify import VERIFIERS, Ctx, Refused, StepArgs, reverify
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import append_entry, ledger_path, load_steps, make_entry
+from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs, reverify
 from b1500_test_agent.models.validation import (
     STAGE_FILES_DIR,
     STEPS_FILE,
@@ -195,7 +197,7 @@ def test_record_capture_and_review_verifiers(lab: VisaWorld) -> None:
     service = lab.service(lab.bus(CONTACT["scenario"]))
     run_id = hardware_run(service)
     measured = resistance(lab, run_id)
-    draft = bringup.record(service, "L2", [run_id], references=[f"r_dmm={measured}"], operator="owner")
+    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={measured}"], operator="owner")
     assert draft.ok and draft.path is not None and draft.record is not None, draft.message
     records = spec(id="L2.A11", verify="record", recipes=[])
     verdict, reason = verify(service, records, StepArgs(drafts=(draft.path,)))
@@ -203,13 +205,13 @@ def test_record_capture_and_review_verifiers(lab: VisaWorld) -> None:
     other_stage = spec(id="L3.A7", verify="record", recipes=[])
     verdict, reason = verify(service, other_stage, StepArgs(drafts=(draft.path,)))
     assert verdict == "fail" and "stage L3 records basic.diode_iv, basic.iv_force_i" in reason
-    failing = bringup.record(service, "L2", [run_id], references=[f"r_dmm={measured * 1.05}"])
+    failing = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={measured * 1.05}"])
     assert failing.path is not None
     verdict, reason = verify(service, records, StepArgs(drafts=(failing.path,)))
     assert verdict == "fail" and "result fail" in reason
     with pytest.raises(Refused, match="a draft record lies under"):
         verify(service, records, StepArgs(drafts=("config/station.example.yaml",)))
-    captured = bringup.capture(service, [run_id])
+    captured = bringup_records.capture(service, [run_id])
     assert captured.ok and captured.folder is not None, captured.message
     fixtures = f"{captured.folder}/{run_id}"
     capture = spec(id="L1.A8", verify="capture")
@@ -231,7 +233,7 @@ def test_a_capture_step_takes_one_fixture_folder_per_captured_run(lab: VisaWorld
     required recipe of the step needs a captured run, and ``check`` re-verifies each folder."""
     service = lab.service(lab.bus(CONTACT["scenario"]))
     first, second = hardware_run(service), hardware_run(service)
-    captured = bringup.capture(service, [first, second])
+    captured = bringup_records.capture(service, [first, second])
     assert captured.ok and captured.folder is not None, captured.message
     folders = (f"{captured.folder}/{first}", f"{captured.folder}/{second}")
     step = spec(id="L2.A10", verify="capture", rehearsal="refusal", recipes=["basic.contact_resistor"])
@@ -262,8 +264,8 @@ def test_a_capture_step_takes_one_fixture_folder_per_captured_run(lab: VisaWorld
 def test_check_notes_drafts_and_fixtures_moved_after_review(lab: VisaWorld) -> None:
     service = lab.service(lab.bus(CONTACT["scenario"]))
     run_id = hardware_run(service)
-    draft = bringup.record(service, "L2", [run_id], references=[f"r_dmm={resistance(lab, run_id)}"])
-    captured = bringup.capture(service, [run_id])
+    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={resistance(lab, run_id)}"])
+    captured = bringup_records.capture(service, [run_id])
     assert draft.path is not None and draft.record is not None and captured.folder is not None
     bundle = service.config.get()
     records = STEPS.get("L2.A11")
@@ -299,14 +301,14 @@ def test_records_embed_the_stage_steps_and_name_the_missing_ones(lab: VisaWorld)
     run_id = hardware_run(service)
     seed(service, ["L2.A1", "L2.A2"])
     seed(service, ["L2.A3"], evidence={"runs": [EvidenceItem(ref=run_id)]})
-    draft = bringup.record(service, "L2", [run_id], references=[f"r_dmm={resistance(lab, run_id)}"])
+    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={resistance(lab, run_id)}"])
     assert draft.ok and draft.record is not None and draft.path is not None
     record = draft.record
     assert record.schema_version == 2 and [s.step for s in record.steps] == ["L2.A1", "L2.A2", "L2.A3"]
     assert record.steps[2].evidence.startswith(f"runs {run_id}") and record.steps[2].verify == "run"
     text = (lab.root / draft.path).read_text(encoding="utf-8")
     assert ValidationRecord.model_validate(yaml.safe_load(text)) == record
-    stage = bringup.record(service, "S0", operator="owner")
+    stage = bringup_records.record(service, "S0", operator="owner")
     assert stage.ok and stage.record is not None and stage.record.steps == []
     assert any("steps of S0 not passed yet: S0.A1, S0.A2" in note for note in stage.notes)
     assert not any("S0.A5" in note or "S0.A6" in note for note in stage.notes)  # with or after the draft
@@ -315,24 +317,24 @@ def test_records_embed_the_stage_steps_and_name_the_missing_ones(lab: VisaWorld)
 def test_status_signs_a_stage_only_with_its_steps(lab: VisaWorld) -> None:
     service = lab.service(lab.bus(CONTACT["scenario"]))
     s0 = [s.id for s in STEPS.stages["S0"]]
-    draft = bringup.record(service, "S0", operator="owner")
+    draft = bringup_records.record(service, "S0", operator="owner")
     assert draft.record is not None
     review_into(lab, draft.record, steps=False)  # a v2 (schema 1) record: loads and counts as a record
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     first = next(s for s in status.stages if s.stage == "S0")
     assert first.records[0].state == "reviewed" and first.state == "review"
     assert (first.steps_done, first.steps_total) == (3, 15)  # A5 record, A6 after the record, R review
     seed(service, [s for s in s0 if s not in ("S0.A5", "S0.A6", "S0.R")])
-    signed = next(s for s in bringup.bringup_status(service).stages if s.stage == "S0")
+    signed = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "S0")
     assert signed.state == "signed" and (signed.steps_done, signed.steps_total) == (15, 15)
     ledger_path(service.config.get()).unlink()  # the developer's machine: no hardware ledger, steps in the record
-    assert next(s for s in bringup.bringup_status(service).stages if s.stage == "S0").state == "review"
+    assert next(s for s in bringup_station.bringup_status(service).stages if s.stage == "S0").state == "review"
     seed(service, [s for s in s0 if s not in ("S0.A5", "S0.A6", "S0.R")])
-    with_steps = bringup.record(service, "S0", operator="owner")
+    with_steps = bringup_records.record(service, "S0", operator="owner")
     assert with_steps.record is not None and len(with_steps.record.steps) == 12 and not with_steps.notes
     review_into(lab, with_steps.record)
     ledger_path(service.config.get()).unlink()
-    travelled = bringup.bringup_status(service)
+    travelled = bringup_station.bringup_status(service)
     s0_state = next(s for s in travelled.stages if s.stage == "S0")
     assert s0_state.state == "signed" and travelled.next_stage == "L0"
 

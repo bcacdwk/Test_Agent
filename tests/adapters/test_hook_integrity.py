@@ -25,7 +25,7 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.devtools import doctor, harness
+from b1500_test_agent.deploy import doctor, harness
 from b1500_test_agent.paths import ENV_HOME
 from tests.adapters.stations import Station, commit_clone, make_station
 

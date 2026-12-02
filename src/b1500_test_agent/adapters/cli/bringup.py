@@ -1,17 +1,17 @@
 """`b1500 bringup` group (blueprint v2 7.1; CLI only, no MCP tool; agents may run it).
 
 - ``propose-station``: reads ``*IDN?`` and ``UNT?`` read-only and writes ``work/bringup/station.proposed.yaml``
-  fitted to the live inventory, plus the diff against ``config/local/station.yaml`` (``bringup.propose_station``).
-  Only the human adopts it (``b1500 config adopt FILE --as station``).
+  fitted to the live inventory, plus the diff against ``config/local/station.yaml``
+  (``bringup.station.propose_station``). Only the human adopts it (``b1500 config adopt FILE --as station``).
 - ``status``: every bring-up stage with its records (reviewed in ``validation/hw/``, drafts in
-  ``work/bringup/records/``) and the next stage (``bringup.bringup_status``).
+  ``work/bringup/records/``) and the next stage (``bringup.station.bringup_status``).
 - ``capture RUN_ID…|probe``: anonymized golden fixtures of hardware runs or of the newest hardware probe record in
-  ``work/bringup/fixtures/`` (``bringup.capture``); simulator runs are refused.
-- ``record STAGE --run H…``: a draft validation record in ``work/bringup/records/`` (``bringup.record``); simulator
-  runs (``S…``) and a station on backend sim are refused; ``reviewer`` stays empty for the human.
+  ``work/bringup/fixtures/`` (``bringup.records.capture``); simulator runs are refused.
+- ``record STAGE --run H…``: a draft validation record in ``work/bringup/records/`` (``bringup.records.record``);
+  simulator runs (``S…``) and a station on backend sim are refused; ``reviewer`` stays empty for the human.
 - ``next`` (read-only), ``done STEP [STEP ...] [evidence]``, ``check [STAGE|--all]``: the step sequence of
   ``.agents/skills/b1500-bringup/steps.yaml`` against the step ledger ``<data>/state/bringup/ledger-<backend>.jsonl``
-  (``bringup_steps``; v2.1 plan §4.1). ``done`` with several ids records a batch (the steps ``next`` names one after
+  (``bringup.steps``; v2.1 plan §4.1). ``done`` with several ids records a batch (the steps ``next`` names one after
   another, each verified and appended on its own; ``next`` prints the batch line); ``--waive`` and ``--dispose`` record
   a decision of the human with their words (an owed end step waived; evidence removed in review). ``done`` runs
   ``b1500 doctor`` itself for a doctor step (``doctor_lines``) and records who ran it: ``human`` only in an
@@ -19,7 +19,7 @@
   ``agent`` (``human_via_agent`` with the human's words; in a batch for the steps that record them).
 - ``check --repair-tail`` (human only: an interactive terminal without a harness marker, else refused before it reads
   anything; the harness rules deny it to agents too): shows the ledger's torn final line, asks, and drops only that
-  line (``bringup_steps.repair_tail``; its bytes kept beside the ledger, the chain unchanged).
+  line (``bringup.steps.repair_tail``; its bytes kept beside the ledger, the chain unchanged).
 """
 
 from __future__ import annotations
@@ -28,10 +28,12 @@ from typing import Annotated
 
 import typer
 
-from b1500_test_agent import bringup, bringup_steps
 from b1500_test_agent.adapters.cli import core
 from b1500_test_agent.adapters.cli.core import JsonOption, emit
-from b1500_test_agent.devtools import doctor
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.deploy import doctor
 from b1500_test_agent.models.bringup import StationProposal
 from b1500_test_agent.models.validation import (
     BringupStatus,
@@ -84,7 +86,7 @@ def proposal_lines(result: StationProposal) -> list[str]:
 def propose_station_command(as_json: JsonOption = False) -> None:
     """Read *IDN? and UNT? (queries only) and write work/bringup/station.proposed.yaml plus the diff against
     config/local/station.yaml. The human reviews and adopts it."""
-    result = bringup.propose_station(core.make_service())
+    result = bringup_station.propose_station(core.make_service())
     emit(result, as_json, proposal_lines(result))
 
 
@@ -109,7 +111,7 @@ def status_lines(result: BringupStatus) -> list[str]:
 def status_command(as_json: JsonOption = False) -> None:
     """Bring-up stages done and next: the records each stage needs, reviewed (validation/hw/) or drafted
     (work/bringup/records/)."""
-    result = bringup.bringup_status(core.make_service())
+    result = bringup_station.bringup_status(core.make_service())
     emit(result, as_json, status_lines(result))
 
 
@@ -127,7 +129,7 @@ def capture_command(
 ) -> None:
     """Write anonymized golden fixtures (tests/fixtures/flex format, IDN serial -> 0) of hardware runs or a probe
     record to work/bringup/fixtures/. Simulator runs are refused."""
-    result = bringup.capture(core.make_service(), sources)
+    result = bringup_records.capture(core.make_service(), sources)
     emit(result, as_json, capture_lines(result))
 
 
@@ -162,9 +164,9 @@ def record_command(
 ) -> None:
     """Draft a validation record of STAGE from hardware runs into work/bringup/records/ (reviewer empty). Refuses
     simulator runs (S...) and a station on backend sim."""
-    result = bringup.record(core.make_service(), stage, run or [], recipe_id=recipe, probe=probe,
-                            references=reference or [], operator=operator, dut_instance=dut_instance,
-                            notes=note or [])
+    result = bringup_records.record(core.make_service(), stage, run or [], recipe_id=recipe, probe=probe,
+                                    references=reference or [], operator=operator, dut_instance=dut_instance,
+                                    notes=note or [])
     emit(result, as_json, record_lines(result))
 
 

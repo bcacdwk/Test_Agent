@@ -59,9 +59,8 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field
 
 from b1500_test_agent.config import ConfigLoader
-from b1500_test_agent.devtools import doctor, harness, harness_versions, mcp_smoke
-from b1500_test_agent.devtools.acceptance import harnesses as harness_runtime
-from b1500_test_agent.devtools.harness_versions import HARNESSES, LABELS, HarnessName, Installed
+from b1500_test_agent.deploy import doctor, harness, harness_versions, mcp_smoke, trust
+from b1500_test_agent.deploy.harness_versions import HARNESSES, LABELS, HarnessName, Installed
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import Paths, find_repo_root
 from b1500_test_agent.session.fault import FaultLatch
@@ -799,8 +798,8 @@ def _json(text: str) -> object | None:
 
 def _trusted(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
     env = {**ctx.environ, "CODEX_HOME": str(codex_home(ctx))}
-    checks = {"codex": lambda: harness_runtime.codex_project_trusted(ctx.repo, env),
-              "claude": lambda: harness_runtime.claude_project_trusted(ctx.repo, env)}
+    checks = {"codex": lambda: trust.codex_project_trusted(ctx.repo, env),
+              "claude": lambda: trust.claude_project_trusted(ctx.repo, env)}
     trusted = []
     for name in present:
         state = checks[name]()

@@ -312,7 +312,7 @@ def test_mcp_command_starts_the_stdio_server(monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
 def test_doctor_flags_a_lock_out_of_sync(tmp_path: Path) -> None:
-    from b1500_test_agent.devtools.doctor import check_uv_lock
+    from b1500_test_agent.deploy.doctor import check_uv_lock
 
     shutil.copy(REPO_ROOT / "uv.lock", tmp_path / "uv.lock")
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")

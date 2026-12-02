@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from b1500_test_agent.devtools import harness, update
-from b1500_test_agent.devtools.doctor import DoctorCheck, DoctorReport
-from b1500_test_agent.devtools.update import UpdateContext, UpdateReport
+from b1500_test_agent.deploy import harness, update
+from b1500_test_agent.deploy.doctor import DoctorCheck, DoctorReport
+from b1500_test_agent.deploy.update import UpdateContext, UpdateReport
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FAKE = Path(__file__).with_name("fake_tools.py")

@@ -15,7 +15,7 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.bringup import load_stage
+from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements

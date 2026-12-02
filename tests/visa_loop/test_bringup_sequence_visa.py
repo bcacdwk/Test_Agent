@@ -24,8 +24,11 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent import bringup, bringup_steps, config
-from b1500_test_agent.bringup_ledger import ledger_path, load_stage, read_ledger
+from b1500_test_agent import config
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import ledger_path, load_stage, read_ledger
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STEPS_FILE, RecordDraft, StepSpec
 from b1500_test_agent.service import B1500Service
@@ -95,7 +98,7 @@ class VisaRehearsal(Rehearsal):
 
     def do_capture(self, spec: StepSpec) -> dict[str, Any]:
         sources = self.capture_sources(spec)
-        report = bringup.capture(self.service, sources)
+        report = bringup_records.capture(self.service, sources)
         assert report.ok and report.folder is not None and report.written, report.message
         tags = sorted({Path(w.path).relative_to(report.folder).parts[0] for w in report.written})
         runs = tuple(s for s in sources if s != "probe")
@@ -128,11 +131,11 @@ class VisaRehearsal(Rehearsal):
             if (stage, key) in self.drafts:
                 continue
             if key is None:
-                draft = bringup.record(self.service, stage, probe="latest" if stage == "L0" else None,
-                                       operator=OWNER)
+                draft = bringup_records.record(self.service, stage, probe="latest" if stage == "L0" else None,
+                                               operator=OWNER)
             else:
-                draft = bringup.record(self.service, stage, self.stage_runs(stage, key)[:1], recipe_id=key,
-                                       operator=OWNER)
+                draft = bringup_records.record(self.service, stage, self.stage_runs(stage, key)[:1], recipe_id=key,
+                                               operator=OWNER)
             assert draft.ok and draft.path is not None and draft.record is not None, draft.message
             assert draft.record.result != "fail", (draft.path, draft.record.measurements)
             self.drafts[(stage, key)] = draft
@@ -198,7 +201,7 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
         assert checked.ok and checked.scope == stage, [g.reason for g in checked.gaps]
     moved = [n.split(":")[0] for n in bringup_steps.check(service).notes if "moved to validation/hw/" in n]
     assert moved == ["S0.A5"] + ["L2.A11"] * 4  # the drafts of the record steps, reviewed and moved by the human
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     states = {s.stage: s.state for s in status.stages}
     assert [states[s] for s in stages] == ["signed"] * 4 and states["L3"] != "signed"
     assert status.next_stage == "L3"

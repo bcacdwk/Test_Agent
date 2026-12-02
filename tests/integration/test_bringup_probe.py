@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent import bringup
+from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.models.station import InstalledModule, ModuleInventory, StationProfile
 from b1500_test_agent.service import B1500Admin
 from b1500_test_agent.transport.readonly import ReadOnlyViolation
@@ -54,16 +54,17 @@ def test_the_probe_on_an_invalid_configuration_answers_invalid_config(world: Wor
 def test_proposal_on_the_simulator_is_based_on_the_example_and_writes_only_work(world: World) -> None:
     world.use_scenario("lab_station")
     before = sorted(p.relative_to(world.root).as_posix() for p in (world.root / "config").rglob("*"))
-    proposal = bringup.propose_station(world.service())
+    proposal = bringup_station.propose_station(world.service())
     assert proposal.ok and proposal.simulated and proposal.base == "config/station.example.yaml"
     assert proposal.diff is None and proposal.local is None and proposal.matches_local is None
     assert proposal.station is not None and proposal.station.name == "lab-b1500a"
-    assert proposal.station.notes[-1].startswith(bringup.PROVENANCE) and "SIMULATED" in proposal.station.notes[-1]
+    assert proposal.station.notes[-1].startswith(bringup_station.PROVENANCE)
+    assert "SIMULATED" in proposal.station.notes[-1]
     assert sorted(p.relative_to(world.root).as_posix() for p in (world.root / "config").rglob("*")) == before
     assert list(world.cfg.rglob("*.yaml")) == [world.cfg / "settings.yaml"]
     assert (world.root / "work" / "bringup" / "station.proposed.yaml").is_file()
-    again = bringup.propose_station(world.service())
-    provenance = [n for n in again.station.notes if n.startswith(bringup.PROVENANCE)] if again.station else []
+    again = bringup_station.propose_station(world.service())
+    provenance = [n for n in again.station.notes if n.startswith(bringup_station.PROVENANCE)] if again.station else []
     assert len(provenance) == 1  # a new proposal replaces the old provenance note
 
 
@@ -76,7 +77,7 @@ def test_proposal_keeps_recorded_wiring_when_the_inventory_is_unchanged(world: W
     sel1["ports"]["OUT2"]["inputs"] = {"smu": 4, "pgu": 102}
     sel1["certainty"] = "verified"
     world.write_config("station.yaml", station)
-    proposal = bringup.propose_station(world.service())
+    proposal = bringup_station.propose_station(world.service())
     assert proposal.ok and proposal.matches_local is True and proposal.station is not None
     kept = proposal.station.switch("SEL1")
     assert kept is not None and kept.certainty == "verified" and kept.ports["OUT1"].inputs["pgu"] == 101
@@ -91,7 +92,7 @@ def test_modules_fit_the_inventory_with_aliases_and_notes() -> None:
         InstalledModule(slot=9, model="B9999X", revision="0"),
     ])
     notes: list[str] = []
-    modules = bringup._modules(inventory, EXAMPLE, notes)
+    modules = bringup_station._modules(inventory, EXAMPLE, notes)
     assert [(m.slot, m.model, m.type, m.alias, m.channels) for m in modules] == [
         (1, "B1525A", "HVSPGU", "SPGU1", [101, 102]),
         (3, "B1517A", "HRSMU", "SMU3", [3]),
@@ -110,8 +111,9 @@ def test_switches_lose_unresolvable_inputs_and_index_bound_switches_drop_out() -
                                          for s, m in ((1, "B1525A"), (3, "B1517A"), (4, "B1517A"), (5, "B1511B"),
                                                       (7, "B1520A"))])
     notes: list[str] = []
-    modules = bringup._modules(inventory, EXAMPLE, notes)
-    fitted = {s.id: bringup._fit_switch(s, modules, force_unverified=False, notes=notes) for s in EXAMPLE.switches}
+    modules = bringup_station._modules(inventory, EXAMPLE, notes)
+    fitted = {s.id: bringup_station._fit_switch(s, modules, force_unverified=False, notes=notes)
+              for s in EXAMPLE.switches}
     assert fitted["RSU201"] is None and fitted["RSU202"] is None  # no WGFMU
     assert fitted["SCUU1"] is None  # its OUT1 belongs to SMU6, which is gone
     assert fitted["ASU3"] is not None and fitted["SEL1"] is not None
@@ -134,8 +136,8 @@ def test_a_wired_input_whose_module_is_gone_becomes_null_and_unverified(tmp_path
     inventory = ModuleInventory(modules=[InstalledModule(slot=s, model=m, revision="0")
                                          for s, m in ((3, "B1517A"), (4, "B1517A"), (5, "B1511B"), (6, "B1511B"))])
     notes: list[str] = []
-    modules = bringup._modules(inventory, base, notes)
-    fitted = bringup._fit_switch(base.switch("SEL1"), modules, force_unverified=False, notes=notes)  # type: ignore[arg-type]
+    modules = bringup_station._modules(inventory, base, notes)
+    fitted = bringup_station._fit_switch(base.switch("SEL1"), modules, force_unverified=False, notes=notes)  # type: ignore[arg-type]
     assert fitted is not None and fitted["certainty"] == "unverified"
     assert fitted["ports"]["OUT1"]["inputs"] == {"smu": 5, "pgu": None}
     assert "switch SEL1.OUT1: input pgu -> channel 101 is not installed; set to null (unknown)" in notes

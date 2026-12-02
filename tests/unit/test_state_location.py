@@ -1,6 +1,6 @@
 """Where the state of an instrument lives, and that every process finds the same place (``paths.py``
 ``Paths.relocated_state``, ``config.py`` and rule R-CFG-01, ``session/lock.py`` ``canonical_resource``,
-``devtools/doctor.py`` ``check_data_dir``; review-v3 T13, T14).
+``deploy/doctor.py`` ``check_data_dir``; review-v3 T13, T14).
 
 The state folder holds the fault latch, the in-flight markers, the instrument lock and the abort files. What must hold:
 
@@ -25,7 +25,7 @@ import pytest
 import yaml
 
 from b1500_test_agent.config import ConfigLoader
-from b1500_test_agent.devtools.doctor import check_data_dir
+from b1500_test_agent.deploy.doctor import check_data_dir
 from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.paths import ENV_DATA_DIR, ENV_HOME, Paths, package_clone
 from b1500_test_agent.service import B1500Service

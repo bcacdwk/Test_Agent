@@ -35,7 +35,7 @@ import yaml
 from b1500_test_agent import config as config_module
 from b1500_test_agent import config_lint
 from b1500_test_agent.config import ConfigLoader, adopt, check_config, load_config, load_yaml
-from b1500_test_agent.devtools.doctor import check_config as doctor_config
+from b1500_test_agent.deploy.doctor import check_config as doctor_config
 from b1500_test_agent.driver.modules import CMU_SPEC, SMU_PULSE_SPECS
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, save_state_file

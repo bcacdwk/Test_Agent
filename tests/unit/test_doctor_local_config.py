@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from b1500_test_agent.config import load_config
-from b1500_test_agent.devtools.doctor import (
+from b1500_test_agent.deploy.doctor import (
     DoctorCheck,
     check_local_config,
     run_doctor,

@@ -1,4 +1,4 @@
-"""``b1500 update`` waits for an idle instrument (review-v3 T77, R9-7/R8-11; step 1b of ``devtools/update.py``).
+"""``b1500 update`` waits for an idle instrument (review-v3 T77, R9-7/R8-11; step 1b of ``deploy/update.py``).
 
 Before, ``update`` pulled, ran ``uv sync`` and re-executed itself while a run held the instrument lock, an in-flight
 marker said a run was going on or interrupted, or the fault latch was set: a running server or ``b1500 run`` could
@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.devtools import update
+from b1500_test_agent.deploy import update
 from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.session.fault import FaultLatch

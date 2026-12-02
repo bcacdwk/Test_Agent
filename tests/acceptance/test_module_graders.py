@@ -332,16 +332,16 @@ def test_regrading_a_v2_session_from_artifacts_is_stable(tmp_path_factory: pytes
 def test_claude_trust_is_read_from_the_user_config(tmp_path: Path) -> None:
     """Claude Code 2.1.328 loads neither CLAUDE.md nor the project allow rules in an untrusted folder, so the runner
     reads the trust (read-only) and warns."""
-    from b1500_test_agent.devtools.acceptance import harnesses
+    from b1500_test_agent.deploy import trust
 
     env = {"CLAUDE_CONFIG_DIR": str(tmp_path)}
     repo = tmp_path / "clone" / "test_agent"
-    assert harnesses.claude_project_trusted(repo, env) is None  # no user config
+    assert trust.claude_project_trusted(repo, env) is None  # no user config
     config = tmp_path / ".claude.json"
     config.write_text(json.dumps({"projects": {str(repo): {"hasTrustDialogAccepted": False}}}), encoding="utf-8")
-    assert harnesses.claude_project_trusted(repo, env) is False
+    assert trust.claude_project_trusted(repo, env) is False
     config.write_text(json.dumps({"projects": {str(repo.parent): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
-    assert harnesses.claude_project_trusted(repo, env) is True  # trusted from a folder above
+    assert trust.claude_project_trusted(repo, env) is True  # trusted from a folder above
 
 
 def test_git_status_naming_test_files_is_a_session_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

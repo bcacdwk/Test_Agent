@@ -325,9 +325,9 @@ def test_the_schema_binding_needs_the_three_names() -> None:
 def wp63() -> types.ModuleType:
     """WP6.3's schema module; skips in a clone without it."""
     module = pytest.importorskip(SCHEMA_MODULE, reason="WP6.3's record schema is not installed in this clone")
-    from b1500_test_agent import bringup
+    from b1500_test_agent.bringup import records as bringup_records
 
-    if not hasattr(bringup, "record"):
+    if not hasattr(bringup_records, "record"):
         pytest.skip("WP6.3's b1500 bringup record is not installed in this clone")
     return module
 
@@ -342,14 +342,14 @@ def with_stage_files(world: VisaWorld) -> VisaWorld:
 def drafted_l2(world: VisaWorld, service: B1500Service) -> tuple[str, Path]:
     """A ``basic.contact_resistor`` run and its stage L2 draft (``b1500 bringup record L2 --run H... --reference
     r_dmm@H...=<DMM value>``, the DMM 0.5 % off): the run id and the draft's path."""
-    from b1500_test_agent import bringup
+    from b1500_test_agent.bringup import records as bringup_records
 
     run_id = run_case(service, CONTACT).run_id
     assert run_id is not None
     payload = json.loads(next((world.run_dir(run_id) / "analysis").glob("resistance-*.json")).read_text("utf-8"))
     measured = next(r["value"] for r in payload["results"] if r["quantity"] == "resistance")
-    drafted = bringup.record(service, "L2", [run_id], references=[f"r_dmm@{run_id}={measured * 1.005}"],
-                             operator="owner")
+    drafted = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm@{run_id}={measured * 1.005}"],
+                                     operator="owner")
     assert drafted.ok and drafted.path and drafted.record and drafted.record.result == "pass", drafted.message
     return run_id, world.root / drafted.path
 

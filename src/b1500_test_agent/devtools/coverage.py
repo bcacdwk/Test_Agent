@@ -34,11 +34,11 @@ import yaml
 from pydantic import Field
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.deploy.sync_harness import SOURCE_DIR, normalize_text
 from b1500_test_agent.devtools.skills.cards import recipe_modules, recipe_routes
 from b1500_test_agent.devtools.skills.common import CARDLESS_RECIPES, ENTRY_SKILL, CardFrontmatter
 from b1500_test_agent.devtools.skills.index import collect_cards
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
-from b1500_test_agent.devtools.sync_harness import SOURCE_DIR, normalize_text
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.validation import STAGES

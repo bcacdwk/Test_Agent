@@ -118,7 +118,7 @@ def test_the_files_architecture_names_exist() -> None:
 def test_the_dependency_lines_are_the_layering_test() -> None:
     """The dependency line of the architecture page, the README and AGENTS.md follows the import test's ranks, and
     the architecture page names its "imports only" rules."""
-    from tests.unit.test_import_layering import ONLY, RANKS
+    from tests.unit.test_import_layering import CHAIN, FORBIDDEN, ONLY, RANKS
 
     line = ("adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} → session → driver → "
             "transport")
@@ -129,8 +129,7 @@ def test_the_dependency_lines_are_the_layering_test() -> None:
     assert all(len(r) == 1 for r in ranks) and [r.pop() for r in ranks] == [7, 6, 5, 4, 3, 2]
     assert RANKS["bringup"] > RANKS["service"]
     architecture = " ".join(_read("docs/architecture.md").split())
-    assert set(ONLY) == {"fsio", "manuals", "bringup", "bringup_ledger", "bringup_verify", "bringup_steps",
-                         "config_yaml", "config_lint"}
+    assert set(ONLY) == {"fsio", "manuals", "bringup", "config_yaml", "config_lint"}
     assert ONLY["fsio"] == {"models", "errors"} and "fsio: file primitives" in architecture
     assert "imports only models and errors" in architecture
     assert ONLY["config_yaml"] == set() and "config_yaml: the YAML 1.2 core scalars" in architecture
@@ -139,11 +138,18 @@ def test_the_dependency_lines_are_the_layering_test() -> None:
     assert "config_lint: the plausibility warnings of config check; imports only models" in architecture
     assert ("manuals: imports only models, paths and fsio; bringup: imports only service, models and fsio"
             in architecture)
-    # v2.1 (WP21.5): the bring-up step modules, a chain below bringup
-    assert "bringup_steps → bringup_verify → bringup_ledger" in architecture
-    assert ONLY["manuals"] == {"models", "paths", "fsio"} and ONLY["bringup_ledger"] == {"models", "fsio"}
-    assert ONLY["bringup"] - {"service", "models", "fsio"} == {"bringup_ledger", "bringup_steps"}
-    assert all(RANKS[name] == RANKS["bringup"] for name in ("bringup_ledger", "bringup_verify", "bringup_steps"))
+    # the bring-up package: one chain of modules, each importing only the ones after it
+    chain = "station → records → steps → verify → ledger"
+    assert chain in architecture and "(ledger: only models and fsio)" in architecture
+    modules = [name.strip() for name in chain.split("→")]
+    for i, name in enumerate(modules):
+        components, allowed = CHAIN[f"bringup/{name}.py"]
+        assert allowed <= set(modules[i + 1:]), name
+        assert components == ({"models", "fsio"} if name == "ledger" else ONLY["bringup"]), name
+    assert ONLY["manuals"] == {"models", "paths", "fsio"} and ONLY["bringup"] == {"service", "models", "fsio"}
+    # the operator path: a peer of devtools that never imports devtools or adapters
+    assert RANKS["deploy"] == RANKS["devtools"] == RANKS["bringup"] and FORBIDDEN["deploy"] == {"devtools", "adapters"}
+    assert "deploy never imports devtools or adapters, devtools may import deploy" in architecture
 
 
 # -- README.md ------------------------------------------------------------------------------------------------------

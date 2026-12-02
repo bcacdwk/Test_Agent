@@ -12,7 +12,7 @@ import pytest
 
 from b1500_test_agent import config as config_module
 from b1500_test_agent.config import ConfigLoader, check_config, load_config, load_yaml
-from b1500_test_agent.devtools import harness_versions
+from b1500_test_agent.deploy import harness_versions
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
 from tests.unit.helpers import read_yaml, write_yaml
@@ -74,7 +74,7 @@ def test_committed_examples_validate(repo_paths: Paths) -> None:
 def test_every_committed_config_file_is_used(repo_paths: Paths) -> None:
     """No committed example is silently ignored (e.g. a pin map without the .example suffix). ``config/harness/``
     belongs to the harness tooling, not to the configuration loader: its only YAML is the validated harness versions
-    (v2.1 plan §2.1), read by ``devtools/harness_versions.py``."""
+    (v2.1 plan §2.1), read by ``deploy/harness_versions.py``."""
     bundle = load_config(repo_paths)
     used = {(repo_paths.repo_root / f.path).resolve() for f in bundle.files.values()}
     committed = {

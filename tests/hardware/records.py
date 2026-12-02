@@ -226,7 +226,7 @@ def required_steps(repo_root: Path) -> dict[str, tuple[str, ...]]:
     """Stage -> the step ids a passing schema-2 stage record lists (check 7): every step of the stage in
     ``steps.yaml`` on hardware, the steps that come with or after the draft left out. Empty without a readable
     ``steps.yaml``."""
-    from b1500_test_agent.bringup_ledger import load_steps
+    from b1500_test_agent.bringup.ledger import load_steps
 
     try:
         steps = load_steps(repo_root)

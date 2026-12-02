@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.bringup_ledger import frontmatter, load_stage
+from b1500_test_agent.bringup.ledger import frontmatter, load_stage
 from b1500_test_agent.devtools.skills.commands import named_commands
 from b1500_test_agent.devtools.skills.common import STAGE_SECTIONS, CardFrontmatter
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
@@ -379,7 +379,7 @@ CAPTURE_STAGES = ("L0", "L1", "L2", "L3", "L5", "L6", "L7", "L8")
 
 
 def _steps():
-    from b1500_test_agent.bringup_ledger import load_steps
+    from b1500_test_agent.bringup.ledger import load_steps
 
     return load_steps(ROOT)
 

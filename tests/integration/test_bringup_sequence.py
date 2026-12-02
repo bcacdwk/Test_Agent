@@ -29,10 +29,11 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from b1500_test_agent import bringup, bringup_steps
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.bringup_ledger import effective_kind, ledger_path, read_ledger
-from b1500_test_agent.bringup_verify import StepArgs
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import effective_kind, ledger_path, read_ledger
+from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, STEPS_FILE
 from b1500_test_agent.service import B1500Admin
 from tests.integration.helpers import REPO_ROOT, World
@@ -103,7 +104,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     checked = bringup_steps.check(rehearsal.service, all_stages=True)
     assert checked.ok and checked.scope == "all" and checked.gaps == [], [g.reason for g in checked.gaps]
     assert checked.verified == len(entries)
-    status = bringup.bringup_status(rehearsal.service)
+    status = bringup_station.bringup_status(rehearsal.service)
     assert {s.stage: s.state for s in status.stages} == dict.fromkeys(STAGES, "rehearsed")
     assert all(s.steps_done == s.steps_total for s in status.stages)
     for parts in (("work", "bringup", "records"), ("work", "bringup", "fixtures"), ("validation",)):

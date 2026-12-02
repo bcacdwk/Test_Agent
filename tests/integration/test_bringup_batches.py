@@ -21,10 +21,11 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent import bringup, bringup_steps
-from b1500_test_agent.bringup_ledger import State, effective_kind, load_steps, make_entry, read_ledger
-from b1500_test_agent.bringup_steps import batch_line, conflicts, evidence_options, plan_batch
-from b1500_test_agent.bringup_verify import Refused, StepArgs
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import State, effective_kind, load_steps, make_entry, read_ledger
+from b1500_test_agent.bringup.steps import batch_line, conflicts, evidence_options, plan_batch
+from b1500_test_agent.bringup.verify import Refused, StepArgs
 from b1500_test_agent.models.validation import GENESIS_SHA256, STAGE_FILES_DIR, STEPS_FILE, StepDone, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.integration.helpers import REPO_ROOT, World
@@ -202,7 +203,7 @@ def test_each_option_goes_to_the_step_that_takes_it(steps_world: World) -> None:
     assert first.ok, first.message
     assert first.entries[0].evidence.probe is None and first.entries[2].evidence.probe is not None
     assert B1500Admin(service).probe().ok
-    proposal = bringup.propose_station(service)
+    proposal = bringup_station.propose_station(service)
     assert proposal.ok and proposal.path is not None
     pair = batch(service, ["L0.A3", "L0.A4"], probe="latest", drafts=(proposal.path,),
                  observe=("terminations=every answer complete",), references=("terminations=1",))

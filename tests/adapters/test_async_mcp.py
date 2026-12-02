@@ -27,7 +27,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
 from b1500_test_agent.adapters.mcp_server import create_server, shutdown_hook
-from b1500_test_agent.devtools import budget, mcp_smoke
+from b1500_test_agent.deploy import budget, mcp_smoke
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.service import TOOL_NAMES
 from tests.adapters.helpers import call_tool, mcp_server

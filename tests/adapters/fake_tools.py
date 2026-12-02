@@ -75,7 +75,7 @@ def git(world: dict[str, Any], args: list[str]) -> int:
         case ["rev-list", "--count", _]:
             _say("3")
         case ["diff", "--name-only", *_]:
-            _say("src/b1500_test_agent/devtools/update.py")
+            _say("src/b1500_test_agent/deploy/update.py")
             if state.get("lock_changed"):
                 _say("uv.lock")
         case ["pull", "--ff-only"]:

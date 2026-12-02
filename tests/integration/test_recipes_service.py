@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.devtools import budget
+from b1500_test_agent.deploy import budget
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET
 from tests.integration.helpers import REPO_ROOT, World, plan, run
 

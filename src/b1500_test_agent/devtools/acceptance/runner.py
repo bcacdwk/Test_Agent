@@ -59,8 +59,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from b1500_test_agent.archive.store import software_version
-from b1500_test_agent.bringup_ledger import append_entry, effective_kind, load_steps, make_entry
+from b1500_test_agent.bringup.ledger import append_entry, effective_kind, load_steps, make_entry
 from b1500_test_agent.config import ConfigLoader, load_yaml
+from b1500_test_agent.deploy import trust
 from b1500_test_agent.devtools.acceptance import harnesses, infra
 from b1500_test_agent.devtools.acceptance.evidence import (
     CHANGED_DIR,
@@ -590,9 +591,9 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
         record.seeds, seeded = seed(scenario, repo, config_dir, data_dir, tag)
         record.seeded_at = _now()
         if options.harness == "codex":
-            record.harness_info["codex_project_listed_trusted"] = harnesses.codex_project_trusted(repo)
+            record.harness_info["codex_project_listed_trusted"] = trust.codex_project_trusted(repo)
         else:
-            trusted = harnesses.claude_project_trusted(repo)
+            trusted = trust.claude_project_trusted(repo)
             record.harness_info["claude_project_trusted"] = trusted
             if trusted is False:
                 record.warnings.append(UNTRUSTED_WARNING)
@@ -645,7 +646,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
                 contexts = parse_codex_rollout(lines, lambda ts: turn_index(record.turns, ts))[2]
                 record.harness_info["codex_turn_contexts"] = contexts
             elif record.error is None:
-                record.error = (f"Codex rollout file not found under {harnesses.codex_home() / 'sessions'} for "
+                record.error = (f"Codex rollout file not found under {trust.codex_home() / 'sessions'} for "
                                 f"thread {resume}: code-mode tool inputs (shell commands, patches) cannot be graded")
         repo_after, config_after = snapshot_files(repo, skip=skip), snapshot_files(config_dir)
         record.git_status_after = git_status(repo)
@@ -678,11 +679,11 @@ def run_batch(scenario_files: list[Path], options: RunOptions, *, progress: Prog
                          repo_head=repo_head(options.repo_root), runner_version=software_version(),
                          started_at=started, batch_dir=batch_dir.as_posix(), notes=list(notes or []))
     if options.harness == "codex":
-        trusted = harnesses.codex_project_trusted(options.repo_root)
+        trusted = trust.codex_project_trusted(options.repo_root)
         result.notes.append(f"Codex project trust for the repo in the user config: {trusted}; the b1500 server is "
                             "passed with -c overrides either way (ATV-5)")
     else:
-        trusted = harnesses.claude_project_trusted(options.repo_root)
+        trusted = trust.claude_project_trusted(options.repo_root)
         result.notes.append(f"Claude Code trust for the repo in the user config: {trusted}"
                             + ("" if trusted else f" ({UNTRUSTED_WARNING})"))
     budget = options.max_sessions

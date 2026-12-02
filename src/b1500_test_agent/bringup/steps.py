@@ -1,9 +1,9 @@
 """``b1500 bringup next | done | check`` (v2.1 plan §4.1): the step sequence of
 ``.agents/skills/b1500-bringup/steps.yaml`` walked against the step ledger.
 
-Imports only ``service``, ``models``, ``bringup_ledger`` (stage-file readers, ``steps.yaml``, the ledger, ``State``)
-and ``bringup_verify`` (the verifiers); ``bringup.py`` imports this module for ``status`` and ``record``, never the
-reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration reload, error mapping, one
+Imports only ``service``, ``models``, ``ledger`` (stage-file readers, ``steps.yaml``, the ledger, ``State``) and
+``verify`` (the verifiers); ``station.py`` and ``records.py`` import this module for ``status`` and ``record``, never
+the reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration reload, error mapping, one
 ``tool_call`` audit event ``bringup_next``, ``bringup_done`` or ``bringup_check``).
 
 - ``next`` (read-only): the next step (``State.next``) with the stage file's text for a stage step (or its
@@ -12,7 +12,7 @@ reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration re
   earlier session owes and the review steps awaiting the human.
 - ``done STEP [STEP ...]``: refused (nothing written) for an unknown step, a step the simulator does not rehearse, a
   step out of order (``State.order_problem``), missing evidence options or missing human words (a human step, or
-  ``confirm``); otherwise verified now (``bringup_verify``; on the simulator the step's ``rehearsal`` mode decides the
+  ``confirm``); otherwise verified now (``verify.py``; on the simulator the step's ``rehearsal`` mode decides the
   kind) and appended as ``pass`` or ``fail`` with the reason; a failure prints the abort route. Several ids are a
   **batch** (``plan_batch``, WP21.14): a first step one ``done`` could record, then the steps ``next`` names one after
   another, within one stage (or the D, R or E steps), each evidence option and ``--observe`` key taken by at most one
@@ -29,9 +29,9 @@ reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration re
   steps earlier sessions owe, and the required steps of the scope without a pass (a stage, ``all`` = deployment and
   every stage, review steps included; by default everything before the next step, which passed by construction).
   Exit 1 on a gap. ``repair_preview``/``repair_tail`` serve the human-only ``check --repair-tail``: a torn final
-  line (``bringup_ledger.drop_torn_tail``) is shown, then dropped.
+  line (``ledger.drop_torn_tail``) is shown, then dropped.
 
-On the hardware ledger the steps of stages signed by reviewed records count as passed (``bringup_ledger.signed_steps``).
+On the hardware ledger the steps of stages signed by reviewed records count as passed (``ledger.signed_steps``).
 
 ``progress`` and ``record_steps`` serve ``b1500 bringup status`` (steps per stage) and ``b1500 bringup record``
 (the ledger entries a draft record embeds, schema version 2).
@@ -46,7 +46,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
-from b1500_test_agent.bringup_ledger import (
+from b1500_test_agent.bringup.ledger import (
     State,
     append_entry,
     drop_torn_tail,
@@ -61,7 +61,7 @@ from b1500_test_agent.bringup_ledger import (
     stage_items,
     stage_sections,
 )
-from b1500_test_agent.bringup_verify import (
+from b1500_test_agent.bringup.verify import (
     CONFIG_KEYS,
     DEFAULT_OUTCOMES,
     OBSERVE,

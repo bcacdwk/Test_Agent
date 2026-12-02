@@ -18,7 +18,7 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.bringup import load_stage
+from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service

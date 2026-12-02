@@ -1,5 +1,5 @@
 """Budgets of the skill lint: line/byte limits per file kind and the always-loaded token budget (``AGENTS.md`` +
-``CLAUDE.md`` + every skill's frontmatter ``description``), counted like ``devtools/budget.py``."""
+``CLAUDE.md`` + every skill's frontmatter ``description``), counted like ``deploy/budget.py``."""
 
 
 from __future__ import annotations
@@ -7,10 +7,10 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
-from b1500_test_agent.devtools.budget import TokenCounter, load_counter
+from b1500_test_agent.deploy.budget import TokenCounter, load_counter
+from b1500_test_agent.deploy.sync_harness import SKILL_FILE, SOURCE_DIR, normalize_text, source_skills
 from b1500_test_agent.devtools.skills.common import AlwaysLoadedBudget, Lint
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
-from b1500_test_agent.devtools.sync_harness import SKILL_FILE, SOURCE_DIR, normalize_text, source_skills
 
 ENTRY_MAX_LINES = 150
 ENTRY_MAX_BYTES = 9_000

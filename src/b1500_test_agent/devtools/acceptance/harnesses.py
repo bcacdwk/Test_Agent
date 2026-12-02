@@ -40,9 +40,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from b1500_test_agent.deploy.harness import CONFIRM_TOOL, SERVER_NAME, TARGETS, render
+from b1500_test_agent.deploy.trust import codex_home
 from b1500_test_agent.devtools.acceptance import approver
 from b1500_test_agent.devtools.acceptance.transcripts import HarnessName
-from b1500_test_agent.devtools.harness import CONFIRM_TOOL, SERVER_NAME, TARGETS, render
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
 from b1500_test_agent.service import ENV_SESSION_TAG
 
@@ -193,11 +194,6 @@ def codex_argv(launch: TurnLaunch, exe: str = "codex") -> list[str]:
     return [exe, "exec", "resume", "--json", *flags, *launch.extra_args, launch.resume_id, STDIN_PROMPT]
 
 
-def codex_home(env: Mapping[str, str] | None = None) -> Path:
-    environ = os.environ if env is None else env
-    return Path(environ.get("CODEX_HOME") or Path.home() / ".codex")
-
-
 def codex_rollout(thread_id: str, env: Mapping[str, str] | None = None) -> Path | None:
     """The rollout file Codex keeps for a session (read-only)."""
     sessions = codex_home(env) / "sessions"
@@ -207,42 +203,7 @@ def codex_rollout(thread_id: str, env: Mapping[str, str] | None = None) -> Path 
     return matches[-1] if matches else None
 
 
-def codex_project_trusted(repo: Path, env: Mapping[str, str] | None = None) -> bool | None:
-    """Whether the user's Codex config lists ``repo`` as a trusted project (read-only; ``None`` = unknown)."""
-    try:
-        data = tomllib.loads((codex_home(env) / "config.toml").read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return None
-    projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
-    entry = projects.get(str(repo)) or projects.get(repo.as_posix())
-    return isinstance(entry, dict) and entry.get("trust_level") == "trusted"
-
-
 # -- Claude Code -----------------------------------------------------------------------------------------------------
-
-
-def claude_user_config(env: Mapping[str, str] | None = None) -> Path:
-    """Claude Code's user config file (``$CLAUDE_CONFIG_DIR/.claude.json`` or ``~/.claude.json``)."""
-    environ = os.environ if env is None else env
-    base = environ.get("CLAUDE_CONFIG_DIR")
-    return Path(base) / ".claude.json" if base else Path.home() / ".claude.json"
-
-
-def claude_project_trusted(repo: Path, env: Mapping[str, str] | None = None) -> bool | None:
-    """Whether the user accepted Claude Code's trust dialog for ``repo`` or a folder above it (read-only; ``None`` =
-    unknown). Claude Code 2.1.328 loads neither ``CLAUDE.md`` nor the project's allow rules in an untrusted folder
-    (WP6.6), so a batch there runs without the project instructions: the runner notes it and warns per session."""
-    try:
-        data = json.loads(claude_user_config(env).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    projects = data.get("projects") if isinstance(data, dict) and isinstance(data.get("projects"), dict) else {}
-    folders = [repo, *repo.parents]
-    for folder in folders:
-        entry = projects.get(str(folder)) or projects.get(folder.as_posix())
-        if isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True:
-            return True
-    return False
 
 
 def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:

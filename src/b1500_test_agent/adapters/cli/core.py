@@ -12,7 +12,7 @@ usage errors.
   and ``lock status``
 - ``doctor`` (installation checks) and ``doctor --probe [--wgfmu-session]`` (the read-only instrument probe,
   blueprint v2 7.1; ``service/probe.py``), ``update [--check]`` (human only, v2.1 plan §2.2: pull, sync, harness wiring
-  and validated harness versions, free checks, one verdict; ``devtools/update.py``), ``harness init
+  and validated harness versions, free checks, one verdict; ``deploy/update.py``), ``harness init
   --codex|--claude [--check]`` (renders
   ``config/harness/`` templates into the gitignored ``.codex/config.toml`` / ``.mcp.json``), ``mcp`` (stdio server,
   same as ``b1500-mcp``); the ``config`` group lives in ``config.py`` and the ``bringup`` group in ``bringup.py``
@@ -44,11 +44,7 @@ from typing import Annotated, Any
 import typer
 import yaml
 
-from b1500_test_agent.devtools import (
-    doctor,
-    harness,
-    update,
-)
+from b1500_test_agent.deploy import doctor, harness, update
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.common import ResultEnvelope
 from b1500_test_agent.models.plan import RunProgress

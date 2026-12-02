@@ -1,7 +1,7 @@
-"""Import layering of ``src/b1500_test_agent`` (blueprint 2):
+"""Import layering of ``src/b1500_test_agent`` (blueprint 2; v3 plan §3.1):
 
-    adapters -> service -> {catalog, rules, archive, analysis, manuals} -> session -> driver -> transport;
-    models is a leaf; fsio (file primitives) imports only models and errors.
+    adapters -> {deploy, bringup, devtools} -> service -> {catalog, rules, archive, analysis, manuals} -> session
+    -> driver -> transport; models is a leaf; fsio (file primitives) imports only models and errors.
 
 Ranks (a module may import its own component, the package root and components of lower or equal rank):
 
@@ -18,18 +18,17 @@ rank components
 4    ``session``
 5    ``catalog``, ``rules``, ``archive``, ``analysis``, ``manuals`` (peers)
 6    ``service``
-7    ``adapters``, ``devtools`` (peers; ``adapters/cli/`` runs the dev tools), ``bringup`` (lab helpers; imports only
-     ``service``, ``models`` and the step modules, blueprint v2 2.1) and the step modules of v2.1 plan §4.1:
-     ``bringup_ledger`` (stage readers, ``steps.yaml``, the ledger; ``models`` only), ``bringup_verify`` (verifiers;
-     ``service``, ``models``, ``bringup_ledger``), ``bringup_steps`` (``next``/``done``/``check``; those three and
-     ``bringup_verify``)
+7    ``adapters``, ``devtools`` (peers; ``adapters/cli/`` runs the dev tools), ``deploy`` (the operator path:
+     ``update``, ``doctor``, ``harness init`` and the checks they call) and ``bringup`` (lab helpers; blueprint v2
+     2.1, v2.1 plan §4.1)
 ==== ==========================================================================================================
 
 Extra rules: ``analysis`` never imports ``session``, ``driver``, ``transport`` or ``catalog`` (blueprint 2 and
-``analysis/AGENTS.md``); ``fsio`` imports only ``models`` and ``errors``; ``manuals`` imports only ``models`` and
-``paths``, ``bringup`` only ``service``, ``models`` and the step modules (blueprint v2 2.1; the step modules never
-import ``bringup``), and each of them may also import ``fsio``; only ``adapters/mcp_server.py`` imports ``fastmcp``
-(``devtools/`` is exempt: its token counter loads FastMCP apps, WP0.3).
+``analysis/AGENTS.md``); ``deploy`` never imports ``devtools`` or ``adapters`` (the operator path does not depend on
+maintainer tooling; ``devtools`` may import ``deploy``); ``fsio`` imports only ``models`` and ``errors``; ``manuals``
+imports only ``models``, ``paths`` and ``fsio``, ``bringup`` only ``service``, ``models`` and ``fsio`` (blueprint v2
+2.1); only ``adapters/mcp_server.py`` imports ``fastmcp`` (``devtools/`` and ``deploy/`` are exempt: the token
+counter loads FastMCP apps, WP0.3).
 Every import statement counts, including function-level and ``TYPE_CHECKING`` imports. A new top-level module must be
 added to ``RANKS`` before it can be imported.
 
@@ -39,7 +38,10 @@ Per-family packages (blueprint 2.2, 9; WP5.2), checked inside their component:
 - ``driver.ops`` (the operations mixins) is imported only by the facade ``driver/b1500.py`` and by ``driver/ops/``;
   everything else uses ``B1500Driver``;
 - ``transport.sim.units`` (the simulator units) is imported only by the dispatcher ``transport/sim/instrument.py``
-  and by ``transport/sim/units/``.
+  and by ``transport/sim/units/``;
+- ``bringup/`` is a chain ``station -> records -> steps -> verify -> ledger``: each module imports only the ones after
+  it (``ledger`` imports only ``models`` and ``fsio``; ``__init__`` imports nothing). Every module of ``bringup/``
+  has a row in ``CHAIN``.
 """
 
 from __future__ import annotations
@@ -73,27 +75,32 @@ RANKS: dict[str, int] = {
     "service": 6,
     "adapters": 7,
     "devtools": 7,
+    "deploy": 7,
     "bringup": 7,
-    "bringup_ledger": 7,
-    "bringup_verify": 7,
-    "bringup_steps": 7,
 }
-FORBIDDEN: dict[str, frozenset[str]] = {"analysis": frozenset({"session", "driver", "transport", "catalog"})}
+FORBIDDEN: dict[str, frozenset[str]] = {"analysis": frozenset({"session", "driver", "transport", "catalog"}),
+                                        "deploy": frozenset({"devtools", "adapters"})}
 ONLY: dict[str, frozenset[str]] = {"fsio": frozenset({"models", "errors"}),
                                    "config_yaml": frozenset(),
                                    "config_lint": frozenset({"models"}),
                                    "manuals": frozenset({"models", "paths", "fsio"}),
-                                   "bringup": frozenset({"service", "models", "fsio", "bringup_ledger",
-                                                         "bringup_steps"}),
-                                   "bringup_ledger": frozenset({"models", "fsio"}),
-                                   "bringup_verify": frozenset({"service", "models", "fsio", "bringup_ledger"}),
-                                   "bringup_steps": frozenset({"service", "models", "fsio", "bringup_ledger",
-                                                               "bringup_verify"})}
+                                   "bringup": frozenset({"service", "models", "fsio"})}
 """Component -> the only other components it may import (``fsio`` only models/errors; blueprint v2 2.1:
-``manuals`` imports only models/paths, ``bringup`` only service/models and the v2.1 step modules, which form a chain
-ledger <- verify <- steps and never import ``bringup``; each of these may use the file primitives of ``fsio``)."""
+``manuals`` imports only models/paths, ``bringup`` only service/models; each of these may use the file primitives of
+``fsio``)."""
+CHAIN: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "bringup/__init__.py": (frozenset(), frozenset()),
+    "bringup/station.py": (frozenset({"service", "models", "fsio"}), frozenset({"records", "steps", "ledger"})),
+    "bringup/records.py": (frozenset({"service", "models", "fsio"}), frozenset({"steps", "ledger"})),
+    "bringup/steps.py": (frozenset({"service", "models", "fsio"}), frozenset({"verify", "ledger"})),
+    "bringup/verify.py": (frozenset({"service", "models", "fsio"}), frozenset({"ledger"})),
+    "bringup/ledger.py": (frozenset({"models", "fsio"}), frozenset()),
+}
+"""``bringup/`` file -> (the other components it may import, the modules of ``bringup`` it may import): the chain
+station -> records -> steps -> verify -> ledger of v2.1 plan §4.1 (the verbs, verifiers and ledger never import the
+status and record helpers)."""
 FASTMCP_ALLOWED_FILES = frozenset({"adapters/mcp_server.py"})
-FASTMCP_ALLOWED_COMPONENTS = frozenset({"devtools"})
+FASTMCP_ALLOWED_COMPONENTS = frozenset({"devtools", "deploy"})
 _FASTMCP = re.compile(r"^fastmcp(\.|$)")
 
 PURE_PACKAGES: dict[str, tuple[str, ...]] = {
@@ -155,6 +162,8 @@ def layering_problems(source: str, rel: str) -> list[str]:
     problems: list[str] = []
     if own and own not in RANKS:
         return [f"{rel}: component {own!r} has no rank in RANKS"]
+    if own in {key.split("/")[0] for key in CHAIN} and rel not in CHAIN:
+        return [f"{rel}: module of {own}/ without a row in CHAIN"]
     pure = next((allowed for prefix, allowed in PURE_PACKAGES.items() if rel.startswith(prefix)), None)
     for line, module in imported_modules(source, rel):
         where = f"{rel}:{line}"
@@ -167,6 +176,15 @@ def layering_problems(source: str, rel: str) -> list[str]:
         if _FASTMCP.match(module) and rel not in FASTMCP_ALLOWED_FILES and own not in FASTMCP_ALLOWED_COMPONENTS:
             problems.append(f"{where}: imports {module} (only adapters/mcp_server.py may import fastmcp)")
         target = component_of(module)
+        if rel in CHAIN and target is not None and target != "":
+            components, modules = CHAIN[rel]
+            parts = module.split(".")
+            if target == own and (len(parts) < 3 or parts[2] not in modules):
+                problems.append(f"{where}: imports {module} (in {own}/ the file imports only "
+                                f"{', '.join(sorted(modules)) or 'no module of the package'})")
+            elif target != own and target not in components:
+                problems.append(f"{where}: {rel} imports only {', '.join(sorted(components)) or 'nothing'}, "
+                                f"not {target}")
         if target is None or target == "" or target == own:
             continue
         if target not in RANKS:
@@ -210,6 +228,14 @@ def test_every_top_level_component_has_a_rank() -> None:
     assert components <= set(RANKS), sorted(components - set(RANKS))
 
 
+def test_every_bringup_module_has_a_chain_row() -> None:
+    """A new module in ``bringup/`` gets its place in the chain before it can be imported (no file escapes it)."""
+    files = {p.relative_to(PACKAGE_DIR).as_posix() for p in (PACKAGE_DIR / "bringup").glob("*.py")}
+    assert files == set(CHAIN)
+    assert all(modules <= {f.removeprefix("bringup/").removesuffix(".py") for f in CHAIN}
+               for _components, modules in CHAIN.values())
+
+
 @pytest.mark.parametrize(
     ("rel", "source"),
     [
@@ -243,7 +269,25 @@ def test_every_top_level_component_has_a_rank() -> None:
         ("fsio.py", "from b1500_test_agent.config import load_yaml"),
         ("fsio.py", "from b1500_test_agent.session.lock import InstrumentLock"),
         ("models/run.py", "from b1500_test_agent.fsio import host_name"),
-        ("bringup_ledger.py", "from b1500_test_agent.paths import Paths"),
+        ("bringup/ledger.py", "from b1500_test_agent.paths import Paths"),
+        ("bringup/ledger.py", "from b1500_test_agent.service import B1500Service"),
+        ("bringup/ledger.py", "from b1500_test_agent.bringup.verify import VERIFIERS"),
+        ("bringup/verify.py", "from b1500_test_agent.bringup import steps"),
+        ("bringup/steps.py", "from b1500_test_agent.bringup.records import record"),
+        ("bringup/steps.py", "from b1500_test_agent.bringup.station import bringup_status"),
+        ("bringup/records.py", "from b1500_test_agent.bringup.station import PROVENANCE"),
+        ("bringup/records.py", "from .verify import VERIFIERS"),
+        ("bringup/station.py", "from b1500_test_agent.deploy import doctor"),
+        ("bringup/station.py", "from b1500_test_agent import bringup"),
+        ("bringup/__init__.py", "from b1500_test_agent.bringup import steps"),
+        ("bringup/__init__.py", "from b1500_test_agent.models.common import Backend"),
+        ("bringup/newfile.py", "from b1500_test_agent.service import B1500Service"),
+        ("service/probe.py", "from b1500_test_agent.bringup.ledger import load_stage"),
+        ("deploy/update.py", "from b1500_test_agent.devtools.acceptance import harnesses"),
+        ("deploy/doctor.py", "def f():\n    from b1500_test_agent.devtools import coverage\n"),
+        ("deploy/budget.py", "from b1500_test_agent.adapters.mcp_server import create_server"),
+        ("service/core.py", "from b1500_test_agent.deploy import doctor"),
+        ("catalog/registry.py", "from b1500_test_agent.devtools import recipe_check"),
     ],
 )
 def test_checker_flags_violations(rel: str, source: str) -> None:
@@ -284,14 +328,29 @@ if TYPE_CHECKING:
         ("transport/sim/units/smu.py", "from b1500_test_agent.transport.sim.units.base import handles"),
         ("manuals/search.py", "from b1500_test_agent.models.manuals import ManualHit\nfrom . import catalog"),
         ("manuals/catalog.py", "from b1500_test_agent.paths import find_repo_root\nimport pypdfium2"),
-        ("devtools/doctor.py", "from b1500_test_agent.manuals import search"),
+        ("devtools/coverage.py", "from b1500_test_agent.manuals import search"),
         ("service.py", "from b1500_test_agent.manuals.catalog import ManualPaths"),
         ("fsio.py", "import filelock\nfrom b1500_test_agent.errors import B1500Error"),
         ("fsio.py", "from b1500_test_agent.models.run import LockHolder"),
         ("session/lock.py", "from b1500_test_agent.fsio import atomic_write_json, remove_file"),
         ("archive/store.py", "from b1500_test_agent.fsio import append_line, sha256_file"),
         ("manuals/catalog.py", "from b1500_test_agent.fsio import sha256_file"),
-        ("bringup_verify.py", "from b1500_test_agent.fsio import sha256_file"),
+        ("bringup/verify.py", "from b1500_test_agent.fsio import sha256_file"),
+        ("bringup/ledger.py", "import filelock\nfrom b1500_test_agent.models.validation import LedgerEntry"),
+        ("bringup/verify.py", "from b1500_test_agent.bringup.ledger import load_stage"),
+        ("bringup/steps.py", "from b1500_test_agent.bringup.verify import Ctx\nfrom .ledger import State"),
+        ("bringup/records.py", "from b1500_test_agent.bringup import steps as bringup_steps"),
+        ("bringup/station.py", "from b1500_test_agent.bringup.records import _bringup_dir"),
+        ("bringup/station.py", "from b1500_test_agent.service import B1500Service"),
+        ("adapters/cli/bringup.py", "from b1500_test_agent.bringup import station"),
+        ("adapters/cli/bringup.py", "from b1500_test_agent.deploy import doctor"),
+        ("devtools/harness_qualify.py", "from b1500_test_agent.deploy import update"),
+        ("devtools/acceptance/runner.py", "from b1500_test_agent.bringup.ledger import read_ledger"),
+        ("devtools/acceptance/runner.py", "from b1500_test_agent.deploy import trust"),
+        ("deploy/update.py", "from b1500_test_agent.deploy import doctor"),
+        ("deploy/update.py", "from b1500_test_agent.session.lock import InstrumentLock"),
+        ("deploy/budget.py", "def f():\n    from fastmcp import Client\n"),
+        ("deploy/doctor.py", "from b1500_test_agent.manuals import search\nfrom b1500_test_agent.service import X"),
         ("config.py", "from b1500_test_agent.fsio import atomic_write_json"),
     ],
 )

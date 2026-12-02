@@ -14,7 +14,8 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent import bringup
+from b1500_test_agent.bringup import ledger as bringup_ledger
+from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.visa_loop.helpers import REPO_ROOT, VisaWorld
@@ -73,7 +74,7 @@ def _measured(record: ValidationRecord, check_id: str) -> Any:
 
 
 def test_l8_covers_exactly_these_recipes() -> None:
-    _path, front, problem = bringup.load_stage(REPO_ROOT, "L8")
+    _path, front, problem = bringup_ledger.load_stage(REPO_ROOT, "L8")
     assert front is not None, problem
     assert [c["recipe_id"] for c in L8_CASES] == front.recipes
 
@@ -86,9 +87,9 @@ def test_every_l8_check_of_a_recipe_finds_its_value_in_a_hardware_run(case: dict
     if case["recipe_id"] == "wgfmu.pulsed_iv":  # agent step 4: the agent's own comparison with the DC reference
         compared = service.analyze_run(run_id, "pulsed_vs_dc", {"reference_run": dc_run})
         assert compared.ok, compared.message
-    _path, front, _problem = bringup.load_stage(l8.root, "L8")
+    _path, front, _problem = bringup_ledger.load_stage(l8.root, "L8")
     assert front is not None
-    draft = bringup.record(service, "L8", [run_id], references=case.get("references", []), operator="owner")
+    draft = bringup_records.record(service, "L8", [run_id], references=case.get("references", []), operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     record = draft.record
     assert record.recipe_id == case["recipe_id"] and record.runs == [run_id] and record.reviewer == ""
@@ -122,7 +123,7 @@ def test_the_stage_record_takes_the_session_probe_and_leaves_the_observations_op
     assert report.ok and report.record is not None, report.message
     self_test = {**L8_CASES[0], "scenario": "resistor_100k", "request": {"pin_map": "resistor-wgfmu"}}
     _service, self_test_run = _hardware_run(l8, self_test)
-    draft = bringup.record(service, "L8", [dc_spot_run, self_test_run], probe="latest", operator="owner")
+    draft = bringup_records.record(service, "L8", [dc_spot_run, self_test_run], probe="latest", operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     record = draft.record
     assert record.recipe_id is None and record.runs == [dc_spot_run, self_test_run]

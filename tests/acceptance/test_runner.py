@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.bringup_ledger import State, load_steps, read_ledger
+from b1500_test_agent.bringup.ledger import State, load_steps, read_ledger
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.devtools.acceptance import approver, harnesses, runner
 from b1500_test_agent.devtools.acceptance.graders import grade_session

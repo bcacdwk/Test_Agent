@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools import doctor, harness_versions
+from b1500_test_agent.deploy import doctor, harness_versions
+from b1500_test_agent.deploy.harness_versions import Installed, install_method
 from b1500_test_agent.devtools.acceptance.selection import GLOBAL_TOUCHES, glob_matches
-from b1500_test_agent.devtools.harness_versions import Installed, install_method
 from tests.adapters.stations import write_seed_validated
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

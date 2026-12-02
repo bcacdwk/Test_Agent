@@ -7,7 +7,9 @@ runs an asynchronous simulator run through it), ``coverage [--write|--check]`` (
 ``docs/open-questions.md``), ``sim-console`` (raw FLEX, simulator only), ``acceptance`` (M3 harness acceptance
 runner, ``devtools/acceptance/cli.py``), ``harness qualify`` (the maintainer's ladder for a harness version, v2.1
 plan §2.3, ``devtools/harness_qualify.py``) and ``cases list|check|reproduce`` (the debug cases of skill
-``b1500-debug`` and their simulator reproductions, v2.1 plan §3, ``devtools/cases.py``).
+``b1500-debug`` and their simulator reproductions, v2.1 plan §3, ``devtools/cases.py``). ``tool-budget``,
+``mcp-smoke`` and ``sync-harness`` run checks of the operator path (``deploy/budget.py``, ``deploy/mcp_smoke.py``,
+``deploy/sync_harness.py``) that ``b1500 doctor`` and ``b1500 update`` also call; the rest is ``devtools/``.
 """
 
 from __future__ import annotations
@@ -23,18 +25,8 @@ import typer
 
 from b1500_test_agent.adapters.cli import core
 from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, JsonOption
-from b1500_test_agent.devtools import (
-    budget,
-    cases,
-    coverage,
-    harness,
-    harness_qualify,
-    mcp_smoke,
-    recipe_check,
-    sim_console,
-    sync_harness,
-    update,
-)
+from b1500_test_agent.deploy import budget, harness, mcp_smoke, sync_harness, update
+from b1500_test_agent.devtools import cases, coverage, harness_qualify, recipe_check, sim_console
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index

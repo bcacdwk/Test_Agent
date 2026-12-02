@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent import bringup
+from b1500_test_agent.bringup import ledger as bringup_ledger
+from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
 from tests.sim.selector_helpers import recorded_station
 from tests.visa_loop.helpers import REPO_ROOT, VisaWorld
@@ -64,7 +65,7 @@ def _measured(record: ValidationRecord, check_id: str) -> Any:
 
 
 def test_l7_covers_exactly_these_recipes() -> None:
-    _path, front, problem = bringup.load_stage(REPO_ROOT, "L7")
+    _path, front, problem = bringup_ledger.load_stage(REPO_ROOT, "L7")
     assert front is not None, problem
     assert [c["recipe_id"] for c in L7_CASES] == front.recipes
 
@@ -72,12 +73,12 @@ def test_l7_covers_exactly_these_recipes() -> None:
 @pytest.mark.parametrize("case", L7_CASES, ids=[c["recipe_id"] for c in L7_CASES])
 def test_every_l7_check_of_a_recipe_finds_its_value_in_a_hardware_run(case: dict[str, Any], l7: VisaWorld) -> None:
     service, run_id = _hardware_run(l7, case)
-    _path, front, _problem = bringup.load_stage(l7.root, "L7")
+    _path, front, _problem = bringup_ledger.load_stage(l7.root, "L7")
     assert front is not None
     references: list[str] = []
     if case["recipe_id"] == "fefet.pulse_write_read":
         references = ["pulse_mw=1.0"]  # the DC loop of fefet_lab: about 1 V (stage reference = dual_sweep_mw)
-    draft = bringup.record(service, "L7", [run_id], references=references, operator="owner")
+    draft = bringup_records.record(service, "L7", [run_id], references=references, operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     record = draft.record
     assert record.recipe_id == case["recipe_id"] and record.runs == [run_id] and record.reviewer == ""
@@ -103,7 +104,7 @@ def test_the_stage_record_keeps_the_humans_observations_open(l7: VisaWorld) -> N
     draft names them unmeasured and leaves the result to the reviewer."""
     service, selector_run = _hardware_run(l7, L7_CASES[0])
     _service, pulse_run = _hardware_run(l7, L7_CASES[1])
-    draft = bringup.record(service, "L7", [selector_run, pulse_run], operator="owner")
+    draft = bringup_records.record(service, "L7", [selector_run, pulse_run], operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     record = draft.record
     assert record.recipe_id is None and record.runs == [selector_run, pulse_run]

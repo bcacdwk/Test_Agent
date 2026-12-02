@@ -1,6 +1,6 @@
 """Read-only evidence of archived runs and probe records for ``b1500 bringup capture | record`` (blueprint v2 7.1).
 
-The bring-up helpers (``bringup.py``) may import only ``service`` and ``models``; this module is their window on the
+The bring-up helpers (``bringup/``) may import only ``service`` and ``models``; this module is their window on the
 archive, the recipe registry and the driver's response parsers. Nothing here talks to the instrument or writes a
 file.
 

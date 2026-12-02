@@ -13,7 +13,7 @@ import yaml
 from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
-from b1500_test_agent.devtools.doctor import check_manuals
+from b1500_test_agent.deploy.doctor import check_manuals
 from b1500_test_agent.manuals.catalog import ENV_MANUALS_DIR
 from b1500_test_agent.models.manuals import ManualBuildReport, ManualPageResult, ManualSearchResult, ManualStatus
 from b1500_test_agent.paths import ENV_HOME

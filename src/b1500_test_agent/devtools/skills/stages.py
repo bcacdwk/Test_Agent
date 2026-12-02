@@ -28,9 +28,10 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
-from b1500_test_agent.bringup_ledger import stage_items
+from b1500_test_agent.bringup.ledger import stage_items
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import load_yaml
+from b1500_test_agent.deploy.sync_harness import JUNK_DIRS, JUNK_FILES, SKILL_FILE, SOURCE_DIR
 from b1500_test_agent.devtools.skills.budgets import BRINGUP_MAX_LINES, STAGE_MAX_LINES, check_budget
 from b1500_test_agent.devtools.skills.cards import check_sections, section_text
 from b1500_test_agent.devtools.skills.commands import command_problems, named_commands
@@ -48,7 +49,6 @@ from b1500_test_agent.devtools.skills.common import (
     StageFrontmatter,
     model_front,
 )
-from b1500_test_agent.devtools.sync_harness import JUNK_DIRS, JUNK_FILES, SKILL_FILE, SOURCE_DIR
 from b1500_test_agent.models.validation import StepsFile
 
 STAGE_BY_STEM = {stem: stage for stage, (stem, _goal) in STAGES.items()}

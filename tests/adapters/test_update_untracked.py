@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools import update
-from b1500_test_agent.devtools.update import Output, UpdateContext, UpdateReport
+from b1500_test_agent.deploy import update
+from b1500_test_agent.deploy.update import Output, UpdateContext, UpdateReport
 
 GIT = shutil.which("git")
 RECORD = "validation/hw/stage-l0.yaml"

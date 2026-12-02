@@ -56,8 +56,8 @@ from typing import Final, Literal
 from pydantic import BaseModel
 
 from b1500_test_agent.config import ConfigBundle, ConfigLoader
-from b1500_test_agent.devtools import budget, harness, harness_versions, sync_harness
-from b1500_test_agent.devtools.harness_versions import HARNESSES, LABELS, VALIDATED_FILE
+from b1500_test_agent.deploy import budget, harness, harness_versions, sync_harness
+from b1500_test_agent.deploy.harness_versions import HARNESSES, LABELS, VALIDATED_FILE
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.fsio import RETRY_BUDGET_S
 from b1500_test_agent.manuals import search as manual_search

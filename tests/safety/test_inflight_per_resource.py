@@ -30,7 +30,7 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.archive.store import RunStore
-from b1500_test_agent.devtools.doctor import check_state
+from b1500_test_agent.deploy.doctor import check_state
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import CleanupReport, LockHolder
 from b1500_test_agent.models.sim import IgnoreDz

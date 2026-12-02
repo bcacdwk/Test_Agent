@@ -21,8 +21,10 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent import bringup, bringup_steps
-from b1500_test_agent.bringup_ledger import (
+from b1500_test_agent.bringup import ledger as bringup_ledger
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import (
     BREAK,
     effective_kind,
     ledger_path,
@@ -31,7 +33,7 @@ from b1500_test_agent.bringup_ledger import (
     read_ledger,
     stage_items,
 )
-from b1500_test_agent.bringup_verify import VERIFIERS, Ctx, Refused, StepArgs, run_problems
+from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs, run_problems
 from b1500_test_agent.models.run import FaultRecord
 from b1500_test_agent.models.validation import (
     GENESIS_SHA256,
@@ -118,7 +120,7 @@ def walk_l0(service: B1500Service) -> None:
             assert report.ok and report.simulated, report.message
             extra["probe"] = "latest"
         elif spec.verify == "proposal" and effective_kind(spec, "sim") == "proposal":
-            proposal = bringup.propose_station(service)
+            proposal = bringup_station.propose_station(service)
             assert proposal.ok and proposal.path is not None, proposal.message
             extra["drafts"] = (proposal.path,)
         record(service, step_id, **extra)
@@ -173,7 +175,7 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
 
 def test_every_stage_check_is_fed_and_every_step_can_be_recorded_its_way() -> None:
     for stage, specs in STEPS.stages.items():
-        front = bringup.load_stage(REPO_ROOT, stage)[1]
+        front = bringup_ledger.load_stage(REPO_ROOT, stage)[1]
         assert front is not None
         fed = {check for spec in specs for check in spec.feeds}
         assert {c.id for c in front.checks} <= fed, stage
@@ -281,7 +283,7 @@ def test_s0_and_l0_rehearsed_with_probe_and_proposal_files(steps_world: World) -
     service = steps_world.service()
     walk_deployment_and_start(service)
     walk_s0(service)
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     s0 = next(s for s in status.stages if s.stage == "S0")
     assert (s0.state, s0.steps_done, s0.steps_total) == ("rehearsed", 14, 14)
     assert status.next_stage == "L0" and status.next_step == "L0.P1"
@@ -297,7 +299,7 @@ def test_s0_and_l0_rehearsed_with_probe_and_proposal_files(steps_world: World) -
     every = bringup_steps.check(service, all_stages=True)
     assert not every.ok and {g.step for g in every.gaps} >= {"L1.A1", "L10.A5"}
     assert "L0.R" not in {g.step for g in every.gaps}  # review steps are lab only
-    l0 = next(s for s in bringup.bringup_status(service).stages if s.stage == "L0")
+    l0 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L0")
     assert l0.state == "rehearsed" and l0.records[0].state == "missing"
 
 
@@ -435,7 +437,7 @@ def test_probe_proposal_and_capture_refusal_verifiers(steps_world: World) -> Non
     assert B1500Admin(service).probe().ok
     verdict, reason = VERIFIERS["probe"](ctx_for(service, probe_spec, StepArgs(probe="latest")))
     assert verdict == "pass" and "no FAIL" in reason
-    proposal = bringup.propose_station(service)
+    proposal = bringup_station.propose_station(service)
     assert proposal.path is not None
     station = spec(id="L0.A4", verify="proposal", config=["station"])
     verdict, _ = VERIFIERS["proposal"](ctx_for(service, station, StepArgs(drafts=(proposal.path,))))
@@ -492,7 +494,7 @@ def test_review_verifier_needs_every_record_of_the_stage(steps_world: World) -> 
 
 def test_status_and_record_steps_without_a_ledger(steps_world: World) -> None:
     service = steps_world.service()
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     assert status.next_step == "D1" and status.ledger is None
     l1 = next(s for s in status.stages if s.stage == "L1")
     assert (l1.state, l1.steps_done, l1.steps_total) == ("open", 0, 12)
@@ -502,7 +504,7 @@ def test_status_and_record_steps_without_a_ledger(steps_world: World) -> None:
 
 def test_status_without_steps_yaml_keeps_the_v2_states(world: World) -> None:
     shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
-    status = bringup.bringup_status(world.service())
+    status = bringup_station.bringup_status(world.service())
     assert status.ok and status.next_stage == "S0" and status.next_step is None
     assert all(s.steps_total is None and s.state == "open" for s in status.stages)
     assert any("steps.yaml is missing" in note for note in status.notes)

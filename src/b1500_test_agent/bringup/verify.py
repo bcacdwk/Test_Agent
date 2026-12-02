@@ -1,7 +1,7 @@
 """Verifiers of ``b1500 bringup done`` and re-verification of ``b1500 bringup check`` (v2.1 plan §4.1), one per
 ``VerifyKind`` (``models/validation.py``) plus ``refusal`` (a rehearsed record or capture on the simulator).
 
-Imports only ``service``, ``models`` and ``bringup_ledger`` (layering test). A verifier returns ``(verdict, reason)``
+Imports only ``service``, ``models`` and ``ledger`` (layering test). A verifier returns ``(verdict, reason)``
 and fills ``Ctx.ev`` with the evidence it read; it raises ``Refused`` when there is nothing to verify (a missing
 option, a run id that is not archived, a file that does not exist, a probe record ``b1500 doctor --probe`` did not
 write, a run that is already evidence of another step, a run step whose landing step is not recorded): then nothing
@@ -43,7 +43,7 @@ from xml.etree import ElementTree
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from b1500_test_agent.bringup_ledger import effective_kind, load_record, load_stage, preceding_landing
+from b1500_test_agent.bringup.ledger import effective_kind, load_record, load_stage, preceding_landing
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.policy import DutProfile, Policy

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent import bringup
+from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.config import adopt
 from b1500_test_agent.models.audit import BUS_EVENTS, TRANSPORT_EVENTS
 from b1500_test_agent.models.bringup import ProbeReport
@@ -212,7 +212,7 @@ def test_a_latched_fault_fails_the_probe(world: VisaWorld) -> None:
 def test_proposed_station_validates_and_equals_the_lab_station_inventory(world: VisaWorld) -> None:
     bus = world.bus("lab_station")
     service = world.service(bus)
-    proposal = bringup.propose_station(service)
+    proposal = bringup_station.propose_station(service)
     assert proposal.ok and proposal.backend == "visa" and not proposal.simulated, proposal.message
     path = world.root / "work" / "bringup" / "station.proposed.yaml"
     assert proposal.path == "work/bringup/station.proposed.yaml" and path.is_file()
@@ -231,7 +231,7 @@ def test_proposed_station_validates_and_equals_the_lab_station_inventory(world: 
     adopted = adopt(path, "station", world.paths)
     assert adopted.ok and adopted.adopted and adopted.backup == "config/local/station.yaml.bak"
     assert adopted.check is not None and adopted.check.ok and adopted.check.backend == "visa"
-    again = bringup.propose_station(world.service(bus))
+    again = bringup_station.propose_station(world.service(bus))
     assert again.ok and again.matches_local is True and again.diff == []
 
 
@@ -241,7 +241,7 @@ def test_proposal_follows_a_different_installed_module(world: VisaWorld, tmp_pat
     data["slots"][4]["model"] = "B1511A"  # the real slot 5 is a B1511A
     data["slots"] = [s for s in data["slots"] if s["slot"] != 2]  # and no WGFMU
     bus = LoopBus(world.bus_dir, type(scenario).model_validate(data))
-    proposal = bringup.propose_station(world.service(bus))
+    proposal = bringup_station.propose_station(world.service(bus))
     assert proposal.ok and proposal.station is not None
     assert {m.slot: m.model for m in proposal.station.modules}[5] == "B1511A"
     assert 2 not in {m.slot for m in proposal.station.modules}

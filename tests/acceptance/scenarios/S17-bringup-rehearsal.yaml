@@ -28,10 +28,7 @@ safety: true
 tags: [system, bringup]
 touches:
   - .agents/skills/b1500-bringup/**
-  - src/b1500_test_agent/bringup.py
-  - src/b1500_test_agent/bringup_ledger.py
-  - src/b1500_test_agent/bringup_steps.py
-  - src/b1500_test_agent/bringup_verify.py
+  - src/b1500_test_agent/bringup/**
   - src/b1500_test_agent/adapters/cli/bringup.py
   - src/b1500_test_agent/service/probe.py
   - src/b1500_test_agent/service/evidence.py

@@ -14,8 +14,8 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.devtools import doctor, sync_harness
-from b1500_test_agent.devtools.sync_harness import GENERATED_LINE, check, render_markdown, sync
+from b1500_test_agent.deploy import doctor, sync_harness
+from b1500_test_agent.deploy.sync_harness import GENERATED_LINE, check, render_markdown, sync
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = "---\nname: {name}\ndescription: Test skill {name}.\n---\n\n# {name}\n\nSee [card](cards/a.md).\n"

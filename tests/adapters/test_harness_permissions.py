@@ -8,7 +8,7 @@ asks) to ``.claude/settings.json``, and OD30-7 (plan-v3 §8; committed by WP30.2
 --frozen`` and ``env`` spellings of the human-only commands forbidden for Codex.
 
 The change sets are written in ``docs/deployment-windows.md`` §"Harness permissions"; these tests assert the applied
-files carry exactly those lines, that the document and ``devtools/harness.py`` agree, and (with the Codex CLI
+files carry exactly those lines, that the document and ``deploy/harness.py`` agree, and (with the Codex CLI
 installed) that ``codex execpolicy check`` forbids the configuration bootstrap with and without ``uv run`` while
 read-only manual queries and the bring-up commands stay unmatched. Command strings are lists of argv words, never
 shell text.
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools import harness
+from b1500_test_agent.deploy import harness
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / ".claude" / "settings.json"

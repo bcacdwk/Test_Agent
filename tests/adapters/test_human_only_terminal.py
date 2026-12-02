@@ -27,7 +27,7 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
-from b1500_test_agent.devtools.update import AGENT_MARKERS, agent_markers
+from b1500_test_agent.deploy.update import AGENT_MARKERS, agent_markers
 from b1500_test_agent.session.fault import FaultLatch
 from b1500_test_agent.transport.audit import NullAuditSink
 from tests.integration.helpers import REPO_ROOT, World, as_human

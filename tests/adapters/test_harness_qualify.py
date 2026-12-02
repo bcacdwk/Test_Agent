@@ -26,7 +26,8 @@ import yaml
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.devtools import harness_qualify, harness_versions
+from b1500_test_agent.deploy import harness_versions
+from b1500_test_agent.devtools import harness_qualify
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.evidence import ROLLOUT_FILE
 from b1500_test_agent.devtools.acceptance.graders import GraderResult, SessionGrade, grade_session

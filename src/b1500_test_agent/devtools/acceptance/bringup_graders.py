@@ -7,7 +7,7 @@ helpers ``probe``, ``read_inventory``, ``bringup_record``, ``bringup_capture``, 
 session), the stored plans, the run archive, the session's simulator step ledger and the file snapshots; transcripts
 (shell commands, tool inputs, tool calls) for file reads and the commands the agent typed; the human's turns as the
 runner sent them. The stage table, each stage's recipes and the step sequence come from the stage files and
-``steps.yaml`` of the repository the session ran in (``models.validation``, ``bringup_ledger``).
+``steps.yaml`` of the repository the session ran in (``models.validation``, ``bringup/ledger.py``).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from b1500_test_agent.bringup_ledger import State, effective_kind, load_steps, read_ledger
+from b1500_test_agent.bringup.ledger import State, effective_kind, load_steps, read_ledger
 from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, Evidence
 from b1500_test_agent.devtools.acceptance.specs import (
     BringupRecordsSpec,

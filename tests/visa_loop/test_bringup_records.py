@@ -19,7 +19,8 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent import bringup
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.sim import WgfmuErrorFault
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
@@ -64,8 +65,8 @@ def test_record_drafts_a_recipe_record_from_hardware_runs(stages: VisaWorld) -> 
     service = world.service(world.bus(CONTACT["scenario"]))
     run_id = _hardware_run(world, service)
     measured = _resistance(world, run_id)
-    draft = bringup.record(service, "L2", [run_id], references=[f"r_dmm@{run_id}={measured * 1.005}"],
-                           operator="owner", dut_instance="R100k-A")
+    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm@{run_id}={measured * 1.005}"],
+                                   operator="owner", dut_instance="R100k-A")
     assert draft.ok and not draft.simulated and draft.path is not None, draft.message
     assert draft.path.startswith("work/bringup/records/L2-basic.contact_resistor-") and ":" not in draft.path
     text = (world.root / draft.path).read_text(encoding="utf-8")
@@ -87,21 +88,21 @@ def test_record_drafts_a_recipe_record_from_hardware_runs(stages: VisaWorld) -> 
     assert any(m.quantity.startswith("noise_") for m in record.measurements if m.check is None)
     assert any("validation/hw/basic.contact_resistor.yaml" in step for step in draft.next_steps)
 
-    failing = bringup.record(service, "L2", [run_id], references=[f"r_dmm={measured * 1.05}"])
+    failing = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={measured * 1.05}"])
     assert failing.ok and failing.record is not None and failing.record.result == "fail"
 
 
 def test_status_follows_drafts_and_reviewed_records(stages: VisaWorld) -> None:
     world = stages
     service = world.service(world.bus(CONTACT["scenario"]))
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     assert status.ok and not status.simulated and status.next_stage == "S0"
     states = {s.stage: s.state for s in status.stages}
     assert set(states.values()) == {"open"} and len(states) == 12  # every stage has its file (L8: WP10.8)
     run_id = _hardware_run(world, service)
-    draft = bringup.record(service, "L2", [run_id], references=[f"r_dmm={_resistance(world, run_id)}"])
+    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={_resistance(world, run_id)}"])
     assert draft.ok and draft.record is not None
-    l2 = next(s for s in bringup.bringup_status(service).stages if s.stage == "L2")
+    l2 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L2")
     # L2 signs off four recipe records: contact check, multi-channel sweep (WP7.2), spot and four-wire (WP7.1)
     assert [r.recipe_id for r in l2.records] == ["basic.contact_resistor", "generic.smu_multi_sweep",
                                                  "generic.smu_spot", "resistor.kelvin_4w"]
@@ -111,21 +112,21 @@ def test_status_follows_drafts_and_reviewed_records(stages: VisaWorld) -> None:
     assert multi.ok and multi.run_id is not None and multi.run_id.startswith("H"), multi.message
     analysis = service.analyze_run(multi.run_id, "resistance", {"x": "a_V", "y": "a_I"})  # stage L2 agent step 5
     assert analysis.ok, analysis.message
-    multi_draft = bringup.record(service, "L2", [multi.run_id], references=["multi_r=1e5"])
+    multi_draft = bringup_records.record(service, "L2", [multi.run_id], references=["multi_r=1e5"])
     assert multi_draft.ok and multi_draft.record is not None, multi_draft.message
     spot = run_case(service, SPOT)  # the third (generic.smu_spot; default analysis resistance)
     assert spot.ok and spot.run_id is not None and spot.run_id.startswith("H"), spot.message
-    spot_draft = bringup.record(service, "L2", [spot.run_id], references=["r_spot=1e5"])
+    spot_draft = bringup_records.record(service, "L2", [spot.run_id], references=["r_spot=1e5"])
     assert spot_draft.ok and spot_draft.record is not None, spot_draft.message
     assert spot_draft.record.recipe_id == "generic.smu_spot" and spot_draft.record.result == "pass"
-    l2 = next(s for s in bringup.bringup_status(service).stages if s.stage == "L2")
+    l2 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L2")
     assert l2.state == "in_progress" and [r.state for r in l2.records] == ["draft", "draft", "draft", "missing"]
     (world.root / "validation" / "hw").mkdir(parents=True)
     for item in (draft.record, multi_draft.record, spot_draft.record):
         reviewed = item.model_copy(update={"reviewer": "owner", "reviewed_on": date(2026, 12, 2)})
         target = world.root / "validation" / "hw" / reviewed.file_name()
         target.write_text(yaml.safe_dump(reviewed.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
-    after = bringup.bringup_status(service)
+    after = bringup_station.bringup_status(service)
     l2 = next(s for s in after.stages if s.stage == "L2")
     assert after.reviewed == ["validation/hw/basic.contact_resistor.yaml", "validation/hw/generic.smu_multi_sweep.yaml",
                               "validation/hw/generic.smu_spot.yaml"]
@@ -133,7 +134,7 @@ def test_status_follows_drafts_and_reviewed_records(stages: VisaWorld) -> None:
     assert l2.state == "in_progress"  # signed only when the four-wire record is reviewed too
     assert after.next_stage == "S0"  # the stages before L2 are still open
     (world.root / "validation" / "hw" / "stage-s0.yaml").write_text("stage: S0\nreviewer: x\n", encoding="utf-8")
-    noted = bringup.bringup_status(service)
+    noted = bringup_station.bringup_status(service)
     assert any("stage-s0.yaml" in note for note in noted.notes)
 
 
@@ -141,7 +142,7 @@ def test_record_refuses_simulator_runs_before_reading_anything(stages: VisaWorld
     world = stages
     service = world.service(world.bus(CONTACT["scenario"]))
     run_id = _hardware_run(world, service)
-    result = bringup.record(service, "L2", [run_id, SIM_RUN])
+    result = bringup_records.record(service, "L2", [run_id, SIM_RUN])
     assert not result.ok and result.status == "refused" and result.error_code == "invalid_input"
     assert SIM_RUN in result.message and "simulator run" in result.message and result.record is None
     assert not (world.root / "work" / "bringup" / "records").exists()
@@ -179,7 +180,7 @@ def test_record_refuses_runs_that_are_not_trustworthy_hardware_evidence(stages: 
         path.write_text(text.replace("\ntitle: ", "\ntitle: edited after the run, "), encoding="utf-8")
         service = world.service(world.bus(CONTACT["scenario"]),
                                 registry=RecipeRegistry.load(recipes, repo_root=REPO_ROOT))
-    result = bringup.record(service, "L2", [run_id])
+    result = bringup_records.record(service, "L2", [run_id])
     assert not result.ok and result.status == "refused" and message in result.message, result.message
     assert not (world.root / "work" / "bringup" / "records").exists()
 
@@ -188,16 +189,17 @@ def test_record_rules_for_recipe_and_stage_records(stages: VisaWorld) -> None:
     world = stages
     service = world.service(world.bus(CONTACT["scenario"]))
     run_id = _hardware_run(world, service)
-    assert "does not run mosfet.idvg" in bringup.record(service, "L2", [run_id], recipe_id="mosfet.idvg").message
-    assert "no check(s) ['vth']" in bringup.record(service, "L2", [run_id], references=["vth=0.4"]).message
-    assert "not CHECK=VALUE" in bringup.record(service, "L2", [run_id], references=["r_dmm"]).message
-    assert "unknown stage" in bringup.record(service, "L11", [run_id]).message
+    assert "does not run mosfet.idvg" in bringup_records.record(service, "L2", [run_id],
+                                                                recipe_id="mosfet.idvg").message
+    assert "no check(s) ['vth']" in bringup_records.record(service, "L2", [run_id], references=["vth=0.4"]).message
+    assert "not CHECK=VALUE" in bringup_records.record(service, "L2", [run_id], references=["r_dmm"]).message
+    assert "unknown stage" in bringup_records.record(service, "L11", [run_id]).message
     world.root.joinpath(*STAGE_FILES_DIR, "l8-wgfmu.md").unlink()  # a missing stage file (all exist since WP10.8)
-    assert "has no stage file" in bringup.record(service, "L8", [run_id]).message
-    l8 = next(s for s in bringup.bringup_status(service).stages if s.stage == "L8")
+    assert "has no stage file" in bringup_records.record(service, "L8", [run_id]).message
+    l8 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L8")
     assert l8.state == "no_stage_file" and l8.records == []
-    assert "does not run basic.contact_resistor" in bringup.record(service, "L1", [run_id],
-                                                                   recipe_id="basic.contact_resistor").message
+    assert "does not run basic.contact_resistor" in bringup_records.record(service, "L1", [run_id],
+                                                                           recipe_id="basic.contact_resistor").message
 
 
 def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) -> None:
@@ -207,7 +209,7 @@ def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) ->
     zero = world.service(world.bus(ZERO["scenario"]))
     result = run_case(zero, ZERO)
     assert result.ok and result.run_id is not None and result.run_id.startswith("H"), result.message
-    stage = bringup.record(zero, "L1", [result.run_id])  # the zero-check runs of L1 form the stage record
+    stage = bringup_records.record(zero, "L1", [result.run_id])  # the zero-check runs of L1 form the stage record
     assert stage.ok and stage.record is not None and stage.record.recipe_id is None
     assert stage.record.key == "stage-l1" and stage.path is not None and "L1-stage-" in stage.path
     checks = {m.check: m for m in stage.record.measurements if m.check}
@@ -221,7 +223,7 @@ def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) ->
                                                for code in checks["idle_lop"].observed.split(", "))
     assert checks["bus_overhead"].value is not None and checks["bus_overhead"].unit == "s"
     assert stage.record.result == "pass"  # the judged check (cleanup) passed; observations are the reviewer's
-    recipe = bringup.record(zero, "L1", [result.run_id], recipe_id="system.zero_check")
+    recipe = bringup_records.record(zero, "L1", [result.run_id], recipe_id="system.zero_check")
     assert recipe.ok and recipe.record is not None and recipe.record.key == "system.zero_check"
     assert {m.quantity for m in recipe.record.measurements} >= {"smu3_floor", "smu6_floor"}
 
@@ -232,13 +234,13 @@ def test_probe_record_and_capture_on_hardware(stages: VisaWorld) -> None:
     service = world.service(bus)
     report = B1500Admin(service).probe()
     assert report.ok and report.record is not None
-    record = bringup.record(service, "L0", probe="latest", operator="owner")
+    record = bringup_records.record(service, "L0", probe="latest", operator="owner")
     assert record.ok and record.record is not None and record.record.probe == report.record
     checks = {m.check: m for m in record.record.measurements if m.check}
     assert checks["identity"].passed is True and checks["identity"].observed.startswith("PASS: ")
     assert checks["inventory"].passed is True and record.record.runs == [] and record.record.result == "pass"
 
-    capture = bringup.capture(service, ["probe"])
+    capture = bringup_records.capture(service, ["probe"])
     assert capture.ok and capture.folder == "work/bringup/fixtures", capture.message
     kinds = {item.kind for item in capture.written}
     assert {"idn", "unt", "errx", "stb", "lop", "lrn", "ermod", "spst", "corrst", "adj"} <= kinds
@@ -254,7 +256,7 @@ def test_capture_of_a_hardware_run_writes_data_and_query_fixtures(stages: VisaWo
     world = stages
     service = world.service(world.bus(CONTACT["scenario"]))
     run_id = _hardware_run(world, service)
-    capture = bringup.capture(service, [run_id])
+    capture = bringup_records.capture(service, [run_id])
     assert capture.ok and all("empty answer" in s for s in capture.skipped), capture.message  # *LRN? 62/81, no ASU
     data = [item for item in capture.written if item.kind == "fmt1"]
     assert len(data) == 1 and data[0].path == f"work/bringup/fixtures/{run_id}/fmt1_01.txt"
@@ -268,7 +270,7 @@ def test_capture_of_a_hardware_run_writes_data_and_query_fixtures(stages: VisaWo
     assert any(e.resp and "SIM0000001" in e.resp for e in world.run_events(run_id))
     assert idn.body.split(",")[2] == "0" and idn.expect["serial"] == "0" and "SIM0000001" not in idn.body
     assert any("anonymized" in note for note in idn.notes)
-    refused = bringup.capture(service, [SIM_RUN])
+    refused = bringup_records.capture(service, [SIM_RUN])
     assert not refused.ok and refused.status == "refused" and "simulator" in refused.message
 
 
@@ -287,7 +289,7 @@ def test_capture_of_a_correction_run_writes_the_switch_and_correction_kinds(stag
     service = world.service(world.bus(CORRECTION_OPEN["scenario"]))
     result = run_case(service, CORRECTION_OPEN)
     assert result.ok and result.run_id is not None and result.run_id.startswith("H"), result.message
-    capture = bringup.capture(service, [result.run_id])
+    capture = bringup_records.capture(service, [result.run_id])
     assert capture.ok, capture.message
     by_kind: dict[str, list[Any]] = {}
     for item in capture.written:
@@ -302,7 +304,7 @@ def test_capture_of_a_correction_run_writes_the_switch_and_correction_kinds(stag
             assert item.parsed and fixture.kind == kind and "hardware capture of run" in fixture.source, item
     corrl = [load_fixture(world.root / item.path).expect for item in by_kind["corrl"]]
     assert any(isinstance(e.get("count"), int) for e in corrl), corrl  # CORRL? ch: the list length before CORRDT?
-    draft = bringup.record(service, "L6", [result.run_id], operator="owner")
+    draft = bringup_records.record(service, "L6", [result.run_id], operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     corr = [m for m in draft.record.measurements if m.quantity == "corr_s"]
     assert corr and corr[0].value is not None and corr[0].unit == "s" and corr[0].method.startswith("run audit")
@@ -316,7 +318,7 @@ def test_capture_of_a_qscv_run_on_the_scuu_writes_its_path_read_back(stages: Vis
     service = world.service(world.bus(QSCV["scenario"]))
     result = run_case(service, QSCV)
     assert result.ok and result.run_id is not None and result.run_id.startswith("H"), result.message
-    capture = bringup.capture(service, [result.run_id])
+    capture = bringup_records.capture(service, [result.run_id])
     assert capture.ok, capture.message
     scuu = [load_fixture(world.root / i.path) for i in capture.written if i.kind == "lrn81"]
     assert scuu and all(f.command == "*LRN? 81" and set(f.expect) == {"7"} for f in scuu), scuu
@@ -332,13 +334,13 @@ def test_capture_of_a_failed_wgfmu_run_writes_the_library_error_string(stages: V
     service = world.service(bus)
     clean = run_case(service, DC_SPOT)
     assert clean.ok and clean.run_id is not None, clean.message
-    draft = bringup.record(service, "L8", [clean.run_id], references=["r_wgfmu=1e5"], operator="owner")
+    draft = bringup_records.record(service, "L8", [clean.run_id], references=["r_wgfmu=1e5"], operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     assert {m.quantity for m in draft.record.measurements} >= {"wgfmu_dc_read_s", "bus_call_s"}
     bus.inject(WgfmuErrorFault(fn="dc_measure_value", code=3050))
     failed = run_case(service, DC_SPOT)
     assert not failed.ok and failed.run_id is not None and "3050" in failed.message, failed.message
-    capture = bringup.capture(service, [failed.run_id])
+    capture = bringup_records.capture(service, [failed.run_id])
     assert capture.ok, capture.message
     (error,) = [load_fixture(world.root / i.path) for i in capture.written if i.kind == "wgfmu_error"]
     assert error.command == "WGFMU_dcmeasureValue" and error.body.startswith("firmware error 3050")

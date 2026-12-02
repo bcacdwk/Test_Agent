@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import load_yaml
+from b1500_test_agent.deploy.sync_harness import SOURCE_DIR
 from b1500_test_agent.devtools.skills.budgets import CARD_MAX_LINES, check_budget
 from b1500_test_agent.devtools.skills.citations import CANONICAL
 from b1500_test_agent.devtools.skills.common import (
@@ -52,7 +53,6 @@ from b1500_test_agent.devtools.skills.common import (
 from b1500_test_agent.devtools.skills.links import exists_exact
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, norm_title
 from b1500_test_agent.devtools.skills.params import check_param_row, param_rows
-from b1500_test_agent.devtools.sync_harness import SOURCE_DIR
 from b1500_test_agent.driver.flex import CLCORR_DEFAULT_FREQS_HZ
 from b1500_test_agent.models.recipe import FUNCTION_MODULE_TYPES, Recipe
 from b1500_test_agent.models.results import PlanValidation

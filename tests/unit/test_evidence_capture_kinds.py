@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.bringup import FORMAT_PAGES, fixture_text
+from b1500_test_agent.bringup.records import FORMAT_PAGES, fixture_text
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.cmu_data import parse_correction_data
 from b1500_test_agent.models.audit import AuditEvent

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools import harness_versions, update
+from b1500_test_agent.deploy import harness_versions, update
 from b1500_test_agent.devtools.acceptance import infra
 
 FAKE = Path(__file__).with_name("fake_tools.py")

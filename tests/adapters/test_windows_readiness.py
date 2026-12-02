@@ -42,7 +42,7 @@ import b1500_test_agent
 from b1500_test_agent import fsio
 from b1500_test_agent.adapters import streams
 from b1500_test_agent.adapters.cli import app, main
-from b1500_test_agent.devtools import doctor
+from b1500_test_agent.deploy import doctor
 from b1500_test_agent.models.recipe import ParamSpec
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.builtin.common import param_problem
@@ -212,7 +212,7 @@ def test_windows_only_modules_are_imported_lazily_with_a_fallback() -> None:
                 problems.append(f"{rel}:{line}: {module} must be imported inside a function with an ImportError "
                                 "fallback")
     assert not problems, "\n".join(problems)
-    found = windows_only_imports((REPO_ROOT / "src/b1500_test_agent/devtools/doctor.py").read_text(encoding="utf-8"))
+    found = windows_only_imports((REPO_ROOT / "src/b1500_test_agent/deploy/doctor.py").read_text(encoding="utf-8"))
     assert [(module, inside, guarded) for _, module, inside, guarded in found] == [("winreg", True, True)]
 
 

@@ -47,7 +47,7 @@ The eight layers of the owner's design deck and where they live:
 ```text
 L8 Agent           Codex CLI / Claude Code          AGENTS.md, CLAUDE.md, harness config (generated per machine)
 L7 Skills + rules  b1500-test/-debug/-bringup       .agents/skills/  rules/  config/*.example  manuals/ (corpus)
-L6 MCP + CLI       10 tools, `b1500` CLI            service/  adapters/{mcp_server.py, cli/}  bringup.py
+L6 MCP + CLI       10 tools, `b1500` CLI            service/  adapters/{mcp_server.py, cli/}  bringup/
 L5 Analysis        quality, extraction, plots       analysis/  archive/
 L4 Transaction     recipes, kinds, lock, cleanup    catalog/  recipes/  session/
 L3 Driver          FLEX builders, guard, parser     driver/ (flex/ = the only FLEX text, ops/ per family, wgfmu.py)

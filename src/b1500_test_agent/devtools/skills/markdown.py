@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from b1500_test_agent.config import load_yaml
-from b1500_test_agent.devtools.sync_harness import frontmatter_end, normalize_text
+from b1500_test_agent.deploy.sync_harness import frontmatter_end, normalize_text
 
 # == Markdown =========================================================================================================
 

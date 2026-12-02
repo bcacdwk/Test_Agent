@@ -10,7 +10,7 @@ import warnings
 import pytest
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.devtools import budget
+from b1500_test_agent.deploy import budget
 from b1500_test_agent.models.plan import RuleFinding
 from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET, approx_tokens

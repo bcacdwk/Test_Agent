@@ -37,9 +37,11 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent import bringup, bringup_steps
-from b1500_test_agent.bringup_ledger import effective_kind, load_steps
-from b1500_test_agent.bringup_verify import StepArgs
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup.ledger import effective_kind, load_steps
+from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.models.validation import StepDone, StepSpec
@@ -311,7 +313,7 @@ class Rehearsal(ABC):
         drafts: list[str] = []
         if "station" in spec.config:
             self.land("lab_station")
-            proposal = bringup.propose_station(self.service)
+            proposal = bringup_station.propose_station(self.service)
             assert proposal.ok and proposal.path is not None, proposal.message
             drafts.append(proposal.path)
         for item in PROPOSALS.get(spec.id, ()):
@@ -470,11 +472,11 @@ class SimRehearsal(Rehearsal):
         for the stage's ``S...`` runs, so the step is recorded as rehearsed (never written by hand) with the runs a
         capture named."""
         if spec.verify == "record":
-            refused = bringup.record(self.service, spec.group, self.stage_runs(spec.group), operator=OWNER)
+            refused = bringup_records.record(self.service, spec.group, self.stage_runs(spec.group), operator=OWNER)
             named: list[str] = []
         else:
             named = [s for s in self.capture_sources(spec, fresh=False) if s != "probe"]
-            refused = bringup.capture(self.service, named or ["probe"])
+            refused = bringup_records.capture(self.service, named or ["probe"])
         assert refused.status == "refused" and not refused.ok, f"{spec.id}: {refused.message}"
         self.refusals.append(f"{spec.id}: {refused.message}")
         return {"runs": tuple(named)}

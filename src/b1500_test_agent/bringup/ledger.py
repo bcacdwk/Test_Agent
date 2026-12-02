@@ -1,13 +1,14 @@
 """Bring-up step sequence and step ledger, the base of ``b1500 bringup next | done | check`` (v2.1 plan §4.1).
 
-Imports only ``models`` (layering test). Holds the stage-file readers (``frontmatter``, ``load_stage``,
-``load_record``, the numbered items of a stage file; ``bringup.load_stage`` and ``bringup.load_record`` are these),
-the loader of
+Imports only ``models`` and ``fsio``, the end of the package's chain (layering test). Holds the stage-file readers
+(``frontmatter``, ``load_stage``, ``load_record``, the numbered items of a stage file), the loader of
 ``.agents/skills/b1500-bringup/steps.yaml`` (``StepsFile``), the ledger file and ``State``, the ledger read against
-the sequence. The verbs are ``bringup_steps.py``, the verifiers ``bringup_verify.py``.
+the sequence. The verbs are ``steps.py``, the verifiers ``verify.py``.
 
-**Ledger.** ``<data>/state/bringup/ledger-<backend>.jsonl``, one ``LedgerEntry`` per ``done`` call, appended under a
-lock file (``O_EXCL``, portable) and flushed to the disk (``fsync``) before ``done`` reports it: each entry's
+**Ledger.** ``<data>/state/bringup/ledger-<backend>.jsonl``, one ``LedgerEntry`` per ``done`` call, appended under an
+inter-process file lock (``filelock`` on ``<ledger>.lock``; the operating system releases it when the holder dies,
+so a writer killed mid-append leaves no lock that blocks the next one) and flushed to the disk (``fsync``) before
+``done`` reports it: each entry's
 ``sha256`` covers the entry and ``prev_sha256`` names the previous one (the first names ``GENESIS_SHA256``), so a
 hand edit, a removed or an inserted line shows (``read_ledger`` stops at the first such line). The hash covers the
 line's JSON object as stored, not the ``LedgerEntry`` schema (``models/validation.py``, ledger hashes):
@@ -39,7 +40,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -47,6 +47,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+import filelock
 import yaml
 from pydantic import ValidationError
 
@@ -74,7 +75,7 @@ from b1500_test_agent.models.validation import (
 BREAK = timedelta(hours=12)
 """A session ends after this long without a ledger entry (a night; a long run during the day does not end it)."""
 LOCK_TIMEOUT_S = 10.0
-LOCK_STALE_S = 120.0
+"""How long an append or a repair waits for the ledger lock (``TimeoutError`` after that; nothing written)."""
 
 # == stage files and records ==========================================================================================
 
@@ -223,28 +224,18 @@ def read_ledger(path: Path) -> Ledger:
 
 @contextmanager
 def _locked(path: Path) -> Iterator[None]:
-    """An exclusive lock file next to the ledger (``O_EXCL``, portable); a lock older than ``LOCK_STALE_S`` is
-    taken over."""
-    lock = path.with_name(path.name + ".lock")
-    deadline = time.monotonic() + LOCK_TIMEOUT_S
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except FileExistsError:
-            try:
-                if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
-                    lock.unlink(missing_ok=True)
-                    continue
-            except OSError:
-                pass
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"the ledger lock {lock.name} is held by another process") from None
-            time.sleep(0.05)
+    """The ledger's inter-process lock ``<ledger>.lock`` (``filelock``: ``fcntl.flock`` on POSIX, ``msvcrt.locking``
+    on Windows), held for the block. A lock file left by a killed writer is free (the operating system released its
+    lock), so it never blocks; a lock held by a live process for ``LOCK_TIMEOUT_S`` raises ``TimeoutError``."""
+    lock = filelock.FileLock(path.with_name(path.name + ".lock"), timeout=LOCK_TIMEOUT_S, fallback_to_soft=False)
+    try:
+        lock.acquire()
+    except filelock.Timeout:
+        raise TimeoutError(f"the ledger lock {path.name}.lock is held by another process") from None
     try:
         yield
     finally:
-        lock.unlink(missing_ok=True)
+        lock.release()
 
 
 def append_entry(path: Path, build: Callable[[int, str], LedgerEntry]) -> LedgerEntry:

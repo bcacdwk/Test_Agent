@@ -44,12 +44,15 @@ import yaml
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from b1500_test_agent import bringup, bringup_steps, bringup_verify
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli_core
-from b1500_test_agent.bringup_ledger import BREAK, append_entry, ledger_path, make_entry, read_ledger
-from b1500_test_agent.bringup_steps import conflicts, plan_batch
-from b1500_test_agent.bringup_verify import Refused, StepArgs
+from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup import verify as bringup_verify
+from b1500_test_agent.bringup.ledger import BREAK, append_entry, ledger_path, make_entry, read_ledger
+from b1500_test_agent.bringup.steps import conflicts, plan_batch
+from b1500_test_agent.bringup.verify import Refused, StepArgs
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.common import Lint
 from b1500_test_agent.devtools.skills.stages import check_bringup, check_steps
@@ -143,7 +146,7 @@ def test_an_inventory_fail_is_expected_before_the_adoption_and_fails_the_check_a
     assert a3.entry is not None and a3.entry.verdict == "pass"
     early = bringup_steps.done(service, "L0.A5", StepArgs(probe="latest"))  # the inventory check before the adoption
     assert early.entry is not None and early.entry.verdict == "fail" and "FAIL lines inventory" in early.entry.reason
-    proposal = bringup.propose_station(service)
+    proposal = bringup_station.propose_station(service)
     assert proposal.ok and proposal.path is not None and not proposal.matches_local
     walker.done(["L0.A4"], walker.args(STEPS.get("L0.A4"), drafts=(proposal.path,)))  # type: ignore[arg-type]
     walker.done(["L0.P2"], walker.args(STEPS.get("L0.P2"), **walker.do_config(STEPS.get("L0.P2"))))  # type: ignore[arg-type]
@@ -258,7 +261,7 @@ def test_a_break_without_the_end_steps_leaves_them_owed_until_recorded_or_waived
     assert shown.owed == ["E1", "E3"] and shown.message.startswith("SIMULATED the session of ")
     waive = "or the human waives it: uv run b1500 bringup done E1 --waive"
     assert any(step.startswith(waive) for step in shown.next_steps)
-    status = bringup.bringup_status(service)
+    status = bringup_station.bringup_status(service)
     assert status.owed == ["E1", "E3"] and any("owed by the session of" in step for step in status.next_steps)
     checked = bringup_steps.check(service)
     assert not checked.ok and [(g.step, g.owed) for g in checked.gaps] == [("E1", True), ("E3", True)]
@@ -325,7 +328,7 @@ def test_a_lost_ledger_keeps_the_stages_its_reviewed_records_sign(lab: VisaWorld
     assert shown.step is not None and shown.step.id == "L0.P1", shown.message
     assert shown.progress["S0"] == "15/15"
     walker.step("L0.P1")
-    status = {s.stage: s.state for s in bringup.bringup_status(walker.service).stages}
+    status = {s.stage: s.state for s in bringup_station.bringup_status(walker.service).stages}
     assert status["S0"] == "signed"
     checked = bringup_steps.check(walker.service, "S0")
     assert checked.ok and any("passed by reviewed records in validation/hw/" in note for note in checked.notes)
@@ -348,7 +351,7 @@ def test_a_status_only_recipe_edit_still_drafts_older_runs(lab: VisaWorld, tmp_p
     assert text.count("\nstatus: sim_validated\n") == 1
     path.write_text(text.replace("\nstatus: sim_validated\n", "\nstatus: draft\n"), encoding="utf-8")
     edited = lab.service(lab.bus(CONTACT["scenario"]), registry=RecipeRegistry.load(recipes, repo_root=REPO_ROOT))
-    draft = bringup.record(edited, "L2", [result.run_id], operator="owner")
+    draft = bringup_records.record(edited, "L2", [result.run_id], operator="owner")
     assert draft.ok and draft.record is not None, draft.message
     assert draft.record.recipe_sha256 == entry.definition_sha256
 
@@ -359,7 +362,7 @@ def test_records_keep_the_serial_only_as_its_sha256(lab: VisaWorld) -> None:
     service = lab.service(bus)
     result = run_case(service, CONTACT)
     assert result.run_id is not None, result.message
-    draft = bringup.record(service, "L2", [result.run_id], operator="owner")
+    draft = bringup_records.record(service, "L2", [result.run_id], operator="owner")
     assert draft.ok and draft.record is not None and draft.path is not None, draft.message
     station = draft.record.station
     assert station.idn == "Keysight Technologies,B1500A,0,A.06.02.2023.0401"
@@ -427,7 +430,7 @@ def test_evidence_removed_in_review_is_a_disposition_not_a_gap(lab: VisaWorld) -
     service = lab.service(lab.bus(CONTACT["scenario"]))
     runs = [run_case(service, CONTACT).run_id for _ in range(2)]
     assert all(r is not None for r in runs)
-    captured = bringup.capture(service, runs)  # type: ignore[arg-type]
+    captured = bringup_records.capture(service, runs)  # type: ignore[arg-type]
     assert captured.ok and captured.folder is not None
     folders = [f"{captured.folder}/{run}" for run in runs]
     bundle = service.config.get()

@@ -39,7 +39,7 @@ def as_human(monkeypatch: pytest.MonkeyPatch) -> None:
     ``config adopt``): an interactive terminal through the ``is_interactive`` seam of ``adapters/cli/core.py`` and no
     agent session marker in the environment (the suite may run inside a harness session, CI runs without one)."""
     from b1500_test_agent.adapters.cli import core
-    from b1500_test_agent.devtools.update import agent_markers
+    from b1500_test_agent.deploy.update import agent_markers
 
     monkeypatch.setattr(core, "is_interactive", lambda: True)
     for name in agent_markers(os.environ):

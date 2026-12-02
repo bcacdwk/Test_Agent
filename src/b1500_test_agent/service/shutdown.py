@@ -36,7 +36,7 @@ shutdown and, in the same hold of the instrument lock, the clear of the latch it
 unchanged: no transaction of the resource runs in between, and a latch that changed meanwhile stays), and the
 read-only ``b1500 lock status``, ``b1500 doctor --probe`` and the inventory reading of ``b1500 bringup
 propose-station`` (``service/probe.py``, blueprint v2 7.1); ``call`` runs the other bring-up helpers (``b1500
-bringup status | capture | record``, ``bringup.py``) through the same plumbing.
+bringup status | capture | record``, ``bringup/``) through the same plumbing.
 """
 
 from __future__ import annotations

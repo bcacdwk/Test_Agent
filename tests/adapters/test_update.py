@@ -22,9 +22,9 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
-from b1500_test_agent.devtools import harness, update
-from b1500_test_agent.devtools.doctor import DoctorCheck
-from b1500_test_agent.devtools.update import UpdateContext, UpdateReport
+from b1500_test_agent.deploy import harness, update
+from b1500_test_agent.deploy.doctor import DoctorCheck
+from b1500_test_agent.deploy.update import UpdateContext, UpdateReport
 from tests.adapters.stations import WINDOWS, Station, make_station, wrapper
 
 

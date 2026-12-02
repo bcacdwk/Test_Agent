@@ -8,7 +8,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.devtools.budget import TokenCounter
+from b1500_test_agent.deploy.budget import TokenCounter
+from b1500_test_agent.deploy.sync_harness import SKILL_FILE, SOURCE_DIR
 from b1500_test_agent.devtools.skills.budgets import (
     CARD_MAX_LINES,
     DEBUG_MAX_LINES,
@@ -52,7 +53,6 @@ from b1500_test_agent.devtools.skills.layout import check_skill_front, skill_fil
 from b1500_test_agent.devtools.skills.links import check_links
 from b1500_test_agent.devtools.skills.markers import check_markers
 from b1500_test_agent.devtools.skills.stages import check_bringup, check_steps, missing_stage_notes, steps_note
-from b1500_test_agent.devtools.sync_harness import SKILL_FILE, SOURCE_DIR
 from b1500_test_agent.manuals.catalog import ManualError, load_catalog
 from b1500_test_agent.paths import find_repo_root
 

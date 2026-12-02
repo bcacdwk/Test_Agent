@@ -481,7 +481,7 @@ set was applied once by the orchestrator, exactly as written here, with the shel
 the doctor lines at WP21.9, OD30-7 before WP30.25, which committed it); the applied diffs are logged in
 `docs/design/progress.md` (WP6.1, WP21.5 and WP21.9 rows) and `docs/design/progress-v3.md` (WP30.25 row).
 `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check that the files carry these lines
-(`devtools/harness.py`), and
+(`deploy/harness.py`), and
 `tests/adapters/test_harness_permissions.py` asserts the applied state. Nobody adds other lines without a new owner
 decision.
 

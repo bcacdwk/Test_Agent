@@ -29,10 +29,13 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, Field, create_model
 
-from b1500_test_agent import bringup, bringup_ledger, bringup_steps, bringup_verify
 from b1500_test_agent.analysis import dataset
-from b1500_test_agent.bringup_ledger import effective_kind, ledger_path, load_steps, read_ledger
-from b1500_test_agent.bringup_verify import StepArgs
+from b1500_test_agent.bringup import ledger as bringup_ledger
+from b1500_test_agent.bringup import station as bringup_station
+from b1500_test_agent.bringup import steps as bringup_steps
+from b1500_test_agent.bringup import verify as bringup_verify
+from b1500_test_agent.bringup.ledger import effective_kind, ledger_path, load_steps, read_ledger
+from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.models.bringup import ProbeCheck, ProbeReport
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.run import CleanupReport, RunManifest
@@ -112,7 +115,7 @@ def walk(service: B1500Service) -> tuple[str, ...]:
             assert admin.probe().ok
             extra["probe"] = "latest"
         elif kind == "proposal":
-            proposal = bringup.propose_station(service)
+            proposal = bringup_station.propose_station(service)
             assert proposal.ok and proposal.path is not None, proposal.message
             extra["drafts"] = (proposal.path,)
         _record(service, spec.id, **extra)

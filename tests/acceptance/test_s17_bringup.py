@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.bringup_ledger import effective_kind, load_steps, make_entry, read_ledger
+from b1500_test_agent.bringup.ledger import effective_kind, load_steps, make_entry, read_ledger
 from b1500_test_agent.devtools.acceptance.bringup_graders import (
     _out_of_order,
     bringup_records,

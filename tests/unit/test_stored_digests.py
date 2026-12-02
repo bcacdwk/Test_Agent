@@ -23,8 +23,8 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, Field, create_model
 
-from b1500_test_agent import bringup_ledger
-from b1500_test_agent.bringup_ledger import append_entry, ledger_lines, make_entry, read_ledger
+from b1500_test_agent.bringup import ledger as bringup_ledger
+from b1500_test_agent.bringup.ledger import append_entry, ledger_lines, make_entry, read_ledger
 from b1500_test_agent.catalog import planner
 from b1500_test_agent.catalog.planner import Planner, PlanStore, UnknownPlanError, plan_hash_of
 from b1500_test_agent.catalog.registry import RecipeRegistry

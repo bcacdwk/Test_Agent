@@ -18,7 +18,7 @@ from b1500_test_agent.analysis import (
 )
 from b1500_test_agent.analysis.plots import PlotSet, new_figure, plot_iv, save_figure
 from b1500_test_agent.analysis.registry import FAMILIES, AnalysisMethod, methods_for
-from b1500_test_agent.bringup import load_stage
+from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.common import CardFrontmatter
 from b1500_test_agent.devtools.skills.markdown import parse_markdown

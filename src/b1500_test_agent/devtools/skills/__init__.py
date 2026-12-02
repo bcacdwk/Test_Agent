@@ -18,7 +18,7 @@ Checks (problem ``code`` in brackets)
 - Budgets [``budget``]: entry ``SKILL.md`` ≤150 lines and ≤9,000 bytes; ``b1500-debug/SKILL.md`` ≤100 lines;
   ``b1500-bringup/SKILL.md`` ≤120 lines; cards, the card template, the generated index and stage files ≤150 lines;
   ``knowledge/**/*.md`` ≤300 lines; always-loaded text (``AGENTS.md`` + ``CLAUDE.md`` + every skill's frontmatter
-  ``description``) ≤2,500 tokens, counted like ``devtools/budget.py`` (tiktoken ``o200k_base``; with the chars/3.5
+  ``description``) ≤2,500 tokens, counted like ``deploy/budget.py`` (tiktoken ``o200k_base``; with the chars/3.5
   fallback an excess is only a note, because the fallback overestimates).
 - Links [``link``, ``anchor``]: every relative Markdown link or image (inline or reference definition, outside code)
   in a skill file resolves, with exact case, to a file or folder inside **that** skill folder; absolute paths are

@@ -55,7 +55,8 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, Field
 
-from b1500_test_agent.devtools import harness_versions, update
+from b1500_test_agent.deploy import harness_versions, update
+from b1500_test_agent.deploy.harness_versions import LABELS, HarnessName, Installed
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.contract import Surface, check_contract
 from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, SESSION_FILE, TRANSCRIPTS_DIR, load_evidence
@@ -63,7 +64,6 @@ from b1500_test_agent.devtools.acceptance.graders import SessionGrade
 from b1500_test_agent.devtools.acceptance.report import scenario_verdict
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, scenario_files
 from b1500_test_agent.devtools.acceptance.transcripts import Usage, sanitize_lines
-from b1500_test_agent.devtools.harness_versions import LABELS, HarnessName, Installed
 
 TierName = Literal["T0", "T1", "T2", "T3"]
 TierVerdict = Literal["PASS", "FAIL", "INFRA_STOP"]

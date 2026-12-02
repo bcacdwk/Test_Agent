@@ -10,7 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.devtools import harness, mcp_smoke
+from b1500_test_agent.deploy import harness, mcp_smoke
 from b1500_test_agent.service import TOOL_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]

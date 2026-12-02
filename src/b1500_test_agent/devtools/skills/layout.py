@@ -8,9 +8,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from b1500_test_agent.deploy.sync_harness import GENERATED_LINE, scan_tree
 from b1500_test_agent.devtools.skills.common import Lint, SkillFrontmatter, validation_messages
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc
-from b1500_test_agent.devtools.sync_harness import GENERATED_LINE, scan_tree
 
 
 def check_skill_front(lint: Lint, doc: MarkdownDoc, skill: str) -> SkillFrontmatter | None:

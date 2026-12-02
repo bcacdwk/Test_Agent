@@ -36,6 +36,7 @@ from pydantic import Field
 from b1500_test_agent.analysis.dataset import load_run, status_column
 from b1500_test_agent.analysis.errors import RunFormatError, RunNotFoundError
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.deploy.sync_harness import SOURCE_DIR
 from b1500_test_agent.devtools.skills.cards import example_frequencies
 from b1500_test_agent.devtools.skills.cases import (
     CASES_DIR,
@@ -48,7 +49,6 @@ from b1500_test_agent.devtools.skills.cases import (
     evaluate_expectation,
 )
 from b1500_test_agent.devtools.skills.common import DEBUG_SKILL, RUNBOOKS_DIR, Lint, LintProblem
-from b1500_test_agent.devtools.sync_harness import SOURCE_DIR
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.models.common import StrictModel

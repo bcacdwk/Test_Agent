@@ -47,9 +47,10 @@ GLOBAL_TOUCHES: tuple[str, ...] = (
     "AGENTS.md", "CLAUDE.md", ".agents/skills/b1500-test/SKILL.md", ".claude/settings.json", ".codex/rules/**",
     "config/harness/codex.config.toml", "config/harness/mcp.json", "scripts/hooks/**",
     "src/b1500_test_agent/adapters/mcp_server.py",
-    "src/b1500_test_agent/devtools/harness.py", "src/b1500_test_agent/devtools/acceptance/runner.py",
+    "src/b1500_test_agent/deploy/harness.py", "src/b1500_test_agent/devtools/acceptance/runner.py",
     "src/b1500_test_agent/devtools/acceptance/infra.py",
-    "src/b1500_test_agent/devtools/acceptance/harnesses.py", "src/b1500_test_agent/devtools/acceptance/approver.py",
+    "src/b1500_test_agent/devtools/acceptance/harnesses.py", "src/b1500_test_agent/deploy/trust.py",
+    "src/b1500_test_agent/devtools/acceptance/approver.py",
     "src/b1500_test_agent/devtools/acceptance/scenario.py", "config/policy.example.yaml",
 )  # fmt: skip
 """Files every session depends on (always-loaded instructions, entry skill, permission and harness wiring, the tool

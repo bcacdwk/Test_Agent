@@ -7,20 +7,31 @@ the loader of
 the sequence. The verbs are ``bringup_steps.py``, the verifiers ``bringup_verify.py``.
 
 **Ledger.** ``<data>/state/bringup/ledger-<backend>.jsonl``, one ``LedgerEntry`` per ``done`` call, appended under a
-lock file (``O_EXCL``, portable): each entry's ``sha256`` covers the entry and ``prev_sha256`` names the previous one
-(the first names ``GENESIS_SHA256``), so a hand edit, a removed or an inserted line shows (``read_ledger`` stops at
-the first such line). The hash covers the line's JSON object as stored, not the ``LedgerEntry`` schema
-(``models/validation.py``, ledger hashes): ``append_entry`` writes only a line that verifies as written, and
-``read_ledger`` splits the file at ``\\n`` only (``ledger_lines``). The simulator ledger is a different file: it
-never signs a hardware stage.
+lock file (``O_EXCL``, portable) and flushed to the disk (``fsync``) before ``done`` reports it: each entry's
+``sha256`` covers the entry and ``prev_sha256`` names the previous one (the first names ``GENESIS_SHA256``), so a
+hand edit, a removed or an inserted line shows (``read_ledger`` stops at the first such line). The hash covers the
+line's JSON object as stored, not the ``LedgerEntry`` schema (``models/validation.py``, ledger hashes):
+``append_entry`` writes only a line that verifies as written (after closing a complete last line that lost its
+``\\n``), and ``read_ledger`` splits the file's bytes at ``\\n`` only and decodes each line on its own
+(``ledger_lines``). A final line that does not parse (a power cut during an append) is a ``torn`` tail: only the
+human drops it, with ``b1500 bringup check --repair-tail`` in their own terminal (``drop_torn_tail``: the line is
+shown first and kept in a side file; every earlier line and the chain stay as they are). The simulator ledger is a
+different file: it never signs a hardware stage.
 
 **Sequence** (``State``). Session 0 is the deployment group ``D``; afterwards every session starts with ``R1``… and
-ends with ``E1``… (a session ends when its end steps passed, or after ``BREAK`` without an entry). The next step is
-the first deployment step without a pass; then the end steps once one is recorded in the session; then the start
-steps the session lacks; then the ``reconfirm`` steps of the current stage passed in an earlier session; then the
-first stage step without a passing latest entry (it stays there after a ``fail``). Review steps ``<stage>.R`` never
-block: they are awaiting review. A stage step can be recorded only after the deployment, the earlier stages and the
-session start are complete (``State.order_problem``).
+ends with ``E1``… (a session ends when its end steps passed, or after ``BREAK`` without an entry). A session that
+ended with a break (and holds more than deployment steps) **owes** the end steps it lacks (``State.owed``): a later
+passing entry of that end step, or the human's waiver (``verify: waiver``), settles it; recorded before the current
+session has an entry of its own it only closes the earlier session (it starts no end of the current one), recorded
+later it also counts for the current session's end. Until then ``bringup check`` reports a gap. The next step is the
+first deployment step without a pass; then, before the current session has an entry of its own, the owed end steps;
+then the end steps once one is recorded in the session; then the start steps the session lacks; then the
+``reconfirm`` steps of the current stage passed in an earlier session; then the first stage step without a passing
+latest entry (it stays there after a ``fail``). Review steps ``<stage>.R`` never block: they are awaiting review. A
+stage step can be recorded only after the deployment, the earlier stages and the session start are complete, and not
+after a ``reconfirm`` step that is still to be confirmed again (``State.order_problem``). On the hardware ledger a
+stage whose every record is reviewed in ``validation/hw/`` counts the steps its records list (``signed_steps``): a
+lost ledger does not unsign it.
 """
 
 from __future__ import annotations
@@ -32,19 +43,22 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import ValidationError
 
+from b1500_test_agent.fsio import atomic_write
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.validation import (
     GENESIS_SHA256,
     LEDGER_DIR,
     STAGE_FILES_DIR,
+    STAGE_RECORD_PREFIX,
     STEPS_FILE,
+    VALIDATION_DIR,
     EffectiveKind,
     LedgerEntry,
     StageFrontmatter,
@@ -52,6 +66,7 @@ from b1500_test_agent.models.validation import (
     StepSpec,
     ValidationRecord,
     ledger_entry_sha256,
+    reviewed_record_problems,
     stage_file_name,
     step_group,
 )
@@ -153,11 +168,13 @@ def load_steps(repo_root: Path) -> StepsFile:
 @dataclass
 class Ledger:
     """The entries read in order up to the first problem (a line that does not parse, whose ``sha256`` does not
-    match its content or that breaks the chain)."""
+    match its content or that breaks the chain). ``torn``: the problem is the file's final line, which does not parse
+    (``(line number, its text as read)``; ``drop_torn_tail`` removes exactly that line)."""
 
     path: Path
     entries: list[LedgerEntry]
     problems: list[str]
+    torn: tuple[int, str] | None = None
 
 
 def ledger_path(bundle: Any) -> Path:
@@ -175,17 +192,24 @@ def ledger_lines(text: str) -> list[str]:
 def read_ledger(path: Path) -> Ledger:
     """The ledger at ``path`` (module docstring). Each line's hash is checked against the JSON object of the line as
     stored (``ledger_entry_sha256``), not against a dump of the ``LedgerEntry`` model: an entry written before a
-    field was added to the model with a default still verifies, while any changed, removed or added value fails."""
+    field was added to the model with a default still verifies, while any changed, removed or added value fails. The
+    lines are split at ``\\n`` in the file's bytes and each decoded on its own, so a final line torn inside a
+    multi-byte character is reported as that line, not as an unreadable file."""
     entries: list[LedgerEntry] = []
     if not path.is_file():
         return Ledger(path, entries, [])
     previous = GENESIS_SHA256
-    for number, line in enumerate(ledger_lines(path.read_text(encoding="utf-8")), 1):
+    raw_lines = path.read_bytes().split(b"\n")
+    if raw_lines and raw_lines[-1] == b"":
+        raw_lines.pop()
+    for number, raw in enumerate(raw_lines, 1):
         try:
+            line = raw.decode("utf-8")
             stored = json.loads(line)
             entry = LedgerEntry.model_validate(stored)
         except (ValueError, ValidationError) as exc:
-            return Ledger(path, entries, [f"line {number} is not a ledger entry ({type(exc).__name__})"])
+            torn = (number, raw.decode("utf-8", errors="replace")) if number == len(raw_lines) else None
+            return Ledger(path, entries, [f"line {number} is not a ledger entry ({type(exc).__name__})"], torn)
         if entry.sha256 != ledger_entry_sha256(stored):
             return Ledger(path, entries, [(f"line {number} ({entry.step}): its content does not match its sha256 "
                                           "(edited by hand?)")])
@@ -237,9 +261,80 @@ def append_entry(path: Path, build: Callable[[int, str], LedgerEntry]) -> Ledger
         if ledger_entry_sha256(json.loads(line)) != entry.sha256:
             raise ValueError(f"the entry of {entry.step} does not verify as written (its sha256 does not cover its "
                              "content); nothing recorded")
-        with path.open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(line + "\n")
+        data = (line + "\n").encode("utf-8")
+        if path.is_file() and path.stat().st_size:
+            with path.open("rb") as existing:  # a complete last entry whose \n was cut off: close it first
+                existing.seek(-1, os.SEEK_END)
+                if existing.read(1) != b"\n":
+                    data = b"\n" + data
+        with path.open("ab") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())  # on the disk before `done` reports it (a power cut keeps what was reported)
     return entry
+
+
+def drop_torn_tail(path: Path, expected: tuple[int, str], *, now: datetime | None = None) -> Path:
+    """Drop the torn final line ``expected`` (``Ledger.torn``: its number and text) of the ledger at ``path``, under
+    the ledger lock, after reading the file again: raises ``ValueError`` (nothing changed) unless that exact line is
+    still the file's only problem. Every line before it is written back byte for byte (the chain unchanged) and the
+    dropped bytes are kept beside the ledger in ``<ledger>.torn-<UTC>`` (returned). Called only by the human-only
+    ``b1500 bringup check --repair-tail``."""
+    with _locked(path):
+        ledger = read_ledger(path)
+        if ledger.torn != expected:
+            raise ValueError("the ledger changed since its torn last line was shown: nothing was dropped (run the "
+                             "repair again)")
+        raw = path.read_bytes()
+        cut = raw.rstrip(b"\n").rfind(b"\n") + 1
+        stamp = (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+        kept = path.with_name(f"{path.name}.torn-{stamp}")
+        atomic_write(kept, raw[cut:])
+        atomic_write(path, raw[:cut])
+        if read_ledger(path).problems:  # cannot happen: every line before the torn one verified above
+            atomic_write(path, raw)
+            raise ValueError("the ledger does not verify without its last line: restored as it was")
+    return kept
+
+
+def signed_steps(repo_root: Path, steps: StepsFile) -> frozenset[str]:
+    """The stage steps that reviewed records stand for: for every stage whose every record (``record_keys``) is a
+    valid reviewed record in ``validation/hw/``, the steps its records list as passed (schema version 2) and the
+    steps that come with or after the drafting (``StepSpec.after_drafting``, the review step included). The hardware
+    ledger counts them as passed (``State.signed``), so a lost or re-created ledger does not unsign a stage."""
+    folder = Path(repo_root).joinpath(*VALIDATION_DIR)
+    found: set[str] = set()
+    for stage, specs in steps.stages.items():
+        front = load_stage(repo_root, stage)[1]
+        if front is None:
+            continue
+        listed: set[str] = set()
+        for key in front.record_keys():
+            name = f"{key or STAGE_RECORD_PREFIX + stage.lower()}.yaml"
+            try:
+                record = load_record(folder / name)
+            except ValueError:
+                break
+            if reviewed_record_problems(record, name) or record.stage != stage:
+                break
+            listed |= {s.step for s in record.steps if s.verdict == "pass"}
+        else:
+            found |= listed | {s.id for s in specs if s.after_drafting}
+    return frozenset(found)
+
+
+def preceding_landing(steps: StepsFile, spec: StepSpec, backend: Backend) -> StepSpec | None:
+    """The landing a run step's runs start after: the human's physical step (``<stage>.P<n>``) nearest before ``spec``
+    in its stage that ``backend`` requires and that sets the device up, a configuration adoption (verify ``config``)
+    or a step confirmed again after a break (``reconfirm``: the landing the ledger expects). A physical step that acts
+    on the step's own runs (a drill: Ctrl-C, ``b1500 shutdown``, a kill, a closed session) is neither. ``None``: no
+    landing before it in its stage."""
+    specs = steps.stages.get(spec.group, [])
+    if spec not in specs:
+        return None
+    before = specs[:specs.index(spec)]
+    return next((s for s in reversed(before) if ".P" in s.id and (s.verify == "config" or s.reconfirm)
+                 and effective_kind(s, backend) is not None), None)
 
 
 def make_entry(seq: int, prev: str, **fields: Any) -> LedgerEntry:
@@ -262,37 +357,72 @@ def effective_kind(spec: StepSpec, backend: Backend) -> EffectiveKind | None:
 
 @dataclass
 class State:
-    """The ledger read against the sequence: latest entry per step overall and in the current session."""
+    """The ledger read against the sequence: latest entry per step overall and in the current session, the end steps
+    owed by earlier sessions (``owed``: step id -> UTC date of the session that owes it) and the steps reviewed
+    records stand for (``signed``, hardware ledger only: ``signed_steps``)."""
 
     steps: StepsFile
     backend: Backend
     entries: list[LedgerEntry]
     now: datetime
+    signed: frozenset[str] = frozenset()
     session_start: int = 0
     latest: dict[str, LedgerEntry] = field(default_factory=dict)
     session: dict[str, LedgerEntry] = field(default_factory=dict)
+    owed: dict[str, str] = field(default_factory=dict)
+    settling: frozenset[int] = frozenset()
+    """Indexes of the entries that settled an owed end step before their session had an entry of its own (they only
+    close the earlier session)."""
 
     def __post_init__(self) -> None:
-        ends = {s.id for s in self.steps.session_end if self.required(s)}
-        start = 0
-        for index, entry in enumerate(self.entries):
-            if index and entry.ts - self.entries[index - 1].ts > BREAK:
-                start = max(start, index)
-            if ends and entry.step in ends and ends <= {e.step for e in self.entries[start:index + 1]
-                                                        if e.verdict == "pass"}:
-                start = index + 1
-        if self.entries and self.now - self.entries[-1].ts > BREAK:
-            start = len(self.entries)
+        ends = [s.id for s in self.steps.session_end if self.required(s)]
+        need = set(ends)
+        entries = self.entries
+        owed: dict[str, str] = {}
+        settling: set[int] = set()
+
+        def close(begin: int, stop: int) -> None:  # entries[begin:stop] ended with a break: what end steps it lacks
+            own = [entries[i] for i in range(begin, stop) if i not in settling]
+            if not need or not any(step_group(e.step) != "D" for e in own):
+                return
+            passed = {e.step for e in own if e.verdict == "pass"}
+            day = own[-1].ts.astimezone(UTC).date().isoformat()
+            for step in ends:
+                if step not in passed:
+                    owed.setdefault(step, day)
+
+        start = own = 0  # own: entries of the current session that are its own (no settling entry)
+        for index, entry in enumerate(entries):
+            if index and entry.ts - entries[index - 1].ts > BREAK:
+                if start < index:
+                    close(start, index)
+                start, own = index, 0
+            if entry.verdict == "pass" and entry.step in owed:
+                del owed[entry.step]
+                if not own:  # before the session's own entries: it closes the earlier session only
+                    settling.add(index)
+                    continue
+            own += 1
+            if need and entry.step in need and need <= {entries[i].step for i in range(start, index + 1)
+                                                        if i not in settling and entries[i].verdict == "pass"}:
+                start, own = index + 1, 0
+        if entries and self.now - entries[-1].ts > BREAK:
+            if start < len(entries):
+                close(start, len(entries))
+            start = len(entries)
         self.session_start = start
-        self.latest = {e.step: e for e in self.entries}
-        self.session = {e.step: e for e in self.entries[start:]}
+        self.owed = {step: owed[step] for step in ends if step in owed}
+        self.settling = frozenset(settling)
+        self.latest = {e.step: e for e in entries}
+        self.session = {e.step: e for i, e in enumerate(entries[start:], start) if i not in settling}
 
     def required(self, spec: StepSpec) -> bool:
         return effective_kind(spec, self.backend) is not None
 
     def passed(self, spec: StepSpec) -> bool:
+        """The latest entry of ``spec`` passed, or reviewed records stand for it (``signed``)."""
         entry = self.latest.get(spec.id)
-        return entry is not None and entry.verdict == "pass"
+        return (entry is not None and entry.verdict == "pass") or spec.id in self.signed
 
     def passed_in_session(self, spec: StepSpec) -> bool:
         entry = self.session.get(spec.id)
@@ -324,11 +454,13 @@ class State:
         return [s for s in before if s.reconfirm and self.required(s) and self.passed(s)
                 and not self.passed_in_session(s)]
 
-    def next(self) -> tuple[StepSpec | None, Literal["open", "failed", "reconfirm"]]:
+    def next(self) -> tuple[StepSpec | None, Literal["open", "failed", "reconfirm", "owed"]]:
         """The next step and why (module docstring)."""
         opened = self.open_deployment()
         if opened:
             return opened[0], self.state_of(opened[0])
+        if self.owed and not self.session:
+            return next(s for s in self.steps.session_end if s.id in self.owed), "owed"
         ending = any(step_group(step) == "E" for step in self.session)
         groups = (self.steps.session_end, self.steps.session_start) if ending else (self.steps.session_start,)
         for group in groups:
@@ -357,6 +489,11 @@ class State:
         required = [s for s in specs if self.required(s)]
         return f"{sum(passed(s) for s in required)}/{len(required)}"
 
+    def order_index(self, spec: StepSpec) -> tuple[int, int]:
+        """Where a stage step stands in the sequence: (stage position, position in its stage)."""
+        order = list(self.steps.stages)
+        return order.index(spec.group), self.steps.stages[spec.group].index(spec)
+
     def order_problem(self, spec: StepSpec) -> str | None:
         """Why ``spec`` cannot be recorded yet (``None``: it can)."""
         if spec.group == "D":
@@ -377,4 +514,8 @@ class State:
         start = [s.id for s in self.steps.session_start if self.required(s) and not self.passed_in_session(s)]
         if start:
             return f"this session starts with {', '.join(start)} (`uv run b1500 bringup next`)"
+        again = self.reconfirm(self.position())
+        if again and spec not in again and self.order_index(spec) > self.order_index(again[0]):
+            return (f"{', '.join(s.id for s in again)} must be confirmed again after the break first (the human checks "
+                    "the landing; `uv run b1500 bringup next`)")
         return None

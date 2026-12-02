@@ -170,11 +170,13 @@ def test_record_refuses_runs_that_are_not_trustworthy_hardware_evidence(stages: 
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         manifest.update(backend="sim", simulated=True)
         (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    else:
+    else:  # a definition value changed (a comment, status, provenance or card edit leaves the definition digest)
         recipes = tmp_path / "recipes"
         shutil.copytree(REPO_ROOT / "recipes", recipes)
         path = recipes / "basic" / "contact_resistor.yaml"
-        path.write_text("# edited after the run\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
+        assert text.count("\ntitle: ") == 1
+        path.write_text(text.replace("\ntitle: ", "\ntitle: edited after the run, "), encoding="utf-8")
         service = world.service(world.bus(CONTACT["scenario"]),
                                 registry=RecipeRegistry.load(recipes, repo_root=REPO_ROOT))
     result = bringup.record(service, "L2", [run_id])

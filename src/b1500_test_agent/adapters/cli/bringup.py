@@ -12,15 +12,18 @@
 - ``next`` (read-only), ``done STEP [STEP ...] [evidence]``, ``check [STAGE|--all]``: the step sequence of
   ``.agents/skills/b1500-bringup/steps.yaml`` against the step ledger ``<data>/state/bringup/ledger-<backend>.jsonl``
   (``bringup_steps``; v2.1 plan §4.1). ``done`` with several ids records a batch (the steps ``next`` names one after
-  another, each verified and appended on its own; ``next`` prints the batch line). ``done`` runs ``b1500 doctor``
-  itself for a doctor step (``doctor_lines``) and records who ran it: ``agent`` when a harness marker is in the
-  environment (``human_via_agent`` with the human's words; in a batch for the steps that record them), else
-  ``human``.
+  another, each verified and appended on its own; ``next`` prints the batch line); ``--waive`` and ``--dispose`` record
+  a decision of the human with their words (an owed end step waived; evidence removed in review). ``done`` runs
+  ``b1500 doctor`` itself for a doctor step (``doctor_lines``) and records who ran it: ``human`` only in an
+  interactive terminal without a harness marker (``core.human_refusal``, the check of the human-only commands), else
+  ``agent`` (``human_via_agent`` with the human's words; in a batch for the steps that record them).
+- ``check --repair-tail`` (human only: an interactive terminal without a harness marker, else refused before it reads
+  anything; the harness rules deny it to agents too): shows the ledger's torn final line, asks, and drops only that
+  line (``bringup_steps.repair_tail``; its bytes kept beside the ledger, the chain unchanged).
 """
 
 from __future__ import annotations
 
-import os
 from typing import Annotated
 
 import typer
@@ -29,13 +32,13 @@ from b1500_test_agent import bringup, bringup_steps
 from b1500_test_agent.adapters.cli import core
 from b1500_test_agent.adapters.cli.core import JsonOption, emit
 from b1500_test_agent.devtools import doctor
-from b1500_test_agent.devtools.update import agent_markers
 from b1500_test_agent.models.bringup import StationProposal
 from b1500_test_agent.models.validation import (
     BringupStatus,
     CaptureReport,
     LedgerActor,
     LedgerCheck,
+    LedgerRepair,
     NextStep,
     RecordDraft,
     StepDone,
@@ -53,8 +56,10 @@ def doctor_lines() -> list[tuple[str, str, str]]:
 
 
 def actor_of(human: str | None) -> LedgerActor:
-    """``agent`` in a harness session (``human_via_agent`` when it records the human's words), else ``human``."""
-    if not agent_markers(os.environ):
+    """``human`` only in the human's own terminal (interactive, no harness marker: ``core.human_refusal``), else
+    ``agent`` (``human_via_agent`` when it records the human's words): an unset marker alone (``env -u CLAUDECODE``,
+    a pipe) is no human."""
+    if core.human_refusal() is None:
         return "human"
     return "human_via_agent" if human else "agent"
 
@@ -94,6 +99,8 @@ def status_lines(result: BringupStatus) -> list[str]:
                   + (f" ({item.path})" if item.path else "") for item in stage.records]
     if result.next_step:
         lines.append(f"next step: {result.next_step}" + (f" (ledger {result.ledger})" if result.ledger else ""))
+    if result.owed:
+        lines.append(f"owed by an earlier session (it ended with a break): {', '.join(result.owed)}")
     lines += [f"note: {note}" for note in result.notes]
     return lines
 
@@ -197,6 +204,8 @@ def next_lines(result: NextStep) -> list[str]:
         lines += step_lines(result.step)
     if result.reconfirm:
         lines.append(f"confirm again after the break: {', '.join(result.reconfirm)}")
+    if result.owed:
+        lines.append(f"owed by an earlier session (it ended with a break): {', '.join(result.owed)}")
     if result.awaiting_review:
         lines.append(f"awaiting review: {', '.join(result.awaiting_review)}")
     return lines + progress_line(result.progress) + [f"note: {note}" for note in result.notes]
@@ -248,15 +257,24 @@ def done_command(
                                                                             "(repeatable).")] = None,
     human: Annotated[str | None, typer.Option("--human", help="The human's own words in chat, quoted.")] = None,
     by: Annotated[str | None, typer.Option("--by", help="The human's name.")] = None,
+    waive: Annotated[bool, typer.Option("--waive", help="The human waives this end step, which an earlier session "
+                                                        "that ended with a break owes (their words; nothing is "
+                                                        "verified).")] = False,
+    dispose: Annotated[list[str] | None, typer.Option("--dispose", help="A file or fixture folder of the step's last "
+                                                                        "passing entry that the human removed in "
+                                                                        "review (repeatable; their words; the rest "
+                                                                        "is re-verified).")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Verify bring-up step STEP now and record pass or fail in the step ledger (data/state/bringup/, written only by
     this command); a refused call records nothing. Several steps (a batch): each option goes to the step that takes
     it, the human's words to every step that records them; the steps are verified and recorded one by one, in order,
-    and the first failure ends the call."""
+    and the first failure ends the call. With --waive or --dispose (one step): the human's decision, in their
+    words."""
     args = bringup_steps.StepArgs(runs=tuple(run or ()), probe=probe, drafts=tuple(draft or ()),
                                   fixtures=tuple(fixtures or ()),
-                                  observe=tuple(observe or ()), references=tuple(reference or ()), human=human, by=by)
+                                  observe=tuple(observe or ()), references=tuple(reference or ()), human=human, by=by,
+                                  waive=waive, dispose=tuple(dispose or ()))
     result = bringup_steps.done(core.make_service(), tuple(steps), args, actor=actor_of(human), doctor=doctor_lines)
     emit(result, as_json, done_lines(result))
 
@@ -267,17 +285,51 @@ def check_lines(result: LedgerCheck) -> list[str]:
     return lines + progress_line(result.progress) + [f"note: {note}" for note in result.notes]
 
 
+def repair_lines(result: LedgerRepair) -> list[str]:
+    lines = [f"ledger: {result.ledger}"] if result.ledger else []
+    if result.torn is not None:
+        lines.append(f"line {result.line} as read: {result.torn!r}")
+    return lines + ([f"kept in: {result.kept}"] if result.kept else [])
+
+
+def repair_tail_command(as_json: bool) -> None:
+    """``check --repair-tail``: the human's own terminal only; the torn last line shown, the human asked, then
+    dropped (nothing else changes)."""
+    core.refuse_unless_human("bringup check --repair-tail", as_json)
+    service = core.make_service()
+    shown = bringup_steps.repair_preview(service)
+    if shown.torn is None or shown.line is None or not shown.ok:
+        emit(shown, as_json, repair_lines(shown))
+        return
+    for line in [shown.message, *repair_lines(shown)]:
+        typer.echo(line)
+    if not typer.confirm(f"Drop line {shown.line} (only this torn last line; its bytes are kept beside the ledger)?",
+                         default=False):
+        typer.echo("nothing was changed")
+        raise typer.Exit(code=1)
+    result = bringup_steps.repair_tail(service, (shown.line, shown.torn))
+    emit(result, as_json, repair_lines(result))
+
+
 @bringup_app.command("check")
 def check_command(
     stage: Annotated[str | None, typer.Argument(help="Check this stage completely (S0, L0 .. L10).",
                                                 show_default=False)] = None,
     all_stages: Annotated[bool, typer.Option("--all", help="Check the deployment and every stage "
                                                            "completely.")] = False,
+    repair_tail: Annotated[bool, typer.Option("--repair-tail", help="Human only, in your own terminal: show the "
+                                                                    "ledger's torn last line (a write cut short) and "
+                                                                    "drop only that line after you confirm.")] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Re-verify the step ledger against the current files (hash chain, runs, probe records, drafts, fixtures) and
-    list the steps of the scope without a pass; exit 1 on a gap."""
+    """Re-verify the step ledger against the current files (hash chain, runs, probe records, drafts, fixtures, end
+    steps owed by an earlier session) and list the steps of the scope without a pass; exit 1 on a gap."""
     if stage is not None and all_stages:
         raise typer.BadParameter("give a stage or --all, not both")
+    if repair_tail:
+        if stage is not None or all_stages:
+            raise typer.BadParameter("--repair-tail takes no stage and no --all")
+        repair_tail_command(as_json)
+        return
     result = bringup_steps.check(core.make_service(), stage, all_stages=all_stages)
     emit(result, as_json, check_lines(result))

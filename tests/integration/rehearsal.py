@@ -16,8 +16,10 @@ together with their merged evidence options; every step still gets its own verif
   (R-CORR-01) run first on the same landing; a plan of tier ``needs_confirmation`` runs with ``run_confirmed_plan``
   and its own summary (the scripted human consents); asynchronous runs are followed to the end; the cancel drill is
   the abort file another process's ``safe_shutdown`` writes (at a checkpoint, deterministic), the kill drill a run
-  interrupted mid-way. Probes, proposals, doctor lines (injected, as in the integration tests), observations and the
-  session's station checks complete the agent's part.
+  interrupted mid-way (the BTI's by the simulator's ``run_interrupt`` fault, the SPGU and WGFMU drills of L9 by an
+  interrupt at a checkpoint: ``DRILLS``, the extra runs a step's ``outcomes_required`` asks for). Probes, proposals,
+  doctor lines (injected, as in the integration tests), observations and the session's station checks complete the
+  agent's part.
 - **Backends**: ``SimRehearsal`` (the simulator ledger: records and captures are refused by design and the steps
   recorded as rehearsed after the walker saw the refusal) and ``tests/visa_loop/test_bringup_sequence_visa.py``
   (``H...`` runs, drafts, fixtures, adopted configuration and reviews in the test's temporary folders).
@@ -43,6 +45,7 @@ from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.models.validation import StepDone, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.session import AbortFile, Transaction
+from b1500_test_agent.transport.sim.instrument import SimulatedInterrupt
 from tests.integration.helpers import REPO_ROOT, World
 from tests.visa_loop.cases import case_of
 
@@ -61,16 +64,19 @@ Variant = tuple[str, Callable[[dict[str, Any]], None]]
 class Override:
     """How a step runs a recipe differently from its visa-loop case: ``params`` merged into the case's, ``request``
     keys replaced (pin map, DUT profile), another ``scenario`` (a landing), a test-local scenario ``variant`` (name,
-    edit of the scenario data), a cancel ``abort_at`` this checkpoint, ``repeat`` runs of the plan and ``extra``
-    runs of the same recipe with further ``params`` changes."""
+    edit of the scenario data), a cancel ``abort_at`` this checkpoint, a kill ``kill_at`` this checkpoint (the process
+    interrupted), ``repeat`` runs of the plan, ``extra`` runs of the same recipe with further ``params`` changes and
+    ``drills``: further runs of the recipe, each with its own override (a cancel, a kill)."""
 
     params: dict[str, Any] = field(default_factory=dict)
     request: dict[str, Any] = field(default_factory=dict)
     scenario: str | None = None
     variant: Variant | None = None
     abort_at: int | None = None
+    kill_at: int | None = None
     repeat: int = 1
     extra: tuple[dict[str, Any], ...] = ()
+    drills: tuple[Override, ...] = ()
 
 
 def _two_wire(data: dict[str, Any]) -> None:
@@ -110,6 +116,8 @@ OVERRIDES: dict[tuple[str, str], Override] = {
     ("L9.A3", "reliability.bti_sms"): Override(params=BTI_10_MIN, abort_at=1),
     ("L9.A4", "reliability.bti_sms"): Override(params=BTI_10_MIN),
     ("L9.A5", "reliability.bti_sms"): Override(params=BTI_10_MIN, variant=("nmos_bti_kill", _kill_drill)),
+    ("L9.A8", "fefet.endurance"): Override(drills=(Override(abort_at=1), Override(kill_at=1))),
+    ("L9.A10", "fecap.endurance_pund"): Override(drills=(Override(abort_at=1), Override(kill_at=1))),
     ("L9.A11", "generic.smu_sampling"): Override(params={"points": 101}),
     ("L10.A2", "system.zero_check"): Override(params=LONG_ZERO),
 }
@@ -143,6 +151,25 @@ def abort_at_checkpoint(state_dir: Path, k: int) -> Iterator[None]:
             written.append(True)
             AbortFile(state_dir, self._session.transport.resource).request("rehearsal cancel drill", adapter="cli")
         original(self, done, total, phase, rows)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Transaction, "checkpoint", checkpoint)
+        yield
+
+
+@contextmanager
+def interrupt_at_checkpoint(k: int) -> Iterator[None]:
+    """Interrupt the process running a run at its checkpoint ``k``, once (the kill drill of L9: the run ends
+    ``aborted`` after its cleanup; a synchronous run's interrupt reaches the caller, an asynchronous one ends its
+    worker)."""
+    original = Transaction.checkpoint
+    fired: list[bool] = []
+
+    def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
+        original(self, done, total, phase, rows)
+        if done >= k and not fired:
+            fired.append(True)
+            raise SimulatedInterrupt("rehearsal kill drill")
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(Transaction, "checkpoint", checkpoint)
@@ -318,6 +345,8 @@ class Rehearsal(ABC):
             for change in ({}, *override.extra):
                 for _ in range(override.repeat):
                     ids += self.run_recipe(spec, case, override, change)
+            for drill in override.drills:
+                ids += self.run_recipe(spec, case, drill, {})
         return ids
 
     def run_recipe(self, spec: StepSpec, case: dict[str, Any], override: Override,
@@ -339,6 +368,8 @@ class Rehearsal(ABC):
         if override.abort_at is not None:
             with abort_at_checkpoint(self.state_dir, override.abort_at):
                 result = self.execute(validation)
+        elif override.kill_at is not None:
+            result = self.killed(validation, override.kill_at)
         else:
             result = self.execute(validation)
         outcomes = spec.outcomes or ["completed", "completed_with_flags"]
@@ -346,6 +377,22 @@ class Rehearsal(ABC):
             f"{spec.id} {case['recipe_id']}: {result.outcome} {result.message}"
         self.facts[result.run_id] = (case["recipe_id"], str(result.outcome))
         return [*ids, result.run_id]
+
+    def killed(self, validation: Any, k: int) -> RunSummary:
+        """Run ``validation``'s plan and interrupt its process at checkpoint ``k`` (``interrupt_at_checkpoint``): the
+        run as archived (``aborted``)."""
+        before = {r.run_id for r in self.service.list_runs(limit=50).runs}
+        with interrupt_at_checkpoint(k):
+            try:
+                return self.execute(validation)
+            except KeyboardInterrupt:  # a synchronous run: the interrupt reaches the caller after the run's archive
+                pass
+        listed = self.service.list_runs(limit=50)
+        new = [r for r in listed.runs if r.run_id not in before]
+        assert len(new) == 1 and new[0].outcome is not None, new
+        return RunSummary.model_validate({"ok": False, "status": "error", "backend": listed.backend,
+                                          "simulated": listed.simulated, "run_id": new[0].run_id,
+                                          "outcome": new[0].outcome})
 
     def execute(self, validation: Any) -> RunSummary:
         service = self.service

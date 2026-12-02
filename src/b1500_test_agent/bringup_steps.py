@@ -6,23 +6,32 @@ and ``bringup_verify`` (the verifiers); ``bringup.py`` imports this module for `
 reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration reload, error mapping, one
 ``tool_call`` audit event ``bringup_next``, ``bringup_done`` or ``bringup_check``).
 
-- ``next`` (read-only): the next step (``State.next``) with the stage file's text for a stage step, the expected
-  values of the checks it feeds, the pass rule, the exact ``done`` line and the abort route; the steps to confirm again
-  after a break and the review steps awaiting the human.
+- ``next`` (read-only): the next step (``State.next``) with the stage file's text for a stage step (or its
+  ``steps.yaml`` text while the stage file has no item for it), the expected values of the checks it feeds, the pass
+  rule, the exact ``done`` line and the abort route; the steps to confirm again after a break, the end steps an
+  earlier session owes and the review steps awaiting the human.
 - ``done STEP [STEP ...]``: refused (nothing written) for an unknown step, a step the simulator does not rehearse, a
   step out of order (``State.order_problem``), missing evidence options or missing human words (a human step, or
   ``confirm``); otherwise verified now (``bringup_verify``; on the simulator the step's ``rehearsal`` mode decides the
   kind) and appended as ``pass`` or ``fail`` with the reason; a failure prints the abort route. Several ids are a
   **batch** (``plan_batch``, WP21.14): a first step one ``done`` could record, then the steps ``next`` names one after
   another, within one stage (or the D, R or E steps), each evidence option and ``--observe`` key taken by at most one
-  of them, a run step last, a record step first; each option goes to its step, the human's words (one message
-  confirmed them) to every step that records them. Every step is verified and appended on its own, in order (one
-  entry each, the hash chain unchanged); the first failing step is recorded ``fail`` and ends the call, a step whose
-  evidence is missing ends it unrecorded (the steps before it stay). ``next`` (and ``done``'s next step) shows the
-  batch that can follow (``batch_after``) with its exact line, and the line that ends the session (``end_line``).
-- ``check [STAGE|--all]``: the hash chain, every latest passing entry re-verified against the current files, and the
-  required steps of the scope without a pass (a stage, ``all`` = deployment and every stage, review steps included;
-  by default everything before the next step, which passed by construction). Exit 1 on a gap.
+  of them, a run step last and never with its landing (its runs start after the landing is recorded), a record step
+  first; each option goes to its step, the human's words (one message confirmed them) to every step that records
+  them. Every step is verified and appended on its own, in order (one entry each, the hash chain unchanged); the
+  first failing step is recorded ``fail`` and ends the call, a step whose evidence is missing ends it unrecorded (the
+  steps before it stay). ``next`` (and ``done``'s next step) shows the batch that can follow (``batch_after``) with
+  its exact line, and the line that ends the session (``end_line``). Two decisions of the human are recorded with
+  their words instead of a verification (one step, nothing else in the call): ``--waive`` an end step an earlier
+  session owes (``verify: waiver``), and ``--dispose REF`` the files or fixture folders of a step's last passing entry
+  that the review removed (a disposition entry: the rest is re-verified and pinned again, ``StepEvidence.disposed``).
+- ``check [STAGE|--all]``: the hash chain, every latest passing entry re-verified against the current files, the end
+  steps earlier sessions owe, and the required steps of the scope without a pass (a stage, ``all`` = deployment and
+  every stage, review steps included; by default everything before the next step, which passed by construction).
+  Exit 1 on a gap. ``repair_preview``/``repair_tail`` serve the human-only ``check --repair-tail``: a torn final
+  line (``bringup_ledger.drop_torn_tail``) is shown, then dropped.
+
+On the hardware ledger the steps of stages signed by reviewed records count as passed (``bringup_ledger.signed_steps``).
 
 ``progress`` and ``record_steps`` serve ``b1500 bringup status`` (steps per stage) and ``b1500 bringup record``
 (the ledger entries a draft record embeds, schema version 2).
@@ -31,7 +40,7 @@ reverse. Every verb runs like a tool call (``B1500Admin.call``: configuration re
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -40,12 +49,15 @@ from typing import Any, Literal
 from b1500_test_agent.bringup_ledger import (
     State,
     append_entry,
+    drop_torn_tail,
     effective_kind,
     ledger_path,
     load_stage,
     load_steps,
     make_entry,
+    preceding_landing,
     read_ledger,
+    signed_steps,
     stage_items,
     stage_sections,
 )
@@ -69,6 +81,7 @@ from b1500_test_agent.models.validation import (
     LedgerCheck,
     LedgerEntry,
     LedgerGap,
+    LedgerRepair,
     NextStep,
     RecordStep,
     StageFrontmatter,
@@ -168,13 +181,21 @@ def done_options(spec: StepSpec, kind: str) -> list[str]:
     return parts
 
 
-def rule_text(spec: StepSpec, kind: str, backend: Backend) -> str:
+def rule_text(spec: StepSpec, kind: str, backend: Backend, steps: StepsFile | None = None) -> str:
     text = RULES[kind].format(
         recipes=", ".join(spec.recipes) + (f" (optional: {', '.join(spec.optional)})" if spec.optional else ""),
         ids="H... hardware runs" if backend == "visa" else "S... simulator runs",
         outcomes=" or ".join(spec.outcomes or DEFAULT_OUTCOMES),
         lop=" with LOP? (and a passing positive control)" if backend == "visa" else "",
         config=", ".join(spec.config), must=f"; {', '.join(spec.must_pass)} PASS" if spec.must_pass else "")
+    if kind in ("run", "capture"):
+        text += "".join([f"; on pin map {spec.pin_map}" if spec.pin_map else "",
+                         f"; with {', '.join(f'{k}={v}' for k, v in spec.params.items())}" if spec.params else "",
+                         "".join(f"; at least one run ended {' or '.join(group)}" for group in spec.outcomes_required)])
+    landing = preceding_landing(steps, spec, backend) if steps is not None and kind == "run" else None
+    if kind == "run":
+        text += (f"; started after {landing.id} was recorded" if landing else "") + (
+            "" if spec.reuse else "; runs of their own (a run that is another step's evidence is refused)")
     if spec.keys and kind not in ("observation", "confirm", "refusal"):
         text += f"; plus --observe {', '.join(spec.keys)}"
     if spec.who == "human" and kind != "confirm":
@@ -183,7 +204,7 @@ def rule_text(spec: StepSpec, kind: str, backend: Backend) -> str:
 
 
 def view(spec: StepSpec, kind: str, state: str, repo_root: Path, backend: Backend, *,
-         last_reason: str | None = None, batch: Sequence[StepSpec] = ()) -> StepView:
+         last_reason: str | None = None, batch: Sequence[StepSpec] = (), steps: StepsFile | None = None) -> StepView:
     """The step as ``next`` and ``done`` show it; ``batch``: the steps after it one ``done`` call can record with it
     (``batch_after``)."""
     expected: list[str] = []
@@ -205,13 +226,13 @@ def view(spec: StepSpec, kind: str, state: str, repo_root: Path, backend: Backen
         if item == "R":
             keys = ", ".join(f"{k or 'stage-' + step.group.lower()}" for k in front.record_keys()) if front else ""
             return REVIEW_TEXT.format(stage=step.group, keys=keys or "see the stage file, part 6")
-        return items.get(item, f"(item {item} is not in {name}: uv run b1500 dev lint-skills)")
+        return items.get(item, step.text or f"(item {item} is not in {name}: uv run b1500 dev lint-skills)")
 
     together = [(spec, kind), *((step, effective_kind(step, backend) or "") for step in batch)]
     briefs = [StepBrief(id=step.id, who=step.who, verify=step_kind, text=text_of(step))  # type: ignore[arg-type]
               for step, step_kind in together[1:]]
     return StepView(id=spec.id, group=spec.group, who=spec.who, verify=kind, state=state,  # type: ignore[arg-type]
-                    text=text_of(spec), expected=expected, rule=rule_text(spec, kind, backend),
+                    text=text_of(spec), expected=expected, rule=rule_text(spec, kind, backend, steps),
                     done=done_line(spec, kind), abort=abort, on_fail=list(spec.on_fail), last_reason=last_reason,
                     batch=briefs, batch_done=batch_line(together) if briefs else "")
 
@@ -246,13 +267,33 @@ SIM_NOTE = ("SIMULATED rehearsal ledger: it never signs a hardware stage; on the
             "with backend visa at D7 (`uv run b1500 config init --visa`), so the hardware ledger holds every step")
 
 
-def end_line(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry], now: datetime) -> str:
+def end_line(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry], now: datetime, *,
+             signed: frozenset[str] = frozenset()) -> str:
     """The ``done`` line that ends the session: its first end step and the end steps one call can record with it."""
     first = next((s for s in steps.session_end if effective_kind(s, backend) is not None), None)
     if first is None:
         return ""
-    more = batch_after(steps, backend, entries, now, first)
+    more = batch_after(steps, backend, entries, now, first, signed=signed)
     return batch_line([(s, effective_kind(s, backend) or "") for s in (first, *more)])
+
+
+def signed_of(bundle: Any, steps: StepsFile) -> frozenset[str]:
+    """The steps reviewed records stand for on this ledger: the hardware ledger only (``signed_steps``)."""
+    return signed_steps(Path(bundle.paths.repo_root), steps) if bundle.backend == "visa" else frozenset()
+
+
+WAIVE_LINE = "uv run b1500 bringup done {step} --waive --human \"<the human's own words>\" --by <NAME>"
+
+
+def owed_text(state: State) -> str:
+    """One line on the end steps earlier sessions owe (empty: none)."""
+    if not state.owed:
+        return ""
+    sessions = ", ".join(sorted(set(state.owed.values())))
+    return (f"owed: the session of {sessions} ended with a break, without {', '.join(state.owed)}: record them "
+            f"(`uv run b1500 bringup done {next(iter(state.owed))} ...`) or the human waives each "
+            f"(`{WAIVE_LINE.format(step=next(iter(state.owed)))}`); `uv run b1500 bringup check` shows them as gaps "
+            "until then")
 
 
 # == next =============================================================================================================
@@ -272,38 +313,44 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
         return _refused(NextStep, backend, f"no step sequence: {exc}")
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = State(steps, backend, ledger.entries, _now(service, now))
+    signed = signed_of(bundle, steps)
+    state = State(steps, backend, ledger.entries, _now(service, now), signed)
     notes = [SIM_NOTE] if backend == "sim" else []
     shown = _shown(bundle, path)
     if ledger.problems:
         return NextStep(ok=False, status="error", backend=backend, simulated=backend == "sim", ledger=shown,
                         message=f"{_flag(backend)}the step ledger {shown} is damaged: {ledger.problems[0]}",
-                        next_steps=[("`uv run b1500 bringup check` shows where; only the human decides what to do "
-                                    "with the file (nothing is recorded until then)")],
-                        progress=state.progress(), notes=notes)
+                        next_steps=[damaged_step(ledger.torn is not None)], progress=state.progress(), notes=notes)
     spec, why = state.next()
     reconfirm = [s.id for s in state.reconfirm(state.position())]
     waiting = state.awaiting_review()
     if state.entries and state.session_start == len(state.entries) and not state.open_deployment():
-        notes.append("a new session: the start steps first, then the steps to confirm again")
-    ending = end_line(steps, backend, ledger.entries, state.now)
+        notes.append("a new session: " + ("the end steps the last session owes, then " if state.owed else "")
+                     + "the start steps first, then the steps to confirm again")
+    if state.owed:
+        notes.append(owed_text(state))
+    ending = end_line(steps, backend, ledger.entries, state.now, signed=signed)
     if spec is None:
         message = f"{_flag(backend)}every required step is recorded" + (
             f"; awaiting review: {', '.join(waiting)}" if waiting else "")
         return NextStep(ok=True, status="ok", backend=backend, simulated=backend == "sim", ledger=shown,
-                        message=message, awaiting_review=waiting, progress=state.progress(), notes=notes,
-                        next_steps=[f"end the session: E1 first (`{ending}`, the end steps done so far)"]
+                        message=message, awaiting_review=waiting, owed=list(state.owed), progress=state.progress(),
+                        notes=notes, next_steps=[f"end the session: E1 first (`{ending}`, the end steps done so far)"]
                         if waiting else [])
     kind = effective_kind(spec, backend)
     assert kind is not None
     last = state.latest.get(spec.id)
-    more = batch_after(steps, backend, ledger.entries, state.now, spec) if why != "failed" else []
+    more = batch_after(steps, backend, ledger.entries, state.now, spec, signed=signed) if why != "failed" else []
     shown_step = view(spec, kind, why, repo, backend,
-                      last_reason=last.reason if last is not None and last.verdict == "fail" else None, batch=more)
-    head = {"failed": "stays on the failed step", "reconfirm": "confirm again after the break", "open": "next step"}
+                      last_reason=last.reason if last is not None and last.verdict == "fail" else None, batch=more,
+                      steps=steps)
+    head = {"failed": "stays on the failed step", "reconfirm": "confirm again after the break", "open": "next step",
+            "owed": f"the session of {state.owed.get(spec.id, '?')} owes the end step"}
     message = f"{_flag(backend)}{head[why]} {spec.id} ({spec.group}, {spec.who}, verify {kind}): {shown_step.text}"
     next_steps = abort_steps(spec, shown_step.last_reason or "") if why == "failed" else []
     next_steps.append(f"record it: {shown_step.done}")
+    if why == "owed":
+        next_steps.append(f"or the human waives it: {WAIVE_LINE.format(step=spec.id)}")
     if shown_step.batch_done:
         next_steps.append(f"or with the steps after it in one call, once they are done ({len(more) + 1} steps, in "
                           f"order; a call may stop earlier): {shown_step.batch_done}")
@@ -312,7 +359,16 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
                           "`uv run b1500 bringup next`")
     return NextStep(ok=True, status="ok", backend=backend, simulated=backend == "sim", ledger=shown,
                     message=message[:1000], next_steps=next_steps, step=shown_step, reconfirm=reconfirm,
-                    awaiting_review=waiting, progress=state.progress(), notes=notes)
+                    owed=list(state.owed), awaiting_review=waiting, progress=state.progress(), notes=notes)
+
+
+def damaged_step(torn: bool) -> str:
+    """What to do with a damaged ledger: a torn final line is the human's repair, anything else their decision."""
+    if torn:
+        return ("its last line is torn (a write cut short): the human runs `uv run b1500 bringup check --repair-tail` "
+                "in their own terminal, which shows that line and drops only it; nothing is recorded until then")
+    return ("`uv run b1500 bringup check` shows where; only the human decides what to do with the file (nothing is "
+            "recorded until then)")
 
 
 # == batches ==========================================================================================================
@@ -325,19 +381,22 @@ def _passed(spec: StepSpec, kind: str, backend: Backend, now: datetime, seq: int
 
 
 def named_after(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry], now: datetime,
-                passed: Sequence[tuple[StepSpec, str]]) -> tuple[StepSpec | None, str]:
+                passed: Sequence[tuple[StepSpec, str]], *,
+                signed: frozenset[str] = frozenset()) -> tuple[StepSpec | None, str]:
     """The step ``next`` names (and why) once the steps of ``passed`` (with their kinds) passed after ``entries``."""
     walked = [*entries, *(_passed(spec, kind, backend, now, len(entries) + index)
                           for index, (spec, kind) in enumerate(passed, 1))]
-    return State(steps, backend, walked, now).next()
+    return State(steps, backend, walked, now, signed).next()
 
 
-def conflicts(batch: Sequence[tuple[StepSpec, str]]) -> list[str]:
+def conflicts(batch: Sequence[tuple[StepSpec, str]], steps: StepsFile | None = None,
+              backend: Backend = "sim") -> list[str]:
     """Why the steps of ``batch`` cannot share one ``done`` call (empty: they can): an evidence option
     (``evidence_options``: read by the step's verifier, given or not) or an ``--observe`` key that two of them take;
     a run step that is not the last (its verdict decides whether the stage goes on: recorded before the next step is
-    done); a record step that is not the first (its draft embeds the stage's ledger entries: the steps before it are
-    recorded before it is drafted)."""
+    done); with ``steps``, a run step after its landing (``preceding_landing``: its runs start after the landing is
+    recorded); a record step that is not the first (its draft embeds the stage's ledger entries: the steps before it
+    are recorded before it is drafted)."""
     takers: dict[str, list[str]] = {}
     for spec, kind in batch:
         for option in sorted(evidence_options(kind)):
@@ -347,25 +406,31 @@ def conflicts(batch: Sequence[tuple[StepSpec, str]]) -> list[str]:
     problems = [f"{', '.join(ids)} each take {option}" for option, ids in takers.items() if len(ids) > 1]
     problems += [f"{spec.id} is a run step: it ends its batch (recorded before the next step is done)"
                  for spec, kind in batch[:-1] if kind == "run"]
+    ids = [spec.id for spec, _kind in batch]
+    for index, (spec, kind) in enumerate(batch):
+        landing = preceding_landing(steps, spec, backend) if steps is not None and kind == "run" else None
+        if landing is not None and landing.id in ids[:index]:
+            problems.append(f"{spec.id} measures the landing {landing.id}: its runs start after {landing.id} is "
+                            "recorded (record it first)")
     problems += [f"{spec.id} drafts records from the ledger: it starts its batch (the steps before it recorded first)"
                  for spec, kind in batch[1:] if kind == "record"]
     return problems
 
 
 def batch_after(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry], now: datetime,
-                first: StepSpec) -> list[StepSpec]:
+                first: StepSpec, *, signed: frozenset[str] = frozenset()) -> list[StepSpec]:
     """The steps ``next`` names after ``first``, one after another, that one ``done`` call can record together with
     it: of the same stage (or the deployment, start or end group), none failed before, without a ``conflicts``
     problem (an option or key taken twice, a run step before the last, a record step after the first). Empty:
     ``first`` goes alone."""
     chosen: list[tuple[StepSpec, str]] = [(first, effective_kind(first, backend) or "")]
     while True:
-        following, why = named_after(steps, backend, entries, now, chosen)
+        following, why = named_after(steps, backend, entries, now, chosen, signed=signed)
         if (following is None or following.group != first.group or why == "failed"
                 or any(following.id == spec.id for spec, _kind in chosen)):
             break
         candidate = [*chosen, (following, effective_kind(following, backend) or "")]
-        if conflicts(candidate):
+        if conflicts(candidate, steps, backend):
             break
         chosen = candidate
     return [spec for spec, _kind in chosen[1:]]
@@ -399,7 +464,8 @@ def _route(items: Sequence[str], option: str, ids: Sequence[str],
 
 
 def plan_batch(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry], now: datetime,
-               batch: Sequence[tuple[StepSpec, str]], args: StepArgs, actor: LedgerActor) -> list[Planned]:
+               batch: Sequence[tuple[StepSpec, str]], args: StepArgs, actor: LedgerActor, *,
+               signed: frozenset[str] = frozenset()) -> list[Planned]:
     """The steps of a ``done`` call naming several steps, each with its share of ``args`` (``Refused``: the batch
     cannot be one call; nothing is written).
 
@@ -416,11 +482,11 @@ def plan_batch(steps: StepsFile, backend: Backend, entries: Sequence[LedgerEntry
     if len(groups) > 1:
         raise Refused(f"a batch stays within one stage (or the D, R or E steps), not {', '.join(groups)}")
     for index, (spec, _kind) in enumerate(batch[1:], 1):
-        following, _why = named_after(steps, backend, entries, now, batch[:index])
+        following, _why = named_after(steps, backend, entries, now, batch[:index], signed=signed)
         if following is None or following.id != spec.id:
             raise Refused(f"a batch takes the steps `uv run b1500 bringup next` names, one after another: after "
                           f"{ids[index - 1]} comes {following.id if following else 'no step'}, not {spec.id}")
-    problems = conflicts(batch)
+    problems = conflicts(batch, steps, backend)
     if problems:
         raise Refused("; ".join(problems) + ": one `done` call for each of them")
     owner: dict[str, str] = {}
@@ -463,6 +529,8 @@ def done(service: B1500Service, step_ids: str | Sequence[str], args: StepArgs, *
                             "drafts": list(args.drafts), "actor": actor}
     if len(ids) > 1:
         call["steps"] = ids
+    if args.waive or args.dispose:
+        call.update(waive=args.waive, dispose=list(args.dispose))
     return B1500Admin(service).call("bringup_done", call, StepDone,
                                     lambda bundle: _done(service, bundle, ids, args, actor, doctor, now))
 
@@ -522,8 +590,7 @@ def _done(service: B1500Service, bundle: Any, ids: list[str], args: StepArgs, ac
     ledger = read_ledger(path)
     if ledger.problems:
         return _refused(StepDone, backend, f"the step ledger {shown} is damaged: {ledger.problems[0]}; nothing "
-                                           "recorded", ["`uv run b1500 bringup check`; the human decides"],
-                        ledger=shown)
+                                           "recorded", [damaged_step(ledger.torn is not None)], ledger=shown)
     if not ids:
         return _refused(StepDone, backend, "name the step to record (`uv run b1500 bringup next`)", ledger=shown)
     batch: list[tuple[StepSpec, str]] = []
@@ -545,12 +612,16 @@ def _done(service: B1500Service, bundle: Any, ids: list[str], args: StepArgs, ac
     single = len(batch) == 1
     head = ids[0] if single else f"batch {ids[0]}..{ids[-1]}"
     moment = _now(service, now)
-    problem = State(steps, backend, ledger.entries, moment).order_problem(batch[0][0])
+    signed = signed_of(bundle, steps)
+    state = State(steps, backend, ledger.entries, moment, signed)
+    if args.waive or args.dispose:
+        return _decision(service, bundle, state, batch, args, actor, path, shown)
+    problem = state.order_problem(batch[0][0])
     if problem is not None:
         return _refused(StepDone, backend, f"{head} not recorded: {problem}", ledger=shown)
     try:
         planned = ([Planned(batch[0][0], batch[0][1], args, actor)] if single
-                   else plan_batch(steps, backend, ledger.entries, moment, batch, args, actor))
+                   else plan_batch(steps, backend, ledger.entries, moment, batch, args, actor, signed=signed))
         prepared = []
         for item in planned:
             front = load_stage(repo, item.spec.group)[1] if item.spec.group in STAGES else None
@@ -568,15 +639,17 @@ def _done(service: B1500Service, bundle: Any, ids: list[str], args: StepArgs, ac
     stopped: str | None = None
     for index, (item, observe, references, human) in enumerate(prepared):
         spec, kind = item.spec, item.kind
+        known = [*ledger.entries, *entries]
         if index:  # another `done` (a second window) may have written since: the step must still be the next one
             moment = _now(service, now)
             current = read_ledger(path)
-            following = None if current.problems else State(steps, backend, current.entries, moment).next()[0]
+            known = current.entries
+            following = None if current.problems else State(steps, backend, known, moment, signed).next()[0]
             if following is None or following.id != spec.id:
                 stopped = f"{spec.id} not recorded: the ledger changed during the batch (`uv run b1500 bringup next`)"
                 break
         ctx = Ctx(service, bundle, steps, spec, kind, item.args, doctor,
-                  gaps=partial(_gaps, service, bundle, moment))
+                  gaps=partial(_gaps, service, bundle, moment), entries=known)
         try:
             verdict, reason = VERIFIERS[kind](ctx)
         except Refused as exc:
@@ -599,7 +672,69 @@ def _done(service: B1500Service, bundle: Any, ids: list[str], args: StepArgs, ac
     if not entries:
         return _refused(StepDone, backend, (stopped or f"{head} not recorded")
                         + ("" if single else " (the batch stopped there: nothing recorded)"), ledger=shown)
-    return _done_result(steps, repo, backend, ids, [*ledger.entries, *entries], entries, stopped, moment, shown)
+    return _done_result(steps, repo, backend, ids, [*ledger.entries, *entries], entries, stopped, moment, shown,
+                        signed=signed)
+
+
+def _decision(service: B1500Service, bundle: Any, state: State, batch: list[tuple[StepSpec, str]], args: StepArgs,
+              actor: LedgerActor, path: Path, shown: str) -> StepDone:
+    """Record a decision of the human with their words instead of a verification (module docstring): ``--waive`` an
+    end step an earlier session owes, or ``--dispose`` evidence of a step's last passing entry that the review
+    removed. One step, no other evidence option; refused (nothing written) otherwise."""
+    backend: Backend = bundle.backend
+    spec, kind = batch[0]
+    what = "--waive" if args.waive else "--dispose"
+
+    def refused(why: str) -> StepDone:
+        return _refused(StepDone, backend, f"{spec.id} not recorded: {why}", ledger=shown)
+
+    if len(batch) > 1 or (args.waive and args.dispose):
+        return refused(f"{what} records one decision of the human for one step: one call each")
+    if args.runs or args.probe or args.drafts or args.fixtures or args.observe or args.references:
+        return refused(f"{what} takes only the human's words (--human \"QUOTE\" --by NAME), no evidence option")
+    quote, name = (args.human or "").strip(), (args.by or "").strip()
+    if not quote or not name:
+        return refused(f"{what} records the human's own decision: --human \"QUOTE\" --by NAME (quote what they wrote "
+                       "in chat; never write it for them)")
+    human = HumanWords(quote=quote, by=name)
+    who: LedgerActor = actor if actor == "human" else "human_via_agent"
+    fields: dict[str, Any] = {"step": spec.id, "ts": state.now, "backend": backend, "actor": who, "verdict": "pass"}
+    if args.waive:
+        if spec.id not in state.owed:
+            owed = ", ".join(state.owed) or "none"
+            return refused(f"only an end step an earlier session owes can be waived (owed now: {owed})")
+        day = state.owed[spec.id]
+        fields.update(verify="waiver", evidence=StepEvidence(human=human, facts=[f"owed by the session of {day}"]),
+                      reason=f"waived by {name}: owed by the session of {day} (it ended with a break); not verified")
+    else:
+        last = state.latest.get(spec.id)
+        if last is None or last.verdict != "pass" or last.verify == "waiver":
+            return refused("--dispose takes evidence of the step's last passing entry, and it has none")
+        given = [ref.strip().replace("\\", "/").rstrip("/") for ref in args.dispose]
+        held = {item.ref: item for item in [*last.evidence.drafts, *last.evidence.fixtures]}
+        unknown = [ref for ref in given if ref not in held]
+        if unknown:
+            return refused(f"{', '.join(unknown)} is no file or fixture folder of its last entry "
+                           f"({', '.join(held) or 'none'})")
+        ev = last.evidence
+        evidence = ev.model_copy(update={
+            "drafts": [d for d in ev.drafts if d.ref not in given],
+            "fixtures": [f for f in ev.fixtures if f.ref not in given],
+            "disposed": [*ev.disposed, *(held[ref] for ref in given)], "human": human})
+        candidate = last.model_copy(update={"evidence": evidence})
+        problems, _notes = reverify(Ctx(service, bundle, state.steps, spec, kind, StepArgs()), candidate)
+        if problems:
+            return refused(f"the rest of its evidence does not verify ({'; '.join(problems[:3])}): record the step "
+                           "again instead")
+        fields.update(verify=last.verify, evidence=evidence, station=last.station,
+                      reason=(f"disposition by {name}: {', '.join(given)} removed in review; the rest of entry "
+                              f"#{last.seq} re-verified and pinned again"))
+    try:
+        entry = append_entry(path, partial(_built, fields))
+    except (ValueError, TimeoutError) as exc:
+        return refused(str(exc))
+    return _done_result(state.steps, Path(bundle.paths.repo_root), backend, [spec.id], [*state.entries, entry],
+                        [entry], None, state.now, shown, signed=state.signed)
 
 
 def _gaps(service: B1500Service, bundle: Any, moment: datetime) -> list[LedgerGap]:
@@ -612,17 +747,18 @@ def _built(fields: dict[str, Any], seq: int, prev: str) -> LedgerEntry:
 
 
 def _done_result(steps: StepsFile, repo: Path, backend: Backend, ids: list[str], ledger: list[LedgerEntry],
-                 entries: list[LedgerEntry], stopped: str | None, moment: datetime, shown: str) -> StepDone:
+                 entries: list[LedgerEntry], stopped: str | None, moment: datetime, shown: str, *,
+                 signed: frozenset[str] = frozenset()) -> StepDone:
     """The result of a ``done`` call that recorded ``entries`` (the last one failed, or ``stopped`` says why the next
     step was not recorded), with the next step and the batch after it."""
-    after = State(steps, backend, ledger, moment)
+    after = State(steps, backend, ledger, moment, signed)
     following, why = after.next()
     next_view = None
     if following is not None:
         following_kind = effective_kind(following, backend)
         assert following_kind is not None
-        more = batch_after(steps, backend, ledger, moment, following) if why != "failed" else []
-        next_view = view(following, following_kind, why, repo, backend, batch=more)
+        more = batch_after(steps, backend, ledger, moment, following, signed=signed) if why != "failed" else []
+        next_view = view(following, following_kind, why, repo, backend, batch=more, steps=steps)
     flag, last = _flag(backend), entries[-1]
     recorded = [e.step for e in entries]
     left = ids[len(entries):]
@@ -678,8 +814,10 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
         return _refused(LedgerCheck, backend, f"unknown stage {stage!r}: {', '.join(steps.stages)}")
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = State(steps, backend, ledger.entries, _now(service, now))
+    state = State(steps, backend, ledger.entries, _now(service, now), signed_of(bundle, steps))
     gaps = [LedgerGap(step="-", reason=f"hash chain: {p}") for p in ledger.problems]
+    if ledger.torn is not None:
+        gaps[0] = LedgerGap(step="-", reason=f"hash chain: {ledger.problems[0]}: {damaged_step(True)}")
     notes: list[str] = []
     verified = 0
     for step_id, entry in state.latest.items():
@@ -693,6 +831,10 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
         gaps += [LedgerGap(step=step_id, reason=p) for p in problems]
         notes += [f"{step_id}: {n}" for n in moved]
         verified += 1
+    gaps += [LedgerGap(step=step, owed=True, reason=(
+        f"owed by the session of {day} (it ended with a break, without this end step): record it (`uv run b1500 "
+        f"bringup next` names it) or the human waives it (`{WAIVE_LINE.format(step=step)}`)"))
+        for step, day in state.owed.items()]
     position = state.position()
     if stage is not None:
         scope, required = stage, [s for s in steps.stages[stage] if state.required(s)]
@@ -702,18 +844,22 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
                     if state.required(s)]
     else:  # everything before the next step passed by construction: the entries are re-verified above
         scope, required = "recorded", []
+    signed_only = []
     for spec in required:
         entry = state.latest.get(spec.id)
-        if entry is None:
+        if (entry is None or entry.verdict != "pass") and spec.id in state.signed:
+            signed_only.append(spec.id)
+        elif entry is None:
             gaps.append(LedgerGap(step=spec.id, reason="no entry"))
         elif entry.verdict != "pass":
             gaps.append(LedgerGap(step=spec.id, reason=f"last entry failed: {entry.reason[:200]}"))
+    if signed_only:
+        notes.append(f"passed by reviewed records in validation/hw/ (no entry in this ledger): "
+                     f"{', '.join(signed_only[:8])}{' ...' if len(signed_only) > 8 else ''}")
     if position is not None and scope == "recorded":
-        order = list(steps.stages)
-        ahead = [s.id for name, specs in steps.stages.items() for s in specs
+        ahead = [s.id for specs in steps.stages.values() for s in specs
                  if s.id in state.latest and not s.is_review and s.id != position.id
-                 and (order.index(name), specs.index(s)) > (order.index(position.group),
-                                                            steps.stages[position.group].index(position))]
+                 and state.order_index(s) > state.order_index(position)]
         if ahead:
             notes.append(f"recorded ahead of {position.id}: {', '.join(ahead[:8])}")
     shown = _shown(bundle, path)
@@ -725,7 +871,56 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
                        entries=len(ledger.entries), verified=verified, gaps=gaps, progress=state.progress(),
                        notes=notes + ([SIM_NOTE] if backend == "sim" else []),
                        next_steps=[] if not gaps else [("record the missing steps (`uv run b1500 bringup next`); an "
-                                                       "entry that no longer verifies is recorded again")])
+                                                       "entry that no longer verifies is recorded again; evidence "
+                                                       "the human removed in review (a rejected fixture folder, a "
+                                                       "deleted failing draft) is their disposition: `uv run b1500 "
+                                                       "bringup done STEP --dispose REF --human \"<the human's own "
+                                                       "words>\" --by <NAME>`")])
+
+
+def repair_preview(service: B1500Service) -> LedgerRepair:
+    """The torn final line of the step ledger, shown before the human drops it (read-only; ``torn`` empty: nothing to
+    repair, or damage that is not a torn last line: refused, the human decides)."""
+    return B1500Admin(service).call("bringup_repair_tail", {"drop": False}, LedgerRepair,
+                                    lambda bundle: _repair(bundle, None))
+
+
+def repair_tail(service: B1500Service, expected: tuple[int, str]) -> LedgerRepair:
+    """Drop the torn final line ``expected`` (``repair_preview``'s ``line`` and ``torn``) of the step ledger; the
+    human-only ``b1500 bringup check --repair-tail`` calls it after showing the line and the human's yes."""
+    return B1500Admin(service).call("bringup_repair_tail", {"drop": True, "line": expected[0]}, LedgerRepair,
+                                    lambda bundle: _repair(bundle, expected))
+
+
+def _repair(bundle: Any, expected: tuple[int, str] | None) -> LedgerRepair:
+    backend: Backend = bundle.backend
+    path = ledger_path(bundle)
+    shown = _shown(bundle, path)
+    ledger = read_ledger(path)
+    flag = _flag(backend)
+    common = {"backend": backend, "simulated": backend == "sim", "ledger": shown, "entries": len(ledger.entries)}
+    if not ledger.problems:
+        return LedgerRepair(ok=True, status="ok", message=f"{flag}ledger {shown}: no torn line, nothing to repair",
+                            **common)
+    if ledger.torn is None:
+        return LedgerRepair(ok=False, status="refused", error_code="invalid_input", **common,
+                            message=(f"{flag}ledger {shown}: {ledger.problems[0]}; only a torn final line is "
+                                     "repaired here: nothing was changed (the file is evidence: the human decides)"))
+    line, torn = ledger.torn
+    if expected is None:
+        return LedgerRepair(ok=True, status="ok", line=line, torn=torn, **common,
+                            message=f"{flag}ledger {shown}: line {line}, the last one, is torn ({ledger.problems[0]})")
+    try:
+        kept = drop_torn_tail(path, expected)
+    except ValueError as exc:
+        return LedgerRepair(ok=False, status="refused", error_code="invalid_input", line=line, torn=torn, **common,
+                            message=f"{flag}{exc}")
+    after = read_ledger(path)
+    return LedgerRepair(ok=not after.problems, status="ok" if not after.problems else "error", line=line, torn=torn,
+                        dropped=True, kept=bundle.paths.display(kept), **{**common, "entries": len(after.entries)},
+                        message=(f"{flag}ledger {shown}: torn line {line} dropped (kept in "
+                                 f"{bundle.paths.display(kept)}); {len(after.entries)} entries, the chain intact"),
+                        next_steps=["`uv run b1500 bringup next`: the step of the torn line is recorded again"])
 
 
 # == status and records ===============================================================================================
@@ -733,7 +928,8 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
 
 @dataclass
 class Progress:
-    """The ledger as ``b1500 bringup status`` and ``record`` read it (no re-verification: ``check`` does that)."""
+    """The ledger as ``b1500 bringup status`` and ``record`` read it (no re-verification: ``check`` does that);
+    ``owed``: the end steps earlier sessions owe (``State.owed``)."""
 
     steps: StepsFile | None
     ledger: str | None
@@ -742,6 +938,7 @@ class Progress:
     next_step: str | None
     problems: list[str]
     entries: dict[str, LedgerEntry]
+    owed: dict[str, str] = field(default_factory=dict)
 
 
 def progress(service: B1500Service, bundle: Any, *, now: datetime | None = None) -> Progress:
@@ -751,14 +948,14 @@ def progress(service: B1500Service, bundle: Any, *, now: datetime | None = None)
         return Progress(None, None, set(), {}, None, [str(exc)], {})
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = State(steps, bundle.backend, ledger.entries, _now(service, now))
+    state = State(steps, bundle.backend, ledger.entries, _now(service, now), signed_of(bundle, steps))
     required = {stage: [s for s in specs if state.required(s)] for stage, specs in steps.stages.items()}
     passed = {step for step, e in state.latest.items() if e.verdict == "pass"}
     following, _why = state.next()
     return Progress(steps, _shown(bundle, path) if path.is_file() else None, passed, required,
                     following.id if following else None,
                     [f"step ledger damaged: {p} (`uv run b1500 bringup check`)" for p in ledger.problems],
-                    dict(state.latest))
+                    dict(state.latest), dict(state.owed))
 
 
 def record_steps(service: B1500Service, bundle: Any, stage: str) -> tuple[list[RecordStep], list[str]]:

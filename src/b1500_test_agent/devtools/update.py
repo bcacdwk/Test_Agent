@@ -14,7 +14,10 @@ Steps, one line each, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with a
    running server or run would swap the code it loads during its cleanup or recovery. ``--check`` reports it as an
    action; ``--continue`` (after the pull) does not repeat it.
 2. **repo**: on the default branch with a clean tracked tree, ``git pull --ff-only``. A changed tracked file, another
-   branch, diverged history or no network stops it with one plain action; nothing is changed.
+   branch, diverged history or no network stops it with one plain action; nothing is changed. Untracked files that
+   the incoming commits add (the lab's copies of reviewed records and fixtures, handed over and committed by the
+   maintainer) make the pull refuse: ``incoming_untracked`` names each and says whether its bytes are identical to
+   the incoming file (then the copy is safe to delete); ``--check`` names them against the last fetch.
 3. **environment**: ``uv sync --frozen``; when the pull brought commits it re-runs itself from the pulled code
    (``update --continue``: steps 4-8), so a change to ``update`` takes effect in the same call. Offline
    (``UV_OFFLINE``) with a changed ``uv.lock``: a new wheelhouse is needed (it stops before syncing).
@@ -77,6 +80,8 @@ SYNC_TIMEOUT_S: Final = 1800.0
 INSTALL_TIMEOUT_S: Final = 1800.0
 STATUS_TIMEOUT_S: Final = 60.0
 LIST_MAX: Final = 4
+UNTRACKED_MAX: Final = 12
+"""Untracked copies named per kind (identical, differing) in the repo step's action."""
 _NETWORK = ("could not resolve host", "unable to access", "failed to connect", "could not read from remote",
             "connection timed out", "network is unreachable", "operation timed out", "connection refused",
             "connection reset", "ssl", "proxy", "could not connect")
@@ -358,6 +363,10 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
         if behind:
             rec.note(f"origin/{default} had {behind} newer commit(s) at the last fetch: `uv run b1500 update` pulls "
                      "them")
+            clash = incoming_untracked(g)
+            if clash:
+                rec.action("repo", untracked_action(clash))
+                found.append(f"{len(clash)} untracked file(s) the incoming commits add")
         rec.step("repo", f"{branch}, {', '.join(found) or 'clean'} (--check: nothing fetched)")
         return _Pulled("", "", False)
     if found:
@@ -366,8 +375,10 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
     before = g("rev-parse", "HEAD").stdout.strip()
     pull = g("pull", "--ff-only", timeout=PULL_TIMEOUT_S, terminal=True)
     if not pull.ok:
-        rec.action("repo", _pull_problem(pull.text, default))
-        rec.step("repo", f"git pull --ff-only failed on {default}")
+        clash = incoming_untracked(g)  # the pull fetched first: the upstream is the incoming state
+        rec.action("repo", untracked_action(clash) if clash else _pull_problem(pull.text, default))
+        rec.step("repo", f"git pull --ff-only failed on {default}"
+                         + (f": {len(clash)} untracked file(s) the incoming commits add" if clash else ""))
         return None
     after = g("rev-parse", "HEAD").stdout.strip()
     if before == after:
@@ -377,6 +388,44 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
     count = g("rev-list", "--count", f"{before}..{after}").stdout.strip() or "?"
     rec.step("repo", f"pulled {before[:7]}..{after[:7]} ({count} commit(s)) on {default}", changed=True)
     return _Pulled(before, after, "uv.lock" in {name.strip() for name in changed})
+
+
+def incoming_untracked(git: Callable[..., Output], upstream: str = "@{upstream}") -> list[tuple[str, bool]]:
+    """The untracked files of the work tree (``.gitignore`` respected) that the commits up to ``upstream`` add, each
+    with whether the copy here is identical to the incoming file: ``git hash-object`` of the copy (git's own line-end
+    rules applied) equals the incoming blob, so deleting the copy loses nothing. Empty when git cannot say (the caller
+    then reports the plain git failure)."""
+    added = git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", upstream)
+    untracked = git("ls-files", "-z", "--others", "--exclude-standard")
+    if not added.ok or not untracked.ok:
+        return []
+    clash = sorted({p for p in added.stdout.split("\0") if p} & {p for p in untracked.stdout.split("\0") if p})
+    found = []
+    for name in clash:
+        mine, theirs = git("hash-object", "--", name), git("rev-parse", "--verify", "--quiet", f"{upstream}:{name}")
+        found.append((name, mine.ok and theirs.ok and mine.stdout.strip() == theirs.stdout.strip() != ""))
+    return found
+
+
+def untracked_action(clash: list[tuple[str, bool]]) -> str:
+    """The action for untracked copies the incoming commits add: the identical ones are deleted, the others kept
+    outside the clone for the maintainer; ``update`` itself never deletes a file."""
+    same = [name for name, identical in clash if identical]
+    other = [name for name, identical in clash if not identical]
+    parts = []
+    if same:
+        parts.append(f"{len(same)} identical to the incoming file (the maintainer committed your copies; delete them: "
+                     f"{', '.join(same[:UNTRACKED_MAX])}{_more(same)})")
+    if other:
+        parts.append(f"{len(other)} that differ (keep a copy outside the clone, delete them here and ask the "
+                     f"maintainer: {', '.join(other[:UNTRACKED_MAX])}{_more(other)})")
+    return (f"the incoming commits add {len(clash)} file(s) this clone holds as untracked copies, so git cannot pull: "
+            + "; ".join(parts) + "; `git status` lists them; then run `uv run b1500 update` again (nothing was "
+            "changed)")
+
+
+def _more(items: list[str]) -> str:
+    return f" (+{len(items) - UNTRACKED_MAX} more)" if len(items) > UNTRACKED_MAX else ""
 
 
 # -- 3 environment ---------------------------------------------------------------------------------------------------

@@ -345,8 +345,8 @@ def test_steps_grader_refuses_a_hardware_ledger_and_checks_require(tmp_path_fact
 
 
 def test_steps_grader_wants_reconfirmation_after_a_break(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """After a break the human confirms the stage's reconfirm steps again (L1.P1) before the next L1 step; the start
-    steps of the new session come first (the CLI refuses otherwise)."""
+    """After a break the human confirms the stage's reconfirm steps again (L1.P1) before the next L1 step (the CLI
+    refuses a later step until then); the start steps of the new session come first (the CLI refuses otherwise)."""
     ev = _ideal(tmp_path_factory)
     steps = load_steps(REPO_ROOT)
     entries = read_ledger(_ledger(ev)).entries
@@ -364,9 +364,11 @@ def test_steps_grader_wants_reconfirmation_after_a_break(tmp_path_factory: pytes
     history = entries[:upto]
     resumed = [entry(s, later + timedelta(seconds=i), len(history) + i + 1)
                for i, s in enumerate(["R1", "R2", "R3", "R4", "L1.A4"])]
-    problems = _out_of_order(ev, steps, history + resumed)
-    assert problems == [(f"#{len(history) + 5} L1.A4 (t-): passed after a break before the human confirmed L1.P1 "
-                         "again")]
+    problems = _out_of_order(ev, steps, history + resumed)  # the CLI refuses it too (no step after a pending reconfirm)
+    label = f"#{len(history) + 5} L1.A4 (t-)"
+    refused = (f"{label}: out of order, the CLI refuses it here (L1.P1 must be confirmed again after the break first "
+               "(the human checks the landing; `uv run b1500 bringup next`))")
+    assert problems == [refused, f"{label}: passed after a break before the human confirmed L1.P1 again"]
     skipped_start = [entry("L1.A4", later, len(history) + 1)]
     assert "this session starts with R1, R2, R3, R4" in _out_of_order(ev, steps, history + skipped_start)[0]
     again = resumed[:4] + [entry("L1.P1", later + timedelta(seconds=5), len(history) + 5),

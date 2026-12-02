@@ -20,7 +20,8 @@ it). A stage is ``signed`` only when every
 record is reviewed and every step passed; on the simulator a stage whose rehearsable steps all passed is
 ``rehearsed`` (never signed). The next stage is the first one neither signed nor rehearsed (every stage S0, L0-L10 has
 a committed stage file since WP10.8; a missing or unreadable one is not ready); ``next_step`` is the ledger's next
-step (``b1500 bringup next``). Records of schema version 1 (v2, without steps) still load and count as records.
+step (``b1500 bringup next``) and ``owed`` the end steps an earlier session that ended with a break lacks. Records of
+schema version 1 (v2, without steps) still load and count as records.
 
 **Capture** (``capture``): the instrument answers of hardware runs (``H…``, backend visa, run files unchanged since
 the run) or of a hardware probe record become anonymized golden fixtures in the ``tests/fixtures/flex/`` format
@@ -36,7 +37,10 @@ Simulator runs and simulated probes are refused (fixtures never come from the si
 **Record** (``record``): a draft ``ValidationRecord`` in ``work/bringup/records/<stage>-<recipe id|stage>-<UTC>.yaml``
 from hardware runs only. Refused, before anything is read, for simulator run ids (``S…``) and on a station whose
 backend is not visa; refused for runs whose manifest says another backend, whose files changed since the run, or
-whose recipe file changed since (the record pins the recipe's definition digest). A recipe record when the runs are
+whose recipe definition changed since: the record pins the recipe's definition digest, compared with the digest each
+run stored when it started (a status, provenance, card or comment edit leaves it; a run archived before the manifest
+stored it is compared by its recipe file digest). The station's ``*IDN?`` serial number is kept only as its sha256
+(``RecordStation.serial_sha256``; records are committed), model and firmware in clear. A recipe record when the runs are
 of one recipe that has checks in the stage (or ``recipe_id`` names it), else the stage record. Measured values are
 copied from the runs (analysis results, quality noise per column, ``kind_result``, cleanup verification and the
 ``LOP?`` codes after it, the audit timings of ``service/evidence.py``, probe lines), never edited; each stage check
@@ -67,6 +71,7 @@ dropped) is returned.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
@@ -88,6 +93,7 @@ from b1500_test_agent.models.station import (
     SMU_TYPES,
     SWITCH_INPUT_TYPES,
     TWO_CHANNEL_TYPES,
+    Identity,
     ModuleInventory,
     ModuleSlot,
     StationProfile,
@@ -456,11 +462,14 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
     if found.next_step is not None:
         steps.append(f"next step {found.next_step}: `uv run b1500 bringup next` shows it, `uv run b1500 bringup "
                      "done` records it")
+    if found.owed:
+        steps.append(f"owed by the session of {', '.join(sorted(set(found.owed.values())))} (it ended with a break): "
+                     f"{', '.join(found.owed)}; record them or the human waives them (`uv run b1500 bringup next`)")
     if backend == "sim":
         steps.append("simulator: a rehearsal; no record is ever drafted from simulator runs")
     return BringupStatus(ok=True, status="ok", backend=backend, simulated=backend == "sim", message=message,
                          next_steps=steps, stages=stages, next_stage=current.stage if current else None,
-                         next_step=found.next_step, ledger=found.ledger,
+                         next_step=found.next_step, owed=list(found.owed), ledger=found.ledger,
                          reviewed=sorted(path for path, _record in reviewed.values()),
                          drafts=sorted(drafts.values()), notes=notes)
 
@@ -505,6 +514,19 @@ def capture(service: B1500Service, sources: Sequence[str]) -> CaptureReport:
     args = {"sources": list(sources), "run_id": runs[0] if runs else None}
     return B1500Admin(service).call("bringup_capture", args, CaptureReport,
                                     lambda bundle: _capture(bundle, list(sources)))
+
+
+def record_station(name: str, identity: Identity | None) -> RecordStation:
+    """The station block of a record: the ``*IDN?`` with its serial replaced by ``0`` (as the fixtures), model and
+    firmware in clear and the sha256 of the serial (UTF-8, stripped), so a committed record names its instrument
+    without its serial number."""
+    if identity is None:
+        return RecordStation(name=name)
+    serial = identity.serial.strip()
+    parts = identity.raw.strip().split(",")
+    idn = ",".join([*parts[:2], ANONYMIZED_SERIAL, *parts[3:]]) if len(parts) == 4 else ""
+    return RecordStation(name=name, idn=idn, model=identity.model.strip(), firmware=identity.firmware,
+                         serial_sha256=hashlib.sha256(serial.encode("utf-8")).hexdigest() if serial else None)
 
 
 def _anonymize(exchange: CapturedExchange) -> tuple[CapturedExchange, list[str]]:
@@ -815,9 +837,11 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
     version = digest = None
     if key is not None:
         recipe = evidence_reader.recipe_facts(service, bundle, key)
-        stale = [f.manifest.run_id for f in facts if f.manifest.recipe_sha != recipe.file_sha256]
+        stale = [f.manifest.run_id for f in facts if (
+            f.manifest.recipe_definition_sha256 != recipe.definition_sha256
+            if f.manifest.recipe_definition_sha256 is not None else f.manifest.recipe_sha != recipe.file_sha256)]
         if stale:
-            return _refused(RecordDraft, backend, f"refused: the recipe file {key} changed since run(s) "
+            return _refused(RecordDraft, backend, f"refused: the recipe definition of {key} changed since run(s) "
                                                   f"{', '.join(stale)}; re-run the stage with the current recipe")
         version, digest = recipe.version, recipe.definition_sha256
     checks = front.checks_for(key)
@@ -832,8 +856,7 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
     draft = ValidationRecord(
         schema_version=RECORD_SCHEMA_VERSION, stage=stage, recipe_id=key, recipe_version=version,
         recipe_sha256=digest,
-        station=RecordStation(name=bundle.station.name, idn=identity.raw if identity else "",
-                              firmware=identity.firmware if identity else ""),
+        station=record_station(bundle.station.name, identity),
         dut=RecordDut(profile=(first.plan.request.dut_profile or "") if first else "",
                       instance=dut_instance or (first.dut_instance or "" if first else "")),
         runs=[f.manifest.run_id for f in facts], evidence=[_run_record(f) for f in facts],

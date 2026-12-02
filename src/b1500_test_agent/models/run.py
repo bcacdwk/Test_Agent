@@ -207,6 +207,10 @@ class RunManifest(StrictModel):
     recipe_id: RecipeId
     recipe_version: int = Field(ge=1)
     recipe_sha: Sha256Hex
+    recipe_definition_sha256: Sha256Hex | None = None
+    """The recipe's definition digest at run time (``models.validation.recipe_definition_sha256``: what a hardware
+    record pins; a status, provenance or card edit leaves it). ``None``: archived by an earlier release or from the
+    plan store alone."""
     recipe_status: ValidationStatus
     backend: Backend
     simulated: bool
@@ -279,6 +283,8 @@ class RunStart(StrictModel):
 
     run_id: RunId
     plan: PlanRecord
+    recipe_definition_sha256: Sha256Hex | None = None
+    """The recipe's definition digest when the run started (``RunManifest.recipe_definition_sha256``)."""
     recipe_status: ValidationStatus
     backend: Backend
     confirmed_summary: str | None = None
@@ -317,6 +323,7 @@ class RunStart(StrictModel):
         return RunManifest.model_validate({
             "run_id": self.run_id, "plan": plan, "plan_hash": plan.plan_hash, "recipe_id": plan.recipe_id,
             "recipe_version": plan.recipe_version, "recipe_sha": plan.recipe_sha,
+            "recipe_definition_sha256": self.recipe_definition_sha256,
             "recipe_status": self.recipe_status, "backend": self.backend, "simulated": self.backend == "sim",
             "identity": self.identity, "inventory": self.inventory, "persistent_settings": self.persistent_settings,
             "hashes": dict(plan.hashes), "config_files": list(self.config_files), "rules": self.rules,

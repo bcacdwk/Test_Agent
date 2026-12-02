@@ -3,17 +3,26 @@
 
 Imports only ``service``, ``models`` and ``bringup_ledger`` (layering test). A verifier returns ``(verdict, reason)``
 and fills ``Ctx.ev`` with the evidence it read; it raises ``Refused`` when there is nothing to verify (a missing
-option, a run id that is not archived, a file that does not exist): then nothing is recorded. Evidence that exists
-but does not hold is a ``fail``: a run of another backend (``S…`` on the hardware ledger), another recipe or outcome,
-changed files, an unverified cleanup or a failed ``LOP?`` positive control on hardware, untrusted quality; a probe
-with FAIL lines; a proposal or adopted file that does not validate or differs; a failing draft record; fixtures not
-written by ``b1500 bringup capture``; a JUnit report with failures or gate skips; unreviewed records; a station with a
-fault, a lock holder or a running run; doctor FAIL lines; a ledger gap.
+option, a run id that is not archived, a file that does not exist, a probe record ``b1500 doctor --probe`` did not
+write, a run that is already evidence of another step, a run step whose landing step is not recorded): then nothing
+is recorded. Evidence that exists but does not hold is a ``fail``: a run of another backend (``S…`` on the hardware
+ledger), another recipe, outcome, pin map or parameter value than the step names (``StepSpec.params``,
+``pin_map``), started before the landing before it was recorded (``preceding_landing``: the human's adoption or
+reconfirmed physical step; a drill of the human acts on the step's own runs and is none), a drill without
+its cancelled or aborted run (``outcomes_required``), changed files, an unverified cleanup or a failed ``LOP?``
+positive control on hardware, untrusted quality; a probe with FAIL lines (an ``inventory`` FAIL is expected while the
+station is not adopted yet: a probe step before the stage's station adoption whose adoption is not recorded passes
+with that FAIL named); a proposal or adopted file that does not validate or differs; a failing draft record; fixtures
+not written by ``b1500 bringup capture``; a JUnit report with failures or gate skips; unreviewed records; a station
+with a fault, a lock holder or a running run; doctor FAIL lines; a ledger gap (an end step an earlier session owes
+counts unless the end being recorded reaches it).
 
 ``reverify`` checks a passing entry again against the current files for ``check``: runs (the manifest file's digest
 and the files it lists), probe records (the file's digest), draft records (moved to ``validation/hw/`` after review:
 a note), JUnit reports, fixture folders (moved to ``tests/fixtures/hw/``: a note) and reviewed records; proposals and
-adopted configuration may change later (notes).
+adopted configuration may change later (notes). What the human removed in review (a rejected fixture folder, a
+deleted failing draft) is recorded as a disposition entry (``StepEvidence.disposed``) that pins the rest again: its
+removed items are notes, never gaps.
 
 Every digest an entry pins is taken from file bytes as stored (``sha256_file``, ``RunFacts.manifest_sha256``,
 ``ProbeFacts.sha256``), never from a model dump, so a field added to ``RunManifest`` or ``ProbeReport`` with a default
@@ -23,6 +32,7 @@ leaves the evidence of every existing entry valid (``models/validation.py``, led
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -33,13 +43,14 @@ from xml.etree import ElementTree
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from b1500_test_agent.bringup_ledger import load_record, load_stage
+from b1500_test_agent.bringup_ledger import effective_kind, load_record, load_stage, preceding_landing
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.policy import DutProfile, Policy
 from b1500_test_agent.models.station import PinMap, Settings, StationProfile
 from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
+    DEFAULT_STEP_OUTCOMES,
     DRAFTS_DIR,
     FIXTURES_DIR,
     VALIDATION_DIR,
@@ -53,7 +64,7 @@ from b1500_test_agent.models.validation import (
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
 
-DEFAULT_OUTCOMES = ("completed", "completed_with_flags")
+DEFAULT_OUTCOMES = DEFAULT_STEP_OUTCOMES
 RUN_ID = re.compile(r"^[SH]\d{8}T\d{6}Z-[0-9a-f]{4}$")
 OBSERVE = re.compile(r"^(?P<key>[a-z][a-z0-9_]{0,63})=(?P<value>.+)$", re.DOTALL)
 GATE_SKIP = "hardware test:"
@@ -79,6 +90,10 @@ class StepArgs:
     references: tuple[str, ...] = ()
     human: str | None = None
     by: str | None = None
+    waive: bool = False
+    """The human waives an end step an earlier session owes (their words; nothing is verified)."""
+    dispose: tuple[str, ...] = ()
+    """Files or fixture folders of the step's last passing entry the human removed in review (a disposition entry)."""
 
 
 class Refused(Exception):
@@ -97,6 +112,8 @@ class Ctx:
     args: StepArgs
     doctor: Callable[[], DoctorLines] | None = None
     gaps: Callable[[], list[LedgerGap]] | None = None
+    entries: Sequence[LedgerEntry] = ()
+    """The ledger before this step (the entries of a batch recorded so far included)."""
     ev: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -154,6 +171,16 @@ def _run_items(facts: Sequence[Any]) -> list[EvidenceItem]:
     return [EvidenceItem(ref=f.manifest.run_id, sha256=f.manifest_sha256) for f in facts]
 
 
+def _same(have: Any, want: Any) -> bool:
+    """A resolved parameter value equals a step's value (numbers to 1e-9 relative, lists item by item)."""
+    if isinstance(want, list):
+        return isinstance(have, list) and len(have) == len(want) and all(map(_same, have, want))
+    numbers = (int, float)
+    if isinstance(want, numbers) and not isinstance(want, bool):
+        return isinstance(have, numbers) and not isinstance(have, bool) and math.isclose(have, want, rel_tol=1e-9)
+    return bool(have == want)
+
+
 def run_problems(facts: Any, spec: StepSpec, backend: Backend) -> list[str]:
     """Why an archived run is no evidence for ``spec`` on ``backend`` (empty: it is)."""
     manifest = facts.manifest
@@ -164,6 +191,14 @@ def run_problems(facts: Any, spec: StepSpec, backend: Backend) -> list[str]:
     problems = []
     if manifest.recipe_id not in spec.recipes:
         problems.append(f"run {run_id} is a run of {manifest.recipe_id}; {spec.id} takes {', '.join(spec.recipes)}")
+    if spec.pin_map is not None and manifest.plan.request.pin_map != spec.pin_map:
+        problems.append(f"run {run_id} ran on pin map {manifest.plan.request.pin_map}; {spec.id} runs on "
+                        f"{spec.pin_map}")
+    for name, want in spec.params.items():
+        resolved = manifest.plan.resolved_params.get(name)
+        have = resolved.value if resolved is not None else None
+        if not _same(have, want):
+            problems.append(f"run {run_id} ran with {name} = {have!r}; {spec.id} needs {name} = {want!r}")
     outcomes = spec.outcomes or DEFAULT_OUTCOMES
     if manifest.outcome not in outcomes:
         problems.append(f"run {run_id} ended {manifest.outcome}; {spec.id} needs {' or '.join(outcomes)}")
@@ -188,16 +223,56 @@ def run_problems(facts: Any, spec: StepSpec, backend: Backend) -> list[str]:
     return problems
 
 
+def _latest_passes(ctx: Ctx) -> dict[str, LedgerEntry]:
+    latest: dict[str, LedgerEntry] = {}
+    for entry in ctx.entries:
+        latest[entry.step] = entry
+    return {step: entry for step, entry in latest.items() if entry.verdict == "pass"}
+
+
+def _reused(ctx: Ctx, run_ids: Sequence[str]) -> None:
+    """Refuse a run that is already evidence of another step (its latest passing entry), unless the step declares
+    ``reuse``: one run is the evidence of one step."""
+    if ctx.spec.reuse:
+        return
+    for step, entry in _latest_passes(ctx).items():
+        taken = sorted({r.ref for r in entry.evidence.runs} & set(run_ids))
+        if step != ctx.spec.id and taken:
+            raise Refused(f"run {', '.join(taken)} is already the evidence of {step}: {ctx.spec.id} takes runs of its "
+                          "own (run the step's plan; one run is the evidence of one step)")
+
+
+def _landing_problems(ctx: Ctx, facts: Sequence[Any]) -> list[str]:
+    """The runs of a run step start after its landing (``preceding_landing``) was recorded (``Refused`` when that
+    step has no passing entry yet)."""
+    landing = preceding_landing(ctx.steps, ctx.spec, ctx.backend)
+    if landing is None:
+        return []
+    entry = _latest_passes(ctx).get(landing.id)
+    if entry is None:
+        raise Refused(f"record {landing.id} first (the human's step before {ctx.spec.id}): the runs of {ctx.spec.id} "
+                      "start after it")
+    return [f"run {f.manifest.run_id} started {f.manifest.started_at.isoformat(timespec='seconds')}, before "
+            f"{landing.id} was recorded ({entry.ts.isoformat(timespec='seconds')}): the runs of {ctx.spec.id} start "
+            "after the landing they measure" for f in facts if f.manifest.started_at < entry.ts]
+
+
 def verify_run(ctx: Ctx) -> Verdict:
     if not ctx.args.runs:
         raise Refused(f"give the runs: --run RUN_ID (repeatable; recipes {', '.join(ctx.spec.recipes)})")
     facts = _runs(ctx, ctx.args.runs)
+    _reused(ctx, ctx.args.runs)
+    landing = _landing_problems(ctx, facts)
     ctx.ev["runs"] = _run_items(facts)
-    problems = [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)]
+    problems = [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)] + landing
     found = {f.manifest.recipe_id for f in facts}
     missing = [r for r in ctx.spec.required_recipes if r not in found]
     if missing:
         problems.append(f"no run of {', '.join(missing)} among the runs given")
+    for group in ctx.spec.outcomes_required:
+        if not any(f.manifest.outcome in group for f in facts):
+            problems.append(f"no run ended {' or '.join(group)} among the runs given ({ctx.spec.id} needs one: the "
+                            "drill it records)")
     if problems:
         return "fail", "; ".join(problems)
     return "pass", f"{len(facts)} run(s) verified: " + ", ".join(f"{f.manifest.run_id} {f.manifest.recipe_id} "
@@ -216,11 +291,36 @@ def verify_probe(ctx: Ctx) -> Verdict:
     failed = [c.name for c in report.checks if c.status == "FAIL"]
     if report.backend != ctx.backend:
         return "fail", f"{facts.path} is a probe on backend {report.backend}, not {ctx.backend}"
+    warned = [c.name for c in report.checks if c.status == "WARN"]
+    expected = _before_adoption(ctx) if failed == ["inventory"] else None
+    if expected is not None:
+        return "pass", (f"{facts.path}: inventory FAIL expected before the station is adopted ({expected}); no other "
+                        "FAIL")
     if failed or not report.ok:
         return "fail", f"{facts.path}: FAIL lines {', '.join(failed) or '(probe not ok)'}"
-    warned = [c.name for c in report.checks if c.status == "WARN"]
     return "pass", f"{facts.path}: no FAIL ({len(report.checks)} lines" + (
         f"; WARN {', '.join(warned)})" if warned else ")")
+
+
+def _before_adoption(ctx: Ctx) -> str | None:
+    """Why an ``inventory`` FAIL is expected for this probe step, or ``None``: the step comes before its stage's
+    station adoption (a ``config`` step adopting ``station``) and no step adopting the station has a passing entry
+    yet: the committed example the configuration started from may list other modules than the instrument; the
+    proposal fits it and the probe after the adoption checks the inventory."""
+    specs = ctx.steps.stages.get(ctx.spec.group, [])
+    if ctx.spec not in specs:
+        return None
+    after = specs[specs.index(ctx.spec) + 1:]
+    adoption = next((s for s in after if s.verify == "config" and "station" in s.config
+                     and effective_kind(s, ctx.backend) is not None), None)
+    passes = _latest_passes(ctx)
+    if adoption is None or any(s.verify == "config" and "station" in s.config and s.id in passes
+                               for s in ctx.steps.all()):
+        return None
+    proposal = next((s.id for s in specs if s.verify == "proposal" and "station" in s.config), "the proposal")
+    check = next((s.id for s in after[after.index(adoption) + 1:] if s.verify == "probe" and "inventory" in s.feeds),
+                 "the next probe")
+    return f"{proposal} proposes it, {adoption.id} adopts it, {check} checks the inventory"
 
 
 def _config_kind(ctx: Ctx, path: Path) -> tuple[str, str]:
@@ -491,9 +591,13 @@ def verify_doctor(ctx: Ctx) -> Verdict:
 
 
 def verify_ledger(ctx: Ctx) -> Verdict:
+    """``check`` without a gap; an end step an earlier session owes from this one on is no gap here: the end being
+    recorded settles it."""
     if ctx.gaps is None:
         raise Refused("this step runs `uv run b1500 bringup check`: record it with `uv run b1500 bringup done`")
-    gaps = ctx.gaps()
+    ends = [s.id for s in ctx.steps.session_end]
+    ahead = set(ends[ends.index(ctx.spec.id):]) if ctx.spec.id in ends else set()
+    gaps = [g for g in ctx.gaps() if not (g.owed and g.step in ahead)]
     if gaps:
         return "fail", f"{len(gaps)} gap(s): " + "; ".join(f"{g.step}: {g.reason}" for g in gaps[:5])
     return "pass", "`uv run b1500 bringup check`: every recorded entry re-verified, no gap"
@@ -523,6 +627,8 @@ def reverify(ctx: Ctx, entry: LedgerEntry) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     notes: list[str] = []
     ev = entry.evidence
+    by = f" ({ev.human.by}: \"{ev.human.quote[:120]}\")" if ev.human is not None else ""
+    notes += [f"{item.ref} removed in review{by}" for item in ev.disposed]
     for item in ev.runs:
         try:
             facts = evidence_reader.run_facts(ctx.bundle, item.ref)

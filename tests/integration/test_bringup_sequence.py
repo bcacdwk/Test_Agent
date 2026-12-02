@@ -5,16 +5,18 @@ Marker ``rehearsal`` (CI runs these alone, serially).
 
 - **Whole walk**: every step ``b1500 bringup next`` names, in its order, from D1 through L10 (the deployment and the
   session start included, lab-only and review steps never named), every one recorded ``pass`` on the simulator
-  ledger, each batch ``next`` shows in one ``done`` call (WP21.14: 176 steps in 70 calls, one entry per step); real
-  ``S...`` runs of every run step's recipes on the stage's devices (the drills end ``cancelled`` and ``aborted``
-  where the step asks for it), the refusals of every record and capture step seen before the step is recorded as
+  ledger, each batch ``next`` shows in one ``done`` call (178 steps in 101 calls, one entry per step: a run step never
+  shares a call with its landing, whose entry its runs follow); real ``S...`` runs of every run step's recipes on the
+  stage's devices (the drills end ``cancelled`` and ``aborted`` where the step asks for it: L1's shutdown drill, L9's
+  BTI, SPGU and WGFMU drills), the refusals of every record and capture step seen before the step is recorded as
   rehearsed; then the end steps (E1 and E3 in one call); ``bringup check --all`` without a gap, ``bringup status`` says
   ``rehearsed`` for every stage and never ``signed``; nothing drafted, captured or reviewed.
 - **Failure routing**: a zero check whose cleanup DZ/CL writes time out (fault latched) records L1.A4 ``fail``;
   ``next`` stays on it and names runbook ``cleanup-failed-fault``; after the human's verified ``fault clear`` the
   retry passes.
-- **Resume**: a new process a day later starts a new session (R1-R4 first, L1.A4 refused until then), then asks the
-  human to confirm L1.P1 again before L1.A4.
+- **Resume**: a new process a day later: the session before ended with a break, so it owes its end steps (E1, E3 on
+  the simulator), which ``next`` names first and ``check`` reports as gaps until recorded; then the new session (R1-R4
+  first, L1.A4 refused until then), then the human confirms L1.P1 again before L1.A4.
 - **Tamper**: a hand-edited ledger line makes ``b1500 bringup check`` exit 1 and stops ``next`` and ``done``.
 """
 
@@ -63,11 +65,12 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     walked = rehearsal.walk()
     stages = [s for specs in STEPS.stages.values() for s in rehearsable(specs)]
     assert walked == [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start), *stages]
-    assert len(walked) == 176 and len(stages) == 165
-    # WP21.14: each batch `next` showed went into one `done` call: 176 steps in 70 calls (one per step before), one
-    # entry per step all the same, a run step last in its call (so at most one: each evidence option goes to one step)
+    assert len(walked) == 178 and len(stages) == 167
+    # WP21.14: each batch `next` showed went into one `done` call: 178 steps in 101 calls, one entry per step all the
+    # same, a run step last in its call (so at most one: each evidence option goes to one step) and never in the call
+    # of its landing (its runs start after the landing's entry)
     calls = [[e.step for e in result.entries] for result in rehearsal.recorded]
-    assert len(calls) == 70 and [step for call in calls for step in call] == walked
+    assert len(calls) == 101 and [step for call in calls for step in call] == walked
     assert calls[:3] == [rehearsable(STEPS.deployment), rehearsable(STEPS.session_start),
                          rehearsable(STEPS.stages["S0"])]
     assert all(effective_kind(STEPS.get(s), "sim") != "run" for call in calls for s in call[:-1])  # type: ignore[arg-type]
@@ -84,9 +87,11 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     runs = [r.ref for e in entries for r in e.evidence.runs]
     assert runs and all(r.startswith("S") for r in runs)
     run_steps = [s for s in walked if (spec := STEPS.get(s)) is not None and effective_kind(spec, "sim") == "run"]
-    assert len(run_steps) == 53 and all(rehearsal.runs[s] for s in run_steps)
+    assert len(run_steps) == 55 and all(rehearsal.runs[s] for s in run_steps)
     outcomes = {s: [rehearsal.facts[r][1] for r in rehearsal.runs[s]] for s in ("L1.A6", "L9.A3", "L9.A5")}
     assert outcomes == {"L1.A6": ["cancelled"], "L9.A3": ["cancelled"], "L9.A5": ["aborted"]}
+    for step in ("L9.A8", "L9.A10"):  # the SPGU and WGFMU drills: a cancelled and a killed run besides the measurement
+        assert {"cancelled", "aborted"} <= {rehearsal.facts[r][1] for r in rehearsal.runs[step]}, step
     recipes = {rehearsal.facts[r][0] for r in runs}
     required = {r for s in run_steps if (spec := STEPS.get(s)) is not None for r in spec.required_recipes}
     assert required <= recipes
@@ -118,7 +123,7 @@ def test_a_failed_step_stays_next_with_its_runbook_until_the_human_cleared_the_f
     assert plan.plan_id is not None and plan.tier == "ok", plan.message
     stuck = service.run_plan(plan.plan_id)
     assert stuck.run_id is not None and stuck.cleanup_verified == "unverified", stuck.message
-    failed = bringup_steps.done(service, "L1.A4", StepArgs(runs=(stuck.run_id,)))
+    failed = bringup_steps.done(service, "L1.A4", rehearsal.args(STEPS.get("L1.A4"), runs=(stuck.run_id,)))  # type: ignore[arg-type]
     assert failed.recorded and not failed.ok and failed.entry is not None and failed.entry.verdict == "fail"
     assert "cleanup verified 'unverified', fault latched True" in failed.entry.reason
     assert failed.next_steps[0].startswith('stop: safe_shutdown("L1.A4 failed: ')
@@ -153,11 +158,15 @@ def test_a_new_process_a_day_later_starts_a_session_and_asks_to_confirm_again(re
     rehearsal.new_process()
     service = rehearsal.service
     shown = bringup_steps.next_step(service)
-    assert shown.step is not None and shown.step.id == "R1"
-    assert any("a new session: the start steps first" in note for note in shown.notes)
+    assert shown.step is not None and (shown.step.id, shown.step.state) == ("E1", "owed")
+    assert shown.owed == ["E1", "E3"] and [b.id for b in shown.step.batch] == ["E3"]
+    assert any("a new session: the end steps the last session owes, then the start steps" in n for n in shown.notes)
+    owed = bringup_steps.check(service)
+    assert not owed.ok and [(g.step, g.owed) for g in owed.gaps] == [("E1", True), ("E3", True)]
     refused = bringup_steps.done(service, "L1.A4", StepArgs(runs=()))
     assert refused.status == "refused" and "this session starts with R1, R2, R3, R4" in refused.message
-    assert rehearsal.walk(until="L1.P1") == ["R1", "R2", "R3", "R4"]
+    assert rehearsal.walk(until="L1.P1") == ["E1", "E3", "R1", "R2", "R3", "R4"]
+    assert bringup_steps.check(service).ok  # the owed end steps recorded: no gap
     again = bringup_steps.next_step(service)
     assert again.step is not None and (again.step.id, again.step.state) == ("L1.P1", "reconfirm")
     assert again.reconfirm == ["L1.P1"] and again.message.startswith("SIMULATED confirm again after the break L1.P1")
@@ -166,8 +175,8 @@ def test_a_new_process_a_day_later_starts_a_session_and_asks_to_confirm_again(re
     assert following.step is not None and following.step.id == "L1.A4" and following.reconfirm == []
     rehearsal.step("L1.A4")
     entries = read_ledger(ledger_path(service.config.get())).entries
-    assert [e.step for e in entries[-6:]] == ["R1", "R2", "R3", "R4", "L1.P1", "L1.A4"]
-    assert entries[-6].ts - entries[-7].ts > timedelta(hours=23)
+    assert [e.step for e in entries[-8:]] == ["E1", "E3", "R1", "R2", "R3", "R4", "L1.P1", "L1.A4"]
+    assert entries[-8].ts - entries[-9].ts > timedelta(hours=23)
 
 
 # -- tamper ------------------------------------------------------------------------------------------------------------

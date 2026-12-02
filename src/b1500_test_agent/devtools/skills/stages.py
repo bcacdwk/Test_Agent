@@ -10,10 +10,12 @@ is missing gets a lint note (``missing_stage_notes``), never a problem.
 
 The step sequence ``steps.yaml`` (``check_steps``, problem code ``steps``; v2.1 plan §4.1): it validates as
 ``StepsFile``; every stage with a stage file has steps and vice versa; every numbered item of a stage file (physical
-``P<n>``, agent ``A<n>``) has exactly one step and every step names an item (plus the review step ``<stage>.R``); a
-step's recipes are registered and run by its stage or an earlier one (a reference run, e.g. the DC Id-Vg of L8);
-``feeds`` are check ids of the stage and every check is fed by at least one step; ``on_fail`` names existing
-debug runbooks; the ``b1500`` commands of the deployment and session steps exist.
+``P<n>``, agent ``A<n>``) has exactly one step and every step names an item (plus the review step ``<stage>.R``), or
+gives its own ``text`` while the stage file has no item for it (a new step whose stage text follows: one of the
+two, never both); a step's recipes are registered and run by its stage or an earlier one (a reference run, e.g. the
+DC Id-Vg of L8); its ``params`` are parameters of each of its recipes; ``feeds`` are check ids of the stage and every
+check is fed by at least one step; ``on_fail`` names existing debug runbooks; the ``b1500`` commands of the
+deployment and session steps exist.
 """
 
 
@@ -230,8 +232,13 @@ def check_steps(lint: Lint, skill_dir: Path, registry: RecipeRegistry, stages: d
             lint.add("steps", path, f"item {item} of {stage_path.name} ({'physical' if item[0] == 'P' else 'agent'} "
                                     f"step {item[1:]}) has no step {stage}.{item}")
         for item in sorted(set(named) - items):
-            lint.add("steps", path, f"step {stage}.{item} names no numbered item of {stage_path.name}",
-                     lines.get(f"{stage}.{item}"))
+            if named[item].text is None:
+                lint.add("steps", path, f"step {stage}.{item} names no numbered item of {stage_path.name} and gives "
+                                        "no text", lines.get(f"{stage}.{item}"))
+        for item in sorted(set(named) & items):
+            if named[item].text is not None:
+                lint.add("steps", path, f"step {stage}.{item}: its text is item {item} of {stage_path.name}; drop "
+                                        "`text` here (one place)", lines.get(f"{stage}.{item}"))
         front = stages.get(stage)
         run_so_far |= set(front.recipes) if front is not None else set()
         checks = {check.id for check in front.checks} if front is not None else set()
@@ -241,9 +248,14 @@ def check_steps(lint: Lint, skill_dir: Path, registry: RecipeRegistry, stages: d
             for recipe_id in spec.recipes:
                 if recipe_id not in known:
                     lint.add("steps", path, f"{spec.id}: recipe {recipe_id} is not registered", line)
-                elif front is not None and recipe_id not in run_so_far:  # an invalid stage file is reported there
+                    continue
+                if front is not None and recipe_id not in run_so_far:  # an invalid stage file is reported there
                     lint.add("steps", path, f"{spec.id}: recipe {recipe_id} is run by neither stage {stage} nor an "
                                             "earlier stage", line)
+                stray = sorted(set(spec.params) - set(registry.get(recipe_id).params))
+                if stray:
+                    lint.add("steps", path, f"{spec.id}: params {', '.join(stray)} are no parameters of {recipe_id}",
+                             line)
             for check_id in spec.feeds:
                 if front is not None and check_id not in checks:
                     lint.add("steps", path, f"{spec.id}: feeds {check_id}, which is not a check of stage {stage}",

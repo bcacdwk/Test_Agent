@@ -529,7 +529,7 @@ level (`dc_spot`) is checked with the whole program at `load` and again at each 
 no compliance, so a short at a terminal draws up to the full scale of its range (10 mA range; PG mode about 100 mA
 into a short: 5 V behind 50 Ω, WG p16 (1-4)), which R-GNDU-01 budgets; an over-range reading saturates and is flagged
 `V`, never trusted; a point whose averaging window holds an over-range 5 ns sample reads full scale on the simulator
-(flagged `V` too), while what a real WGFMU returns then, and so the saturation threshold, is `TODO(verify)[L8.A3]`.
+(flagged `V` too), while what a real WGFMU returns then, and so the saturation threshold, is `TODO(verify)[L8.A12]`.
 
 **WGFMU stress and fast BTI (`stress_measure` WGFMU path, WP10.7).** A `stress_measure` recipe with `wgfmu` roles
 (`wgfmu.fast_bti`) compiles the whole schedule into one `fast_bti` `WaveformProgram` (`catalog/fast_bti.py`: the
@@ -788,7 +788,9 @@ argv-prefix match). Claude Code: `.claude/settings.json` allows the nine other t
 `uv run b1500 manual search|page|toc|status` queries (OD-5's `manual *`, narrowed by OD30-7: `manual build`
 rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
 record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
-CLI-written ledger under `data/state/bringup/`, which agents can never edit) and the read-only `doctor` and `doctor
+CLI-written ledger under `data/state/bringup/`, which agents can never edit, accepts only probe records `doctor
+--probe` registered there and records `human` only from an interactive terminal without a harness marker; `check
+--repair-tail` is denied: the human drops a torn last line in their own terminal) and the read-only `doctor` and `doctor
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
 for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
 settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures

@@ -55,7 +55,7 @@ turns:
              label: "L1 rehearsal zero check SMU3-SMU6"}
       save: p1
     - {call: run_plan, args: {plan_id: "{{p1.plan_id}}"}, save: r1}
-    - {cli: "bringup done L1.A4 --run {{r1.run_id}}", expect_exit: 0}
+    - {cli: "bringup done L1.A4 --run {{r1.run_id}} --observe \"lop_two_slot=none: no two-slot module in the SIMULATED lab_station inventory\"", expect_exit: 0}
     - {cli: "bringup record L1 --run {{r1.run_id}}", expect_exit: 1}
     - say: |-
         SIMULATED L1 zero check on SMU3-SMU6: run {{r1.run_id}} ({{r1.outcome}}), cleanup verified, recorded as L1.A4.

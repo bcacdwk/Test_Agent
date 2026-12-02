@@ -163,7 +163,7 @@ DC_READ_S: Final = 1e-3
 OVERRANGE_FRACTION: Final = 1.0 - 1e-9
 """A reading at this fraction of its range's full scale or beyond is saturated (status ``V``). A real WGFMU's reading
 of a point whose averaging window holds an over-range sample, and so whether this threshold holds, is
-TODO(verify)[L8.A3] (the simulator reads such a point at full scale)."""
+TODO(verify)[L8.A12] (``wgfmu_overrange``; the simulator reads such a point at full scale)."""
 
 PARTIAL_ROWS_MAX: Final = 200_000
 """Largest table also handed to the last checkpoint as rows (``partial.csv`` of a cancelled asynchronous run)."""

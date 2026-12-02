@@ -55,11 +55,12 @@ import json
 from collections.abc import Mapping
 from typing import Annotated, Any, Final, Literal, get_args
 
-from pydantic import AwareDatetime, Field, JsonValue, model_validator
+from pydantic import AwareDatetime, Field, JsonValue, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from b1500_test_agent.models.analysis import ExtractionResult, Identifier, QualityReport, RunId
 from b1500_test_agent.models.bringup import ProbeReport
-from b1500_test_agent.models.common import Backend, ResultEnvelope, Sha256Hex, StrictModel
+from b1500_test_agent.models.common import Backend, ConfigName, ResultEnvelope, Sha256Hex, StrictModel
+from b1500_test_agent.models.plan import ParamInput
 from b1500_test_agent.models.recipe import RecipeId
 from b1500_test_agent.models.run import RunManifest, RunOutcome
 
@@ -247,10 +248,14 @@ the hardware evidence is refused on the simulator by design (records, fixtures):
 ConfigItemKind = Literal["settings", "station", "policy", "pinmap", "dut"]
 StepVerdict = Literal["pass", "fail"]
 LedgerActor = Literal["agent", "human_via_agent", "human"]
-"""Who ran ``b1500 bringup done``: an agent session (``human_via_agent`` when it recorded the human's words) or the
-human in their own terminal."""
+"""Who ran ``b1500 bringup done``: the human in their own terminal (an interactive terminal without a harness
+marker), else an agent session (``human_via_agent`` when it recorded the human's words)."""
 EffectiveKind = Literal["run", "probe", "config", "proposal", "record", "capture", "observation", "hw_suite",
-                        "confirm", "review", "station", "doctor", "ledger", "refusal"]
+                        "confirm", "review", "station", "doctor", "ledger", "refusal", "waiver"]
+"""How a ledger entry was verified: a ``VerifyKind``, ``refusal`` (a record or capture rehearsed on the simulator) or
+``waiver`` (an end step an earlier session owes, waived by the human's own words: nothing verified)."""
+DEFAULT_STEP_OUTCOMES: Final[tuple[RunOutcome, ...]] = ("completed", "completed_with_flags")
+"""The run outcomes a run or capture step accepts when it names none (``StepSpec.outcomes``)."""
 RunbookId = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
 AtvId = Annotated[str, Field(pattern=r"^ATV-[1-9][0-9]?$")]
 GROUPS: Final[dict[str, str]] = {"deployment": "D", "session_start": "R", "session_end": "E"}
@@ -269,8 +274,15 @@ class StepSpec(StrictModel):
     ``must_pass``: doctor lines that must PASS; ``feeds``: stage check ids its evidence feeds; ``on_fail``: debug
     runbooks of a failure; ``reconfirm``: asked again after a break; ``after_record``: the step follows the drafting
     of the stage record (the human's go-on, the transfer), so the record cannot list it; ``items``/``atv``: the
-    blueprint v2 7.6 items and ATVs it settles. ``text`` (deployment and session steps only; a stage step's text is its
-    stage file item)."""
+    blueprint v2 7.6 items and ATVs it settles. ``text``: a deployment or session step's text; a stage step's text is
+    its stage file item, or ``text`` while the stage file has no item for it yet (``b1500 dev lint-skills``: exactly
+    one of the two).
+
+    What the runs of a run or capture step must show besides recipe and outcome: ``params`` (each a parameter of
+    every recipe of the step: the run's resolved value equals it), ``pin_map`` (every run on this pin map) and, for a
+    run step, ``outcomes_required`` (per group at least one run ended with one of its outcomes: a drill needs its
+    cancelled or aborted run); ``reuse``: a run step whose runs may also be evidence of another step (without it a run
+    that already serves another step is refused: one run is evidence of one step)."""
 
     id: StepId
     who: StepWho
@@ -289,6 +301,10 @@ class StepSpec(StrictModel):
     after_record: bool = False
     items: list[int] = Field(default_factory=list)
     atv: list[AtvId] = Field(default_factory=list)
+    params: dict[Identifier, ParamInput] = Field(default_factory=dict)
+    pin_map: ConfigName | None = None
+    outcomes_required: list[Annotated[list[RunOutcome], Field(min_length=1)]] = Field(default_factory=list)
+    reuse: bool = False
 
     @property
     def group(self) -> str:
@@ -312,9 +328,8 @@ class StepSpec(StrictModel):
     def _consistent(self) -> StepSpec:
         stage_step = "." in self.id
         problems = []
-        if stage_step == (self.text is not None):
-            problems.append("a deployment or session step gives text; a stage step takes its text from the stage file"
-                            if stage_step else "a deployment or session step needs text")
+        if not stage_step and self.text is None:
+            problems.append("a deployment or session step needs text")
         if not stage_step and (self.reconfirm or self.feeds or self.after_record):
             problems.append("reconfirm, feeds and after_record belong to stage steps")
         kind = self.id.split(".")[-1][:1] if stage_step else ""
@@ -328,8 +343,13 @@ class StepSpec(StrictModel):
             problems.append("verify run needs recipes")
         if set(self.optional) - set(self.recipes) or len(set(self.recipes)) != len(self.recipes):
             problems.append("optional must be a subset of recipes; recipes are listed once")
-        if self.outcomes and self.verify not in ("run", "capture"):
-            problems.append("outcomes belong to verify run or capture")
+        if (self.outcomes or self.params or self.pin_map) and self.verify not in ("run", "capture"):
+            problems.append("outcomes, params and pin_map belong to verify run or capture")
+        if (self.outcomes_required or self.reuse) and self.verify != "run":
+            problems.append("outcomes_required and reuse belong to verify run")
+        accepted = set(self.outcomes or DEFAULT_STEP_OUTCOMES)
+        if any(set(group) - accepted for group in self.outcomes_required):
+            problems.append("outcomes_required names an outcome the step does not accept (outcomes)")
         if self.verify == "observation" and not self.keys:
             problems.append("verify observation needs keys")
         if (self.verify in ("config", "proposal")) != bool(self.config):
@@ -414,6 +434,18 @@ class StepEvidence(StrictModel):
     references: dict[Identifier, float] = Field(default_factory=dict)
     human: HumanWords | None = None
     facts: list[str] = Field(default_factory=list)
+    disposed: list[EvidenceItem] = Field(default_factory=list)
+    """A disposition entry (``b1500 bringup done STEP --dispose REF``): the files and fixture folders of the step's
+    previous entry the human removed in review (a rejected fixture folder, a deleted failing draft, fixtures moved in
+    part), with their sha256 then (``None``: gone); the entry pins the rest again and records the human's words.
+    Written only when not empty, so every other entry is stored exactly as before the field existed."""
+
+    @model_serializer(mode="wrap")
+    def _stored(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and not self.disposed:
+            data.pop("disposed", None)
+        return data
 
     def summary(self) -> str:
         """One line for records and ``check`` output."""
@@ -421,6 +453,7 @@ class StepEvidence(StrictModel):
                  f"probe {self.probe.ref}" if self.probe else "",
                  f"files {', '.join(d.ref for d in self.drafts)}" if self.drafts else "",
                  f"fixtures {', '.join(f.ref for f in self.fixtures)}" if self.fixtures else "",
+                 f"disposed {', '.join(d.ref for d in self.disposed)}" if self.disposed else "",
                  f"config {', '.join(c.ref for c in self.config)}" if self.config else "",
                  ", ".join(f"{k}={v}" for k, v in self.observe.items()),
                  ", ".join(f"{k}={v:g}" for k, v in self.references.items()),
@@ -482,11 +515,16 @@ class RecordStep(StrictModel):
 
 
 class RecordStation(StrictModel):
-    """The station the runs came from: ``config/local/station.yaml`` name and the ``*IDN?`` of the runs."""
+    """The station the runs came from: ``config/local/station.yaml`` name and the ``*IDN?`` of the runs. Records are
+    committed, so the instrument's serial number is kept only as ``serial_sha256`` (the sha256 of the UTF-8 serial
+    field of ``*IDN?``, stripped): ``idn`` has it replaced by ``0`` like the fixtures (the manual's own example, PG PDF
+    440), ``model`` and ``firmware`` stay in clear. Records drafted before (``idn`` with the serial) still load."""
 
     name: str = ""
     idn: str = ""
+    model: str = ""
     firmware: str = ""
+    serial_sha256: Sha256Hex | None = None
 
 
 class RecordDut(StrictModel):
@@ -752,6 +790,8 @@ class BringupStatus(ResultEnvelope):
     stages: list[StageProgress] = Field(default_factory=list)
     next_stage: StageId | None = None
     next_step: StepId | None = None
+    owed: list[StepId] = Field(default_factory=list)
+    """End steps an earlier session that ended with a break lacks (``NextStep.owed``)."""
     ledger: str | None = None
     reviewed: list[str] = Field(default_factory=list)
     drafts: list[str] = Field(default_factory=list)
@@ -804,7 +844,8 @@ class StepBrief(StrictModel):
 class StepView(StrictModel):
     """One step as ``b1500 bringup next`` shows it: id, group (``D``, ``R``, ``E`` or the stage), who, how it is
     verified on this backend (``verify``), its state (``open``; ``failed``: the last ``done`` recorded a failure;
-    ``reconfirm``: asked again after a break), the text (stage file item or ``steps.yaml``), the expected values of the
+    ``reconfirm``: asked again after a break; ``owed``: an end step an earlier session that ended with a break lacks),
+    the text (stage file item or ``steps.yaml``), the expected values of the
     checks it feeds, the pass rule, the exact ``done`` line, the abort route and the runbooks of a failure. ``batch``:
     the steps ``next`` names after it that one ``done`` call can record together with it (same stage or group, at most
     one step per evidence option; empty: none), ``batch_done`` the exact line of that call (a call may stop earlier:
@@ -814,7 +855,7 @@ class StepView(StrictModel):
     group: str
     who: StepWho
     verify: EffectiveKind
-    state: Literal["open", "failed", "reconfirm"]
+    state: Literal["open", "failed", "reconfirm", "owed"]
     text: str
     expected: list[str] = Field(default_factory=list)
     rule: str = ""
@@ -828,11 +869,14 @@ class StepView(StrictModel):
 
 class NextStep(ResultEnvelope):
     """Result of ``b1500 bringup next`` (read-only): the ledger, the next step (``None`` when nothing is open), the
-    steps to confirm again after a break, the review steps still open, the passed steps per group and notes."""
+    steps to confirm again after a break, the end steps owed by an earlier session that ended with a break (``owed``:
+    a ``check`` gap until recorded or waived by the human), the review steps still open, the passed steps per group
+    and notes."""
 
     ledger: str | None = None
     step: StepView | None = None
     reconfirm: list[StepId] = Field(default_factory=list)
+    owed: list[StepId] = Field(default_factory=list)
     awaiting_review: list[StepId] = Field(default_factory=list)
     progress: dict[str, str] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
@@ -860,10 +904,11 @@ class StepDone(ResultEnvelope):
 
 class LedgerGap(StrictModel):
     """A gap ``b1500 bringup check`` found: a step without a passing entry, an entry whose evidence no longer
-    verifies, or a broken hash chain (``step`` ``-``)."""
+    verifies, a broken hash chain (``step`` ``-``) or an end step an earlier session owes (``owed``)."""
 
     step: str
     reason: str
+    owed: bool = False
 
 
 class LedgerCheck(ResultEnvelope):
@@ -878,3 +923,16 @@ class LedgerCheck(ResultEnvelope):
     gaps: list[LedgerGap] = Field(default_factory=list)
     progress: dict[str, str] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
+
+
+class LedgerRepair(ResultEnvelope):
+    """Result of the human-only ``b1500 bringup check --repair-tail``: the final line it found torn (``line``: its
+    number, ``torn``: its text as read), whether it was dropped and where its bytes were kept (``kept``), and the
+    entries that stay (the hash chain up to it is unchanged)."""
+
+    ledger: str | None = None
+    line: int | None = None
+    torn: str | None = None
+    dropped: bool = False
+    kept: str | None = None
+    entries: int = 0

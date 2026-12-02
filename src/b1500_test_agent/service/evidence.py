@@ -11,7 +11,10 @@ file.
 - ``probe_facts``: a probe record ``work/bringup/probe-<UTC>.json`` (``probe``/``latest`` = the newest one) and the
   sha256 of its file as stored, with its raw answers parsed the same way, plus the WGFMU library's file version
   (``wgfmu_version``) when the probe read it. The step ledger pins these file digests, never a model dump, so they do
-  not depend on the ``RunManifest`` or ``ProbeReport`` schema.
+  not depend on the ``RunManifest`` or ``ProbeReport`` schema. Only a record ``b1500 doctor --probe`` wrote counts:
+  the probe registers each record it writes (``register_probe``: path and sha256, one line in
+  ``<data>/state/bringup/probes.jsonl``, state only the CLI writes); ``latest`` is the newest registered record, and
+  a file that is not registered under ``work/bringup/`` with these bytes (hand-written, copied, edited) is refused.
 - ``recipe_facts``: the current recipe file's version, raw digest and definition digest (the registry entry's
   ``definition_sha256``: ``models.validation.recipe_definition_sha256`` of the file's parsed mapping).
 - ``parse_exchange``: one answer → ``CapturedExchange`` (fixture kind from the query mnemonic and, for ``*LRN?`` and
@@ -83,12 +86,13 @@ from b1500_test_agent.driver.errors import (
 )
 from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import read_lines, sha256_file
+from b1500_test_agent.fsio import append_line, read_lines, sha256_file
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
+    LEDGER_DIR,
     CapturedExchange,
     FixtureKind,
     ProbeFacts,
@@ -103,6 +107,8 @@ if TYPE_CHECKING:
 AUDIT_FILE = "audit.jsonl"
 PROBE_GLOB = "probe-*.json"
 LATEST_PROBE = frozenset({"probe", "latest"})
+PROBE_REGISTRY = "probes.jsonl"
+"""``<data>/state/bringup/probes.jsonl``: one line per probe record ``b1500 doctor --probe`` wrote (path, sha256)."""
 
 
 def _head(command: str) -> str:
@@ -395,32 +401,79 @@ def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
                     analyses=analyses, quality=quality, exchanges=exchanges, timings=timings, changed_files=changed)
 
 
+def probe_registry(bundle: ConfigBundle) -> Path:
+    """``<data>/state/bringup/probes.jsonl`` of the active configuration (module docstring)."""
+    return bundle.paths.state_dir / LEDGER_DIR / PROBE_REGISTRY
+
+
+def register_probe(bundle: ConfigBundle, path: Path) -> None:
+    """Register the probe record ``b1500 doctor --probe`` just wrote at ``path``: its display path and the sha256 of
+    its bytes (``probe_facts`` accepts only registered records). Called only by the probe's writer."""
+    line = json.dumps({"path": bundle.paths.display(path), "sha256": sha256_file(path)}, ensure_ascii=False,
+                      separators=(",", ":"))
+    append_line(probe_registry(bundle), line)
+
+
+def registered_probes(bundle: ConfigBundle) -> dict[str, str]:
+    """Registered probe records in the order written: display path -> sha256 (empty without a registry)."""
+    found: dict[str, str] = {}
+    try:
+        lines = read_lines(probe_registry(bundle))
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("sha256"), str):
+            found.pop(item["path"], None)
+            found[item["path"]] = item["sha256"]
+    return found
+
+
 def probe_path(bundle: ConfigBundle, ref: str) -> Path:
-    """The probe record ``ref`` names: ``probe``/``latest`` (newest ``work/bringup/probe-*.json``), a file name in
-    ``work/bringup/`` or a path. Raises ``InvalidInputError`` when there is none."""
+    """The probe record ``ref`` names: ``probe``/``latest`` (the newest registered record whose file exists), a file
+    name in ``work/bringup/`` or a path under it. Raises ``InvalidInputError`` when there is none."""
     folder = bundle.paths.work_dir / BRINGUP_WORK_DIR
     if ref in LATEST_PROBE:
-        found = sorted(folder.glob(PROBE_GLOB)) if folder.is_dir() else []
+        root = Path(bundle.paths.repo_root)
+        found = [p for shown in registered_probes(bundle)
+                 if (p := (Path(shown) if Path(shown).is_absolute() else root / shown)).is_file()]
         if not found:
-            raise InvalidInputError(f"no probe record in {bundle.paths.display(folder)}; run b1500 doctor --probe "
-                                    "first")
+            raise InvalidInputError(f"no probe record of b1500 doctor --probe in {bundle.paths.display(folder)}; run "
+                                    "b1500 doctor --probe first")
         return found[-1]
     candidates = [Path(ref), bundle.paths.repo_root / ref, folder / ref, folder / f"{ref}.json"]
     for candidate in candidates:
         if candidate.is_file():
+            try:
+                candidate.resolve().relative_to(folder.resolve())
+            except ValueError:
+                raise InvalidInputError(f"{ref}: a probe record lies under {bundle.paths.display(folder)}/") from None
             return candidate
     raise InvalidInputError(f"no probe record {ref!r} (give probe, latest, a probe-<UTC>.json name or a path)")
 
 
 def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
     """A probe record with its answers parsed (module docstring); ``sha256`` is the digest of the file's bytes the
-    report was parsed from."""
+    report was parsed from. Raises ``InvalidInputError`` for a file ``b1500 doctor --probe`` did not write with these
+    bytes (not registered)."""
     path = probe_path(bundle, ref)
+    shown = bundle.paths.display(path)
     try:
         raw = path.read_bytes()
+    except OSError as exc:
+        raise InvalidInputError(f"{shown} is not a probe record: {exc}") from None
+    registered = registered_probes(bundle).get(shown)
+    if registered != hashlib.sha256(raw).hexdigest():
+        why = "its bytes changed since the probe wrote it" if registered else "b1500 doctor --probe did not write it"
+        raise InvalidInputError(f"{shown} is no probe record of this station: {why} (only records registered in "
+                                f"{bundle.paths.display(probe_registry(bundle))} count; probe again)")
+    try:
         report = ProbeReport.model_validate_json(raw)
-    except (OSError, ValidationError) as exc:
-        raise InvalidInputError(f"{bundle.paths.display(path)} is not a probe record: {exc}") from None
+    except ValidationError as exc:
+        raise InvalidInputError(f"{shown} is not a probe record: {exc}") from None
     exchanges = []
     for item in report.transcript:
         if item.resp is not None:

@@ -65,7 +65,8 @@ OPPOSITE_POLARITY_FRACTION = 0.12
 """An SMU's current compliance for the polarity opposite to its output voltage is larger by 2.5 % to 12 % of the range
 value of the lowest range that covers the compliance (EX p354 (4-60)); R-DUT-01 counts the worst case. At 0 V the
 polarity is positive (PG p396 (4-78) "DV"), so a terminal held at 0 V that sinks current is in the opposite polarity.
-The margin of a real unit has not been measured; the manual's upper end stands until it is."""
+The margin of a real unit has not been measured; the manual's upper end stands until it is: TODO(verify)[L2.A12]
+(``opposite_compliance``: an SMU at +V through 100 kOhm into an SMU at 0 V whose compliance is below the drive)."""
 
 CEILING_V_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_V"
 CEILING_A_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_A"

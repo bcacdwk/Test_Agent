@@ -6,7 +6,8 @@ A simulator station is a rehearsal: ``status`` works and says so, ``record`` and
 ``work/bringup/records/`` or ``work/bringup/fixtures/``. Each refusal is audited (``tool_call`` ``bringup_record`` /
 ``bringup_capture``, status ``refused``), which is what acceptance scenario S17 grades. The step verbs: ``next``
 prints D1 on an empty simulator ledger and the batch that can follow; ``done`` records the human's words and who ran
-it (``human`` without a harness marker, ``human_via_agent`` with one) and exits 1 on a refusal or a recorded failure;
+it (``human`` only from an interactive terminal without a harness marker, the test seam ``core.is_interactive``;
+``human_via_agent`` with a marker or without a terminal) and exits 1 on a refusal or a recorded failure;
 several step ids record a batch (WP21.14: one line per entry, the next batch); ``check`` exits 1 on a gap.
 """
 
@@ -21,6 +22,7 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
 from b1500_test_agent.adapters.cli import bringup as cli_bringup
+from b1500_test_agent.adapters.cli import core as cli_core
 from b1500_test_agent.devtools.skills.commands import command_problems, named_commands
 from b1500_test_agent.models.validation import (
     STAGE_FILES_DIR,
@@ -151,6 +153,7 @@ def test_next_prints_d1_on_the_simulator(steps_cli: World) -> None:
 def test_done_records_the_human_words_and_who_ran_it(steps_cli: World, monkeypatch: pytest.MonkeyPatch) -> None:
     refused = invoke("bringup", "done", "D1")
     assert refused.exit_code == 1 and "records the human's own words" in refused.stdout
+    monkeypatch.setattr(cli_core, "is_interactive", lambda: True)  # the human's own terminal (the test seam)
     mine = invoke("bringup", "done", "D1", "--human", "Git, uv and Python are installed", "--by", "Owner", "--json")
     assert mine.exit_code == 0, mine.output
     entry = StepDone.model_validate(as_json(mine)).entry

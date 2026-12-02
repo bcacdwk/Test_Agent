@@ -133,11 +133,12 @@ class RunFinishing:
     def _run_start(self, checked: _Checked, bundle: ConfigBundle, run_id: str, *, confirmed_summary: str | None,
                    dut_instance: str | None, client: ClientInfo, started: datetime) -> RunStart:
         """The run's start record before its transaction (``run.json``): the plan as the admission checked it, the
-        consent, the client, the DUT instance and geometry, the configuration files, this process's code version and
-        the run's assumptions."""
+        recipe's definition digest, the consent, the client, the DUT instance and geometry, the configuration files,
+        this process's code version and the run's assumptions."""
         plan = checked.plan
         return RunStart(
-            run_id=run_id, plan=plan, recipe_status=checked.recipe.status, backend=bundle.backend,
+            run_id=run_id, plan=plan, recipe_definition_sha256=checked.registry.entry(plan.recipe_id).definition_sha256,
+            recipe_status=checked.recipe.status, backend=bundle.backend,
             confirmed_summary=confirmed_summary.strip() if confirmed_summary is not None else None,
             confirmed_via=None if confirmed_summary is None else (
                 "run_confirmed_plan" if client.adapter == "mcp" else "cli --confirm"),
@@ -404,7 +405,7 @@ class RunFinishing:
         if held:
             return [("the cleanup could not verify the safe state and the fault latch could not be written: do not "
                      "measure; call safe_shutdown and load skill b1500-debug; a human checks the station")]
-        if error_code == "instrument_busy":
+        if error_code == "instrument_busy":  # EasyEXPERT's effect on a FLEX client: TODO(verify)[L0.A8]
             return [("nothing was sent: another b1500 process holds the instrument lock (the message names it) or "
                      "another VISA client on this PC holds the bus; retry after it ends, or ask the human to close "
                      "that program; EasyEXPERT running on the B1500A itself is seen by neither lock, so the human "

@@ -2,7 +2,8 @@
 ``tests/integration/rehearsal.py`` on backend visa, so every step is verified as on the lab PC.
 
 The deployment, the session start, S0, L0, L1 and L2 in the order ``b1500 bringup next`` names them, each batch it
-shows recorded in one ``done`` call (WP21.14: 73 steps in 26 calls, one verified entry per step): real
+shows recorded in one ``done`` call (76 steps in 32 calls, one verified entry per step; a run step after its landing's
+call): real
 ``VisaTransport`` runs (``H...``, cleanup verified with ``LOP?`` behind the positive control), the probes of the
 visa-loop, the station proposal adopted by the scripted human (``config.adopt``, the function behind the human-only
 CLI command), the pin map and DUT proposals and adoptions, draft records (``bringup record``) and fixtures
@@ -167,9 +168,10 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
     expected = [s.id for s in STEPS.deployment] + [s.id for s in STEPS.session_start]
     for stage in stages:  # the review step of a finished stage comes before the next stage's first step
         expected += [s.id for s in STEPS.stages[stage] if not s.is_review] + [f"{stage}.R"]
-    assert walked == expected and len(walked) == 12 + 4 + 15 + 12 + 13 + 17
+    assert walked == expected and len(walked) == 12 + 4 + 15 + 14 + 13 + 18
     calls = [[e.step for e in result.entries] for result in rehearsal.recorded]  # WP21.14: the batches of `next`
-    assert len(calls) == 26 and [step for call in calls for step in call] == walked  # 73 steps in 26 `done` calls
+    assert len(calls) == 32 and [step for call in calls for step in call] == walked  # 76 steps in 32 `done` calls
+    assert ["L1.P2"] in calls and ["L1.A3"] in calls  # a run step never shares the call of its landing
     s0 = [s.id for s in STEPS.stages["S0"] if not s.is_review]
     assert calls[:5] == [[s.id for s in STEPS.deployment], [s.id for s in STEPS.session_start], s0[:12],
                          ["S0.A5", "S0.A6"], ["S0.R"]]  # a record step starts its batch: drafted after the rest

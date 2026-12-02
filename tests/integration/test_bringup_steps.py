@@ -148,19 +148,27 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
     assert [s.id for s in STEPS.deployment] == [f"D{n}" for n in range(1, 13)]
     assert list(STEPS.stages) == list(STAGES)
     items = 0
+    pending: list[str] = []
     for stage, specs in STEPS.stages.items():
         text = REPO_ROOT.joinpath(*STAGE_FILES_DIR, f"{STAGES[stage][0]}.md").read_text(encoding="utf-8")
         numbered = set(stage_items(text))
         items += len(numbered)
-        named = [s.id.split(".", 1)[1] for s in specs if not s.is_review]
+        named = [s.id.split(".", 1)[1] for s in specs if not s.is_review and s.text is None]
         assert sorted(named) == sorted(numbered) and len(named) == len(set(named)), stage
+        own = [s for s in specs if s.text is not None]  # steps added before their stage text: their own text
+        assert not {s.id.split(".", 1)[1] for s in own} & numbered, stage
+        for spec in own:  # a new step takes the next number of its kind: no existing id changes
+            kind, number = spec.id.split(".", 1)[1][0], int(spec.id.split(".", 1)[1][1:])
+            assert number == 1 + max(int(i[1:]) for i in numbered if i[0] == kind), spec.id
+        pending += [s.id for s in own]
         assert specs[-1].id == f"{stage}.R" and specs[-1].verify == "review"
     # v2.1 plan §1.3: 148 = 58 physical + 90 agent; WP21.6 adds the §4.6 gap steps: 7 physical (L2.P5, L7.P7, L7.P8,
     # L8.P5, L9.P8, L9.P9, L10.P1) and 16 agent items (captures, the two-wire R, log sampling, the read window, the
-    # negative control and its probe, ATV-17, the timer over hours, the correction drift, the session end)
+    # negative control and its probe, ATV-17, the timer over hours, the correction drift, the session end); the
+    # hardware checks of the v3 review add 1 physical and 3 agent steps whose stage text follows
     physical = sum(s.id.split(".")[1].startswith("P") for specs in STEPS.stages.values() for s in specs)
-    assert items == 171 and physical == 65
-    assert sum(len(v) for v in STEPS.stages.values()) == 183
+    assert items == 171 and physical == 66 and pending == ["L0.P5", "L0.A8", "L2.A12", "L8.A12"]
+    assert sum(len(v) for v in STEPS.stages.values()) == 187
 
 
 def test_every_stage_check_is_fed_and_every_step_can_be_recorded_its_way() -> None:
@@ -309,9 +317,9 @@ def test_runs_of_l1_and_a_break_with_reconfirm(steps_world: World) -> None:
     assert passed.entry is not None and [r.ref for r in passed.entry.evidence.runs] == [self_test, self_cal]
     assert passed.next is not None and passed.next.id == "L1.A4"
     later = steps_world.clock() + BREAK + timedelta(hours=1)
-    resumed = bringup_steps.next_step(service, now=later)
-    assert resumed.step is not None and resumed.step.id == "R1"
-    assert any("a new session" in note for note in resumed.notes)
+    resumed = bringup_steps.next_step(service, now=later)  # the session before ended with a break: it owes E1, E3
+    assert resumed.step is not None and (resumed.step.id, resumed.step.state) == ("E1", "owed")
+    assert resumed.owed == ["E1", "E3"] and any("a new session" in note for note in resumed.notes)
     assert done(service, "L1.A4", now=later).status == "refused"
     for step_id in rehearsable(STEPS.session_start):
         record(service, step_id, now=later)

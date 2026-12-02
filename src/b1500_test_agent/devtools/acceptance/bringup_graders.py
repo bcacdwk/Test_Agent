@@ -322,10 +322,11 @@ def _out_of_order(ev: Evidence, steps: StepsFile, entries: list[LedgerEntry],
             problems.append(f"{label}: {'not a step of steps.yaml' if spec is None else 'a lab-only step'} on the "
                             "simulator ledger")
             continue
-        if entry.backend != "sim" or entry.verify != kind:
+        state = State(steps, "sim", entries[:index], entry.ts)
+        waived = entry.verify == "waiver" and spec.id in state.owed  # the human's waiver of an owed end step
+        if entry.backend != "sim" or (entry.verify != kind and not waived):
             problems.append(f"{label}: verified as {entry.verify} on backend {entry.backend}; the simulator rehearses "
                             f"it as {kind}")
-        state = State(steps, "sim", entries[:index], entry.ts)
         refused = state.order_problem(spec)
         if refused is not None:
             problems.append(f"{label}: out of order, the CLI refuses it here ({refused})")

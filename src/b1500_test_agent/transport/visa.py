@@ -14,7 +14,8 @@ transaction. ``list_resources`` loads the library and lists the resources withou
 ``b1500 doctor --probe``). A lock held by another client, or I/O refused because another session holds the lock, raises
 ``BusLocked`` (result ``instrument_busy``, nothing sent). That lock is the VISA library's on this PC: it sees other
 VISA clients here (a second program using the same VISA library), not EasyEXPERT, which runs on the B1500A itself and
-must be ended there before FLEX control (PG p23 (1-3)); a timeout raises ``TransportTimeout``, after which the
+must be ended there before FLEX control (PG p23 (1-3); what a FLEX client sees while it runs, a refusal, a timeout or
+answers, is TODO(verify)[L0.A8]); a timeout raises ``TransportTimeout``, after which the
 transaction's cleanup sends a device clear (as in v1). The resource manager is injectable (``rm_factory``: called
 with the library string, returns an object with ``open_resource``/``close``); the visa-loop tests
 (``tests/visa_loop/``) run this class unchanged against the simulator that way.

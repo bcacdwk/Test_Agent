@@ -63,10 +63,10 @@ keeps the instrument (EasyEXPERT, another VISA tool) makes a call answer `busy`.
 
 ## If cleanup fails
 
-A run reports cleanup `unverified`, or `uv run b1500 status` shows a latched fault: check the front panel and the
-DUT, run `uv run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"`. When the shutdown reports a
-verified cleanup and an empty error queue, the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never
-delete files under `data\state\` by hand. Last resort, when no software reaches the instrument: switch it off.
+A run reports cleanup `unverified` or `uv run b1500 status` a latched fault: check the front panel and the DUT, run
+`uv run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"`; after a verified cleanup and an empty error
+queue the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never delete files under `data\state\` by hand
+(a ledger line torn by a power cut: the owner's `bringup check --repair-tail`). Last resort: switch the instrument off.
 
 ## Rehearsal on the simulator
 

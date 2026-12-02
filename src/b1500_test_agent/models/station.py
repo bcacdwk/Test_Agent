@@ -169,7 +169,8 @@ class VisaSettings(StrictModel):
     no process holds the instrument between calls. ``session: process`` is the ATV-13 fallback for a slow or
     unstable open: the session stays open for the process, the lock is still taken and released per transaction.
     ``lock_timeout_ms`` is how long a lock request waits for another VISA client on this PC (a second program)
-    before the call is refused as ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here).
+    before the call is refused as ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here; what a
+    FLEX client sees while it runs is TODO(verify)[L0.A8]).
     ``resource`` names the instrument's lock, in-flight marker and abort file by its canonical spelling
     (``session/lock.py``: ``GPIB0::17`` and ``GPIB0::17::INSTR`` are one instrument).
     """

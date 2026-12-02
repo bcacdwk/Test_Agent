@@ -28,7 +28,7 @@ the arithmetic it needs and the circuit wrapper the whole instrument uses:
   before the averaging: a point whose window holds a sample beyond full scale (its noise-free extreme over the
   window, at the window's ends and every waveform vertex inside it, plus the expected extreme of its samples' white
   noise, sigma x sqrt(2 ln n)) reads the full scale of that side, so the kinds flag it ``V`` like a fully saturated
-  one (simulator convention: what a real WGFMU returns then is open, TODO(verify)[L8.A3]). PG mode divides the
+  one (simulator convention: what a real WGFMU returns then is open, TODO(verify)[L8.A12]). PG mode divides the
   output by its 50 Ohm and the load (WG p139 (4-69)). Noise: white noise of rms ``noise.floor_a["WGFMU"]`` per 5 ns
   sample on the 10 mA range (scaled by the range's full scale) plus ``noise.rel`` x |I|, averaged as 1/sqrt(n) over
   the n samples of a point; attached ``noise`` devices (1/f, RTN) per event run (simulator conventions).

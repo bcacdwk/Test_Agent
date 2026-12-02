@@ -9,12 +9,15 @@ its channel ids and status. Lines, in order:
    lists the configured resource (``INFO`` on the simulator, which needs no VISA library);
 2. ``bus``: open + exclusive lock (``visa.exclusive_lock``) under the instrument lock; ``busy`` when another
    process holds the instrument lock or another VISA client on this PC holds the bus, then nothing is sent
-   (EasyEXPERT on the B1500A itself takes neither lock: the human ends it there, PG p23 (1-3));
+   (EasyEXPERT on the B1500A itself takes neither lock: the human ends it there, PG p23 (1-3); what a FLEX client
+   sees while it runs is TODO(verify)[L0.A8]);
 3. ``identity`` (``*IDN?`` names the B1500A; firmware recorded), ``inventory`` (``UNT?`` against the active station
    profile, normally ``config/local/station.yaml``), ``error queue`` (``ERRX?`` drained; ``0,`` and ``+0,`` both mean
    empty), ``status byte`` (``*STB?``: WARN when bit 3, the refused-high-voltage event of PG p76 (1-56), or the
    error bit is set), ``outputs`` (``LOP?``: every slot off), ``settings`` (``*LRN? 31``: the
-   auto-calibration switch, raw answer recorded), ``selectors`` (``ERMOD?``, then ``ERSSP?`` per declared 16440A
+   auto-calibration switch, raw answer recorded; then the settings that outlive a transaction, ``*LRN?`` of
+   ``flex.PERSISTENT_LRN_TYPES``, answers kept raw: what EasyEXPERT or a lab script left, TODO(verify)[L0.A7]),
+   ``selectors`` (``ERMOD?``, then ``ERSSP?`` per declared 16440A
    output when the selector control mode is on), ``spgu`` (``SPST?``, only with an SPGU installed) and one ``cmu
    <alias>`` line per installed MFCMU (``CORRST?`` open/short/load, ``ADJ? ch,0`` = last phase compensation result
    without measuring);
@@ -29,8 +32,10 @@ its channel ids and status. Lines, in order:
 7. ``fault latch``: no fault is latched.
 
 A transport failure stops the remaining queries (their lines say "not run"); a parse failure fails only its line.
-Every exchange is kept raw; ``work/bringup/probe-<UTC>.json`` (no ``:`` in the name) holds the whole report and an
-audit event ``probe`` records the verdicts. ``ok`` is false exactly when a line FAILs (CLI exit 1).
+Every exchange is kept raw; ``work/bringup/probe-<UTC>.json`` (no ``:`` in the name) holds the whole report, is
+registered (path and sha256) in ``<data>/state/bringup/probes.jsonl`` (``evidence.register_probe``: the bring-up
+steps accept only registered records) and an audit event ``probe`` records the verdicts. ``ok`` is false exactly when
+a line FAILs (CLI exit 1).
 
 ``read_inventory`` reads ``*IDN?`` and ``UNT?`` the same read-only way (``b1500 bringup propose-station``).
 """
@@ -55,7 +60,9 @@ from b1500_test_agent.models.common import ErrorCode, ResultStatus
 from b1500_test_agent.models.routing import SwitchState
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, CmuCorrectionLive, DllProbe, ModuleInventory
 from b1500_test_agent.service.common import clip
+from b1500_test_agent.service.evidence import register_probe
 from b1500_test_agent.session import InstrumentBusy, Session
+from b1500_test_agent.session.transaction import read_persistent_settings
 from b1500_test_agent.session.wgfmu_live import SessionCheck
 from b1500_test_agent.transport.base import BusLocked, TransportError, unwrap
 from b1500_test_agent.transport.readonly import ReadOnlyTransport
@@ -249,8 +256,13 @@ class _Probe:
             self.add("settings", "WARN", f"settings answer not understood ({exc}); the raw answer is recorded in the "
                                          "probe file for the bring-up L1 check")
             return
+        try:
+            kept = f"; the {len(read_persistent_settings(driver))} settings that outlive a run read (raw answers in "
+            kept += "the probe file; every run sets them at its start)"
+        except DriverError as exc:
+            kept = f"; the settings that outlive a run not understood ({exc}; raw answers in the probe file)"
         self.add("settings", "INFO", f"auto-calibration {'ON' if on else 'OFF'} (asynchronous runs turn it off and "
-                                     "restore it)")
+                                     f"restore it){kept}")
 
     def selectors_check(self, driver: B1500Driver) -> None:
         selectors = [s for s in self.bundle.station.switches if s.kind == SELECTOR_KIND and s.present is not False]
@@ -535,6 +547,7 @@ def _write_record(bundle: ConfigBundle, report: ProbeReport, taken_at: datetime)
         payload = report.model_copy(update={"record": record}).model_dump(mode="json")
         with path.open("w", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
+        register_probe(bundle, path)
     except OSError:
         return None
     return record

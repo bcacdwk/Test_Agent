@@ -145,7 +145,7 @@ SMU_READ_INTEGRATION: Final = Integration(adc="high_speed", mode="auto", n=1)
 OVERRANGE_FRACTION: Final = 1.0 - 1e-9
 """A WGFMU reading at this fraction of its range's full scale or beyond is saturated (status ``V``). A real WGFMU's
 reading of a point whose averaging window holds an over-range sample, and so whether this threshold holds, is
-TODO(verify)[L8.A3] (the simulator reads such a point at full scale)."""
+TODO(verify)[L8.A12] (``wgfmu_overrange``; the simulator reads such a point at full scale)."""
 
 SATURATED: Final = wgfmu_status_letter(range_overflow=True, error=False)
 NORMAL: Final = wgfmu_status_letter(range_overflow=False, error=False)

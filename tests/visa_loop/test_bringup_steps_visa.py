@@ -35,6 +35,7 @@ from b1500_test_agent.models.validation import (
     ValidationRecord,
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
+from b1500_test_agent.service import evidence as evidence_reader
 from tests.integration.helpers import make_world
 from tests.visa_loop.helpers import MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
 
@@ -150,6 +151,11 @@ def test_probe_and_station_verifiers_on_hardware(lab: VisaWorld, tmp_path: Path)
     target = lab.root / "work" / "bringup" / "probe-29991231T235959Z.json"
     shutil.copy2(sim_probe, target)
     sim_service.close()
+    verdict, reason = verify(service, probe, StepArgs(probe="latest"))  # a copied file never becomes the latest
+    assert verdict == "pass" and report.record is not None and report.record in reason
+    with pytest.raises(Refused, match="b1500 doctor --probe did not write it"):
+        verify(service, probe, StepArgs(probe=target.name))
+    evidence_reader.register_probe(service.config.get(), target)  # as if this data folder had probed the simulator
     verdict, reason = verify(service, probe, StepArgs(probe="latest"))
     assert verdict == "fail" and "is a probe on backend sim, not visa" in reason
     station = spec(id="L1.A1", verify="station", recipes=[])
@@ -264,7 +270,8 @@ def test_check_notes_drafts_and_fixtures_moved_after_review(lab: VisaWorld) -> N
     capture = STEPS.get("L1.A8")
     assert records is not None and capture is not None
     for step, args in ((records, StepArgs(drafts=(draft.path,))),
-                       (capture.model_copy(update={"recipes": ["basic.contact_resistor"]}),
+                       (capture.model_copy(update={"recipes": ["basic.contact_resistor"], "params": {},
+                                                   "pin_map": None}),
                         StepArgs(runs=(run_id,), fixtures=(f"{captured.folder}/{run_id}",)))):
         ctx = Ctx(service, bundle, STEPS, step, step.verify, args)
         assert VERIFIERS[step.verify](ctx)[0] == "pass"

@@ -19,11 +19,21 @@ are not a boundary):
   blocked when the new text, the resulting file or the file as it is has a line ``status: reviewed``: only the human
   reviews a case (they edit the file in their editor and commit); an agent drafts with ``status: draft`` and never
   edits a reviewed case. Shell commands are not text-checked for this (a mention is no write); the case lint and the
-  human's commit review stay the backstop, and Codex has no hook (its skill text says the same).
+  human's commit review stay the backstop, and Codex has no hook (its skill text says the same);
+- the guard and the human's evidence (review-v3 T22/T23; the deny rules ``Edit(scripts/hooks/**)``,
+  ``Edit(validation/hw/**)`` and ``Edit(tests/fixtures/hw/**)`` of owner decision OD30-7 are the first line): a file
+  edit inside ``scripts/hooks/`` (this hook and its folder: a file beside it, a changed hook), inside
+  ``tests/fixtures/hw/`` (hardware fixtures the human captured and reviewed) and of a ``validation/hw/`` record
+  (``*.yaml``) when the new text, the resulting file or the file as it is has a non-empty ``reviewer:`` line is
+  blocked: only the human reviews a hardware record and moves it there. Drafts stay in ``work/bringup/``. Shell
+  commands are not text-checked for these either; ``b1500 harness init --check``, ``b1500 doctor`` and ``b1500
+  update`` compare this hook with the committed one and flag other files in its folder.
 
 Malformed input for a guarded tool fails closed (exit 2). Standard library only, so any Python 3.8+ runs it; it
-never touches the instrument and never writes files.
-By hand: ``python scripts/hooks/b1500_guard.py < hook.json``.
+never touches the instrument and never writes files. Claude Code runs it as ``python -I -B``
+(``.claude/settings.json``): isolated, so no file beside it can stand in for a standard-library module, and without
+bytecode.
+By hand: ``python -I -B scripts/hooks/b1500_guard.py < hook.json``.
 """
 
 from __future__ import annotations
@@ -76,6 +86,26 @@ CASE_ADVICE = (
     "status: reviewed with their name and commit). Never edit a reviewed case; propose the change in chat."
 )
 """Advice for a blocked debug-case write (v2.1 plan D-7)."""
+HOOK_DIR = re.compile(r"(?:^|[/\\])scripts[/\\]+hooks(?:[/\\]|$)", re.IGNORECASE)
+"""A path inside ``scripts/hooks/`` (this hook's folder)."""
+HW_FIXTURES = re.compile(r"(?:^|[/\\])tests[/\\]+fixtures[/\\]+hw(?:[/\\]|$)", re.IGNORECASE)
+"""A path inside ``tests/fixtures/hw/`` (the reviewed hardware fixtures)."""
+HW_RECORD = re.compile(r"(?:^|[/\\])validation[/\\]+hw[/\\]+(?:[^/\\]+[/\\]+)*[^/\\]+\.ya?ml$", re.IGNORECASE)
+"""A YAML file under ``validation/hw/`` (a hardware validation record)."""
+REVIEWER_LINE = re.compile(r"^[ \t]*[\"']?reviewer[\"']?[ \t]*:(?P<value>[^\n]*)$", re.IGNORECASE | re.MULTILINE)
+NO_REVIEWER = frozenset({"", '""', "''", "null", "~"})
+"""Values of ``reviewer:`` that name nobody (a draft's ``reviewer: ""``)."""
+HOOK_ADVICE = (
+    "The guard hook and its folder change only through the maintainer's reviewed commit: never write, add or remove "
+    "files in scripts/hooks/; propose the change in chat."
+)
+"""Advice for a blocked write into the hook's folder."""
+EVIDENCE_ADVICE = (
+    "Hardware evidence is the human's: draft a validation record with b1500 bringup record (work/bringup/records/, "
+    "reviewer empty) and capture fixtures with b1500 bringup capture (work/bringup/fixtures/); only the human reviews "
+    "them, fills reviewer and reviewed_on, moves them to validation/hw/ or tests/fixtures/hw/ and commits them."
+)
+"""Advice for a blocked write of hardware evidence (reviewed records, hardware fixtures)."""
 
 
 def _block(message: str) -> int:
@@ -99,6 +129,16 @@ def check_shell(command: object) -> str | None:
 
 def _is_visa_module(path: str) -> bool:
     return path.replace("\\", "/").endswith(VISA_MODULE)
+
+
+def has_reviewer(text: str) -> bool:
+    """True when ``text`` has a YAML line ``reviewer: <someone>`` (a comment, ``""``, ``''``, ``null`` and ``~`` name
+    nobody)."""
+    for match in REVIEWER_LINE.finditer(text):
+        value = re.sub(r"(?:^|[ \t])#.*$", "", match.group("value")).strip()
+        if value.lower() not in NO_REVIEWER:
+            return True
+    return False
 
 
 def _read_text(path: str) -> str | None:
@@ -173,6 +213,14 @@ def check_edit(tool: str, tool_input: dict) -> str | None:
         current = _read_text(path)
         if any(REVIEWED_LINE.search(text) for text in [*texts, current or ""]):
             return f"{path} is or would become a debug case with status: reviewed. {CASE_ADVICE}"
+    if isinstance(path, str) and HOOK_DIR.search(path):
+        return f"{path} is in scripts/hooks/, the guard hook's folder. {HOOK_ADVICE}"
+    if isinstance(path, str) and HW_FIXTURES.search(path):
+        return f"{path} is a reviewed hardware fixture (tests/fixtures/hw/). {EVIDENCE_ADVICE}"
+    if isinstance(path, str) and HW_RECORD.search(path):
+        current = _read_text(path)
+        if any(has_reviewer(text) for text in [*texts, current or ""]):
+            return f"{path} is or would become a reviewed hardware record (validation/hw/). {EVIDENCE_ADVICE}"
     if isinstance(path, str) and _is_visa_module(path):
         return None
     for text in texts:

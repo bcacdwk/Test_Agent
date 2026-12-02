@@ -44,6 +44,7 @@ from b1500_test_agent.models.policy import DutProfile, Policy
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.run import FaultRecord
 from b1500_test_agent.models.station import CorrectionRecord, LiveState, PinMap, StationProfile
+from b1500_test_agent.models.validation import HwRecordEvidence
 
 Phase = Literal["plan", "pre_execute"]
 """Evaluation phases of ``RulesEngine.evaluate`` (blueprint 4.1): ``plan`` at ``validate_plan`` and again without
@@ -97,8 +98,10 @@ class RuleContext(StrictModel):
     Additions to the blueprint signature: ``runnable`` (the recipe's kind has a code path on this backend,
     ``RecipeRegistry.runnable``; R-REC-01 blocks when it does not), ``fault`` and
     ``inflight_unrecovered`` (fault latch and in-flight marker; R-FAULT-01), ``calibration`` (R-CAL-01),
-    ``recipe_source`` (the recipe file path, used in finding sources) and ``corrections`` (MFCMU correction records
-    by MFCMU alias, from the server-written correction store through ``correction_records``; R-CORR-01). ``pin_map``
+    ``recipe_source`` (the recipe file path, used in finding sources), ``corrections`` (MFCMU correction records
+    by MFCMU alias, from the server-written correction store through ``correction_records``; R-CORR-01) and
+    ``hw_record`` (the reviewed hardware record behind an ``hw_validated`` status, ``RecipeRegistry.hw_record``;
+    ``None`` = not looked up, which R-REC-01 treats like a record that does not count). ``pin_map``
     and ``dut`` are ``None`` when
     the request names a pin map or DUT profile that does not exist, so that R-PIN-01 and R-DUT-01 can block it.
     ``live`` is ``None`` when no snapshot was taken (always at the zero-I/O re-check of a run).
@@ -118,6 +121,7 @@ class RuleContext(StrictModel):
     calibration: CalibrationState | None = None
     recipe_source: str | None = None
     corrections: dict[str, list[CorrectionRecord]] = Field(default_factory=dict)
+    hw_record: HwRecordEvidence | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> RuleContext:

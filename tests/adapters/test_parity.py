@@ -16,7 +16,7 @@ from b1500_test_agent.models.common import ResultEnvelope
 from b1500_test_agent.service import TOOL_NAMES, B1500Service
 from tests.adapters.helpers import call_tool
 from tests.adapters.test_mcp_server import RESULT_MODELS
-from tests.integration.helpers import IDVG, World
+from tests.integration.helpers import IDVG, World, as_human
 
 runner = CliRunner()
 
@@ -82,7 +82,7 @@ def test_cli_and_mcp_call_the_same_method_with_the_same_model(world: World, monk
     cli_args, mcp_args = cases(ids)[tool]
     cli_spy = Spy(world.service(adapter="cli"))
     monkeypatch.setattr(cli, "make_service", lambda: cli_spy)
-    monkeypatch.setattr(cli, "is_interactive", lambda: True)
+    as_human(monkeypatch)
     result = runner.invoke(app, [*TOOL_COMMANDS[tool], *cli_args, "--json"], input="y\n")
     assert result.exit_code == 0, result.output
     expected = [tool] if tool != "run_confirmed_plan" else ["validate_plan", "run_confirmed_plan"]

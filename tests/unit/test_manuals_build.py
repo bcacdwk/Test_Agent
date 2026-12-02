@@ -27,6 +27,7 @@ from b1500_test_agent.manuals.build import (
     symbol_table,
 )
 from b1500_test_agent.manuals.catalog import ManualPaths, load_catalog
+from b1500_test_agent.manuals.search import status
 from b1500_test_agent.models.manuals import CorpusOutline, DocOutline, OutlineEntry
 from tests.fixtures.manuals.make_fixture import FIXTURE_DIR, PDF_NAME, fixture_pdf, fixture_tree
 
@@ -220,13 +221,25 @@ def test_check_without_pdfs_is_not_verified_and_partial_check_names_missing_docs
     assert partial.identical is None and [d.check for d in partial.docs] == ["identical", "not_checked"]
 
 
-def test_edition_mismatch_warns_and_builds_from_the_found_file(tmp_path: Path) -> None:
+def test_edition_mismatch_refuses_the_build_unless_accepted(tmp_path: Path) -> None:
+    """review-v3 T78 (R9-5): another edition (or a modified file) no longer rewrites the corpus with a warning only;
+    ``--accept-edition`` builds from it, and ``manual status`` then calls the corpus stale until the catalog pins
+    that edition."""
     tree = fixture_tree(tmp_path / "ref", with_corpus=False)
     (tree / "pdfs" / PDF_NAME).write_bytes(fixture_pdf() + b"% another edition\n")
-    report = build_corpus(paths_for(tree))
-    assert report.ok and report.docs[0].pdf == "mismatch"
-    assert any("edition mismatch" in w and "update catalog.yaml" in w for w in report.warnings)
+    refused = build_corpus(paths_for(tree))
+    assert not refused.ok and refused.docs[0].pdf == "mismatch"
+    assert "edition mismatch: FX" in refused.message and "nothing written" in refused.message
+    assert "--accept-edition" in refused.message and not (tree / "corpus").exists()
+    accepted = build_corpus(paths_for(tree), accept_edition=True)
+    assert accepted.ok and accepted.docs[0].pdf == "mismatch"
+    assert any("edition mismatch" in w for w in accepted.warnings)
+    assert any("--accept-edition: built FX" in w and "update catalog.yaml" in w for w in accepted.warnings)
     assert (tree / "corpus/pages.jsonl.gz").is_file()
+    state = status(paths_for(tree))
+    assert not state.ok and state.corpus == "stale" and "another edition of FX" in state.message
+    checked = build_corpus(paths_for(tree), check=True)  # a check writes nothing: the mismatch stays a warning there
+    assert checked.ok and any("edition mismatch" in w for w in checked.warnings)
 
 
 def test_build_finds_a_renamed_copy_by_size_and_sha256(tmp_path: Path) -> None:

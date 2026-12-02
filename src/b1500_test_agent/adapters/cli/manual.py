@@ -5,7 +5,8 @@ a documented exception of the CLI parity rule).
 - ``page PG 433 [--to 435] [--printed 4-115] [--max-chars 6000]`` → at most three pages of text
 - ``toc PG [--grep FMT]`` → the PDF outline with printed labels
 - ``status`` → corpus current/stale/missing and which PDFs are in the manuals folder
-- ``build [--src DIR] [--check]`` (developers) → rebuild ``references/manuals/corpus/`` from the PDFs, or verify it
+- ``build [--src DIR] [--check] [--accept-edition]`` (developers) → rebuild ``references/manuals/corpus/`` from the
+  PDFs, or verify it; a PDF of another edition than the catalog pins stops a build unless ``--accept-edition``
 
 Every query command is read-only and takes ``--json`` (the ``models.manuals`` result model). Exit codes: 0 answered
 (``build``/``status``: ok), 1 nothing found or not ok, 2 usage error (unknown document, page out of range). The
@@ -175,8 +176,12 @@ def build_command(
                                                            "or settings.manuals_dir).")] = None,
     check: Annotated[bool, typer.Option("--check", help="Rebuild in memory and compare with the committed corpus "
                                                         "byte for byte; write nothing.")] = False,
+    accept_edition: Annotated[bool, typer.Option("--accept-edition", help="Build from a PDF whose sha256 differs "
+                                                                         "from the catalog's (another edition); "
+                                                                         "update catalog.yaml afterwards.")] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Extract references/manuals/corpus/ from the catalog's PDFs (developers; PDFs are never committed)."""
-    report = _run(lambda: build.build_corpus(manual_paths(src), check=check))
+    """Extract references/manuals/corpus/ from the catalog's PDFs (developers; PDFs are never committed). An edition
+    mismatch stops the build unless --accept-edition."""
+    report = _run(lambda: build.build_corpus(manual_paths(src), check=check, accept_edition=accept_edition))
     _emit(report, as_json, build_lines(report), report.ok)

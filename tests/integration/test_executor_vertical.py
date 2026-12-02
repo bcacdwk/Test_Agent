@@ -159,9 +159,9 @@ def test_a_run_hashes_the_recipe_tree_once_to_check_and_once_to_finalize(world: 
     calls: list[str] = []
     fingerprint = registry_module._fingerprint
 
-    def counted(root: object) -> dict[str, str]:
+    def counted(root: object, repo_root: object) -> dict[str, str]:
         calls.append(str(root))
-        return fingerprint(root)  # type: ignore[arg-type]
+        return fingerprint(root, repo_root)  # type: ignore[arg-type]
 
     monkeypatch.setattr(registry_module, "_fingerprint", counted)
     result = run(executor, record.plan_id)

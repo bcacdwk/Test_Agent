@@ -47,6 +47,7 @@ from b1500_test_agent.models.station import (
     StationProfile,
     StatusByte,
 )
+from b1500_test_agent.models.validation import HwRecordEvidence
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.engine import CalibrationState, RuleContext, RulesEngine
 from tests.unit.helpers import CONFIG_DIR, REPO_ROOT
@@ -443,12 +444,15 @@ def context(
     calibration: CalibrationState | None = None,
     recipe_source: str | None = None,
     corrections: Mapping[str, list[CorrectionRecord]] | None = None,
+    hw_record: HwRecordEvidence | None = None,
     **plan_kwargs: Any,
 ) -> tuple[ConfigBundle, RuleContext]:
     """A bundle and rule context for one plan. Defaults: ``mosfet.idvg`` on pin map ``mosfet-4t`` (verified) with
     DUT ``nmos-generic`` on the example station, sim backend, the recipe's kind runnable there: tier ``ok``.
 
     ``pm``/``du``: ``"default"`` = the standard object, ``None`` = the request names one that does not exist.
+    ``hw_record``: the hardware record behind an ``hw_validated`` status (``COUNTING_RECORD`` counts; ``None`` = none
+    looked up, R-REC-01 then treats the recipe as ``sim_validated``).
     ``plan_pin_map`` compiles the plan from a different pin map than the one in the config (binding mismatch).
     """
     rec = rec or recipe()
@@ -478,8 +482,13 @@ def context(
         calibration=calibration,
         recipe_source=recipe_source,
         corrections=dict(corrections or {}),
+        hw_record=hw_record,
     )
     return cfg, ctx
+
+
+COUNTING_RECORD = HwRecordEvidence(path="validation/hw/mosfet.idvg.yaml")
+"""A reviewed, passing hardware record that pins the recipe's current definition (``RecipeRegistry.hw_record``)."""
 
 
 def engine(cfg: ConfigBundle) -> RulesEngine:

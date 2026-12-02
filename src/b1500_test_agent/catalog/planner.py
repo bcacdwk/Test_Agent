@@ -368,6 +368,7 @@ class Planner:
             backend=bundle.backend, fault=fault, inflight_unrecovered=inflight_unrecovered,
             calibration=calibration, recipe_source=self.registry.source(recipe.id),
             corrections=correction_records(bundle.station, self._corrections),
+            hw_record=self.registry.hw_record(recipe.id) if recipe.status == "hw_validated" else None,
         )
 
     def draft(self, req: PlanRequest, bundle: ConfigBundle, *, now: datetime | None = None) \

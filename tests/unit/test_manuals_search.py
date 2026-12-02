@@ -237,6 +237,19 @@ def test_status_reports_corpus_state(tree: ManualPaths, tmp_path: Path) -> None:
     assert not state.ok and state.corpus == "missing" and "manual build" in state.message
 
 
+def test_status_compares_each_documents_source_sha256(tree: ManualPaths) -> None:
+    """review-v3 T78 (R9-5): a corpus whose outline records another source file for a document (built from another
+    edition, or rewritten) is not current, although the catalog digest and the page counts match."""
+    assert search.status(tree).corpus == "current"
+    outline = json.loads(tree.outline.read_text(encoding="utf-8"))
+    outline["docs"]["BB"]["sha256"] = "cd" * 32
+    tree.outline.write_text(json.dumps(outline), encoding="utf-8")
+    state = search.status(tree)
+    assert not state.ok and state.corpus == "stale"
+    assert "another edition of BB" in state.message and "update catalog.yaml" in state.message
+    assert "another edition" in search.search(tree, "ERSSP").message
+
+
 # -- structured-extract fallback ---------------------------------------------------------------------------------------
 
 

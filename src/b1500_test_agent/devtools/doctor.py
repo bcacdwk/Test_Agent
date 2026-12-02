@@ -13,10 +13,14 @@ length (WARN above 80 characters on Windows); clone or data folder inside a sync
 iCloud, macOS ``CloudStorage``; their handles can outlast the Windows write retry of ``fsio``); latched fault and
 every in-flight marker of the state folder (one per resource, a legacy ``inflight.json``; WARN while one is stale);
 skills mirror
-(``.claude/skills/`` = the generated copy of ``.agents/skills/``: FAIL on drift, WARN when there is no skill); harness
-files (the committed ``.claude/settings.json``, Codex rules, guard hook and
-examples wired as blueprint 5.4 says; each generated ``.codex/config.toml`` / ``.mcp.json`` free of drift, both on
-the same ``b1500-mcp`` entry point, ``run_confirmed_plan`` = ``prompt`` / ``ask``; WARN when none is generated yet);
+(``.claude/skills/`` = the generated copy of ``.agents/skills/``: FAIL on drift, WARN when there is no skill); clone
+files (``git status``: a changed tracked file or an untracked one that git does not ignore, outside ``work/``,
+``data/`` and ``config/local/``; WARN on backend visa, where nothing under git is edited or added, INFO elsewhere: a
+planted file or an edited recipe, rule or hook shows here); harness
+files (the committed ``.claude/settings.json``, Codex rules and examples wired as blueprint 5.4 says, the guard hook
+equal to the committed one and alone in ``scripts/hooks/``; each generated ``.codex/config.toml`` / ``.mcp.json`` free
+of drift, both on the same ``b1500-mcp`` entry point, ``run_confirmed_plan`` = ``prompt`` / ``ask``; WARN when none is
+generated yet);
 harness versions (v2.1 plan §2.2: each installed ``codex``/``claude`` CLI against ``config/harness/validated.yaml``,
 version and install method; WARN "run ``uv run b1500 update``", INFO when no harness CLI is on ``PATH``);
 the MCP server starts with exactly the ten tools within the token budget; the manual corpus (blueprint 5.2: PASS
@@ -75,6 +79,10 @@ BUDGET_TOTAL = 4500
 BUDGET_PER_TOOL = 700
 WINDOWS_PATH_WARN = 80
 MIN_FREE_BYTES = 1 << 30
+CLONE_OWN_DIRS: Final = ("work/", "data/", "config/local/")
+"""Folders of the clone that the station writes (agent scratch, run archive and state, the human's configuration):
+``clone files`` does not list what changes there."""
+GIT_TIMEOUT_S: Final = 30.0
 SYNC_ROOT_VARS: Final = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 """Windows environment variables that hold the OneDrive root folders."""
 SYNC_FOLDER_PREFIXES: Final = (("onedrive", "OneDrive"), ("dropbox", "Dropbox"), ("icloud", "iCloud"),
@@ -450,6 +458,54 @@ def check_skills_mirror(repo_root: Path) -> DoctorCheck:
                                            f"{', '.join(report.skills)})")
 
 
+def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
+    """``(paths, "")``: the changed tracked files and the untracked files git does not ignore (``git status
+    --porcelain``), outside ``CLONE_OWN_DIRS``, repository-relative; ``(None, why)`` when git cannot tell."""
+    git = shutil.which("git")
+    if git is None:
+        return None, "git is not on PATH"
+    try:
+        out = subprocess.run([git, "-C", str(repo_root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                             capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"git status failed: {exc}"
+    if out.returncode != 0:
+        lines = out.stderr.decode("utf-8", "replace").strip().splitlines()
+        return None, f"git status failed: {lines[-1] if lines else f'exit {out.returncode}'}"
+    entries = out.stdout.decode("utf-8", "replace").split("\0")
+    found: list[str] = []
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        if entry[0] in {"R", "C"}:  # a rename or copy: the source path follows as its own entry
+            index += 1
+        path = entry[3:]
+        if not path.startswith(CLONE_OWN_DIRS):
+            found.append(path)
+    return found, ""
+
+
+def check_clone_files(repo_root: Path, *, lab: bool) -> DoctorCheck:
+    """``clone files``: nothing under git changed or added outside ``work/``, ``data/`` and ``config/local/`` (module
+    docstring). On the lab station (backend visa) every finding is a WARN: tracked files are never edited there and
+    no file is added (a planted ``scripts/hooks/json.py``, an edited recipe status), so a human asks the maintainer;
+    on a developer's clone the same list is INFO."""
+    found, why = changed_clone_files(repo_root)
+    level: CheckStatus = "WARN" if lab else "INFO"
+    if found is None:
+        return _check("clone files", level, f"cannot list changed files ({why})")
+    if not found:
+        return _check("clone files", "PASS", "nothing changed or added outside work/, data/ and config/local/")
+    detail = f"{len(found)} changed or untracked file(s) outside work/, data/ and config/local/: {_listed(found)}"
+    if lab:
+        detail += ("; on the lab PC nothing under git is edited or added: do not run measurements until the "
+                   "maintainer has seen this (git status)")
+    return _check("clone files", level, detail)
+
+
 def check_harness_files(repo_root: Path) -> DoctorCheck:
     """Committed harness files wired per blueprint 5.4; generated configs free of drift on one entry point."""
     _, problems = harness.committed_problems(repo_root, harness.TARGETS)
@@ -612,6 +668,15 @@ def check_long_paths(*, windows: bool) -> DoctorCheck:
     return _check("LongPathsEnabled", "WARN", "disabled; keep the clone path short (run paths must stay < 200 chars)")
 
 
+def station_backend(bundle: ConfigBundle | None, loader: ConfigLoader) -> str:
+    """The backend of the station: the bundle's, or while the configuration is invalid the one its settings name
+    (``ConfigLoader.shutdown_config``); ``sim`` when not even the settings load."""
+    if bundle is not None:
+        return bundle.backend
+    shutdown = loader.shutdown_config()
+    return shutdown.backend if shutdown is not None else "sim"
+
+
 def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None = None,
                mcp_check: Callable[[], DoctorCheck] | None = None,
                harness_check: Callable[[], DoctorCheck] | None = None) -> DoctorReport:
@@ -639,6 +704,7 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
         check_synced_folder(paths, env),
         check_state(bundle, paths),
         check_skills_mirror(paths.repo_root),
+        check_clone_files(paths.repo_root, lab=station_backend(bundle, loader) == "visa"),
         check_harness_files(paths.repo_root),
         harness_check() if harness_check is not None else check_harness_versions(
             paths.repo_root, env, lab=bundle is not None and bundle.backend == "visa"),

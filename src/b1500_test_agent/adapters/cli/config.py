@@ -5,8 +5,10 @@
 missing core examples into ``config/local/`` and never overwrites; ``adopt`` validates one file against its schema,
 prints the diff against the local file it replaces, keeps that file as ``<file>.bak`` and copies the new one in. Both
 then run the check. They belong to the human: the harness rules (Claude Code ``deny``, Codex ``forbidden``) and the
-guard hook ``scripts/hooks/b1500_guard.py`` block them for agents, which only propose (``b1500 bringup
-propose-station``). With ``$B1500_CONFIG_DIR`` set (tests, M3 runner) they write into that directory instead.
+guard hook ``scripts/hooks/b1500_guard.py`` block their literal spellings for agents, which only propose (``b1500
+bringup propose-station``), and both commands refuse before writing anything without an interactive terminal or with
+an agent session marker in the environment (``core.refuse_unless_human``, the check of ``b1500 update``). With
+``$B1500_CONFIG_DIR`` set (tests, M3 runner) they write into that directory instead.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from typing import Annotated, get_args
 
 import typer
 
+from b1500_test_agent.adapters.cli.core import refuse_unless_human
 from b1500_test_agent.config import ConfigLoader, adopt, init_local
 from b1500_test_agent.models.bringup import ConfigAdoptReport, ConfigInitReport, ConfigKind
 from b1500_test_agent.models.common import ConfigReport
@@ -103,7 +106,9 @@ def config_init(
     as_json: JsonOption = False,
 ) -> None:
     """HUMAN ONLY: copy the missing config/{settings,station,policy}.example.yaml into config/local/ (never
-    overwrites); then check the configuration. Exit 1 on a problem or an invalid configuration."""
+    overwrites); then check the configuration. Exit 1 on a problem or an invalid configuration. Refuses without an
+    interactive terminal or inside an agent session."""
+    refuse_unless_human("config init", as_json)
     report = init_local(visa=visa)
     typer.echo(report.model_dump_json(indent=2) if as_json else format_init_report(report))
     if not report.ok or (report.check is not None and not report.check.ok):
@@ -117,9 +122,11 @@ def config_adopt(
     as_json: JsonOption = False,
 ) -> None:
     """HUMAN ONLY: validate FILE against the schema, show the diff, keep the previous local file as .bak and copy
-    FILE into config/local/; then check the configuration. Exit 1 when refused or the configuration is invalid."""
+    FILE into config/local/; then check the configuration. Exit 1 when refused or the configuration is invalid.
+    Refuses without an interactive terminal or inside an agent session."""
     if kind not in KINDS:
         raise typer.BadParameter(f"--as must be one of {', '.join(KINDS)}", param_hint="--as")
+    refuse_unless_human("config adopt", as_json)
     report = adopt(file, kind)  # type: ignore[arg-type]  # checked against KINDS above
     typer.echo(report.model_dump_json(indent=2) if as_json else format_adopt_report(report))
     if not report.ok:

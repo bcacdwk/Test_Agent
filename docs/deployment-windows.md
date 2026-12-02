@@ -383,7 +383,8 @@ robocopy config\local D:\b1500-backup\config-local /E
   `busy` (details: [hardware-bringup.md](hardware-bringup.md), "CLI and harness coexist").
 - Human-only commands, typed by you, never by the agent: `uv run b1500 run --confirm PLAN_ID`,
   `uv run b1500 fault clear --by NAME` (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`
-  and `uv run b1500 config adopt`.
+  and `uv run b1500 config adopt`. They run only in your own terminal: inside a Codex or Claude Code session, or
+  without a terminal, they refuse and change nothing.
 - **Update:** close every harness window, then type, yourself:
 
   ```powershell
@@ -395,9 +396,13 @@ robocopy config\local D:\b1500-backup\config-local /E
   `config/harness/validated.yaml` (it asks first, then runs the one installer:
   `npm install -g @openai/codex@<version>`, `claude install <version>`), checks the hold of the versions on this PC
   (Claude Code's auto-update off), runs the free checks (signed in, no bypass default in your harness configs,
-  Claude Code accepts `.claude\settings.json`, Codex forbids the eight human-only commands, both harnesses trust the
-  clone, the b1500 server starts with its ten tools, `uv run b1500 doctor` without FAIL) and ends with `Ready.` or
-  `Not ready. Do this:` and a numbered list. Lines starting with `note:` block nothing.
+  Claude Code accepts `.claude\settings.json`, Codex forbids every spelling of the human-only commands, both
+  harnesses trust the clone, the b1500 server starts with its ten tools, `uv run b1500 doctor` without FAIL) and ends
+  with `Ready.` or `Not ready. Do this:` and a numbered list. Lines starting with `note:` block nothing.
+  - It waits for an idle instrument: while a run or session holds the instrument lock, an in-flight marker exists or
+    a fault is latched it stops before the pull and says what it found (let the run end or `uv run b1500 shutdown`,
+    have a latched fault reviewed and cleared), because a pull and `uv sync` under a running server would swap the
+    code its cleanup loads.
   - It changes nothing it cannot finish: a changed tracked file, another branch (for example `lab/bringup-…` after a
     transfer: `git switch main`), local commits that diverged from origin, or no network stop it with one plain
     message. `git pull` never touches `config\local\` or `data\` (both are ignored by git).
@@ -468,14 +473,23 @@ uv run b1500 manual status
 Owner decision OD-5 (blueprint v2 §12, decided 2026-11-18): the configuration bootstrap is the human's, read-only
 manual and bring-up commands need no approval. Owner decision OD21-6 (v2.1 plan §9, decided 2026-11-26): the three
 step-ledger commands `bringup next|done|check` need no approval either. Owner decision of 2026-11-27 (WP21.9): the
-read-only `doctor` checks need no approval in Claude Code. Coding agents may never edit
-`.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change set was applied once by the
-orchestrator, exactly as written here, with the shell (OD-5 at WP6.1, OD21-6 at WP21.5, the doctor lines at WP21.9);
-the applied diffs are logged in `docs/design/progress.md` (WP6.1, WP21.5 and WP21.9 rows).
-`b1500 harness init --codex --claude --check` and `b1500 doctor` check that the files carry these lines
+read-only `doctor` checks need no approval in Claude Code. Owner decision OD30-7 ([plan-v3](design/plan-v3.md) §8,
+decided 2026-12-02): the guard hook runs isolated, the hook's folder and the hardware evidence are edit-denied, the
+manual allow line is narrowed to the read-only queries, and Codex forbids the other spellings of the human-only
+commands. Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change
+set was applied once by the orchestrator, exactly as written here, with the shell (OD-5 at WP6.1, OD21-6 at WP21.5,
+the doctor lines at WP21.9, OD30-7 before WP30.25, which committed it); the applied diffs are logged in
+`docs/design/progress.md` (WP6.1, WP21.5 and WP21.9 rows) and `docs/design/progress-v3.md` (WP30.25 row).
+`b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check that the files carry these lines
 (`devtools/harness.py`), and
 `tests/adapters/test_harness_permissions.py` asserts the applied state. Nobody adds other lines without a new owner
 decision.
+
+The rules are the first line, matched against the text of a command: they stop the spellings written here, not every
+spelling a shell allows. The hard check is in the CLI itself: `b1500 fault clear`, `b1500 run --confirm`,
+`b1500 config init` and `b1500 config adopt` refuse to do anything without an interactive terminal or when an agent
+session marker is in the environment (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `AI_AGENT`, `CODEX_SANDBOX*`,
+`CODEX_MANAGED_BY_*`), the same check `uv run b1500 update` makes.
 
 **Claude Code, `.claude/settings.json`.** `permissions.deny` gains (the human-only bootstrap, with and without
 `uv run`):
@@ -488,10 +502,14 @@ decision.
 ```
 
 `permissions.allow` gains (read-only commands of the manual corpus and the bring-up helpers; nothing else is
-allowed without asking):
+allowed without asking; the four manual lines are OD-5's `"Bash(uv run b1500 manual *)"` as OD30-7 narrowed it,
+because that line also allowed `manual build`, which rewrites the committed corpus the agent cites):
 
 ```json
-"Bash(uv run b1500 manual *)",
+"Bash(uv run b1500 manual search *)",
+"Bash(uv run b1500 manual page *)",
+"Bash(uv run b1500 manual toc*)",
+"Bash(uv run b1500 manual status*)",
 "Bash(uv run b1500 bringup status*)",
 "Bash(uv run b1500 bringup propose-station*)",
 "Bash(uv run b1500 bringup capture*)",
@@ -519,6 +537,28 @@ option or argument:
 "Bash(uv run b1500 doctor --probe --json)"
 ```
 
+and, by OD30-7, `permissions.deny` gains the guard hook's folder, the reviewed hardware records and the hardware
+fixtures (the human's evidence: an agent drafts records in `work/bringup/records/`, the human reviews and moves
+them):
+
+```json
+"Edit(scripts/hooks/**)",
+"Edit(validation/hw/**)",
+"Edit(tests/fixtures/hw/**)"
+```
+
+and two lines for the human-only repair of a torn bring-up ledger tail, an option of the bring-up check that a later
+work package adds (written here as text, not as a command, until the CLI has it):
+"Bash(b1500 bringup check --repair-tail*)" and
+"Bash(uv run b1500 bringup check --repair-tail*)".
+
+and the guard hook runs isolated (`-I`: the hook's own folder, the user site and `PYTHON*` variables are ignored, so
+a file placed beside the hook cannot replace a standard-library module; `-B`: no bytecode written):
+
+```json
+"args": ["run", "--no-project", "python", "-I", "-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"]
+```
+
 **Codex, `.codex/rules/b1500.rules`.** Four `forbidden` prefix rules, each with `match`/`not_match` examples that
 Codex verifies when it loads the file, like the existing rules:
 
@@ -532,17 +572,35 @@ Codex verifies when it loads the file, like the existing rules:
 Justifications: creating `config/local/` is the human's act (the agent proposes with
 `b1500 bringup propose-station`); adopting a file into `config/local/` is the human's act after reviewing the
 proposal and its diff.
+
+By OD30-7, sixteen more `forbidden` rules name the other spellings of all four human-only commands (`fault`,
+`run --confirm`, `config init`, `config adopt`), one rule per command and launcher; a list in a pattern matches any
+of its words:
+
+| launcher `pattern` (then the command words) | spellings it forbids |
+|---|---|
+| `[["b1500", "b1500.exe"], ...]` | `b1500.exe fault clear` (and the plain `b1500` again) |
+| `[["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], ...]` | `uv run --frozen b1500 config adopt …`, the project's own launch form |
+| `[["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], ...]` | `uv.exe run b1500.exe run --confirm …` |
+| `["env", ["b1500", "b1500.exe"], ...]` | `env b1500 config init` |
+
+Spellings with a variable word in between (`uv run --project DIR …`, `env VAR=x …`) cannot be written as a prefix;
+the CLI's own terminal check stops them.
 Codex runs `uv run b1500 manual …` and `uv run b1500 bringup …` in its default `workspace-write` sandbox without a
 rule (ATV-25).
 
 **Templates.** `config/harness/` holds only the MCP server launch templates (`codex.config.toml`, `mcp.json`); they
 carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` (tightened by
 WP6.1, no settings change needed) also blocks shell commands that run `b1500 config init` or `b1500 config adopt`,
-with or without `uv run`, for Claude Code in every permission mode the hook runs in.
+with or without `uv run`, for Claude Code in every permission mode the hook runs in; since WP30.25 it also blocks a
+file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record in `validation/hw/` that has or would get a
+reviewer. Its integrity is checked, not assumed: `harness init --check`, `doctor` and `update` compare the hook with
+the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and flag any other file in `scripts/hooks/`.
 
-`uv run b1500 update` checks both after every pull (the wiring, and `codex execpolicy check` of the eight forbidden
-commands). By hand: `uv run b1500 harness init --codex --check` (and `--claude`) and
-`codex execpolicy check --rules .codex/rules/b1500.rules uv run b1500 manual search x` (no decision = not matched).
+`uv run b1500 update` checks both after every pull (the wiring, the hook against the commit, and `codex execpolicy
+check` of every forbidden spelling, `harness.FORBIDDEN_PREFIXES`). By hand: `uv run b1500 harness init --codex
+--check` (and `--claude`) and `codex execpolicy check --rules .codex/rules/b1500.rules uv run b1500 manual search x`
+(no decision = not matched).
 
 ## Residual risks in plain words
 

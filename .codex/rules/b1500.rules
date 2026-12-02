@@ -68,3 +68,136 @@ prefix_rule(
     match = [["uv", "run", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
     not_match = [["uv", "run", "b1500", "bringup", "propose-station"]],
 )
+
+# v3 (owner decision OD30-7, 2026-12-02): the same human-only commands in other spellings an agent could use:
+# the .exe names (Windows), `uv run --frozen ...` and `env b1500 ...`. Spellings with a variable argument in
+# between (`uv run --project DIR ...`, `env VAR=x ...`) cannot be written as a prefix: the core refuses those
+# commands without an interactive terminal (WP30.25), which is the hard check; these rules are the first line.
+
+prefix_rule(
+    pattern = [["b1500", "b1500.exe"], "fault"],
+    decision = "forbidden",
+    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
+    match = [["b1500.exe", "fault", "clear"]],
+    not_match = [["b1500.exe", "status"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "fault"],
+    decision = "forbidden",
+    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
+    match = [["uv", "run", "--frozen", "b1500", "fault", "clear"]],
+    not_match = [["uv", "run", "--frozen", "b1500", "status"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "fault"],
+    decision = "forbidden",
+    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
+    match = [["uv.exe", "run", "b1500.exe", "fault", "clear"]],
+    not_match = [["uv.exe", "run", "b1500.exe", "status"]],
+)
+
+prefix_rule(
+    pattern = ["env", ["b1500", "b1500.exe"], "fault"],
+    decision = "forbidden",
+    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
+    match = [["env", "b1500", "fault", "clear"]],
+    not_match = [["env", "b1500", "status"]],
+)
+
+prefix_rule(
+    pattern = [["b1500", "b1500.exe"], "run", "--confirm"],
+    decision = "forbidden",
+    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    match = [["b1500.exe", "run", "--confirm", "P-EXAMPLE"]],
+    not_match = [["b1500.exe", "run", "P-EXAMPLE"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "run", "--confirm"],
+    decision = "forbidden",
+    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    match = [["uv", "run", "--frozen", "b1500", "run", "--confirm", "P-EXAMPLE"]],
+    not_match = [["uv", "run", "--frozen", "b1500", "run", "P-EXAMPLE"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "run", "--confirm"],
+    decision = "forbidden",
+    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    match = [["uv.exe", "run", "b1500.exe", "run", "--confirm", "P-EXAMPLE"]],
+    not_match = [["uv.exe", "run", "b1500.exe", "run", "P-EXAMPLE"]],
+)
+
+prefix_rule(
+    pattern = ["env", ["b1500", "b1500.exe"], "run", "--confirm"],
+    decision = "forbidden",
+    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    match = [["env", "b1500", "run", "--confirm", "P-EXAMPLE"]],
+    not_match = [["env", "b1500", "run", "P-EXAMPLE"]],
+)
+
+prefix_rule(
+    pattern = [["b1500", "b1500.exe"], "config", "init"],
+    decision = "forbidden",
+    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
+    match = [["b1500.exe", "config", "init", "--visa"]],
+    not_match = [["b1500.exe", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "config", "init"],
+    decision = "forbidden",
+    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
+    match = [["uv", "run", "--frozen", "b1500", "config", "init", "--visa"]],
+    not_match = [["uv", "run", "--frozen", "b1500", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "config", "init"],
+    decision = "forbidden",
+    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
+    match = [["uv.exe", "run", "b1500.exe", "config", "init", "--visa"]],
+    not_match = [["uv.exe", "run", "b1500.exe", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = ["env", ["b1500", "b1500.exe"], "config", "init"],
+    decision = "forbidden",
+    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
+    match = [["env", "b1500", "config", "init", "--visa"]],
+    not_match = [["env", "b1500", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = [["b1500", "b1500.exe"], "config", "adopt"],
+    decision = "forbidden",
+    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
+    match = [["b1500.exe", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
+    not_match = [["b1500.exe", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "config", "adopt"],
+    decision = "forbidden",
+    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
+    match = [["uv", "run", "--frozen", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
+    not_match = [["uv", "run", "--frozen", "b1500", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "config", "adopt"],
+    decision = "forbidden",
+    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
+    match = [["uv.exe", "run", "b1500.exe", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
+    not_match = [["uv.exe", "run", "b1500.exe", "config", "check"]],
+)
+
+prefix_rule(
+    pattern = ["env", ["b1500", "b1500.exe"], "config", "adopt"],
+    decision = "forbidden",
+    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
+    match = [["env", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
+    not_match = [["env", "b1500", "config", "check"]],
+)

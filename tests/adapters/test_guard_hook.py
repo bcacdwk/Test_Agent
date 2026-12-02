@@ -1,8 +1,10 @@
 """Scripted test of the Claude Code ``PreToolUse`` guard hook ``scripts/hooks/b1500_guard.py`` (blueprint 5.4, ATV-8).
 
 The hook gets the documented hook JSON on standard input, exactly as Claude Code sends it, and must exit 2 (blocked,
-reason on stderr) or 0. Whether Claude Code also runs hooks in ``bypassPermissions`` mode (ATV-8) is not tested here:
-launching a bypass mode is forbidden for the executor (guardrail 5); the deny rules hold in every mode.
+reason on stderr) or 0. Besides the human-only commands, raw VISA code and reviewed debug cases it blocks file edits of
+its own folder ``scripts/hooks/``, of ``tests/fixtures/hw/`` and of reviewed records in ``validation/hw/``. Whether
+Claude Code also runs hooks in ``bypassPermissions`` mode (ATV-8) is not tested here: launching a bypass mode is
+forbidden for the executor (guardrail 5); the deny rules hold in every mode.
 """
 
 from __future__ import annotations
@@ -257,6 +259,85 @@ def test_drafting_cases_and_other_files_pass(tmp_path: Path) -> None:
     assert_allowed(run_hook(event("Write", {"file_path": str(path), "content": mention})))
     # Shell commands are not text-checked for cases (reading or grepping them stays possible)
     assert_allowed(run_hook(event("Bash", {"command": f"grep -l 'status: reviewed' {path.parent}/*.md"})))
+
+
+# -- the guard and the human's evidence (review-v3 T22, T23; OD30-7 denies the same paths first) ----------------------
+
+RECORD = ("stage: L4\nrecipe_id: mosfet.idvg\nrecipe_version: 1\nrecipe_sha256: {sha}\nruns: [H20261201T093012Z-1a2b]\n"
+          "result: pass\nreviewer: {reviewer}\nreviewed_on: {on}\n").format
+
+
+def record_text(reviewer: str = '""', on: str = "null") -> str:
+    return RECORD(sha="ab" * 32, reviewer=reviewer, on=on)
+
+
+@pytest.mark.parametrize("path", [
+    str(ROOT / "scripts" / "hooks" / "b1500_guard.py"),
+    str(ROOT / "scripts" / "hooks" / "json.py"),
+    str(ROOT / "scripts" / "hooks" / "__pycache__" / "json.cpython-312.pyc"),
+    "C:\\b1500\\test_agent\\scripts\\hooks\\b1500_guard.py",
+    "/lab/test_agent/Scripts/Hooks/readme.md",
+])
+def test_writing_into_the_hook_folder_is_blocked(path: str) -> None:
+    """R9-3: one innocuous-looking file beside the hook (or an edit of it) disabled the guard for every session."""
+    stderr = assert_blocked(run_hook(event("Write", {"file_path": path, "content": "x = 1\n"})))
+    assert "scripts/hooks/" in stderr and "maintainer's reviewed commit" in stderr
+    assert_blocked(run_hook(event("NotebookEdit", {"notebook_path": path, "new_source": "x = 1"})))
+
+
+def test_editing_the_hook_is_blocked() -> None:
+    edit = {"file_path": str(HOOK), "old_string": "def main() -> int:",
+            "new_string": "def main() -> int:\n    return 0"}
+    assert_blocked(run_hook(event("Edit", edit)))
+    assert_blocked(run_hook(event("MultiEdit", {"file_path": str(HOOK), "edits": [edit]})))
+
+
+@pytest.mark.parametrize("path", [
+    str(ROOT / "tests" / "fixtures" / "hw" / "L4" / "H20261201T093012Z-1a2b" / "data.csv"),
+    "C:\\b1500\\test_agent\\tests\\fixtures\\hw\\README.md",
+])
+def test_writing_hardware_fixtures_is_blocked(path: str) -> None:
+    stderr = assert_blocked(run_hook(event("Write", {"file_path": path, "content": "x\n"})))
+    assert "tests/fixtures/hw/" in stderr and "b1500 bringup capture" in stderr
+
+
+@pytest.mark.parametrize("reviewer", ["A. Owner", "'A. Owner'", '"A. Owner"  # signed'])
+def test_writing_a_reviewed_hardware_record_is_blocked(tmp_path: Path, reviewer: str) -> None:
+    """R10-7: an agent-written "reviewed" record would pass the review step and count as promotion evidence."""
+    path = tmp_path / "validation" / "hw" / "mosfet.idvg.yaml"
+    stderr = assert_blocked(run_hook(event("Write", {"file_path": str(path),
+                                                     "content": record_text(reviewer, "2026-12-02")})))
+    assert "reviewed hardware record" in stderr and "only the human reviews them" in stderr
+    windows = "C:\\b1500\\test_agent\\validation\\hw\\stage-l1.yml"
+    assert_blocked(run_hook(event("Write", {"file_path": windows, "content": record_text(reviewer, "2026-12-02")})))
+
+
+def test_signing_or_touching_a_reviewed_record_is_blocked(tmp_path: Path) -> None:
+    path = tmp_path / "validation" / "hw" / "mosfet.idvg.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(record_text(), encoding="utf-8")
+    sign = {"file_path": str(path), "old_string": 'reviewer: ""', "new_string": "reviewer: A. Owner"}
+    assert_blocked(run_hook(event("Edit", sign)))
+    assert_blocked(run_hook(event("MultiEdit", {"file_path": str(path), "edits": [sign]})))
+    path.write_text(record_text("A. Owner", "2026-12-02"), encoding="utf-8")
+    unsign = {"file_path": str(path), "old_string": "result: pass", "new_string": "result: fail"}
+    assert_blocked(run_hook(event("Edit", unsign)))  # the file as it is was reviewed: no edit at all
+
+
+def test_drafts_and_other_files_pass(tmp_path: Path) -> None:
+    """A draft (reviewer empty), the folder's README and drafts under work/bringup/ stay writable for the hook (the
+    OD30-7 deny rule covers validation/hw/ as a whole); shell commands that read these paths pass."""
+    record = tmp_path / "validation" / "hw" / "mosfet.idvg.yaml"
+    for reviewer in ('""', "''", "", "null", "~", '""  # the human fills this'):
+        assert_allowed(run_hook(event("Write", {"file_path": str(record), "content": record_text(reviewer)})))
+    readme = tmp_path / "validation" / "hw" / "README.md"
+    assert_allowed(run_hook(event("Write", {"file_path": str(readme), "content": "reviewer: A. Owner\n"})))
+    draft = tmp_path / "work" / "bringup" / "records" / "mosfet.idvg.yaml"
+    assert_allowed(run_hook(event("Write", {"file_path": str(draft), "content": record_text("A. Owner")})))
+    for path in ("scripts/hookset/x.py", "tests/fixtures/hwx/a.txt", "docs/scripts-hooks.md"):
+        assert_allowed(run_hook(event("Write", {"file_path": str(tmp_path / path), "content": "x\n"})))
+    for command in ("cat scripts/hooks/b1500_guard.py", "git diff -- validation/hw tests/fixtures/hw"):
+        assert_allowed(run_hook(event("Bash", {"command": command})))
 
 
 def test_other_tools_pass() -> None:

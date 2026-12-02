@@ -18,9 +18,11 @@ usage errors.
   same as ``b1500-mcp``); the ``config`` group lives in ``config.py`` and the ``bringup`` group in ``bringup.py``
 
 ``run --confirm`` re-validates the plan, prints its summary and asks y/N on an interactive terminal only; without
-a TTY it exits non-zero and runs nothing (UX only: the harness tool confirmation is the approval, blueprint 4.3).
-The run manifest records ``confirmed_via: cli --confirm``. Tests replace ``make_service``/``is_interactive`` on this
-module.
+a TTY or inside an agent session it exits non-zero and runs nothing (the harness tool confirmation is the approval,
+blueprint 4.3). The run manifest records ``confirmed_via: cli --confirm``. ``fault clear`` and the ``config init|adopt``
+commands of ``config.py`` refuse in the same two cases before they do anything (``human_refusal``: an agent session
+marker in the environment or no TTY, the check ``update`` makes; the harness rules stop only the literal spellings).
+Tests replace ``make_service``/``is_interactive`` on this module and clear the agent markers.
 
 An asynchronous plan (blueprint v2 2.6) stays in the foreground: ``run`` prints a progress line (stderr) at every
 checkpoint until the run ends and then the final result; Ctrl-C asks the run to stop (abort file) and keeps waiting
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import getpass
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -119,6 +122,29 @@ def is_interactive() -> bool:
         return sys.stdin.isatty()
     except (AttributeError, ValueError):
         return False
+
+
+def human_refusal() -> str | None:
+    """Why a human-only command refuses in this process (an agent session marker in the environment, or no
+    interactive terminal: ``update.human_terminal_refusal``), ``None`` in the human's own terminal. Tests replace
+    ``is_interactive`` and clear the markers."""
+    return update.human_terminal_refusal(os.environ, is_interactive())
+
+
+def refuse_unless_human(command: str, as_json: bool) -> None:
+    """Stop the human-only ``command`` (``fault clear``, ``config init``, ``config adopt``) before it does anything
+    when ``human_refusal`` names a reason: the reason on standard output (``--json``: one object), exit code 1."""
+    why = human_refusal()
+    if why is None:
+        return
+    message = (f"b1500 {command} is the human's command and runs only in their own terminal ({why}); nothing was "
+               "done. Show the human the command; they run it themselves.")
+    if as_json:
+        typer.echo(json.dumps({"ok": False, "status": "refused", "command": command, "reason": why,
+                               "message": message}, indent=2))
+    else:
+        typer.echo(f"refused: {message}")
+    raise typer.Exit(code=1)
 
 
 def parse_value(text: str) -> Any:
@@ -467,12 +493,13 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
     for finding in checked.findings:
         if finding.severity in ("confirm", "warn"):
             say(f"  {finding.severity}: {finding.rule_id} {finding.message}")
-    if not is_interactive():
+    why = human_refusal()
+    if why is not None:
         refusal = RunSummary(ok=False, status="needs_confirmation", backend=checked.backend,
                              simulated=checked.simulated, error_code="confirmation_required",
                              outcome="confirmation_required", plan_id=checked.plan_id, summary=checked.summary,
-                             message="run --confirm needs an interactive terminal (TTY) where the human answers "
-                                     "y/N; nothing was run",
+                             message=f"run --confirm needs the human's own interactive terminal (TTY) where they "
+                                     f"answer y/N ({why}); nothing was run",
                              next_steps=["the human runs this command in their own terminal"])
         emit(refusal, as_json, [])
         return
@@ -662,7 +689,9 @@ def fault_clear_command(
     as_json: JsonOption = False,
 ) -> None:
     """Clear the fault latch (human only): runs a safe shutdown and clears the latch only when it verified that
-    every output is off and the error queue is empty."""
+    every output is off and the error queue is empty. Refuses without an interactive terminal or inside an agent
+    session."""
+    refuse_unless_human("fault clear", as_json)
     result = B1500Admin(make_service()).fault_clear(by=by or _user())
     emit(result, as_json, shutdown_lines(result) if result.cleanup is not None or result.reasons else [])
 

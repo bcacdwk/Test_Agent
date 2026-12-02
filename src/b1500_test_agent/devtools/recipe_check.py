@@ -13,20 +13,20 @@ mapping, ``models/validation.py``; a schema change does not move it). Every file
 ``validation/hw/`` must be such a reviewed record (recipe record ``<recipe_id>.yaml`` of a registered recipe, or stage
 record ``stage-<stage>.yaml``) or the folder's ``README.md``. A reviewed record of a recipe that is not
 ``hw_validated`` yet is a note (promotion pending), as is a stale one (the recipe changed since); for an
-``hw_validated`` recipe a stale record is a problem.
+``hw_validated`` recipe a stale record is a problem. The server applies the same rule when it checks a plan
+(``RecipeRegistry.hw_record``, rule R-REC-01): an ``hw_validated`` recipe without such a record is treated as
+``sim_validated``.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
-from pydantic import Field, ValidationError
+from pydantic import Field
 
-from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.config import load_yaml
+from b1500_test_agent.catalog.registry import RecipeRegistry, read_record
 from b1500_test_agent.models.common import StrictModel, ValidationStatus
-from b1500_test_agent.models.validation import VALIDATION_DIR, ValidationRecord, reviewed_record_problems
+from b1500_test_agent.models.validation import VALIDATION_DIR, ValidationRecord
 from b1500_test_agent.paths import Paths
 
 README = "README.md"
@@ -83,13 +83,10 @@ def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRec
             rows.append(RecordRow(path=shown, problems=[("validation/hw/ holds <recipe_id>.yaml, stage-<stage>.yaml "
                                                         "and README.md only")]))
             continue
-        try:
-            record = ValidationRecord.model_validate(load_yaml(path.read_bytes()))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
-            reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
-            rows.append(RecordRow(path=shown, problems=[f"not a validation record: {reason}"]))
+        record, problems = read_record(path)
+        if record is None:
+            rows.append(RecordRow(path=shown, problems=problems))
             continue
-        problems = reviewed_record_problems(record, path.name)
         rows.append(RecordRow(path=shown, key=record.key, stage=record.stage, problems=problems))
         if not problems:
             records[record.key] = record

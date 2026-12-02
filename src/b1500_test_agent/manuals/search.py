@@ -11,7 +11,10 @@ first. Hits read ``PG p433 (4-115) · ERSSP · <snippet>`` with snippets of at m
 
 ``page`` shows at most ``MAX_PAGES`` consecutive pages (``max_chars`` in total); ``--printed`` finds a page by its
 printed label. ``toc`` lists a PDF outline with printed labels. ``status`` reports the corpus (current, stale,
-missing) and which PDFs are present.
+missing) and which PDFs are present. The corpus is current only when it was built from this catalog (its build
+digest) and every document from the edition the catalog pins: the source sha256 each document's outline record
+stores must equal the catalog's (``other_editions``; a corpus built with ``manual build --accept-edition`` from
+another edition is stale until the catalog names that edition).
 
 Without a corpus every query answers from the structured extracts named in the catalog (``references/manuals/``:
 indexes and ``structured/`` files, chunked into table rows, paragraphs and YAML items) and says how to build the
@@ -273,6 +276,10 @@ class Context:
     def stale_note(self) -> str:
         if self.corpus is not None and self.corpus.outline.catalog != build_digest(self.catalog):
             return " (corpus is stale: the catalog changed since it was built; run uv run b1500 manual build)"
+        others = other_editions(self.corpus.outline, self.catalog) if self.corpus is not None else []
+        if others:
+            return (f" (corpus is stale: {', '.join(others)} built from another edition than the catalog pins; "
+                    "update catalog.yaml and rebuild)")
         return ""
 
     def no_corpus_note(self) -> str:
@@ -444,6 +451,13 @@ def _grep_pattern(grep: str | None) -> re.Pattern[str] | None:
         return re.compile(re.escape(grep), re.IGNORECASE)
 
 
+def other_editions(outline: CorpusOutline, catalog: ManualCatalog) -> list[str]:
+    """The catalog documents whose corpus text was extracted from another file than the edition the catalog pins:
+    the source sha256 stored in ``outline.json`` differs from the catalog's (a document missing from the outline is
+    left to the page-count check)."""
+    return [doc.id for doc in catalog.docs if doc.id in outline.docs and outline.docs[doc.id].sha256 != doc.sha256]
+
+
 def status(paths: ManualPaths) -> ManualStatus:
     """Corpus state (current / stale / missing / invalid) and the PDFs found in the manuals folder."""
     catalog = load_catalog(paths.catalog)
@@ -455,10 +469,12 @@ def status(paths: ManualPaths) -> ManualStatus:
     except ManualError as exc:
         state, problem = "invalid", str(exc)
     counts: Counter[str] = Counter(page.doc for page in corpus.pages) if corpus else Counter()
+    others: list[str] = []
     if corpus is not None:
         same_docs = list(corpus.outline.docs) == catalog.ids and all(
             counts[doc.id] == doc.pages for doc in catalog.docs)
-        state = "current" if corpus.outline.catalog == build_digest(catalog) and same_docs else "stale"
+        others = other_editions(corpus.outline, catalog)
+        state = "current" if corpus.outline.catalog == build_digest(catalog) and same_docs and not others else "stale"
     located = locate_pdfs(catalog, paths.manuals_dir, skip=paths.repo_root)
     docs = []
     for doc in catalog.docs:
@@ -473,8 +489,11 @@ def status(paths: ManualPaths) -> ManualStatus:
     where_dir = f"{paths.display(paths.manuals_dir)} ({paths.manuals_dir_source})"
     corpus_text = {
         "current": f"corpus current: {len(counts)} docs, {sum(counts.values())} pages ({size / 1000:.0f} kB)",
-        "stale": f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; built from another catalog): run "
-                 "uv run b1500 manual build",
+        "stale": (f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; built from another edition of "
+                  f"{', '.join(others)} than the catalog pins): update catalog.yaml (sha256, size, pages, edition) and "
+                  "run uv run b1500 manual build") if others else
+                 (f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; built from another catalog): run "
+                  "uv run b1500 manual build"),
         "missing": f"no corpus at {paths.display(paths.corpus_dir)}: queries answer from the structured extracts; "
                    "build it with uv run b1500 manual build",
         "invalid": problem,

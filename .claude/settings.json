@@ -10,7 +10,10 @@
       "mcp__b1500__analyze_run",
       "mcp__b1500__annotate_run",
       "mcp__b1500__safe_shutdown",
-      "Bash(uv run b1500 manual *)",
+      "Bash(uv run b1500 manual search *)",
+      "Bash(uv run b1500 manual page *)",
+      "Bash(uv run b1500 manual toc*)",
+      "Bash(uv run b1500 manual status*)",
       "Bash(uv run b1500 bringup status*)",
       "Bash(uv run b1500 bringup propose-station*)",
       "Bash(uv run b1500 bringup capture*)",
@@ -38,7 +41,12 @@
       "Edit(config/local/**)",
       "Edit(data/**)",
       "Edit(.claude/settings*.json)",
-      "Edit(.codex/**)"
+      "Edit(.codex/**)",
+      "Edit(scripts/hooks/**)",
+      "Edit(validation/hw/**)",
+      "Edit(tests/fixtures/hw/**)",
+      "Bash(b1500 bringup check --repair-tail*)",
+      "Bash(uv run b1500 bringup check --repair-tail*)"
     ]
   },
   "hooks": {
@@ -49,7 +57,7 @@
           {
             "type": "command",
             "command": "uv",
-            "args": ["run", "--no-project", "python", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"],
+            "args": ["run", "--no-project", "python", "-I", "-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"],
             "timeout": 30,
             "onFailure": "block"
           }

@@ -22,7 +22,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
-from b1500_test_agent.devtools import update
+from b1500_test_agent.devtools import harness, update
 from b1500_test_agent.devtools.doctor import DoctorCheck
 from b1500_test_agent.devtools.update import UpdateContext, UpdateReport
 from tests.adapters.stations import WINDOWS, Station, make_station, wrapper
@@ -54,10 +54,11 @@ def test_everything_current_is_ready_and_installs_nothing(station: Station) -> N
     assert "Codex 0.170.0 = validated; Claude Code 2.1.328 = validated" in step(report, "versions").detail
     checks = step(report, "checks").detail
     for part in ("signed in: Codex, Claude Code", "no bypass default", "claude doctor: project settings valid",
-                 "Codex forbids the 8 human-only commands", "trusted by Codex, Claude Code", "server starts",
+                 f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only command spellings",
+                 "trusted by Codex, Claude Code", "server starts",
                  "doctor without FAIL"):
         assert part in checks, part
-    assert len(station.calls("codex")) >= 8  # execpolicy check of every human-only command
+    assert len(station.calls("codex")) >= len(harness.FORBIDDEN_PREFIXES)  # execpolicy of every spelling
     assert any(line.startswith("versions") for line in station.lines)
 
 

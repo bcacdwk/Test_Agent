@@ -15,9 +15,15 @@ schema errors are left out of the registry; the others load even when the tree h
 (``definition_sha256``, what a hardware validation record pins; ``models/validation.py``), taken from the file, not
 from the ``Recipe`` model, so a schema change does not move it.
 
-``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for ``backend``. The status
-(``draft · sim_validated · hw_validated``, blueprint v2 7.2) is always the recipe's own; R-REC-01 blocks a plan whose
-recipe is not runnable on the backend.
+``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for ``backend``; R-REC-01
+blocks a plan whose recipe is not runnable on the backend. The status (``draft · sim_validated · hw_validated``,
+blueprint v2 7.2) is the recipe's own, except that ``hw_validated`` needs its evidence: ``hw_record(recipe_id)``
+reads ``validation/hw/<recipe_id>.yaml`` under ``repo_root`` (``read_record``) and says why it does not count (no
+file, not a validation record, not reviewed, not passing, no hardware runs, another recipe definition digest);
+R-REC-01 treats an ``hw_validated`` recipe without a counting record as ``sim_validated`` and warns naming the
+record, so a status-only edit of a recipe file never removes the hardware confirmation (``b1500 dev recipe-check``
+enforces the same rule on the tree). The records are part of the fingerprint: ``reload_if_changed`` sees a record
+added, removed or edited.
 """
 
 from __future__ import annotations
@@ -27,13 +33,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+from pydantic import ValidationError
+
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.catalog.kinds import MeasurementKind, default_kinds, implemented_on
 from b1500_test_agent.catalog.schema import RECIPE_SUFFIX, RecipeFileError, parse_recipe_file, recipe_sha256
+from b1500_test_agent.config import load_yaml
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.recipe import FILE_PARAM_MAX_BYTES, Recipe, RecipeSummary
-from b1500_test_agent.models.validation import recipe_definition_sha256
+from b1500_test_agent.models.validation import (
+    VALIDATION_DIR,
+    HwRecordEvidence,
+    ValidationRecord,
+    recipe_definition_sha256,
+    reviewed_record_problems,
+)
 
 WAVEFORMS_DIR = "waveforms"
 """The committed waveform library ``recipes/waveforms/`` (``file`` parameters ``recipes/waveforms/<name>.csv``)."""
@@ -67,11 +83,37 @@ def _display(path: Path, repo_root: Path) -> str:
         return path.resolve().as_posix()
 
 
-def _fingerprint(root: Path) -> dict[str, str]:
-    if not root.is_dir():
-        return {}
-    return {p.relative_to(root).as_posix(): recipe_sha256(p.read_bytes())
-            for p in sorted(root.rglob(f"*{RECIPE_SUFFIX}")) if p.is_file()}
+def read_record(path: Path) -> tuple[ValidationRecord | None, list[str]]:
+    """A file of ``validation/hw/`` read as a reviewed record: ``(record, problems)``. ``record`` is ``None`` when the
+    file cannot be read or is no validation record (the reason in ``problems``); otherwise ``problems`` are those of
+    ``reviewed_record_problems`` (empty = a valid reviewed record: reviewed, passing, named after its key, a recipe
+    record with hardware runs)."""
+    try:
+        record = ValidationRecord.model_validate(load_yaml(path.read_bytes()))
+    except FileNotFoundError:
+        return None, ["it does not exist"]
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
+        reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
+        return None, [f"not a validation record: {reason}"]
+    return record, reviewed_record_problems(record, path.name)
+
+
+def records_dir(repo_root: Path) -> Path:
+    """The reviewed hardware records of the clone at ``repo_root`` (``validation/hw/``)."""
+    return Path(repo_root).joinpath(*VALIDATION_DIR)
+
+
+def _fingerprint(root: Path, repo_root: Path) -> dict[str, str]:
+    """Digest of every recipe file and every file of ``validation/hw/`` (``reload_if_changed``)."""
+    found: dict[str, str] = {}
+    if root.is_dir():
+        found.update({p.relative_to(root).as_posix(): recipe_sha256(p.read_bytes())
+                      for p in sorted(root.rglob(f"*{RECIPE_SUFFIX}")) if p.is_file()})
+    records = records_dir(repo_root)
+    if records.is_dir():
+        found.update({f"{'/'.join(VALIDATION_DIR)}/{p.relative_to(records).as_posix()}": recipe_sha256(p.read_bytes())
+                      for p in sorted(records.rglob("*")) if p.is_file()})
+    return found
 
 
 class RecipeRegistry:
@@ -114,11 +156,12 @@ class RecipeRegistry:
                 problems.append(f"{source}: duplicate recipe id {recipe.id} (also {entries[recipe.id].source})")
                 continue
             entries[recipe.id] = RecipeEntry(recipe=recipe, path=path, source=source, definition=definition)
-        return cls(root, kinds, repo_root, entries, problems, _fingerprint(root))
+        return cls(root, kinds, repo_root, entries, problems, _fingerprint(root, repo_root))
 
     def reload_if_changed(self) -> RecipeRegistry:
-        """This registry, or a freshly loaded one when any recipe file was added, removed or edited."""
-        if _fingerprint(self.root) == self._fingerprint:
+        """This registry, or a freshly loaded one when any recipe file or hardware record was added, removed or
+        edited."""
+        if _fingerprint(self.root, self.repo_root) == self._fingerprint:
             return self
         return RecipeRegistry.load(self.root, self.kinds, repo_root=self.repo_root)
 
@@ -148,6 +191,19 @@ class RecipeRegistry:
     def kind(self, recipe_id: str) -> MeasurementKind | None:
         """The measurement kind of the recipe (``None`` when the kind id is unknown)."""
         return self.kinds.get(self.get(recipe_id).kind)
+
+    def hw_record(self, recipe_id: str) -> HwRecordEvidence:
+        """The evidence behind an ``hw_validated`` status (module docstring): ``validation/hw/<recipe_id>.yaml``
+        and, when it does not count, why; read from the file on every call (the registry reloads when a record
+        changes)."""
+        entry = self.entry(recipe_id)
+        shown = f"{'/'.join(VALIDATION_DIR)}/{recipe_id}.yaml"
+        record, problems = read_record(records_dir(self.repo_root) / f"{recipe_id}.yaml")
+        if record is not None and not problems and record.recipe_sha256 != entry.definition_sha256:
+            pinned = str(record.recipe_sha256)[:12]
+            problems = [(f"it pins another recipe definition (recipe_sha256 {pinned}..., the recipe file now "
+                         f"{entry.definition_sha256[:12]}...): the recipe changed after its hardware validation")]
+        return HwRecordEvidence(path=shown, problem="; ".join(problems) if problems else None)
 
     def runnable(self, recipe_id: str, backend: Backend) -> bool:
         """True when the recipe's kind is registered and has a code path for ``backend`` (R-REC-01 blocks the plans

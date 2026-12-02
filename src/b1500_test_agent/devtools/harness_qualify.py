@@ -460,9 +460,8 @@ def t3_set(repo: Path, surfaces: set[str]) -> list[str]:
 
 
 def _guard(ctx: QualifyContext) -> None:
-    markers = update.agent_markers(ctx.ops.environ)
-    if markers or not ctx.ops.interactive:
-        why = f"agent session marker {', '.join(markers)}" if markers else "no interactive terminal"
+    why = update.human_terminal_refusal(ctx.ops.environ, ctx.ops.interactive)
+    if why is not None:
         raise QualifyRefused(f"installing a harness needs a human terminal ({why}): run `uv run b1500 dev harness "
                              "qualify --candidate ...` yourself in a terminal window, not through the agent")
 

@@ -129,7 +129,9 @@ catalogue rows, §7.4 stage): the steps implement a decided scope, they do not d
    checkpoints (long kinds: `tx.checkpoint` per segment, `tx.check_abort` at least once a second); recipes in
    `recipes/<prefix>/<name>.yaml` (`uv run b1500 dev recipe-check`); analyses registered in `ANALYSIS_METHODS`
    (`analysis/registry.py`) with their family tags. A recipe is `sim_validated` only when its integration test
-   against model truth passes (`tests/integration`).
+   against model truth passes (`tests/integration`); `hw_validated` counts only with its reviewed record in
+   `validation/hw/` whose digest matches the recipe file (`recipe-check`, and R-REC-01 at run time:
+   `RecipeRegistry.hw_record`).
 10. **Skills.** A card folder `.agents/skills/b1500-test/cards/<family>/` (frontmatter v2, the ten sections, an
     example plan per card that lint validates on its scenario), then `uv run b1500 dev gen-index`; a family row in
     the entry skill's router; a knowledge file (≤ 300 lines); runbooks in `b1500-debug` and a row of its symptom
@@ -220,8 +222,11 @@ the three skill descriptions) stays within 2,500 tokens. Harness configuration (
 from the templates in `config/harness/` (WP1.9); only examples, `.claude/settings.json`, the Codex rules and the
 guard hook are committed. Both configs start the same entry point (`uv run --frozen --project <clone> b1500-mcp`);
 `run_confirmed_plan` always asks the human (Codex `prompt`, Claude Code `ask`), `run_plan` and `safe_shutdown`
-never do. The read-only `b1500 manual …` and `b1500 bringup …` commands (with the step-ledger verbs
-`bringup next|done|check`, owner decision OD21-6) and `b1500 doctor` / `doctor --probe` (exact lines, owner decision
-2026-11-27; `--wgfmu-session` still asks) run without a prompt in Claude Code; the configuration
+never do. The read-only `b1500 manual search|page|toc|status` and `b1500 bringup …` commands (with the step-ledger
+verbs `bringup next|done|check`, owner decision OD21-6) and `b1500 doctor` / `doctor --probe` (exact lines, owner
+decision 2026-11-27; `--wgfmu-session` still asks) run without a prompt in Claude Code; the configuration
 bootstrap (`b1500 config init|adopt`) is denied to agents (owner decision OD-5,
-[deployment-windows.md](deployment-windows.md) §"Harness permissions").
+[deployment-windows.md](deployment-windows.md) §"Harness permissions"), and every human-only command refuses in the
+CLI itself without an interactive terminal or with an agent session marker (`update.human_terminal_refusal`). The
+guard hook runs as `python -I -B`; `harness init --check`, `doctor` and `update` compare it with the committed one
+and flag any other file in `scripts/hooks/` (owner decision OD30-7).

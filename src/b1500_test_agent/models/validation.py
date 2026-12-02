@@ -619,6 +619,21 @@ def recipe_definition_sha256(definition: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class HwRecordEvidence(StrictModel):
+    """What backs a recipe's ``hw_validated`` status when a plan is checked (rule R-REC-01): the recipe record
+    ``validation/hw/<recipe_id>.yaml`` (``path``, repository-relative) and why it does not count (``problem``;
+    ``None`` = a reviewed, passing record with hardware runs that pins the recipe's current definition digest). The
+    recipe registry reads it from the file (``RecipeRegistry.hw_record``); the server honours ``hw_validated`` only
+    with ``problem`` ``None``, the same rule ``b1500 dev recipe-check`` enforces on the tree."""
+
+    path: str
+    problem: str | None = None
+
+    @property
+    def valid(self) -> bool:
+        return self.problem is None
+
+
 def reviewed_record_problems(record: ValidationRecord, file_name: str) -> list[str]:
     """Why ``record`` (a file ``file_name`` under ``validation/hw/``) is not a valid reviewed record: wrong name,
     not reviewed, not passing, or a recipe record without runs."""

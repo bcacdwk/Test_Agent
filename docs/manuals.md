@@ -93,10 +93,13 @@ size and sha256 (renamed copies work; hidden folders, `.venv` and the clone itse
 uv run b1500 manual build                     # all 16 PDFs needed; writes references/manuals/corpus/ (about 2 s)
 uv run b1500 manual build --check             # rebuild in memory, compare byte for byte, write nothing
 uv run b1500 manual build --src D:/manuals    # PDFs elsewhere (same as B1500_MANUALS_DIR)
+uv run b1500 manual build --accept-edition    # build from PDFs of another edition than the catalog pins
 ```
 
 - A build refuses to write when a catalog PDF is missing. A PDF with another sha256 at the catalog path is an
-  *edition mismatch*: a warning, and the build uses that file.
+  *edition mismatch*: the build refuses it and writes nothing, unless you pass `--accept-edition` (then a warning,
+  and the build uses that file). `manual status` compares each document's stored source sha256 with the catalog and
+  calls such a corpus stale until the catalog entry names that edition.
 - `--check` compares both files byte for byte when every PDF is present, per document otherwise; with no PDF at all
   it reports "not verified" (exit 0). A gzip stream that differs only because another zlib compressed the same JSON
   lines is reported as reproduced content.
@@ -105,7 +108,8 @@ uv run b1500 manual build --src D:/manuals    # PDFs elsewhere (same as B1500_MA
   glyphs (U+F0xx) become `µ Ω ± ≤ ≥ × °` … via the catalog `symbols` table (an unlisted one is dropped and reported);
   table-of-contents leader dots become `...`.
 - **New edition of a manual**: replace the PDF, update its catalog entry (`sha256`, `size`, `pages`, `edition`,
-  `label_rule` if the running header changed), run `uv run b1500 manual build`, then `uv run b1500 dev lint-skills`
+  `label_rule` if the running header changed), run `uv run b1500 manual build` (no `--accept-edition` needed once the
+  catalog pins the new file), then `uv run b1500 dev lint-skills`
   and fix the citations whose pages moved. Commit the catalog and both corpus files together (corpus ≤ 1 MB, OD-1).
 
 ## Without a corpus

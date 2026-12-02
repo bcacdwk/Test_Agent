@@ -18,6 +18,7 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools import doctor, harness
 from b1500_test_agent.paths import ENV_HOME
 from b1500_test_agent.service import TOOL_NAMES
+from tests.adapters.stations import commit_clone
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMITTED = ("config/harness", ".codex/config.example.toml", ".codex/rules", ".mcp.example.json",
@@ -26,15 +27,17 @@ runner = CliRunner()
 
 
 def make_clone(tmp_path: Path) -> Path:
-    """A temporary clone holding the committed harness files, under a path with spaces and non-ASCII characters."""
+    """A temporary git clone holding the committed harness files, under a path with spaces and non-ASCII characters
+    (committed: the guard hook is checked against ``HEAD``)."""
     root = tmp_path / "Lab Clone 测试 µ" / "test_agent"
     for rel in COMMITTED:
         source = ROOT / rel
         if source.is_dir():
-            shutil.copytree(source, root / rel)
+            shutil.copytree(source, root / rel, ignore=shutil.ignore_patterns("__pycache__"))
         else:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, root / rel)
+    commit_clone(root)
     return root
 
 
@@ -81,6 +84,14 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
         (lambda s: s["permissions"].update(defaultMode="bypassPermissions"), "bypassPermissions"),
         (lambda s: s.pop("hooks"), "does not cover"),
         (lambda s: s["hooks"]["PreToolUse"][0].update(matcher="Bash"), "does not cover"),
+        (lambda s: s["permissions"]["deny"].remove("Edit(scripts/hooks/**)"), "deny lacks"),
+        (lambda s: s["permissions"]["deny"].remove("Edit(validation/hw/**)"), "deny lacks"),
+        (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 manual *)"), "allow must be exactly"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-I"), "must run as python -I -B"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-B"), "must run as python -I -B"),
+        (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0].update(
+            command="python", args=["-B", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py", "-I"]),
+         "must run as python -I -B"),
     ],
 )
 def test_settings_check_detects_weakening(mutate: Callable[[dict], object], fragment: str) -> None:
@@ -93,8 +104,27 @@ def test_settings_check_detects_weakening(mutate: Callable[[dict], object], frag
 def test_rules_check_detects_a_missing_or_weakened_rule() -> None:
     text = (ROOT / ".codex" / "rules" / "b1500.rules").read_text(encoding="utf-8")
     assert harness.codex_rules_problems(text) == []
-    weakened = text.replace('decision = "forbidden"', 'decision = "prompt"', 1)
+    assert harness.forbidden_prefixes(text) == set(harness.FORBIDDEN_PREFIXES)
+    weakened = text.replace('decision = "forbidden"', 'decision = "prompt"')
     assert harness.codex_rules_problems(weakened) != []
+    # one rule weakened: the `uv run --frozen ... fault` rule is the only one that forbids those four prefixes (the
+    # OD-5 prefixes are also in the OD30-7 alternative lists, so a single OD-5 rule weakened leaves them forbidden)
+    chunks = text.split("prefix_rule(")
+    (index,) = [i for i, c in enumerate(chunks) if '"run", "--frozen", ["b1500", "b1500.exe"], "fault"]' in c]
+    chunks[index] = chunks[index].replace('decision = "forbidden"', 'decision = "prompt"')
+    problems = harness.codex_rules_problems("prefix_rule(".join(chunks))
+    assert len(problems) == 1 and "uv run --frozen b1500 fault" in problems[0]
+    # an OD30-7 spelling dropped from an alternative list (the .exe of the first rule with alternatives)
+    narrowed = text.replace('pattern = [["b1500", "b1500.exe"], "fault"]', 'pattern = [["b1500"], "fault"]', 1)
+    assert narrowed != text and "b1500.exe fault" in harness.codex_rules_problems(narrowed)[0]
+
+
+def test_rule_patterns_expand_their_alternatives() -> None:
+    assert harness.rule_prefixes([["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "fault"]) == {
+        ("uv", "run", "b1500", "fault"), ("uv", "run", "b1500.exe", "fault"), ("uv.exe", "run", "b1500", "fault"),
+        ("uv.exe", "run", "b1500.exe", "fault")}
+    assert harness.rule_prefixes(["b1500", 3]) == set()
+    assert len(harness.FORBIDDEN_PREFIXES) == len(harness.LAUNCHERS) * len(harness.HUMAN_ONLY_COMMANDS)
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="codex CLI not installed")
@@ -113,6 +143,13 @@ def test_rules_check_detects_a_missing_or_weakened_rule() -> None:
         (["uv", "run", "b1500", "config", "adopt", "x", "--as", "station"], "forbidden"),
         (["uv", "run", "b1500", "config", "check"], None),
         (["uv", "run", "b1500", "manual", "search", "x"], None),
+        # OD30-7 (6): the .exe, `uv run --frozen` and `env` spellings
+        (["b1500.exe", "fault", "clear"], "forbidden"),
+        (["uv.exe", "run", "--frozen", "b1500.exe", "run", "--confirm", "P-X"], "forbidden"),
+        (["uv", "run", "--frozen", "b1500", "config", "adopt", "x", "--as", "policy"], "forbidden"),
+        (["env", "b1500", "config", "init"], "forbidden"),
+        (["uv", "run", "--frozen", "b1500", "status"], None),
+        (["env", "b1500.exe", "manual", "search", "x"], None),
     ],
 )
 def test_codex_parses_and_applies_the_rules(argv: list[str], decision: str | None) -> None:

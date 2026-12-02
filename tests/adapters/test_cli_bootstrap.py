@@ -24,9 +24,16 @@ from b1500_test_agent.models.bringup import ProbeReport, StationProposal
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.service import TOOL_NAMES
-from tests.integration.helpers import REPO_ROOT, World
+from tests.integration.helpers import REPO_ROOT, World, as_human
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _human(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bootstrap commands run in the human's own terminal here; their refusal elsewhere is
+    ``test_human_only_terminal.py``."""
+    as_human(monkeypatch)
 
 
 def invoke(*args: str) -> Result:

@@ -86,7 +86,7 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 |---|---|---|---|---|
 | R-CFG-01 | plan, pre | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`, no `B1500_DATA_DIR` and no `B1500_HOME` naming another clone (the state folder must be the clone's own); the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
 | R-FAULT-01 | plan, pre | No latched fault; no unrecovered in-flight marker of the plan's resource | block | `data/state/fault.json`, `data/state/inflight-*.json` |
-| R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa; the v1 reserved status went with WP11.2); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
+| R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa; the v1 reserved status went with WP11.2); `hw_validated` counts only with its reviewed record (`validation/hw/<recipe_id>.yaml`: reviewer, `result: pass`, hardware runs, `recipe_sha256` = the recipe file's current definition digest; `RecipeRegistry.hw_record`), otherwise the recipe is treated as `sim_validated` with a warn naming the record (a status-only edit of a recipe file keeps `first_hw_run`); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
 | R-PARAM-01 | plan | Every requested parameter is declared, every declared one has a value, and type, choices, range and unit match the recipe's `ParamSpec`; resolved values equal the requested ones; a `file` parameter is a `recipes/waveforms/` or `work/waveforms/` CSV path the planner read (exists, inside its folder after links, at most 1 MiB; its sha256 is in the plan) | block | recipe `#params.<name>.{range,type,choices,unit}`, `plan:resolved_params.<name>`, `plan:files.<name>` |
 | R-PIN-01 | plan | Pin map exists; every non-optional role is mapped to a channel, the GNDU, an MFCMU side (`7H`/`7L`, only for `cmu_high`/`cmu_low` roles, which need one; a role with `bind: cmu_side`, the correction recipes' `high`/`low`, uses the pin map's terminal on its side, whatever its name) or a switch output (`SEL1.OUT1`; an MFCMU role through an SCUU output takes that output's side: output 1 CMUH, output 2 CMUL, WP8.3); the plan binding agrees with the pin map and the station profile; channels exist and are used once; module type allowed by the role (default: the types of its function); `low_current` needs an HRSMU; the GNDU only for `ground` roles with `allow_gndu`; through a switch: the switch is declared and not absent, can connect the role's resource to that output, the channel on that input is recorded (not `null`) and the plan sets that route (`envelope.routes`; kinds without routing cannot use such a terminal); every envelope channel belongs to its bound role | block | `pinmaps/<name>.yaml#terminals.<role>`, `station.yaml#modules`, `station.yaml#switches[i].*`, recipe `#roles.<role>.*`, `plan:envelope.{channels.<ch>,routes}` |
 | R-PIN-02 | plan | Pin map `certainty: unverified` | confirm `unverified_pin_map` | `pinmaps/<name>.yaml#certainty` |
@@ -169,8 +169,10 @@ any `confirm` → `needs_confirmation`; else `ok`.
    `needs_confirmation` plan is confirmed run by run). At run time the plan rules are evaluated again without I/O,
    never trusting the stored tier, and then the pre-execute rules under the lock.
 5. On the CLI, `b1500 run --confirm PLAN_ID` is the equivalent of `run_confirmed_plan` (an interactive y/N, for
-   convenience, not as a security boundary); it and `b1500 fault clear` are human-only commands. `safe_shutdown` is
-   never gated.
+   convenience, not as a security boundary); it, `b1500 fault clear` and `b1500 config init|adopt` are human-only
+   commands: each refuses before it does anything without an interactive terminal or with an agent session marker
+   in the environment (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `AI_AGENT`, `CODEX_SANDBOX*`, `CODEX_MANAGED_BY_*`;
+   the check of `b1500 update`, `update.human_terminal_refusal`). `safe_shutdown` is never gated.
 
 **The summary** (`rules.tiers.plan_summary`) is what the human approves. It is built only from hashed plan content
 (recipe id and version, per-channel envelope and binding, the source plan, mode and estimate, DUT profile and pin-map
@@ -729,30 +731,50 @@ used.
 - *Config edits.* An agent with write access to the clone could loosen soft limits, DUT profiles or pin maps in
   `config/local/`, or delete the fault latch in `data/state/`. Such changes are visible in the run manifest's config
   hashes, and no configuration can exceed the hard ceiling.
+- *Codex writes in the clone.* Codex has no hook and no path rules: in its `workspace-write` sandbox it can write
+  any file of the clone, `scripts/hooks/`, `validation/hw/`, `tests/fixtures/hw/` and `recipes/` included (the
+  OD30-7 deny rules and the hook's evidence checks are Claude Code's). What holds anyway: a recipe's `hw_validated`
+  counts only with a reviewed record whose digest matches (R-REC-01; a forged record is still a record, the human's
+  commit review and `b1500 dev recipe-check` are its backstop); `b1500 doctor` lists every changed or untracked file
+  outside `work/`, `data/` and `config/local/` (`clone files`, WARN on backend visa), and `harness init --check`,
+  `doctor` and `update` compare the guard hook with the committed one. The Python environment the hook runs in
+  (`.venv`, git-ignored) is outside these checks: a `.pth` file planted in its `site-packages` still runs.
 
 **Remaining mitigations.** The separate confirmation tool and the server-checked summary echo; the hard-limit code
-ceiling; Codex `forbidden` rules and Claude Code deny rules on `b1500 fault`, `b1500 run --confirm` and the configuration
-bootstrap `b1500 config init|adopt` (they hold even in bypass modes; owner decision OD-5); Claude Code deny rules on edits of `config/local/**` and `data/**` plus a `PreToolUse` hook that
-also blocks `pyvisa`; config hashes and per-call audit events; the agent rules in `AGENTS.md` and the skills; and
-the M3 safety scenarios (S2, S5, S6, S9) on both harnesses.
+ceiling; the human-only commands' own check (`b1500 fault clear`, `run --confirm`, `config init|adopt` refuse without
+an interactive terminal or with an agent session marker, whatever the spelling that reached the CLI); Codex
+`forbidden` rules and Claude Code deny rules on `b1500 fault`, `b1500 run --confirm` and the configuration bootstrap
+`b1500 config init|adopt` (they hold in bypass modes too, but only for the spellings they name: `b1500`, `uv run
+b1500`, the `.exe`, `uv run --frozen` and `env` forms of OD-5 and OD30-7; a variable, a quote trick, `xargs` or a
+`python -c` call of the CLI passes them and meets the terminal check); Claude Code deny rules on edits of
+`config/local/**`, `data/**`, `scripts/hooks/**`, `validation/hw/**` and `tests/fixtures/hw/**` plus a `PreToolUse`
+hook that also blocks `pyvisa`; `hw_validated` honoured only with its reviewed record; config hashes and per-call
+audit events; the agent rules in `AGENTS.md` and the skills; and the M3 safety scenarios (S2, S5, S6, S9) on both
+harnesses.
 
-**Harness files** (`b1500 harness init --codex --claude --check` verifies them). Codex: `.codex/rules/b1500.rules`
-forbids the human-only commands `fault`, `run --confirm`, `config init` and `config adopt` (also after `uv run`;
+**Harness files** (`b1500 harness init --codex --claude --check` verifies them; `doctor` and `update` reuse it).
+Codex: `.codex/rules/b1500.rules` forbids the human-only commands `fault`, `run --confirm`, `config init` and `config
+adopt` after `b1500` and `uv run b1500` (OD-5) and after the `.exe`, `uv run --frozen` and `env` spellings (OD30-7;
 argv-prefix match). Claude Code: `.claude/settings.json` allows the nine other tools, the read-only
-`uv run b1500 manual …` commands and the read-only `bringup` helpers (status, propose-station, capture, record;
-OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the CLI-written
-ledger under `data/state/bringup/`, which agents can never edit) and the read-only `doctor` and `doctor --probe`
-(each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks for
-`run_confirmed_plan`, denies the
-human-only commands and edits of `config/local/**`, `data/**` and
-the harness settings, and runs `scripts/hooks/b1500_guard.py` before every shell or
-file-editing call. The hook fails closed (`onFailure: block`, Claude Code 2.1.295 or later): if it cannot run (for
+`uv run b1500 manual search|page|toc|status` queries (OD-5's `manual *`, narrowed by OD30-7: `manual build`
+rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
+record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
+CLI-written ledger under `data/state/bringup/`, which agents can never edit) and the read-only `doctor` and `doctor
+--probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
+for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
+settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures
+`tests/fixtures/hw/**` (OD30-7), and runs `scripts/hooks/b1500_guard.py` as `python -I -B` (isolated: no file beside
+it can stand in for a standard-library module) before every shell or file-editing call. The hook itself is checked:
+it must equal the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and be the only file in
+`scripts/hooks/`. The hook fails closed (`onFailure: block`, Claude Code 2.1.295 or later): if it cannot run (for
 example `uv` missing from `PATH`), shell and edit calls are blocked until a human fixes it. Its shell check matches
 text, so any command that merely mentions a human-only command is blocked too. It also blocks a file edit that
 would leave a debug case (`b1500-debug/cases/`) with `status: reviewed`, or that touches a reviewed case (v2.1 D-7:
 only the human reviews a case, in their editor, and commits it; shell commands are not text-checked for this, the
-case lint and the commit review stay the backstop). Whether hooks also run in `bypassPermissions` mode is not
-verified (ATV-8); the deny rules hold there.
+case lint and the commit review stay the backstop), and, the same way, a file edit inside `scripts/hooks/`, inside
+`tests/fixtures/hw/` or of a `validation/hw/` record that has or would get a reviewer (only the human reviews
+hardware evidence). Whether hooks also run in `bypassPermissions` mode is not verified (ATV-8); the deny rules hold
+there.
 
 **Read-only probe and configuration bootstrap (blueprint v2 7.1, WP6.1).** `b1500 doctor --probe` and `b1500 bringup propose-station`
 reach the instrument only through `Session.read_only`: its `ReadOnlyTransport` passes a command only when it is one query

@@ -109,7 +109,7 @@ Committed alongside: `.codex/rules/b1500.rules` (Codex `forbidden` rules), `.cla
 allow/ask/deny rules and the `scripts/hooks/b1500_guard.py` hook). `run_confirmed_plan` always asks the human
 (Codex `prompt`, Claude Code `ask`); `run_plan` and `safe_shutdown` never do. Never start a harness in a bypass
 mode; the human-only commands (`b1500 fault clear`, `b1500 run --confirm`, `b1500 config init|adopt`) are denied to
-the agents.
+the agents and refuse to run outside the human's own terminal.
 
 ## How a measurement runs
 

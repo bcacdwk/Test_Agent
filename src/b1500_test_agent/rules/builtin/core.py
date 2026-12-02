@@ -133,7 +133,9 @@ def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-REC-01", {"plan"})
 def recipe_status(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """Recipe status for the backend: a recipe whose kind has no code path on the backend blocks; on visa
+    """Recipe status for the backend: a recipe whose kind has no code path on the backend blocks; ``hw_validated``
+    counts only with its reviewed hardware record (``ctx.hw_record`` valid: reviewed, passing, the current definition
+    digest), else it is treated as ``sim_validated`` with a warning naming the record; on visa
     ``draft``/``sim_validated``/``generic.*`` need confirmation; on sim ``draft`` warns."""
     recipe, status = ctx.recipe, ctx.recipe.status
     if not ctx.runnable:
@@ -142,6 +144,12 @@ def recipe_status(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                     limit=f"a kind implemented on {ctx.backend}")
         return
     status_source = env.recipe(recipe, "status")
+    if status == "hw_validated" and (ctx.hw_record is None or not ctx.hw_record.valid):
+        record = ctx.hw_record.path if ctx.hw_record is not None else f"validation/hw/{recipe.id}.yaml"
+        why = ctx.hw_record.problem if ctx.hw_record is not None else "no hardware record was looked up"
+        yield warn(f"recipe {recipe.id} says hw_validated, but {record} does not count ({why}); treated as "
+                   "sim_validated", source=status_source, observed=status, limit=f"a reviewed passing {record}")
+        status = "sim_validated"
     if ctx.backend == "visa":
         if status == "draft":
             yield confirm("draft_recipe", f"recipe {recipe.id} is a draft (not validated on the simulator)",

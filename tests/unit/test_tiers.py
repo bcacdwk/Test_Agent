@@ -16,6 +16,7 @@ from b1500_test_agent.rules.engine import RuleContext, config_findings
 from b1500_test_agent.rules.tiers import compute_tier, confirm_reasons, plan_summary, with_rules
 from tests.unit.helpers import write_yaml
 from tests.unit.rules_factory import (
+    COUNTING_RECORD,
     FORCE,
     IDVD,
     SYSTEM,
@@ -143,8 +144,27 @@ def test_unverified_pin_map_needs_confirmation() -> None:
     ],
 )
 def test_recipe_status_tiers(backend: str, status: str, tier: str, reasons: list[str]) -> None:
-    report = plan_report(context(backend=backend, rec=recipe(status=status)))  # type: ignore[arg-type]
+    """The status of a recipe whose ``hw_validated`` is backed by its reviewed record (``COUNTING_RECORD``)."""
+    record = COUNTING_RECORD if status == "hw_validated" else None
+    report = plan_report(context(backend=backend, rec=recipe(status=status), hw_record=record))  # type: ignore[arg-type]
     assert (report.tier, report.confirm_reasons) == (tier, reasons)
+    assert not [f for f in report.findings if f.rule_id == "R-REC-01" and f.severity == "warn" and status != "draft"]
+
+
+@pytest.mark.parametrize("record", [None, COUNTING_RECORD.model_copy(update={"problem": "it does not exist"}),
+                                    COUNTING_RECORD.model_copy(update={"problem": "result is fail: ..."})],
+                         ids=["not-looked-up", "missing", "failed"])
+@pytest.mark.parametrize(("backend", "tier", "reasons"), [("sim", "ok", []),
+                                                          ("visa", "needs_confirmation", ["first_hw_run"])])
+def test_hw_validated_without_a_counting_record_is_treated_as_sim_validated(
+        record: object, backend: str, tier: str, reasons: list[str]) -> None:
+    """A status-only edit of a recipe file (R9-2) keeps the hardware confirmation: the warning names the record."""
+    report = plan_report(context(backend=backend, rec=recipe(status="hw_validated"),  # type: ignore[arg-type]
+                                 hw_record=record))  # type: ignore[arg-type]
+    assert (report.tier, report.confirm_reasons) == (tier, reasons)
+    [warning] = [f for f in report.findings if f.rule_id == "R-REC-01" and f.severity == "warn"]
+    assert "validation/hw/mosfet.idvg.yaml does not count" in warning.message
+    assert "treated as sim_validated" in warning.message
 
 
 def test_draft_on_sim_is_recorded_as_a_warning() -> None:

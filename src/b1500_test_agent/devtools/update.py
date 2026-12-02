@@ -5,7 +5,14 @@ Steps, one line each, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with a
 
 1. **guard**: refuses inside an agent session (a harness marker in the environment: ``CLAUDECODE``,
    ``CLAUDE_CODE_ENTRYPOINT``, ``AI_AGENT``, ``CODEX_SANDBOX*``, ``CODEX_MANAGED_BY_*``) and without an interactive
-   terminal (two independent conditions); ``--check`` runs anywhere.
+   terminal (two independent conditions, ``human_terminal_refusal``: the same check the human-only CLI commands
+   make); ``--check`` runs anywhere.
+1b. **idle**: stops before anything changes while the instrument is in use or not known to be safe: an instrument
+   lock held (a run or session of any process), an in-flight marker (a run going on or interrupted) or the fault
+   latch set, read from the state folder of the active configuration (file reads only, as ``b1500 lock status``;
+   while the configuration is invalid, the state folder ``safe_shutdown`` uses). A pull and ``uv sync`` under a
+   running server or run would swap the code it loads during its cleanup or recovery. ``--check`` reports it as an
+   action; ``--continue`` (after the pull) does not repeat it.
 2. **repo**: on the default branch with a clean tracked tree, ``git pull --ff-only``. A changed tracked file, another
    branch, diverged history or no network stops it with one plain action; nothing is changed.
 3. **environment**: ``uv sync --frozen``; when the pull brought commits it re-runs itself from the pulled code
@@ -22,8 +29,8 @@ Steps, one line each, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with a
    versions; notes, never a block.
 7. **checks** (free): signed in (``codex login status``, ``claude auth status``), no bypass default in the user
    configs, ``claude doctor`` lists no invalid entry of ``.claude/settings.json`` (ATV-34), ``codex execpolicy
-   check`` forbids the eight human-only commands, the clone trusted by each harness, ``dev mcp-smoke`` per generated
-   config, ``b1500 doctor`` without FAIL.
+   check`` forbids every spelling of the human-only commands (``harness.FORBIDDEN_PREFIXES``), the clone trusted by
+   each harness, ``dev mcp-smoke`` per generated config, ``b1500 doctor`` without FAIL.
 8. **verdict**.
 
 Fail-safe rule: output ``update`` cannot read (a changed ``claude doctor`` wording, an unreadable user config) is a
@@ -54,13 +61,17 @@ from b1500_test_agent.devtools.acceptance import harnesses as harness_runtime
 from b1500_test_agent.devtools.harness_versions import HARNESSES, LABELS, HarnessName, Installed
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import Paths, find_repo_root
+from b1500_test_agent.session.fault import FaultLatch
+from b1500_test_agent.session.inflight import marker_files
+from b1500_test_agent.session.lock import InstrumentLock
+from b1500_test_agent.transport.audit import NullAuditSink
 
 AGENT_MARKERS: Final = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT")
 AGENT_MARKER_PREFIXES: Final = ("CODEX_SANDBOX", "CODEX_MANAGED_BY_")
 """Environment variables a harness sets in the shells of its agent (Codex's npm launcher sets ``CODEX_MANAGED_BY_*``;
 its sandboxed shells ``CODEX_SANDBOX*``, ATV-40)."""
 REFUSAL: Final = "Run `uv run b1500 update` yourself in a terminal window, not through the agent."
-STEPS: Final = ("guard", "repo", "environment", "wiring", "versions", "hold", "checks")
+STEPS: Final = ("guard", "idle", "repo", "environment", "wiring", "versions", "hold", "checks")
 PULL_TIMEOUT_S: Final = 300.0
 SYNC_TIMEOUT_S: Final = 1800.0
 INSTALL_TIMEOUT_S: Final = 1800.0
@@ -71,7 +82,7 @@ _NETWORK = ("could not resolve host", "unable to access", "failed to connect", "
             "connection reset", "ssl", "proxy", "could not connect")
 _DIVERGED = ("not possible to fast-forward", "diverg", "cannot fast-forward", "non-fast-forward")
 
-StepName = Literal["guard", "repo", "environment", "wiring", "versions", "hold", "checks"]
+StepName = Literal["guard", "idle", "repo", "environment", "wiring", "versions", "hold", "checks"]
 StepStatus = Literal["ok", "changed", "skipped", "action", "refused"]
 
 
@@ -206,20 +217,81 @@ def agent_markers(environ: Mapping[str, str]) -> list[str]:
                   or name.upper().startswith(AGENT_MARKER_PREFIXES))
 
 
+def human_terminal_refusal(environ: Mapping[str, str], interactive: bool) -> str | None:
+    """Why a command that belongs to the human refuses to run here, or ``None`` in the human's own terminal.
+
+    Two independent conditions: an agent session marker in ``environ`` (``agent_markers``) and no interactive terminal
+    (``interactive`` false: standard input is not a TTY). The one check of ``update`` (step 1), ``dev harness qualify
+    --candidate`` and the human-only CLI commands ``fault clear``, ``run --confirm``, ``config init`` and ``config
+    adopt``: the harness rules stop the literal spellings, this check stops every spelling that reaches the CLI from an
+    agent's shell."""
+    markers = agent_markers(environ)
+    if markers:
+        return f"agent session marker {', '.join(markers)} in the environment"
+    if not interactive:
+        return "no interactive terminal (standard input is not a terminal)"
+    return None
+
+
 def _guard(ctx: UpdateContext, rec: _Record, *, check: bool) -> bool:
     if check:
         rec.step("guard", "--check changes nothing and runs anywhere", skipped=True)
         return True
-    markers = agent_markers(ctx.environ)
-    if not markers and ctx.interactive:
+    why = human_terminal_refusal(ctx.environ, ctx.interactive)
+    if why is None:
         rec.step("guard", "interactive terminal, no agent session")
         return True
-    why = (f"agent session marker {', '.join(markers)} in the environment" if markers
-           else "no interactive terminal (standard input is not a terminal)")
     rec.report.refused = True
     rec.report.steps.append(UpdateStep(step="guard", status="refused", detail=f"{why}; nothing was changed"))
     ctx.say(f"{'guard':<12} {'refused':<8} {why}; nothing was changed")
     return False
+
+
+# -- 1b idle ---------------------------------------------------------------------------------------------------------
+
+
+IDLE_ADVICE: Final = ("let the run end or stop it (`uv run b1500 shutdown` cancels a run of any process and recovers "
+                      "an interrupted one), have a latched fault reviewed and cleared by a human (`uv run b1500 fault "
+                      "clear`), close every Codex and Claude Code window, then run `uv run b1500 update` again; "
+                      "nothing was changed")
+
+
+def instrument_in_use(state_dir: Path) -> list[str]:
+    """What says the instrument is in use or not known to be safe, from the files of ``state_dir`` only (as ``b1500
+    lock status``; nothing is sent to the instrument): every instrument lock some process holds (with its holder when
+    the sidecar names it), every in-flight marker (running or stale) and the fault latch (an unreadable
+    ``fault.json`` counts as latched)."""
+    state = Path(state_dir)
+    found: list[str] = []
+    locks = state / "locks"
+    for lock_file in sorted(locks.glob("*.lock")) if locks.is_dir() else []:
+        try:
+            lock = InstrumentLock(state, lock_file.stem)
+        except ValueError:  # a stray file name with no usable characters
+            continue
+        if lock.is_held():
+            holder = lock.holder()
+            who = f" by pid {holder.pid} on {holder.host} ({holder.adapter})" if holder is not None else ""
+            found.append(f"instrument lock {lock_file.stem} held{who}")
+    found += [f"in-flight marker {marker.describe(state)}" for marker in marker_files(state)]
+    fault = FaultLatch(state, audit=NullAuditSink(), backend="sim").get()
+    if fault is not None:
+        found.append(f"fault latched: {fault.reason}")
+    return found
+
+
+def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool) -> bool:
+    """Step 1b; returns False when ``update`` stops here (never with ``check``)."""
+    try:
+        busy = instrument_in_use(state_dir)
+    except OSError as exc:
+        busy = [f"the state folder {state_dir.as_posix()} cannot be read ({exc})"]
+    if not busy:
+        rec.step("idle", "no instrument lock held, no in-flight marker, no fault latched")
+        return True
+    rec.action("idle", f"the instrument is in use or not known to be safe ({_listed(busy)}): {IDLE_ADVICE}")
+    rec.step("idle", f"{len(busy)} finding(s) in {state_dir.as_posix()}")
+    return check
 
 
 # -- 2 repo ----------------------------------------------------------------------------------------------------------
@@ -666,7 +738,7 @@ def _execpolicy(ctx: UpdateContext, rec: _Record, exe: str, parts: list[str]) ->
     if unread:
         rec.note(f"could not read `codex execpolicy check` for {_listed(unread)}")
     if not allowed and not unread:
-        parts.append(f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only commands")
+        parts.append(f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only command spellings")
 
 
 def _json(text: str) -> object | None:
@@ -813,7 +885,10 @@ def station_facts(ctx: UpdateContext) -> tuple[bool, Path, str]:
     try:
         bundle = loader.get()
     except InvalidConfigError:
-        return False, paths.state_dir, "sim"
+        shutdown = loader.shutdown_config()  # the settings still name the state folder and the backend
+        if shutdown is None:
+            return False, paths.state_dir, "sim"
+        return shutdown.backend == "visa", shutdown.paths.state_dir, shutdown.backend
     return bundle.backend == "visa", bundle.paths.state_dir, bundle.backend
 
 
@@ -824,11 +899,13 @@ def run_update(ctx: UpdateContext, *, check: bool = False, continued: bool = Fal
     ctx.say(f"b1500 update{' --check (changes nothing)' if check else ''}: clone {ctx.repo.as_posix()}")
     if not _guard(ctx, rec, check=check):
         return rec.report
+    lab, state_dir, backend = station_facts(ctx)
     if not continued:
+        if not _idle(ctx, rec, state_dir, check=check):
+            return rec.report
         pulled = _repo(ctx, rec, check=check)
         if pulled is None or not _environment(ctx, rec, pulled, check=check):
             return rec.report
-    lab, state_dir, backend = station_facts(ctx)
     generated = _wiring(ctx, rec, check=check)
     ready = _versions(ctx, rec, check=check)
     _hold(ctx, rec, lab=lab, backend=backend, state_dir=state_dir, ready=ready)

@@ -9,12 +9,14 @@ temporary copy when a test edits one). Nothing touches hardware.
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from b1500_test_agent.catalog.executor import Executor
@@ -30,6 +32,18 @@ from b1500_test_agent.transport.sim.state import CommandRecord, load_state_file,
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CLI = ClientInfo(adapter="cli")
+
+
+def as_human(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The human's own terminal for the human-only CLI commands (``fault clear``, ``run --confirm``, ``config init``,
+    ``config adopt``): an interactive terminal through the ``is_interactive`` seam of ``adapters/cli/core.py`` and no
+    agent session marker in the environment (the suite may run inside a harness session, CI runs without one)."""
+    from b1500_test_agent.adapters.cli import core
+    from b1500_test_agent.devtools.update import agent_markers
+
+    monkeypatch.setattr(core, "is_interactive", lambda: True)
+    for name in agent_markers(os.environ):
+        monkeypatch.delenv(name)
 MCP = ClientInfo(adapter="mcp", session_tag="test-session")
 IDVG = {"recipe_id": "mosfet.idvg", "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}
 

@@ -14,10 +14,10 @@ import yaml
 from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.adapters.cli import core as cli  # make_service/is_interactive are looked up here
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.devtools import sim_console
-from tests.integration.helpers import REPO_ROOT, World
+from tests.adapters.stations import commit_clone
+from tests.integration.helpers import REPO_ROOT, World, as_human
 
 runner = CliRunner()
 PLAN = ["plan", "mosfet.idvg", "--pin-map", "mosfet-4t", "--dut", "nmos-generic"]
@@ -143,7 +143,7 @@ def test_run_confirm_without_tty_exits_non_zero(cli_world: World) -> None:
 
 
 def test_run_confirm_on_a_tty(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "is_interactive", lambda: True)
+    as_human(monkeypatch)
     plan = make_plan("-p", "vg_stop=3.5")
     declined = invoke("run", "--confirm", plan["plan_id"], input="n\n")
     assert declined.exit_code != 0 and "nothing was run" in declined.stdout and cli_world.run_dirs() == []
@@ -156,7 +156,7 @@ def test_run_confirm_on_a_tty(cli_world: World, monkeypatch: pytest.MonkeyPatch)
 
 
 def test_run_confirm_json_keeps_stdout_clean(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "is_interactive", lambda: True)
+    as_human(monkeypatch)
     plan = make_plan("-p", "vg_stop=3.5")
     result = invoke("run", "--confirm", plan["plan_id"], "--json", input="y\n")
     assert result.exit_code == 0, result.output
@@ -198,7 +198,8 @@ def test_runs_show_analyze_note(cli_world: World) -> None:
     assert bad_option.exit_code == 1 and as_json(bad_option)["error_code"] == "invalid_input"
 
 
-def test_shutdown_fault_clear_and_lock_status(cli_world: World) -> None:
+def test_shutdown_fault_clear_and_lock_status(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    as_human(monkeypatch)
     shutdown = invoke("shutdown", "--reason", "end of shift")
     assert shutdown.exit_code == 0, shutdown.output
     assert "cleanup: verified sim_state" in shutdown.stdout and "fault latch: clear" in shutdown.stdout
@@ -216,11 +217,13 @@ def test_doctor(cli_world: World) -> None:
                         ignore=shutil.ignore_patterns("*.lock", "config.toml"))
     for rel in (".codex/config.example.toml", ".mcp.example.json"):
         shutil.copy(REPO_ROOT / rel, cli_world.root / rel)
+    commit_clone(cli_world.root)  # a git clone: the guard hook is checked against HEAD
     result = invoke("doctor", "--json")
     report = as_json(result)
     checks = {c["name"]: c for c in report["checks"]}
     assert set(checks) == {"python", "uv.lock", "imports", "config", "local config", "data dir", "path length",
-                           "synced folder", "state", "skills mirror", "harness files", "harness versions",
+                           "synced folder", "state", "skills mirror", "clone files", "harness files",
+                           "harness versions",
                            "mcp server", "manual corpus", "manual PDFs", "wgfmu library", "PYTHONUTF8",
                            "LongPathsEnabled"}
     assert checks["synced folder"]["status"] == "PASS"  # the test clone lives in the system's temporary folder
@@ -234,6 +237,7 @@ def test_doctor(cli_world: World) -> None:
     assert checks["mcp server"]["status"] == "PASS" and checks["mcp server"]["detail"].startswith("10 tools")
     assert checks["skills mirror"]["status"] == "PASS" and "in sync" in checks["skills mirror"]["detail"]
     assert checks["harness files"]["status"] == "WARN" and "harness init" in checks["harness files"]["detail"]
+    assert checks["clone files"]["status"] in ("PASS", "INFO")  # backend sim: a finding is INFO
     assert checks["data dir"]["status"] == "PASS" and checks["state"]["status"] == "PASS"
     # WP10.2: no wgfmu.dll on a developer machine or CI runner, backend sim: WARN, never FAIL
     assert checks["wgfmu library"]["status"] == "WARN" and "wgfmu" in checks["wgfmu library"]["detail"]

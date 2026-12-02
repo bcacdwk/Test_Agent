@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,6 +40,18 @@ SEED_VALIDATED = (
 )
 """The WP21.1 seed of ``validated.yaml`` that every station clone carries: the fakes report these versions by default
 (``fake_tools.py``), so the tests stay true when the maintainer's ``dev harness qualify`` bumps the committed file."""
+
+
+def commit_clone(root: Path) -> str:
+    """Make ``root`` a git clone whose ``HEAD`` holds every file in it (the guard hook's integrity is checked against
+    ``HEAD``: ``harness.hook_problems``); returns the commit's sha. Real git, a throw-away identity, no hooks."""
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+                "-c", "core.autocrlf=false"]
+    for args in (["init", "-q"], [*identity, "add", "-A"],
+                 [*identity, "commit", "-q", "--no-verify", "-m", "test clone"], ["rev-parse", "HEAD"]):
+        out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8",
+                             check=True)
+    return out.stdout.strip()
 
 
 def write_seed_validated(repo: Path) -> Path:
@@ -134,6 +147,7 @@ def make_station(tmp_path: Path) -> Station:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO_ROOT / rel, repo / rel)
     write_seed_validated(repo)
+    commit_clone(repo)
     assert harness.init(repo, ["codex", "claude"]).ok
     for tool in ("git", "uv", "npm"):
         wrapper(bin_dir, tool)

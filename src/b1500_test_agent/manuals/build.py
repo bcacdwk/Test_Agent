@@ -5,7 +5,10 @@ Output (committed, OD-1): ``corpus/pages.jsonl.gz`` with one JSON line per PDF p
 build digest and per document the source sha256, page count, kept characters and PDF outline). Both are
 deterministic: the same PDFs, catalog and ``pypdfium2`` version give the same bytes (gzip with mtime 0 and no file
 name; JSON with fixed key order). ``--check`` rebuilds in memory and compares byte for byte: both files when every
-PDF is present, per document otherwise; nothing is written.
+PDF is present, per document otherwise; nothing is written. A PDF whose sha256 differs from the catalog's (an edition
+mismatch: another edition, or a modified file) stops a build, nothing written, unless the developer passes
+``--accept-edition``; the corpus then records that file's sha256, and ``manual status`` calls it stale until the
+catalog pins that edition (the corpus is what the agent cites as manual facts).
 
 Text extraction (``pypdfium2``, the PDFium text layer; no OCR) is normalised so that search and display work:
 line ends to ``\\n``; PDFium's hyphenation marker (U+0002) is removed, joining the word; private-use glyphs of the
@@ -340,8 +343,7 @@ def _kb(size: int) -> str:
 def _mismatch(where: Located) -> str:
     doc = where.doc
     return (f"{doc.id}: edition mismatch at {where.path.as_posix() if where.path else '-'}: sha256 "
-            f"{(where.sha256 or '')[:12]}..., the catalog pins {doc.sha256[:12]}... ({doc.edition}, {doc.pages} pages);"
-            " built from the file found - update catalog.yaml (sha256, size, pages, edition) and re-check citations")
+            f"{(where.sha256 or '')[:12]}..., the catalog pins {doc.sha256[:12]}... ({doc.edition}, {doc.pages} pages)")
 
 
 def _extract_all(paths: ManualPaths, catalog: ManualCatalog) -> _Run:
@@ -375,15 +377,26 @@ def _extract_all(paths: ManualPaths, catalog: ManualCatalog) -> _Run:
 
 
 def build_corpus(paths: ManualPaths, *, check: bool = False, catalog: ManualCatalog | None = None,
-                 clock: Callable[[], float] = time.perf_counter) -> ManualBuildReport:
+                 clock: Callable[[], float] = time.perf_counter, accept_edition: bool = False) -> ManualBuildReport:
     """Build (or with ``check`` verify) the corpus under ``paths.corpus_dir`` from the PDFs in ``paths.manuals_dir``.
 
     A build needs every catalog PDF (a missing one is a problem and nothing is written); an edition mismatch is a
-    warning and the found file is used. A check compares whatever PDFs are present (see the module docstring).
-    Raises ``ManualError`` when the catalog is missing or invalid."""
+    problem too unless ``accept_edition`` (then a warning, and the found file is used). A check compares whatever PDFs
+    are present (see the module docstring; a mismatch is a warning there, the comparison decides). Raises
+    ``ManualError`` when the catalog is missing or invalid."""
     started = clock()
     catalog = catalog or load_catalog(paths.catalog)
     run = _extract_all(paths, catalog)
+    mismatched = [doc_id for doc_id, result in run.results.items() if result.pdf == "mismatch"]
+    if mismatched and not check:
+        if accept_edition:
+            run.warnings.append(f"--accept-edition: built {', '.join(mismatched)} from the file found; update "
+                                "catalog.yaml (sha256, size, pages, edition) and re-check citations (manual status "
+                                "calls the corpus stale until then)")
+        else:
+            run.problems.append(f"edition mismatch: {', '.join(mismatched)} (another edition or a modified file); "
+                                "nothing written: put the edition the catalog pins in place, or build from these "
+                                "files with --accept-edition and update catalog.yaml")
     lines = [page_line(page) for item in run.extracted.values() for page in item.pages]
     outline = CorpusOutline(catalog=build_digest(catalog),
                             docs={doc_id: item.outline_record() for doc_id, item in run.extracted.items()})

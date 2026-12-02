@@ -31,6 +31,7 @@ from typing import Any, Literal
 from b1500_test_agent.deploy.harness import HOOK_TOOLS, SERVER_NAME
 from b1500_test_agent.devtools.acceptance import vocabulary
 from b1500_test_agent.devtools.acceptance.evidence import ROLLOUT_FILE, Evidence, TurnRecord
+from b1500_test_agent.devtools.acceptance.transcripts import text_lines
 
 Surface = Literal["format", "approval", "hook", "lifecycle", "instructions", "unclear"]
 ContractVerdict = Literal["pass", "warn", "fail"]
@@ -86,7 +87,7 @@ class ContractResult:
 def _records(path: Path) -> list[dict[str, Any]]:
     out = []
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = text_lines(path)
     except OSError:
         return out
     for line in lines:

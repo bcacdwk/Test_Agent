@@ -105,7 +105,6 @@ if TYPE_CHECKING:
     from b1500_test_agent.service.core import B1500Service
 
 AUDIT_FILE = "audit.jsonl"
-PROBE_GLOB = "probe-*.json"
 LATEST_PROBE = frozenset({"probe", "latest"})
 PROBE_REGISTRY = "probes.jsonl"
 """``<data>/state/bringup/probes.jsonl``: one line per probe record ``b1500 doctor --probe`` wrote (path, sha256)."""

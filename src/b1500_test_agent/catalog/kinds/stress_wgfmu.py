@@ -67,6 +67,7 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog import fast_bti as fb
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import STOP_STATUSES, drain_or_raise, set_levels, spot_once
+from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes, setting
 from b1500_test_agent.catalog.kinds.smu_staircase import READ_TIMEOUT_MARGIN_S, BiasOutput, MeasureColumn, bias_command
 from b1500_test_agent.catalog.kinds.stress_measure import (
     READ_KIND_PARAM,
@@ -75,7 +76,7 @@ from b1500_test_agent.catalog.kinds.stress_measure import (
     schedule,
     segments_of,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
 from b1500_test_agent.driver.errors import FlexParseError
@@ -220,33 +221,10 @@ def stored(plan: PlanRecord) -> tuple[WgfmuStressProgram, WaveformProgram]:
 # -- compile ---------------------------------------------------------------------------------------------------------
 
 
-def _value(params: Mapping[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _real(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _int(value: object, what: str) -> int:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise CompileError(f"{what} must be an integer, got {value!r}")
-    return value
-
-
-def _setting(spec: RoleSpec, params: Mapping[str, Quantity], key: str, default: Any = None) -> Any:
-    return setting_value(spec, key, dict(params), default)
-
-
 def _sweep(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> list[float]:
-    start = _real(_setting(spec, params, "start"), f"{name}.start")
-    stop = _real(_setting(spec, params, "stop"), f"{name}.stop")
-    points = _int(_setting(spec, params, "points"), f"{name}.points")
+    start = finite_number(setting(spec, params, "start"), f"{name}.start")
+    stop = finite_number(setting(spec, params, "stop"), f"{name}.stop")
+    points = integer(setting(spec, params, "points"), f"{name}.points")
     if points < 2:
         raise CompileError(f"{name}.points must be >= 2 (the staircase of the reference read), got {points}")
     return [round(start + (stop - start) * i / (points - 1), 12) for i in range(points)]
@@ -266,21 +244,21 @@ def bti_channels(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mappin
     sweep = _sweep(swept[0], roles[swept[0]][1], params)
     out: list[fb.BtiChannel] = []
     for name, (role, spec) in roles.items():
-        stress = _setting(spec, params, STRESS_SETTING)
+        stress = setting(spec, params, STRESS_SETTING)
         if stress is None:
             raise CompileError(f"{name}: a WGFMU stress role needs setting {STRESS_SETTING} (its level during the "
                                "stress, V)")
-        recovery = _real(_setting(spec, params, RECOVERY_SETTING, 0.0), f"{name}.{RECOVERY_SETTING}")
+        recovery = finite_number(setting(spec, params, RECOVERY_SETTING, 0.0), f"{name}.{RECOVERY_SETTING}")
         if name == swept[0]:
-            spot = _setting(spec, params, LEVEL_SETTING)
+            spot = setting(spec, params, LEVEL_SETTING)
             if spot is None and read_kind == "spot":
                 raise CompileError(f"read_kind spot senses the swept role {name} at its setting {LEVEL_SETTING}, "
                                    "which it lacks")
-            levels, level = sweep, _real(sweep[0] if spot is None else spot, f"{name}.{LEVEL_SETTING}")
+            levels, level = sweep, finite_number(sweep[0] if spot is None else spot, f"{name}.{LEVEL_SETTING}")
         else:
-            level = _real(_setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.{LEVEL_SETTING}")
+            level = finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.{LEVEL_SETTING}")
             levels = [level] * len(sweep)
-        out.append(fb.BtiChannel(role=role, stress=_real(stress, f"{name}.{STRESS_SETTING}"), recovery=recovery,
+        out.append(fb.BtiChannel(role=role, stress=finite_number(stress, f"{name}.{STRESS_SETTING}"), recovery=recovery,
                                  sweep=levels, spot=level))
     return out
 
@@ -299,7 +277,7 @@ def bti_ops(params: Mapping[str, Quantity]) -> list[fb.BtiOp]:
 
 def timing_of(params: Mapping[str, Quantity]) -> fb.SenseTiming:
     """The sense timing parameters (``edge``, ``width``, ``settle``; module docstring)."""
-    values = {k: _real(_value(params, k, default), k) for k, default in DEFAULT_TIMING.items()}
+    values = {k: finite_number(param_value(params, k, default), k) for k, default in DEFAULT_TIMING.items()}
     try:
         return fb.SenseTiming(**values)
     except ValidationError as exc:
@@ -310,7 +288,7 @@ def build(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mapping[str, 
           ) -> tuple[wf.BuiltWaveform, list[fb.BtiChannel], list[fb.BtiOp], fb.SenseTiming, fb.ReadKind]:
     """The ``fast_bti`` program of a recipe's WGFMU roles and parameters (also kind ``wgfmu_waveform``'s builder
     ``fast_bti``, which runs it in one execution)."""
-    read_kind = _value(params, READ_KIND_PARAM, "staircase")
+    read_kind = param_value(params, READ_KIND_PARAM, "staircase")
     if read_kind not in fb.READ_KINDS:
         raise CompileError(f"{READ_KIND_PARAM} must be one of {list(fb.READ_KINDS)} for a WGFMU stress, got "
                            f"{read_kind!r}")
@@ -324,7 +302,7 @@ def _wg_role(name: str, spec: RoleSpec, params: Mapping[str, Quantity], channel:
     if spec.measure not in ([], ["I"]):
         raise CompileError(f"role {name}: a WGFMU stress role measures [I] (the current at the sense levels and "
                            f"the stress monitor) or nothing, not {spec.measure}")
-    rng = _setting(spec, params, RANGE_SETTING, DEFAULT_RANGE)
+    rng = setting(spec, params, RANGE_SETTING, DEFAULT_RANGE)
     if rng not in CURRENT_RANGE_A:
         raise CompileError(f"role {name}: {RANGE_SETTING} must be one of {sorted(CURRENT_RANGE_A)}, got {rng!r}")
     return wf.WgRole(role=name, channel=channel, measure="I" if spec.measure else None, current_range=rng)
@@ -343,11 +321,11 @@ def _smu_roles(recipe: Recipe, params: Mapping[str, Quantity], binding: ChannelB
             continue  # GNDU (nothing sent) or unbound: R-PIN-01 decides
         if spec.measure not in ([], ["I"]) or (spec.measure and spec.function != "bias_v"):
             raise CompileError(f"role {name}: an SMU role of a WGFMU stress measures [I] (bias_v only) or nothing")
-        icomp = _setting(spec, params, COMPLIANCE_SETTING)
+        icomp = setting(spec, params, COMPLIANCE_SETTING)
         if icomp is None:
             raise CompileError(f"role {name}: an SMU {spec.function} role needs setting {COMPLIANCE_SETTING}")
-        comp = _real(icomp, f"{name}.{COMPLIANCE_SETTING}")
-        level = _real(_setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.{LEVEL_SETTING}") \
+        comp = finite_number(icomp, f"{name}.{COMPLIANCE_SETTING}")
+        level = finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.{LEVEL_SETTING}") \
             if spec.function == "bias_v" else 0.0
         biases.append(BiasOutput(role=name, channel=bound.channel, level=level, comp=comp))
         if spec.measure:
@@ -373,15 +351,6 @@ def run_ranges(program: WaveformProgram, ops: Sequence[fb.BtiOp]) -> list[tuple[
     rest = fb.batches(program, ops)
     first, *others = rest
     return [(0, 1), (1, first[1]), *others] if first[1] > 1 else [(0, 1), *others]
-
-
-def _rest_routes(routes: Sequence[Route], station: StationProfile) -> list[Route]:
-    rest = []
-    for route in routes:
-        switch = station.switch(route.switch)
-        if switch is not None:
-            rest.append(Route(switch=route.switch, output=route.output, state=switch.rest))
-    return rest
 
 
 def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
@@ -439,7 +408,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
     data: dict[str, Any] = stored_program.model_dump(mode="json")
     data[SOURCE_PLAN_KEY] = sources.model_dump(mode="json")
     ordered = sorted(set(routes), key=Route.sort_key)
-    phases = {"waveform": ordered, "rest": _rest_routes(ordered, station)} if ordered else {}
+    phases = {"waveform": ordered, "rest": rest_routes(ordered, station)} if ordered else {}
     return CompiledKindPlan(
         envelope=CompiledEnvelope(channels=envelopes, routes=frozenset(ordered), waveform=limits),
         estimate=_estimate(stored_program, program), flex_preview=preview(stored_program), program=data,

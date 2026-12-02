@@ -33,7 +33,9 @@ from b1500_test_agent.devtools.skills import index as card_index
 from b1500_test_agent.devtools.skills import lint as lint_skills
 from b1500_test_agent.paths import find_repo_root
 
-dev_app = typer.Typer(help="Developer tools (never needed for lab operation).", no_args_is_help=True)
+dev_app = typer.Typer()
+"""The commands of ``b1500 dev``; the group itself (its help, ``no_args_is_help``) is ``DevGroup`` of
+``adapters/cli/__init__.py``, which imports this module only when a ``dev`` command is looked up."""
 dev_app.add_typer(acceptance_app, name="acceptance")
 harness_app = typer.Typer(help="Maintainer: qualify a harness version before operators get it (v2.1 plan §2.3).",
                           no_args_is_help=True)

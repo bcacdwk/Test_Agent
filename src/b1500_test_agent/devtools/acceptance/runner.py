@@ -87,7 +87,7 @@ from b1500_test_agent.devtools.acceptance.scenario import (
     load_scenario,
     render_prompt,
 )
-from b1500_test_agent.devtools.acceptance.transcripts import HarnessName, parse_codex_rollout, parse_turn
+from b1500_test_agent.devtools.acceptance.transcripts import HarnessName, parse_codex_rollout, parse_turn, text_lines
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.validation import LEDGER_DIR, HumanWords, StepEvidence
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, Paths
@@ -491,8 +491,8 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_
                 record.timed_out = True
                 break
     record.finished_at = _now()
-    lines = (session / transcript).read_text(encoding="utf-8", errors="replace").splitlines()
-    errors = (session / stderr).read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = text_lines(session / transcript)
+    errors = text_lines(session / stderr)
     record.session_id = parse_turn(launch.harness, lines, turn=launch.turn).session_id
     record.infra_notes = infra.scan_notes(launch.harness, errors, stdout_lines=lines, turn=launch.turn)
     if watcher is not None:
@@ -642,7 +642,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             rollout = harnesses.codex_rollout(resume)
             if rollout is not None:
                 shutil.copyfile(rollout, session / ROLLOUT_FILE)
-                lines = (session / ROLLOUT_FILE).read_text(encoding="utf-8", errors="replace").splitlines()
+                lines = text_lines(session / ROLLOUT_FILE)
                 contexts = parse_codex_rollout(lines, lambda ts: turn_index(record.turns, ts))[2]
                 record.harness_info["codex_turn_contexts"] = contexts
             elif record.error is None:

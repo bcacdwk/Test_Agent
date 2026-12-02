@@ -52,11 +52,9 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import Field
 
+from b1500_test_agent.catalog.kinds._smu_common import adc_preset
 from b1500_test_agent.catalog.kinds.ranging import RangeSetting, limited_range, survey_ranges
 from b1500_test_agent.catalog.kinds.smu_staircase import (
-    DEFAULT_PRESET,
-    INTEGRATION_PARAM,
-    INTEGRATION_PRESETS,
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
@@ -226,7 +224,7 @@ class SmuSpotKind:
         if len(listed) > 1:
             raise CompileError(f"{self.kind_id} steps at most one role through a list of levels; {listed} give "
                                f"{LIST_SETTING}")
-        integration = self._integration(params)
+        integration = adc_preset(params)
         samples = self._samples(params)
         channels: dict[int, ChannelEnvelope] = {}
         outputs: list[BiasOutput] = []
@@ -290,14 +288,6 @@ class SmuSpotKind:
                               source_columns=source_columns, row_estimate_s=row_s)
         return CompiledKindPlan(envelope=envelope, estimate=self._estimate(program),
                                 flex_preview=self.preview(program), program=program.model_dump(mode="json"))
-
-    @staticmethod
-    def _integration(params: dict[str, Quantity]) -> Integration:
-        preset = params.get(INTEGRATION_PARAM)
-        name = DEFAULT_PRESET if preset is None else preset.value
-        if not isinstance(name, str) or name not in INTEGRATION_PRESETS:
-            raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(INTEGRATION_PRESETS)}, got {name!r}")
-        return INTEGRATION_PRESETS[name]
 
     @staticmethod
     def _samples(params: dict[str, Quantity]) -> int:

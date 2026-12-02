@@ -34,8 +34,6 @@ from b1500_test_agent.models.station import StationProfile
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-ALL_BACKENDS: frozenset[Backend] = frozenset({"sim", "visa"})
-
 
 @runtime_checkable
 class MeasurementKind(Protocol):

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -154,3 +155,14 @@ def setting_value(role: RoleSpec, key: str, params: dict[str, Quantity], default
             quantity = params.get(match.group(1))
             return default if quantity is None else quantity.value
     return raw
+
+
+def finite_number(value: object, what: str) -> float:
+    """``value`` (a recipe setting or parameter) as a finite number.
+
+    Raises:
+        CompileError: If it is not one (booleans included).
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise CompileError(f"{what} must be a finite number, got {value!r}")
+    return float(value)

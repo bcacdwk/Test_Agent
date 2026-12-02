@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.catalog.blocks import BurstResult, spgu_burst, spgu_poll_s, spgu_stop_timeout_s
-from b1500_test_agent.catalog.kinds import SpguPulseKind
+from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.catalog.kinds.spgu_train import WAIT_SEGMENT_S, stored_program
 from b1500_test_agent.catalog.planner import planning_station
 from b1500_test_agent.driver.errors import DriverError, SpguStillActive

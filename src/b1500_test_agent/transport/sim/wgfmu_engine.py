@@ -329,14 +329,6 @@ class ChannelProgram:
         r, j = divmod(local, entry.pattern.n_points)
         return int(entry.first_value + r * entry.pattern.n_values + entry.pattern.p_first[j])
 
-    def point_of_value(self, value: int) -> int:
-        """Index of the point that holds data value ``value``."""
-        e = int(np.searchsorted(self._first_values, value, side="right") - 1)
-        entry = self.entries[e]
-        r, rest = divmod(value - entry.first_value, entry.pattern.n_values)
-        j = int(np.searchsorted(entry.pattern.p_first, rest, side="right") - 1)
-        return int(entry.first_point + r * entry.pattern.n_points + j)
-
     def points(self, p0: int, p1: int) -> PointBlock:
         """Layout of points ``[p0, p1)`` in run ticks (vectorized over entries and repeats)."""
         starts, avgs, pers, rngs, keys = [], [], [], [], []
@@ -601,10 +593,6 @@ class Evaluator:
                 self._compute(ch, prog, p0, p1)
                 self.done_points[ch] = p1
         self.cursor = tick
-
-    def final_levels(self, tick: float) -> dict[int, float]:
-        """Forced level of every run channel (canonical) at run tick ``tick``."""
-        return {canonical_channel(ch): prog.level_at(tick) for ch, prog in self.programs.items()}
 
     def values(self, ch: int, i0: int, i1: int) -> tuple[np.ndarray, np.ndarray]:
         """Stored values ``[i0, i1)`` of ``ch`` (times in s, values)."""

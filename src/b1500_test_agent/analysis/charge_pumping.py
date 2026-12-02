@@ -152,6 +152,7 @@ def charge_pumping(
                            "pumping (check that the base reaches accumulation and the top inversion).",
                            excluded=r.excluded(), fit=fit)]
     window = window_of(freqs, "Hz")
+    out.warnings += r.limited_warning(freqs)
     excluded = r.excluded()
     results = [out.ok("qcp", slope, "C", excluded=excluded, points_used=len(used), window=window, fit=fit,
                       warnings=warnings, classification=classification),

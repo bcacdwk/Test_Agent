@@ -112,6 +112,7 @@ def diode_fit(
     spread = float(np.sum((fv - fv.mean()) ** 2))
     r2 = 1.0 - float(np.sum(residual**2)) / spread if spread > 0 else 1.0
     r.use(chosen)
+    out.warnings += r.limited_warning(fv)
     excluded = r.excluded()
     if a <= 0:
         return [out.failed("n", "1", "The fitted n·U_T is not positive: the forward branch is not exponential.",

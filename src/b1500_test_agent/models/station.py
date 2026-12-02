@@ -584,10 +584,6 @@ class StationProfile(StrictModel):
                     return module
         return None
 
-    def module_by_alias(self, alias: str) -> ModuleSlot | None:
-        """The module with alias ``alias``."""
-        return next((m for m in self.modules if m.alias == alias), None)
-
     def switch(self, switch_id: str) -> SwitchSpec | None:
         """The declared switch ``switch_id``."""
         return next((s for s in self.switches if s.id == switch_id), None)

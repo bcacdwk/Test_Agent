@@ -376,12 +376,6 @@ class CmuOps(DriverBase):
         """``CORRST ch,corr,1|0``: switch one correction function (PG PDF 387-388)."""
         self._write(flex.corrst(ch, corr, on))
 
-    def set_correction_data(self, ch: int, freq_hz: float, *, open_g: float, open_b: float, short_r: float,
-                            short_x: float, load_r: float, load_x: float) -> None:
-        """``CORRDT``: the correction data of one frequency (open as G, B in S; short and load as R, X in Ohm; PG
-        PDF 383-384)."""
-        self._write(flex.corrdt(ch, freq_hz, open_g, open_b, short_r, short_x, load_r, load_x))
-
     # -- C: guarded sources -------------------------------------------------------------------------------------
 
     def apply_cmu_signal(self, ch: int, signal: CmuSignal) -> None:

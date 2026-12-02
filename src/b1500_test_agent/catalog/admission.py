@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from b1500_test_agent.catalog.files import FileRoots, changed_param_files
-from b1500_test_agent.catalog.kinds import MeasurementKind
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.planner import (
     PlanError,
     PlanExpiredError,

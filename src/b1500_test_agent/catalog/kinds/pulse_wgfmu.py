@@ -71,6 +71,7 @@ from b1500_test_agent.catalog import ferro_waveforms as fw
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import STOP_STATUSES, drain_or_raise, set_levels
 from b1500_test_agent.catalog.fast_bti import SenseTiming
+from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes, setting
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     MAX_STRESS_CYCLES,
     SEQUENCES,
@@ -78,9 +79,10 @@ from b1500_test_agent.catalog.kinds.pulse_schedules import (
     ReadStep,
     build_steps,
     parse_schedule,
+    settle_chunk_count,
+    settle_wait_segments,
 )
 from b1500_test_agent.catalog.kinds.pulse_sources import (
-    WAIT_SEGMENT_S,
     WGFMU_CHECKPOINT_S,
     WGFMU_EDGE_S,
     WGFMU_RUN_OVERHEAD_S,
@@ -92,7 +94,7 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
 )
 from b1500_test_agent.catalog.kinds.smu_staircase import BiasOutput, bias_command
 from b1500_test_agent.catalog.kinds.wgfmu_waveform import _wg_role
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.modules import WGFMU_SPEC
 from b1500_test_agent.driver.wgfmu import WgfmuTrace, warning_facts
@@ -158,29 +160,6 @@ LEAD, READ, TAIL = "lead", "read", "tail"
 # -- recipe inputs ---------------------------------------------------------------------------------------------------
 
 
-def _value(params: Mapping[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _real(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _int(value: object, what: str) -> int:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise CompileError(f"{what} must be an integer, got {value!r}")
-    return value
-
-
-def _setting(spec: RoleSpec, params: Mapping[str, Quantity], key: str, default: Any = None) -> Any:
-    return setting_value(spec, key, dict(params), default)
-
-
 def _one(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], keys: Sequence[str], what: str) -> str:
     """The one WGFMU role whose settings give any of ``keys``."""
     found = [name for name, (_, spec) in roles.items() if any(k in spec.settings for k in keys)]
@@ -192,7 +171,7 @@ def _one(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], keys: Sequence[str], w
 
 def sense_timing(params: Mapping[str, Quantity]) -> SenseTiming:
     """The staircase read timing (``read_edge``, ``read_width``, ``read_settle``)."""
-    values = {k: _real(_value(params, k, default), k) for k, default in READ_TIMING.items()}
+    values = {k: finite_number(param_value(params, k, default), k) for k, default in READ_TIMING.items()}
     try:
         return SenseTiming(edge=values["read_edge"], width=values["read_width"], settle=values["read_settle"])
     except ValidationError as exc:
@@ -201,15 +180,16 @@ def sense_timing(params: Mapping[str, Quantity]) -> SenseTiming:
 
 def pund_timing(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw.PundTiming:
     """The PUND sequence of the forcing role ``name`` (its ``amplitude``) and the PUND parameters."""
-    amplitude = _setting(spec, params, AMPLITUDE_SETTING)
+    amplitude = setting(spec, params, AMPLITUDE_SETTING)
     if amplitude is None:
         raise CompileError(f"role {name}: a PUND needs setting {AMPLITUDE_SETTING} (V, the pulse level)")
-    preset = _value(params, "preset", PUND_DEFAULTS["preset"])
+    preset = param_value(params, "preset", PUND_DEFAULTS["preset"])
     if not isinstance(preset, bool):
         raise CompileError(f"preset must be a bool, got {preset!r}")
-    values = {k: _real(_value(params, k, PUND_DEFAULTS[k]), k) for k in ("rise", "plateau", "delay", "interval")}
+    values = {k: finite_number(param_value(params, k, PUND_DEFAULTS[k]), k)
+              for k in ("rise", "plateau", "delay", "interval")}
     try:
-        return fw.PundTiming(amplitude=abs(_real(amplitude, f"{name}.{AMPLITUDE_SETTING}")), preset=preset,
+        return fw.PundTiming(amplitude=abs(finite_number(amplitude, f"{name}.{AMPLITUDE_SETTING}")), preset=preset,
                              rise=values["rise"], top=values["plateau"], delay=values["delay"],
                              interval=values["interval"])
     except ValidationError as exc:
@@ -217,9 +197,9 @@ def pund_timing(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw
 
 
 def _sweep(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> list[float]:
-    start = _real(_setting(spec, params, "start"), f"{name}.start")
-    stop = _real(_setting(spec, params, "stop"), f"{name}.stop")
-    points = _int(_setting(spec, params, "points"), f"{name}.points")
+    start = finite_number(setting(spec, params, "start"), f"{name}.start")
+    stop = finite_number(setting(spec, params, "stop"), f"{name}.stop")
+    points = integer(setting(spec, params, "points"), f"{name}.points")
     if points < 1:
         raise CompileError(f"{name}.points must be >= 1, got {points}")
     if points == 1:
@@ -228,10 +208,11 @@ def _sweep(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> list[fl
 
 
 def _shape(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw.PulseShape:
-    lead = _real(_setting(spec, params, "lead", WGFMU_EDGE_S), f"{name}.lead")
-    trail = _real(_setting(spec, params, "trail", lead), f"{name}.trail")
+    lead = finite_number(setting(spec, params, "lead", WGFMU_EDGE_S), f"{name}.lead")
+    trail = finite_number(setting(spec, params, "trail", lead), f"{name}.trail")
     try:
-        return fw.PulseShape(base=_real(_setting(spec, params, "base", 0.0), f"{name}.base"), lead=lead, trail=trail)
+        return fw.PulseShape(base=finite_number(setting(spec, params, "base", 0.0), f"{name}.base"), lead=lead,
+                             trail=trail)
     except ValidationError as exc:
         raise CompileError(f"role {name}: {exc.errors()[0]['msg']}") from None
 
@@ -248,25 +229,26 @@ def build_waveform(builder: str, roles: Mapping[str, tuple[wf.WgRole, RoleSpec]]
         return fw.pund(role, [r for name, (r, _) in roles.items() if name != force], pund_timing(force, spec, params))
     gate = _one(roles, OP_SETTINGS, "the program/erase pulses")
     role, spec = roles[gate]
-    sequence = _value(params, "sequence", "erase_program")
+    sequence = param_value(params, "sequence", "erase_program")
     if sequence not in SEQUENCES:
         raise CompileError(f"sequence must be one of {list(SEQUENCES)}, got {sequence!r}")
     ops = []
     for name in SEQUENCES[sequence]:
         req = setting_op(gate, spec, dict(params), name)
         ops.append(fw.ProgramOp(name=name, level=req.level, width=req.width))
-    period = _value(params, "period")
+    period = param_value(params, "period")
     if period is None:
         raise CompileError("parameter period (s) is required: the pulse period of every operation")
-    initial = _value(params, "initial_read", True)
+    initial = param_value(params, "initial_read", True)
     if not isinstance(initial, bool):
         raise CompileError(f"initial_read must be a bool, got {initial!r}")
-    others = [fw.ReadChannel(role=r, read_level=_real(_setting(s, params, LEVEL_SETTING, 0.0), f"{n}.v"),
-                             pulse_level=_real(_setting(s, params, PULSE_BIAS_SETTING, 0.0), f"{n}.pulse_bias"))
+    others = [fw.ReadChannel(role=r, read_level=finite_number(setting(s, params, LEVEL_SETTING, 0.0), f"{n}.v"),
+                             pulse_level=finite_number(setting(s, params, PULSE_BIAS_SETTING, 0.0), f"{n}.pulse_bias"))
               for n, (r, s) in roles.items() if n != gate]
     return fw.program_read(role, others, sweep=_sweep(gate, spec, params), ops=ops, shape=_shape(gate, spec, params),
-                           period=_real(period, "period"), count=_int(_value(params, "count", 1), "count"),
-                           timing=sense_timing(params), cycles=_int(_value(params, "cycles", 1), "cycles"),
+                           period=finite_number(period, "period"),
+                           count=integer(param_value(params, "count", 1), "count"),
+                           timing=sense_timing(params), cycles=integer(param_value(params, "cycles", 1), "cycles"),
                            initial_read=initial)
 
 
@@ -334,13 +316,10 @@ class WgfmuPulseReadProgram(StrictModel):
 
     @property
     def settle_chunks(self) -> int:
-        return math.ceil(self.settle_s / WAIT_SEGMENT_S - 1e-9) if self.settle_s > 0 else 0
+        return settle_chunk_count(self.settle_s)
 
     def settle_segments(self) -> list[float]:
-        count = self.settle_chunks
-        if not count:
-            return []
-        return [WAIT_SEGMENT_S] * (count - 1) + [round(self.settle_s - WAIT_SEGMENT_S * (count - 1), 9)]
+        return settle_wait_segments(self.settle_s)
 
     @property
     def measuring(self) -> list[WgChannel]:
@@ -521,11 +500,12 @@ def _smu_roles(recipe: Recipe, params: Mapping[str, Quantity], binding: ChannelB
         bound = binding.roles.get(name)
         if bound is None or bound.channel is None:
             continue  # GNDU (nothing sent) or unbound: R-PIN-01 decides
-        icomp = _setting(spec, params, COMPLIANCE_SETTING)
+        icomp = setting(spec, params, COMPLIANCE_SETTING)
         if icomp is None:
             raise CompileError(f"role {name}: an SMU {spec.function} role needs setting {COMPLIANCE_SETTING}")
-        comp = _real(icomp, f"{name}.{COMPLIANCE_SETTING}")
-        level = _real(_setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v") if spec.function == "bias_v" else 0.0
+        comp = finite_number(icomp, f"{name}.{COMPLIANCE_SETTING}")
+        level = (finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v") if spec.function == "bias_v"
+                 else 0.0)
         biases.append(BiasOutput(role=name, channel=bound.channel, level=level, comp=comp))
         envelopes[bound.channel] = ChannelEnvelope(role=name, max_abs_v=abs(level), max_abs_i=abs(comp),
                                                    function=spec.function, v_start=level, v_stop=level)
@@ -542,7 +522,7 @@ def _read_spec(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mapping[
     swept = _one(roles, SWEEP_SETTINGS, "the read staircase")
     sweep = _sweep(swept, roles[swept][1], params)
     levels = {name: sweep if name == swept else
-              [_real(_setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v")] * len(sweep)
+              [finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v")] * len(sweep)
               for name, (_, spec) in roles.items()}
     return WgfmuRead(kind="sweep", steps=len(sweep), timing=sense_timing(params)), levels
 
@@ -564,15 +544,6 @@ def _columns(program: WgfmuPulseReadProgram) -> list[str]:
     return [*head, *sources, *measured]
 
 
-def _rest_routes(routes: Sequence[Route], station: StationProfile) -> list[Route]:
-    rest = []
-    for route in routes:
-        switch = station.switch(route.switch)
-        if switch is not None:
-            rest.append(Route(switch=route.switch, output=route.output, state=switch.rest))
-    return rest
-
-
 def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                  station: StationProfile) -> CompiledKindPlan:
     """The WGFMU ``pulse_read`` plan (module docstring)."""
@@ -581,7 +552,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
     if other:
         raise CompileError(f"{kind_id} with the WGFMU source cannot execute role(s) {', '.join(other)}; it supports "
                            "wgfmu, bias_v and ground (reads are WGFMU reads)")
-    read_kind = _value(params, READ_KIND_PARAM, "wgfmu")
+    read_kind = param_value(params, READ_KIND_PARAM, "wgfmu")
     if read_kind != "wgfmu":
         raise CompileError(f"{kind_id}: the WGFMU source reads with the WGFMU ({READ_KIND_PARAM} wgfmu), got "
                            f"{read_kind!r}: an SMU read through the RSU's SMU input is not a route this kind sets; SMU "
@@ -592,7 +563,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
                                 estimate=Estimate(points=0, duration_s=0.0))
     pulse_role = _one(roles, OP_SETTINGS, "the program/erase pulses")
     role, spec = roles[pulse_role]
-    wgfmu_read = _value(params, WGFMU_READ_PARAM, "sweep")
+    wgfmu_read = param_value(params, WGFMU_READ_PARAM, "sweep")
     if wgfmu_read not in WGFMU_READS:
         raise CompileError(f"{WGFMU_READ_PARAM} must be one of {list(WGFMU_READS)}, got {wgfmu_read!r}")
     plan = parse_schedule(params, source="wgfmu", switching_read=wgfmu_read == "pund")
@@ -600,10 +571,10 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
                                                        params=params,
                                                        ops=tuple(plan.op_requests(pulse_role, spec, params))))
     read, read_levels = _read_spec(roles, params, str(wgfmu_read), pulse_role)
-    base = _real(_setting(spec, params, "base", 0.0), f"{pulse_role}.base")
+    base = finite_number(setting(spec, params, "base", 0.0), f"{pulse_role}.base")
     channels = []
     for name, (wg_role, own) in roles.items():
-        rest = base if name == pulse_role else _real(_setting(own, params, PULSE_BIAS_SETTING, 0.0),
+        rest = base if name == pulse_role else finite_number(setting(own, params, PULSE_BIAS_SETTING, 0.0),
                                                        f"{name}.{PULSE_BIAS_SETTING}")
         channels.append(WgChannel(role=wg_role, rest=rest, read=read_levels.get(name, [])))
     if read.kind == "pund" and any(c.rest != 0.0 for c in channels):
@@ -611,7 +582,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
                            "virtual ground of the current measurement): base and pulse_bias must be 0")
     if not any(c.role.measure is not None for c in channels):
         raise CompileError(f"recipe {recipe.id}: no WGFMU role measures (give the read role measure: [I])")
-    settle = _real(_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
+    settle = finite_number(param_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
     if settle < 0:
         raise CompileError(f"{SETTLE_PARAM} must not be negative, got {settle:g}")
     biases, smu_envelopes = _smu_roles(recipe, params, binding)
@@ -646,7 +617,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
     data[SOURCE_PLAN_KEY] = SourcePlan(pulses={role.channel: trains}, waveform=catalog,
                                        runs=catalog_runs(program, steps)).model_dump(mode="json")
     ordered = sorted(set(routes), key=Route.sort_key)
-    phases = {"waveform": ordered, "rest": _rest_routes(ordered, station)} if ordered else {}
+    phases = {"waveform": ordered, "rest": rest_routes(ordered, station)} if ordered else {}
     return CompiledKindPlan(envelope=CompiledEnvelope(channels=envelopes, routes=frozenset(ordered), waveform=limits),
                             estimate=_estimate(program, catalog, steps), flex_preview=preview(program), program=data,
                             routes_by_phase=phases)

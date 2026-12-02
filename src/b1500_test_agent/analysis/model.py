@@ -50,7 +50,6 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 import numpy as np
-import pandas as pd
 from pydantic import ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import (
@@ -253,6 +252,11 @@ class Points:
     @property
     def size(self) -> int:
         return int(self.current.size)
+
+    @property
+    def xs(self) -> np.ndarray:
+        """``x`` of the used points (the fit window's values)."""
+        return self.rows.xs[self.positions]
 
 
 def _role_column(d: RunData, role: str) -> str | None:
@@ -619,7 +623,8 @@ def _parameter_results(out: Results, pts: Points, fitted: ModelFit, *, w_um: flo
         warnings.append(f"lambda held at 0: the used points stay below |Vds| = {LAMBDA_MIN_VDS} V.")
     if cm.model == "ekv" and "rs" not in fitted.fitted:
         warnings.append("rs held at 0 (fit_rs false): theta includes the series resistance, about 2 beta rs.")
-    window = window_of(pts.rows.rows[pts.x].to_numpy(dtype=float)[pts.rows.ok][pts.positions], "V")
+    warnings += pts.rows.limited_warning(pts.xs)
+    window = window_of(pts.xs, "V")
     results = []
     for name in fitted.fitted:
         unit = PARAMS[cm.model][name][0]
@@ -703,7 +708,7 @@ def model_compare(
                         "fit, not a validation (pass params from another run's compact_model_fit).")
     metrics = compare(cm, pts)
     fit = {**cm.full_params(), **metrics, "points": float(pts.size), "i_min": pts.i_min}
-    window = window_of(pts.rows.rows[pts.x].to_numpy(dtype=float)[pts.rows.ok][pts.positions], "V")
+    window = window_of(pts.xs, "V")
     if metrics["rms_log"] > POOR_FIT_RMS_LOG / math.log(10):
         warnings.append(f"The model misses the data: rms_log {metrics['rms_log']:.3f} decades.")
     common: dict[str, Any] = {"excluded": excluded, "points_used": pts.size, "window": window, "fit": fit,
@@ -724,12 +729,6 @@ def model_points(d: RunData, *, model: ModelName = "ekv", y: str = "drain_I", se
     """The points a fit or comparison of ``d`` uses (for agent scripts that plot model and data together)."""
     return _points(d, y=y, segment=segment, policy=trust_policy(criteria), i_min_a=i_min_a,
                    level1_fraction=level1_fraction if model == "level1" else None)
-
-
-def curve_frame(cm: CompactModel, pts: Points) -> pd.DataFrame:
-    """Measured and modelled current of every used point (columns ``vg vd vs vb id_meas id_model``)."""
-    return pd.DataFrame({"vg": pts.vg, "vd": pts.vd, "vs": pts.vs, "vb": pts.vb, "id_meas": pts.current,
-                         "id_model": cm.current(pts.vg, pts.vd, pts.vs, pts.vb)})
 
 
 @validate_call(config=_CALL_CONFIG)
@@ -782,11 +781,12 @@ def export_spice_netlist(
             return SpiceExport(stem, (), [out.failed("rms_rel", "1", f"{model} fit impossible: {exc}.",
                                                      excluded=excluded)])
         warnings.append("Parameters fitted to this run (compact_model_fit); the errors are the goodness of fit.")
+        warnings += pts.rows.limited_warning(pts.xs)
     metrics = compare(cm, pts)
     quality = {**metrics, "points": float(pts.size)}
     files = render_files(cm, d, plan, dialect=dialect, quality=quality, fitted=not params, w_um=w_um, l_um=l_um)
     fit = {**cm.full_params(), **metrics, "points": float(pts.size), "i_min": pts.i_min}
-    window = window_of(pts.rows.rows[pts.x].to_numpy(dtype=float)[pts.rows.ok][pts.positions], "V")
+    window = window_of(pts.xs, "V")
     common: dict[str, Any] = {"excluded": excluded, "points_used": pts.size, "window": window, "fit": fit,
                               "warnings": warnings}
     return SpiceExport(stem, files, [out.ok("rms_rel", metrics["rms_rel"], "1", **common),

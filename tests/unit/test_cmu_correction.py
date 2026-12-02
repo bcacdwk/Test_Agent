@@ -14,8 +14,12 @@ from pydantic import ValidationError
 
 from b1500_test_agent.archive.corrections import CorrectionStore
 from b1500_test_agent.catalog.corrections import lost_kinds, read_live_corrections, reconcile, record_run
-from b1500_test_agent.catalog.kinds import CmuCorrectionKind
-from b1500_test_agent.catalog.kinds.cmu_correction import MAX_CORRECTION_FREQS, live_after, same_frequencies
+from b1500_test_agent.catalog.kinds.cmu_correction import (
+    MAX_CORRECTION_FREQS,
+    CmuCorrectionKind,
+    live_after,
+    same_frequencies,
+)
 from b1500_test_agent.catalog.planner import Planner, bind_roles
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError, RawAcquisition

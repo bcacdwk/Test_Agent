@@ -67,10 +67,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import Field
 
+from b1500_test_agent.catalog.kinds._smu_common import adc_preset
 from b1500_test_agent.catalog.kinds.smu_staircase import (
-    DEFAULT_PRESET,
-    INTEGRATION_PARAM,
-    INTEGRATION_PRESETS,
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
@@ -427,7 +425,7 @@ class SmuSamplingKind:
         if other:
             raise CompileError(f"{self.kind_id} cannot execute role(s) {', '.join(other)}; it supports "
                                f"{', '.join(sorted(SAMPLING_FUNCTIONS))}")
-        integration = self._integration(params)
+        integration = adc_preset(params)
         channels: dict[int, ChannelEnvelope] = {}
         biases: list[BiasOutput] = []
         sources: list[SourceRole] = []
@@ -505,13 +503,6 @@ class SmuSamplingKind:
                             max_segment_s=round(max(spans), 6))
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=preview,
                                 program=program.model_dump(mode="json"))
-
-    @staticmethod
-    def _integration(params: dict[str, Quantity]) -> Integration:
-        name = _param(params, INTEGRATION_PARAM, DEFAULT_PRESET)
-        if not isinstance(name, str) or name not in INTEGRATION_PRESETS:
-            raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(INTEGRATION_PRESETS)}, got {name!r}")
-        return INTEGRATION_PRESETS[name]
 
     def _measure(self, recipe: Recipe, binding: ChannelBinding) -> list[MeasureColumn]:
         measure: list[MeasureColumn] = []

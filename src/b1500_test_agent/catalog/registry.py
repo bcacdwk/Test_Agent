@@ -37,7 +37,8 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
-from b1500_test_agent.catalog.kinds import MeasurementKind, default_kinds, implemented_on
+from b1500_test_agent.catalog.kinds import default_kinds
+from b1500_test_agent.catalog.kinds.base import MeasurementKind, implemented_on
 from b1500_test_agent.catalog.schema import RECIPE_SUFFIX, RecipeFileError, parse_recipe_file, recipe_sha256
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.errors import InvalidInputError
@@ -76,7 +77,8 @@ class RecipeEntry:
         return recipe_definition_sha256(self.definition)
 
 
-def _display(path: Path, repo_root: Path) -> str:
+def display_path(path: Path, repo_root: Path) -> str:
+    """``path`` relative to ``repo_root`` with POSIX separators when inside it, else absolute (both resolved)."""
     try:
         return path.resolve().relative_to(repo_root.resolve()).as_posix()
     except ValueError:
@@ -139,10 +141,10 @@ class RecipeRegistry:
         entries: dict[str, RecipeEntry] = {}
         problems: list[str] = []
         if not root.is_dir():
-            problems.append(f"{_display(root, repo_root)}: recipe directory not found")
+            problems.append(f"{display_path(root, repo_root)}: recipe directory not found")
         files = sorted(root.rglob(f"*{RECIPE_SUFFIX}")) if root.is_dir() else []
         for path in files:
-            source = _display(path, repo_root)
+            source = display_path(path, repo_root)
             try:
                 recipe, definition = parse_recipe_file(path.read_bytes(), source=source)
             except OSError as exc:

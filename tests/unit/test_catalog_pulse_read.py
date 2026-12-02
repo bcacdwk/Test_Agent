@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import PulseReadKind, default_kinds
-from b1500_test_agent.catalog.kinds.pulse_read import MAX_CYCLES, PulseReadProgram, stored_program
+from b1500_test_agent.catalog.kinds import default_kinds
+from b1500_test_agent.catalog.kinds.pulse_read import MAX_CYCLES, PulseReadKind, PulseReadProgram, stored_program
 from b1500_test_agent.catalog.kinds.pulse_sources import (
     FLEX_SOURCES,
     SOURCES,

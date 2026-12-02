@@ -52,7 +52,14 @@ from typing import Any, Final, Literal, Protocol
 from pydantic import Field
 
 from b1500_test_agent.catalog.blocks import Monitor, hold_chunks
-from b1500_test_agent.catalog.kinds.pulse_sources import MAX_COUNT, OpName, OpRequest, other_op, setting_op
+from b1500_test_agent.catalog.kinds.pulse_sources import (
+    MAX_COUNT,
+    WAIT_SEGMENT_S,
+    OpName,
+    OpRequest,
+    other_op,
+    setting_op,
+)
 from b1500_test_agent.catalog.kinds.stress_measure import log_times
 from b1500_test_agent.catalog.schema import CompileError
 from b1500_test_agent.models.analysis import Quantity
@@ -142,7 +149,12 @@ def _integer(value: object, what: str, low: int, high: int) -> int:
     return value
 
 
-def _choice(params: Mapping[str, Quantity], name: str, choices: Sequence[str], default: str) -> str:
+def param_choice(params: Mapping[str, Quantity], name: str, choices: Sequence[str], default: str) -> str:
+    """The resolved parameter ``name``, one of ``choices`` (``default`` when the plan has none).
+
+    Raises:
+        CompileError: If the value is not one of ``choices``.
+    """
     value = _value(params, name, default)
     if value not in choices:
         raise CompileError(f"{name} must be one of {list(choices)}, got {value!r}")
@@ -274,7 +286,7 @@ class Schedule:
 
 
 def _sequence(params: Mapping[str, Quantity]) -> list[OpName]:
-    return list(SEQUENCES[_choice(params, SEQUENCE_PARAM, list(SEQUENCES), "erase_program")])
+    return list(SEQUENCES[param_choice(params, SEQUENCE_PARAM, list(SEQUENCES), "erase_program")])
 
 
 def _cycle_period(params: Mapping[str, Quantity], why: str) -> float:
@@ -306,7 +318,7 @@ def parse_schedule(params: dict[str, Quantity], *, source: str, switching_read: 
             sequence, cycling with another source, too many reads, or a switching read with a reference read or a
             schedule other than ``cycles``.
     """
-    kind = _choice(params, SCHEDULE_PARAM, SCHEDULES, "cycles")
+    kind = param_choice(params, SCHEDULE_PARAM, SCHEDULES, "cycles")
     sequence = _sequence(params)
     initial = _value(params, INITIAL_READ_PARAM, not switching_read)
     if not isinstance(initial, bool):
@@ -344,7 +356,7 @@ def parse_schedule(params: dict[str, Quantity], *, source: str, switching_read: 
 
 
 def _cycles(out: Schedule, params: dict[str, Quantity], cycles: object) -> None:
-    out.cycle_reads = _choice(params, CYCLE_READS_PARAM, CYCLE_READS, "every")  # type: ignore[assignment]
+    out.cycle_reads = param_choice(params, CYCLE_READS_PARAM, CYCLE_READS, "every")  # type: ignore[assignment]
     if out.cycle_reads == "every":
         out.cycles = _integer(cycles, CYCLES_PARAM, 1, MAX_CYCLES)
         return
@@ -374,7 +386,7 @@ def _grid(out: Schedule, params: dict[str, Quantity]) -> None:
         raise CompileError(f"{AMPLITUDES_PARAM} must not contain 0 V, got {amplitudes}")
     if len(amplitudes) * len(widths) > MAX_GRID_POINTS:
         raise CompileError(f"{len(amplitudes)} amplitudes x {len(widths)} widths exceed {MAX_GRID_POINTS} grid points")
-    out.grid_mode = _choice(params, GRID_MODE_PARAM, GRID_MODES, "reset")  # type: ignore[assignment]
+    out.grid_mode = param_choice(params, GRID_MODE_PARAM, GRID_MODES, "reset")  # type: ignore[assignment]
     reset_read = _value(params, RESET_READ_PARAM, True)
     if not isinstance(reset_read, bool):
         raise CompileError(f"{RESET_READ_PARAM} must be a bool, got {reset_read!r}")
@@ -445,6 +457,19 @@ class ScheduledProgram(Protocol):
     def settle_chunks(self) -> int: ...
 
     def op_chunks(self, key: str) -> int: ...
+
+
+def settle_chunk_count(settle_s: float) -> int:
+    """Checkpoint units of one settle wait of ``settle_s`` (one per ``WAIT_SEGMENT_S``; none without a wait)."""
+    return math.ceil(settle_s / WAIT_SEGMENT_S - 1e-9) if settle_s > 0 else 0
+
+
+def settle_wait_segments(settle_s: float) -> list[float]:
+    """The settle wait of ``settle_s`` cut into segments of at most ``WAIT_SEGMENT_S`` (one checkpoint after each)."""
+    count = settle_chunk_count(settle_s)
+    if not count:
+        return []
+    return [WAIT_SEGMENT_S] * (count - 1) + [round(settle_s - WAIT_SEGMENT_S * (count - 1), 9)]
 
 
 def build_steps(p: ScheduledProgram) -> list[ReadStep]:

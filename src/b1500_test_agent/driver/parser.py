@@ -32,9 +32,6 @@ INVALID_DATA_VALUE = 199.999e99
 EXTRANEOUS_DATA_CHANNEL = "Z"
 """Channel code for extraneous data: ``TSQ`` response or invalid data (Table 1-11)."""
 
-INVALID_DATA_TYPE = "z"
-"""Data type code ``G`` for invalid data in FMT 21/25 (Table 1-12)."""
-
 
 class MeasurementStatus(StrEnum):
     """One-character status ``A`` of measurement data (Table 1-10).
@@ -106,17 +103,6 @@ class CmuStatus(IntFlag):
     END_OF_DATA = 128
 
 
-SMU_STATUS_SEVERITY: tuple[MeasurementStatus, ...] = (
-    MeasurementStatus.NORMAL,
-    MeasurementStatus.SEARCH_NOT_FOUND_OR_DETECTION_TIMEOUT,
-    MeasurementStatus.SEARCH_STOPPED_OR_SETTLING_UNDETECTED,
-    MeasurementStatus.OTHER_COMPLIANCE,
-    MeasurementStatus.COMPLIANCE,
-    MeasurementStatus.OVER_RANGE_OR_SWEEP_ABORTED,
-    MeasurementStatus.OSCILLATION_OR_NOT_SETTLED,
-)
-"""SMU status severity, lowest first, for all but quasi-pulsed spot: N<G<S<T<C<V<X."""
-
 QUASI_PULSED_SPOT_STATUS_SEVERITY: tuple[MeasurementStatus, ...] = (
     MeasurementStatus.NORMAL,
     MeasurementStatus.OTHER_COMPLIANCE,
@@ -126,7 +112,7 @@ QUASI_PULSED_SPOT_STATUS_SEVERITY: tuple[MeasurementStatus, ...] = (
     MeasurementStatus.SEARCH_NOT_FOUND_OR_DETECTION_TIMEOUT,
     MeasurementStatus.SEARCH_STOPPED_OR_SETTLING_UNDETECTED,
 )
-"""SMU severity for quasi-pulsed spot (MM9), lowest first: N<T<C<V<X<G or S.
+"""SMU severity for quasi-pulsed spot (MM9), lowest first: N<T<C<V<X<G or S (every other mode: N<G<S<T<C<V<X).
 
 The manual ranks ``G`` and ``S`` jointly as the most severe.
 """

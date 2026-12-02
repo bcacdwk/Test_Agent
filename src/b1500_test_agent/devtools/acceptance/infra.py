@@ -51,6 +51,8 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from b1500_test_agent.devtools.acceptance.transcripts import text_lines
+
 InfraKind = Literal["turn_failed", "error_event", "result_error", "assistant_error", "api_retry", "rate_limit",
                     "auth", "http_status", "network", "no_completion"]
 Stream = Literal["stdout", "stderr", "exit"]
@@ -368,7 +370,7 @@ class InfraWatcher:
 
 def _lines(path: Path) -> list[str]:
     try:
-        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return text_lines(path)
     except OSError:
         return []
 

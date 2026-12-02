@@ -451,18 +451,6 @@ def entry_point_problems(repo_root: Path) -> list[str]:
     return []
 
 
-def launch_of(target: HarnessTarget, text: str) -> Launch | None:
-    """The server launch a rendered config describes (``None`` when it cannot be parsed)."""
-    try:
-        if target.name == "codex":
-            server = tomllib.loads(text)["mcp_servers"][SERVER_NAME]
-        else:
-            server = json.loads(text)["mcpServers"][SERVER_NAME]
-        return Launch(command=server["command"], args=server["args"])
-    except (KeyError, TypeError, ValueError, tomllib.TOMLDecodeError):
-        return None
-
-
 def _wiring(target: HarnessTarget, text: str, repo: str, where: str) -> list[str]:
     check = codex_config_problems if target.name == "codex" else mcp_json_problems
     return check(text, repo, where)

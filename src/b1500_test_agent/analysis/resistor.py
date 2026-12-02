@@ -129,6 +129,7 @@ def resistance(
     span = float(np.ptp(xs))
     window = window_of(xs, "V")
     r.use(np.arange(xs.size))
+    out.warnings += r.limited_warning(xs)
     excluded = r.excluded()
     offset_fit = {"v_offset": -intercept / slope} if slope != 0 else {}
     offset = out.ok("offset_current", intercept, "A", excluded=excluded, points_used=int(xs.size), window=window,
@@ -248,6 +249,7 @@ def kelvin_resistance(
     residual_v = float(np.sqrt(np.sum(residual**2) / dof)) if xs.size > 2 else 0.0
     window = window_of(xs, "A")
     r.use(np.arange(xs.size))
+    out.warnings += r.limited_warning(xs)
     excluded = r.excluded()
     fit = {"slope": slope, "intercept": intercept, "r2": r2, "residual_v": residual_v,
            "points_per_current": xs.size / distinct.size}

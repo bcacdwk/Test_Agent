@@ -24,7 +24,7 @@ from pathlib import Path
 
 from pydantic import Field
 
-from b1500_test_agent.catalog.registry import RecipeRegistry, read_record
+from b1500_test_agent.catalog.registry import RecipeRegistry, display_path, read_record
 from b1500_test_agent.models.common import StrictModel, ValidationStatus
 from b1500_test_agent.models.validation import VALIDATION_DIR, ValidationRecord
 from b1500_test_agent.paths import Paths
@@ -61,13 +61,6 @@ class RecipeCheckReport(StrictModel):
     notes: list[str] = Field(default_factory=list)
 
 
-def _display(path: Path, repo_root: Path) -> str:
-    try:
-        return path.resolve().relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        return path.resolve().as_posix()
-
-
 def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRecord], list[RecordRow]]:
     """Every file of ``validation/hw/``: the valid reviewed records by key (recipe id or ``stage-<stage>``) and one
     row per file with its problems (``README.md`` is skipped)."""
@@ -76,7 +69,7 @@ def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRec
     if not folder.is_dir():
         return records, rows
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-        shown = _display(path, repo_root)
+        shown = display_path(path, repo_root)
         if path.parent == folder and path.name == README:
             continue
         if path.parent != folder or path.suffix != ".yaml":
@@ -143,7 +136,7 @@ def check_recipes(root: Path | None = None, *, repo_root: Path | None = None,
                                         for backend in ("sim", "visa")}))
     promotion, notes = promotion_problems(registry, records, record_rows)
     problems = registry.problems() + promotion
-    return RecipeCheckReport(ok=not problems, root=Path(root).as_posix(), validation_dir=_display(folder, repo),
+    return RecipeCheckReport(ok=not problems, root=Path(root).as_posix(), validation_dir=display_path(folder, repo),
                              recipes=rows, records=record_rows, problems=problems, notes=notes)
 
 

@@ -67,11 +67,12 @@ Ion/Ioff, the threshold families), when |Id| rises less than two decades above i
 (``common.transfer_checks``: 3 noise standard deviations of the off branch, judged when the curve reaches its floor;
 knowledge 01), unless ``force=True``: then the value is computed from the trusted rows only
 and flagged (``forced_on_untrusted=True`` + warning). A transfer curve whose sweep starts at its off end with |Id|
-decaying monotonically from the first point (a settling transient) gets a warning. More limited rows inside
-the window than ``criteria.max_limited_fraction_in_fit`` → warning. Data that do not allow the method (too few
-points, no crossing, no subthreshold region) → ``outcome="failed"``. A refused or failed call returns one result for
-its primary quantity (``output_metrics``: its three quantities). Derived numbers (values, windows, ``fit``) of the
-M2 methods are rounded to 7 significant digits (``common.SIGNIFICANT_DIGITS``), finer than the instrument resolves.
+decaying monotonically from the first point (a settling transient) gets a warning. A method that fits over a window
+of its rows warns when more limited rows lie inside that window than ``criteria.max_limited_fraction_in_fit`` allows
+(``common.py``, "Limited rows in a fit window"). Data that do not allow the method (too few points, no crossing, no
+subthreshold region) → ``outcome="failed"``. A refused or failed call returns one result for its primary quantity
+(``output_metrics``: its three quantities). Derived numbers (values, windows, ``fit``) of the M2 methods are rounded
+to 7 significant digits (``common.SIGNIFICANT_DIGITS``), finer than the instrument resolves.
 The classifying methods ``resistance`` and ``leakage_at`` (``resistor.py``, ``leakage.py``) apply the same refusal
 rule but read a compliance stop as a result (short, leakage above the compliance) and a noise-dominated response as a
 measurement at the floor.
@@ -106,7 +107,7 @@ from b1500_test_agent.analysis.common import (
     varying_sources,
     window_of,
 )
-from b1500_test_agent.analysis.dataset import RunData, Segment, row_reasons, trust_levels
+from b1500_test_agent.analysis.dataset import RunData, Segment, trust_levels
 from b1500_test_agent.analysis.quality import noise_problem
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import (
@@ -118,7 +119,6 @@ from b1500_test_agent.models.analysis import (
     TrustPolicy,
     Unit,
 )
-from b1500_test_agent.models.recipe import QualityCriteria
 
 METHOD_VERSION = "1"
 DRAIN_BIAS_PARAM = "vd"
@@ -267,8 +267,7 @@ def vth_linear_extrapolation(
     the definition, window rule, Vd source, exclusions and refusal). Returns one ``ExtractionResult``
     (``quantity="vth"``, unit of ``x``); refusals and failures come back with ``value=None``, never as exceptions.
     Raises ``InvalidInputError`` for unusable arguments (unknown column, missing Vd, non-monotonic sweep)."""
-    policy = criteria if criteria is not None else QualityCriteria()
-    max_limited = getattr(policy, "max_limited_fraction_in_fit", QualityCriteria().max_limited_fraction_in_fit)
+    policy = trust_policy(criteria)
     x_unit, y_unit = d.unit(x), d.unit(y)
     if x_unit != "V" or y_unit != "A":
         raise InvalidInputError(f"vth_linear_extrapolation needs a voltage x and a current y; got {x}, {y}.")
@@ -281,26 +280,20 @@ def vth_linear_extrapolation(
     }  # fmt: skip
     record = MethodRecord(name="vth_linear_extrapolation", version=METHOD_VERSION, params=params)
 
-    rows = d.rows(segment)
-    levels = trust_levels(rows, policy)
-    reasons = row_reasons(rows, policy)
-    finite = pd.Series(_finite_xy(rows, x, y), index=rows.index)
-    reasons = reasons.where(~((reasons == "N") & ~finite), "missing")
-    ok = (levels == "ok") & finite
+    r = analysed_rows(d, x, y, policy, segment=segment)
 
     def result(**fields: Any) -> ExtractionResult:
         base: dict[str, Any] = {
             "method": "vth_linear_extrapolation", "quantity": "vth", "value": None, "unit": x_unit,
-            "method_record": record, "window": None, "points_used": 0,
-            "points_excluded": _excluded(reasons[reasons != "N"]), "fit": {}, "warnings": [],
+            "method_record": record, "window": None, "points_used": 0, "points_excluded": r.excluded(), "fit": {},
+            "warnings": [],
         }  # fmt: skip
         base.update(fields)
         return ExtractionResult(**base)
 
-    xs = rows.loc[ok, x].to_numpy(dtype=float)
-    ys = rows.loc[ok, y].to_numpy(dtype=float)
+    xs, ys = r.xs, r.ys
     problems: list[str] = []
-    untrusted = reasons[levels == "untrusted"]
+    untrusted = r.untrusted()
     if len(untrusted):
         letters = ", ".join(f"{k}: {v}" for k, v in _excluded(untrusted).items())
         problems.append(f"{len(untrusted)} untrusted point(s) in segment {segment} ({letters})")
@@ -354,18 +347,12 @@ def vth_linear_extrapolation(
     x_intercept = -intercept / slope
     value = x_intercept - bias / 2.0 if bias is not None else x_intercept
 
-    used_index = rows.index[ok.to_numpy()][chosen]
-    reasons = reasons.copy()
-    reasons[ok & ~rows.index.isin(used_index)] = "outside_window"
+    r.use(chosen)
     low, high = float(fx.min()), float(fx.max())
-    in_range = rows[x].between(low, high).to_numpy()
-    limited = int(((levels == "limited").to_numpy() & in_range).sum())
-    if in_range.sum() and limited / in_range.sum() > max_limited:
-        warnings.append(f"{limited} of {int(in_range.sum())} points inside the window are limited (C/T), above "
-                        f"max_limited_fraction_in_fit {max_limited:g}.")
+    warnings += r.limited_warning(fx)
     if r2 < MIN_R2:
         warnings.append(f"Poor linear fit in the window (r2 = {r2:.4f} < {MIN_R2}).")
-    all_x = rows[x].to_numpy(dtype=float)
+    all_x = r.rows[x].to_numpy(dtype=float)
     if not np.nanmin(all_x) <= value <= np.nanmax(all_x):
         warnings.append(f"Extracted Vth {value:.4g} {x_unit} lies outside the swept range of {x}.")
     fit = {"slope": slope, "intercept": intercept, "r2": r2, "x_intercept": x_intercept, **extra}
@@ -375,7 +362,7 @@ def vth_linear_extrapolation(
         value=float(value),
         window=QuantityRange(low=low, high=high, unit=x_unit),
         points_used=int(chosen.size),
-        points_excluded=_excluded(reasons[reasons != "N"]),
+        points_excluded=r.excluded(),
         fit=fit,
         warnings=warnings,
         forced_on_untrusted=forced,
@@ -526,6 +513,7 @@ def vth_max_gm(
     half = max(smooth, 3) // 2
     used = np.arange(max(0, k - half), min(xs.size, k + half + 1))
     r.use(used)
+    warnings += r.limited_warning(xs[used])
     g_peak = peak_index(np.abs(slopes))
     fit = {"x_peak": peak, "dgm_max": float(change[k]), "gm_at_peak": float(slopes[k]),
            "gm_max": float(slopes[g_peak]), "x_at_gm_max": float(xs[g_peak])}
@@ -606,6 +594,7 @@ def subthreshold_swing(
         warnings.append(f"SS {ss:.4g} mV/dec is below the thermionic limit ln(10) kT/q = {limit:.3g} mV/dec at "
                         f"{temperature_k:g} K: impossible for a conventional MOSFET (noise steps, hysteresis, gate "
                         "compliance or a ferroelectric/charge-trapping transient?).")
+    warnings += r.limited_warning(sx[start:stop])
     return out.ok("ss", ss, "mV/dec", excluded=r.excluded(), points_used=int(stop - start), window=window,
                   fit={"slope_dec_per_v": slope, "r2": r2, "i_low": i_low, "i_high": i_high, "decades": span,
                        "thermionic_limit_mv": limit}, warnings=warnings)
@@ -643,6 +632,7 @@ def gm_max(
     warnings = []
     if k in (0, xs.size - 1):
         warnings.append("The |gm| maximum is at the end of the sweep; the sweep may not reach the gm peak.")
+    warnings += r.limited_warning(xs[used])
     return out.ok("gm_max", float(slopes[k]), "S", excluded=r.excluded(), points_used=int(used.size),
                   window=window_of(xs[used], "V"), fit={"x_at_gm_max": float(xs[k]), "y_at_gm_max": float(ys[k])},
                   warnings=warnings)
@@ -817,14 +807,14 @@ def _output_curve(d: RunData, curve: pd.DataFrame, x: str, y: str, step: str | N
     if g0 <= 0:
         found["ron"] = f"Non-positive output conductance {g0:.3g} S at the lowest |Vd| in {where}: no on state."
     else:
-        found["ron"] = (1.0 / g0, ron_pts, {"gd0": g0, "x_at_gd0": float(xs[k0])}, [])
+        found["ron"] = (1.0 / g0, ron_pts, {"gd0": g0, "x_at_gd0": float(xs[k0])}, r.limited_warning(xs[ron_pts]))
     if sat_pts.size < 3:
         found["gds"] = f"Only {sat_pts.size} trusted point(s) in the saturation window of {where}."
     else:
         used |= set(sat_pts.tolist())
         slope, _, r2 = line_fit(xs[sat_pts], ys[sat_pts])
         warnings = ["Negative output conductance in saturation (self-heating?)."] if slope < 0 else []
-        found["gds"] = (slope, sat_pts, {"r2": r2}, warnings)
+        found["gds"] = (slope, sat_pts, {"r2": r2}, [*warnings, *r.limited_warning(xs[sat_pts])])
     found["vd_sat"] = f"gd never falls to {sat_ratio:g} x gd(Vd_min) in {where}: not saturated within the sweep."
     if g0 > 0:
         walk = range(k0, xs.size) if distance[-1] >= distance[0] else range(k0, -1, -1)

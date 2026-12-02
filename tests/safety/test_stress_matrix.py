@@ -26,8 +26,8 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.catalog.blocks import RouteStep, apply_routes
-from b1500_test_agent.catalog.kinds import StressMeasureKind, StressProgram
 from b1500_test_agent.catalog.kinds.smu_staircase import AcquisitionError
+from b1500_test_agent.catalog.kinds.stress_measure import StressMeasureKind, StressProgram
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import RawAcquisition

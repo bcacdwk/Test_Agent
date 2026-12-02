@@ -129,6 +129,14 @@ def _root_command() -> Any:
     return typer.main.get_command(app)
 
 
+def _subcommand(group: Any, name: str) -> Any | None:
+    """The subcommand ``name`` of ``group`` (``None`` when it has none), asked through ``get_command`` like the CLI
+    does, so a group that imports its subcommands on first use (``b1500 dev``, ``adapters/cli``) loads them."""
+    import typer
+
+    return group.get_command(typer.Context(group), name)
+
+
 def resolve(tokens: list[str]) -> tuple[list[str], Any, list[str], str | None]:
     """Walk ``tokens`` down the CLI tree: (command path, command reached, option names, problem or ``None``).
 
@@ -138,7 +146,7 @@ def resolve(tokens: list[str]) -> tuple[list[str], Any, list[str], str | None]:
     rest = list(tokens)
     while isinstance(getattr(command, "commands", None), dict) and rest and COMMAND_WORD.match(rest[0]):
         name = rest.pop(0)
-        sub = command.commands.get(name)
+        sub = _subcommand(command, name)
         if sub is None:
             return path, command, [], f"no command `b1500 {' '.join([*path, name])}`"
         path.append(name)
@@ -165,7 +173,7 @@ def _command_at(path: list[str]) -> Any | None:
     """The command the words ``path`` name in the CLI tree (``None`` when a word names no command)."""
     command: Any = _root_command()
     for name in path:
-        sub = command.commands.get(name) if isinstance(getattr(command, "commands", None), dict) else None
+        sub = _subcommand(command, name) if isinstance(getattr(command, "commands", None), dict) else None
         if sub is None:
             return None
         command = sub

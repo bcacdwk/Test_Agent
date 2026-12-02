@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.analysis import load_run
-from b1500_test_agent.catalog.kinds import SmuStaircaseKind
+from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
 from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.session import FaultLatch, InstrumentLock
 from b1500_test_agent.transport.audit import NullAuditSink

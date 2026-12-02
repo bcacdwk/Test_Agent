@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import SamplingProgram, SmuSamplingKind
+from b1500_test_agent.catalog.kinds.smu_sampling import SamplingProgram, SmuSamplingKind
 from b1500_test_agent.catalog.kinds.smu_staircase import AcquisitionError
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry

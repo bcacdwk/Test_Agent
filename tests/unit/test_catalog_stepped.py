@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis.dataset import validate_table, with_trust
-from b1500_test_agent.catalog.kinds import SmuSteppedKind, SteppedProgram, default_kinds
-from b1500_test_agent.catalog.kinds.smu_stepped import STEP_OVERHEAD_S
+from b1500_test_agent.catalog.kinds import default_kinds
+from b1500_test_agent.catalog.kinds.smu_stepped import STEP_OVERHEAD_S, SmuSteppedKind, SteppedProgram
 from b1500_test_agent.catalog.planner import Planner, bind_roles, resolve_params
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError, RawAcquisition

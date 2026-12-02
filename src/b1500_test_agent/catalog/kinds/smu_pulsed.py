@@ -39,12 +39,13 @@ role (``<role>_V``: its ``peak``, or the host value of the trigger), constant bi
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from pydantic import Field
 
 from b1500_test_agent.catalog.kinds import pulsed_roles as roles_
+from b1500_test_agent.catalog.kinds._smu_common import current_ranges, source_drive, source_envelope
 from b1500_test_agent.catalog.kinds.pulsed_roles import (
     BIAS_FUNCTIONS,
     PULSE_FUNCTION,
@@ -54,7 +55,7 @@ from b1500_test_agent.catalog.kinds.pulsed_roles import (
     Steps,
     Timing,
 )
-from b1500_test_agent.catalog.kinds.ranging import RangeSetting, limited_range
+from b1500_test_agent.catalog.kinds.ranging import RangeSetting
 from b1500_test_agent.catalog.kinds.smu_staircase import (
     COMP_SETTINGS,
     LEVEL_SETTINGS,
@@ -68,7 +69,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     force_bias,
     source_values,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PulsedSetup, PulseSource, RawBlock, SweepSource
 from b1500_test_agent.models.analysis import Quantity
@@ -82,7 +83,6 @@ from b1500_test_agent.models.station import StationProfile
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-Source = Literal["V", "I"]
 
 TRIGGER_OVERHEAD_S = 0.2
 """Allowance per trigger for the source update, the ``ERRX?`` drain and the data transfer in the estimate."""
@@ -147,19 +147,6 @@ def _norm(channel: int) -> int:
     return channel * 100 + 1 if channel <= 10 else channel
 
 
-def _envelope(role: str, function: str, source: Source, levels: list[float], comp: float) -> ChannelEnvelope:
-    peak = max(abs(v) for v in levels)
-    if source == "V":
-        return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,  # type: ignore[arg-type]
-                               v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function,  # type: ignore[arg-type]
-                           i_start=levels[0], i_stop=levels[-1])
-
-
-def _drive(source: Source, levels: list[float], comp: float) -> float:
-    return abs(comp) if source == "V" else max(abs(v) for v in levels)
-
-
 class SmuPulsedKind:
     """SMU pulsed measurements MM 3/4/5/27/28 (sim and visa code path)."""
 
@@ -197,9 +184,9 @@ class SmuPulsedKind:
             role = recipe.roles[name]
             source = SWEEP_FUNCTIONS.get(role.function) or SYNC_FUNCTIONS[role.function]
             comp_name = COMP_SETTINGS[source]
-            start = roles_.number(setting_value(role, "start", params), f"{name}.start")
-            stop = roles_.number(setting_value(role, "stop", params), f"{name}.stop")
-            comp = roles_.number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
+            start = finite_number(setting_value(role, "start", params), f"{name}.start")
+            stop = finite_number(setting_value(role, "stop", params), f"{name}.stop")
+            comp = finite_number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
             try:
                 followers.append((name, SweepSource(channel=bound[name], source=source, start=start, stop=stop,
                                                     comp=comp)))
@@ -221,9 +208,9 @@ class SmuPulsedKind:
                 raise CompileError(f"{name}: {exc}") from None
             sourcing += abs(role.icomp)
         for name, follower in followers:
-            channels[follower.channel] = _envelope(name, recipe.roles[name].function, follower.source,
+            channels[follower.channel] = source_envelope(name, recipe.roles[name].function, follower.source,
                                                    [follower.start, follower.stop], follower.comp)
-            sourcing += _drive(follower.source, [follower.start, follower.stop], follower.comp)
+            sourcing += source_drive(follower.source, [follower.start, follower.stop], follower.comp)
         biases: list[BiasOutput] = []
         grounds: list[tuple[str, int]] = []
         for name, role in recipe.roles.items():
@@ -231,18 +218,18 @@ class SmuPulsedKind:
                 continue
             if role.function in BIAS_FUNCTIONS:
                 source = BIAS_FUNCTIONS[role.function]
-                level = roles_.number(setting_value(role, LEVEL_SETTINGS[source], params),
+                level = finite_number(setting_value(role, LEVEL_SETTINGS[source], params),
                                       f"{name}.{LEVEL_SETTINGS[source]}")
-                comp = roles_.number(setting_value(role, COMP_SETTINGS[source], params),
+                comp = finite_number(setting_value(role, COMP_SETTINGS[source], params),
                                      f"{name}.{COMP_SETTINGS[source]}")
                 biases.append(BiasOutput(role=name, channel=bound[name], source=source, level=level, comp=comp))
-                channels[bound[name]] = _envelope(name, role.function, source, [level], comp)
-                sourcing += _drive(source, [level], comp)
+                channels[bound[name]] = source_envelope(name, role.function, source, [level], comp)
+                sourcing += source_drive(source, [level], comp)
             else:
                 grounds.append((name, bound[name]))
         for name, channel in grounds:
             explicit = setting_value(recipe.roles[name], "icomp", params)
-            icomp = roles_.number(explicit, f"{name}.icomp") if explicit is not None else sourcing
+            icomp = finite_number(explicit, f"{name}.icomp") if explicit is not None else sourcing
             channels[channel] = ChannelEnvelope(role=name, max_abs_v=0.0, max_abs_i=abs(icomp),
                                                 function=recipe.roles[name].function, v_start=0.0, v_stop=0.0)
             if icomp != 0:
@@ -275,7 +262,7 @@ class SmuPulsedKind:
             trains[source.channel] = [PulseTrain(base_v=source.base, peak_v=extreme, width_s=timing.width,
                                                  period_s=timing.period, count=setup.pulses_per_trigger,
                                                  repeat=triggers, levels=tuple(tops) if len(set(tops)) > 1 else ())]
-            envelope = _envelope(name, PULSE_FUNCTION, "V", levels, source.comp)
+            envelope = source_envelope(name, PULSE_FUNCTION, "V", levels, source.comp)
             channels[source.channel] = envelope.model_copy(
                 update={"pulse": pulse_envelope(trains[source.channel], source_ohm=None)})
         envelope = CompiledEnvelope(channels=channels)
@@ -288,7 +275,7 @@ class SmuPulsedKind:
             measure=measure, host_role=host, host_values=host_values,
             source_columns={b.column: b.level for b in biases
                             if recipe.roles[b.role].function in BIAS_FUNCTIONS and b.column not in measured},
-            ranges=self._ranges(recipe, params, binding, measure), trigger_estimate_s=round(trigger_s, 6),
+            ranges=current_ranges(recipe, params, binding, measure), trigger_estimate_s=round(trigger_s, 6),
             sources=SourcePlan(pulses=trains))
         estimate = Estimate(points=triggers * setup.steps, duration_s=round(SETUP_OVERHEAD_S + triggers * trigger_s, 6),
                             max_segment_s=round(trigger_s, 6))
@@ -323,23 +310,6 @@ class SmuPulsedKind:
         if mode in (3, 4, 5) and len(measure) != 1:
             raise CompileError(f"mode {mode} measures exactly one channel (PG p93 (2-5)); {len(measure)} roles measure")
         return measure
-
-    @staticmethod
-    def _ranges(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
-                measure: list[MeasureColumn]) -> list[RangeSetting]:
-        measures_i = {m.role for m in measure if m.quantity == "I"}
-        found: list[RangeSetting] = []
-        for name, role in recipe.roles.items():
-            bound = binding.roles.get(name)
-            if bound is None or bound.channel is None:
-                continue
-            ranged = limited_range(name, role, params, bound)
-            if ranged is None:
-                continue
-            if name not in measures_i:
-                raise CompileError(f"role {name} sets a current measurement range but does not measure I")
-            found.append(ranged)
-        return found
 
     @staticmethod
     def preview(program: PulsedProgram) -> list[str]:

@@ -25,16 +25,14 @@ the first sweeping role in recipe order); other sweeping roles may repeat them o
 
 from __future__ import annotations
 
-import math
 from typing import Literal
 
-from b1500_test_agent.catalog.schema import CompileError, setting_value
+from b1500_test_agent.catalog.kinds._smu_common import Source
+from b1500_test_agent.catalog.schema import CompileError, finite_number, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
-
-Source = Literal["V", "I"]
 
 PULSE_FUNCTION = "pulse_v"
 SWEEP_FUNCTIONS: dict[str, Source] = {"sweep_v": "V", "sweep_i": "I"}
@@ -98,13 +96,6 @@ class Steps(StrictModel):
     scale: Literal["linear", "log"] = "linear"
 
 
-def number(value: object, what: str) -> float:
-    """A finite number or ``CompileError``."""
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
 def integer(value: object, what: str) -> int:
     """A positive integer (a literal setting may be a float) or ``CompileError``."""
     if isinstance(value, float) and value.is_integer():
@@ -152,13 +143,13 @@ def is_multi(recipe: Recipe, pulses: list[str]) -> bool:
 
 def pulse_role(name: str, role: RoleSpec, params: dict[str, Quantity]) -> PulseRole:
     """The levels of pulse role ``name`` (module docstring)."""
-    base = number(setting_value(role, "base", params, 0.0), f"{name}.base")
-    icomp = number(setting_value(role, "icomp", params), f"{name}.icomp")
+    base = finite_number(setting_value(role, "base", params, 0.0), f"{name}.base")
+    icomp = finite_number(setting_value(role, "icomp", params), f"{name}.icomp")
     forms = [key for key in ("peak", "values", "start") if key in role.settings]
     if len(forms) != 1 or ("start" in role.settings) != ("stop" in role.settings):
         raise CompileError(f"{name}: give exactly one of peak, values or start/stop/points")
     if "peak" in role.settings:
-        return PulseRole(name=name, base=base, peak=number(setting_value(role, "peak", params), f"{name}.peak"),
+        return PulseRole(name=name, base=base, peak=finite_number(setting_value(role, "peak", params), f"{name}.peak"),
                          icomp=icomp)
     if "values" in role.settings:
         listed = setting_value(role, "values", params)
@@ -166,10 +157,10 @@ def pulse_role(name: str, role: RoleSpec, params: dict[str, Quantity]) -> PulseR
             raise CompileError(f"{name}.values must be a non-empty list of pulse levels, got {listed!r}")
         if len(listed) > MAX_HOST_VALUES:
             raise CompileError(f"{name}: {len(listed)} pulse levels exceed {MAX_HOST_VALUES}")
-        return PulseRole(name=name, base=base, values=[number(v, f"{name}.values[{i}]") for i, v in enumerate(listed)],
-                         icomp=icomp)
-    start = number(setting_value(role, "start", params), f"{name}.start")
-    stop = number(setting_value(role, "stop", params), f"{name}.stop")
+        return PulseRole(name=name, base=base,
+                         values=[finite_number(v, f"{name}.values[{i}]") for i, v in enumerate(listed)], icomp=icomp)
+    start = finite_number(setting_value(role, "start", params), f"{name}.start")
+    stop = finite_number(setting_value(role, "stop", params), f"{name}.stop")
     points = integer(setting_value(role, "points", params, 1), f"{name}.points")
     if points == 1:
         return PulseRole(name=name, base=base, peak=start, icomp=icomp)
@@ -179,12 +170,12 @@ def pulse_role(name: str, role: RoleSpec, params: dict[str, Quantity]) -> PulseR
 def timing(primary: str, roles: dict[str, RoleSpec], pulse_names: list[str], params: dict[str, Quantity]) -> Timing:
     """The first pulse role's timing; the others may repeat it only with the same values."""
     role = roles[primary]
-    width = number(setting_value(role, "width", params), f"{primary}.width")
-    period = number(setting_value(role, "period", params), f"{primary}.period")
-    hold = number(setting_value(role, "hold", params, 0.0), f"{primary}.hold")
+    width = finite_number(setting_value(role, "width", params), f"{primary}.width")
+    period = finite_number(setting_value(role, "period", params), f"{primary}.period")
+    hold = finite_number(setting_value(role, "hold", params, 0.0), f"{primary}.hold")
     default_meas = min(width * DEFAULT_MEAS_FRACTION, MAX_MEAS_TIME_S)
     default_meas = max(flex.PULSE_WIDTH_GRID_S, round(default_meas / flex.PULSE_WIDTH_GRID_S) * flex.PULSE_WIDTH_GRID_S)
-    meas = number(setting_value(role, "meas_time", params, default_meas), f"{primary}.meas_time")
+    meas = finite_number(setting_value(role, "meas_time", params, default_meas), f"{primary}.meas_time")
     average = integer(setting_value(role, "average", params, 1), f"{primary}.average")
     if meas > width:
         raise CompileError(f"{primary}.meas_time {meas:g} s must fit inside the pulse width {width:g} s (the "

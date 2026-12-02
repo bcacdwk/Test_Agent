@@ -95,13 +95,14 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import set_levels
 from b1500_test_agent.catalog.files import ParamFiles
+from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes
 from b1500_test_agent.catalog.kinds.smu_staircase import (
     BiasOutput,
     apply_plan_settings,
     bias_command,
     drain_or_raise,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.modules import WGFMU_SPEC
 from b1500_test_agent.driver.wgfmu import WgfmuDriver, WgfmuTrace, warning_facts
@@ -236,30 +237,11 @@ def stored(plan: PlanRecord) -> tuple[WaveformKindProgram, WaveformProgram, Sour
 # -- compile helpers -------------------------------------------------------------------------------------------------
 
 
-def _value(params: Mapping[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _real(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _int(value: object, what: str) -> int:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise CompileError(f"{what} must be an integer, got {value!r}")
-    return value
-
-
 def _param(params: Mapping[str, Quantity], name: str, default: Any = None) -> float:
-    value = _value(params, name, default)
+    value = param_value(params, name, default)
     if value is None:
         raise CompileError(f"the recipe gives no parameter {name}")
-    return _real(value, name)
+    return finite_number(value, name)
 
 
 def _setting(name: str, spec: RoleSpec, params: Mapping[str, Quantity], key: str, default: Any = None) -> Any:
@@ -293,7 +275,7 @@ def _one(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], key: str, builder: str
 
 def _biases(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mapping[str, Quantity],
             skip: str) -> list[tuple[wf.WgRole, float]]:
-    return [(role, _real(_setting(name, spec, params, "v", 0.0), f"{name}.v"))
+    return [(role, finite_number(_setting(name, spec, params, "v", 0.0), f"{name}.v"))
             for name, (role, spec) in roles.items() if name != skip]
 
 
@@ -319,43 +301,44 @@ def _build(builder: str, recipe: Recipe, params: Mapping[str, Quantity],
     if builder == "pulsed_iv":
         name = _one(roles, "start", builder)
         role, spec = roles[name]
-        points = _int(_setting(name, spec, params, "points"), f"{name}.points")
-        levels = _levels(_real(_setting(name, spec, params, "start"), f"{name}.start"),
-                         _real(_setting(name, spec, params, "stop"), f"{name}.stop"), points)
+        points = integer(_setting(name, spec, params, "points"), f"{name}.points")
+        levels = _levels(finite_number(_setting(name, spec, params, "start"), f"{name}.start"),
+                         finite_number(_setting(name, spec, params, "stop"), f"{name}.stop"), points)
         return wf.pulsed_iv(role, _biases(roles, params, name),
-                            base=_real(_setting(name, spec, params, "base", 0.0), f"{name}.base"), levels=levels,
+                            base=finite_number(_setting(name, spec, params, "base", 0.0), f"{name}.base"),
+                            levels=levels,
                             width=_param(params, "width"), period=_param(params, "period"),
                             edge=_param(params, "edge"), settle=_param(params, "settle", 0.0))
     if builder == "pulse_train":
         name = _one(roles, "peak", builder)
         role, spec = roles[name]
         return wf.pulse_train(role, _biases(roles, params, name),
-                              base=_real(_setting(name, spec, params, "base", 0.0), f"{name}.base"),
-                              peak=_real(_setting(name, spec, params, "peak"), f"{name}.peak"),
+                              base=finite_number(_setting(name, spec, params, "base", 0.0), f"{name}.base"),
+                              peak=finite_number(_setting(name, spec, params, "peak"), f"{name}.peak"),
                               width=_param(params, "width"), period=_param(params, "period"),
                               edge=_param(params, "edge"), settle=_param(params, "settle", 0.0),
-                              count=_int(_value(params, "count"), "count"),
-                              samples=_int(_value(params, "samples", 1), "samples"))
+                              count=integer(param_value(params, "count"), "count"),
+                              samples=integer(param_value(params, "samples", 1), "samples"))
     if builder == "fast_iv_ramp":
         name = _one(roles, "stop", builder)
         role, spec = roles[name]
-        double = _value(params, "double", True)
+        double = param_value(params, "double", True)
         if not isinstance(double, bool):
             raise CompileError(f"double must be a bool, got {double!r}")
         return wf.fast_iv_ramp(role, _biases(roles, params, name),
-                               start=_real(_setting(name, spec, params, "start"), f"{name}.start"),
-                               stop=_real(_setting(name, spec, params, "stop"), f"{name}.stop"),
+                               start=finite_number(_setting(name, spec, params, "start"), f"{name}.start"),
+                               stop=finite_number(_setting(name, spec, params, "stop"), f"{name}.stop"),
                                ramp=_param(params, "ramp"), interval=_param(params, "interval"),
                                edge=_param(params, "edge"), settle=_param(params, "settle", 0.0), double=double,
-                               cycles=_int(_value(params, "cycles", 1), "cycles"))
+                               cycles=integer(param_value(params, "cycles", 1), "cycles"))
     if builder == "dc_spot":
         listed: list[tuple[wf.WgRole, list[float]]] = []
         for name, (role, spec) in roles.items():
             values = _setting(name, spec, params, "values")
             if values is None:
-                listed.append((role, [_real(_setting(name, spec, params, "v", 0.0), f"{name}.v")]))
+                listed.append((role, [finite_number(_setting(name, spec, params, "v", 0.0), f"{name}.v")]))
             elif isinstance(values, list) and values:
-                listed.append((role, [_real(v, f"{name}.values[{i}]") for i, v in enumerate(values)]))
+                listed.append((role, [finite_number(v, f"{name}.values[{i}]") for i, v in enumerate(values)]))
             else:
                 raise CompileError(f"role {name}: values must be a non-empty list of volts, got {values!r}")
         if sum(len(levels) > 1 for _, levels in listed) > 1:
@@ -363,9 +346,9 @@ def _build(builder: str, recipe: Recipe, params: Mapping[str, Quantity],
         return wf.dc_spot(listed)
     if builder == "dc_sample":
         interval = _param(params, "interval")
-        return wf.dc_sample([(role, _real(_setting(name, spec, params, "v", 0.0), f"{name}.v"))
+        return wf.dc_sample([(role, finite_number(_setting(name, spec, params, "v", 0.0), f"{name}.v"))
                              for name, (role, spec) in roles.items()],
-                            points=_int(_value(params, "points"), "points"), interval=interval,
+                            points=integer(param_value(params, "points"), "points"), interval=interval,
                             average=_param(params, "average", interval), edge=_param(params, "edge"),
                             settle=_param(params, "settle", 0.0))
     if builder == "table":
@@ -397,15 +380,6 @@ def _rows(built: wf.BuiltWaveform, measuring: Sequence[wf.WgRole], samples: int)
     return counts.pop()
 
 
-def _rest_routes(routes: Sequence[Route], station: StationProfile) -> list[Route]:
-    rest = []
-    for route in routes:
-        switch = station.switch(route.switch)
-        if switch is not None:
-            rest.append(Route(switch=route.switch, output=route.output, state=switch.rest))
-    return rest
-
-
 # -- the kind --------------------------------------------------------------------------------------------------------
 
 
@@ -419,7 +393,7 @@ class WgfmuWaveformKind:
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile, files: ParamFiles | None = None) -> CompiledKindPlan:
-        builder = _value(params, BUILDER_PARAM)
+        builder = param_value(params, BUILDER_PARAM)
         if builder not in WAVEFORM_BUILDERS:
             raise CompileError(f"{KIND_ID}: {BUILDER_PARAM} must be one of {list(WAVEFORM_BUILDERS)}, got "
                                f"{builder!r}")
@@ -451,7 +425,7 @@ class WgfmuWaveformKind:
         biases, smu_envelopes = self._smu_roles(recipe, params, binding)
         built = _build(str(builder), recipe, params, roles, files)
         program = built.program
-        samples = _int(_value(params, "samples", 1), "samples") if program.dc else 1
+        samples = integer(param_value(params, "samples", 1), "samples") if program.dc else 1
         settle = _param(params, "settle", 0.0) if program.dc else 0.0
         if samples < 1 or settle < 0:
             raise CompileError("samples must be >= 1 and settle >= 0")
@@ -478,7 +452,7 @@ class WgfmuWaveformKind:
         data: dict[str, Any] = stored_program.model_dump(mode="json")
         data[SOURCE_PLAN_KEY] = SourcePlan(pulses=built.pulses, waveform=program).model_dump(mode="json")
         ordered = sorted(set(routes), key=Route.sort_key)
-        phases = {"waveform": ordered, "rest": _rest_routes(ordered, station)} if ordered else {}
+        phases = {"waveform": ordered, "rest": rest_routes(ordered, station)} if ordered else {}
         return CompiledKindPlan(
             envelope=CompiledEnvelope(channels=channels, routes=frozenset(ordered), waveform=limits),
             estimate=self._estimate(stored_program, program), flex_preview=self._preview(biases),
@@ -498,8 +472,9 @@ class WgfmuWaveformKind:
             icomp = _setting(name, spec, params, "icomp")
             if icomp is None:
                 raise CompileError(f"role {name}: an SMU {spec.function} role needs setting icomp")
-            comp = _real(icomp, f"{name}.icomp")
-            level = _real(_setting(name, spec, params, "v", 0.0), f"{name}.v") if spec.function == "bias_v" else 0.0
+            comp = finite_number(icomp, f"{name}.icomp")
+            level = (finite_number(_setting(name, spec, params, "v", 0.0), f"{name}.v") if spec.function == "bias_v"
+                     else 0.0)
             biases.append(BiasOutput(role=name, channel=bound.channel, level=level, comp=comp))
             envelopes[bound.channel] = ChannelEnvelope(role=name, max_abs_v=abs(level), max_abs_i=abs(comp),
                                                        function=spec.function, v_start=level, v_stop=level)

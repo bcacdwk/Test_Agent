@@ -19,7 +19,6 @@ import pandas as pd
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE, MANIFEST_FILE
-from b1500_test_agent.catalog import PlanStore
 from b1500_test_agent.catalog.kinds.smu_qscv import QscvProgram
 from b1500_test_agent.catalog.kinds.smu_search import SearchProgram
 from b1500_test_agent.catalog.kinds.smu_staircase import (
@@ -29,6 +28,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     read_timeout_s,
     unknown_time_channels,
 )
+from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.models.sim import Slow

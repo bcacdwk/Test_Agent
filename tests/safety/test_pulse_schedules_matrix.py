@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import PulseReadKind
+from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.session import Transaction
 from tests.safety.test_pulse_read_matrix import (

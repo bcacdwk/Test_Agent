@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import StressMeasureKind
+from b1500_test_agent.catalog.kinds.stress_measure import StressMeasureKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.driver.b1500 import B1500Driver

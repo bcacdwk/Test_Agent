@@ -63,7 +63,7 @@ from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, SESSION_FILE
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
 from b1500_test_agent.devtools.acceptance.report import scenario_verdict
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, scenario_files
-from b1500_test_agent.devtools.acceptance.transcripts import Usage, sanitize_lines
+from b1500_test_agent.devtools.acceptance.transcripts import Usage, sanitize_lines, text_lines
 
 TierName = Literal["T0", "T1", "T2", "T3"]
 TierVerdict = Literal["PASS", "FAIL", "INFRA_STOP"]
@@ -500,8 +500,7 @@ ROLLOUT_KEEP: Final = frozenset({"custom_tool_call", "function_call", "local_she
 left out, as in the 0.167.1 pin)."""
 
 
-def _pin_text(rel: str, text: str, pairs: dict[str, str]) -> str:
-    lines = text.splitlines()
+def _pin_text(rel: str, lines: list[str], pairs: dict[str, str]) -> str:
     if rel.endswith("codex-rollout.jsonl"):
         kept = []
         for line in lines:
@@ -540,7 +539,7 @@ def pin_sessions(ctx: QualifyContext, q: HarnessQualification) -> Path:
                     continue
                 dest = target / probe / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(_pin_text(rel, source.read_text(encoding="utf-8", errors="replace"), pairs),
+                dest.write_text(_pin_text(rel, text_lines(source), pairs),
                                 encoding="utf-8", newline="\n")
                 files[f"{probe}/{rel}"] = "sanitized copy" + (" (turn_context and tool calls only)"
                                                               if rel.endswith("codex-rollout.jsonl") else "")

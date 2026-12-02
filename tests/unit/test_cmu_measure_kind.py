@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent.catalog.kinds import CmuMeasureKind, CmuProgram
+from b1500_test_agent.catalog.kinds.cmu_measure import CmuMeasureKind, CmuProgram
 from b1500_test_agent.catalog.kinds.cmu_routes import mfcmu_path
 from b1500_test_agent.catalog.planner import Planner, bind_roles
 from b1500_test_agent.catalog.registry import RecipeRegistry

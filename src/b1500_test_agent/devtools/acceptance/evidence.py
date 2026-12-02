@@ -42,6 +42,7 @@ from b1500_test_agent.devtools.acceptance.transcripts import (
     TurnTranscript,
     parse_codex_rollout,
     parse_turn,
+    text_lines,
 )
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.policy import Policy
@@ -288,18 +289,11 @@ def _parse_ts(value: Any) -> datetime | None:
         return None
 
 
-def _read_lines(path: Path) -> list[str]:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except FileNotFoundError:
-        return []
-
-
 def _audit_calls(ev: Evidence) -> list[ToolCall]:
     calls: list[ToolCall] = []
     audit_dir = ev.root / DATA_DIR / "state" / "audit"
     for path in sorted(audit_dir.glob("*.jsonl")) if audit_dir.is_dir() else []:
-        for line in _read_lines(path):
+        for line in text_lines(path):
             try:
                 record = json.loads(line)
             except ValueError:
@@ -339,7 +333,7 @@ def _runs(ev: Evidence) -> list[RunEvidence]:
             except (OSError, ValueError):
                 ev.problems.append(f"{path.parent.name}/{file.name}: unreadable analysis file")
         notes = []
-        for line in _read_lines(path.parent / "notes.jsonl"):
+        for line in text_lines(path.parent / "notes.jsonl"):
             try:
                 notes.append(json.loads(line))
             except ValueError:
@@ -380,7 +374,7 @@ def _audit_io(ev: Evidence) -> None:
     data = ev.root / DATA_DIR
     files = sorted((data / "state" / "audit").glob("*.jsonl")) + sorted((data / "runs").rglob("audit.jsonl"))
     for path in files:
-        for line in _read_lines(path):
+        for line in text_lines(path):
             try:
                 record = json.loads(line)
             except ValueError:
@@ -419,15 +413,15 @@ def load_evidence(session_dir: Path) -> Evidence:
     record = SessionRecord.model_validate_json((root / SESSION_FILE).read_text(encoding="utf-8"))
     ev = Evidence(root=root, record=record, scenario=load_scenario(root / SCENARIO_FILE))
     for turn in record.turns:
-        lines = _read_lines(root / turn.transcript)
-        stderr = "\n".join(_read_lines(root / turn.stderr))
+        lines = text_lines(root / turn.transcript)
+        stderr = "\n".join(text_lines(root / turn.stderr))
         ev.transcripts.append(parse_turn(record.harness, lines, turn=turn.index, stderr=stderr))
     rollout = root / ROLLOUT_FILE
     if rollout.is_file():
-        inputs, writes, contexts = parse_codex_rollout(_read_lines(rollout), ev.turn_of)
+        inputs, writes, contexts = parse_codex_rollout(text_lines(rollout), ev.turn_of)
         ev.rollout_inputs, ev.rollout_files = inputs, writes
         record.harness_info.setdefault("codex_turn_contexts", contexts)
-    for line in _read_lines(root / PROMPTS_FILE):
+    for line in text_lines(root / PROMPTS_FILE):
         try:
             prompt = json.loads(line)
         except ValueError:

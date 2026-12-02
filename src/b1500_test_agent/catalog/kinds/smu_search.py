@@ -69,12 +69,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import Field
 
+from b1500_test_agent.catalog.kinds._smu_common import Source, adc_preset, single_block, source_drive, source_envelope
 from b1500_test_agent.catalog.kinds.smu_staircase import (
     BIAS_FUNCTIONS,
     COMP_SETTINGS,
-    DEFAULT_PRESET,
-    INTEGRATION_PARAM,
-    INTEGRATION_PRESETS,
     LEVEL_SETTINGS,
     SETUP_OVERHEAD_S,
     BiasOutput,
@@ -103,14 +101,13 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import Backend, StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
-from b1500_test_agent.models.recipe import Recipe, RoleFunction, RoleSpec
+from b1500_test_agent.models.recipe import Recipe, RoleSpec
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-Source = Literal["V", "I"]
 Method = Literal["linear", "binary", "quasi_pulsed"]
 
 SEARCH_SETTING = "search"
@@ -227,20 +224,6 @@ def _flag(value: object, what: str) -> bool:
     return value
 
 
-def _source_envelope(role: str, function: RoleFunction, source: Source, levels: list[float],
-                     comp: float) -> ChannelEnvelope:
-    peak = max(abs(v) for v in levels)
-    if source == "V":
-        return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,
-                               v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function, i_start=levels[0],
-                           i_stop=levels[-1])
-
-
-def _drive(source: Source, levels: list[float], comp: float) -> float:
-    return abs(comp) if source == "V" else max(abs(v) for v in levels)
-
-
 def _pick(roles: dict[str, RoleSpec], params: dict[str, Quantity], key: str) -> list[str]:
     return [name for name, role in roles.items() if setting_value(role, key, params) is not None]
 
@@ -265,7 +248,7 @@ class SmuSearchKind:
             raise CompileError(f"{source_name}: a quasi-pulsed source (BDV) forces voltage; use sweep_v")
         bound = {name: b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
                  and b.channel is not None}
-        integration = self._integration(params)
+        integration = adc_preset(params)
         comp_name = COMP_SETTINGS[source]
         start = _number(setting_value(role, "start", params, 0.0 if method == "quasi_pulsed" else None),
                         f"{source_name}.start")
@@ -274,8 +257,8 @@ class SmuSearchKind:
         channels: dict[int, ChannelEnvelope] = {}
         sourcing = 0.0
         if source_name in bound:
-            channels[bound[source_name]] = _source_envelope(source_name, role.function, source, [start, stop], comp)
-            sourcing += _drive(source, [start, stop], comp)
+            channels[bound[source_name]] = source_envelope(source_name, role.function, source, [start, stop], comp)
+            sourcing += source_drive(source, [start, stop], comp)
         sync_name = next((n for n, r in recipe.roles.items() if r.function in SYNC_FUNCTIONS), None)
         sync: SyncSource | None = None
         if sync_name is not None and sync_name in bound:
@@ -296,10 +279,10 @@ class SmuSearchKind:
             except ValueError as exc:
                 raise CompileError(f"{sync_name}: {exc}") from None
             levels = [sync.value(start), sync.value(stop)]
-            channels[sync.channel] = _source_envelope(sync_name, sync_role.function, source, levels, sync.comp)
-            sourcing += _drive(source, levels, sync.comp)
+            channels[sync.channel] = source_envelope(sync_name, sync_role.function, source, levels, sync.comp)
+            sourcing += source_drive(source, levels, sync.comp)
         biases, grounds = self._biases(recipe, params, bound, source_name, sync_name, channels)
-        sourcing += sum(_drive(b.source, [b.level], b.comp) for b in biases)
+        sourcing += sum(source_drive(b.source, [b.level], b.comp) for b in biases)
         for name, channel in grounds:
             explicit = setting_value(recipe.roles[name], COMPLIANCE_SETTING, params)
             icomp = _number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
@@ -382,7 +365,7 @@ class SmuSearchKind:
                                 f"{name}.{LEVEL_SETTINGS[source]}")
                 comp = _number(setting_value(role, COMP_SETTINGS[source], params), f"{name}.{COMP_SETTINGS[source]}")
                 biases.append(BiasOutput(role=name, channel=bound[name], source=source, level=level, comp=comp))
-                channels[bound[name]] = _source_envelope(name, role.function, source, [level], comp)
+                channels[bound[name]] = source_envelope(name, role.function, source, [level], comp)
             else:
                 grounds.append((name, bound[name]))
         return biases, grounds
@@ -464,14 +447,6 @@ class SmuSearchKind:
         return SearchSetup(mode=flex.BINARY_SEARCH_MODE, control=control, limit=limit, repeats=repeats, **common)
 
     @staticmethod
-    def _integration(params: dict[str, Quantity]) -> Integration:
-        preset = params.get(INTEGRATION_PARAM)
-        name = DEFAULT_PRESET if preset is None else preset.value
-        if not isinstance(name, str) or name not in INTEGRATION_PRESETS:
-            raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(INTEGRATION_PRESETS)}, got {name!r}")
-        return INTEGRATION_PRESETS[name]
-
-    @staticmethod
     def _duration(program: SearchProgram) -> float:
         per_measurement = measurement_time_s(program.integration)
         if program.search is not None:
@@ -533,9 +508,7 @@ class SmuSearchKind:
             ValueError: If there is not exactly one block or it does not hold the programmed elements.
         """
         program = SearchProgram.model_validate(plan.program)
-        if len(raw.blocks) != 1:
-            raise ValueError(f"{self.kind_id} expects one data block, got {len(raw.blocks)}")
-        return pd.DataFrame(search_rows(program, raw.blocks[0]))
+        return pd.DataFrame(search_rows(program, single_block(raw, self.kind_id)))
 
 
 def _target_sign(recipe: Recipe, params: dict[str, Quantity], source_name: str, monitor_name: str, start: float,

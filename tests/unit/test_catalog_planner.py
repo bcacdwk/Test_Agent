@@ -11,8 +11,13 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent.catalog.kinds import SmuStaircaseKind, StaircaseProgram, SystemKind
-from b1500_test_agent.catalog.kinds.smu_staircase import INTEGRATION_PRESETS, measurement_time_s
+from b1500_test_agent.catalog.kinds._smu_common import INTEGRATION_PRESETS
+from b1500_test_agent.catalog.kinds.smu_staircase import (
+    SmuStaircaseKind,
+    StaircaseProgram,
+    measurement_time_s,
+)
+from b1500_test_agent.catalog.kinds.system import SystemKind
 from b1500_test_agent.catalog.planner import (
     Planner,
     PlanStore,

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import CmuMeasureKind, CmuProgram
+from b1500_test_agent.catalog.kinds.cmu_measure import CmuMeasureKind, CmuProgram
 from b1500_test_agent.catalog.kinds.cmu_variants import (
     ct_blocks,
     frequency_resolution_hz,

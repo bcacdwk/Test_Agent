@@ -32,8 +32,11 @@ usage errors.
   corpus) and ``manual build [--src DIR] [--check]``
 
 Modules: ``core`` (the root ``app``, operator, human-only and installation commands, shared plumbing), ``dev`` (the
-``dev`` group), ``manual`` (the ``manual`` group), ``config`` (the ``config`` group) and ``bringup`` (the ``bringup``
-group). The console script ``b1500`` is ``main`` of this package.
+``dev`` group's commands), ``manual`` (the ``manual`` group), ``config`` (the ``config`` group) and ``bringup`` (the
+``bringup`` group). The console script ``b1500`` is ``main`` of this package. The ``dev`` group is a ``LazyGroup``: its
+module, and through it the maintainer tooling of ``devtools/`` (acceptance runner, graders, qualify ladder, skill
+lint), is imported only when a ``dev`` command is looked up or listed, so the operator commands and the MCP server
+never load it.
 
 ``run --confirm`` re-validates the plan, prints its summary and asks y/N on an interactive terminal only; without
 a TTY it exits non-zero and runs nothing (UX only: the harness tool confirmation is the approval, blueprint 4.3).
@@ -42,16 +45,52 @@ The run manifest records ``confirmed_via: cli --confirm``.
 
 from __future__ import annotations
 
+import importlib
+from typing import Any, ClassVar
+
+import typer
+from typer.core import TyperGroup
+
 from b1500_test_agent.adapters.cli.bringup import bringup_app
 from b1500_test_agent.adapters.cli.config import config_app
 from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, TOOL_COMMANDS, app
-from b1500_test_agent.adapters.cli.dev import dev_app
 from b1500_test_agent.adapters.cli.manual import manual_app
 from b1500_test_agent.adapters.streams import safe_streams
 
+
+class LazyGroup(TyperGroup):
+    """A command group whose subcommands are those of the Typer app ``target`` (``"module:attribute"``), imported
+    the first time a subcommand is looked up or listed (running one, ``--help``, a typo's suggestions). The group's
+    own help and ``no_args_is_help`` come from the Typer that registers it."""
+
+    target: ClassVar[str] = ""
+    _loaded = False
+
+    def _load(self) -> None:
+        if not self._loaded:
+            module, attribute = self.target.split(":")
+            self.commands.update(typer.main.get_group(getattr(importlib.import_module(module), attribute)).commands)
+            self._loaded = True
+
+    def list_commands(self, ctx: Any) -> list[str]:
+        self._load()
+        return super().list_commands(ctx)
+
+    def get_command(self, ctx: Any, cmd_name: str) -> Any:
+        self._load()
+        return super().get_command(ctx, cmd_name)
+
+
+class DevGroup(LazyGroup):
+    """``b1500 dev``: the commands of ``adapters/cli/dev.py``."""
+
+    target = "b1500_test_agent.adapters.cli.dev:dev_app"
+
+
 app.add_typer(config_app, name="config")
 app.add_typer(bringup_app, name="bringup")
-app.add_typer(dev_app, name="dev")
+app.add_typer(typer.Typer(cls=DevGroup, help="Developer tools (never needed for lab operation).", no_args_is_help=True),
+              name="dev")
 app.add_typer(manual_app, name="manual")
 
 __all__ = ["DEFAULT_MCP_APP_SPEC", "TOOL_COMMANDS", "app", "main"]

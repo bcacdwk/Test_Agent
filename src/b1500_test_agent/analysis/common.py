@@ -3,6 +3,19 @@ refusal gate, default column choice, interpolation, the noise-floor test and res
 
 The rules every method follows are written once, in the ``mosfet.py`` module docstring ("Trust and refusal"); this
 module implements them so that every method applies them identically.
+
+**Limited rows in a fit window** (knowledge ``06``: ``max_limited_fraction_in_fit``, recipe default 0.05). A method
+that fits its value over a window of its analysed rows (a least-squares line or model, a derivative stencil) reports
+that window and warns, through ``Rows.limited_warning``, when more of the rows whose x lies inside it are limited
+(``C``/``T``) than the trust policy's ``max_limited_fraction_in_fit`` allows. The limited rows never entered the fit,
+so the value stands, but it rests on fewer points than the window held (typically a compliance stretch). The window
+methods: ``vth_linear_extrapolation``, ``vth_max_gm``, ``subthreshold_swing``, ``gm_max``, ``output_metrics``
+(``ron``, ``gds``), ``resistance`` and ``kelvin_resistance`` (their fitted line), ``diode_fit``, ``charge_pumping``,
+``compact_model_fit``, ``export_spice_netlist`` (a fitted model) and ``sampling_summary`` (``fit: stretched_exp``).
+Interpolated crossings (constant-current Vth, Vf, Vd_sat), spot readings and fits over per-read or per-cycle values
+(stress, NVM, PUND) have no fit window of rows; their per-read values carry the warnings of the method that made them.
+MFCMU readings carry no compliance letter (``C``/``T`` never occur) and the QSCV recipe treats them as untrusted, so
+the capacitance methods have no limited rows to count.
 """
 
 from __future__ import annotations
@@ -154,6 +167,8 @@ class Rows:
     ok: np.ndarray
     compliance_at: int | None = None
     """Position (in ``rows``) of the first row with a compliance letter on any measured column, if any."""
+    max_limited: float = QualityCriteria().max_limited_fraction_in_fit
+    """``max_limited_fraction_in_fit`` of the trust policy the rows were judged with (``max_limited_fraction``)."""
 
     @property
     def xs(self) -> np.ndarray:
@@ -206,15 +221,20 @@ class Rows:
     def excluded(self) -> dict[str, int]:
         return excluded_counts(self.reasons)
 
-    def limited_warning(self, low: float, high: float, max_fraction: float) -> str | None:
-        """Warning when more rows inside ``[low, high]`` of ``x`` are limited than ``max_fraction`` allows."""
-        inside = self.rows[self.x].between(low, high).to_numpy()
+    def limited_warning(self, window: Sequence[float] | np.ndarray) -> list[str]:
+        """The fit-window rule (module docstring): ``[warning]`` when more of the rows whose ``x`` lies inside
+        ``[min(window), max(window)]`` (``window``: the x values a fit used) are limited (``C``/``T``) than
+        ``max_limited`` allows, else ``[]``."""
+        values = np.asarray(window, dtype=float)
+        if values.size == 0:
+            return []
+        inside = self.rows[self.x].between(float(np.min(values)), float(np.max(values))).to_numpy()
         total = int(inside.sum())
         limited = int(((self.levels == "limited").to_numpy() & inside).sum())
-        if total and limited / total > max_fraction:
-            return (f"{limited} of {total} points inside the window are limited (C/T), above "
-                    f"max_limited_fraction_in_fit {max_fraction:g}.")
-        return None
+        if total and limited / total > self.max_limited:
+            return [(f"{limited} of {total} points inside the window are limited (C/T), above "
+                     f"max_limited_fraction_in_fit {self.max_limited:g}.")]
+        return []
 
 
 def analysed_rows(d: RunData, x: str, y: str, policy: TrustPolicy, *, segment: Segment | None = "fwd",
@@ -238,7 +258,8 @@ def analysed_rows(d: RunData, x: str, y: str, policy: TrustPolicy, *, segment: S
     if abort_aware:
         reasons = reasons.where(~aborted_rows(rows, measured), "aborted")
     ok = (levels == "ok").to_numpy() & finite_xy
-    return Rows(rows=rows, x=x, y=y, levels=levels, reasons=reasons, ok=ok, compliance_at=first)
+    return Rows(rows=rows, x=x, y=y, levels=levels, reasons=reasons, ok=ok, compliance_at=first,
+                max_limited=max_limited_fraction(policy))
 
 
 def first_compliance(r: Rows) -> tuple[float, float] | None:

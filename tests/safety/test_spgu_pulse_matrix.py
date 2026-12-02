@@ -28,7 +28,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import SpguPulseKind
+from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.driver.errors import DriverError, RouteNotVerified
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import PlanRecord

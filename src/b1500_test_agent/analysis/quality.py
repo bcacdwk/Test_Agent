@@ -121,15 +121,6 @@ def noise_problem(values: np.ndarray, sigma: float | None = None) -> str | None:
     return None
 
 
-def column_noise(
-    d: RunData, column: str, policy: TrustPolicy | None = None
-) -> tuple[float | None, float | None]:
-    """``(sigma, snr)`` of a measured column over its ``ok`` points, second differences taken within each segment
-    in acquisition order (``snr`` 0 when the noise is not estimable, see ``signal_to_noise``)."""
-    sigma, values = _column_values(d, column, policy)
-    return sigma, signal_to_noise(values, sigma)
-
-
 def _column_values(d: RunData, column: str, policy: TrustPolicy | None) -> tuple[float | None, np.ndarray]:
     policy = policy if policy is not None else TrustPolicy()
     pooled: list[np.ndarray] = []

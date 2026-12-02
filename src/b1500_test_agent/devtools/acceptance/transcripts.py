@@ -41,6 +41,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -207,6 +208,21 @@ class TurnTranscript(BaseModel):
 
 
 # -- helpers ---------------------------------------------------------------------------------------------------------
+
+
+def text_lines(path: Path) -> list[str]:
+    """The lines of a session file (a transcript, its stderr, a Codex rollout, the server's audit, notes or prompts):
+    universal newlines (``\\n``, ``\\r\\n``, ``\\r``), undecodable bytes replaced; ``[]`` when the file does not
+    exist. ``str.splitlines`` also splits at U+2028, U+2029 and U+0085, which JSON written without ASCII escaping
+    (Claude Code, Codex, the server's audit) keeps raw inside a string: one event would become two broken lines."""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return []
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _json_lines(lines: Iterable[str], errors: list[str]) -> list[dict[str, Any]]:

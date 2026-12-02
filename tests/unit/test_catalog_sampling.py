@@ -11,8 +11,15 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis.dataset import validate_table, with_trust
-from b1500_test_agent.catalog.kinds import SamplingProgram, SmuSamplingKind, default_kinds
-from b1500_test_agent.catalog.kinds.smu_sampling import SEGMENT_S, Block, _Rows, log_indices
+from b1500_test_agent.catalog.kinds import default_kinds
+from b1500_test_agent.catalog.kinds.smu_sampling import (
+    SEGMENT_S,
+    Block,
+    SamplingProgram,
+    SmuSamplingKind,
+    _Rows,
+    log_indices,
+)
 from b1500_test_agent.catalog.planner import Planner, bind_roles, resolve_params
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError, RawAcquisition

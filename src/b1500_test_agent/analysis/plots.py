@@ -2,7 +2,9 @@
 
 Never imports ``matplotlib.pyplot`` and never switches the global backend: figures are built with
 ``matplotlib.figure.Figure`` and rendered by ``FigureCanvasAgg``, so plotting works without a display (CI, lab PC
-services, Windows) and does not disturb an interactive session of the caller.
+services, Windows) and does not disturb an interactive session of the caller. matplotlib is imported by
+``new_figure``, the first time a figure is made: importing the analysis package (every server and CLI start) does not
+load it.
 
 ``plot_iv`` (definition; the source of knowledge file ``06-analysis-extraction.md``): one figure per scale
 (``linear``: I against V; ``log``: |I| on a log axis; ``both`` = the two), one panel per measured current column
@@ -22,17 +24,18 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
 from pydantic import ConfigDict, validate_call
 
 from b1500_test_agent.analysis.common import trust_policy, varying_sources
 from b1500_test_agent.analysis.dataset import SEGMENT, RunData, trust_levels, work_dir_for
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import TrustPolicy
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 PlotScale = Literal["linear", "log", "both"]
 INVALID_ABOVE = 1e90
@@ -43,7 +46,10 @@ _CALL_CONFIG = ConfigDict(arbitrary_types_allowed=True)
 
 
 def new_figure(*, width_in: float = 6.0, height_in: float = 4.0, dpi: int = 120) -> Figure:
-    """A figure attached to an Agg canvas (``fig.add_subplot()`` to draw)."""
+    """A figure attached to an Agg canvas (``fig.add_subplot()`` to draw); imports matplotlib on first use."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
     figure = Figure(figsize=(width_in, height_in), dpi=dpi, layout="constrained")
     FigureCanvasAgg(figure)
     return figure

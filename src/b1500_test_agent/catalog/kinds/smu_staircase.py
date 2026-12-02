@@ -68,7 +68,15 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 import pandas as pd
 from pydantic import Field
 
-from b1500_test_agent.catalog.kinds.ranging import RangeSetting, limited_range
+from b1500_test_agent.catalog.kinds._smu_common import (
+    Source,
+    adc_preset,
+    current_ranges,
+    single_block,
+    source_drive,
+    source_envelope,
+)
+from b1500_test_agent.catalog.kinds.ranging import RangeSetting
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock, StaircaseSetup, SweepSource
@@ -77,14 +85,12 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import Backend, ErrorCode, StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration, SweepTiming
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
-from b1500_test_agent.models.recipe import Recipe, RoleFunction, RoleSpec
+from b1500_test_agent.models.recipe import Recipe, RoleSpec
 from b1500_test_agent.models.station import InstrumentError, StationProfile
 from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING, VOLTAGE_COMPLIANCE_SETTING, interlock_errors
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
-
-Source = Literal["V", "I"]
 
 SWEEP_FUNCTIONS: dict[str, Source] = {"sweep_v": "V", "sweep_i": "I"}
 """Sweep role functions and what they force (``WV``/``WI``; further sweep roles: ``WNX``)."""
@@ -112,19 +118,6 @@ PRIMARY_ONLY_SETTINGS = ("points", "mode", "scale", "hold", "delay")
 
 MAX_SWEEP_ROLES = 10
 """Sweep sources of one multi-channel sweep: the primary plus ``WNX`` N = 2 to 10 (PG p557 (4-239))."""
-
-INTEGRATION_PARAM = "integration"
-"""Recipe parameter that selects the ADC preset (enum ``short``/``medium``/``long``)."""
-
-DEFAULT_PRESET = "medium"
-
-INTEGRATION_PRESETS: dict[str, Integration] = {
-    "short": Integration(adc="high_speed", mode="auto", n=1),
-    "medium": Integration(adc="high_speed", mode="plc", n=1),
-    "long": Integration(adc="high_speed", mode="plc", n=16),
-}
-"""ADC presets (``AAD``/``AIT``, PG PDF 351, 356-359): high-speed ADC, auto N=1 (fastest, noisiest); 1 power-line
-cycle; 16 power-line cycles. The high-speed ADC exists on every SMU type, so presets never depend on the module."""
 
 DATA_FORMAT = (1, 1)
 """``FMT 1,1``: ASCII with header, plus the sweep source value of each step (PG PDF 436-438)."""
@@ -260,25 +253,6 @@ def _choice(value: object, choices: tuple[str, ...], what: str) -> str:
 
 def _norm(channel: int) -> int:
     return channel * 100 + 1 if channel <= 10 else channel
-
-
-def _source_envelope(role: str, function: RoleFunction, source: Source, levels: list[float],
-                     comp: float) -> ChannelEnvelope:
-    """The envelope of a sourcing role: a voltage source bounds |V| by its levels and |I| by its compliance (and shows
-    its first/last level); a current source bounds |I| by its levels and |V| by its compliance (and shows its
-    first/last level)."""
-    peak = max(abs(v) for v in levels)
-    if source == "V":
-        return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,
-                               v_start=levels[0], v_stop=levels[-1])
-    return ChannelEnvelope(role=role, max_abs_v=abs(comp), max_abs_i=peak, function=function, i_start=levels[0],
-                           i_stop=levels[-1])
-
-
-def _drive(source: Source, levels: list[float], comp: float) -> float:
-    """The most current a sourcing role can push into the DUT: its current compliance (voltage source) or its largest
-    forced current (current source); a grounded SMU returns at most the sum."""
-    return abs(comp) if source == "V" else max(abs(v) for v in levels)
 
 
 def measurement_time_s(integration: Integration) -> float:
@@ -451,7 +425,7 @@ class SmuStaircaseKind:
                 station: StationProfile) -> CompiledKindPlan:
         """Envelope, estimate, FLEX preview and program; see the module docstring for the role semantics."""
         sweeps, syncs = self._check_roles(recipe)
-        integration = self._integration(params)
+        integration = adc_preset(params)
         primary = sweeps[0]
         primary_source = SWEEP_FUNCTIONS[recipe.roles[primary].function]
         channels: dict[int, ChannelEnvelope] = {}
@@ -469,23 +443,23 @@ class SmuStaircaseKind:
             if name == primary:
                 sweep_setup = self._primary(name, role, params, channel)
                 levels = [sweep_setup.start, sweep_setup.stop]
-                channels[channel] = _source_envelope(name, function, sweep_setup.source, levels, sweep_setup.comp)
-                sourcing += _drive(sweep_setup.source, levels, sweep_setup.comp)
+                channels[channel] = source_envelope(name, function, sweep_setup.source, levels, sweep_setup.comp)
+                sourcing += source_drive(sweep_setup.source, levels, sweep_setup.comp)
             elif function in SWEEP_FUNCTIONS or function in SYNC_FUNCTIONS:
                 source = SWEEP_FUNCTIONS.get(function) or SYNC_FUNCTIONS[function]
                 follower = self._follower(name, role, params, channel, source, recipe.roles[primary], primary)
                 followers.append((name, follower))
-                channels[channel] = _source_envelope(name, function, source, [follower.start, follower.stop],
+                channels[channel] = source_envelope(name, function, source, [follower.start, follower.stop],
                                                      follower.comp)
-                sourcing += _drive(source, [follower.start, follower.stop], follower.comp)
+                sourcing += source_drive(source, [follower.start, follower.stop], follower.comp)
             elif function in BIAS_FUNCTIONS:
                 source = BIAS_FUNCTIONS[function]
                 level = _number(setting_value(role, LEVEL_SETTINGS[source], params),
                                 f"{name}.{LEVEL_SETTINGS[source]}")
                 comp = _number(setting_value(role, COMP_SETTINGS[source], params), f"{name}.{COMP_SETTINGS[source]}")
                 biases.append(BiasOutput(role=name, channel=channel, source=source, level=level, comp=comp))
-                channels[channel] = _source_envelope(name, function, source, [level], comp)
-                sourcing += _drive(source, [level], comp)
+                channels[channel] = source_envelope(name, function, source, [level], comp)
+                sourcing += source_drive(source, [level], comp)
             else:  # ground or measure_only on an SMU: 0 V
                 grounds.append((name, channel, role))
         for name, channel, role in grounds:
@@ -529,29 +503,11 @@ class SmuStaircaseKind:
             measure=measure,
             source_columns={b.column: b.level for b in biases
                             if recipe.roles[b.role].function in BIAS_FUNCTIONS and b.column not in measured},
-            ranges=self._ranges(recipe, params, binding, measure),
+            ranges=current_ranges(recipe, params, binding, measure),
         )
         estimate = Estimate(points=program.steps, duration_s=self._duration(program))
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self.preview(program),
                                 program=program.dump())
-
-    @staticmethod
-    def _ranges(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
-                measure: list[MeasureColumn]) -> list[RangeSetting]:
-        """``RI`` limited auto ranging of the current-measuring roles with ``irange``/``asu_1pa`` (``ranging.py``)."""
-        measures_i = {m.role for m in measure if m.quantity == "I"}
-        found: list[RangeSetting] = []
-        for name, role in recipe.roles.items():
-            bound = binding.roles.get(name)
-            if bound is None or bound.channel is None:
-                continue
-            ranged = limited_range(name, role, params, bound)
-            if ranged is None:
-                continue
-            if name not in measures_i:
-                raise CompileError(f"role {name} sets a current measurement range but does not measure I")
-            found.append(ranged)
-        return found
 
     def _check_roles(self, recipe: Recipe) -> tuple[list[str], list[str]]:
         """Sweep and synchronous role names (recipe order) after the role-function checks (CompileError)."""
@@ -626,14 +582,6 @@ class SmuStaircaseKind:
         except ValueError as exc:
             raise CompileError(f"{name}: {exc}") from None
 
-    @staticmethod
-    def _integration(params: dict[str, Quantity]) -> Integration:
-        preset = params.get(INTEGRATION_PARAM)
-        name = DEFAULT_PRESET if preset is None else preset.value
-        if not isinstance(name, str) or name not in INTEGRATION_PRESETS:
-            raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(INTEGRATION_PRESETS)}, got {name!r}")
-        return INTEGRATION_PRESETS[name]
-
     def _measure(self, recipe: Recipe, binding: ChannelBinding, sweep_role: str) -> list[MeasureColumn]:
         order = [sweep_role, *(name for name in recipe.roles if name != sweep_role)]
         measure: list[MeasureColumn] = []
@@ -698,6 +646,4 @@ class SmuStaircaseKind:
                 programmed order.
         """
         program = StaircaseProgram.model_validate(plan.program)
-        if len(raw.blocks) != 1:
-            raise ValueError(f"{self.kind_id} expects one data block, got {len(raw.blocks)}")
-        return pd.DataFrame(staircase_rows(program, raw.blocks[0]))
+        return pd.DataFrame(staircase_rows(program, single_block(raw, self.kind_id)))

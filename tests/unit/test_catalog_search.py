@@ -9,8 +9,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import SearchProgram, SmuSearchKind
-from b1500_test_agent.catalog.kinds.smu_search import search_result, search_rows
+from b1500_test_agent.catalog.kinds.smu_search import SearchProgram, SmuSearchKind, search_result, search_rows
 from b1500_test_agent.catalog.planner import bind_roles, resolve_params
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import SpguPulseKind
+from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.helpers import REPO_ROOT, World

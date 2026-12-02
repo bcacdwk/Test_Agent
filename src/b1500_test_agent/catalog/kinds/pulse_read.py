@@ -111,11 +111,13 @@ from b1500_test_agent.catalog.kinds.pulse_schedules import (
     ReadStep,
     Schedule,
     build_steps,
+    param_choice,
     parse_schedule,
+    settle_chunk_count,
+    settle_wait_segments,
 )
 from b1500_test_agent.catalog.kinds.pulse_sources import (
     FLEX_SOURCES,
-    WAIT_SEGMENT_S,
     CompiledSource,
     FlexSourceKind,
     OpName,
@@ -231,15 +233,12 @@ class PulseReadProgram(StrictModel):
 
     @property
     def settle_chunks(self) -> int:
-        """Checkpoint units of one settle wait (one per ``WAIT_SEGMENT_S``; none without a wait)."""
-        return math.ceil(self.settle_s / WAIT_SEGMENT_S - 1e-9) if self.settle_s > 0 else 0
+        """Checkpoint units of one settle wait (``pulse_schedules.settle_chunk_count``)."""
+        return settle_chunk_count(self.settle_s)
 
     def settle_segments(self) -> list[float]:
-        """The settle wait cut into segments of at most ``WAIT_SEGMENT_S`` (one checkpoint after each)."""
-        count = self.settle_chunks
-        if not count:
-            return []
-        return [WAIT_SEGMENT_S] * (count - 1) + [round(self.settle_s - WAIT_SEGMENT_S * (count - 1), 9)]
+        """The settle wait in checkpoint segments (``pulse_schedules.settle_wait_segments``)."""
+        return settle_wait_segments(self.settle_s)
 
     @property
     def reads(self) -> int:
@@ -280,13 +279,6 @@ def _number(value: object, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise CompileError(f"{what} must be a finite number, got {value!r}")
     return float(value)
-
-
-def _choice(params: dict[str, Quantity], name: str, choices: Sequence[str], default: str) -> str:
-    value = _param(params, name, default)
-    if value not in choices:
-        raise CompileError(f"{name} must be one of {list(choices)}, got {value!r}")
-    return str(value)
 
 
 def _sub_binding(binding: ChannelBinding, names: Sequence[str]) -> ChannelBinding:
@@ -386,7 +378,7 @@ class PulseReadKind:
         plan = parse_schedule(params, source=source.family)
         sweeps = [n for n in reads if recipe.roles[n].function == "sweep_v"]
         sweeps += [pulse_role] if smu_source and "start" in spec.settings else []
-        read_kind = _choice(params, READ_KIND_PARAM, READ_KINDS, "staircase" if sweeps else "spot")
+        read_kind = param_choice(params, READ_KIND_PARAM, READ_KINDS, "staircase" if sweeps else "spot")
         if read_kind == "wgfmu":
             raise CompileError(f"{READ_KIND_PARAM} wgfmu reads inside the WGFMU source's library phase: pulse with a "
                                f"wgfmu role (pulse role {pulse_role} is {spec.function}); SMU reads are staircase or "

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import SearchProgram, SmuSearchKind
+from b1500_test_agent.catalog.kinds.smu_search import SearchProgram, SmuSearchKind
 from b1500_test_agent.catalog.kinds.smu_staircase import AcquisitionError
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry

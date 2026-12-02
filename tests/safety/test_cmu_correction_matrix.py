@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import CmuCorrectionKind
+from b1500_test_agent.catalog.kinds.cmu_correction import CmuCorrectionKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import RawAcquisition

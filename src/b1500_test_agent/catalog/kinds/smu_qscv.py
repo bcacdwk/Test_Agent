@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from pydantic import Field
 
+from b1500_test_agent.catalog.kinds._smu_common import single_block
 from b1500_test_agent.catalog.kinds.smu_staircase import (
     SETUP_OVERHEAD_S,
     AcquisitionError,
@@ -419,9 +420,7 @@ class SmuQscvKind:
             ValueError: If there is not exactly one block or it does not hold the programmed elements.
         """
         program = QscvProgram.model_validate(plan.program)
-        if len(raw.blocks) != 1:
-            raise ValueError(f"{self.kind_id} expects one data block, got {len(raw.blocks)}")
-        return pd.DataFrame(qscv_rows(program, raw.blocks[0]))
+        return pd.DataFrame(qscv_rows(program, single_block(raw, self.kind_id)))
 
 
 def qscv_result(program: QscvProgram, block: RawBlock) -> dict[str, Any]:

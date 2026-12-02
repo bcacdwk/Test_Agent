@@ -84,8 +84,10 @@ from pydantic import ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import (
     Results,
+    Rows,
     excluded_counts,
     line_fit,
+    max_limited_fraction,
     policy_params,
     trust_policy,
     window_of,
@@ -504,6 +506,9 @@ def sampling_summary(
                             "constrained; sample longer.")
         if not BETA_GRID[0] + 0.01 < p["beta"] < BETA_GRID[1] - 0.01:
             warnings.append(f"beta {p['beta']:.3g} sits at the edge of the searched range {list(BETA_GRID)}.")
+        window_rows = Rows(rows=d.table, x=T_S, y=y, levels=levels, reasons=reasons, ok=usable,
+                           max_limited=max_limited_fraction(policy))
+        warnings += window_rows.limited_warning(ts)
         details = {"y0": p["y0"], "y_inf": p["y_inf"], "r2": p["r2"], "rms": p["rms"], "tau_se": p["tau_se"],
                    "beta_se": p["beta_se"]}
         results += [out.ok("tau", p["tau"], "s", fit=details, warnings=warnings, **common),

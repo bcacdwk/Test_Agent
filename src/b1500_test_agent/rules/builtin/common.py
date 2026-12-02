@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from b1500_test_agent.driver.modules import module_spec
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.pads import GNDU, Node, node, pad_nodes
-from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope
+from b1500_test_agent.models.plan import ChannelEnvelope
 from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V, DutTerminal
 from b1500_test_agent.models.recipe import ParamSpec, RoleSpec, file_param_origin
 from b1500_test_agent.models.routing import Route
@@ -94,15 +94,6 @@ def who(env_entry: ChannelEnvelope, channel: int) -> str:
 
 def module_index(ctx: RuleContext, module: ModuleSlot) -> int:
     return ctx.station.modules.index(module)
-
-
-def binding_of(ctx: RuleContext, channel: int) -> tuple[str, BoundChannel] | None:
-    """``(role, binding)`` of the role whose envelope entry is on ``channel`` (``None`` when unbound)."""
-    entry = channel_envelope(ctx, channel)
-    if entry is None:
-        return None
-    bound = ctx.plan.binding.roles.get(entry.role)
-    return None if bound is None else (entry.role, bound)
 
 
 def role_function(ctx: RuleContext, role: str, entry: ChannelEnvelope | None = None) -> str | None:

@@ -10,6 +10,9 @@ What must hold:
 - **The request lands in the run's own state folder** even after ``settings.paths.data_root`` changed while it ran,
   and the shutdown never runs on the new folder's lock while this process's run still holds the instrument
   (A:R-6, repro r8).
+- **A run of this process that ends while the shutdown looks at it stays this process's run**: named by its own
+  result (cancelled), with its own stop request only, never waited for as another process's run in the current data
+  folder nor called "not archived yet" (the shutdown reads this process's run once).
 - **``b1500 fault clear`` wipes only the latch it read** (A:K-5): the clear runs in the same hold of the instrument
   lock as its verified shutdown (no transaction of the resource in between) and removes the latch only while it is
   the one read first; a latch set or replaced meanwhile survives, and a corrupt latch can still be cleared.
@@ -20,8 +23,10 @@ within one checkpoint" is checked deterministically: the run stops exactly at ``
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -30,13 +35,14 @@ import pytest
 import yaml
 
 import b1500_test_agent.service.shutdown as shutdown_module
+from b1500_test_agent.catalog.executor import Executor
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.fsio import remove_file
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import LockHolder, RunManifest
 from b1500_test_agent.paths import ENV_CONFIG_DIR, Paths
 from b1500_test_agent.service import B1500Admin, B1500Service
-from b1500_test_agent.session import FaultLatch, InstrumentBusy, InstrumentLock, Transaction
+from b1500_test_agent.session import FaultLatch, InstrumentBusy, InstrumentLock, RunJob, Runner, Transaction
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from tests.integration.async_helpers import (
     HOLD_S,
@@ -222,6 +228,96 @@ def test_the_shutdown_never_runs_beside_this_processs_run_that_has_not_stopped(
     again = service.safe_shutdown("stop the stuck run")
     assert again.ok and again.cleanup is not None and again.cleanup.verified == "sim_state"
     assert not abort_files(old / "state")
+
+
+# -- a run of this process that ends while the shutdown looks at it ----------------------------------------------------
+
+
+RUN_LOOKS: tuple[tuple[type, str], ...] = (
+    (Runner, "local"), (Runner, "active"), (Runner, "last"), (Executor, "active_run"))
+"""Every way to look at the running runs: this process's run (``Runner``), any process's run (``active_run``)."""
+
+
+def end_the_run_at_the_shutdowns_first_look(monkeypatch: pytest.MonkeyPatch, job: RunJob,
+                                            go: threading.Event) -> list[str]:
+    """Once the shutdown body runs (after ``stop_own_run`` wrote the stop request, under the service lock), the first
+    look that the shutdown module itself takes at the running runs (``RUN_LOOKS``; the executor's own reads, such as
+    its session rebuild for a new data folder, do not count) while ``job`` still runs returns what it read then, but
+    only once ``job`` has ended: ``go`` lets the run leave its held checkpoint, where it honours the request, and the
+    look waits for the worker to finish (cleanup and archive included). The run thus ends between that look and
+    whatever the shutdown reads or does next, every time. Returns the look that did it (one name once it happened)."""
+    armed = threading.Event()
+    fired: list[str] = []
+    body = shutdown_module.safe_shutdown
+
+    def shutdown_body(*args: Any, **kwargs: Any) -> Any:
+        armed.set()
+        return body(*args, **kwargs)
+
+    def hooked(name: str, read: Callable[..., Any]) -> Callable[..., Any]:
+        def look(self: Any, *args: Any, **kwargs: Any) -> Any:
+            value = read(self, *args, **kwargs)
+            caller = sys._getframe(1).f_globals.get("__name__")
+            if armed.is_set() and not fired and not job.done and caller == shutdown_module.__name__:
+                fired.append(name)
+                go.set()
+                job.wait(30)
+            return value
+        return look
+
+    monkeypatch.setattr(shutdown_module, "safe_shutdown", shutdown_body)
+    for owner, attr in RUN_LOOKS:
+        monkeypatch.setattr(owner, attr, hooked(f"{owner.__name__}.{attr}", getattr(owner, attr)))
+    return fired
+
+
+def stop_requests(*folders: Path) -> list[AuditEvent]:
+    """The ``abort_requested`` events written anywhere under ``folders`` (daily audit files and run folders)."""
+    events: list[AuditEvent] = []
+    for folder in folders:
+        for path in sorted(folder.rglob("*.jsonl")):
+            if path.name not in ("index.jsonl", "notes.jsonl"):
+                events += [AuditEvent.from_json_line(line)
+                           for line in path.read_text(encoding="utf-8").splitlines() if line]
+    return [e for e in events if e.ev == "abort_requested"]
+
+
+@pytest.mark.parametrize("data_root", ["kept", "moved"])
+def test_a_run_of_this_process_that_ends_while_the_shutdown_looks_is_named_by_its_own_result(
+        world: World, monkeypatch: pytest.MonkeyPatch, data_root: str) -> None:
+    """This process's asynchronous run still runs when the shutdown body first looks at the running runs and has ended
+    right after that look (cancelled by the request ``stop_own_run`` wrote into its own abort file, archived in its
+    own folder). It is still this process's run: named cancelled from its own result, with its own request as the
+    only one (no second request and ``abort_requested`` line as for another process's run); after a data-root change
+    the shutdown neither waits for its archive in the new folder, where it never appears, nor calls it "not archived
+    yet"."""
+    timed_world(world)
+    service = settings_paths_service(world)
+    old, new = world.root / "data", world.root / "data2"
+    go = threading.Event()
+    reached = hold_at(monkeypatch, 2, until=go.is_set)
+    started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
+    assert started.outcome == "running"
+    run_id = started.run_id or ""
+    job = service.executor.runner.last()
+    assert job is not None and job.run_id == run_id
+    assert reached.wait(30)
+    fired = end_the_run_at_the_shutdowns_first_look(monkeypatch, job, go)
+    if data_root == "moved":
+        move_data_root(world, "data2")
+    result = service.safe_shutdown("stop the run")
+    assert len(fired) == 1  # the run was running at the shutdown's first look and had ended right after it
+    manifest = manifest_in(old / "runs", run_id)
+    assert manifest is not None and manifest.outcome == "cancelled" and "stop the run" in manifest.message
+    assert result.ok and result.cancelled_run == run_id, result.message
+    assert f"cancelled run {run_id} (2/" in result.message and "(cancelled, cleanup sim_state)" in result.message
+    assert "not archived yet" not in result.message
+    assert result.cleanup is not None and result.cleanup.verified == "sim_state"
+    events = stop_requests(old, new)
+    assert len(events) == 1 and events[0].data is not None, [e.data for e in events]
+    assert job.stop_request is not None and events[0].data["request"] == job.stop_request.id
+    assert events[0].data["target"] == run_id
+    assert not abort_files(old / "state") and not abort_files(new / "state")
 
 
 # -- K-5: the fault clear wipes only the latch it read ----------------------------------------------------------------

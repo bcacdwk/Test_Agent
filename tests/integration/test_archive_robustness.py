@@ -440,12 +440,34 @@ def test_every_entry_carries_its_runs_own_backend(world: World) -> None:
 # -- shared line files (T75: R8-7; the WP30.26 handoff) ----------------------------------------------------------------
 
 
-def test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line(tmp_path: Path) -> None:
+def test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every event is one line, appended while the sink holds its file lock ``<audit_dir>/append.lock``. The lock is
+    checked by what it guards, not by its file (``filelock`` deletes the lock file on release on Windows and keeps
+    it on POSIX): a spy on the lock notes the daily file's size when each hold begins and ends, so every byte must
+    have been written inside a hold of that lock."""
     sink = DailyAuditSink(tmp_path / "audit")
     now = datetime.now(UTC)
     path = sink.path_for(now)
     path.parent.mkdir(parents=True)
-    path.write_bytes(b'{"ts":"2026-12-02T00:00:00Z","ev":"tool_call","da')  # a writer killed mid-line
+    torn = b'{"ts":"2026-12-02T00:00:00Z","ev":"tool_call","da'
+    path.write_bytes(torn)  # a writer killed mid-line
+    holds: list[tuple[Path, int, int]] = []  # (lock file, daily file size when the hold began, when it ended)
+    began: list[int] = []
+    real = filelock.FileLock
+
+    class SpyLock(real):  # type: ignore[misc, valid-type]
+        def acquire(self, *args: Any, **kwargs: Any) -> Any:
+            proxy = super().acquire(*args, **kwargs)
+            began.append(path.stat().st_size)
+            return proxy
+
+        def release(self, *args: Any, **kwargs: Any) -> None:
+            if self.is_locked:  # not the no-op release of a lock already let go (its finalizer)
+                holds.append((Path(self.lock_file), began.pop(), path.stat().st_size))
+            super().release(*args, **kwargs)
+
+    monkeypatch.setattr(filelock, "FileLock", SpyLock)
     sink.emit(AuditEvent.now("tool_call", "sim", data={"tool": "station_status"}))
     with sink.held():  # a shared sink keeps nothing open: every event is one locked append
         sink.emit(AuditEvent.now("tool_call", "sim", data={"tool": "list_runs"}))
@@ -455,7 +477,10 @@ def test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line(tmp_
     assert [AuditEvent.from_json_line(line.decode()).data for line in lines[1:3]] == [
         {"tool": "station_status"}, {"tool": "list_runs"}]
     assert not held_open
-    assert (tmp_path / "audit" / "append.lock").exists()
+    assert [lock for lock, _, _ in holds] == [sink.audit_dir / "append.lock"] * 2, holds  # one hold per event
+    (first_began, first_ended), (second_began, second_ended) = [(b, e) for _, b, e in holds]
+    assert first_began == len(torn) and first_ended == second_began and second_ended == path.stat().st_size, holds
+    assert first_began < first_ended and second_began < second_ended  # each event written inside its own hold
 
 
 def test_the_index_duplicate_check_runs_under_the_append_lock(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

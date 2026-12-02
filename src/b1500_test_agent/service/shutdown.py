@@ -11,7 +11,9 @@ fault). The result names the cancelled run and its outcome.
   before the service lock (``stop_own_run``): a synchronous run's tool call holds that lock for the whole run, so the
   shutdown body starts once the request has ended the run. The shutdown never runs while this process's run still
   holds the instrument (``busy`` after the cancel wait plus the lock timeout); the run withdraws a request it never
-  honoured when it ends.
+  honoured when it ends. The shutdown reads this process's run once (``Runner.local``) and looks for another
+  process's run only when there is none, so a run of this process that ends meanwhile is still named by its own
+  result (whatever folder it is in).
 - Another process's run gets it in ``<state_dir>/abort-<resource slug>.json`` of the state folder both use; the
   shutdown withdraws that request when no run took it, unless a run is still running (then the request stays for it).
 
@@ -158,8 +160,10 @@ def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own:
     synchronous one has)."""
     executor = svc.executor
     session = executor.session(bundle)
-    active: ActiveRun | None = executor.active_run(bundle)
-    job = executor.runner.local()  # this process's run still running (its asynchronous one, as a rule)
+    # One read of this process's run (its asynchronous one, as a rule); another process's run only without one, so a
+    # run of this process that ends meanwhile is never taken for another process's run (module docstring).
+    job = executor.runner.local()
+    active: ActiveRun | None = None if job is not None else executor.active_run(bundle, include_local=False)
     cancel_wait = _segment_s(bundle) + CANCEL_MARGIN_S
     request: AbortRequest | None = None  # another process's run: the request this shutdown wrote for it
     if job is not None:

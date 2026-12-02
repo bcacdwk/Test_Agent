@@ -281,9 +281,9 @@ def coverage_command(
     root: Annotated[Path | None, typer.Option("--root", help="Repository root (default: this clone).")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Generate docs/coverage.md: per module the kinds, recipes, cards, rules, simulator model, bring-up stages and
-    ledger counts, the in-scope modes and the recipes; --check only compares. Exit 1 on drift or any coverage gap
-    (module without recipe, unused kind, rule in no table, open ledger entry, recipe without card or stage)."""
+    """Generate docs/coverage.md: per module the kinds, recipes, cards, rules, simulator model and bring-up stages,
+    the in-scope modes and the recipes; --check only compares. Exit 1 on drift or any coverage gap (module without
+    recipe, unused kind, rule in no table, unreachable mode, recipe without card or stage)."""
     if write and check:
         typer.echo("error: --write and --check exclude each other", err=True)
         raise typer.Exit(code=2)

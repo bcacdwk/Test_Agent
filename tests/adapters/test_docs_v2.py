@@ -110,7 +110,7 @@ def test_the_files_architecture_names_exist() -> None:
     assert missing == []
     adding = _section(text, "## Adding a module family")
     for registry in ("`default_kinds()`", "`ANALYSIS_METHODS`", "`FAMILY_MODULES`", "`flex.SUPPORTED`", "`BODIES`",
-                     "`MODULES`", "`LEDGER_FAMILIES`", "`STAGES`", "`RecipeFamily`", "`ModuleType`",
+                     "`MODULES`", "`MODULE_RULES`", "`STAGES`", "`RecipeFamily`", "`ModuleType`",
                      "`SimInstrument.unsafe_reasons`", "`run_cleanup`"):
         assert registry in adding, registry
 

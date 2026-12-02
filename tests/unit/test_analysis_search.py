@@ -111,4 +111,4 @@ def test_registry_entries() -> None:
     vth, bdv = ANALYSIS_METHODS["vth_search_value"], ANALYSIS_METHODS["breakdown_voltage"]
     assert vth.kinds == ("smu_search",) and "mosfet.vth_search" in vth.recipes and vth.families == ("smu",)
     assert {"basic.breakdown_search", "dielectric.bdv"} <= set(bdv.recipes) and bdv.families == ("reliability",)
-    assert vth.milestone == bdv.milestone == "M7" and not vth.two_run
+    assert not vth.two_run

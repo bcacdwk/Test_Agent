@@ -126,8 +126,8 @@ answer says so and how to build the corpus. WG (Edition 8) has no extract; the W
 and parameters, error codes, initial settings, WGFMU API, timing and examples, EasyEXPERT catalogs). They are
 read-only inputs: their "PDF N" numbers are physical pages of the editions named in each file (WGFMU: Edition 5 =
 WG5). Driver work still reads exact syntax from PG and records `PG PDF N` / `PG pN (X-Y)` in each builder docstring
-and in `references/driver-map/flex-driver-map.yaml`; parser and simulator fixtures in `tests/fixtures/flex/` carry
-the page they were transcribed from.
+(the frozen `references/driver-map/flex-driver-map.yaml` holds the same pages for the builders it names); parser
+and simulator fixtures in `tests/fixtures/flex/` carry the page they were transcribed from.
 
 ## Not built (by decision)
 

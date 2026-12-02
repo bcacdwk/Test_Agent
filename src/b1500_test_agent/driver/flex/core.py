@@ -16,8 +16,8 @@ private to it.
 
 Source: Keysight B1500 Series Programming Guide, Edition 15 ("PG"). PDF page numbers are physical 1-based pages of
 ``B1500A Programming Guide.pdf``; chapter 4 printed page 4-N is PDF page N + 318. Every builder docstring names the
-PDF (and printed) pages of its command; ``scripts/build_driver_map.py`` records the same pages in
-``references/driver-map/flex-driver-map.yaml`` (a test keeps both in sync).
+PDF (and printed) pages of its command; the frozen ``references/driver-map/flex-driver-map.yaml`` records the same
+pages for the builders it names (``tests/unit/test_driver_flex.py`` checks both agree).
 """
 
 from __future__ import annotations

@@ -2,14 +2,18 @@
 
 - ``docs/coverage.md`` is current and the coverage has no gap (``b1500 dev coverage --check`` in the gate);
 - every in-scope mode of ``devtools.coverage.MODES`` is reached: the named recipe's compiled plan shows it;
-- the gap checks fire (an open ledger entry, a rule in no table, a recipe whose stage file does not run it);
+- every gap class fires on its own (one case per class: a broken recipe tree, a module or kind no recipe uses, a
+  rule in no table or listed but not registered, a missing simulator file, each unreachable-mode class, a recipe
+  without a card or stage file), card frontmatter problems stop generation and a stale page is drift;
 - the v1 reserved machinery is gone: no ``not_implemented`` status, slot, kind or card anywhere in the live tree.
 """
 
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -77,7 +81,7 @@ def sources() -> Any:
 def test_the_coverage_page_is_current_and_has_no_gap() -> None:
     report = coverage.coverage(REPO_ROOT, check=True)
     assert report.problems == [] and not report.drift, coverage.format_report(report)
-    assert report.ok and report.recipes == 68 and report.kinds == 14 and report.ledger["open"] == 0
+    assert report.ok and report.recipes == 68 and report.kinds == 14
     text = (REPO_ROOT / coverage.COVERAGE_REL).read_text(encoding="utf-8")
     assert text.startswith(coverage.MARKER) and "\r" not in text
     for module in coverage.MODULES:
@@ -88,7 +92,7 @@ def test_the_cli_checks_and_writes_the_page(tmp_path: Path) -> None:
     runner = CliRunner()
     checked = runner.invoke(app, ["dev", "coverage", "--check", "--root", str(REPO_ROOT)])
     assert checked.exit_code == 0, checked.output
-    assert "coverage: up to date (docs/coverage.md;" in checked.stdout and "0 open" in checked.stdout
+    assert checked.stdout.startswith("coverage: up to date (docs/coverage.md;") and "modules)" in checked.stdout
     both = runner.invoke(app, ["dev", "coverage", "--check", "--write", "--root", str(REPO_ROOT)])
     assert both.exit_code == 2
 
@@ -114,26 +118,106 @@ def test_every_registered_rule_is_in_exactly_the_tables(sources: Any) -> None:
     assert not set(coverage.KERNEL_RULES) & set().union(*coverage.MODULE_RULES.values())
 
 
-def test_the_gap_checks_fire(sources: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+Members = dict[str, list[str]]
+Gap = Callable[[Any, Members, pytest.MonkeyPatch], tuple[Any, Members]]
+
+
+def _spare_kind(src: Any, members: Members, _mp: pytest.MonkeyPatch) -> tuple[Any, Members]:
+    """A registered kind no recipe uses (the real registry, loaded with one more kind)."""
+    kinds = default_kinds()
+    registry = RecipeRegistry.load(REPO_ROOT / "recipes", {**kinds, "spare_kind": kinds["smu_spot"]},
+                                   repo_root=REPO_ROOT)
+    return replace(src, registry=registry), members
+
+
+def _module_sim(src: Any, members: Members, mp: pytest.MonkeyPatch) -> tuple[Any, Members]:
+    mp.setattr(coverage, "MODULES", tuple(replace(m, sim=(*m.sim, "units/gone.py")) if m.name == "GNDU" else m
+                                          for m in coverage.MODULES))
+    return src, members
+
+
+def _mode(base: int = 0, **changes: str) -> Gap:
+    """One more mode row: a copy of ``MODES[base]`` (0: the spot row; -1: the ``test:`` marker row) with ``changes``."""
+    def gap(src: Any, members: Members, mp: pytest.MonkeyPatch) -> tuple[Any, Members]:
+        mp.setattr(coverage, "MODES", (*coverage.MODES, replace(coverage.MODES[base], **changes)))
+        return src, members
+    return gap
+
+
+GAPS: list[tuple[str, Gap, str]] = [
+    ("module_without_recipe", lambda src, members, _mp: (src, {**members, "GNDU": []}),
+     "module GNDU: no recipe uses it"),
+    ("kind_without_recipe", _spare_kind, "kind spare_kind: no recipe uses it"),
+    ("rule_in_no_table", lambda src, members, _mp: (replace(src, rules=[*src.rules, "R-NEW-01"]), members),
+     "rule R-NEW-01: in no rule table (KERNEL_RULES or MODULE_RULES)"),
+    ("rule_listed_not_registered",
+     lambda src, members, _mp: (replace(src, rules=[r for r in src.rules if r != "R-GNDU-01"]), members),
+     "rule R-GNDU-01: listed but not registered"),
+    ("simulator_file_missing", _module_sim, "module GNDU: simulator file units/gone.py does not exist"),
+    ("mode_unknown_module", _mode(module="Optics", mode="optical spot"), "mode optical spot: unknown module Optics"),
+    ("mode_recipe_not_registered", _mode(recipe="generic.nothing"),
+     "mode spot (MM 1): recipe generic.nothing is not registered"),
+    ("mode_recipe_of_another_kind", _mode(kind="smu_staircase"),
+     "mode spot (MM 1): recipe generic.smu_spot has kind smu_spot, not smu_staircase"),
+    ("mode_marker_malformed", _mode(marker="grep:MM 1"),
+     "mode spot (MM 1): marker 'grep:MM 1' is not flex:/wgfmu:/route:/test:"),
+    ("mode_test_missing_in_file", _mode(-1, marker="test:tests/integration/test_coverage.py::test_gone"),
+     f"mode {coverage.MODES[-1].mode}: test tests/integration/test_coverage.py::test_gone does not exist"),
+    ("mode_test_file_missing", _mode(-1, marker="test:tests/integration/test_gone.py::test_x"),
+     f"mode {coverage.MODES[-1].mode}: test tests/integration/test_gone.py::test_x does not exist"),
+    ("recipe_without_card",
+     lambda src, members, _mp: (replace(src, cards=[c for c in src.cards if c[1].id != "zero-check"]), members),
+     "recipe system.zero_check: no card"),
+    ("recipe_without_stage_file",
+     lambda src, members, _mp: (replace(src, stage_recipes={stage: set(ids) - {"mosfet.idvg"}
+                                                            for stage, ids in src.stage_recipes.items()}), members),
+     "recipe mosfet.idvg: bring-up stage L4 has no stage file that runs it"),
+]
+"""One case per gap class of ``coverage_problems``: the change that opens the gap and the one problem it causes."""
+
+
+def test_the_committed_tree_has_no_gap(sources: Any) -> None:
     _rows, members = coverage._module_rows(sources)
-    ledger = {family: {kind: dict(scopes) for kind, scopes in kinds.items()}
-              for family, kinds in sources.ledger.items()}
-    ledger["system"]["commands"]["open"] = 2
-    stages = {stage: set(recipes) - {"mosfet.idvg"} for stage, recipes in sources.stage_recipes.items()}
-    broken = replace(sources, ledger=ledger, rules=[*sources.rules, "R-NEW-01"], stage_recipes=stages,
-                     cards=[c for c in sources.cards if c[1].id != "zero-check"])
-    problems = coverage.coverage_problems(broken, {**members, "GNDU": []}, {"mapped": 1, "out_of_scope": 1,
-                                                                             "open": 2})
-    assert "module GNDU: no recipe uses it" in problems
-    assert "rule R-NEW-01: in no rule table (KERNEL_RULES or MODULE_RULES)" in problems
-    assert any(p.startswith("ledger: 2 entries are still open") for p in problems)
-    assert "recipe mosfet.idvg: bring-up stage L4 has no stage file that runs it" in problems
-    assert "recipe system.zero_check: no card" in problems
-    assert not [p for p in problems if p.startswith("cards:")]  # 33 cards, but PLAN_NOTES explains the split
-    assert coverage.coverage_problems(sources, members, {"open": 0}) == []
-    monkeypatch.setitem(coverage.PLAN_TOTALS, "kinds", 15)
-    assert coverage.coverage_problems(sources, members, {"open": 0}) == [
-        "kinds: 14 in the tree, 15 in blueprint v2 3, and no PLAN_NOTES entry says why"]
+    assert coverage.coverage_problems(sources, members) == []
+    assert set(coverage.CARDLESS_RECIPES) <= set(sources.registry.ids())  # cardless by design: no problem
+
+
+@pytest.mark.parametrize(("change", "expected"), [(gap, expected) for _id, gap, expected in GAPS],
+                         ids=[gap_id for gap_id, _gap, _expected in GAPS])
+def test_each_gap_class_fires_on_its_own(sources: Any, monkeypatch: pytest.MonkeyPatch, change: Gap,
+                                         expected: str) -> None:
+    _rows, members = coverage._module_rows(sources)
+    broken, broken_members = change(sources, members, monkeypatch)
+    assert coverage.coverage_problems(broken, broken_members) == [expected]
+
+
+def test_a_broken_recipe_tree_is_a_gap(sources: Any, tmp_path: Path) -> None:
+    """The recipe registry's own problems (a recipe file that does not parse) are coverage problems."""
+    shutil.copytree(REPO_ROOT / "recipes", tmp_path / "recipes")
+    (tmp_path / "recipes" / "mosfet" / "zz_broken.yaml").write_text("id: [mosfet.zz\n", encoding="utf-8")
+    registry = RecipeRegistry.load(tmp_path / "recipes", repo_root=REPO_ROOT)
+    assert registry.problems() and registry.ids() == sources.registry.ids()
+    _rows, members = coverage._module_rows(sources)
+    problems = coverage.coverage_problems(replace(sources, registry=registry), members)
+    assert problems == [f"recipe tree: {p}" for p in registry.problems()]
+    assert all("zz_broken.yaml" in p for p in problems)
+
+
+def test_card_frontmatter_problems_stop_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(coverage, "collect_cards", lambda _entry_dir: ([], ["smu/x.md: no frontmatter"]))
+    src, problems = coverage.load_sources(REPO_ROOT)
+    assert src is None and problems == ["card frontmatter: smu/x.md: no frontmatter"]
+    report = coverage.coverage(REPO_ROOT, check=True)
+    assert not report.ok and report.problems == problems and not report.drift
+    assert coverage.format_report(report).startswith("coverage: 1 PROBLEMS (docs/coverage.md;")
+
+
+def test_a_stale_page_is_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``--check`` compares the committed page with the generated text and writes nothing."""
+    monkeypatch.setattr(coverage, "MARKER", coverage.MARKER + " ")
+    report = coverage.coverage(REPO_ROOT, check=True)
+    assert report.drift and not report.ok and not report.written and report.problems == []
+    assert "DRIFT: regenerate with `uv run b1500 dev coverage --write`" in coverage.format_report(report)
 
 
 def _plan(world: World, mode: coverage.Mode) -> PlanRecord:

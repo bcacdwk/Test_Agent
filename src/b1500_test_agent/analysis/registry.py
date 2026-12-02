@@ -92,7 +92,6 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, TrustPolicy
 from b1500_test_agent.models.recipe import RecipeFamily
 
-Milestone = Literal["M1", "M2", "M5", "M6", "M7", "M8", "M9", "M10", "M11"]
 FAMILIES: tuple[RecipeFamily, ...] = get_args(RecipeFamily)
 MethodOutput = Literal["quality_report", "extraction", "plots", "files"]
 MethodResult = list[ExtractionResult] | QualityReport | PlotSet | SpiceExport
@@ -162,7 +161,6 @@ class AnalysisMethod:
     families: tuple[RecipeFamily, ...]
     recipes: tuple[str, ...] = ("*",)
     kinds: tuple[str, ...] = ("*",)
-    milestone: Milestone = "M1"
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.families) - set(FAMILIES))
@@ -235,10 +233,9 @@ def _quality_report(d: RunData, *, criteria: TrustPolicy | None = None) -> Quali
 
 
 def _method(name: str, output: MethodOutput, fn: Callable[..., Any], summary: str, recipes: tuple[str, ...],
-            kinds: tuple[str, ...] = _STAIRCASE, *, families: tuple[RecipeFamily, ...],
-            milestone: Milestone = "M2") -> AnalysisMethod:
+            kinds: tuple[str, ...] = _STAIRCASE, *, families: tuple[RecipeFamily, ...]) -> AnalysisMethod:
     return AnalysisMethod(name=name, output=output, summary=summary, fn=fn,
-                          families=families, recipes=recipes, kinds=kinds, milestone=milestone)
+                          families=families, recipes=recipes, kinds=kinds)
 
 
 _METHODS = [
@@ -274,22 +271,22 @@ _METHODS = [
             (*_STAIRCASE, *_SPOT, *_PULSED, *_WGFMU), families=("smu", "wgfmu")),
     _method("kelvin_resistance", "extraction", kelvin_resistance,
             "Four-wire R = slope of sensed V vs forced I, offset voltage, linearity; open|short|in_range.",
-            ("resistor.kelvin_4w", "generic.*"), _SPOT, families=_SMU, milestone="M7"),
+            ("resistor.kelvin_4w", "generic.*"), _SPOT, families=_SMU),
     _method("zero_floor", "extraction", zero_floor,
             "Zero check: offset and noise floor of every measured current per range; optional pass/fail limits.",
-            ("system.zero_check", "generic.*"), _SPOT, families=(*_SYSTEM, *_SMU), milestone="M7"),
+            ("system.zero_check", "generic.*"), _SPOT, families=(*_SYSTEM, *_SMU)),
     _method("diode_fit", "extraction", diode_fit,
             "Diode ideality n, saturation current Is and series resistance Rs from the forward branch.",
             ("basic.diode_iv", "basic.iv_force_i", "generic.*"), families=_SMU),
     _method("forward_voltage", "extraction", forward_voltage,
             "Diode forward voltage Vf at a current (i_a or the plan parameter i_param; default 1 mA).",
-            ("basic.diode_iv", "basic.iv_force_i", "generic.*"), families=_SMU, milestone="M7"),
+            ("basic.diode_iv", "basic.iv_force_i", "generic.*"), families=_SMU),
     _method("dibl", "extraction", dibl,
             "DIBL in mV/V from constant-current Vth of transfer curves at the lowest and highest drain bias.",
-            ("mosfet.idvg_family", "generic.*"), ("smu_stepped",), families=_SMU, milestone="M7"),
+            ("mosfet.idvg_family", "generic.*"), ("smu_stepped",), families=_SMU),
     _method("body_effect", "extraction", body_effect,
             "Body-effect coefficient dVth/dVsb from constant-current Vth of transfer curves at several body biases.",
-            ("mosfet.body_effect", "generic.*"), ("smu_stepped",), families=_SMU, milestone="M7"),
+            ("mosfet.body_effect", "generic.*"), ("smu_stepped",), families=_SMU),
     _method("leakage_at", "extraction", leakage_at, "|I| at bias v against limit_a; classification pass|fail.",
             ("mosfet.gate_leakage", "basic.diode_iv", "generic.*"), families=_SMU),
     _method("memory_window", "extraction", memory_window,
@@ -300,157 +297,150 @@ _METHODS = [
             _NOT_CMU, families=("smu", "spgu", "wgfmu", "nvm", "reliability", "system")),
     _method("plot_timeseries", "plots", plot_timeseries_method,
             "Measured values against time t_s (else cycle or step), per phase, linear/log; PNGs under plots/.",
-            ("*",), ("*",), families=_TABLES, milestone="M5"),
+            ("*",), ("*",), families=_TABLES),
     _method("sampling_summary", "extraction", sampling_summary,
             "Initial/final/mean/std/drift of a sampled column vs t_s; optional stretched-exponential tau, beta.",
-            _SAMPLING, _SAMPLING_KINDS, families=_SMU_RELIABILITY, milestone="M7"),
+            _SAMPLING, _SAMPLING_KINDS, families=_SMU_RELIABILITY),
     _method("time_to_breakdown", "extraction", time_to_breakdown,
             "Time to breakdown under constant stress (compliance, current jump or threshold); censored if none.",
-            _SAMPLING, _SAMPLING_KINDS, families=_SMU_RELIABILITY, milestone="M7"),
+            _SAMPLING, _SAMPLING_KINDS, families=_SMU_RELIABILITY),
     _method("bti_power_law", "extraction", bti_power_law,
             "BTI threshold shift |dVth| = A t^n over the stress reads (exponent n, A at 1 s); recovered fraction.",
             ("reliability.bti_sms", "igzo.bias_stress", "reliability.hci", "wgfmu.fast_bti", "generic.*"),
-            _STRESS_KINDS, families=_RELIABILITY, milestone="M7"),
+            _STRESS_KINDS, families=_RELIABILITY),
     _method("fast_bti_shift", "extraction", fast_bti_shift,
             "Fast BTI: dVth per microsecond WGFMU read (own Id-Vg or the reference curve), |dVth| = A t^n, read time "
             "off the stress.",
-            ("wgfmu.fast_bti", "generic.*"), _STRESS_KINDS, families=_RELIABILITY, milestone="M10"),
+            ("wgfmu.fast_bti", "generic.*"), _STRESS_KINDS, families=_RELIABILITY),
     _method("degradation_vs_time", "extraction", degradation_vs_time,
             "Change of Id, Vth or Ig against stress time: power law b t^m or stretched exponential tau, beta.",
-            ("reliability.*", "igzo.bias_stress", "generic.*"), _STRESS_KINDS, families=_RELIABILITY,
-            milestone="M7"),
+            ("reliability.*", "igzo.bias_stress", "generic.*"), _STRESS_KINDS, families=_RELIABILITY),
     _method("charge_pumping", "extraction", charge_pumping,
             "Charge pumping: Icp per pulse frequency (base-level plateau), charge per cycle Qcp = dIcp/df and its "
             "linearity; Nit, Dit with the gate area and energy window.",
-            ("mosfet.charge_pumping", "generic.*"), ("spgu_pulse",), families=("spgu",), milestone="M9"),
+            ("mosfet.charge_pumping", "generic.*"), ("spgu_pulse",), families=("spgu",)),
     _method("cv_cox", "extraction", cv_cox,
             "Oxide capacitance: MOS-C accumulation extrapolation 1/C vs 1/Q (C-V or QSCV), or the split C-V plateau "
-            "Cox*W*L; EOT.", (*_MOSCAP, "moscap.qscv", "mosfet.cgc_cv"), (*_CV_KINDS, *_QSCV_KINDS), families=_CMU,
-            milestone="M8"),
+            "Cox*W*L; EOT.", (*_MOSCAP, "moscap.qscv", "mosfet.cgc_cv"), (*_CV_KINDS, *_QSCV_KINDS), families=_CMU),
     _method("cv_flatband", "extraction", cv_flatband,
             "MOS-C flatband voltage at the flatband capacitance (Cox, doping, Debye length; needs the gate area).",
-            _MOSCAP, _CV_KINDS, families=_CMU, milestone="M8"),
+            _MOSCAP, _CV_KINDS, families=_CMU),
     _method("cv_doping_profile", "extraction", cv_doping_profile,
             "MOS-C substrate doping from the depletion slope of 1/C^2 (needs the gate area); depth window.",
-            _MOSCAP, _CV_KINDS, families=_CMU, milestone="M8"),
+            _MOSCAP, _CV_KINDS, families=_CMU),
     _method("cv_vth", "extraction", cv_vth,
             "Threshold voltage: MOS-C from Vfb, Nsub and Cox; split C-V at the onset of the inversion capacitance.",
-            (*_MOSCAP, "mosfet.cgc_cv", "mosfet.cgd_cv"), _CV_KINDS, families=_CMU, milestone="M8"),
+            (*_MOSCAP, "mosfet.cgc_cv", "mosfet.cgd_cv"), _CV_KINDS, families=_CMU),
     _method("cv_hysteresis", "extraction", cv_hysteresis,
             "C-V hysteresis of a double sweep: Vfb(rev) - Vfb(fwd) at the flatband capacitance.",
-            _MOSCAP, _CV_KINDS, families=_CMU, milestone="M8"),
+            _MOSCAP, _CV_KINDS, families=_CMU),
     _method("impedance_convert", "extraction", impedance_convert,
             "MFCMU readings in another pair (Cp-G, Cp-D, Cs-Rs, Cs-D, Z-theta) per frequency; series-R removal.",
-            ("*",), _CV_KINDS, families=_CMU_NVM, milestone="M8"),
+            ("*",), _CV_KINDS, families=_CMU_NVM),
     _method("plot_cv", "plots", plot_cv_method,
             "C-V, C-f, C-t, C-ACV or QSCV plots per frequency and segment, 1/C^2 for a MOS-C; PNGs under plots/.",
-            ("*",), (*_CV_KINDS, *_QSCV_KINDS), families=_CMU_NVM, milestone="M8"),
+            ("*",), (*_CV_KINDS, *_QSCV_KINDS), families=_CMU_NVM),
     _method("dit_high_low", "extraction", dit_high_low,
             "Dit over the gap from a QSCV and an HF C-V of one device (options.reference_run, either order): "
             "Dit = (C_LF Cox/(Cox-C_LF) - C_HF Cox/(Cox-C_HF))/(qA), energy by the Berglund integral; midgap, "
-            "mean, min, max.", ("moscap.qscv", "moscap.cv"), (*_QSCV_KINDS, *_CV_KINDS), families=_CMU,
-            milestone="M8"),
+            "mean, min, max.", ("moscap.qscv", "moscap.cv"), (*_QSCV_KINDS, *_CV_KINDS), families=_CMU),
     _method("dit_conductance", "extraction", dit_conductance,
             "Dit(E) by the conductance method over the biases of a multi-frequency C-V: Gp/w continuum fit per bias "
             "(peak inside the band), energy from the HF depletion width; mean, min, max, tau range.",
-            ("moscap.cv_multi_freq",), _CV_KINDS, families=_CMU, milestone="M8"),
+            ("moscap.cv_multi_freq",), _CV_KINDS, families=_CMU),
     _method("cf_dispersion", "extraction", cf_dispersion,
             "C-f at a depletion bias: Gp/w (Nicollian-Goetzberger, Cox from options or geometry), continuum fit -> "
-            "Dit, trap time constant, peak frequency; C dispersion.", ("moscap.cf",), _CV_KINDS, families=_CMU,
-            milestone="M8"),
+            "Dit, trap time constant, peak frequency; C dispersion.", ("moscap.cf",), _CV_KINDS, families=_CMU),
     _method("ct_recovery", "extraction", ct_recovery,
             "C-t after a bias step: 1/C^2 relaxation -> recovery time constant (inversion-layer formation), beta, "
-            "deep-depletion and equilibrium capacitance.", ("moscap.ct",), _CV_KINDS, families=_CMU, milestone="M8"),
+            "deep-depletion and equilibrium capacitance.", ("moscap.ct",), _CV_KINDS, families=_CMU),
     _method("cv_ac_dependence", "extraction", cv_ac_dependence,
             "C against the oscillator level: small-signal C0 (C = C0 + C'' Vac^2/4), curvature, largest level within "
-            "a tolerance.", ("moscap.cv_ac_level",), _CV_KINDS, families=_CMU, milestone="M8"),
+            "a tolerance.", ("moscap.cv_ac_level",), _CV_KINDS, families=_CMU),
     _method("cv_butterfly", "extraction", cv_butterfly,
             "FeCap C-V double sweep: peak voltages of the rising and falling branch -> coercive voltage, imprint, "
-            "Ec (film thickness).", ("fecap.cv_butterfly",), _CV_KINDS, families=("nvm",), milestone="M8"),
+            "Ec (film thickness).", ("fecap.cv_butterfly",), _CV_KINDS, families=("nvm",)),
     _method("cv_pulsed_vs_dc", "extraction", cv_pulsed_vs_dc,
             "Pulsed against a DC C-V reference run (options.reference_run): Vfb difference, Cox ratio, C ratio at the "
-            "inversion end (deep depletion).", ("moscap.pulsed_cv",), _CV_KINDS, families=_CMU, milestone="M8"),
+            "inversion end (deep depletion).", ("moscap.pulsed_cv",), _CV_KINDS, families=_CMU),
     _method("silc", "extraction", silc,
             "Stress-induced leakage: (Ig - Ig0)/Ig0 at v_sense, its power-law exponent, Ig0 and injected charge.",
             ("reliability.silc", "reliability.bti_sms", "reliability.hci", "generic.*"), _STRESS_KINDS,
-            families=_RELIABILITY, milestone="M7"),
+            families=_RELIABILITY),
 ]
 
 _METHODS += [
     _method("pulsed_vs_dc", "extraction", pulsed_vs_dc,
             "Pulsed minus DC current at v (default: the largest pulsed current) against a DC reference run "
             "(options.reference_run), the ratio and the largest relative difference.", _PULSED_RECIPES,
-            (*_PULSED, *_WGFMU), families=("smu", "wgfmu"), milestone="M7"),
+            (*_PULSED, *_WGFMU), families=("smu", "wgfmu")),
     _method("memory_window_pulse", "extraction", memory_window_pulse,
             "Program/read runs: memory window Vth(erase) - Vth(program) of the reads after the pulses (or the read "
             "currents and their ratio for spot reads), per state mean and spread.",
             ("fefet.pulse_write_read", "spgu.program_smu_read", "fefet.fast_program_read", "generic.*"),
-            ("pulse_read", "wgfmu_waveform"), families=("nvm",), milestone="M9"),
+            ("pulse_read", "wgfmu_waveform"), families=("nvm",)),
     _method("switching_kinetics_fit", "extraction", switching_kinetics_fit,
             "Switching kinetics of an amplitude x width grid run: NLS fit tau0, Va, beta (alpha) of "
             "1 - exp(-(w/tau(V))^beta); ISPP runs: v50 and the step slope; reset-read consistency.",
-            ("fefet.switching_kinetics", "generic.*"), ("pulse_read",), families=("nvm",), milestone="M9"),
+            ("fefet.switching_kinetics", "generic.*"), ("pulse_read",), families=("nvm",)),
     _method("endurance_summary", "extraction", endurance_summary,
             "Endurance run: memory window per checkpoint cycle count; initial, maximum and final window, wake-up, "
             "fatigue and cycles to failure (window below a criterion).",
-            ("fefet.endurance", "generic.*"), ("pulse_read",), families=("nvm",), milestone="M9"),
+            ("fefet.endurance", "generic.*"), ("pulse_read",), families=("nvm",)),
     _method("pund_polarization", "extraction", pund_polarization,
             "PUND of a ferroelectric capacitor: Pr from the switched charge (P - U, N - D), Ps with the linear "
             "dielectric removed, Vc and Ec from the switching-current peaks, imprint; per read over endurance "
             "checkpoints: Pr initial/max, wake-up, fatigue, cycles to failure.",
             ("fecap.pund", "fecap.endurance_pund", "generic.*"), ("wgfmu_waveform", "pulse_read"),
-            families=("nvm",), milestone="M10"),
+            families=("nvm",)),
     _method("plot_pund", "plots", plot_pund_method,
             "PUND plots: currents of P, U, N, D against time, polarization against voltage, Pr against cycles; PNG "
             "under plots/.", ("fecap.pund", "fecap.endurance_pund", "generic.*"), ("wgfmu_waveform", "pulse_read"),
-            families=("nvm",), milestone="M10"),
+            families=("nvm",)),
     _method("retention_fit", "extraction", retention_fit,
             "Retention run: Vth of each written state and the memory window versus log10(t), slopes per decade, the "
             "window extrapolated to a target time and the time it reaches a criterion.",
-            ("fefet.retention", "generic.*"), ("pulse_read",), families=("nvm",), milestone="M9"),
+            ("fefet.retention", "generic.*"), ("pulse_read",), families=("nvm",)),
     _method("pulse_plateau", "extraction", pulse_plateau,
             "Plateau current (or voltage) of a pulse: per-pulse mean with edge trimming (time-resolved data) or the "
             "pulse-end reading, at level v, pulse number or the strongest pulse.", (*_PULSED_RECIPES, "wgfmu.*"),
-            (*_PULSED, *_WGFMU), families=("smu", "wgfmu"), milestone="M7"),
+            (*_PULSED, *_WGFMU), families=("smu", "wgfmu")),
     _method("vth_search_value", "extraction", vth_search_value,
             "Threshold voltage of a search run: the gate voltage the instrument found at the critical drain current "
             "(status N), with the reading vs the target.", ("mosfet.vth_search", "generic.*"), ("smu_search",),
-            families=_SMU, milestone="M7"),
+            families=_SMU),
     _method("breakdown_voltage", "extraction", breakdown_voltage,
             "Breakdown voltage of a linear search (step reaching the current criterion) or quasi-pulsed run "
             "(compliance at the detection); no breakdown: a lower bound.",
-            ("basic.breakdown_search", "dielectric.bdv", "generic.*"), ("smu_search",), families=_RELIABILITY,
-            milestone="M7"),
+            ("basic.breakdown_search", "dielectric.bdv", "generic.*"), ("smu_search",), families=_RELIABILITY),
     _method("compact_model_fit", "extraction", compact_model_fit,
             "Fit an EKV (vth, n, beta, theta, lambda, rs) or SPICE level-1 (vto, beta, lambda) model to an Id-Vg or "
             "Id-Vd run; standard errors and rms_log/rms_rel of the fit.", _MODEL_RECIPES, _MODEL_KINDS,
-            families=_SMU, milestone="M7"),
+            families=_SMU),
     _method("model_compare", "extraction", model_compare,
             "Evaluate a compact model (options.params, else fitted to this run) against the run: rms_rel, rms_log "
-            "(decades), max_rel, rms_error (A), per curve.", _MODEL_RECIPES, _MODEL_KINDS, families=_SMU,
-            milestone="M7"),
+            "(decades), max_rel, rms_error (A), per curve.", _MODEL_RECIPES, _MODEL_KINDS, families=_SMU),
     _method("export_spice_netlist", "files", export_spice_netlist,
             "Write the compact model as a SPICE .model card (level 1) or EKV subcircuit (.lib) and a netlist that "
             "reproduces the run's sweep (.sp) under analysis/; ngspice or HSPICE dialect.", _MODEL_RECIPES,
-            _MODEL_KINDS, families=_SMU, milestone="M7"),
+            _MODEL_KINDS, families=_SMU),
 ]
 
 _METHODS += [
     _method("it_statistics", "extraction", it_statistics,
             "Sampled record statistics: mean, std, std/|mean|, relative linear drift, sampling interval; skewness, "
-            "kurtosis and a bimodality flag (two-level RTN).", _NOISE, _NOISE_KINDS, families=("smu", "wgfmu"),
-            milestone="M10"),
+            "kurtosis and a bimodality flag (two-level RTN).", _NOISE, _NOISE_KINDS, families=("smu", "wgfmu")),
     _method("psd_welch", "extraction", psd_welch,
             "Welch PSD S(f) and S/mean^2 of a sampled record; fit A/f^gamma + white (+ one Lorentzian, model auto): "
             "gamma, normalized 1/f level at 1 Hz and at f_ref, RTN corner; input-referred noise with gm_s.", _NOISE,
-            _NOISE_KINDS, families=("smu", "wgfmu"), milestone="M10"),
+            _NOISE_KINDS, families=("smu", "wgfmu")),
     _method("rtn_levels", "extraction", rtn_levels,
             "Two-level random telegraph noise: levels by mixture, hysteresis detection with level tracking, dwell "
             "times -> tau_c (capture), tau_e (emission), dI and dI/I; dwell survival fit and checks.", _NOISE,
-            _NOISE_KINDS, families=("smu", "wgfmu"), milestone="M10"),
+            _NOISE_KINDS, families=("smu", "wgfmu")),
     _method("plot_psd", "plots", plot_psd_method,
             "PSD plot (S and S/mean^2 vs f, log-log): Welch estimate, fitted log bins, model and its parts; PNG "
-            "under plots/.", _NOISE, _NOISE_KINDS, families=("smu", "wgfmu"), milestone="M10"),
+            "under plots/.", _NOISE, _NOISE_KINDS, families=("smu", "wgfmu")),
 ]
 
 ANALYSIS_METHODS: Mapping[str, AnalysisMethod] = MappingProxyType({m.name: m for m in _METHODS})

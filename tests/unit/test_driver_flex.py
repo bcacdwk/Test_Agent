@@ -1,6 +1,6 @@
 """FLEX builders (``driver/flex/``): exact syntax per the Programming Guide, domain checks, no combined commands,
-page citations that agree with the generated driver map, and the package layout (one module per family, every
-public builder and constant re-exported by ``flex/__init__.py``)."""
+page citations (and, for the builders the frozen driver map names, its pages), and the package layout (one module per
+family, every public builder and constant re-exported by ``flex/__init__.py``)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ FAMILY_MODULES: tuple[ModuleType, ...] = (flex_core, flex_smu, flex_sampling, fl
                                           flex_spgu, flex_switch)
 COMMAND_CONSTANTS = ("XE", "AB", "IDN_Q", "UNT_Q", "ERRX_Q", "STB_Q", "OPC_Q", "LOP_Q", "RST", "TST_Q", "CAL_Q",
                      "ERMOD_Q", "SPST_Q", "SRP", "SPP")
-"""Constants that are whole commands (each cites its manual page and has a driver-map entry)."""
+"""Constants that are whole commands (each cites its manual page)."""
 _PDF = re.compile(r"PDF (\d+)(?:-(\d+))?")
 
 
@@ -373,12 +373,15 @@ def test_every_builder_and_constant_cites_a_pdf_page() -> None:
 
 
 def test_docstring_pages_match_the_driver_map() -> None:
-    """Each driver-map command with a builder lists PDF pages, and the builder's docstring cites all of them."""
+    """Each command of the frozen driver map whose builder still exists lists PDF pages, and the builder's docstring
+    cites all of them. The map is history (``references/driver-map/README.md``): a builder added or renamed since has
+    no entry, and ``test_every_builder_and_constant_cites_a_pdf_page`` holds every builder to a citation."""
     doc = yaml.safe_load(MAP.read_text(encoding="utf-8"))
     docs = _constant_docstrings()
-    with_builder = [entry for entry in doc["commands"] if "builder" in entry]
-    assert {entry["builder"].removeprefix("flex.") for entry in with_builder} == set(_builders()) | set(
-        COMMAND_CONSTANTS)
+    current = set(_builders()) | set(COMMAND_CONSTANTS)
+    with_builder = [entry for entry in doc["commands"]
+                    if "builder" in entry and entry["builder"].removeprefix("flex.") in current]
+    assert with_builder
     for entry in with_builder:
         name = entry["builder"].removeprefix("flex.")
         obj = getattr(flex, name)

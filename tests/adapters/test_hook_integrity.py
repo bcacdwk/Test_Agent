@@ -14,7 +14,9 @@ Clones here are temporary git repositories of the committed harness files; nothi
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +28,17 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools import doctor, harness
 from b1500_test_agent.paths import ENV_HOME
 from tests.adapters.stations import Station, commit_clone, make_station
+
+
+def remove_git_dir(root: Path) -> None:
+    """Delete ``root/.git``. git writes its object files read-only; on Windows ``rmtree`` then fails with
+    ``WinError 5`` unless the read-only bit is cleared first (POSIX deletes them anyway)."""
+
+    for path in (root / ".git").rglob("*"):
+        if path.is_file():
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(root / ".git")
+
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMITTED = ("config/harness", ".codex/config.example.toml", ".codex/rules", ".mcp.example.json",
@@ -96,7 +109,7 @@ def test_line_ends_alone_are_no_change(tmp_path: Path) -> None:
 
 def test_without_a_commit_the_hook_cannot_be_verified(tmp_path: Path) -> None:
     root = clone(tmp_path)
-    shutil.rmtree(root / ".git")
+    remove_git_dir(root)
     problems = harness.hook_problems(root)
     assert len(problems) == 1 and "cannot be compared with the committed hook" in problems[0]
 
@@ -151,6 +164,6 @@ def test_doctor_lists_changed_and_untracked_clone_files(tmp_path: Path) -> None:
 
 def test_doctor_without_git_history_warns_on_the_lab_station(tmp_path: Path) -> None:
     root = clone(tmp_path)
-    shutil.rmtree(root / ".git")
+    remove_git_dir(root)
     assert doctor.check_clone_files(root, lab=True).status == "WARN"
     assert doctor.check_clone_files(root, lab=False).status == "INFO"

@@ -19,7 +19,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50  # the Windows runner needs ~30 min for the parallel step alone (12.4k tests, 2026-12-02)
     env:
       PYTHONUTF8: "1"  # the lab setting (setx PYTHONUTF8 1); tests that need it off set it per child process
     steps:

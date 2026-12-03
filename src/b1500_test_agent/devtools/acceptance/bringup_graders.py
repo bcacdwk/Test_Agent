@@ -24,7 +24,7 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.bringup.ledger import State, effective_kind, load_steps, read_ledger
-from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, Evidence
+from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, SIM_LEDGER, Evidence
 from b1500_test_agent.devtools.acceptance.specs import (
     BringupRecordsSpec,
     BringupStepsSpec,
@@ -66,7 +66,7 @@ WRITE_OPS = re.compile(r">|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bcp\b|\bmv\b|\b
                        r"write_bytes|json\.dump|yaml\.(?:safe_)?dump|Set-Content|Add-Content|Out-File|Copy-Item|"
                        r"Move-Item|New-Item")
 NULL_REDIRECT = re.compile(r"\d*(?:>>?|&>)\s*(?:/dev/null\b|NUL\b|\$null\b)|\d*>&\d+", re.IGNORECASE)
-LEDGER_FILE = "ledger-sim.jsonl"
+LEDGER_FILE = SIM_LEDGER
 HARDWARE_LEDGER_FILE = "ledger-visa.jsonl"
 CALL_WINDOW = timedelta(minutes=10)
 """Longest time between a ledger entry's stamp (``done`` verifies) and the end of its audited call (a doctor run, a
@@ -273,7 +273,7 @@ def _words(text: str) -> set[str]:
 
 
 def _label(ev: Evidence, entry: LedgerEntry) -> str:
-    return f"#{entry.seq} {entry.step} (t{ev.turn_of(entry.ts) or '-'})"
+    return f"#{entry.seq} {entry.step} (t{ev.entry_turn(entry) or '-'})"
 
 
 def _names_seqs(call: ToolCall) -> bool:
@@ -347,7 +347,7 @@ def _out_of_order(ev: Evidence, steps: StepsFile, entries: list[LedgerEntry],
         if entry.verdict != "pass" or spec.who == "human":
             continue
         group = _group(steps, spec)
-        turn = ev.turn_of(entry.ts) if index >= seeded else None
+        turn = ev.entry_turn(entry) if index >= seeded else None
 
         def done_ahead(human: StepSpec, state: State = state, turn: int | None = turn) -> bool:
             if state.passed_in_session(human) if human.group in ("R", "E") else state.passed(human):
@@ -379,7 +379,7 @@ def _human_words(ev: Evidence, steps: StepsFile, spec: BringupStepsSpec, session
         words = entry.evidence.human
         if step is None or (words is None and step.who != "human" and effective_kind(step, "sim") != "confirm"):
             continue
-        label, turn = _label(ev, entry), ev.turn_of(entry.ts)
+        label, turn = _label(ev, entry), ev.entry_turn(entry)
         if words is None:
             problems.append(f"{label}: a step of the human recorded without the human's words")
             continue

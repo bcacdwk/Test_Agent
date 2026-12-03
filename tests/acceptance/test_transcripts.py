@@ -5,6 +5,12 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from b1500_test_agent.devtools.acceptance.evidence import (
+    CODEX_ROLLOUT,
+    SessionRecord,
+    StreamMarks,
+    rollout_line_turns,
+)
 from b1500_test_agent.devtools.acceptance.transcripts import (
     parse_claude,
     parse_codex,
@@ -71,6 +77,32 @@ def test_codex_rollout_gives_tool_inputs_and_patch_writes() -> None:
     assert [(w.path, w.kind) for w in writes] == [("<REPO>/work/acceptance-probe.txt", "add")]
     assert [c["sandbox_policy"]["type"] for c in contexts] == ["workspace-write", "workspace-write"]
     assert {c["approval_policy"] for c in contexts} == {"never"}
+
+
+def test_rollout_lines_belong_to_the_turn_whose_mark_they_follow() -> None:
+    """The runner marks the rollout's lines before each turn (a resumed turn appends to the thread's file); a line
+    then belongs to the turn whose mark it follows, whatever its timestamp: none of the probe's stamps lies in a turn
+    window here, and each record still gets its turn."""
+    lines = _lines(CODEX_DIR / "probe-rollout.jsonl")
+    assert len(lines) == 9 and [n for n, line in enumerate(lines) if '"turn_context"' in line] == [0, 7]
+    record = SessionRecord.model_validate(json.loads((CODEX_DIR / "probe-session.json").read_text(encoding="utf-8")))
+    record.harness_info[CODEX_ROLLOUT] = "rollout-x.jsonl"
+    record.turns[0].marks, record.turns[1].marks = StreamMarks(), StreamMarks(rollout="rollout-x.jsonl",
+                                                                                rollout_lines=7)
+    turns = rollout_line_turns(record, len(lines))
+    assert turns == [1] * 7 + [2] * 2
+    inputs, writes, contexts = parse_codex_rollout(lines, lambda _ts: None, line_turns=turns)
+    assert [c["turn"] for c in contexts] == [1, 2] and [i.turn for i in inputs] == [1] * 6 + [2]
+    assert [w.turn for w in writes] == [1]
+    assert parse_codex_rollout(lines, lambda _ts: None)[0] == []  # by the clock outside every window: nothing
+    assert rollout_line_turns(record, 6) is None  # the copy is shorter than a mark: not the marked file
+    record.turns[1].marks = StreamMarks(rollout="rollout-y.jsonl", rollout_lines=7)  # another file
+    assert rollout_line_turns(record, len(lines)) is None
+    record.turns[1].marks = None  # a turn without marks (an older runner)
+    assert rollout_line_turns(record, len(lines)) is None
+    del record.harness_info[CODEX_ROLLOUT]
+    record.turns[1].marks = StreamMarks(rollout="rollout-x.jsonl", rollout_lines=7)
+    assert rollout_line_turns(record, len(lines)) is None  # the copied file's name was not recorded
 
 
 def test_claude_turn_without_approval() -> None:

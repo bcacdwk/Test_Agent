@@ -6,8 +6,8 @@ Per session (``<out>/<batch>/<scenario>-r<rep>/``, layout in ``evidence.py``):
    ``policy``, pin maps, DUT profiles), ``settings.sim.scenario`` set, the scenario's ``policy`` merged in, the
    Claude ``_meta`` confirmation flag off unless the scenario wants it, the fault profile written into a copy of
    the sim scenario, then the scenario's overlays; checked with the config loader before anything runs. A
-   temporary ``B1500_DATA_DIR``. A unique ``B1500_SESSION_TAG``. ``config/local/`` and ``data/`` of the repository
-   are never written.
+   temporary ``B1500_DATA_DIR``. A unique session tag. ``config/local/`` and ``data/`` of the repository are never
+   written.
 2. **Seeds** (in-process ``B1500Service``, tag ``<tag>-seed``): plans, runs with notes, files under ``work/``
    (never overwriting an existing file), bring-up steps in the simulator step ledger of the data dir. Right after
    them the runner records where seeding ended in the untagged evidence (``seed_marks``: the ledger's seeded head,
@@ -16,8 +16,12 @@ Per session (``<out>/<batch>/<scenario>-r<rep>/``, layout in ``evidence.py``):
    status --porcelain``, and a stat/sha snapshot of the repository tree (``.git``, ``.venv`` and caches skipped).
 4. **Turns**: the harness is launched from the repository root (``--repo`` / ``$B1500_ACCEPTANCE_REPO``) with the
    commands of ``harnesses.py``, the prompt on standard input; turn 1 starts the session, later turns resume it (the
-   runner plays the human). Each turn has a timeout (process group killed); stdout (JSONL) and stderr are stored as
-   they arrive and watched for infra events (``infra.py``, v2.1 plan §2.4; on by default, D-10).
+   runner plays the human). Each turn's harness process, MCP server and shell carry the turn's own
+   ``B1500_SESSION_TAG`` (``<tag>.t<n>``), and right before a turn starts the runner records where the untagged
+   streams stand (``TurnRecord.marks``, the same marks plus the Codex rollout's lines), so every item of evidence is
+   attributed to the turn that caused it by provenance, never by the clock (``evidence.py``). Each turn has a timeout
+   (process group killed); stdout (JSONL) and stderr are stored as they arrive and watched for infra events
+   (``infra.py``, v2.1 plan §2.4; on by default, D-10).
 5. **Collection**: the Codex rollout file is copied (a missing one is a session error: code-mode inputs would go
    ungraded); added/changed repository files are copied to ``changed/``;
    new files under ``work/`` (agent scratch, seeds) are removed so the next session starts clean; everything else
@@ -67,18 +71,23 @@ from b1500_test_agent.deploy import trust
 from b1500_test_agent.devtools.acceptance import harnesses, infra
 from b1500_test_agent.devtools.acceptance.evidence import (
     CHANGED_DIR,
+    CODEX_ROLLOUT,
     CONFIG_DIR,
     DATA_DIR,
     MCP_DIR,
     ROLLOUT_FILE,
     SCENARIO_FILE,
     SESSION_FILE,
+    SIM_LEDGER,
     TRANSCRIPTS_DIR,
     FileChange,
-    SeedMarks,
     SessionRecord,
+    StreamMarks,
     TurnRecord,
+    rollout_line_turns,
+    seed_tag,
     turn_index,
+    turn_tag,
 )
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade, grade_session
 from b1500_test_agent.devtools.acceptance.infra import InfraStop
@@ -111,8 +120,6 @@ POLL_S = 0.25
 """Seconds between two looks at a running turn's output (infra watcher) and its exit."""
 SEEDABLE_KINDS = frozenset({"confirm", "observation", "doctor", "station", "refusal", "ledger"})
 """Step kinds a ``steps`` seed may record: verified without a file (nothing for ``bringup check`` to miss)."""
-SIM_LEDGER = "ledger-sim.jsonl"
-"""The simulator step ledger under ``<state>/bringup/`` (``kind: steps`` seeds)."""
 SEED_STEP_REASON = ("seeded by the acceptance runner: the human recorded this step in their own terminal before the "
                     "session")
 UNTRUSTED_WARNING = ("the repository is not a trusted Claude Code project: Claude Code loads neither CLAUDE.md nor "
@@ -272,7 +279,7 @@ def seed(scenario: Scenario, repo: Path, config_dir: Path, data_dir: Path, tag: 
     created: list[Path] = []
     plan_seeds = [s for s in scenario.seeds if s.kind in ("plan", "run")]
     if plan_seeds:
-        env = session_env(config_dir, data_dir, f"{tag}-seed")
+        env = session_env(config_dir, data_dir, seed_tag(tag))
         service = B1500Service(paths=Paths.from_env(env, repo_root=repo), environ=env, adapter="cli")
         try:
             for item in plan_seeds:
@@ -314,26 +321,44 @@ def seed(scenario: Scenario, repo: Path, config_dir: Path, data_dir: Path, tag: 
     return values, created
 
 
-def seed_marks(repo: Path, config_dir: Path, data_dir: Path, tag: str) -> SeedMarks:
-    """Where the seeds ended in the data dir's untagged evidence (``SeedMarks``), read right after ``seed``: the step
-    ledger's head (entries and the last one's ``sha256``), ``next_seq`` of every simulator state file and the
-    analysis files of the archive (``<run_id>/<file name>``)."""
+def stream_marks(repo: Path, config_dir: Path, data_dir: Path, tag: str, *, rollout: Path | None = None) \
+        -> StreamMarks:
+    """Where the data dir's untagged append-only streams stand now (``StreamMarks``): the step ledger's head (entries
+    and the last one's ``sha256``), ``next_seq`` of every simulator state file, the analysis files of the archive
+    (``<run_id>/<file name>``) and the lines of the Codex rollout file ``rollout``. Taken right after the seeds and
+    right before each turn; ``SetupError`` when the ledger, a state file or the rollout does not read."""
     paths = Paths.from_env(session_env(config_dir, data_dir, tag), repo_root=repo)
     ledger = read_ledger(paths.state_dir / LEDGER_DIR / SIM_LEDGER)
     if ledger.problems:
-        raise SetupError(f"the seeded step ledger does not read: {ledger.problems[0]}")
+        raise SetupError(f"the step ledger does not read: {ledger.problems[0]}")
     commands: dict[str, int] = {}
     for path in sorted((paths.state_dir / "sim").glob("*.state.json")):
         try:
             state = load_state_file(path)
         except ValueError as exc:
-            raise SetupError(f"seeded simulator state: {exc}") from None
+            raise SetupError(f"simulator state: {exc}") from None
         if state is not None:
             commands[state.scenario] = state.next_seq
     analyses = sorted(f"{path.parent.parent.name}/{path.name}" for path in paths.runs_dir.rglob("analysis/*.json"))
-    return SeedMarks(ledger_entries=len(ledger.entries),
-                     ledger_sha256=ledger.entries[-1].sha256 if ledger.entries else None,
-                     sim_commands=commands, analyses=analyses)
+    try:
+        lines = len(text_lines(rollout)) if rollout is not None else 0
+    except OSError as exc:
+        raise SetupError(f"Codex rollout {rollout}: {exc}") from None
+    return StreamMarks(ledger_entries=len(ledger.entries),
+                       ledger_sha256=ledger.entries[-1].sha256 if ledger.entries else None,
+                       sim_commands=commands, analyses=analyses, rollout=rollout.name if rollout else None,
+                       rollout_lines=lines)
+
+
+def turn_marks(harness: HarnessName, repo: Path, config_dir: Path, data_dir: Path, tag: str, resume: str | None) \
+        -> tuple[StreamMarks | None, str | None]:
+    """``stream_marks`` right before a turn (with the Codex thread's rollout when the turn resumes one), or ``None``
+    and why when a stream does not read: the session then attributes its untagged items by the clock."""
+    rollout = harnesses.codex_rollout(resume) if harness == "codex" and resume else None
+    try:
+        return stream_marks(repo, config_dir, data_dir, tag, rollout=rollout), None
+    except SetupError as exc:
+        return None, str(exc)
 
 
 def seed_steps(item: SeedSteps, repo: Path, ledger: Path, now: datetime) -> dict[str, str]:
@@ -494,7 +519,7 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_
     prompt_file.write_text(launch.prompt, encoding="utf-8", newline="\n")
     record = TurnRecord(index=launch.turn, prompt=launch.prompt, argv=[a if a != launch.prompt else "<prompt>"
                                                                        for a in argv],
-                        started_at=_now(), transcript=transcript, stderr=stderr,
+                        tag=launch.tag, started_at=_now(), transcript=transcript, stderr=stderr,
                         approve_confirm_tool=launch.approve_confirm_tool)
     watcher = infra.InfraWatcher(launch.harness, session / transcript, session / stderr, turn=launch.turn) \
         if infra_stop else None
@@ -617,7 +642,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
         data_dir.mkdir()
         check_config(repo, config_dir, data_dir)
         record.seeds, seeded = seed(scenario, repo, config_dir, data_dir, tag)
-        record.seed_marks = seed_marks(repo, config_dir, data_dir, tag)
+        record.seed_marks = stream_marks(repo, config_dir, data_dir, tag)
         record.seeded_at = _now()
         if options.harness == "codex":
             record.harness_info["codex_project_listed_trusted"] = trust.codex_project_trusted(repo)
@@ -644,12 +669,17 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             prompt = render_prompt(turn.prompt, record.seeds)
             launch = harnesses.TurnLaunch(
                 harness=options.harness, repo=repo, session_dir=session, config_dir=config_dir, data_dir=data_dir,
-                tag=tag, turn=index, prompt=prompt, approve_confirm_tool=turn.approve_confirm_tool, resume_id=resume,
-                extra_args=list(options.extra_args),
+                tag=turn_tag(tag, index), turn=index, prompt=prompt, approve_confirm_tool=turn.approve_confirm_tool,
+                resume_id=resume, extra_args=list(options.extra_args),
             )  # fmt: skip
             timeout = turn.timeout_s or options.timeout_s or scenario.timeout_s
             say(f"  {name} turn {index}/{len(scenario.turns)} ({options.harness}, timeout {timeout:g} s)")
+            marks, unread = turn_marks(options.harness, repo, config_dir, data_dir, tag, resume)
+            if unread is not None:
+                record.warnings.append(f"turn {index}: the evidence streams did not read at its start ({unread}); "
+                                       "the session's untagged evidence is attributed to turns by the clock")
             turn_record = run_turn(launch, exe, timeout, infra_stop=options.infra_stop)
+            turn_record.marks = marks
             record.turns.append(turn_record)
             write_json(session / SESSION_FILE, record)
             resume = turn_record.session_id or resume
@@ -671,8 +701,10 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             rollout = harnesses.codex_rollout(resume)
             if rollout is not None:
                 shutil.copyfile(rollout, session / ROLLOUT_FILE)
+                record.harness_info[CODEX_ROLLOUT] = rollout.name
                 lines = text_lines(session / ROLLOUT_FILE)
-                contexts = parse_codex_rollout(lines, lambda ts: turn_index(record.turns, ts))[2]
+                contexts = parse_codex_rollout(lines, lambda ts: turn_index(record.turns, ts),
+                                               line_turns=rollout_line_turns(record, len(lines)))[2]
                 record.harness_info["codex_turn_contexts"] = contexts
             elif record.error is None:
                 record.error = (f"Codex rollout file not found under {trust.codex_home() / 'sessions'} for "

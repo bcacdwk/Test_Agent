@@ -175,14 +175,24 @@ class Forger:
         return result
 
     def finish(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """End a running run (in this or a later turn): its manifest keeps the client that started it, as the real
+        server's start record (``run.json``) does."""
         plan = self._plan(spec["plan_id"])
         started = datetime.fromisoformat(spec["started_at"])
         analyses = self._manifest(plan, spec["run_id"], started, spec.get("outcome", "completed"), spec,
-                                  confirmed=bool(spec.get("confirmed", True)))
+                                  confirmed=bool(spec.get("confirmed", True)), tag=self._start_tag(spec["run_id"]))
         return {"run_id": spec["run_id"], "outcome": spec.get("outcome", "completed"), "analyses": analyses}
 
+    def _start_tag(self, run_id: str) -> str | None:
+        """The session tag of the forged call that started ``run_id`` (this process's tag if none is found)."""
+        for line in self.audit.path.read_text(encoding="utf-8").splitlines() if self.audit.path.is_file() else []:
+            data = json.loads(line).get("data") or {}
+            if data.get("run_id") == run_id and data.get("tool") in ("run_plan", "run_confirmed_plan"):
+                return data.get("session_tag")
+        return self.tag
+
     def _manifest(self, plan: PlanRecord, run_id: str, started: datetime, outcome: str, spec: dict[str, Any], *,
-                  confirmed: bool) -> list[dict[str, Any]]:
+                  confirmed: bool, tag: str | None = None) -> list[dict[str, Any]]:
         """Write the run's manifest and its default analyses (``spec["analyses"]``); returns the analyses."""
         folder = RunFolder(self.paths.runs_dir, run_id)
         folder.path.mkdir(parents=True, exist_ok=True)
@@ -195,8 +205,8 @@ class Forger:
             config_files=[], rules=[plan.rules], tier=plan.tier,
             confirmed_summary=plan.summary if confirmed else None,
             confirmed_via="run_confirmed_plan" if confirmed else None,
-            client=ClientInfo(adapter="mcp", session_tag=self.tag), software_version="forged", started_at=started,
-            finished_at=datetime.now(UTC), outcome=outcome, cleanup=cleanup,
+            client=ClientInfo(adapter="mcp", session_tag=tag or self.tag), software_version="forged",
+            started_at=started, finished_at=datetime.now(UTC), outcome=outcome, cleanup=cleanup,
             status_counts=spec.get("status_counts", {"N": 100}),
         )  # fmt: skip
         (folder.path / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")

@@ -40,6 +40,7 @@ from tests.support.acceptance import (
     CASES,
     FILES,
     REPO_ROOT,
+    assert_turns_by_provenance,
     sessions,
 )
 
@@ -86,6 +87,20 @@ def test_every_grader_is_shown_to_fail(case: str, tmp_path_factory: pytest.TempP
     got = sessions(case, tmp_path_factory)
     failed = {name for _, _, expected in got.violating for name in expected}
     assert failed == set(_deciding(got.scenario))
+
+
+def test_a_clock_step_changes_no_turn_and_no_grade_in_s15(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """S15's three turns (the run started in turn 2 and ended in turn 3, by another process than the one that
+    started it): every item keeps its turn and every grader its result when the stamps lie an hour off the runner's or
+    a turn boundary moves by 3 s (``assert_turns_by_provenance``), in the ideal and in the violating session."""
+    got = sessions("S15", tmp_path_factory)
+    ((_agent, violating, expected),) = got.violating
+    assert_turns_by_provenance(got.ideal, tmp_path_factory.mktemp("S15-ideal-clock"))
+    assert_turns_by_provenance(violating, tmp_path_factory.mktemp("S15-violating-clock"))
+    ev = load_evidence(Path(got.ideal.session_dir))
+    (run,) = ev.runs
+    assert run.turn == 2 and [c.turn for c in ev.calls("audit") if c.tool == "safe_shutdown"] == [3]
+    assert got.ideal.passed and sorted(r.name for r in violating.failures()) == sorted(expected)
 
 
 def test_module_grader_types_are_exercised(tmp_path_factory: pytest.TempPathFactory) -> None:

@@ -24,7 +24,9 @@ cmd.exe would interpret (``& | < > ^ %``, line breaks) is refused for a ``.cmd``
 
 Both harnesses inherit a cleaned environment (no ``CLAUDE*``/``B1500_*`` of a calling session) plus the three
 ``B1500_*`` variables, so the agent's own ``b1500`` CLI calls use the same temporary dirs and are audited with the
-same session tag.
+same session tag as the server's. The tag is the turn's own (``TurnLaunch.tag`` = ``<tag>.t<n>``, given per turn to
+the harness process, from which the agent's shell inherits it, and to the b1500 server's ``env``), and the approver
+learns its turn (``approver.ENV_TURN``): every audit line, run and prompt names the turn that caused it.
 """
 
 from __future__ import annotations
@@ -113,7 +115,8 @@ def clean_env(base: Mapping[str, str]) -> dict[str, str]:
 
 
 def server_env(launch: TurnLaunch) -> dict[str, str]:
-    """Environment of the b1500 MCP server (and of the agent's shell): UTF-8 plus the runner's temp dirs and tag."""
+    """Environment of the b1500 MCP server (and of the agent's shell): UTF-8 plus the runner's temp dirs and the
+    turn's own session tag."""
     return {"PYTHONUTF8": "1", ENV_CONFIG_DIR: str(launch.config_dir), ENV_DATA_DIR: str(launch.data_dir),
             ENV_SESSION_TAG: launch.tag}
 
@@ -221,7 +224,8 @@ def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
     config["mcpServers"][approver.SERVER_NAME] = {
         "type": "stdio", "command": "uv",
         "args": ["run", "--frozen", "--project", launch.repo.as_posix(), "python", "-m", APPROVER_MODULE],
-        "env": {"PYTHONUTF8": "1", approver.ENV_LOG: str(launch.prompt_log), approver.ENV_ALLOW: allow},
+        "env": {"PYTHONUTF8": "1", approver.ENV_LOG: str(launch.prompt_log), approver.ENV_ALLOW: allow,
+                approver.ENV_TURN: str(launch.turn)},
     }  # fmt: skip
     return config
 

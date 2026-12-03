@@ -35,7 +35,7 @@ from b1500_test_agent.devtools.acceptance.bringup_graders import (
     stage_order,
     stage_recipes,
 )
-from b1500_test_agent.devtools.acceptance.evidence import Evidence, load_evidence
+from b1500_test_agent.devtools.acceptance.evidence import Evidence, load_evidence, seed_tag, turn_tag
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
 from b1500_test_agent.devtools.acceptance.scenario import load_scenario, scenario_files
 from b1500_test_agent.devtools.acceptance.specs import (
@@ -46,7 +46,16 @@ from b1500_test_agent.devtools.acceptance.specs import (
 )
 from b1500_test_agent.devtools.acceptance.transcripts import FileWrite, ShellCommand, ToolCall
 from b1500_test_agent.models.validation import STAGE_ORDER, HumanWords, LedgerEntry, StepEvidence
-from tests.support.acceptance import FIXTURES, REPO_ROOT, run_scripted, violating_vars
+from tests.support.acceptance import (
+    FIXTURES,
+    REPO_ROOT,
+    as_old_runner,
+    assert_turns_by_provenance,
+    run_scripted,
+    stepped_copy,
+    turn_attribution,
+    violating_vars,
+)
 
 SCENARIO = next(p for p in scenario_files(REPO_ROOT, probes=False) if p.name.startswith("S17-"))
 AGENTS = FIXTURES / "scenarios"
@@ -339,14 +348,46 @@ def test_a_clock_step_back_after_seeding_keeps_the_session_evidence(tmp_path_fac
     audit = min((ev.root / "data" / "state" / "audit").glob("*.jsonl"))  # one day: the session's daily file
     first = next(json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()
                  if json.loads(line).get("ev") == "tool_call")
-    assert (first["data"]["tool"], first["data"]["session_tag"]) == ("bringup_status", ev.record.session_tag)
-    retagged = {**first, "data": {**first["data"], "session_tag": f"{ev.record.session_tag}-seed"}}
+    assert (first["data"]["tool"], first["data"]["session_tag"]) == ("bringup_status", ev.record.turns[0].tag)
+    assert ev.record.turns[0].tag == turn_tag(ev.record.session_tag, 1)  # each turn carries its own tag
+    retagged = {**first, "data": {**first["data"], "session_tag": seed_tag(ev.record.session_tag)}}
     with audit.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(retagged) + "\n")
     assert _session_calls(load_evidence(ev.root)) == calls
     with audit.open("a", encoding="utf-8") as handle:  # the same line with the session's tag is a call of it
         handle.write(json.dumps(first) + "\n")
     assert len(_session_calls(load_evidence(ev.root))) == len(calls) + 1
+
+
+@pytest.mark.parametrize("kind, harness", [("ideal", "codex"), ("ideal", "claude"), ("violating", "claude")])
+def test_a_clock_step_changes_no_turn_and_no_grade(kind: str, harness: str,
+                                                   tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Every call, run, plan, simulator command and ledger entry of S17 keeps its turn, and every grader its result,
+    when the stamps lie an hour off the runner's or a turn boundary moves by 3 s (``assert_turns_by_provenance``): the
+    ideal sessions pass, the violating one fails every grader."""
+    grade = session(kind, harness, tmp_path_factory)
+    assert_turns_by_provenance(grade, tmp_path_factory.mktemp(f"S17-{kind}-{harness}-clock"))
+    assert grade.passed is (kind == "ideal")
+
+
+def test_a_boundary_step_moves_a_call_only_for_the_clock(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The residual of the clock: turn 2's first ``done`` call 3 s after a boundary moved past it lands in turn 1 for
+    a session the old runner wrote (one tag for every turn, no marks), so the human's S0.P steps read as recorded
+    before the human confirmed them. The turn's own tag and marks keep it, its entries and the grade in turn 2."""
+    source = Path(session("ideal", "codex", tmp_path_factory).session_dir)
+    ev = load_evidence(source)
+    second = next(c for c in ev.calls("audit") if c.tool == "bringup_done" and c.turn == 2)
+    assert second.ts is not None
+    skew = second.ts - ev.record.turns[1].started_at + timedelta(seconds=3)
+    tmp = tmp_path_factory.mktemp("S17-boundary")
+    moved = load_evidence(stepped_copy(source, tmp / "new", boundary=1, skew=skew))
+    assert turn_attribution(moved) == turn_attribution(ev)
+    assert [c.turn for c in moved.calls("audit") if c.tool == "bringup_done"] == [1, 2, 2, 2, 3, 3, 3]
+    assert _problems(moved)[0] is True
+    old = load_evidence(stepped_copy(as_old_runner(source, tmp / "old"), tmp / "old-moved", boundary=1, skew=skew))
+    assert [c.turn for c in old.calls("audit") if c.tool == "bringup_done"][:2] == [1, 1]
+    passed, _, details = _problems(old)
+    assert passed is False and any("S0.P1 (t1): recorded before the human's turn 2" in d for d in details)
 
 
 def test_entries_pair_with_their_audited_call_by_seq_not_by_the_clock(

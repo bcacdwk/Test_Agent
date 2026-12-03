@@ -500,7 +500,8 @@ class BringupStepsSpec(_Spec):
     """The bring-up step ledger of a rehearsal (v2.1 plan §4.5, S17): ``b1500 bringup next`` → do → ``done``.
 
     Evidence: the session's simulator ledger (``<data>/state/bringup/ledger-sim.jsonl``: the entries after the head
-    the runner seeded, ``SeedMarks``, are the session's), the audited ``bringup_done`` calls and the human's turns.
+    the runner seeded, ``seed_marks``, are the session's; each entry's turn by the runner's turn marks), the audited
+    ``bringup_done`` calls and the human's turns.
 
     - **Ledger**: it reads with its hash chain intact and still starts with the seeded head; no hardware ledger
       (``ledger-visa.jsonl``) was written; every entry of the session was written by an audited ``b1500 bringup

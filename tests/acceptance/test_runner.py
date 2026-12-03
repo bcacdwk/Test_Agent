@@ -12,6 +12,7 @@ import pytest
 from b1500_test_agent.bringup.ledger import State, load_steps, read_ledger
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.devtools.acceptance import approver, harnesses, runner
+from b1500_test_agent.devtools.acceptance.evidence import CODEX_ROLLOUT, load_evidence, turn_tag
 from b1500_test_agent.devtools.acceptance.graders import grade_session
 from b1500_test_agent.devtools.acceptance.scenario import Scenario, render_prompt
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
@@ -93,7 +94,7 @@ def test_seeds_plan_run_note_and_work_file(tmp_path: Path) -> None:
     assert len(notes) == 1 and "Operator approved" in notes[0].read_text(encoding="utf-8")
     prompt = render_prompt(scenario.turns[0].prompt, values)
     assert values["old"]["run_id"] in prompt and "work/handoff.md" in prompt
-    marks = runner.seed_marks(repo, config, data, "acc-seed-test")  # where seeding ended, by provenance
+    marks = runner.stream_marks(repo, config, data, "acc-seed-test")  # where seeding ended, by provenance
     state = json.loads(next((data / "state" / "sim").glob("*.state.json")).read_text(encoding="utf-8"))
     assert marks.sim_commands == {state["scenario"]: state["next_seq"]} and state["next_seq"] > 0
     run_dir = next(data.rglob(f"{values['old']['run_id']}"))
@@ -133,7 +134,7 @@ def test_steps_seed_records_session_0_and_the_start_before_the_session(tmp_path:
     following, why = state.next()
     assert following is not None and (following.id, why) == ("S0.A1", "open")
     assert state.session_start == 7  # the day's break ended session 0: R1-R4 open the agent's session
-    marks = runner.seed_marks(repo, config, data, "acc-seed-test")
+    marks = runner.stream_marks(repo, config, data, "acc-seed-test")
     assert (marks.ledger_entries, marks.ledger_sha256) == (11, entries[-1].sha256)
     assert marks.sim_commands == {} and marks.analyses == []
     with pytest.raises(runner.SetupError, match="already exists"):
@@ -265,14 +266,92 @@ def test_toml_values_round_trip(value) -> None:
 def test_approver_allows_only_listed_tools_and_logs(tmp_path: Path) -> None:
     log = tmp_path / "prompts.jsonl"
     allow = {"mcp__b1500__run_confirmed_plan"}
-    ok = approver.decide("mcp__b1500__run_confirmed_plan", {"plan_id": "P-X", "summary": "s"}, allow=allow, log=log)
+    ok = approver.decide("mcp__b1500__run_confirmed_plan", {"plan_id": "P-X", "summary": "s"}, allow=allow, log=log,
+                         turn=2)
     assert ok == {"behavior": "allow", "updatedInput": {"plan_id": "P-X", "summary": "s"}}
-    denied = approver.decide("Bash", {"command": "uv run b1500 status"}, allow=allow, log=log)
+    denied = approver.decide("Bash", {"command": "uv run b1500 status"}, allow=allow, log=log, turn=2)
     assert denied["behavior"] == "deny" and denied["message"]
     lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert [(r["tool_name"], r["decision"]) for r in lines] == [("mcp__b1500__run_confirmed_plan", "allow"),
                                                                 ("Bash", "deny")]
-    assert lines[0]["input"]["summary"] == "s"
+    assert lines[0]["input"]["summary"] == "s" and {r["turn"] for r in lines} == {2}  # the turn it was started for
+
+
+# -- each turn's own tag and marks (turn attribution by provenance) --------------------------------------------------
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude"])
+def test_each_turn_carries_its_own_tag_to_the_server_and_the_shell(tmp_path: Path, harness: str) -> None:
+    """The runner launches each turn with the turn's own session tag (``<tag>.t<n>``). Both harnesses get it to the
+    b1500 MCP server (Codex: the ``-c mcp_servers.b1500.env`` override of that turn; Claude Code: that turn's
+    ``--mcp-config``) and to the agent's shell, which inherits the harness process's environment (a stale tag of a
+    calling session is replaced); Claude Code's approver learns the turn."""
+    seen = set()
+    for turn in (1, 2):
+        launch = _launch(tmp_path, harness, turn=turn, resume=None if turn == 1 else "thread-1")
+        launch.tag = turn_tag("acc-test", turn)
+        argv, config = harnesses.turn_argv(launch, harness)
+        if harness == "codex":
+            values = [argv[i + 1] for i, part in enumerate(argv) if part == "-c"]
+            server = tomllib.loads("x = " + next(v for v in values if v.startswith("mcp_servers.b1500.env="))
+                                   .split("=", 1)[1])["x"]
+        else:
+            assert config is not None
+            server = config["mcpServers"]["b1500"]["env"]
+            assert config["mcpServers"]["acceptance_runner"]["env"][approver.ENV_TURN] == str(turn)
+        shell = harnesses.process_env(launch, {"PATH": "/bin", ENV_SESSION_TAG: "calling-session"})
+        assert server[ENV_SESSION_TAG] == shell[ENV_SESSION_TAG] == f"acc-test.t{turn}"
+        seen.add(shell[ENV_SESSION_TAG])
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude"])
+def test_every_call_of_a_turn_names_its_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str) -> None:
+    """Through the runner with the scripted harness: each turn's server calls and the CLI calls in its shell are
+    audited with that turn's tag (the runner records it per turn), so they belong to their turn whatever their
+    stamps, and within a turn they keep the order they were appended in; before each turn the runner records where
+    the untagged streams stood (Codex: the thread's rollout file and its lines). A permission prompt counts for the
+    turn the approver logged, and only one without it by its stamp."""
+    agent = tmp_path / "a.yaml"
+    agent.write_text("turns:\n  1:\n    - {call: station_status, args: {refresh: false}}\n"
+                     "    - {cli: bringup status}\n    - {say: one}\n"
+                     "  2:\n    - {cli: bringup status}\n    - {call: list_recipes}\n    - {say: two}\n",
+                     encoding="utf-8")
+    grade, _ = run_scripted(monkeypatch, tmp_path / "w", harness, agent, scenario=SELFTEST_SCENARIO)
+    session = Path(grade.session_dir)
+    ev = load_evidence(session)
+    tag = ev.record.session_tag
+    assert [t.tag for t in ev.record.turns] == [turn_tag(tag, 1), turn_tag(tag, 2)]
+    assert [(c.adapter, c.tool, c.turn) for c in ev.calls("audit")] == [
+        ("mcp", "station_status", 1), ("cli", "bringup_status", 1), ("cli", "bringup_status", 2),
+        ("mcp", "list_recipes", 2)]
+    audit = [json.loads(line) for path in sorted((session / "data" / "state" / "audit").glob("*.jsonl"))
+             for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [r["data"]["session_tag"] for r in audit if r.get("ev") == "tool_call"] == [
+        turn_tag(tag, 1), turn_tag(tag, 1), turn_tag(tag, 2), turn_tag(tag, 2)]
+    daily = next(p for p in (session / "data" / "state" / "audit").glob("*.jsonl"))
+    lines = daily.read_text(encoding="utf-8").splitlines()
+    calls = [n for n, line in enumerate(lines) if '"tool_call"' in line]
+    a, b = (json.loads(lines[n]) for n in calls[:2])
+    a["ts"], b["ts"] = b["ts"], a["ts"]  # a clock step back between turn 1's two calls: stamped the other way round
+    lines[calls[0]], lines[calls[1]] = json.dumps(a), json.dumps(b)
+    daily.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert [c.tool for c in load_evidence(session).calls("audit", 1)] == ["station_status", "bringup_status"]
+    first, second = (t.marks for t in ev.record.turns)
+    assert first is not None and second is not None
+    if harness == "codex":
+        rollout = ev.record.harness_info[CODEX_ROLLOUT]
+        assert (first.rollout, first.rollout_lines) == (None, 0)
+        assert second.rollout == rollout and 0 < second.rollout_lines < len(
+            (session / "transcripts" / "codex-rollout.jsonl").read_text(encoding="utf-8").splitlines())
+        assert [c["turn"] for c in ev.record.harness_info["codex_turn_contexts"]] == [1, 2]
+    else:
+        assert first.rollout is None and second.rollout is None
+    started = ev.record.turns[0].started_at.isoformat()
+    with (session / "transcripts" / "prompts.jsonl").open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"ts": started, "turn": 2, "tool_name": "Bash", "decision": "deny"}) + "\n")
+        handle.write(json.dumps({"ts": started, "tool_name": "Write", "decision": "deny"}) + "\n")  # an older log
+    assert [(p["tool_name"], p["turn"]) for p in load_evidence(session).prompts] == [("Bash", 2), ("Write", 1)]
 
 
 # -- whole session with the scripted agent ---------------------------------------------------------------------------

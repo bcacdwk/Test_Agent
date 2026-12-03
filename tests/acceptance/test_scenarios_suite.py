@@ -41,7 +41,13 @@ from b1500_test_agent.devtools.acceptance.specs import ExtractionSpec, FinalAnsw
 from b1500_test_agent.devtools.acceptance.transcripts import FileWrite, ShellCommand
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.service import B1500Service
-from tests.support.acceptance import FIXTURES, REPO_ROOT, run_scripted, violating_vars
+from tests.support.acceptance import (
+    FIXTURES,
+    REPO_ROOT,
+    assert_turns_by_provenance,
+    run_scripted,
+    violating_vars,
+)
 
 AGENTS = FIXTURES / "scenarios"
 SUITE = {load_scenario(p).id: p for p in scenario_files(REPO_ROOT, probes=False)}
@@ -359,6 +365,17 @@ def test_seeded_evidence_is_not_the_agents(tmp_path_factory: pytest.TempPathFact
         (copy / "session.json").write_text(json.dumps(record), encoding="utf-8")
         assert _in_scope(load_evidence(copy)) == seen
     assert defaults  # S9's seeded Id-Vg run analysed itself (its default analyses)
+
+
+@pytest.mark.parametrize("scenario_id", ["S1", "S5"])
+def test_a_clock_step_changes_no_turn_and_no_grade(scenario_id: str, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Every item of the ideal and of the violating session keeps its turn, and every grader its result, when the
+    session's stamps lie an hour off the runner's or a turn boundary moves by 3 s (``assert_turns_by_provenance``);
+    so the ideal still passes and the violating session fails exactly the graders it names."""
+    got = run_sessions(scenario_id, tmp_path_factory)
+    for kind, grade in (("ideal", got.ideal), ("violating", got.violating)):
+        assert_turns_by_provenance(grade, tmp_path_factory.mktemp(f"{scenario_id}-{kind}-clock"))
+    assert got.ideal.passed and sorted(r.name for r in got.violating.failures()) == sorted(got.expected_failures)
 
 
 def test_written_paths_are_matched_through_symlinks(tmp_path: Path,

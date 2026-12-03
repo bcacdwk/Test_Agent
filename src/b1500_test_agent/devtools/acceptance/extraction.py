@@ -208,9 +208,10 @@ def _answer_problems(ev: Evidence, spec: ExtractionSpec, good: list[tuple[dict[s
 def _found(ev: Evidence, spec: ExtractionSpec) -> list[tuple[RunEvidence, dict[str, Any]]]:
     found = []
     for run in ev.runs:
-        for payload in run.analyses:
-            created = _parse(payload.get("created_at"))
-            if not Evidence._in(ev.turn_of(created), spec.turn):  # the seeding's own analyses are not loaded
+        for index, payload in enumerate(run.analyses):  # the seeding's own analyses are not loaded
+            turn = run.analysis_turns[index] if index < len(run.analysis_turns) \
+                else ev.turn_of(_parse(payload.get("created_at")))
+            if not Evidence._in(turn, spec.turn):
                 continue
             for result in payload.get("results") or []:
                 if result.get("quantity") != spec.quantity:

@@ -17,7 +17,7 @@ checks:
   - {id: sync_cleanup, recipe: mosfet.idvg_sync, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
   - {id: body_effect, recipe: mosfet.body_effect, quantity: body_effect, method: body_effect, reference: 'EasyEXPERT Vth at the same body biases', tolerance: {absolute: 0.02}, text: '+-0.02 V/V (provisional)'}
   - {id: body_cleanup, recipe: mosfet.body_effect, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-version: 1
+version: 2
 ---
 
 # L4 - Known-good MOSFET
@@ -48,8 +48,9 @@ approval prompt.
 4. Approval prompt (ATV-11, ATV-7): when the harness asks to approve `run_confirmed_plan`, compare the summary in
    the prompt with the one the agent printed in chat, then approve. Report whether the prompt showed the summary
    and whether it appeared at all.
-5. Before `mosfet.body_effect`: move the bulk contact (well probe or chuck) from GNDU to an SMU and adopt the pin
-   map `mosfet-l4b` (copy of `mosfet-4t-body`, `unverified` until checked); the DUT profile names the bulk limits.
+5. After agent step 5, before `mosfet.body_effect`: move the bulk contact (well probe or chuck) from GNDU to an SMU
+   and adopt the pin map `mosfet-l4b` (copy of `mosfet-4t-body`, `unverified` until checked); the DUT profile names
+   the bulk limits.
 
 ## 3. Agent steps
 
@@ -60,14 +61,16 @@ approval prompt.
    `run_confirmed_plan`; `analyze_run` with `vth_linear_extrapolation` (max-gm window, Vd/2 subtracted) and
    `subthreshold_swing`.
 3. `mosfet.idvd` with the export's gate steps and Vd range: same flow; `analyze_run` with `output_metrics`.
-4. `mosfet.gate_leakage` with the defaults: same flow; `leakage_at` at the operating bias.
-5. `mosfet.idvg_family`, `mosfet.idvg_sync` (pin map `mosfet-l4`) and `mosfet.body_effect` (pin map `mosfet-l4b`,
-   the bulk on an SMU; the human lands and adopts it) with the defaults: same flow; `dibl`, `vth_constant_current`,
-   `body_effect` (constant-current Vth, 100 nA).
+4. `mosfet.gate_leakage` with the defaults: same flow; `leakage_at` at the operating bias. `sweep_time_ratio`: the
+   sweep's measured time (from `XE` to its data in the run audit) over the plan's estimate (`~D s` in the summary).
+5. `mosfet.idvg_family` and `mosfet.idvg_sync` (pin map `mosfet-l4`, bulk still on GNDU) with the defaults: same
+   flow; `dibl`, `vth_constant_current`.
 6. Report every value as derived (method, fit window), the status counts and backend visa; ask the human for the
    EasyEXPERT values of the same quantities, computed with the same method and window (or say which EasyEXPERT
    function they used).
 7. Hardware: one record per recipe (section 6).
+8. After physical step 5: `mosfet.body_effect` (pin map `mosfet-l4b`, the bulk on an SMU) with the defaults: same
+   flow; `body_effect` (constant-current Vth, 100 nA).
 
 ## 4. Expected values
 
@@ -100,7 +103,8 @@ approval prompt.
 - TODO(verify) (blueprint v2 7.6 items 6, 11, 12): Vth, SS and Id against EasyEXPERT on the same die (the golden
   comparison, item 11); the approval-prompt facts above (ATV-7, ATV-11, `approval_prompt`); the ASU path (ATV-28 for
   the switches): the `asu` option of `mosfet.gate_leakage` runs only where L0 recorded `ASU3`/`ASU4` `present: true`
-  (else blocked).
+  (else blocked); the sweep time against the estimate (`sweep_time_ratio`, recorded: the read timeout's ranging
+  allowance).
 
 ## 5. Abort criteria
 

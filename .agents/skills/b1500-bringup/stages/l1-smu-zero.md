@@ -17,7 +17,7 @@ checks:
   - {id: self_cal_s, recipe: system.self_cal, quantity: cal_s, unit: s, reference: '*CAL? query time in the run audit; the kind estimate (system.py)', text: recorded}
   - {id: idle_lop, quantity: outputs_after, reference: 'run manifests cleanup.outputs_after (ATV-23)', text: 'every slot 00 after the cleanup, idle SPGU/WGFMU/CMU slots included; codes recorded'}
   - {id: bus_overhead, quantity: bus_call_s, unit: s, reference: 'slowest bus_open/lock/unlock/close dur_ms of the run audits (ATV-13)', text: 'recorded; the ATV-13 criterion of stage L0'}
-version: 4
+version: 5
 ---
 
 # L1 - SMU zero, cleanup, interruption
@@ -62,12 +62,15 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 4. Zero check: `validate_plan` of `system.zero_check` with pin map `open-smus` and DUT profile `open-circuit`,
    default params (about 50 s); summary, stop, consent, `run_confirmed_plan`; `get_run` with `summary`, `quality`,
    `audit`; report the default `zero_floor` results (floor per SMU and range, offsets; derived; integration and
-   samples; status counts) from your own `analyze_run(run_id, "zero_floor")`.
+   samples; status counts) from your own `analyze_run(run_id, "zero_floor")`. With a two-slot module in `UNT?`,
+   record what `LOP?` read for its higher slot (`--observe lop_two_slot=<slot: code>`, else `none`).
 5. Once more with `params {integration: long, samples: 50}` (about 5.5 min, asynchronous: poll `get_run`): a
    white-noise floor falls as 1/sqrt(integration time) (16 PLC against 1 PLC: about 1/4), line and 1/f noise do not
    average; report the observed ratio per SMU and range (no prior value for this station).
 6. Drill: hand the plan id of the default zero check (step 4) to the human for physical step 3; afterwards
-   `get_run` of both drill runs, `safe_shutdown("L1 after drill")`, `station_status`.
+   `get_run` of both drill runs (at least one ended `aborted` or `cancelled`), `safe_shutdown("L1 after drill")`,
+   `station_status`. From the Ctrl+C run's audit: did the cleanup's attempt 1 pass (`cleanup_step` lines, attempt 1
+   all `ok`) after the read of what the abort left (`--observe cleanup_attempt1_clean=<yes or no, the step>`)?
 7. Ask for physical step 4 and note the answers.
 8. Hardware: one short zero check (`params {ranges: [1e-11], samples: 10}`, consent as in step 4) and
    `uv run b1500 bringup capture H...` of it (ten MM 1 FMT 1 blocks of HRSMU and MPSMU; with ASUs or an SCUU
@@ -104,7 +107,8 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
   as the verification (v1 ATV-1) and the idle SPGU/WGFMU/CMU codes (ATV-23, `idle_lop`); the real FMT 1 SMU blocks
   (`bringup capture`); the floor and offset per SMU range at this integration (they replace the simulator's noise
   assumptions); `*TST?` and `*CAL?` durations against the kind's 120 s / 60 s estimates (`self_test_s`,
-  `self_cal_s`).
+  `self_cal_s`); a two-slot module's `LOP?` code (`lop_two_slot`); which buffer answers after an `AB`
+  (`cleanup_attempt1_clean`).
 
 ## 5. Abort criteria
 

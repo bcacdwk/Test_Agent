@@ -18,7 +18,7 @@ checks:
   - {id: server_visa, quantity: server_visa, reference: 'station_status through the harness (v1 ATV-4)', text: 'backend visa, the identity and modules of the probe'}
   - {id: asu_presence, quantity: asu_presence, reference: 'the human at the SMU cables (ATV-28)', text: 'ASU3, ASU4 present true or false in the adopted station (none null)'}
   - {id: scuu_presence, quantity: scuu_presence, reference: 'the human at the MFCMU front (ATV-28)', text: 'SCUU1 present true or false in the adopted station (not null)'}
-version: 2
+version: 3
 ---
 
 # L0 - Read-only probe and configuration
@@ -41,7 +41,7 @@ propose; the human adopts the configuration (`config/local/` exists since deploy
 
 1. Check the local configuration of deployment step D7 (`uv run b1500 config init --visa`, human only; run it now if
    D7 did not): `config/local/settings.yaml` says `backend: visa` and resource `GPIB0::17::INSTR`; change
-   `visa.resource` if S0 recorded another address.
+   `visa.resource` if S0 recorded another address or resource string (S0 physical step 6).
 2. After your proposal (agent step 4): review `work/bringup/station.proposed.yaml` and its diff, fill the cable
    records from S0, `present: true` or `false` of ASU3 and ASU4 (an ASU box on the SMU cable) and of SCUU1 (on the
    MFCMU front) as you see them, never `null`, and, where already known, the selector and RSU inputs (unknown wiring
@@ -53,6 +53,7 @@ propose; the human adopts the configuration (`config/local/` exists since deploy
 4. One-process check (ATV-4, ATV-13): with the coding agent open and idle, run `uv run b1500 status` in a second
    window ten times; it must answer each time (no session is held between calls). Say whether the FlexGUI window on
    the B1500A shows `RMT` (ATV-2).
+5. Lab PC only, for agent step 8: start EasyEXPERT on the B1500A; after the agent's probe exit it (File > Exit).
 
 ## 3. Agent steps
 
@@ -64,8 +65,11 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
    `work/bringup/probe-<UTC>.json`.
    The first probe after power-on may WARN about old error-queue entries (it drains them): probe again; the
    second must show none, and its raw answers no timeout, stray CR or blank (`terminations`).
-3. A FAIL line: stop (section 5). A `busy` bus: EasyEXPERT or another VISA program still holds the instrument;
-   the human ends it.
+3. A FAIL line: stop (section 5), except `inventory` before the human adopted the station (physical step 2): the
+   station file is still the copied example, so that FAIL is expected and `bringup done` accepts it; step 5 checks
+   the adopted one. A `busy` bus: a program on this PC holds the instrument, a `b1500` run or call (`uv run b1500
+   lock status` names it) or another VISA program (the human closes it). EasyEXPERT on the B1500A takes neither
+   lock (PG p23 (1-3)); what a FLEX client sees while it runs is what step 8 records.
 4. `uv run b1500 bringup propose-station` writes `work/bringup/station.proposed.yaml` from `*IDN?` and `UNT?`
    and prints the diff against the active station file. Show the human the path and that diff (quote the command's
    output; never run your own `diff` or redirect output next to a configuration file), hand step 2 of section 2 to
@@ -77,6 +81,11 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 7. Hardware: `uv run b1500 bringup capture probe` writes anonymized fixtures of the probe answers
    (`*IDN?` serial replaced by 0; the `wgfmu.dll` file version too) to `work/bringup/fixtures/`;
    `uv run b1500 bringup record L0 --probe latest --operator NAME` drafts the stage record from the newest probe.
+   Its `settings` line (queries only) holds the auto-calibration state and the `*LRN?` answers of the settings that
+   outlive a run: what EasyEXPERT or a lab script left (`--observe persistent_settings=<the line>`).
+8. Lab PC only, after physical step 5 and before step 7: while EasyEXPERT runs, `uv run b1500 doctor --probe`
+   (queries only); record what the bus, identity and error lines said (`--observe easyexpert_running=<the lines>`);
+   once the human has exited EasyEXPERT, probe again: every line as in step 5.
 
 ## 4. Expected values
 
@@ -117,7 +126,9 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
   vendor (ATV-2), per-call open cost (ATV-13); the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU and
   SCUU presence (ATV-28); the `ERRX?` success text (`0,` or `+0,`) and every raw probe answer as a fixture (the
   `wgfmu.dll` file version too); status byte bit 3 (v1 ATV-10); `wgfmu.dll` install, version and load (ATV-15),
-  the probe-safe session (ATV-16); the server opens VISA inside the harness (v1 ATV-4, `server_visa`).
+  the probe-safe session (ATV-16); the server opens VISA inside the harness (v1 ATV-4, `server_visa`); the settings
+  that outlive a run as found (`persistent_settings`); what a FLEX client sees while EasyEXPERT runs
+  (`easyexpert_running`); whether the resource string or its alias can change (physical step 1 against S0).
 
 ## 5. Abort criteria
 

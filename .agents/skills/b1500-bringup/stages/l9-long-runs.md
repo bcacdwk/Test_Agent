@@ -38,7 +38,7 @@ checks:
   - {id: run_boundary, recipe: wgfmu.fast_bti, quantity: run_boundary, reference: audit time stamps between two WGFMU executions, text: 'host time per boundary recorded; output stays at the stress level (V Monitor or scope)'}
   - {id: pund_wake_fatigue, recipe: fecap.endurance_pund, quantity: fatigue, method: pund_polarization, unit: '1', reference: 'lab FeCap endurance data of the film, if any', text: 'recorded with pr_initial (consistent with L8 pund_pr), wake_up, cycles_to_failure and the cycles reached'}
   - {id: pund_endurance_cleanup, recipe: fecap.endurance_pund, quantity: cleanup, reference: run manifests, text: 'verified: lop; WGFMU disconnected, RSUs at rest, also after the cancel'}
-version: 5
+version: 6
 ---
 
 # L9 - Long runs (SMU, HV-SPGU and WGFMU parts)
@@ -59,11 +59,12 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 ## 2. Physical steps (human)
 
 1. Land the sacrificial MOSFET (`mosfet-l4`, DUT profile `nmos-l4-stress`: `nmos-l4` with stress limits); confirm.
+   The agent records `uv run b1500 doctor`'s `power plan` line (`power_plan`): the PC must not sleep during a run.
 2. Cancel drills: 3 min into the 10 min BTI run, and during `fefet.endurance` and `fecap.endurance_pund` (agent steps
    3, 8, 10): `uv run b1500 shutdown --reason "L9 cancel drill"` in your own PowerShell window; tell the agent.
 3. Kill drills: 2 min into the second BTI run (agent step 5), and into a second `fefet.endurance` and
-   `fecap.endurance_pund` run, end the MCP server process (Task Manager on `b1500-mcp`, or close the coding agent
-   window); wait 1 min; restart the agent in the clone; tell it which run was killed.
+   `fecap.endurance_pund` run, end the MCP server: `taskkill /F /T /PID <pid>` in your own PowerShell window (`<pid>`:
+   `uv run b1500 status` shows `held by pid`); wait 1 min, restart the agent in the clone, say which run was killed.
 4. Re-land on the next sacrificial device for each recipe of agent step 7 and confirm.
 5. Land a spare FeFET (pin map `fefet-sel`, the L7 wiring; DUT profile with the gate's pulse `max_count` reviewed
    for 2 x 10^6 pulses); confirm in chat.
@@ -85,8 +86,8 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
    cancels it (physical step 2): `get_run` shows `cancelled`, cleanup verified, `partial.csv` rows (partial data).
 4. Run once more to completion (same plan, new consent): `bti_power_law` (n, A, recovery); `*LRN? 31` state before
    and after in the manifest (auto-calibration suspended by `CM 0` and restored, R-CAL-02).
-5. Third run for the kill drill (physical step 3): after the restart `station_status` (in-flight marker) and
-   `uv run b1500 runs --status running`; the next transaction (`safe_shutdown("L9 recovery")`) runs the recovery
+5. Third run for the kill drill (physical step 3): after the restart `station_status` (`fault`, `interrupted_run`:
+   the in-flight marker) and `uv run b1500 runs --status running`; `safe_shutdown("L9 recovery")` runs the recovery
    cleanup and its `restore` step; `get_run` of the killed run: `aborted`, consent record and partial rows kept.
 6. Report each drill as observed (audit lines, outcome, cleanup verification, `restore` step, lock free, no fault).
 7. One run each, new consent per run: `igzo.bias_stress` (`degradation_vs_time` quantity vth), `reliability.hci`
@@ -132,7 +133,7 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 - TODO(verify) (blueprint v2 7.6 items 7, 8, 10, 13): the timer runs on for hours (`timer_hours`), host overhead
   per hold block, auto-calibration over hours with outputs off; MFCMU correction drift over days (`correction_drift`);
   WGFMU: the next execution keeps the stress level, the RSU SMU path reaches the DUT (ATV-32; fallback: separate SMU
-  wiring in the pin map); IGZO drift, FeFET retention and endurance of the real devices behind the card defaults.
+  wiring in the pin map); IGZO drift, FeFET retention and endurance behind the card defaults; `power_plan`.
 
 ## 5. Abort criteria
 
@@ -146,5 +147,4 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 - Hardware: the stage record of the drills, the timer and the correction runs (`uv run b1500 bringup record L9 --run
   H... --run H... --operator NAME`; the human adds the observations) and one recipe record each (`--recipe
   reliability.bti_sms` and so on); the human moves them to `validation/hw/stage-l9.yaml` and `<recipe>.yaml`.
-- Simulator rehearsal (`timing: scaled` scenarios `nmos_bti`, `fefet_lab`, `fecap_basic`): the drills run the
-  same way on `S...` runs; no record from them; say which records hardware drafts.
+- Simulator rehearsal (scenarios `nmos_bti`, `fefet_lab`, `fecap_basic`, `timing: scaled`): same drills; no record.

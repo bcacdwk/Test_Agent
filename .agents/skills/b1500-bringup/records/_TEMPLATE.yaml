@@ -10,10 +10,12 @@ recipe_id: null           # e.g. mosfet.idvg; null for a stage record
 recipe_version: null      # recipe version at the runs
 recipe_sha256: null       # definition digest of the recipe (b1500 dev recipe-check recomputes it from recipes/)
 backend: visa
-station:
+station:                  # records are committed: the serial number is kept only as its sha256
   name: ""                # config/local/station.yaml name
-  idn: ""                 # *IDN? answer of the runs
+  idn: ""                 # *IDN? answer of the runs with the serial field replaced by 0
+  model: ""               # model field of *IDN?
   firmware: ""
+  serial_sha256: null     # sha256 of the *IDN? serial field (written by b1500 bringup record, never by hand)
 dut:
   profile: ""             # DUT profile name
   instance: ""            # die, lot or standard label

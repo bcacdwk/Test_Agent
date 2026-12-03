@@ -33,7 +33,7 @@ checks:
   - {id: pund_cleanup, recipe: fecap.pund, quantity: cleanup, reference: run manifests, text: 'verified: lop; every WGFMU channel disconnected, RSUs at rest'}
   - {id: fast_mw, recipe: fefet.fast_program_read, quantity: memory_window, method: memory_window_pulse, unit: V, reference: 'pulse_mw of fefet.pulse_write_read at L7 (same FeFET)', text: 'same sign as the L7 pulse MW; ratio recorded'}
   - {id: fast_pr_cleanup, recipe: fefet.fast_program_read, quantity: cleanup, reference: run manifests, text: 'verified: lop; every WGFMU channel disconnected, RSUs at rest'}
-version: 2
+version: 3
 ---
 
 # L8 - WGFMU and RSU
@@ -63,17 +63,16 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
 4. Land the L4 MOSFET: gate RSU201, drain RSU202, source GNDU (pin map `mosfet-wgfmu`; through the RSU SMU paths the
    same landing is `mosfet-4t`); a scope on the RSU201 V Monitor if you have one (`rsu_vmonitor`, `pg_level`). For
    the lab's own waveforms copy the CSV files to `work/waveforms/` and name them in chat.
-5. After agent step 6: move the MOSFET's bulk contact to SMU5 as at L4 (pin map `mosfet-wgfmu-body`, adopted);
-   confirm.
+5. After agent step 6: move the MOSFET's bulk to SMU5 as at L4 (pin map `mosfet-wgfmu-body`, adopted); confirm.
 6. Land the FeCap: top RSU201, bottom RSU202 (pin map `fecap-wgfmu`, DUT profile with area and thickness); confirm.
 7. Land the L7 FeFET with gate RSU201, drain RSU202, source GNDU (pin map `fefet-wgfmu`); confirm.
 
 ## 3. Agent steps
 
 1. `uv run b1500 bringup status`; `station_status`; `uv run b1500 doctor --probe --wgfmu-session` (read-only:
-   `session_probe`). Wiring of step 1: `uv run b1500 bringup propose-station`, write the `smu` inputs of the RSUs
-   into `work/bringup/station.proposed.yaml` (an RSU with no SMU cabled: delete its `smu` side; while any is `null`
-   R-RSU-01 blocks every SMU plan above +-25 V), show the diff, hand the adoption over, stop.
+   `session_probe`). Wiring of step 1: `uv run b1500 bringup propose-station`; in `work/bringup/station.proposed.yaml`
+   give each RSU its `smu` input and `rest: smu` (it rests on that path, WG p19 (1-7)), or delete the `smu` side of
+   one with no SMU (a `null` makes R-RSU-01 block SMU plans above +-25 V); show the diff, hand the adoption over, stop.
 2. Open terminals: `system.wgfmu_self_test`, then `system.wgfmu_self_cal` (pin map `open-smus`): validate
    (`system_self_test`/`system_self_cal`, `first_hw_run`), summary and the open-terminal question, stop, consent,
    run; report `kind_result` (result, failed units).
@@ -92,11 +91,14 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
    at two other `rise` values inside the recipe's recommended range: Vc per ramp (`pund_rate`).
 9. FeFET (physical step 7): `fefet.fast_program_read` on `fefet-wgfmu`: `memory_window_pulse` next to L7's MW.
 10. After each run `get_run(run, include=[summary, audit])`: the `wgfmu_phase` checkpoints (`lock_cycle`), library
-    errors and warnings (`kind_result.wgfmu_warnings`, `wgfmu_warning_text`: `no_fw_errors`), the cleanup. Report
-    every value as derived (method id, window), status counts, backend. Last, `uv run b1500 doctor`: its `local
-    config` line should PASS now (the deployment's checklist of configuration work).
+    errors and warnings (`kind_result.wgfmu_warnings`, `wgfmu_warning_text`: `no_fw_errors`), the cleanup; did
+    `WGFMU_getStatus` say `done` before `completed` (`done_status`); no WGFMU run through the MCP server ended in a
+    transport error (`stdio_clean`). Report values as derived (method id, window), status counts, backend. Last,
+    `uv run b1500 doctor`: its `local config` line should PASS now.
 11. Hardware: `uv run b1500 bringup capture H... H...` of one `wgfmu.dc_spot` and one `wgfmu.rtn` run, and of every
     L8 run whose audit holds library errors or warnings (their strings become fixtures), for the parser fixtures.
+12. After step 3: `wgfmu.dc_spot` on `resistor-wgfmu` driven beyond full scale of the 1 uA, then of the 10 uA range
+    (consent each); what those points read, with their status (`--observe wgfmu_overrange=<per range>`).
 
 ## 4. Expected values
 
@@ -123,11 +125,11 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
   SMU bias alone (ATV-17, `smu_bias_held`); the RSU SMU path reaches the DUT (ATV-32); a `disconnect` the library
   accepts means the RSU relay opened; the library's error-string and warning-summary formats (captured, agent step
   11); 3307 vs 3304 above 2,048 vectors; readback time of 504,000 points; DC spot and self-test/cal durations (the
-  record fields above); noise floors and bandwidth with the real cables; `wgfmu.pulse_train` with `gate_mode: pg`
-  (WP11.2): the PG level on the RSU V Monitor equals the set level on the open gate (`pg_level`); fast-IV timing; the
-  real device's RTN statistics behind the `wgfmu.rtn` defaults; the ramp-rate dependence of the apparent Ec of the
-  lab's film (`pund_rate`). The WGFMU state after a FLEX device clear is not observable through the tools: the
-  simulator leaves it unchanged and the phase exit always initializes and disconnects (conservative).
+  record fields above); noise floors and bandwidth with the real cables; `gate_mode: pg` puts the set level on the
+  open gate (`pg_level`); fast-IV timing; the RTN statistics behind the `wgfmu.rtn` defaults; the ramp-rate
+  dependence of the film's apparent Ec (`pund_rate`); an over-range reading (`wgfmu_overrange`); `done` before
+  `completed` (`done_status`); library output on the server's stdio (`stdio_clean`). The WGFMU
+  state after a FLEX device clear is not observable: the phase exit always initializes and disconnects.
 
 ## 5. Abort criteria
 
@@ -140,10 +142,9 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
 
 ## 6. Record
 
-- Hardware: one recipe record per recipe (`uv run b1500 bringup record L8 --run H... --operator NAME`; with
+- Hardware: one record per recipe (`uv run b1500 bringup record L8 --run H... --operator NAME`, with
   `--reference r_wgfmu=<DMM Ohm>`, `--reference fast_mw=<L7 pulse MW>`) and the stage record (`--recipe` omitted,
   `--probe latest`, the runs of steps 2 to 4; the human adds `rsu_vmonitor`, `pg_level`, `lock_cycle`,
-  `no_fw_errors`, `smu_bias_held` and `pund_rate`). The human reviews them and moves them to
-  `validation/hw/stage-l8.yaml` and `validation/hw/<recipe>.yaml` for the eleven recipes.
+  `no_fw_errors`, `smu_bias_held`, `pund_rate`), reviewed by the human into `validation/hw/` (stage-l8, 11 recipes).
 - Simulator rehearsal (scenarios `resistor_100k`, `nmos_wgfmu`, `nmos_rtn`, `fecap_basic`, `fefet_lab`): no record
   from `S...` runs; say which records hardware drafts.

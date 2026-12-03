@@ -115,20 +115,26 @@ def test_always_loaded_token_budget() -> None:
     assert budget.total <= MAX_ALWAYS_LOADED_TOKENS, f"always-loaded text has {budget.total} tokens: {budget.parts}"
 
 
-def test_developer_section_names_the_v2_layering_and_the_full_gate() -> None:
-    """WP11.4 (AGENTS.md v2): the layering names the bring-up helpers, the manual corpus and the WGFMU library binding
-    (blueprint v2 2.1), the hardware evidence rule (7.2), and the gate is the whole Definition of done (blueprint v2
-    10), every command of it named in code (the doc-command test checks they exist)."""
+def test_developer_section_names_the_layering_the_gate_and_the_generated_files() -> None:
+    """The developer section points to the plans (``docs/design/README.md``) and ``docs/maintainer.md``, names the
+    layering of the import test (its line is checked in ``tests/unit/test_import_layering.py``), the confinement rules
+    of the guardrail tests, the hardware evidence rule, the one gate command CI runs (``devtools/gate.py``) and the
+    regeneration with the files it writes (each named command exists: the doc-command test)."""
+    from b1500_test_agent.devtools.gate import GENERATORS
     from b1500_test_agent.devtools.skills.commands import alternatives, named_commands
 
     text = _read(ROOT / "AGENTS.md")
     dev = text[text.index("## Developer"):]
-    for needle in ("`adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} →",
-                   "`transport/wgfmu/dll.py` `ctypes`", "`WGFMU_`", "`transport/wgfmu/`", "`validation/hw/`",
-                   "(M12)", "`docs/coverage.md`"):
-        assert needle in dev, needle
+    for needle in ("`docs/design/README.md`", "`docs/maintainer.md`", "`docs/architecture.md`",
+                   "`fsio`", ("`adapters/mcp_server.py` imports `fastmcp` (and the token counters of `deploy/`, "
+                              "`devtools/`)"), "`transport/wgfmu/dll.py` `ctypes`", "`WGFMU_`", "`transport/wgfmu/`",
+                   "`validation/hw/`", "(M12)"):
+        assert needle in " ".join(dev.split()), needle
+    assert "blueprint.md" not in text  # the v2 plan is frozen history in docs/design/, not the plan of record
     named = {" ".join(variant) for tokens in named_commands(dev) for variant in alternatives(tokens)}
-    for gate in ("dev recipe-check", "dev lint-skills", "dev tool-budget", "dev gen-index --check",
-                 "dev coverage --check", "dev sync-harness --check"):
-        assert gate in named, gate
-    assert '`uv run pytest -m "not hardware and not acceptance" -n auto`' in dev and "`uv run ruff check`" in dev
+    assert {"dev gate", "dev regen"} <= named and "`--quick`" in dev
+    assert "pytest" not in dev and "ruff" not in dev  # one gate command: its steps live in devtools/gate.py only
+    assert [name for name, _ in GENERATORS] == ["gen-index", "coverage", "sync-harness", "harness examples"]
+    for generated in ("`.claude/skills/`", "`cards/README.md`", "the knowledge index", "`docs/coverage.md`",
+                      "`docs/open-questions.md`"):  # the fourth generator writes only the harness config examples
+        assert generated in " ".join(dev.split()), generated

@@ -289,16 +289,18 @@ def lint_skills_command(
 
 @dev_app.command("gen-index")
 def gen_index_command(
-    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 1 when cards/README.md or "
-                                                        "docs/open-questions.md differs from the generated "
-                                                        "text.")] = False,
+    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 1 when cards/README.md, the knowledge "
+                                                        "README's section list or docs/open-questions.md differs "
+                                                        "from the generated text.")] = False,
     root: Annotated[Path | None, typer.Option("--root", help="Root with .agents/skills/ and recipes/ (default: this "
                                                              "clone).")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Write the generated card index .agents/skills/b1500-test/cards/README.md from the card frontmatter and the
-    recipe registry, and the owner's question list docs/open-questions.md from every owner-question marker and the
-    debug cases' open questions; --check only compares. Exit 1 on drift or invalid card frontmatter."""
+    recipe registry, the section list of .agents/skills/b1500-test/knowledge/README.md from the knowledge files' H2
+    headings, and the owner's question list docs/open-questions.md from every owner-question marker and the debug
+    cases' open questions; --check only compares. Exit 1 on drift, invalid card frontmatter or a section list that
+    cannot be placed."""
     report = card_index.gen_index(root, check=check)
     typer.echo(report.model_dump_json(indent=2) if as_json else card_index.format_report(report))
     if not report.ok:

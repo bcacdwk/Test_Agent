@@ -5,6 +5,7 @@
 > regression test in the WP that fixes it.
 > Amended 2026-12-02 (WP30.21): phase 1b (WP30.21–30.32, §4, §5) from the review triage
 > [review-v3.md](review-v3.md), the owner's answers OD30-5…9 (§8) and the decisions D30-23…38 (§9).
+> Amended 2026-12-03 (WP30.20a): the decisions D30-39…41 (§9) recorded at the close.
 
 # v3 plan: correctness before M12, a truthful module layout, docs a newcomer can follow
 
@@ -604,3 +605,17 @@ Decisions of the review triage (2026-12-02, [review-v3.md](review-v3.md) §7; no
 - **D30-38** The §4 hardware checks are added (minutes each) (R2 Q2, R3 Q2, R7 Q2); information questions (EasyEXPERT,
   GPIB adapter, VISA stacks, slots 8–10, resource alias, power policy, runs per year; R7 Q1/Q4, R6 Q4, R10 Q3, R8 Q1,
   R12 Q4, R9 Q3/Q5) are recorded at the named steps instead of asked now.
+
+Decisions recorded at the close (2026-12-03, WP30.20a):
+
+- **D30-39** The guard hook runs as `python -I -B -S` (owner, 2026-12-02; commit `8c4a789`): `-S` skips `site`, so a
+  `.pth` file in an environment's `site-packages` no longer runs inside the hook (the residual WP30.25 left).
+- **D30-40** Closure directives (owner, 2026-12-03): finish every WP including the suggested additions; do not ask
+  the owner, take the recommended default and record each decision; proceed past cost estimates; the only standing
+  stop is an API, login or network error (stop at once, no retry). WP30.20 runs as 30.20a (agent-read text, closure
+  docs, version 3.0.0; no live session) and 30.20b (qualify a changed harness version, the final acceptance, the
+  reports).
+- **D30-41** Bring-up landings (review-v3 T36): every run step comes after the physical step that lands its device
+  (ids kept, new ids appended): L2.A3 runs on the 100 kΩ before L2.P3, a new L2.A13 on the 1 MΩ after it; a new L2.P6
+  lands the 100 kΩ between two SMUs before L2.A12; L4.A5 (family, sync) before the bulk move L4.P5, a new L4.A8 (body
+  effect) after it; L7.P5 lands the gate directly, a new L7.P9 moves it back before L7.A8.

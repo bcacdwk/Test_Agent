@@ -48,7 +48,7 @@ from b1500_test_agent.devtools.skills.common import (
     StageFrontmatter,
     model_front,
 )
-from b1500_test_agent.devtools.skills.index import check_index
+from b1500_test_agent.devtools.skills.index import check_index, check_knowledge_index
 from b1500_test_agent.devtools.skills.layout import check_skill_front, skill_files
 from b1500_test_agent.devtools.skills.links import check_links
 from b1500_test_agent.devtools.skills.markers import check_markers
@@ -103,6 +103,7 @@ def lint_skills(root: Path | None = None, *, recipes_dir: Path | None = None, co
             if path.name != README:
                 knowledge.append(lint.rel(path))
                 model_front(lint, doc, KnowledgeFrontmatter, "knowledge file")
+        check_knowledge_index(lint, entry_dir)
     runbooks = sorted(p.stem for p in (debug_dir / RUNBOOKS_DIR).glob("*.md")) \
         if DEBUG_SKILL in skills and (debug_dir / RUNBOOKS_DIR).is_dir() else []
     if not lint.recipes_dir.is_dir():

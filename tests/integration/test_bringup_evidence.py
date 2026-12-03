@@ -541,7 +541,10 @@ def test_the_lint_takes_a_stage_steps_text_from_one_place(tmp_path: Path) -> Non
     path = skill / "steps.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     l0 = data["stages"]["L0"]
-    next(s for s in l0 if s["id"] == "L0.A8").pop("text")
+    stage_file = skill / "stages" / "l0-probe-config.md"  # agent item 8 gone from the stage file: no text anywhere
+    text = stage_file.read_text(encoding="utf-8")
+    item = text[text.index("8. Lab PC only"):text.index("\n\n", text.index("8. Lab PC only"))]
+    stage_file.write_text(text.replace(item + "\n", ""), encoding="utf-8")
     next(s for s in l0 if s["id"] == "L0.A1")["text"] = "a second text"
     next(s for s in data["stages"]["L1"] if s["id"] == "L1.A5")["params"]["sample_count"] = 5
     path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")

@@ -143,9 +143,12 @@ ADOPTED: dict[str, tuple[str, ...]] = {
     "L0.P3": ("pinmaps/open-smus", "duts/open-circuit"),
     "L1.P2": ("pinmaps/open-smus", "duts/open-circuit"),
     "L2.P2": ("pinmaps/resistor-2t", "duts/resistor-generic"),
+    "L2.P6": ("pinmaps/resistor-2t", "duts/resistor-generic"),
     "L2.P4": ("pinmaps/resistor-4w", "duts/resistor-1r"),
 }
-"""The pin maps and DUT profiles the human adopts at each configuration step of the visa-loop walk."""
+"""The pin maps and DUT profiles the human adopts at each configuration step of the visa-loop walk (L2.P6, the
+opposite-polarity landing between two SMUs, adopts the two-terminal files again: the loop's spot case needs no
+third terminal)."""
 
 
 @contextmanager

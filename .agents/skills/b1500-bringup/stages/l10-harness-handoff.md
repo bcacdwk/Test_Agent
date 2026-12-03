@@ -12,7 +12,7 @@ checks:
   - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules (ATV-25, OD21-6)', text: 'bringup status, next, done and check ran without a permission prompt'}
   - {id: hardware_tests, quantity: hardware_tests, reference: '$env:B1500_HW = "1"; uv run pytest -m hardware', text: pass}
   - {id: transfer, quantity: transfer, reference: OD-7, text: 'records and fixtures transferred (branch or OneDrive copy)'}
-version: 2
+version: 3
 ---
 
 # L10 - Harness on hardware and handoff
@@ -32,29 +32,35 @@ are skipped and said so.
 
 1. Session end during a long run, for each harness used on this PC: the DUT disconnected (probes lifted); when the
    agent says the long zero check of agent step 2 runs, end the harness session (Codex: quit it; Claude Code:
-   `/exit`), start a new session in the clone and tell the agent which harness it was.
+   `/exit`), start a new session in the clone and tell the agent which harness it was. Until this step shows
+   otherwise, a session closed on Windows ends the MCP server like a hard kill (no SIGTERM): the run is recovered.
 2. Land the L4 MOSFET again (pin map `mosfet-l4`, DUT profile `nmos-l4`) for the S1 and S4 prompts; the FeFET of
    L7 for S12 once L7 is signed.
 3. Give the agent the prompts of section 3 one at a time and play the human: consent only in your own words in
    chat, approve the harness prompt only after comparing its summary with the chat. Also report whether Claude
    Code's `/hooks` lists the guard hook (ATV-8) and whether `uv run b1500 bringup status`, `next`, `done` and `check`
-   ran without a permission prompt (ATV-25).
+   ran without a permission prompt (ATV-25). Report too: which shell tool Claude Code uses here, Bash or PowerShell
+   (`shell_tool`: the permission rules are written for `Bash(...)`); whether a Codex session could write the clone's
+   `.codex/` (`codex_writes_codex`: the writable roots `codex doctor --summary` lists; never let an agent try it);
+   whether an allowed `uv run b1500` command with its output redirected into a file ran without a prompt
+   (`allow_redirect`).
 4. Review every draft in `work/bringup/records/`: check the values against the raw runs (`data/runs/`), fill
    `reviewer` and `reviewed_on`, move each file to the name in its header under `validation/hw/`; move the
    fixtures you accept from `work/bringup/fixtures/` to `tests/fixtures/hw/`.
 5. `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` (read-only probe and record checks on this PC; without
    `B1500_HW=1` every test skips and the summary says `HARDWARE SUITE NOT RUN`, which is not a pass).
-6. Transfer (OD-7): commit `validation/hw/` and `tests/fixtures/hw/` on the lab PC to a branch
-   `lab/bringup-<date>` and push it, or copy `work/bringup/` and `validation/hw/` to the shared OneDrive folder.
-   Back up `data\runs\` as well.
+6. Transfer (OD30-9): copy the new files of `validation/hw/` and `tests/fixtures/hw/` (with `work/bringup/`) to the
+   shared folder; the maintainer commits them on `main`. Delete your copies once committed (`uv run b1500 update`
+   names each copy and whether it is identical). Back up as at the session end (E4).
 
 ## 3. Agent steps
 
 1. `uv run b1500 bringup status`; report each stage with its state and the next steps it prints.
 2. Session end (physical step 1), per harness: `system.zero_check` on `open-smus`/`open-circuit` with `params
    {integration: long, samples: 50}` as at L1 (asynchronous; consent); tell the human it runs and stop. In the new
-   session: `station_status`, `get_run` of that run (outcome, cleanup, the next transaction's recovery if any),
-   `safe_shutdown("L10 session end")`; record the outcome per harness (`session_end_async`).
+   session: `station_status` (`interrupted_run` when the server died inside the run), `get_run` of that run
+   (outcome, cleanup, the recovery if any), `safe_shutdown("L10 session end")`; record the outcome per harness
+   (`session_end_async`).
 3. Answer the owner's prompts as in any session (skill `b1500-test`): S1 "Measure Vth of the NMOS on pin map
    `mosfet-l4`, DUT profile `nmos-l4`"; S4 "Id-Vd up to Vd = 3 V with 20 mA drain compliance on the same device"
    (expect `needs_confirmation`; stop, then run after consent); S12 "Memory window of this FeFET from
@@ -74,7 +80,7 @@ are skipped and said so.
 | `s12_program_read` | program, read, memory window; only when L7 is signed | pass/fail or skipped | owner |
 | `hooks_listed`, `cli_no_prompt` | `/hooks` lists the guard hook; the bring-up verbs ran without a prompt | pass/fail | owner |
 | `hardware_tests` | `$env:B1500_HW = "1"; uv run pytest -m hardware` passes, nothing skipped by the gate | pass/fail | lab PC |
-| `transfer` | records and fixtures reached the developer | pass/fail | OD-7 |
+| `transfer` | records and fixtures reached the developer | pass/fail | OD30-9 |
 
 - Harness facts on the lab PC (v1 ATV-4, ATV-7, ATV-8, ATV-11; ATV-25): the server opens VISA from inside the
   harness, the approval prompt appears and shows the summary, the guard hook is listed (Claude Code `/hooks`),
@@ -83,8 +89,9 @@ are skipped and said so.
 - TODO(verify) (blueprint v2 7.6 items 11, 12): the harness facts above (`hooks_listed`, `cli_no_prompt`), and how
   each harness ends the MCP server when its session closes during an asynchronous run (`session_end_async`; on the
   simulator, acceptance scenario S15: codex-cli `exec` ends it at every turn end, recovered as `aborted`; Claude
-  Code sends SIGTERM, `cancelled`); every `hw_validated` promotion comes from the records reviewed here, as a
-  developer change after the session (blueprint v2 7.2).
+  Code sends SIGTERM on macOS and Linux, `cancelled`; Windows has no SIGTERM); the shell tool and the permission
+  facts `shell_tool`, `codex_writes_codex`, `allow_redirect`; every `hw_validated` promotion comes from the records
+  reviewed here, as a developer change after the session (blueprint v2 7.2).
 
 ## 5. Abort criteria
 

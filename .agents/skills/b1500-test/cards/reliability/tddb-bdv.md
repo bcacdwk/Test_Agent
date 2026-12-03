@@ -106,9 +106,9 @@ BDV on the same film: `{recipe_id: dielectric.bdv, params: {method: linear, v_st
 
 ## 7. Analysis method
 
-- TDDB `time_to_breakdown`: t_bd at the first `C` sample, a `jump_factor` (10) jump or `i_bd_a`; resolution one
-  interval; no breakdown: the last time as a lower bound (censored). Weibull over sites in an agent script:
-  `weibull_fit([load_run(r) for r in runs])` ([06b](../../knowledge/06b-analysis-time-pulse.md#time-to-breakdown-and-weibull)).
+- TDDB `time_to_breakdown`: t_bd at the first `C` sample, `i_bd_a`, or a jump (`jump_factor` 10 x the median of
+  `window`, above the noise, held over 3 samples: a spike is none); one interval; no breakdown: last time as a lower
+  bound (censored). Weibull: `weibull_fit([load_run(r) for r in runs])` ([06b](../../knowledge/06b-analysis-time-pulse.md#time-to-breakdown-and-weibull)).
 - BDV / search `breakdown_voltage` ([06b](../../knowledge/06b-analysis-time-pulse.md#breakdown-voltage)): BDV signed
   as forced (`fit.magnitude_v`), linear within one step (`window`); no breakdown: `v_stop` as a lower bound.
 - Report: stress or ramp (V, field if `tox` is known), criterion, step, measured values and status counts; derived

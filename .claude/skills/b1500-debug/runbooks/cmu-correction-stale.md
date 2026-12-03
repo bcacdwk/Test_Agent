@@ -13,7 +13,8 @@ sources: [blueprint v2 0 (decision 11), blueprint v2 2.8 (R-CORR-01), Programmin
 - `validate_plan` of a capacitance recipe is `blocked` by R-CORR-01: "no phase/open/short correction record", "is
   N h old", "measured with another station profile or pin map", "does not cover F Hz" or "another mainframe".
 - A run is `refused` before execution: "CORRST? reports the open correction off", "phase compensation data are no
-  longer in effect".
+  longer in effect", or a record that was fresh at validation is older than `max_age_h` at the time of the run (a
+  plan may run up to `plans.ttl_h` after its validation).
 - A correction run ends `completed_with_flags`: "record(s) were discarded".
 - `station_status.corrections` reads `not fresh: ...`; C-V data offset by about the open stray capacitance of the
   probes (the station's value is recorded at bring-up L6, `TODO(verify)[L6.A2]`) or with a phase tilt.

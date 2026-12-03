@@ -102,10 +102,12 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
     # v2.1 plan §1.3: 148 = 58 physical + 90 agent; WP21.6 adds the §4.6 gap steps: 7 physical (L2.P5, L7.P7, L7.P8,
     # L8.P5, L9.P8, L9.P9, L10.P1) and 16 agent items (captures, the two-wire R, log sampling, the read window, the
     # negative control and its probe, ATV-17, the timer over hours, the correction drift, the session end); the
-    # hardware checks of the v3 review add 1 physical and 3 agent steps whose stage text follows
+    # hardware checks of the v3 review add 1 physical and 3 agent items (L0.P5, L0.A8, L2.A12, L8.A12), the landings
+    # of the review's T36 2 physical and 2 agent items (L2.P6 before the opposite-polarity run, L2.A13 the 1 MOhm
+    # run after L2.P3, L4.A8 the body effect after the bulk move L4.P5, L7.P9 the gate moved back before L7.A8)
     physical = sum(s.id.split(".")[1].startswith("P") for specs in STEPS.stages.values() for s in specs)
-    assert items == 171 and physical == 66 and pending == ["L0.P5", "L0.A8", "L2.A12", "L8.A12"]
-    assert sum(len(v) for v in STEPS.stages.values()) == 187
+    assert items == 179 and physical == 68 and pending == []
+    assert sum(len(v) for v in STEPS.stages.values()) == 191
 
 
 def test_every_stage_check_is_fed_and_every_step_can_be_recorded_its_way() -> None:

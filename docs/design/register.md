@@ -59,7 +59,7 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | ATV-5 | Claude `-p` treats `ask`-rule tools as denied unless allowed; stream-json schema for MCP; `codex exec` loads the trusted project's `.codex/` layers | resolved — fallback: the runner answers the prompt (WP3.1); held on codex-cli 0.170.0 and Claude Code 2.1.328 (WP11.5) | plan-v1 §9.7 |
 | ATV-6 | Codex per-tool `approval_mode = "prompt"` asks for `run_confirmed_plan`, `approve` tools do not; the exec override lets the call through | resolved — exec part holds (WP3.1, WP3.3); interactive prompt not checkable headless, fallback in force (S4 graded from the call arguments) | plan-v1 §9.7 |
 | ATV-7 | Claude `ask` on `run_confirmed_plan` prompts in default, `acceptEdits` and `auto` modes; `allow` on the other nine tools does not | settled at D11, L4.P4, L10.P3 — headless evidence passes (WP3.3); `requiresUserInteraction` stays on | plan-v1 §9.7 |
-| ATV-8 | Claude `PreToolUse` hooks also run in `bypassPermissions` mode | settled at D11, L10.P3 — not verified; accepted residual (D3), the deny rules hold | plan-v1 §9.7 |
+| ATV-8 | Claude `PreToolUse` hooks also run in `bypassPermissions` mode | settled at D11, L10.P3 — not verified on the lab PC; one data point: the hook ran with bypass active (Claude Code 2.1.333, macOS; review-v3 T101); accepted residual (D3), the deny rules hold | plan-v1 §9.7 |
 | ATV-9 | Codex rules (experimental) keep their semantics across versions | resolved — `codex execpolicy check` forbids the human-only commands (WP3.3); re-checked per version by `update` and qualify T0 | plan-v1 §9.7 |
 | ATV-10 | STB bit 3 tracks the interlock state continuously | settled at L0.A2 — the manual describes a latched event; fallback applied: R-IL-01 = STB bit 3 + `ERRX?` 202/203 (WP1.4, WP11.1) | plan-v1 §9.7 |
 | ATV-11 | Both harnesses' confirmation prompts show the MCP tool arguments (the `summary`) to the human | settled at D11, L4.P4, L10.P3 — fallback in force: the agent prints the summary verbatim before it stops (S4) | plan-v1 §9.7 |
@@ -144,7 +144,7 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 
 | Id | Statement | Status | Defined in |
 |---|---|---|---|
-| OD30-1 | Live acceptance for v3 | resolved — (a) with S15 ★ × 3 on both harnesses (owner, 2026-11-27): free checks, S1 × 1 and S15 ★ × 3 on both, in WP30.20 | plan-v3.md §8 |
+| OD30-1 | Live acceptance for v3 | resolved — (a) with S15 ★ × 3 on both harnesses (owner, 2026-11-27): free checks, S1 × 1 and S15 ★ × 3 on both, in WP30.20b with the scenarios whose text or flow v3 changed (selection in the WP30.20a row) | plan-v3.md §8 |
 | OD30-2 | When to push `main` | resolved — (c) after every WP (owner, 2026-11-27); once a lab clone exists, only at phase ends | plan-v3.md §8 |
 | OD30-3 | Where analysis applicability lives | resolved — (b) the registry keeps the recipe lists, a documented one-line edit per new recipe; no WP30.10a (owner, 2026-11-27) | plan-v3.md §8 |
 | OD30-4 | Auto-calibration after an unverified recovery | resolved — the fault latch record keeps the pre-crash setting, `fault clear` stays state-only, the next verified transaction restores it (owner, 2026-12-01); done in WP30.6, also for a run's own unverified cleanup | plan-v3.md §8 |
@@ -169,8 +169,8 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | D30-14 | Firmware and WGFMU-library drift: a documented upkeep procedure, no code check yet | resolved (plan, 2026-11-27); WP30.19 | plan-v3.md §9 |
 | D30-15 | `docs/operator.md` in English, moved from the deployment doc, not copied | resolved (plan, 2026-11-27); WP30.19 | plan-v3.md §9 |
 | D30-16 | Old acceptance reports stay where they are | resolved (plan, 2026-11-27) | plan-v3.md §9 |
-| D30-17 | Annotated tags `v2`, `v2.1`, `v3` and version 3.0.0 at the v3 close | resolved (plan, 2026-11-27); WP30.20 | plan-v3.md §9 |
-| D30-18 | Agent-read text (AGENTS.md, knowledge index, two runbook `sources:`) edited once, in WP30.20; CLAUDE.md, entry SKILL.md, cards, stages, `steps.yaml` unchanged | resolved (plan, 2026-11-27); WP30.20 | plan-v3.md §9 |
+| D30-17 | Annotated tags `v2`, `v2.1`, `v3` and version 3.0.0 at the v3 close | resolved (plan, 2026-11-27); version 3.0.0 in WP30.20a, the tags by the orchestrator after WP30.20b | plan-v3.md §9 |
+| D30-18 | Agent-read text (AGENTS.md, knowledge index, two runbook `sources:`) edited once, in WP30.20; CLAUDE.md, entry SKILL.md, cards, stages, `steps.yaml` unchanged | resolved (plan, 2026-11-27); done in WP30.20a as amended by D30-35 and the WP30.20 brief: stages and `steps.yaml` prose, CLAUDE.md's deny summary and the cards only where a handoff named a wrong fact; entry SKILL.md unchanged | plan-v3.md §9 |
 | D30-19 | `--affected`: a per-scenario base, the card index out of `touches`, a dead-glob test; no docstring-blind diff | resolved (plan, 2026-11-27); WP30.11 | plan-v3.md §9 |
 | D30-20 | The lab clone stays at `C:\b1500\test_agent`; `doctor` WARNs inside a synced folder | resolved (plan, 2026-11-27); WP30.2 | plan-v3.md §9 |
 | D30-21 | `.python-version` = 3.12; `doctor` reads the Python bounds from `pyproject.toml` | resolved (plan, 2026-11-27); WP30.16 | plan-v3.md §9 |
@@ -187,7 +187,10 @@ New code and current docs carry no WP or plan-section tags (plan-v3 §2 principl
 | D30-32 | `analyze_run` refuses a table shorter than its manifest's `table_rows`; no `runs repair` command; sim and hardware share `data/` with `backend` in `list_runs` | resolved (triage, 2026-12-02); WP30.27 | plan-v3.md §9 |
 | D30-33 | Custom-waveform tables get a 0 V lead/tail; the WGFMU saturation threshold changes only from the L8.A12 record | resolved (triage, 2026-12-02); WP30.28 | plan-v3.md §9 |
 | D30-34 | Human-only commands need a terminal without agent markers; `hw_validated` counts only with a reviewed, digest-matching record; records keep a sha256 of the serial | resolved (triage, 2026-12-02); WP30.25, WP30.32 | plan-v3.md §9 |
-| D30-35 | D30-18 amended: `steps.yaml` data lands in the WP that needs it (30.32), its prose and the stage texts in 30.20's batch | resolved (triage, 2026-12-02); WP30.32, WP30.20 | plan-v3.md §9 |
-| D30-36 | Bring-up: E steps owed after a break are a visible gap, waivable by a human word; L0 accepts an `inventory` FAIL before adoption; the Windows kill drill is `taskkill /F /T /PID <server pid>` | resolved (triage, 2026-12-02); WP30.32, WP30.20 | plan-v3.md §9 |
-| D30-37 | Until L10 settles it, docs treat a closed harness session on Windows as a hard kill | resolved (triage, 2026-12-02); WP30.19, WP30.20 | plan-v3.md §9 |
-| D30-38 | The review's hardware checks are added (minutes each); the information questions are recorded at the named steps instead of asked now | resolved (triage, 2026-12-02); step data in WP30.32, texts in WP30.20 | plan-v3.md §9 |
+| D30-35 | D30-18 amended: `steps.yaml` data lands in the WP that needs it (30.32), its prose and the stage texts in 30.20's batch | resolved (triage, 2026-12-02); done in WP30.32 and WP30.20a | plan-v3.md §9 |
+| D30-36 | Bring-up: E steps owed after a break are a visible gap, waivable by a human word; L0 accepts an `inventory` FAIL before adoption; the Windows kill drill is `taskkill /F /T /PID <server pid>` | resolved (triage, 2026-12-02); code in WP30.32, stage text in WP30.20a | plan-v3.md §9 |
+| D30-37 | Until L10 settles it, docs treat a closed harness session on Windows as a hard kill | resolved (triage, 2026-12-02); docs in WP30.19, agent text in WP30.20a | plan-v3.md §9 |
+| D30-38 | The review's hardware checks are added (minutes each); the information questions are recorded at the named steps instead of asked now | resolved (triage, 2026-12-02); step data in WP30.32, texts in WP30.20a | plan-v3.md §9 |
+| D30-39 | The guard hook runs as `python -I -B -S` (a `.pth` file can no longer run inside it) | resolved (owner, 2026-12-02); commit `8c4a789` | plan-v3.md §9 |
+| D30-40 | Closure directives: finish every WP with the suggested additions, take the recommended default and record it instead of asking, go past cost estimates, stop only on an API, login or network error; WP30.20 split into 30.20a and 30.20b | resolved (owner, 2026-12-03); WP30.20a, WP30.20b | plan-v3.md §9 |
+| D30-41 | Bring-up landings (review T36): each run step after the physical step that lands its device; new L2.P6, L2.A13, L4.A8, L7.P9, ids kept | resolved (WP30.20a, 2026-12-03) | plan-v3.md §9 |

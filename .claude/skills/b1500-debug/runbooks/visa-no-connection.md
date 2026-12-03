@@ -19,17 +19,19 @@ disconnect or timeout in the scenario) or is a bug. Report it; nothing physical 
 
 ## Likely causes
 
-1. Instrument off, still booting, or held by EasyEXPERT (it must release the instrument for external control;
-   ATV-3, checked at hardware bring-up).
+1. Instrument off, still booting, or EasyEXPERT still running on the B1500A itself (it must be ended there,
+   File > Exit, before external control: PG p23 (1-3), ATV-3; whether a FLEX client then sees a refusal, a timeout
+   or answers is `TODO(verify)[L0.A8]`, recorded at bring-up L0).
 2. Wrong resource string or GPIB address (factory default 17: UG p90 (3-12); the lab scripts use `GPIB0::17::INSTR`,
    `lwp/matlab_B1500/test_IdVg.m`; ATV-2) in the human's `config/local/settings.yaml`.
 3. VISA library missing or the wrong one (`visa.library` empty means the vendor stack); two VISA stacks installed.
 4. GPIB cable or USB-GPIB adapter loose; adapter not seen by the vendor connection tool.
 
-Not this runbook: a program that keeps the instrument (EasyEXPERT, another VISA tool) gives `busy`
-(`instrument_busy`, "another client ... holds the instrument", nothing sent), and another b1500 process inside a
-transaction gives `busy` with the lock holder. b1500 itself holds the instrument only during a call, so an open
-harness never blocks the CLI. Ask the human to close the other program, then retry once.
+Not this runbook: another VISA client on this PC holding the bus gives `busy` (`instrument_busy`, nothing sent),
+and another b1500 process inside a transaction gives `busy` with the lock holder. b1500 itself holds the instrument
+only during a call, so an open harness never blocks the CLI. Ask the human to close the other program, then retry
+once. EasyEXPERT runs on the B1500A itself and is seen by neither lock: `busy` never means EasyEXPERT; its
+effect on a FLEX client is cause 1 (the human also checks it is ended).
 
 ## First safe checks
 

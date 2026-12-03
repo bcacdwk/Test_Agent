@@ -45,8 +45,7 @@ Work in this order. `uv run b1500 bringup status` shows each stage's records (re
 the human signed off the previous one (a reviewed record or an explicit "go on" in chat); it is `signed` only when
 every step passed and its records are reviewed. Read the stage file before acting; every stage has one (status
 `no_stage_file`: say so and stop). Session 0 (deployment steps D1-D12, `docs/deployment-windows.md`) comes first;
-every later session starts with R1-R4 and ends with E1-E5 (`bringup next` names them). Each test card names its
-stage (`bringup_stage`, shown in the card index of skill `b1500-test`).
+every later session starts with R1-R4 and ends with E1-E5 (`bringup next` names them).
 
 | Stage | Goal | Stage file |
 |---|---|---|
@@ -66,8 +65,9 @@ stage (`bringup_stage`, shown in the card index of skill `b1500-test`).
 ## 3. Working a stage: next, do, done
 
 1. `uv run b1500 bringup next`: the step (the stage file's item), expected values, pass rule, exact `bringup done`
-   line, abort route, and the `batch` one `done` can record with it; after a break the start steps and the steps to
-   confirm again come first. Check the stage's preconditions once (previous stage signed off, `station_status` clean).
+   line, abort route, and the `batch` one `done` can record with it; after a break the end steps the last session
+   owes (or the human's waiver in their words: `--waive`), the start steps and the steps to confirm again come
+   first. Check the stage's preconditions once (previous stage signed off, `station_status` clean).
 2. Do it. A human step (physical, D, E): give the human the whole block of consecutive human steps in one message
    and stop; never assume it is done. Configuration you prepare goes to `work/bringup/` as a proposal; the human
    adopts it. An agent step: read-only checks first (`uv run b1500 doctor --probe`), then validated plans through
@@ -78,7 +78,9 @@ stage (`bringup_stage`, shown in the card index of skill `b1500-test`).
    takes the human's own chat words, quoted: `--human "QUOTE" --by NAME` (the message that confirmed it, one quote
    for the steps it covers; never a human-only command in it, never words they did not write). `done` verifies each
    step now and prints the next. `refused`: that step is not written, give what it asks. `fail`: recorded, the call
-   stops; the stage's abort criterion (rule 3, with the step's runbooks), wait for the human.
+   stops; the stage's abort criterion (rule 3, with the step's runbooks), wait for the human. Evidence the human
+   removed in review: `--dispose REF` with their words. A torn last ledger line is the human's to repair
+   (`uv run b1500 bringup check --repair-tail`, their own terminal).
 4. Records and fixtures (hardware only): `uv run b1500 bringup record STAGE --run H... --operator NAME` drafts into
    `work/bringup/records/` (values copied from the runs, tolerances from the stage file; `--reference
    CHECK=VALUE` carries a value the human gave in chat; the draft embeds the stage's ledger steps);
@@ -100,21 +102,19 @@ say which records the stage would draft on hardware (`bringup done` records such
 
 ## 5. Stage files
 
-Each `stages/<id>-<name>.md` (names in part 2) follows the [stage template](stages/_TEMPLATE.md): frontmatter
-`stage`, `title`, `recipes`, `checks` (the Expected-values rows `bringup record` copies), `version`; sections
-Preconditions, Physical steps (human), Agent steps, Expected values (each tolerance with its basis; one line
-`TODO(verify) (blueprint v2 7.6 items …)`: the hardware facts the stage settles), Abort criteria, Record. `steps.yaml` puts every
-numbered item in execution order with how `done` verifies it; `uv run b1500 dev lint-skills` checks both.
+Each `stages/<id>-<name>.md` follows the [stage template](stages/_TEMPLATE.md): Preconditions, Physical steps
+(human), Agent steps, Expected values (each tolerance with its basis; one `TODO(verify) (blueprint v2 7.6 items …)`
+line: the hardware facts the stage settles), Abort criteria, Record. `steps.yaml` puts every numbered item in execution order with how `done`
+verifies it; a later item takes the next free number, so follow `next`, not the numbering.
 
 ## 6. Where things live
 
 - `work/bringup/`: probe output, proposals, fixture captures and draft records (you may write here).
 - `config/local/` (live configuration) only the human writes; `data/state/bringup/` (step ledger) only `bringup done`.
-- `validation/hw/<recipe_id>.yaml` and `validation/hw/stage-<stage>.yaml`: reviewed records, moved there and
-  committed by the human (`validation/hw/README.md`).
-- Recipe promotion to `hw_validated`: a reviewed developer change after the session, never during bring-up.
+- `validation/hw/<recipe_id>.yaml` and `validation/hw/stage-<stage>.yaml`: reviewed records, moved there by the
+  human, committed by the maintainer (`validation/hw/README.md`); promotion to `hw_validated` comes later.
 
 Commands you may run: `uv run b1500 bringup status|next|done|check|propose-station|capture|record` (read-only on
-the instrument; they write only under `work/bringup/` and the ledger), `uv run b1500 doctor`, `uv run b1500 doctor
---probe` (read-only; on the simulator it reads the simulator), `uv run b1500 config check`, `uv run b1500 status`,
-`uv run b1500 shutdown`. Each stage file names the rest, including the commands only the human runs.
+the instrument; they write only under `work/bringup/` and the ledger; not `check --repair-tail`), `uv run b1500
+doctor`, `uv run b1500 doctor --probe` (read-only; on the simulator it reads the simulator), `uv run b1500 config
+check`, `uv run b1500 status`, `uv run b1500 shutdown`. Each stage file names the rest and the human's commands.

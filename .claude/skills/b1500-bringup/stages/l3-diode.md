@@ -11,7 +11,7 @@ checks:
   - {id: vf_1ma, recipe: basic.iv_force_i, quantity: vf, method: forward_voltage, unit: V, reference: 'EasyEXPERT forward voltage at 1 mA (current forcing), same diode', tolerance: {absolute: 0.005}, text: '+-5 mV (provisional)'}
   - {id: n_force_i, recipe: basic.iv_force_i, quantity: n, method: diode_fit, reference: 'n of basic.diode_iv on the same diode (this stage)', tolerance: {rel: 0.05}, text: '+-5 % of the voltage-forced n (provisional)'}
   - {id: force_i_cleanup, recipe: basic.iv_force_i, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-version: 1
+version: 2
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -54,7 +54,9 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
 5. `basic.iv_force_i` on the same pin map and profile, defaults: same flow; `forward_voltage` (Vf at 1 mA) and
    `diode_fit`; compare Vf with the EasyEXPERT value at 1 mA and n with step 3.
 6. Hardware: `uv run b1500 bringup capture H... H...` of one `basic.diode_iv` run (blocks with compliance `C`)
-   and one `basic.iv_force_i` run (current forcing) for the parser fixtures.
+   and one `basic.iv_force_i` run (current forcing) for the parser fixtures. A sweep that reached compliance was
+   aborted (`WM 2,1`): the elements after the abort are dummies, and the manual names no status letter for their
+   source element (PG p553 (4-235)); record the one the raw block shows (`--observe abort_source_status=<letter>`).
 7. Hardware: the recipe records (section 6).
 
 ## 4. Expected values
@@ -79,7 +81,8 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
 - Run `completed`, or `completed_with_flags` when the forward end reaches compliance; compliance flags (`C`)
   exactly where the current reaches 10 mA.
 - TODO(verify) (blueprint v2 7.6 item 3): the status letters of real FMT 1 blocks at compliance (`C`) and under
-  current forcing (one run of each recipe captured, agent step 6).
+  current forcing (one run of each recipe captured, agent step 6); the source element's letter of the dummies after
+  an automatic abort (`abort_source_status`).
 
 ## 5. Abort criteria
 

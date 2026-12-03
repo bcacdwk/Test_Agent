@@ -266,7 +266,7 @@ docstrings are the source); every value they return is derived. Debugging is ski
   band bending from the LF curve (Berglund: `psi = int_Vfb^V (1 - C_LF/Cox) dV`), energy `e = psi - phi_B`. Window
   `6 kT/q <= psi <= 2 phi_B - 4 kT/q` (depletion: closer to flatband fast traps already follow the HF signal, deeper
   the minority carriers add to C_LF). Results: `dit_mid` (midgap), `dit_mean`, `dit_min`, `dit_max`; `fit` holds the
-  profile every 0.05 eV (`e<k>`, `dit<k>`). Needs `geometry.area_um2`.
+  profile every 0.05 eV (`e<k>`, `dit<k>`). Needs `geometry.area_um2`. Other backend or geometry: refused.
 - Conductance (`dit_conductance`, `moscap.cv_multi_freq`): at each bias `Gp/w` over the frequencies, continuum fit
   -> Dit and tau; a bias counts when its peak lies inside the band. Energy from the HF depletion width (`psi = q N
   W^2 / (2 eps_s) + kT/q`). At room temperature 1 kHz..1 MHz reaches only the traps about 0.15-0.35 eV from midgap

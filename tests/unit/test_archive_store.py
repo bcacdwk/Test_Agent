@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from b1500_test_agent import __version__
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.archive import (
     RunStore,
@@ -109,7 +110,7 @@ def test_process_software_version_is_read_once(monkeypatch: pytest.MonkeyPatch) 
     """Run manifests take the version of the code the process runs: ``git describe`` runs once per process, not once
     per run (a process start per run on Windows)."""
     first = process_software_version()
-    assert first == software_version() and first.startswith("0.1.0")
+    assert first == software_version() and first.startswith(__version__)
 
     def no_git(*args: object, **kwargs: object) -> None:
         raise AssertionError("git started again")
@@ -150,13 +151,13 @@ def test_discard_removes_only_empty_folders(tmp_path: Path) -> None:
 
 
 def test_software_version_without_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert software_version().startswith("0.1.0")
+    assert software_version().startswith(__version__)
 
     def missing(*args: object, **kwargs: object) -> None:
         raise FileNotFoundError("git")
 
     monkeypatch.setattr(store_module.subprocess, "run", missing)
-    assert software_version() == "0.1.0 (git unavailable)"
+    assert software_version() == f"{__version__} (git unavailable)"
     monkeypatch.setattr(store_module.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 128, stdout="", stderr="not a repo"))
-    assert software_version() == "0.1.0 (not a git checkout)"
+    assert software_version() == f"{__version__} (not a git checkout)"

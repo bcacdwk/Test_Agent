@@ -10,6 +10,7 @@ import json
 import pandas as pd
 import pytest
 
+from b1500_test_agent import __version__
 from b1500_test_agent.analysis import load_run, vth_linear_extrapolation, with_trust
 from b1500_test_agent.analysis.dataset import RunData
 from b1500_test_agent.archive import read_audit
@@ -83,7 +84,7 @@ def test_run_folder_contract(world: World) -> None:
                                                       "duts/nmos-generic", "sim/scenarios/nmos_basic"}
     assert [r.phase for r in manifest.rules] == ["plan", "pre_execute"]
     assert manifest.tier == "ok" and manifest.confirmed_summary is None and manifest.dut_instance == "W1-D1"
-    assert manifest.client.adapter == "cli" and manifest.software_version.startswith("0.1.0")
+    assert manifest.client.adapter == "cli" and manifest.software_version.startswith(__version__)
     assert manifest.cleanup is not None and manifest.cleanup.verified == "sim_state"
     assert manifest.outcome == "completed" and manifest.finished_at is not None
     assert any(a.startswith("SIMULATED") for a in manifest.assumptions)

@@ -31,15 +31,21 @@ where it is defined: [06b](06b-analysis-time-pulse.md#smu-method-index).
   Optional context columns: `t_s` (s since the run's time origin), `cycle`, `segment` (`fwd`/`rev` of a double
   sweep), `phase` (`stress`, `read`, `program`, `erase`, `recovery`, `correction`), `event` (WGFMU measure event),
   `range`/`<role>_range` (range label), `freq_hz`, `ac_vrms`, `dc_v` (MFCMU conditions).
+- `label` and `dut_instance` are one printable line (no line break, tab or bidi control): `validate_plan` refuses others.
 - Trust per value from the recipe's `quality` block: `N` ok; `C`, `T` limited; `V X F D G S U` and any unknown letter
   untrusted (letters: [02](02-b1500-instrument.md#data-status-codes)); a row takes its worst value's trust.
 - Limited and untrusted rows never enter a derivative, a fit or an interpolation. An extraction is refused
   (`outcome` `refused`, no value) when the analysed segment (curve) holds any untrusted row or its trusted response
-  is noise-dominated (range < 10x noise), unless `force=true`: then it uses the trusted rows and is flagged
-  (`forced_on_untrusted`, warning). Never force silently; say why in the report.
+  is no signal above its noise (noise-dominated, range < 10x noise, or noise not estimable: see the quality gate),
+  and, for the transfer-curve methods (Vth, SS, gm_max, Ion/Ioff, DIBL, body effect), when |Id| rises less than two
+  decades above the noise floor of its off branch (no device response: an open or badly landed device), unless
+  `force=true`: then it uses the trusted rows and is flagged (`forced_on_untrusted`, warning). Never force silently;
+  say why in the report. A transfer curve whose |Id| decays monotonically from the first point at its off end gets
+  a settling warning (raise `hold_s`/`delay_s`): that reading is not the off current.
 - Data that do not allow the method (too few points, no crossing, no subthreshold region): `outcome` `failed`.
   `resistance` and `leakage_at` read a compliance stop as a result (short; leakage above the compliance) and a
-  noise-dominated response as a measurement at the floor; rows after an automatic abort count as `aborted`.
+  noise-dominated response as a measurement at the floor; the dummy rows after an automatic abort (`WM 2`, all `V`
+  after a compliance row) count as `aborted`, not untrusted, and make the verdict `limited` ("Compliance stop").
 - M2 methods round derived numbers to 7 significant digits, finer than the instrument resolves.
 - `points_excluded` counts excluded rows by status letter, `missing` (empty cell) and `outside_window`.
 
@@ -53,8 +59,15 @@ where it is defined: [06b](06b-analysis-time-pulse.md#smu-method-index).
   acquisition order within each segment (needs at least 7 points). SNR = value range / sigma.
 - SNR below 10 (`MIN_SNR`) = at the noise floor: normal for a leakage or bias current, a red flag for the response
   being analysed. Extractions refuse a noise-dominated response unless forced.
+- Noise not estimable: on a curve that is not constant, a zero estimate (more than half of the second differences
+  exactly zero) or fewer than 5 distinct readings (`MIN_LEVELS`) means readings quantized coarser than their noise
+  (a fixed range far above the signal: exact zeros and single-digit flickers). SNR is then 0 and every noise gate
+  refuses it like a noise-dominated response: zero noise is "no information", never "noise-free".
+- Verdict: when a column the run's analyses read as their response is noise-dominated or not estimable, the verdict
+  is at least `limited`, so a pure noise run never says quality `ok`.
 - Limited points inside a fit window above `max_limited_fraction_in_fit` (recipe default 0.05, a software default)
-  give a warning; v1 checks the fit window, not the whole run.
+  give a warning from every method that fits over a window of rows (Vth by extrapolation or max gm, SS, gm_max,
+  Ron/gds, R, diode, charge pumping, model and sampling fits); the window is checked, not the whole run.
 
 ## Transconductance gm
 
@@ -114,10 +127,13 @@ Implemented (`subthreshold_swing`, M2; mV/dec).
 
 - SS = 1000 / |d log10|Id| / dVg| from a straight-line fit of log10|Id| against Vg over a sliding window, reported
   for the window with the smallest SS (the steepest part of the subthreshold region).
-- Window: `fit_points` (default 5) consecutive trusted points, or, with `decades`, the shortest run of consecutive
-  points whose |Id| spans at least `decades` decades. A window counts only when |Id| is non-zero and strictly
+- Window: from each trusted point, the shortest run of at least `fit_points` (default 5) consecutive points whose
+  |Id| spans at least `decades` (default 1) decades; on a fine sweep the minimum over many short windows of noisy
+  points is biased low, a decade-wide window is not. A window counts only when |Id| is non-zero and strictly
   monotonic in it, grows in the transfer direction and its fit has r2 ≥ `min_r2` (default 0.99); this rejects the
   noise floor, where log10|Id| scatters. No such window: `failed`.
+- `fit` reports the window's decade span and the thermionic limit ln(10) kT/q at `temperature_k` (default 300 K:
+  59.5 mV/dec); an SS below it is impossible for a conventional MOSFET and is warned about (check window and noise).
 - Physics and red flags: [01](01-device-physics.md#mosfet-subthreshold-swing).
 
 ## Maximum transconductance
@@ -135,8 +151,10 @@ Implemented (`ion_ioff`, M2): results `ion`, `ioff` (A) and `on_off_ratio`.
 - Ion = |Id| at `v_on`, Ioff = |Id| at `v_off`, each linearly interpolated between the bracketing trusted points;
   on/off ratio = Ion/Ioff. Defaults: `v_on` = the sweep end with the larger |Id|, `v_off` = the other end. Report
   both bias points and Vd.
-- A current at the noise floor (log10|Id| rough around the point) is reported as an upper bound of 3 noise standard
-  deviations (`bound: upper`); the ratio is then a lower bound ([01](01-device-physics.md#mosfet-on-off-current-ratio)).
+- A bias on the curve's off branch (from the low-current end up to the last point within 3 noise standard deviations
+  of zero, the noise estimated over the whole branch) is at the noise floor: its current is reported as the upper
+  bound max(|Id|, 3 noise standard deviations) (`bound: upper`), also for a settling-transient reading; the ratio is
+  then a lower bound ([01](01-device-physics.md#mosfet-on-off-current-ratio)).
 
 ## Output metrics Ron and gds
 
@@ -177,7 +195,10 @@ Implemented (`resistance`, M2; recipe `basic.contact_resistor`).
   |V|/|I| at the first compliance point, reported as that upper bound with nothing fitted, when the bound is at most
   `r_short_ohm` (default 100 Ohm); or a fitted R ≤ `r_short_ohm`. A compliance stop with a bound above `r_short_ohm`
   cannot be classified: `failed`. `open` = the current is noise-dominated (range < 10x noise): R ≥ ΔV / (10 x noise),
-  reported as that lower bound; or a fitted R ≥ `r_open_ohm` (default 1 GOhm). Otherwise `in_range`.
+  reported as that lower bound; without a noise estimate (fewer than 7 points, or noise not estimable) the fitted
+  conductance not resolved (|G| ≤ 10x its standard error): R ≥ 1 / (10 x standard error); or a fitted R ≥
+  `r_open_ohm` (default 1 GOhm). Readings that never change: `failed` (open, or a range far above the current).
+  Otherwise `in_range`.
 - A non-positive fitted conductance with a clean signal: `failed` (not a resistor: check the wiring).
 - Two-wire: R includes probes, cables and contacts ([03](03-probe-station-wiring.md#contact-checks)).
 

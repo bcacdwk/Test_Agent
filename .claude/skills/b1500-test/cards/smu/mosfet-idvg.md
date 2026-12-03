@@ -98,8 +98,8 @@ the same with `mosfet.idvg_sync`; `uv run b1500 plan mosfet.body_effect --pin-ma
 
 - Status letters: `N` ok; `C`/`T` limited, excluded from derivatives and fits (> 5 % in the fit window: warning);
   `V X F D G S U` untrusted: every Vth method refuses. Never force silently.
-- Noise gate: `drain_I` noise-dominated means **no Vth**, even when all points carry `N`. Do not force or raise bias:
-  skill `b1500-debug` (`noisy-data`), contact check on the drain pair, ask the human to re-land the drain probe.
+- Noise gate: `drain_I` noise-dominated, noise not estimable or < 2 decades above its floor: **no Vth**, even with
+  all `N`. Never force or raise bias: `b1500-debug` (`noisy-data`), drain-pair contact check, ask to re-land.
 - Shape sanity: Id rises over decades, the |gm| maximum lies inside the sweep (else extend `vg_stop` within the
   profile), fit r2 ≥ 0.99. Families: a curve in compliance stops the loop (fewer curves, `stopped_early`).
 - Re-measure (at most two): `integration: long`, points, ends inside the ranges; never beyond the profile yourself.
@@ -111,8 +111,8 @@ the same with `mosfet.idvg_sync`; `uv run b1500 plan mosfet.body_effect --pin-ma
   Vd/2); `mosfet.idvg_family` `dibl` (mV/V between the lowest- and highest-Vd curves, `vth_lin`, `vth_sat`);
   `mosfet.body_effect` `body_effect` (dVth/dVsb in V/V, `vth_vsb0`); `mosfet.idvg_sync` `vth_constant_current`,
   `subthreshold_swing`. Families use the constant-current Vth (`i_crit_a` 100 nA, x `w_over_l` when given).
-- Alternatives: `vth_constant_current` (usual for TFTs); `vth_max_gm`; `subthreshold_swing` (`fit_points` or
-  `decades`); `gm_max`; `ion_ioff` (`v_on`, `v_off`); `plot_iv`; options `fit_points`, `smooth`, `window: [lo, hi]`.
+- Alternatives: `vth_constant_current` (usual for TFTs); `vth_max_gm`; `subthreshold_swing` (window ≥ `fit_points`
+  and ≥ `decades` (1), `temperature_k`); `gm_max`; `ion_ioff` (`v_on`, `v_off`); `plot_iv`; `smooth`, `window`.
 - Never mix Vth methods in one comparison. Report measured Id, Ig, status counts; derived values with method, window,
   points and criterion ([06](../../knowledge/06-analysis-extraction.md#reporting-rules-measured-versus-derived)).
 

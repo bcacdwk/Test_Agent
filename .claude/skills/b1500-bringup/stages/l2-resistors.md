@@ -16,7 +16,7 @@ checks:
   - {id: offset_v, recipe: resistor.kelvin_4w, quantity: offset_voltage, method: kelvin_resistance, unit: V, reference: 'thermoelectric offset of probes and pads (station-specific, no prior value)', text: recorded}
   - {id: kelvin_cleanup, recipe: resistor.kelvin_4w, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
   - {id: contact_r_2w, recipe: resistor.kelvin_4w, quantity: contact_r_2w, unit: Ohm, reference: 'two-wire R of the same standard (Sense lifted, agent step 8) minus r_kelvin', text: 'recorded (leads and contacts of this station)'}
-version: 3
+version: 4
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -45,20 +45,25 @@ Every hardware plan needs the human's consent (`first_hw_run`; generic recipes a
    `work/bringup/`) and the DUT profiles `r100k` and `r1m` (copies of `resistor-generic` with `nominal.r` = the DMM
    value): `uv run b1500 config adopt FILE --as pinmap`, `--as dut`. Mark a pin map `verified` only after checking
    the wiring yourself.
-3. After the 100 kOhm runs: swap in the 1 MOhm resistor and give its DMM reading.
+3. After the 100 kOhm runs (agent step 12): land the 1 MOhm resistor as in step 1 (pin map `res-smuN`) and give
+   its DMM reading.
 4. Four-wire: land Force and Sense of SMU3 on pad a and of the GNDU on pad b of the 1 Ohm standard; record
    `kelvin: true` for SMU3 in the station profile; adopt the pin map `res4w-smu3` (copy of `resistor-4w`) and the
    DUT profile `r1` (copy of `resistor-1r` with `nominal.r` = the certified value).
 5. Two-wire comparison, after the four-wire run: lift both Sense probes, Force stays landed; confirm.
+6. Opposite polarity, after agent step 6: land the 100 kOhm between the SMU under test (`a`) and a second SMU (`c`)
+   instead of GNDU; adopt the proposed pin map `res-opp` (copy of `res-smuN` with `c` = the second SMU's slot; `b`
+   stays on GNDU, not landed) and DUT profile `r100k-opp` (`r100k` with a terminal `c` like `a`).
 
 ## 3. Agent steps
 
 1. `uv run b1500 bringup status`; `station_status` clean.
-2. Propose the pin maps and DUT profiles of physical steps 2 and 4 under `work/bringup/`; hand the adoption over;
-   stop.
-3. Per SMU and resistor: `validate_plan` of `basic.contact_resistor` with pin map `res-smuN` and DUT profile
-   `r100k` (or `r1m`), default params; tier `needs_confirmation` (`first_hw_run`, `unverified_pin_map` while
-   unverified); summary, stop, consent, `run_confirmed_plan`.
+2. Propose the pin maps and DUT profiles of physical steps 2, 4 and 6 under `work/bringup/`; hand the adoption
+   over; stop.
+3. Per SMU, on the 100 kOhm: `validate_plan` of `basic.contact_resistor` with pin map `res-smuN` and DUT profile
+   `r100k`, default params; tier `needs_confirmation` (`first_hw_run`, `unverified_pin_map` while unverified);
+   summary, stop, consent, `run_confirmed_plan`. `sweep_time_ratio`: the sweep's measured time (from `XE` to its
+   data in the run audit) over the plan's estimate (`~D s` in the summary).
 4. `get_run` (`summary`, `quality`); `analyze_run(run_id, "resistance")` when the default analysis was not kept;
    report R, linearity and offset as derived values (method `resistance`, window -0.1..0.1 V) next to the DMM
    value, with the deviation in percent.
@@ -76,6 +81,12 @@ Every hardware plan needs the human's consent (`first_hw_run`; generic recipes a
 10. Hardware: `uv run b1500 bringup capture H... H...` of one `basic.contact_resistor` and one `generic.smu_spot`
     run (FMT 1 sweep and spot blocks) for the parser fixtures.
 11. Hardware: the recipe records (section 6) with one `--reference` per run.
+12. After physical step 6: `generic.smu_spot` on `res-opp` and `r100k-opp`, `a_levels` positive only, `c_v: 0` and
+    `c_icomp` below the current a's highest level drives through the resistor; consent. Report c's current against
+    its compliance and range (`opposite_compliance`): the rules book a voltage-forcing SMU's worst current as
+    |Icomp| + 12 % of the lowest range covering it (EX p354 (4-60)), a margin this reading checks.
+13. After physical step 3, per SMU: step 3's plan with DUT profile `r1m`; report as in step 4 against the 1 MOhm
+    DMM reading.
 
 ## 4. Expected values
 
@@ -101,12 +112,15 @@ Every hardware plan needs the human's consent (`first_hw_run`; generic recipes a
   contact resistance added, UG p116 (3-38)) means Sense is not landed (a two-wire reading): not passed.
 - Tolerance basis: +-1 % against the DMM reading or the certificate is the blueprint v2 7.4 L2 default (the owner may
   tighten); the SMU's own accuracy at these levels is not in the manual corpus (module data sheets: `TODO(cite)`).
+  `opposite_compliance` and `sweep_time_ratio` are recorded observations, no pass criterion.
   The 1 mV four-wire offset abort is a provisional criterion (basis: none). `TODO(owner)`: which four-wire offset
   voltage on the 1 Ohm standard does the lab accept before the Kelvin probes are checked?
 - TODO(verify) (blueprint v2 7.6 items 3, 8): the real FMT 1 blocks of a sweep and a spot measurement (agent step
   10); DC accuracy, settling and integration noise on known resistors (they set the tolerances the simulator
   assumes); the warm-up time the station needs (`warm_up`); the station's lead and contact resistance
-  (`contact_r_2w`, knowledge 03).
+  (`contact_r_2w`, knowledge 03); the sweep time against the estimate, which sets the read timeout's ranging
+  allowance (`sweep_time_ratio`); an SMU's current at its compliance when driven from the opposite polarity, which
+  sets the envelope margin (`opposite_compliance`).
 
 ## 5. Abort criteria
 

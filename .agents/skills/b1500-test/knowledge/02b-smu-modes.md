@@ -123,7 +123,10 @@ initial settings below (a kind that uses one restores it in its cleanup).
   (R-CAL-02): auto-calibration starts once every SMU output has been off for 30 min and needs open terminals
   (PG p379 (4-61)), and a long run can hold the outputs off that long with the probes landed (retention waits); a
   job that may leave the device connected should disable it (PG p79 (1-59)).
-- A killed server (codex-cli ends it at every headless turn end) leaves the outputs and `CM 0` as they were until
-  the next transaction: it finds the in-flight marker, runs the recovery cleanup (`AB`, `DZ`, `CL`, verify),
-  restores auto-calibration from the marker and finalizes the run `aborted` (bring-up drill: L9; skill
-  `b1500-debug`, runbook `async-run-interrupted`).
+- A killed server (codex-cli ends it at every headless turn end; on Windows a closed harness session counts as
+  one until bring-up L10 shows otherwise) leaves the outputs and `CM 0` as they were until the next transaction on
+  that instrument: it finds the instrument's in-flight marker (`station_status`: `interrupted_run`), runs the
+  recovery cleanup (`AB`, `DZ`, `CL`, verify), restores auto-calibration from the marker and finalizes the run
+  `aborted` (bring-up drill: L9; skill `b1500-debug`, runbook `async-run-interrupted`). An unverified cleanup or
+  recovery latches the fault and leaves `CM 0`; after the human clears the latch, the next verified run restores
+  auto-calibration.

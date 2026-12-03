@@ -24,8 +24,9 @@ when ``uv`` is not on ``PATH``, 130 when interrupted (Ctrl-C stops the remaining
 ``dev gate`` passes.
 
 **Regen** (``regen``): every generated, committed file, in dependency order: ``dev gen-index`` (the card index
-``.agents/skills/b1500-test/cards/README.md`` and ``docs/open-questions.md``), ``dev coverage --write``
-(``docs/coverage.md``), ``dev sync-harness`` (the ``.claude/skills/`` copy, after the card index it copies) and the
+``.agents/skills/b1500-test/cards/README.md``, the section list of ``.agents/skills/b1500-test/knowledge/README.md``
+and ``docs/open-questions.md``), ``dev coverage --write`` (``docs/coverage.md``), ``dev sync-harness`` (the
+``.claude/skills/`` copy, after the card index and knowledge list it copies) and the
 committed harness config examples (``.codex/config.example.toml``, ``.mcp.example.json``, rendered from their
 templates as ``harness init --examples`` does; the machine-specific configs are left alone). Each writes only what
 differs, so a second run writes nothing and a clean tree stays clean; every generator runs, also after one reports a
@@ -231,9 +232,10 @@ class RegenReport(BaseModel):
 def _gen_index(root: Path) -> RegenItem:
     report = card_index.gen_index(root)
     written = [path for path, done in ((report.path, report.written),
+                                       (report.knowledge_path, report.knowledge_written),
                                        (report.questions_path, report.questions_written)) if done]
-    return RegenItem(name="gen-index", files=[report.path, report.questions_path], written=written,
-                     problems=list(report.problems))
+    return RegenItem(name="gen-index", files=[report.path, report.knowledge_path, report.questions_path],
+                     written=written, problems=list(report.problems))
 
 
 def _coverage(root: Path) -> RegenItem:

@@ -35,9 +35,14 @@ only measured current) against `t_s` (seconds since the bias step), inside `t_mi
 
 Implemented (`time_to_breakdown`, WP7.4; recipe `reliability.tddb_cvs`) and the library helper `weibull_fit`.
 
-- t_bd = `t_s` of the first sample of `y` in compliance (`C`), or jumping `jump_factor` (10) above the median of
-  the previous `window` (5) samples, or reaching `i_bd_a`; resolution one interval (`fit.t_prev_s`). No breakdown:
-  the last time as a lower bound, `classification: no_breakdown` (censored). Breakdown at the first sample is flagged.
+- t_bd = `t_s` of the first sample of `y` in compliance (`C`), or reaching `i_bd_a`, or starting a current jump:
+  |I| at least `jump_factor` (10) x the median of the previous `window` (5) trusted samples, more than 10 noise
+  scales above it (the robust noise of the samples before, at least their reading resolution), and persistent: the
+  next two samples stay high too (a single spike or a telegraph event is no breakdown). Both jump bounds are
+  `TODO(verify)[L9.A7]` (the lab films' pre- and post-breakdown current). A record that is
+  noise-dominated as a whole keeps only compliance and `i_bd_a`, with a warning; a jump the record ends before
+  confirming is named. Resolution one interval (`fit.t_prev_s`). No breakdown: the last time as a lower bound,
+  `classification: no_breakdown` (censored). Breakdown at the first sample is flagged.
 - `weibull_fit(runs)` (agent scripts; not an `analyze_run` method): t_bd per run, then the two-parameter Weibull by
   maximum likelihood with right censoring (`weibull_beta`, `weibull_eta` = 63 % life; fit `n`, `failures`,
   `censored`, `beta_se`), or `method: rank` (median ranks, complete data). At least two breakdowns.
@@ -47,7 +52,9 @@ Implemented (`time_to_breakdown`, WP7.4; recipe `reliability.tddb_cvs`) and the 
 Implemented (`pulsed_vs_dc`, WP7.3; kinds `smu_pulsed`, `wgfmu_waveform` since WP10.4): a two-run method.
 `analyze_run(run_id=<pulsed run>, method="pulsed_vs_dc", options={"reference_run": "<DC run id>"})`; the reference is
 a finished DC run of the same roles and bias (`mosfet.idvg` for `mosfet.idvg_pulsed`, `wgfmu.pulsed_iv` and
-`wgfmu.fast_iv`, `mosfet.idvd` for `mosfet.idvd_pulsed`).
+`wgfmu.fast_iv`, `mosfet.idvd` for `mosfet.idvd_pulsed`). Every two-run method refuses a reference from another
+backend (simulated data never serve as the reference of hardware data, nor the other way round) or with another
+recorded DUT geometry, and warns on another DUT profile, an edited one, another pin map or DUT instance.
 
 - `x` defaults to the swept voltage, `y` to the measured current (of another role when several: Id of a gate
   sweep); constant source columns of both runs (e.g.
@@ -107,7 +114,8 @@ Implemented (`memory_window_pulse`, WP9.4; kind `pulse_read`: `fefet.pulse_write
   `program` / `erase` rows are the read after that operation in that cycle (programmed / erased state).
 - Per read (`quantity`, default `auto`): `vth` of a staircase read (`x` default `gate_V`, else the only swept source
   column, e.g. `gate_read_V`; `y` default `drain_I`) by `vth_method` `constant_current` (default; `i_crit_a` x
-  `w_over_l`, 100 nA) or `linear_extrapolation`; `current` = the mean of a spot read's trusted samples, or a sweep's
+  `w_over_l`, 100 nA) or `linear_extrapolation` (the max-gm tangent's intercept Vg0 = Vth + Vd/2: the Vd/2 term
+  cancels in the window, so the values are that intercept); `current` = the mean of a spot read's trusted samples, or a sweep's
   `y` at `x = at_v` (default the plan parameter `vg_read`). Untrusted points refuse that read unless `force`
   (flagged); `C`/`T` points never enter; a refused or failed read drops out with a warning.
 - `memory_window` (V) = mean Vth(erase) - mean Vth(program) (positive for an n-channel FeFET; negative is flagged:

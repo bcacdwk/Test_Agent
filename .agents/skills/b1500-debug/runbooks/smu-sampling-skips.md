@@ -25,7 +25,11 @@ sources: [Programming Guide Ed. 15 sampling measurement PG p112-114 (2-24), MT P
    (`199.999E+99`, dropped; PG p473 (4-155) "MSC", PG p134 (2-46)). In TDDB that is the breakdown itself.
 4. Time stamps missing or running backwards (format, timer reset): the kind falls back to index/host time.
 5. Long runs are chains of 25 s blocks (a software default): the gap between blocks is the host round trip, not a
-   skip; its size is not on record for this station: read it from the `t_s` steps at the block boundaries.
+   skip; its size is not on record for this station: read it from the `t_s` steps at the block boundaries (host
+   time between blocks comes from the host's monotonic clock, so a clock step of the PC does not shift it).
+6. Interval below 2 ms (`generic.smu_sampling`): the instrument measures every channel with the high-speed ADC on
+   the smallest range covering its compliance, fixed, whatever the preset (PG p474 (4-156) "MT"; the plan's
+   R-ASU-01 warning names that range): small currents read coarse and steppy, not skipped.
 
 ## First safe checks
 

@@ -23,7 +23,8 @@ rationale. How to work on it: [maintainer.md](maintainer.md).
 ## Dependency direction
 
 ```text
-adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} → session → driver → transport
+adapters → {deploy, bringup, devtools} → service → {catalog, rules, archive, analysis, manuals} → session → driver
+→ transport
 models: shared leaf, imported by every layer, imports none of them
 fsio: file primitives for every layer above models (atomic writes, locked appends, digests); imports only models
 and errors
@@ -33,7 +34,7 @@ manuals: imports only models, paths and fsio; bringup: imports only service, mod
 station → records → steps → verify → ledger, each module importing only the ones after it (ledger: only models and
 fsio)
 deploy (the operator path: update, doctor, harness init and the checks they call) and devtools (maintainer tools)
-rank with adapters and bringup, above service; deploy never imports devtools or adapters, devtools may import deploy
+rank with adapters and bringup; deploy never imports devtools or adapters, devtools may import deploy
 ```
 
 Enforced by tests: the import-layering test over the package (`tests/unit/test_import_layering.py`, the source of

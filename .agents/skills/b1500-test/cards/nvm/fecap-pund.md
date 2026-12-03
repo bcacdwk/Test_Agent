@@ -95,7 +95,8 @@ sim_scenario: fecap_basic
   grid, vector and value counts); the RSUs connect only on the plan's routes; no compliance: the range bounds the
   reading, not the current, so the DUT envelope must be right.
 - Blocked: timing off the 10 ns grid or a pulse that does not fit its period (R-WG-02, R-PULSE-01), no terminal
-  `pulse` envelope (R-PULSE-02), above 4,000,000 values per execution, a run longer than 24 h (R-RUN-02).
+  `pulse` envelope (R-PULSE-02), above 4,000,000 values per execution or the policy's `max_points.wgfmu` over the
+  run (every execution of `fecap.endurance_pund` counts), a run longer than 24 h (R-RUN-02).
 - Confirm: unverified pin map/topology (always on the example), `dut_envelope` (pulses beyond the profile's count),
   `soft_pulse` (> 10,000 pulses or 60 s on-time), `long_run` (endurance: async above 5 min, confirm above 10 min);
   on hardware `first_hw_run`. Endurance wears the film out: cycle a spare capacitor first.

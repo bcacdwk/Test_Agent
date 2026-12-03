@@ -11,8 +11,9 @@ for the instrument, so everything is developed and tested without hardware.
 
 > **Status:** v2 (the whole station, simulated) and v2.1 (operator update, debug cases, step-by-step bring-up) are
 > closed with their harness acceptance on Codex and Claude Code; v3 (fixes before the hardware session, a truthful
-> package layout, docs by audience) is in progress. **No code path has run against a real instrument yet:** the lab
-> bring-up M12 is the owner's session. Milestones, results and what M12 settles: [docs/roadmap.md](docs/roadmap.md).
+> package layout, docs by audience; version 3.0.0) is done but for its final harness acceptance. **No code path has
+> run against a real instrument yet:** the lab bring-up M12 is the owner's session. Milestones, results and what M12
+> settles: [docs/roadmap.md](docs/roadmap.md).
 
 ## Where to start
 
@@ -60,8 +61,8 @@ L2 Transport       VISA, WGFMU library, simulator   transport/  transport/wgfmu/
 L1 Physical safety interlock, shield box, wiring    station profile, bring-up stage S0, 42 V / 100 mA code ceiling
 ```
 
-Dependencies point downward only: `adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} →
-session → driver → transport`, with `models` as a shared leaf (import test). Details:
+Dependencies point downward only: `adapters → {deploy, bringup, devtools} → service → {catalog, rules, archive,
+analysis, manuals} → session → driver → transport`, with `models` as a shared leaf (import test). Details:
 [docs/architecture.md](docs/architecture.md); safety design and residual risks:
 [docs/safety-model.md](docs/safety-model.md).
 

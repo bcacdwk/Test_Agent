@@ -1,0 +1,12 @@
+description: >-
+  The generated section list of the knowledge README is stale: a heading of a knowledge file was renamed by hand
+  without regenerating with gen-index.
+edits:
+  - file: .agents/skills/b1500-test/knowledge/06-analysis-extraction.md
+    old: "## Vth linear extrapolation\n"
+    new: "## Vth by linear extrapolation\n"
+  - file: .agents/skills/b1500-test/knowledge/06-analysis-extraction.md
+    old: "See also [subthreshold swing](#subthreshold-swing-ss)."
+    new: "See also [subthreshold swing](#subthreshold-swing-ss). <a id=\"vth-linear-extrapolation\"></a>"
+expect:
+  - {code: knowledge_index, file: .agents/skills/b1500-test/knowledge/README.md, contains: "line 14 should read: - [Vth by linear extrapolation](06-analysis-extraction.md#vth-by-linear-extrapolation)"}

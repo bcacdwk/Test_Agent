@@ -32,7 +32,7 @@ Check the `any` rows first, then the row of the card's family (cards/README.md);
 
 | Family | Symptom -> runbook |
 |---|---|
-| any state | fault, `fault_latched`, `cleanup_unverified` [cleanup-failed-fault](runbooks/cleanup-failed-fault.md); `instrument_error`, an ERRX code [errx-codes](runbooks/errx-codes.md); `transport_error`, timeouts, no identity (visa) [visa-no-connection](runbooks/visa-no-connection.md); interlock OPEN or unknown, 202/203/310 [interlock-open](runbooks/interlock-open.md); a long run cancelled by a closed session, killed with its server, `aborted` by a recovery, in-flight marker [async-run-interrupted](runbooks/async-run-interrupted.md) |
+| any state | fault, `fault_latched`, `cleanup_unverified` [cleanup-failed-fault](runbooks/cleanup-failed-fault.md); `instrument_error`, an ERRX code [errx-codes](runbooks/errx-codes.md); `transport_error`, timeouts, no identity (visa) [visa-no-connection](runbooks/visa-no-connection.md); interlock OPEN or unknown, 202/203/310 [interlock-open](runbooks/interlock-open.md); a long run cancelled by a closed session, killed with its server, `aborted` by a recovery, in-flight marker, `interrupted_run` [async-run-interrupted](runbooks/async-run-interrupted.md) |
 | any data | scatter, noise floor, `noise-dominated` [noisy-data](runbooks/noisy-data.md); status C or T, `limited`, stopped early [compliance-hit](runbooks/compliance-hit.md); current orders above expected, Ioff near Ion [current-too-high](runbooks/current-too-high.md) |
 | smu | oxide TFT Vth differs run to run [vth-drift-igzo](runbooks/vth-drift-igzo.md); sampling `index_gaps`, skipped samples, host time [smu-sampling-skips](runbooks/smu-sampling-skips.md) |
 | cmu | blocked by R-CORR-01, corrections missing, stale or lost [cmu-correction-stale](runbooks/cmu-correction-stale.md); C-V shape wrong (Cmax above Cox, stretch-out, deep depletion, status U/D) [cmu-cv-distortion](runbooks/cmu-cv-distortion.md); Cp falls with frequency, large D or `rs` [cmu-series-resistance](runbooks/cmu-series-resistance.md) |
@@ -46,8 +46,8 @@ No match: follow part 2 and record a case.
 
 ## 4. Safe software checks
 
-- `station_status` (read-only) and `get_run(run_id, include=[summary, quality, audit, notes])`.
-- `list_runs` plus `get_run`: compare with earlier runs of the same plan, DUT instance or recipe.
+- `station_status` (read-only) and `get_run(run_id, include=[summary, quality, audit, notes])` (unreadable files: `errors`).
+- `list_runs` plus `get_run`: compare with earlier runs of the same plan, DUT instance or recipe, and `backend`.
 - `analyze_run(run_id, "quality_report")`: status counts, trust fractions, noise and SNR per column.
 - Contact check: card `contact-resistor-check` (recipe `basic.contact_resistor`, about 0.1 V) on the suspect pair.
 - Open-circuit noise floor: after the human lifts the probes, run the same contact-check plan again. The

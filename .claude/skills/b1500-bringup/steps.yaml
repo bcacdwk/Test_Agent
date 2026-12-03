@@ -1,9 +1,13 @@
 # Bring-up steps in execution order (v2.1 plan §4.1; schema StepsFile in src/b1500_test_agent/models/validation.py).
 # `uv run b1500 bringup next` shows the next step, `uv run b1500 bringup done STEP ...` verifies and records it in the
 # step ledger (data/state/bringup/ledger-<backend>.jsonl, written only by the CLI; several steps `next` names one after
-# another in one call, one entry each: WP21.14), `uv run b1500 bringup check` re-verifies the ledger. Stage steps are the numbered items of the stage files (L1.P1 = physical step 1, L1.A4 = agent
-# step 4) plus one review step <stage>.R; their text is the stage file's. `uv run b1500 dev lint-skills` keeps this file
-# and the stage files in step (every numbered item exactly once, recipes, check ids, runbooks).
+# another in one call, one entry each: WP21.14), `uv run b1500 bringup check` re-verifies the ledger. Stage steps are
+# the numbered items of the stage files (L1.P1 = physical step 1, L1.A4 = agent step 4) plus one review step
+# <stage>.R; their text is the stage file's. A new step takes the next free number of its stage, so the order here,
+# not the number, is the execution order. A run step's runs start after its landing: the nearest physical step before
+# it in its stage that adopts configuration or is confirmed again after a break (a drill is no landing); a run on
+# another landing goes after the physical step that lands it. `uv run b1500 dev lint-skills` keeps this file and the
+# stage files in step (every numbered item exactly once, recipes, check ids, runbooks).
 #
 # Fields: who (agent | human | both), verify (how `done` checks it on hardware), rehearsal (how the simulator ledger
 # takes it: run_sim = verified the same way, refusal = records and fixtures are refused on the simulator by design,
@@ -68,13 +72,13 @@ session_end:
   - {id: E1, who: agent, verify: station, rehearsal: run_sim,
      text: "`safe_shutdown(\"end of session\")`, then `station_status` clean."}
   - {id: E2, who: human, verify: hw_suite, rehearsal: skip,
-     text: "The human: `$env:B1500_HW = \"1\"; uv run pytest -m \"hardware and hw_<stage>\" -rs --junitxml work\\bringup\\hw-<UTC>.xml` for the stages touched; nothing skipped by the gate (`--draft` the JUnit file)."}
+     text: "The human: `$env:B1500_HW = \"1\"; uv run pytest -m \"hardware and (hw_l1 or hw_l2)\" -rs --junitxml \"work\\bringup\\hw-$utc.xml\"` with one marker per stage the session touched (here L1 and L2) and `$utc` as in docs/operator.md (end of the measurement day; no `:` in the name); nothing skipped by the gate (`--draft` the JUnit file)."}
   - {id: E3, who: agent, verify: ledger, rehearsal: run_sim,
      text: "`uv run b1500 bringup check`: every step recorded so far still verifies."}
   - {id: E4, who: human, verify: confirm, rehearsal: skip,
-     text: "The human backs up data\\runs\\ and config\\local\\ (deployment step 11)."}
+     text: "The human backs up data\\runs\\, config\\local\\, data\\state\\bringup\\ (the step ledger and the probe registry), data\\state\\audit\\ and work\\bringup\\ (docs/operator.md, end of the measurement day): a lost ledger cannot be rebuilt."}
   - {id: E5, who: human, verify: confirm, rehearsal: skip,
-     text: "The human reviews the drafts of finished stages (`<stage>.R`) and transfers records and fixtures (v2 OD-7)."}
+     text: "The human reviews the drafts of finished stages (`<stage>.R`) and transfers records and fixtures (OD30-9: copies to the shared folder, the maintainer commits them; `uv run b1500 update` names identical copies to delete)."}
 
 stages:
   S0:
@@ -104,10 +108,8 @@ stages:
     - {id: L0.P3, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
     - {id: L0.A6, who: agent, verify: station, rehearsal: run_sim, keys: [server_visa], feeds: [server_visa], items: [12], atv: [ATV-4]}
     - {id: L0.P4, who: human, verify: observation, rehearsal: human_done, keys: [one_process, flexgui_rmt], feeds: [terminations], items: [1, 12], atv: [ATV-2, ATV-4, ATV-13]}
-    - {id: L0.P5, who: human, verify: confirm, rehearsal: skip,
-       text: "The human starts EasyEXPERT on the B1500A and leaves it running for agent step 8."}
-    - {id: L0.A8, who: agent, verify: observation, rehearsal: skip, keys: [easyexpert_running],
-       text: "While EasyEXPERT runs: `uv run b1500 doctor --probe` (queries only); record what the bus, identity and error lines said (`--observe easyexpert_running=<the lines>`); then the human exits EasyEXPERT (File > Exit) and you probe once more."}
+    - {id: L0.P5, who: human, verify: confirm, rehearsal: skip}
+    - {id: L0.A8, who: agent, verify: observation, rehearsal: skip, keys: [easyexpert_running]}
     - {id: L0.A7, who: agent, verify: capture, rehearsal: refusal, keys: [persistent_settings], items: [3, 5], atv: [ATV-15]}
     - {id: L0.R, who: human, verify: review, rehearsal: skip}
   L1:
@@ -129,12 +131,13 @@ stages:
     - {id: L2.A2, who: agent, verify: proposal, rehearsal: human_done, config: [pinmap, dut]}
     - {id: L2.P1, who: human, verify: observation, rehearsal: human_done, keys: [dmm_100k, warm_up], feeds: [warm_up], reconfirm: true, items: [8]}
     - {id: L2.P2, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
+    - {id: L2.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [basic.contact_resistor], keys: [sweep_time_ratio], feeds: [r_dmm, linearity, offset, cleanup], on_fail: [compliance-hit, noisy-data], items: [3, 8]}
     - {id: L2.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [generic.smu_multi_sweep], feeds: [multi_r, multi_cleanup], on_fail: [compliance-hit]}
     - {id: L2.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [generic.smu_spot], feeds: [r_spot, spot_cleanup], on_fail: [compliance-hit]}
-    - {id: L2.A12, who: agent, verify: run, rehearsal: run_sim, recipes: [generic.smu_spot], keys: [opposite_compliance], on_fail: [compliance-hit],
-       text: "Opposite-polarity compliance on the 100 kOhm standard: `generic.smu_spot` with terminal `a` driving a positive level through the resistor into terminal `c` held at 0 V with `c_icomp` below the current that level drives (a pin map with `a` and `c` on the resistor's ends); report c's current against its compliance (`--observe opposite_compliance=<I_c, c_icomp, range>`)."}
+    - {id: L2.P6, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut], reconfirm: true}
+    - {id: L2.A12, who: agent, verify: run, rehearsal: run_sim, recipes: [generic.smu_spot], keys: [opposite_compliance], on_fail: [compliance-hit]}
     - {id: L2.P3, who: human, verify: observation, rehearsal: human_done, keys: [dmm_1m], reconfirm: true}
-    - {id: L2.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [basic.contact_resistor], keys: [sweep_time_ratio], feeds: [r_dmm, linearity, offset, cleanup], on_fail: [compliance-hit, noisy-data], items: [3, 8]}
+    - {id: L2.A13, who: agent, verify: run, rehearsal: run_sim, recipes: [basic.contact_resistor], feeds: [r_dmm, linearity, offset, cleanup], on_fail: [compliance-hit, noisy-data], items: [8]}
     - {id: L2.A4, who: agent, verify: observation, rehearsal: run_sim, keys: [deviation_pct], feeds: [r_dmm]}
     - {id: L2.P4, who: human, verify: config, rehearsal: human_done, config: [station, pinmap, dut], reconfirm: true}
     - {id: L2.A7, who: agent, verify: run, rehearsal: run_sim, recipes: [resistor.kelvin_4w], keys: [sense_landed], feeds: [r_kelvin, offset_v, kelvin_cleanup], on_fail: [compliance-hit]}
@@ -165,8 +168,9 @@ stages:
     - {id: L4.P4, who: human, verify: observation, rehearsal: human_done, keys: [prompt_shown, prompt_summary], feeds: [approval_prompt], items: [12], atv: [ATV-7, ATV-11]}
     - {id: L4.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvd], feeds: [ron, idvd_cleanup], on_fail: [compliance-hit]}
     - {id: L4.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.gate_leakage], keys: [sweep_time_ratio], feeds: [gate_leakage, leakage_cleanup], on_fail: [current-too-high, noisy-data], items: [6], atv: [ATV-28]}
+    - {id: L4.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvg_family, mosfet.idvg_sync], feeds: [dibl, family_cleanup, vth_sync, sync_cleanup], on_fail: [compliance-hit]}
     - {id: L4.P5, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
-    - {id: L4.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvg_family, mosfet.idvg_sync, mosfet.body_effect], feeds: [dibl, family_cleanup, vth_sync, sync_cleanup, body_effect, body_cleanup], on_fail: [compliance-hit]}
+    - {id: L4.A8, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.body_effect], feeds: [body_effect, body_cleanup], on_fail: [compliance-hit]}
     - {id: L4.A6, who: agent, verify: observation, rehearsal: run_sim, keys: [easyexpert_values], items: [11]}
     - {id: L4.A7, who: agent, verify: record, rehearsal: refusal}
     - {id: L4.R, who: human, verify: review, rehearsal: skip}
@@ -211,6 +215,7 @@ stages:
     - {id: L7.P5, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
     - {id: L7.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [fefet.dual_sweep_mw], feeds: [dual_sweep_mw, dual_sweep_cleanup], on_fail: [compliance-hit], items: [13]}
     - {id: L7.A7, who: agent, verify: run, rehearsal: run_sim, recipes: [fefet.dual_sweep_mw], keys: [read_window], feeds: [read_window], on_fail: [compliance-hit], items: [13]}
+    - {id: L7.P9, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
     - {id: L7.A8, who: agent, verify: run, rehearsal: run_sim, recipes: [fefet.pulse_write_read, spgu.program_smu_read], feeds: [pulse_mw, pulse_routes, pulse_rw_cleanup, spot_ratio, spot_cleanup], on_fail: [spgu-pulse-no-effect, spgu-selector-state]}
     - {id: L7.A9, who: agent, verify: run, rehearsal: run_sim, recipes: [fefet.switching_kinetics], feeds: [kinetics_tau0, kinetics_cleanup], on_fail: [spgu-pulse-no-effect], items: [13]}
     - {id: L7.P6, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut], reconfirm: true}
@@ -229,8 +234,7 @@ stages:
     - {id: L8.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [system.wgfmu_self_test, system.wgfmu_self_cal], feeds: [wgfmu_self_test_result, wgfmu_self_test_cleanup, wgfmu_self_cal_result, wgfmu_self_cal_cleanup], on_fail: [wgfmu-library-error], items: [10], atv: [ATV-14]}
     - {id: L8.P3, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
     - {id: L8.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, feeds: [r_wgfmu, dc_spot_cleanup], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow], items: [5, 10]}
-    - {id: L8.A12, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, keys: [wgfmu_overrange], on_fail: [wgfmu-range-overflow], items: [5],
-       text: "Over-range reading on the 100 kOhm standard: `wgfmu.dc_spot` on `resistor-wgfmu` at a level that drives the current beyond the full scale of the 1 uA range, then of the 10 uA range; report what those points read and their status (`--observe wgfmu_overrange=<reading and status per range>`)."}
+    - {id: L8.A12, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, keys: [wgfmu_overrange], on_fail: [wgfmu-range-overflow], items: [5]}
     - {id: L8.P4, who: human, verify: confirm, rehearsal: human_done, feeds: [rsu_vmonitor], reconfirm: true, items: [9]}
     - {id: L8.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvg, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train], keys: [pg_level], feeds: [pulsed_vs_dc, pulsed_cleanup, fast_iv_gm, fast_iv_cleanup, train_plateau, train_cleanup, pg_level], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow], items: [8, 9], atv: [ATV-32]}
     - {id: L8.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.custom_waveform], feeds: [lwp_values, custom_cleanup], on_fail: [wgfmu-memory-budget], items: [5]}

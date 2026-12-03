@@ -43,7 +43,9 @@ the code wins on any difference and a change to either must change both.
 - Modes: Fast IV (voltage out, voltage or current measured), PG (50 Ohm, voltage only), DC (static force/measure),
   SMU pass-through (WG p16 (1-4)). Force ranges 3 V, 5 V, -10..0 V, 0..10 V; the lab uses 5 V.
 - Current ranges 1 uA, 10 uA, 100 uA, 1 mA, 10 mA (WG p142 (4-72) "6003" = 100 uA), no compliance: a reading
-  beyond full scale saturates and is flagged `V` (untrusted). Resolution 0.014 % and noise floor about 0.2 % of the
+  beyond full scale saturates and is flagged `V` (untrusted; the kernel flags a reading at full scale). What a real
+  WGFMU reads for a point whose averaging window holds an over-range sample, and so whether that threshold holds,
+  is `TODO(verify)[L8.A12]` (bring-up step L8.A12, `wgfmu_overrange`). Resolution 0.014 % and noise floor about 0.2 % of the
   range (AN-RTN p5 (5)); bandwidth falls with the range: 10 mA ~16 MHz, 1 mA ~8 MHz, 100 uA ~2.4 MHz, 10 uA
   ~600 kHz, 1 uA ~80 kHz (AN-RTN p7 (7), 25 pF load; cables lower it).
 - Sampling: 10 ns grid, interval 10 ns..1.34217728 s, averaging 10 ns..20.97 ms (<= the interval), about 4,000,000
@@ -131,7 +133,7 @@ the code wins on any difference and a change to either must change both.
 | average | = interval | filters noise above the sampling rate (anti-alias); 0 = single 5 ns samples |
 | record (RTN) | >= 100 (tau_c + tau_e), >= 200 transitions | tau error about 1/sqrt(dwells per state) |
 | record (LFN) | T >= 3 (segments + 1) / (2 f_min) | lowest fitted frequency is 3 f_res = 3 (segments + 1) / (2 T) |
-| points | <= 4,000,000 per channel | module memory (R-WG-02, policy `run_limits.max_points.wgfmu`) |
+| points | <= 4,000,000 per channel per execution; the policy's `run_limits.max_points.wgfmu` over the whole run | module memory (R-WG-02; a `pulse_read` run of many executions counts each) |
 | settle | >= 10 x the slowest tau at the bias | traps start in equilibrium |
 
 ## RTN analysis rtn_levels
@@ -195,6 +197,13 @@ likely two-level RTN), `noise_rel` = std/|mean|, `drift_rel` = linear slope x du
   turned into errors; WG p138 (4-68) Table 4-4). Never: the library log file (the audit log has every call), the
   ASCII export (`program.json`), reads while the sequencer runs, pattern edits or transforms (host builders),
   trigger output, delay trims (coverage ledger, WP10.8).
+- Status: `completed` (10000, "all data is ready to read", WG p149 (4-79) Table 4-17) ends the polling; `done`
+  (10001, "just completed") does not: the kernel polls on and counts every measuring channel's values until
+  `completed` or all are counted (WG p111 (4-41)); `aborted` or any other end state fails the run. How often a real
+  sequencer reports `done` first is `TODO(verify)[L8.A10]` (`done_status`).
+- Order inside a library phase: `initialize`, then the SMU bias of an SMU + WGFMU plan, then the waveform (WG
+  Ex. 10). With `settings.wgfmu.flex_during_phase: close` the pre-execute reading and the cleanup's FLEX release
+  close the GPIB link too (and reopen it), not only the phase.
 - Bring-up L8 (skill `b1500-bringup`, `l8-wgfmu.md`): the library session probe, the library self-test and
   self-calibration, DC into the 100 kOhm standard through the RSU (I(R) +-3 %), pulsed vs DC Id-Vg through the RSU
   SMU inputs (explained), the fast ramp and a pulse train, the lab's own waveform files, RTN and LFN records, a
@@ -208,6 +217,9 @@ likely two-level RTN), `noise_rel` = std/|mean|, `drift_rel` = linear slope x du
 
 ## Simulator behaviour
 
+- Saturation acts on each 5 ns sample before the averaging: a point whose window holds a sample beyond full scale
+  reads full scale (flagged `V`), a simulator convention until L8.A12. Fault `wgfmu_status` makes the sequencer
+  report `done` with a lagging count, or `aborted`, at the next execute.
 - Attached `noise` device (scenario `nmos_rtn`): white noise per range, 1/f^gamma by spectral shaping (one
   independent realisation per measurement event, so no correlation below 1/record), one RTN trap sampled exactly
   at the point times (not averaged over the window), plus the WGFMU floor averaged as 1/sqrt(n).

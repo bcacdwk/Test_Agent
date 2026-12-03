@@ -1,5 +1,5 @@
 """``b1500 dev lint-skills``: schema, budgets and link graph of the canonical skills (blueprint v1 6.1-6.5, v2 5.2,
-6, 8.1); ``b1500 dev gen-index`` (``index``) writes the generated card index it checks.
+6, 8.1); ``b1500 dev gen-index`` (``index``) writes the generated card index and knowledge section list it checks.
 
 Works on any root that has the repository layout (the repository itself or a fixture tree): skills in
 ``<root>/.agents/skills/``, recipes in ``<root>/recipes/`` and config in ``<root>/config/`` (both overridable), the
@@ -51,6 +51,9 @@ Checks (problem ``code`` in brackets)
   (``draft`` < ``sim_validated`` < ``hw_validated``) [``card_status``].
 - Card index [``card_index``] (``index``): ``cards/README.md`` equals the text ``b1500 dev gen-index`` generates from
   the card frontmatter and the registry (skipped with a note while a card's frontmatter is invalid).
+- Knowledge section list [``knowledge_index``] (``index``): the list under the generated marker of
+  ``knowledge/README.md`` (one link per H2 heading of each knowledge file, labels from its Domains table) equals what
+  ``b1500 dev gen-index`` generates; a missing marker or a knowledge file without a Domains row is a problem too.
 - Bring-up skill [``stage``] (``stages``): ``stages/_TEMPLATE.md`` has the six numbered sections of
   ``STAGE_SECTIONS``; every other ``stages/*.md`` is named after a ``STAGES`` entry, has ``StageFrontmatter``
   (``stage`` = the file's stage, ``title``, registered ``recipes``, ``version``) and the six sections;
@@ -94,8 +97,8 @@ Card section 4 contract ("Recipe and parameters"; for ``cards/_TEMPLATE.md`` and
 Modules: ``common`` (names, schemas, stage list, report models, the ``Lint`` context), ``markdown`` (Markdown model),
 ``layout`` (skill folders and ``SKILL.md`` frontmatter), ``links`` (links and anchors), ``budgets`` (line, byte and
 token budgets), ``params`` (card parameter tables), ``cards`` (cards, example plans, the card-recipe graph),
-``index`` (generated card index, ``gen-index``), ``stages`` (bring-up skill), ``cases`` (debug cases and the
-expectation grammar of their reproductions), ``citations`` (manual citations),
+``index`` (generated card index and knowledge section list, ``gen-index``), ``stages`` (bring-up skill), ``cases``
+(debug cases and the expectation grammar of their reproductions), ``citations`` (manual citations),
 ``commands`` (``b1500`` commands) and ``lint`` (``lint_skills``, ``format_report``).
 """
 

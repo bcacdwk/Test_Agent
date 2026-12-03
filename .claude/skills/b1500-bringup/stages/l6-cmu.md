@@ -45,7 +45,7 @@ checks:
   - {id: cgd_cleanup, recipe: mosfet.cgd_cv, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
   - {id: butterfly_vc, recipe: fecap.cv_butterfly, quantity: vc, method: cv_butterfly, unit: V, reference: 'lab P-V or PUND of the same film', text: recorded}
   - {id: butterfly_cleanup, recipe: fecap.cv_butterfly, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-version: 1
+version: 2
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -80,7 +80,8 @@ to one pin map and landing (each new pin map: its own phase, open, short); every
 1. `uv run b1500 bringup status`; `station_status` (`corrections` missing); the probe line `cmu CMU1`.
 2. Corrections with the reference capacitor's pin map: validate `cmu.phase_compensation` and `cmu.correction_open`,
    show both summaries, ask to lift the probes, stop; run both after consent (`open_cp_f`). Then
-   `cmu.correction_short` (`short_rs_ohm`); `cmu.correction_load` only with a load standard.
+   `cmu.correction_short` (`short_rs_ohm`); `cmu.correction_load` only with a load standard. From the first run's
+   audit: the MFCMU's `LOP?` code right after `CN` at 0 V DC (`--observe mfcmu_lop_0v=<code>`; a `00` latches a fault).
 3. On the standard: `cmu.spot` at 100 kHz and 1 MHz (`impedance_convert` Cp); `uv run b1500 doctor --probe` twice
    (`corrst_on`; the second `cmu CMU1` line equals the first: `adj_read_only`); `station_status` (`store_written`).
 4. MOS-C (`moscap-cmu`): corrections again, then `moscap.cv` double sweep (`cv_cox`, `cv_flatband`,
@@ -128,7 +129,7 @@ to one pin map and landing (each new pin map: its own phase, open, short); every
   SCUU path; SSP resets the SMUs; the MFCMU DC current limit (no step: a data-sheet value, owner question OD21-10);
   pulsed C read at the pulse end; AC-level response; `WFC` rounding against the `CORRL` list; QSCV 50 Hz line
   (`line_hz`); corrections kept until `*RST`/device clear/power-off (power-off: L7 agent step 12; drift: L9
-  `correction_drift`); FMT 1 CMU and C-t time-stamp blocks.
+  `correction_drift`); FMT 1 CMU and C-t time-stamp blocks; `LOP?` of the MFCMU at 0 V DC (`mfcmu_lop_0v`).
 
 ## 5. Abort criteria
 
@@ -146,6 +147,5 @@ to one pin map and landing (each new pin map: its own phase, open, short); every
   `--reference known_c=<certificate F>`, `--reference mosc_cox=...`, `mosc_vfb`, `mosc_nsub` (EasyEXPERT),
   `--reference qscv_cox=<HF Cox>`, `--reference cgc_plateau=<Cox' W L>`; the stage record (`corrst_on`,
   `store_written`, `adj_read_only`, `scuu_rest`). The human reviews them and moves them to
-  `validation/hw/stage-l6.yaml` and `validation/hw/<recipe>.yaml` for the fifteen recipes; the fixtures of agent step
-  8 to `tests/fixtures/hw/`.
+  `validation/hw/stage-l6.yaml` and `validation/hw/<recipe>.yaml` (15 recipes), step 8's fixtures to `tests/fixtures/hw/`.
 - Simulator rehearsal: no record; say which records hardware drafts.

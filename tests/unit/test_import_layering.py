@@ -43,7 +43,8 @@ Per-family packages (blueprint 2.2, 9; WP5.2), checked inside their component:
   it (``ledger`` imports only ``models`` and ``fsio``; ``__init__`` imports nothing). Every module of ``bringup/``
   has a row in ``CHAIN``.
 
-The dependency line of ``docs/architecture.md``, ``README.md`` and ``AGENTS.md`` and the architecture page's "imports
+The dependency line of ``docs/architecture.md``, ``README.md`` and ``AGENTS.md`` (``adapters -> {deploy, bringup,
+devtools} -> service -> ...``), the leaves AGENTS.md names, and the architecture page's "imports
 only" rules follow these tables (last section).
 """
 
@@ -371,14 +372,19 @@ def _doc(rel: str) -> str:
 def test_the_dependency_lines_are_the_layering_test() -> None:
     """The dependency line of the architecture page, the README and AGENTS.md follows the import test's ranks, and
     the architecture page names its "imports only" rules."""
-    line = ("adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} → session → driver → "
-            "transport")
+    line = ("adapters → {deploy, bringup, devtools} → service → {catalog, rules, archive, analysis, manuals} → "
+            "session → driver → transport")
     for rel in ("docs/architecture.md", "README.md", "AGENTS.md"):
         assert line in " ".join(_doc(rel).replace("`", " ").split()), rel
-    steps = [re.findall(r"[a-z]+", step) for step in line.split("→")]
-    ranks = [{RANKS[name] for name in step} for step in steps if step != ["bringup"]]
+    steps = [set(re.findall(r"[a-z]+", step)) for step in line.split("→")]
+    # the operator path, the bring-up helpers and the dev tools rank with the adapters that run them
+    assert steps[0] == {"adapters"} and steps[1] == {c for c, r in RANKS.items() if r == RANKS["adapters"]} - steps[0]
+    ranks = [{RANKS[name] for name in step} for step in steps[1:]]
     assert all(len(r) == 1 for r in ranks) and [r.pop() for r in ranks] == [7, 6, 5, 4, 3, 2]
-    assert RANKS["bringup"] > RANKS["service"]
+    # the leaves AGENTS.md names: models (rank 0) and the rank-1 foundations it lists
+    assert RANKS["models"] == 0 and {RANKS[c] for c in ("errors", "paths", "fsio")} == {1}
+    agents = " ".join(_doc("AGENTS.md").split())
+    assert "`models`, `errors`, `paths` and `fsio` are leaves" in agents
     architecture = " ".join(_doc("docs/architecture.md").split())
     assert set(ONLY) == {"fsio", "manuals", "bringup", "config_yaml", "config_lint"}
     assert ONLY["fsio"] == {"models", "errors"} and "fsio: file primitives" in architecture

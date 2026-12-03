@@ -2,7 +2,7 @@
 id: cleanup-failed-fault
 title: Failed cleanup and the fault latch
 maturity: seed
-sources: [blueprint 2.4, 4.3 point 5 and 5.3, session/fault.py, session/transaction.py]
+sources: [blueprint 2.4, 4.3 point 5 and 5.3, session/fault.py, session/cleanup.py, session/transaction.py, service/shutdown.py, adapters/cli/core.py (human-only commands)]
 ---
 
 # Failed cleanup, fault latched
@@ -11,20 +11,24 @@ sources: [blueprint 2.4, 4.3 point 5 and 5.3, session/fault.py, session/transact
 
 - A tool result with status `fault` and `fault_latched` (every sourcing call refuses) or `cleanup_unverified`
   (the run's cleanup could not prove the outputs safe).
-- `station_status` shows `fault: LATCHED: <reason>`, possibly `inflight marker: yes`.
+- `station_status` shows `fault: LATCHED: <reason>`, possibly an in-flight marker (`interrupted_run`).
 - A run whose cleanup report says `verified: unverified` or lists a FAILED step.
 
 ## Likely causes
 
 After every run the core aborts, zeroes, disconnects, drains the error queue and verifies that every output is
-off. When that cannot be verified, even after a device clear and one retry, it latches the fault.
+off. When that cannot be verified, even after a device clear and one retry, it latches the fault (`fault.json`,
+one per data folder, every instrument). Auto-calibration stays off (`CM 0`) while a human investigates; the latch
+record keeps the setting it had.
 
 1. The instrument link dropped or timed out during the run or the cleanup (see
    [visa-no-connection](visa-no-connection.md)).
 2. An output did not go to 0 V (stuck output; simulator fault `ignore_dz`), or zero/disconnect commands failed.
-3. A previous process died mid-run: the inflight marker is recovered automatically by the next transaction or
-   `safe_shutdown`.
-4. A `safe_shutdown` without an instrument link (fail safe), or an unreadable latch file (counts as latched).
+3. A previous process died mid-run: its in-flight marker is recovered by the next transaction on that instrument
+   or `safe_shutdown` (runbook [async-run-interrupted](async-run-interrupted.md)); an unverified recovery latches.
+4. A `safe_shutdown` without an instrument link (fail safe), or an unreadable latch file (counts as latched). A
+   latch that could not be written to disk is held by the process that set it and its in-flight marker stays, so
+   every process recovers first.
 5. Hardware only: the `LOP?` positive control failed (reason "LOP? positive control failed", audit line
    `lop_positive_control`): right after `CN` an output that had just been switched on read `00`, so `LOP?` cannot
    prove anything off on this instrument (v1 ATV-1). The run stopped before applying any level; every later run
@@ -32,8 +36,8 @@ off. When that cannot be verified, even after a device clear and one retry, it l
 
 ## First safe checks
 
-1. `safe_shutdown(reason)`: never gated, also runs with a latched fault. It may verify the outputs now, but it
-   never clears the latch.
+1. `safe_shutdown(reason)`: never gated, also runs with a latched fault or an invalid configuration (on the files
+   that load). It may verify the outputs now, but it never clears the latch.
 2. `station_status`: fault reason and run id, outputs on, instrument errors, lock holder.
 3. `get_run(run_id, include=[summary, audit])` for the run named in the fault: which cleanup step failed, the
    outputs read back, errors drained.
@@ -53,13 +57,16 @@ Only the human clears the fault latch, in their own terminal, after these checks
 uv run b1500 fault clear
 ```
 
-It runs a safe shutdown first and clears the latch only if every output reads off at 0 V and the error queue was
-read and empty. If it refuses and lists instrument errors, the human reviews them and runs it again.
+It runs only in the human's own terminal (no coding-agent session, an interactive terminal; else it refuses and
+does nothing). It runs a safe shutdown first and clears the latch only if every output reads off at 0 V and the
+error queue was read and empty. If it refuses and lists instrument errors, the human reviews them and runs it again.
+The clear itself sends no further command: the first later run on that instrument whose cleanup is verified restores
+the auto-calibration setting the latch kept.
 
 ## Do not
 
 - Run that command yourself, in any form or wrapper (the harness blocks it; it is human-only by design).
-- Delete or edit the latch file, the inflight marker or anything under `data/**`.
+- Delete or edit the latch file, an in-flight marker or anything under `data/**`.
 - Work around the latch with the sim console, own scripts, another backend or config edits.
 - Call the fault "probably harmless" and continue measuring.
 

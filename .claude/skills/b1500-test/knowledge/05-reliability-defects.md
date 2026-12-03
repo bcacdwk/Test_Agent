@@ -232,7 +232,9 @@ Implemented (`analysis/stress.py`, WP7.6; the docstring there is the definition,
   recovery time = `t_s` - the last stress read's `t_s`. Hold rows (`phase` `stress`/`recovery`) hold the monitor
   current at the end of each block.
 - Per read: `vth` (staircase reads; `vth_method` `constant_current`, default 100 nA x `w_over_l`, or
-  `linear_extrapolation`, both as in [06](06-analysis-extraction.md#vth-constant-current)); `id`/`ig` (a spot read's
+  `linear_extrapolation`, both as in [06](06-analysis-extraction.md#vth-constant-current); linear extrapolation
+  takes the max-gm tangent's intercept Vg0 = Vth + Vd/2: the Vd/2 term cancels in every shift, so the reference
+  value `vth0_v` and a relative change are that intercept); `id`/`ig` (a spot read's
   mean over its trusted samples, or a sweep's value at `at_v`). A read with untrusted points is refused (left out
   with a warning) unless `force`; a refused reference read refuses every result.
 - Change dX = X(t) - X(0); `relative` divides by |X(0)|. Power law |dX| = b t^m: least squares of log|dX| on log t

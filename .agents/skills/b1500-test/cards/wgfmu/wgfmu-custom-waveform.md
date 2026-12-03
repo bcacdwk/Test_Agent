@@ -57,6 +57,9 @@ version: 1
 - Look at the files before validating: `time,level` rows (first time 0, strictly increasing, 10 ns grid, at most
   2,048 rows per waveform, WG5 p24 (1-14)); events `t,points,interval,average,range1,range2` (range codes 1..5 =
   1 uA..10 mA).
+- A first (last) level other than 0 V gets a lead (tail) entry on every channel: a 70 ns ramp from (to) 0 V, the
+  shortest rise time WG5 p25 (1-15) recommends against overshoot, so the RSU relay connects at 0 V and the channels
+  stay aligned (the shipped `lwp_sample*` waveforms start and end at 0 V: no lead, no tail).
 - Every waveform level within the DUT profile (`nmos-wgfmu`: gate +-5 V, drain +-3 V); the lab's gate waveform
   (`lwp/1530/ch1_wave_pt.csv`) swings to +-4 V.
 - A file under `work/waveforms/` makes the plan `adhoc_recipe`: show the human the summary (levels, points, files).
@@ -93,8 +96,9 @@ sim_scenario: nmos_rtn
   `plan_stale`. The guard checks every vector of every pattern before the library sees it.
 - Blocked: > 2,048 vectors per waveform (WG5 p24 (1-14)), times off the 10 ns grid, a level outside the force range
   or the DUT envelope, an event ending after its waveform, a range event inside an averaging window or on a voltage
-  channel, more stored values than ~4 M per channel or `run_limits.max_points.wgfmu` (R-WG-02); unreadable files
-  (R-PARAM-01).
+  channel, two events of one type overlapping, adjacent measure events that change the averaging less than 100 ns
+  apart (run-time 3051, WG p126 (4-56)), more stored values than ~4 M per channel or `run_limits.max_points.wgfmu`
+  (R-WG-02); unreadable files (R-PARAM-01).
 - Confirm: `adhoc_recipe` (any `work/waveforms/` file), `unverified_topology`, `dut_envelope`; on hardware
   `first_hw_run`. A 50 ms waveform with 504,000 points runs synchronously.
 
@@ -103,7 +107,8 @@ sim_scenario: nmos_rtn
 - Status `V`: a reading at its range's full scale; `N` expected. Tables above 200,000 rows are `data.npz` with a
   2,000-row `preview.csv`; `get_run` shows at most 200 rows (downsampled); the raw readback is
   `raw/wgfmu-<ch>-000.npz` and the program `program.json`.
-- `t_s` is the library's time stamp (centre of each averaging window); the event timing is exact on the 10 ns grid.
+- `t_s` is the library's time stamp (centre of each averaging window) from the run start: with a lead entry 120 ns
+  (70 ns ramp + 50 ns) after the file's own times. The event timing is exact on the 10 ns grid.
 
 ## 7. Analysis method
 

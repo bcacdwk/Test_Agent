@@ -138,7 +138,8 @@ def test_the_maintainer_guide_covers_its_topics() -> None:
     for change in ("**A recipe**", "**A card**", "**An analysis method**", "**A rule**", "**A measurement kind**",
                    "**A simulator device**", "**A bring-up step**", "**A harness**"):
         assert change in text, change
-    for generated in (card_index.INDEX_REL, card_index.QUESTIONS_REL, coverage.COVERAGE_REL, ".claude/skills/"):
+    for generated in (card_index.INDEX_REL, card_index.KNOWLEDGE_REL, card_index.QUESTIONS_REL, coverage.COVERAGE_REL,
+                      ".claude/skills/"):
         assert f"`{generated}" in text, generated
 
 

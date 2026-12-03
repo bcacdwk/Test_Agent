@@ -5,7 +5,7 @@ Marker ``rehearsal`` (CI runs these alone, serially).
 
 - **Whole walk**: every step ``b1500 bringup next`` names, in its order, from D1 through L10 (the deployment and the
   session start included, lab-only and review steps never named), every one recorded ``pass`` on the simulator
-  ledger, each batch ``next`` shows in one ``done`` call (178 steps in 101 calls, one entry per step: a run step never
+  ledger, each batch ``next`` shows in one ``done`` call (182 steps in 105 calls, one entry per step: a run step never
   shares a call with its landing, whose entry its runs follow); real ``S...`` runs of every run step's recipes on the
   stage's devices (the drills end ``cancelled`` and ``aborted`` where the step asks for it: L1's shutdown drill, L9's
   BTI, SPGU and WGFMU drills), the refusals of every record and capture step seen before the step is recorded as
@@ -66,12 +66,12 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     walked = rehearsal.walk()
     stages = [s for specs in STEPS.stages.values() for s in rehearsable(specs)]
     assert walked == [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start), *stages]
-    assert len(walked) == 178 and len(stages) == 167
-    # WP21.14: each batch `next` showed went into one `done` call: 178 steps in 101 calls, one entry per step all the
+    assert len(walked) == 182 and len(stages) == 171
+    # WP21.14: each batch `next` showed went into one `done` call: 182 steps in 105 calls, one entry per step all the
     # same, a run step last in its call (so at most one: each evidence option goes to one step) and never in the call
     # of its landing (its runs start after the landing's entry)
     calls = [[e.step for e in result.entries] for result in rehearsal.recorded]
-    assert len(calls) == 101 and [step for call in calls for step in call] == walked
+    assert len(calls) == 105 and [step for call in calls for step in call] == walked
     assert calls[:3] == [rehearsable(STEPS.deployment), rehearsable(STEPS.session_start),
                          rehearsable(STEPS.stages["S0"])]
     assert all(effective_kind(STEPS.get(s), "sim") != "run" for call in calls for s in call[:-1])  # type: ignore[arg-type]
@@ -88,7 +88,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     runs = [r.ref for e in entries for r in e.evidence.runs]
     assert runs and all(r.startswith("S") for r in runs)
     run_steps = [s for s in walked if (spec := STEPS.get(s)) is not None and effective_kind(spec, "sim") == "run"]
-    assert len(run_steps) == 55 and all(rehearsal.runs[s] for s in run_steps)
+    assert len(run_steps) == 57 and all(rehearsal.runs[s] for s in run_steps)
     outcomes = {s: [rehearsal.facts[r][1] for r in rehearsal.runs[s]] for s in ("L1.A6", "L9.A3", "L9.A5")}
     assert outcomes == {"L1.A6": ["cancelled"], "L9.A3": ["cancelled"], "L9.A5": ["aborted"]}
     for step in ("L9.A8", "L9.A10"):  # the SPGU and WGFMU drills: a cancelled and a killed run besides the measurement

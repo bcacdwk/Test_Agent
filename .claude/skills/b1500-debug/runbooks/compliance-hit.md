@@ -23,7 +23,9 @@ sources: [PG p52-53 (1-32) Table 1-10 status codes, PG p579 (5-7) "Sweep measure
 3. The sweep runs into a region the card does not intend (deep forward bias, strong inversion at high Vd).
 4. Compliance chosen too low for this device size, a planning question for the human, not a debug fix.
 
-Status V (over range, sweep aborted) or F (force saturation) is untrusted, not limited: treat as a hard stop.
+The all-V rows after a compliance row are the automatic abort's dummy data: counted `aborted`, verdict `limited`,
+warning "Compliance stop" (the end of the sweep, not an over-range). Status V elsewhere (over range) or F (force
+saturation) is untrusted, not limited: treat as a hard stop.
 
 ## First safe checks
 

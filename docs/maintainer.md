@@ -25,6 +25,7 @@ The gate never starts a live harness session: run `tests/acceptance` only with `
 | Generated file | Generator | Check |
 |---|---|---|
 | `.agents/skills/b1500-test/cards/README.md` (card index) | `uv run b1500 dev gen-index` (`devtools/skills/index.py`) | `uv run b1500 dev gen-index --check` |
+| `.agents/skills/b1500-test/knowledge/README.md`, its section list (from the marker to the next H2; the rest is hand-written) | `uv run b1500 dev gen-index` (`devtools/skills/index.py`: the H2 headings of the knowledge files, labels from the Domains table) | the same `--check` |
 | `docs/open-questions.md` (the owner's questions) | `uv run b1500 dev gen-index` (`devtools/skills/questions.py`) | the same `--check` |
 | `docs/coverage.md` | `uv run b1500 dev coverage --write` (`devtools/coverage.py`) | `uv run b1500 dev coverage --check` |
 | `.claude/skills/` (copy of `.agents/skills/`) | `uv run b1500 dev sync-harness` (`deploy/sync_harness.py`) | `uv run b1500 dev sync-harness --check` |
@@ -34,7 +35,7 @@ The gate never starts a live harness session: run `tests/acceptance` only with `
 | `config/harness/validated.yaml` | only `uv run b1500 dev harness qualify` on a PASS | `doctor` line `harness versions` |
 | goldens under `tests/fixtures/` | per golden ([tests/README.md](../tests/README.md)) | their tests |
 
-`uv run b1500 dev regen` runs the first five rows in dependency order. A generated file is never
+`uv run b1500 dev regen` runs the first six rows in dependency order. A generated file is never
 edited by hand: change its source (card frontmatter, a recipe, an owner marker, a skill, a template) and regenerate.
 The machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are gitignored, written by
 `uv run b1500 harness init` on each clone. `references/driver-map/flex-driver-map.yaml` is frozen, not generated.

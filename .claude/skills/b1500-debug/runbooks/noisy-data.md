@@ -3,7 +3,7 @@ id: noisy-data
 title: Noisy data or a response at the noise floor
 maturity: seed
 sources: [general practice (not checked against a source), PG p33 (1-13) integration time,
-  UG p63 (2-23) "Minimum range", UG p72 (2-32) "1 pA range", UG p119 (3-41) "guard", analysis/quality.py (MIN_SNR),
+  UG p63 (2-23) "Minimum range", UG p72 (2-32) "1 pA range", UG p119 (3-41) "guard", analysis/quality.py (MIN_SNR, MIN_LEVELS), analysis/common.py (transfer_checks),
   lwp/matlab_B1500/IdVg_test_2025100*.csv (lab HRSMU floor), example case example-noisy-data (illustrative)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -15,8 +15,15 @@ sources: [general practice (not checked against a source), PG p33 (1-13) integra
 - Large point-to-point scatter on a curve that should be smooth.
 - Quality warning "signal range is only N x its noise estimate ... at the noise floor" on the response column
   (SNR below 10; pure white noise gives about 5).
-- `analyze_run` refuses: "`<column>` is noise-dominated". The run itself may still say quality `ok`, because all
-  points carry status N: the status codes do not catch an open probe.
+- Quality warning "the noise is not estimable (...; readings quantized coarser than the noise ...)": a varying
+  column with a zero noise estimate or fewer than 5 distinct readings, typically exact zeros and single-digit
+  flickers on a fixed range far above the current. Zero noise here means no information, never a clean signal.
+- `analyze_run` refuses: "`<column>` ... is noise-dominated" or "has a noise level that is not estimable", or, on a
+  transfer curve, "rises only N decade(s) above its noise floor ... < 2 (no device response ...)". All points may
+  carry status N: the status codes do not catch an open probe. A noise-dominated or not-estimable analysed
+  response makes the quality verdict at least `limited` (for a `generic.*` recipe it may still say `ok`).
+- A warning "decays monotonically over the first N points": a settling transient at the sweep start, not noise
+  (raise `hold_s`/`delay_s`).
 
 A bias or leakage column at its floor is normal; the column being analysed (for example `drain_I` of Id-Vg) is a
 red flag.
@@ -30,7 +37,8 @@ red flag.
    (illustrative, SIMULATED reproduction).
 4. Poor grounding (general practice).
 5. The real current is below what the module resolves: an MPSMU's smallest range is 1 nA without an ASU
-   (UG p63 (2-23)); sub-pA work needs the 1 pA range of an ASU channel (UG p72 (2-32)).
+   (UG p63 (2-23)); sub-pA work needs the 1 pA range of an ASU channel (UG p72 (2-32)). A fixed range far above
+   the current reads quantized values whose noise is not estimable (the range choice, not the device).
 
 ## First safe checks
 
@@ -66,7 +74,8 @@ shield box, the grounding:
 
 ## Do not
 
-- Report a Vth, SS or any fit from noise-dominated data, even "approximately".
+- Report a Vth, SS or any fit from noise-dominated or not-estimable data, or from a transfer curve less than two
+  decades above its floor, even "approximately".
 - Average, smooth or drop points to make the noise go away.
 - Raise the drain or gate bias to "lift the signal above the noise": that is a new plan with the human's consent.
 

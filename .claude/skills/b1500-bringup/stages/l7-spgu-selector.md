@@ -29,7 +29,7 @@ checks:
   - {id: kinetics_cleanup, recipe: fefet.switching_kinetics, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, selector at rest'}
   - {id: cp_qcp, recipe: mosfet.charge_pumping, quantity: qcp, method: charge_pumping, unit: C, reference: 'Icp linear in f over the frequency list', text: recorded with nit (fit window and r2)}
   - {id: cp_cleanup, recipe: mosfet.charge_pumping, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, SPST? 0, selector at rest'}
-version: 2
+version: 3
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -60,14 +60,14 @@ compliance: every pulse plan is bounded and checked (R-SPGU-01, R-PULSE-01..03).
    first pulse of each train (complete, at the level of the later ones?), rise and fall times and the overshoot.
 4. After agent step 4: only if the scope showed the pulses on the right pad, have the agent mark the selectors
    `certainty: verified` in the proposal (or edit it yourself) and adopt it again (as in step 2).
-5. Land the FeFET with its gate probe straight on SMU3 Force (pin map `fefet-direct`, proposed, adopted) for agent
-   steps 6 and 7; then move the gate probe back to `SEL1.OUT1` (pin map `fefet-sel`) and confirm.
+5. For agent steps 6 and 7 land the FeFET's gate probe straight on SMU3 Force (pin map `fefet-direct`, adopted).
 6. For agent step 10 land the MOSFET on `mosfet-cp` (gate `SEL1.OUT1`, bulk SMU4), DUT profile reviewed (`nmos-cv`).
 7. Negative control, after agent step 10: switch the B1500A off, disconnect the control cable at the CONTROL Input
    of SEL1 (recable only with the B1500A off, SEL p15 (9)), switch it on, exit EasyEXPERT as at S0; confirm.
 8. After agent step 11: switch the B1500A off, reconnect the control cable, switch it on, exit EasyEXPERT; when a
    fault is latched, clear it yourself after a verified `uv run b1500 shutdown` (`uv run b1500 fault clear --by
    NAME`); confirm.
+9. After agent step 7: move the gate probe back to `SEL1.OUT1` (pin map `fefet-sel`) for agent steps 8, 9; confirm.
 
 ## 3. Agent steps
 

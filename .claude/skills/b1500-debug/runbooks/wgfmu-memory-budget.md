@@ -11,7 +11,9 @@ sources: [blueprint v2 0.1 (WGFMU limits), 2.8 (R-WG-02, R-RUN-01), 2.10 (npz da
 ## Symptom
 
 - `validate_plan` blocked by R-WG-02: "channel 202: N stored values exceed 4000000 per channel" (or the policy's
-  `run_limits.max_points.wgfmu`), or by the waveform envelope's stored values.
+  `run_limits.max_points.wgfmu`), "... per channel in one execution" or "... per channel over the run (every
+  execution's values count ...)" (a `pulse_read` WGFMU run executes its stored catalog many times), or by the
+  waveform envelope's stored values.
 - A run fails with error 3050 (measurement data memory overflow, WG p152 (4-82)) or reads fewer values than planned.
 - A run is slow to read back or a table of millions of rows is hard to inspect.
 
@@ -24,7 +26,8 @@ sources: [blueprint v2 0.1 (WGFMU limits), 2.8 (R-WG-02, R-RUN-01), 2.10 (npz da
    in about 40 ms.
 3. Both channels measure the same events (the lab layout): the budget applies per channel.
 4. A policy limit lower than the module's about 4,000,000 values per channel (WG p125 (4-55); the human's
-   `policy.yaml`).
+   `policy.yaml`). The module's limit holds per execution; the policy's over the whole run, so the reads of a
+   program/read schedule add up although each execution fits the memory.
 
 ## First safe checks
 
@@ -42,7 +45,7 @@ sources: [blueprint v2 0.1 (WGFMU limits), 2.8 (R-WG-02, R-RUN-01), 2.10 (npz da
 ## Do not
 
 - Ask the human to raise `max_points` or edit `policy.yaml` to get a plan through.
-- Split one waveform into many patterns to dodge the count; the limit is per channel per run.
+- Split one waveform into many patterns to dodge the count; the policy limit is per channel per run.
 
 ## Stop and call safe_shutdown
 

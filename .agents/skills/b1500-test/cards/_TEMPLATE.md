@@ -10,7 +10,7 @@ modules: [<HRSMU, MPSMU, MFCMU, HVSPGU, WGFMU, GNDU ...>]   # lint: subset of th
 routes: [<switch kind:state, e.g. selector_16440a:pgu>]   # lint: subset of the routes the roles' resources need
 bringup_stage: <S0|L0..L10>        # lint: a blueprint 7.4 stage; once its stage file exists it runs these recipes
 recipe_stages: {}                  # optional: {<recipe.id>: <stage>} for a recipe another stage validates
-status: <draft|sim_validated|hw_validated>   # lint: = the recipe's effective status on the simulator
+status: <draft|sim_validated|hw_validated>   # lint: = the lowest status of its recipes (promoted one at a time)
 confirmation: <never|conditional|always>     # lint: never = example plan tier ok; always = needs_confirmation
 knowledge: [<knowledge/NN-file.md#heading-id>]   # lint: file and heading id exist
 manual: [<PG p433 (4-115) "ERSSP">]   # lint: canonical citations of catalog documents (page, label, keyword)
@@ -70,7 +70,7 @@ sim_scenario: <config/sim/scenarios name>
 ## 5. Limits and confirmation
 
 <Binding limits (module, policy, DUT profile; pulse, AC or stress envelopes); which params trigger which confirm
-reason (`dut_envelope`, `soft_limit`, `soft_pulse`, `soft_cmu`, `long_run`, `physical_setup`,
+reason (`dut_envelope`, `dut_type`, `soft_limit`, `soft_pulse`, `soft_cmu`, `long_run`, `physical_setup`,
 `unverified_topology`, `destructive` ...); destructive yes/no; sync or async (long runs).>
 
 ## 6. Quality criteria

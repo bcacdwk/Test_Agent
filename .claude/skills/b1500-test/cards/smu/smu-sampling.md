@@ -62,7 +62,7 @@ for any three terminals named `stress` (stepped), `bias` (optional constant) and
 | `icomp_gate` | 1 uA | - | 1 pA..1 mA | gate short guard | a gate short aborts the sampling |
 | `icomp_drain` | 1 mA | 1 uA..10 mA | 1 pA..10 mA | drain current limit | compliance aborts the run |
 | `interval` (`mosfet.id_t_sampling`) | 4 ms | 2 ms..1 s | 2 ms..65.535 s | time resolution (lab script: 4 ms) | 1 ms steps |
-| `interval` (`generic.smu_sampling`) | 10 ms | 2 ms..1 s | 0.1 ms..65.535 s | time resolution | below 2 ms: 10 us steps, linear, one block |
+| `interval` (`generic.smu_sampling`) | 10 ms | 2 ms..1 s | 0.1 ms..65.535 s | time resolution | below 2 ms: 10 us steps, linear, one block; every channel on the high-speed ADC at the smallest range covering its compliance, fixed, whatever `integration` (PG p474 (4-156); R-ASU-01 warns): low currents lose resolution |
 | `points` (`mosfet.id_t_sampling`) | 10001 | 1001..10001 | 11..10001 | samples (lab script: 10001) | span = (points - 1) x interval |
 | `points` (`generic.smu_sampling`) | 1001 | 101..10001 | 1..100001 | samples | the policy caps a run at 10001 |
 | `hold_bias` (`mosfet.id_t_sampling`) | 10 ms | - | 0..655.35 s | gate step to the first sample | 10 ms steps |

@@ -35,6 +35,13 @@ run it); there is no raw-command tool and none may be improvised. PDF page numbe
   lab station (four MP/HRSMUs at <= 100 mA, two SPGU channels, two WGFMU channels) stays below about 2.2 A, so the rule
   matters for added high-power modules and custom station profiles. The simulator accounts the current that really
   returns (`gndu_peak_a`); tests keep it below the rule's bound.
+- DUT envelope (rule R-DUT-01, plan phase): the DUT profile must describe every pad the plan reaches, GNDU and MFCMU
+  Low terminals, pads co-wired to a driven node and, when the plan drives anything, every pad on the GNDU (else
+  block). It confirms (`dut_envelope`) a pad's |V| above its `max_abs_v`; a channel's worst current above its pad's
+  `max_abs_i` (an SMU's compliance plus the opposite-polarity margin, counted at the manual's upper end, 12 % of the
+  lowest covering range, EX p354 (4-60); a real unit's margin is `TODO(verify)[L2.A12]`); the summed driven currents
+  above the `max_abs_i` of a pad on the GNDU; a terminal pair's worst |Va - Vb| above its optional `pairs` limit. A
+  device type the recipe is not meant for confirms `dut_type`.
 
 ## SMU and module table
 
@@ -190,7 +197,10 @@ Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
 
 - The manual definitions above are the only ones used. Any other letter (or none) counts as untrusted. Source-data
   elements carry `W`/`E` instead (sweep step intermediate/last, PG Table 1-7, PDF 52); they are not measurement
-  statuses.
+  statuses. After an automatic abort the source element of each later step is the dummy 199.999E+99 (PG p553 (4-235)) with
+  no letter the manual names: `V`, `W` or `E` is accepted there, the source cell stays empty and the run completes
+  with flags (`TODO(verify)[L3.A6]`). The all-`V` rows after a compliance row count as `aborted` (no data), not
+  untrusted: verdict `limited`, warning "Compliance stop".
 - Severity for SMUs: N < G < S < T < C < V < X; for the quasi-pulsed spot N < T < C < V < X < G or S (PG p51 (1-31)).
 - In `data.csv` each measured value has a `<role>_<V|I>_status` column; trust and refusal rules:
   [06](06-analysis-extraction.md#run-table-and-trust-classes).

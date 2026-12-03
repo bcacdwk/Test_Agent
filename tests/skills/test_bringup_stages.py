@@ -177,7 +177,10 @@ def test_l5_and_l9_pass_criteria_follow_the_blueprint() -> None:
     agent = _section("L9", "Agent steps")
     assert "`stress_time: 600`" in agent and "get_run(run, include=[progress])" in agent
     physical = _section("L9", "Physical steps (human)")
-    assert "uv run b1500 shutdown" in physical and "b1500-mcp" in physical
+    # the cancel drill from a second window; the kill drill ends the MCP server the hard way (D30-36: taskkill on the
+    # pid that holds the instrument lock, as Windows ends a closed session too)
+    assert "uv run b1500 shutdown" in physical and "`taskkill /F /T /PID <pid>`" in physical
+    assert "held by pid" in physical
 
 
 def test_l6_pass_criteria_follow_the_blueprint() -> None:

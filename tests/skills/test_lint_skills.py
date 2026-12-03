@@ -74,6 +74,7 @@ def test_negative_cases_exist() -> None:
             "card-family-mismatch", "card-stage-not-run", "card-manual-form", "stage-files",
             "unknown-command", "recipe-without-card"} <= set(CASES)
     assert "debug-case" in CASES  # WP21.4: the debug-case lint (v2.1 plan §3 item 4)
+    assert "knowledge-index-drift" in CASES  # the generated section list of the knowledge README
 
 
 def test_repository_skills_are_clean() -> None:

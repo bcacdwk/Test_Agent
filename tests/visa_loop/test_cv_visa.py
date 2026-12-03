@@ -20,13 +20,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
-from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import REPO_ROOT, make_world
-from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case, status_reasons
+from tests.support.visa_world import (
+    SWITCH_LEARN,
+    SWITCH_MNEMONICS,
+    VisaWorld,
+    bus_events,
+    correct,
+    run_case,
+    scuu_station,
+    status_reasons,
+)
+from tests.support.world import make_world
 
 pytestmark = pytest.mark.cmu
 
@@ -61,24 +68,6 @@ CV_CASES: list[dict[str, Any]] = [
 """The WP8.3 recipes, the WP8.4 C-V variants and WP8.5's multi-frequency C-V with their card example requests (fewer
 points or frequencies where the default is long) and scenarios; ``corrections``: parameters of the open/short
 corrections (the C-f list); ``scuu``: the landing goes through SCUU1 (recorded present)."""
-
-
-def scuu_station() -> dict[str, Any]:
-    """The station example with SCUU1 recorded present (the human records it at bring-up stage L6)."""
-    station = yaml.safe_load((REPO_ROOT / "config/station.example.yaml").read_text(encoding="utf-8"))
-    for switch in station["switches"]:
-        if switch["id"] == "SCUU1":
-            switch["present"] = True
-    return station
-
-CORRECTIONS = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")
-
-
-def correct(service: B1500Service, pin_map: str, params: dict[str, Any] | None = None) -> None:
-    for recipe_id in CORRECTIONS:
-        extra = {} if recipe_id == "cmu.phase_compensation" else (params or {})
-        result = run_case(service, {"recipe_id": recipe_id, "request": {"params": extra, "pin_map": pin_map}})
-        assert result.ok, result.message
 
 
 def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:

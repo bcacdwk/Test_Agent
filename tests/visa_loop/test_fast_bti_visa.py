@@ -25,46 +25,21 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis import load_run
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import VisaWorld, assert_confirmation, bus_events, without_switch_traffic
-from tests.visa_loop.loop import LoopWgfmuLibrary
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.visa_world import (
+    BODY,
+    FAST,
+    VisaWorld,
+    assert_confirmation,
+    bus_events,
+    sim_table,
+    without_switch_traffic,
+)
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.wgfmu
 
-FAST = {"recipe_id": "wgfmu.fast_bti", "scenario": "nmos_bti",
-        "request": {"params": {"vg_stress": 2.0, "stress_time": 10.0}, "pin_map": "mosfet-wgfmu",
-                    "dut_profile": "nmos-wgfmu"}}
-BODY = {**FAST, "request": {**FAST["request"], "pin_map": "mosfet-wgfmu-body",
-                            "params": {"vg_stress": 2.0, "stress_time": 10.0, "vb": -0.5}}}
 SYSTEM = [{"recipe_id": r, "scenario": "nmos_bti", "request": {"pin_map": "mosfet-wgfmu"}}
           for r in ("system.wgfmu_self_test", "system.wgfmu_self_cal")]
-
-
-@pytest.fixture
-def lock_state(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
-    """``(C function, exclusive VISA lock free)`` at each library call."""
-    seen: list[tuple[str, bool]] = []
-    original = LoopWgfmuLibrary.dispatch
-
-    def dispatch(self: LoopWgfmuLibrary, name: str, args: tuple[Any, ...]) -> int:
-        seen.append((name, self.bus.lock_is_free()))
-        return original(self, name, args)
-
-    monkeypatch.setattr(LoopWgfmuLibrary, "dispatch", dispatch)
-    return seen
-
-
-def sim_table(case: dict[str, Any], tmp_path: Path) -> Any:
-    world = make_world(tmp_path)
-    world.use_scenario(case["scenario"])
-    service = world.service()
-    try:
-        _, result = run_to_end(service, case)
-    finally:
-        service.close()
-    assert result.ok and result.backend == "sim", result.message
-    return load_run(result.run_id or "", data_root=world.data).table
 
 
 def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]],

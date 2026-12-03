@@ -14,9 +14,9 @@ from b1500_test_agent.models.routing import SELECTOR_SETTLE_S
 from b1500_test_agent.models.sim import SelectorStuck
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
-from tests.sim.helpers import errx_all, load_scenario, noiseless, run
-from tests.sim.selector_helpers import selector_states
-from tests.sim.spgu_helpers import LAB_SLOTS
+from tests.support.scenarios import errx_all, load_scenario, noiseless, run
+from tests.support.selector_wiring import selector_states
+from tests.support.spgu import LAB_SLOTS
 
 pytestmark = pytest.mark.spgu
 

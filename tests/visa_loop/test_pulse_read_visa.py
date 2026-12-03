@@ -19,10 +19,9 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from tests.integration.helpers import make_world
-from tests.sim.pulse_read_helpers import AT_REST, recipes_with_fixture
-from tests.sim.selector_helpers import recorded_station
-from tests.visa_loop.helpers import (
+from tests.support.pulse_read import AT_REST, recipes_with_fixture
+from tests.support.selector_wiring import recorded_station
+from tests.support.visa_world import (
     REPO_ROOT,
     VisaWorld,
     assert_confirmation,
@@ -31,7 +30,7 @@ from tests.visa_loop.helpers import (
     ok_commands,
     without_switch_traffic,
 )
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.world import make_world, run_to_end
 
 pytestmark = pytest.mark.spgu
 

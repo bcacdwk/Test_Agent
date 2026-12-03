@@ -14,9 +14,8 @@ from b1500_test_agent.adapters.cli import core as cli  # make_service/is_interac
 from b1500_test_agent.adapters.mcp_server import create_server
 from b1500_test_agent.models.common import ResultEnvelope
 from b1500_test_agent.service import TOOL_NAMES, B1500Service
-from tests.adapters.helpers import call_tool
-from tests.adapters.test_mcp_server import RESULT_MODELS
-from tests.integration.helpers import IDVG, World, as_human
+from tests.support.mcp_client import RESULT_MODELS, call_tool
+from tests.support.world import IDVG, World, as_human
 
 runner = CliRunner()
 

@@ -14,13 +14,13 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
 from b1500_test_agent.deploy.doctor import check_manuals
+from b1500_test_agent.devtools.skills.commands import help_problem, named_commands, resolve
 from b1500_test_agent.manuals.catalog import ENV_MANUALS_DIR
 from b1500_test_agent.models.manuals import ManualBuildReport, ManualPageResult, ManualSearchResult, ManualStatus
 from b1500_test_agent.paths import ENV_HOME
 from b1500_test_agent.service import TOOL_NAMES
-from tests.adapters.test_docs_commands import help_problem, named_commands, resolve
 from tests.fixtures.manuals.make_fixture import PDF_NAME, fixture_pdf, fixture_tree
-from tests.integration.helpers import World
+from tests.support.world import World
 
 pytestmark = pytest.mark.manuals
 

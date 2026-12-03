@@ -22,18 +22,10 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.models.plan import PlanRequest
-from tests.integration.helpers import World
-from tests.unit.lab_fixtures import REAL_VD, load_sequence
+from tests.support.lab_fixtures import FLOW_DIFFERENCES, LAB_IDVG_REQUEST, REAL_VD, kernel_preview, load_sequence
+from tests.support.world import World
 
 pytestmark = pytest.mark.smu
-
-LAB_PIN_MAP = "mosfet-3t-lab"
-LAB_IDVG_REQUEST: dict[str, Any] = {
-    "recipe_id": "mosfet.idvg", "pin_map": LAB_PIN_MAP, "dut_profile": "nmos-generic",
-    "params": {"vg_start": -2.0, "vg_stop": 2.0, "vg_points": 61, "vd": REAL_VD},
-}
-"""``test_IdVg.m``'s measurement as a ``mosfet.idvg`` request (integration preset ``medium`` = the lab's
-``AIT 0,2,1``)."""
 
 
 @dataclass(frozen=True)
@@ -85,44 +77,6 @@ SETUP_DIFFERENCES: dict[str, Difference] = {
 }
 """Setup fields where the kernel deliberately differs from ``test_IdVg.m`` (lab value, kernel value, why)."""
 
-SETTINGS_WHY = ("kernel only: the settings that outlive a transaction (trigger mode, ADC zero, parallel measurement, "
-                "response mode, wait times; series resistor, ranging mode and filter of each SMU), set to their "
-                "initial values before the setup (PG p180 (2-92) Table 2-13): the lab's *RST resets them (all but "
-                "HSS, PG p438 (4-120)); the kernel never resets, and EasyEXPERT or a script may have changed them")
-
-
-FLOW_DIFFERENCES: dict[str, str] = {
-    "*RST": ("lab only (IV_sweep.m:55, before every setup): it resets the MFCMU corrections, sets the SPGU to "
-             "free-run and resets the switch paths (PG p179-180 (2-91)) and hides what state the instrument was in "
-             "(blueprint v2 1.1 pitfall); the kernel never sends it outside kind system (lint), sets every "
-             "parameter it relies on and starts each transaction from a verified state (in-flight recovery, "
-             "baseline ERRX? drain)"),
-    "ERSSP": ("lab only (IV_sweep.m:35-38): four ERSSP p,0 without ERMOD 1 (commented out), so the selector "
-              "control mode may be off; state 0 means open, not 'to SMU' (PG p433 (4-115)), and the *RST that "
-              "follows resets the paths anyway; the lab pin map is SMU-direct, and selector routes belong to the "
-              "switch kinds (ERMOD 1, routes verified with ERSSP?, rest after the run)"),
-    "FMT": "lab sends FMT 21,1 twice (test_IdVg.m:61 and IV_sweep.m:56); the kernel once, after the lock",
-    "AAD": ("kernel only: the ADC type is written for each measured channel (high-speed, the initial setting the "
-            "lab relies on after its *RST) because the kernel never resets"),
-    "WM": "kernel only: see setup field abort",
-    "TSC": ("kernel only: time stamps off before the read it parses (an earlier sampling run, or the lab's own "
-            "IVt_sampling.m, leaves TSC 1, which puts a time before every datum; PG p538-539 (4-220))"),
-    **dict.fromkeys(("TM", "AZ", "PAD", "HSS", "WAT", "SSR", "RM", "FL"), SETTINGS_WHY),
-    "RI": "lab only: see setup fields range.3/range.4",
-    "*OPC?": ("lab only (IV_sweep.m:105): the kernel's data read after XE blocks until the data are complete, with a "
-              "timeout of 2 x estimate + 10 s"),
-    "ERRX?": ("lab: once after the sweep, failing unless the answer starts with '+0,' (IV_sweep.m:107-110); the "
-              "kernel drains before XE (setup errors abort before triggering), after CN, at the transaction start "
-              "and in the cleanup, and accepts both '0,' (PG p432 (4-114)) and the lab firmware's '+0,'"),
-    "*IDN?": ("lab: identity once at connect; the kernel reads *IDN?, UNT?, ERRX?, *STB?, LOP? and *LRN? 31 before "
-              "each run (pre-execute rules: inventory R-INV-01, auto-calibration R-CAL-01, fault state), and *LRN? 30, "
-              "53, 54, 56, 57, 60 (the settings it then sets back, kept in the manifest)"),
-    "LOP?": ("kernel only: the hardware positive control (outputs on after CN) and the cleanup's verification "
-             "(all 00 after CL); the lab never checks the output state"),
-    "cleanup": ("lab: DZ, CL in the script's finally block, unverified; kernel: AB if a measurement is pending, DZ, "
-                "CL, ERRX? drain, LOP? verify, device clear and one retry, else the fault latch"),
-}
-"""Commands outside the setup where the flows differ (by mnemonic; ``cleanup`` = the end of the sequence)."""
 
 INITIAL: dict[str, Any] = {"format": (1, 0), "abort": (1, 1), "timing.hold_s": 0.0, "timing.delay_s": 0.0,
                            "triggers": 0}
@@ -193,18 +147,6 @@ def setup_of(commands: Iterable[str]) -> tuple[dict[str, Any], list[str]]:
         state.setdefault(f"adc.{ch}", 0)
         state.setdefault(f"range.{ch}", 0)
     return state, others
-
-
-def kernel_preview(world: World) -> list[str]:
-    """The ``mosfet.idvg`` FLEX preview of ``LAB_IDVG_REQUEST`` (planning only; no instrument I/O)."""
-    world.use_scenario("lab_nmos_2025")
-    executor = world.executor()
-    try:
-        record = executor.plan(PlanRequest.model_validate(LAB_IDVG_REQUEST))
-    finally:
-        executor.close()
-    assert record.kind == "smu_staircase" and record.tier == "needs_confirmation"
-    return list(record.flex_preview)
 
 
 @pytest.fixture

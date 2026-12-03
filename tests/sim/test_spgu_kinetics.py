@@ -11,7 +11,7 @@ import pytest
 
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.devices.kinetics import stretched_step
-from tests.sim.spgu_helpers import fefet_on_spgu, open_sim, send
+from tests.support.spgu import fefet_on_spgu, open_sim, send
 
 pytestmark = pytest.mark.spgu
 

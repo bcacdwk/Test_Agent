@@ -6,8 +6,8 @@ and an SMU pulse list of -0.9 V and +0.5 V read ``pulse 0->-0.9 V``.
 1. The forms: a synchronous plan's size (estimated duration to three significant digits and points), an SMU pulse
    channel's level span with its signs, a current source's signed first and last level, a WGFMU pulse channel's
    levels beyond its pulses, the frequency span of several pulse periods, and channel detail kept before the rule ids.
-2. The property, over the example request of every recipe (its visa-loop case, ``tests/visa_loop/cases``, planned on
-   backend visa: no bus I/O at planning). Each parameter is perturbed (its sign, half, double, the far end of its
+2. The property, over the example request of every recipe (its visa-loop case, ``tests/support/visa_cases.py``, planned
+   on backend visa: no bus I/O at planning). Each parameter is perturbed (its sign, half, double, the far end of its
    range and a quarter of the way there; a list's first sign and a second level of the other sign; every other
    choice; the other boolean); for every perturbation that plans:
 
@@ -36,10 +36,10 @@ from b1500_test_agent.models.recipe import ParamSpec
 from b1500_test_agent.models.sources import PulseTrain, source_plan
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, _about, plan_summary, summary_flags
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import FORCE, context, engine, pin_map, recipe, wide_dut
-from tests.visa_loop.cases import case_of, prepare, registry
-from tests.visa_loop.helpers import make_visa_world
+from tests.support import plans as v2
+from tests.support.plans import FORCE, context, engine, pin_map, recipe, wide_dut
+from tests.support.visa_cases import case_of, prepare, registry
+from tests.support.visa_world import make_visa_world
 
 REGISTRY = registry()
 RECIPES = sorted(REGISTRY.ids())

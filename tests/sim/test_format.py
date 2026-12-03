@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from b1500_test_agent.transport.sim import format as fmt
-from tests.sim.helpers import FIXTURE_DIR
+from tests.support.scenarios import FIXTURE_DIR
 
 FORMAT_FIXTURES = sorted((FIXTURE_DIR / "flex" / "format").glob("*.yaml"))
 

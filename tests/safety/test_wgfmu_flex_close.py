@@ -32,16 +32,16 @@ import yaml
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.driver.wgfmu import WgfmuSafeStateFailed
 from b1500_test_agent.models.sim import SimFault, WgfmuDisconnectFails, WgfmuErrorFault
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
-from b1500_test_agent.service import ENV_SESSION_TAG, B1500Service
+from b1500_test_agent.paths import Paths
+from b1500_test_agent.service import B1500Service
 from b1500_test_agent.session import Session
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.wgfmu_helpers import BOTTOM, ENVELOPE, TOP, program, wg_scenario
-from tests.visa_loop.helpers import REPO_ROOT, VisaWorld, bus_factory, make_visa_world
-from tests.visa_loop.loop import LoopBus, LoopWgfmuLibrary
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.fake_visa import LoopBus, LoopWgfmuLibrary
+from tests.support.visa_world import REPO_ROOT, VisaWorld, bus_factory, make_visa_world
+from tests.support.wgfmu_harness import BOTTOM, ENVELOPE, TOP, program, wg_scenario
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.wgfmu
 SPAWN = multiprocessing.get_context("spawn")
@@ -62,9 +62,7 @@ class Station:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[VisaWorld]:
-    for name in (ENV_HOME, ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_SESSION_TAG):
-        monkeypatch.delenv(name, raising=False)
+def world(tmp_path: Path) -> Iterator[VisaWorld]:
     w = make_visa_world(tmp_path / "visa")
     yield w
     w.close()

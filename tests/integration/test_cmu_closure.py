@@ -22,8 +22,8 @@ from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.test_recipes_cv import MOSCAP, moscap_truth, value
+from tests.support.moscap import MOSCAP, moscap_truth, value
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.cmu
 

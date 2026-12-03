@@ -22,8 +22,8 @@ import json
 from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.driver.parser import MeasurementStatus, SourceDataStatus, parse_fmt1
 from b1500_test_agent.session import run_cleanup
-from tests.integration.test_plan_goldens import CASES, fixture_path
-from tests.unit.test_session import LOP_OFF, NO_ERROR, HwSpy, Recorder
+from tests.support.plan_goldens import CASES, fixture_path
+from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, HwSpy, Recorder
 
 LAB_SHAPED_ELEMENTS = (
     "NDI+1.36350E-08", "NCI+1.95000E-12", "WCV+0.33333E+00",   # step 39: drain I, gate I, gate source value

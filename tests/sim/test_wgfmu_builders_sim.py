@@ -28,10 +28,10 @@ from b1500_test_agent.driver.wgfmu import WgfmuDriver
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.sources import WaveformProgram
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.sim import wgfmu_examples as ex
-from tests.sim.helpers import load_scenario, noiseless
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import example_station, pin_map_exact
+from tests.support import wgfmu_examples as ex
+from tests.support.plans import example_station, pin_map_exact
+from tests.support.repo import REPO_ROOT
+from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.wgfmu
 

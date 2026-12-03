@@ -1,6 +1,6 @@
 """``SimWgfmu`` against the shapes of WG Examples 1-11, the DC guide and Table 4-15 (blueprint v2 8.1; AC of WP10.1:
 "example shapes reproduce event counts/timings; RAW vs AVERAGED sizes"). Fixture: ``tests/fixtures/wgfmu/
-examples.yaml``; replays: ``tests/sim/wgfmu_examples.py``."""
+examples.yaml``; replays: ``tests/support/wgfmu_examples.py``."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.models.audit import AuditEvent
-from tests.sim import wgfmu_examples as ex
+from tests.support import wgfmu_examples as ex
 
 pytestmark = pytest.mark.wgfmu
 

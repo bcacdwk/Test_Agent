@@ -16,7 +16,7 @@ from b1500_test_agent.analysis import ANALYSIS_METHODS, fast_bti_shift
 from b1500_test_agent.analysis.dataset import RunData, with_trust
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult
-from tests.unit.analysis_helpers import ekv_like_id, manifest
+from tests.support.analysis_data import ekv_like_id, manifest
 
 pytestmark = pytest.mark.wgfmu
 

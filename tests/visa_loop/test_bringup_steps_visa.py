@@ -38,8 +38,8 @@ from b1500_test_agent.models.validation import (
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
+from tests.support.visa_world import MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
+from tests.support.world import make_world
 
 CONTACT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "basic.contact_resistor")
 STEPS = load_steps(REPO_ROOT)

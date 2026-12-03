@@ -13,7 +13,7 @@ from b1500_test_agent.models.station import SimDeviceModel, SimScenario
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.basic import OpenDevice, ResistorDevice
 from b1500_test_agent.transport.sim.devices.mosfet import MosfetEkv
-from tests.sim.helpers import load_scenario, noiseless, run, values
+from tests.support.scenarios import load_scenario, noiseless, run, values
 
 VD_LIN = 0.1
 

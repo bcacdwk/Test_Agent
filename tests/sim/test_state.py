@@ -10,7 +10,7 @@ import pytest
 from b1500_test_agent.transport.base import StatefulTransport, TransportError, state_hooks
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
 from b1500_test_agent.transport.sim.state import COMMAND_LOG_LIMIT, SimPersistentState, load_state_file
-from tests.sim.helpers import load_scenario, noiseless, on_test_mainframe, run
+from tests.support.scenarios import load_scenario, noiseless, on_test_mainframe, run
 
 
 def test_state_file_location(tmp_path: Path) -> None:

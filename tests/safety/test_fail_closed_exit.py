@@ -46,8 +46,7 @@ from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.base import TransportError, state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import IDVG, make_world
-from tests.safety.helpers import (
+from tests.support.safety_harness import (
     DRAIN,
     GATE,
     RUN_ID,
@@ -58,6 +57,7 @@ from tests.safety.helpers import (
     block_publishing,
     make_harness,
 )
+from tests.support.world import IDVG, make_world
 
 SPAWN = multiprocessing.get_context("spawn")
 SCENARIO = "nmos_basic"

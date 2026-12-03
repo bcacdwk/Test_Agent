@@ -10,9 +10,9 @@ together with their merged evidence options; every step still gets its own verif
   visa-loop's bus), set right before that run, or a test-local copy of it: the two-wire landing of L2.P5 (Sense
   lifted), the kill drill's fault profile.
 - **The agent** runs each run step's recipes with the request of the recipe's visa-loop case
-  (``tests/visa_loop/cases``: every recipe has one, with its scenario and the local files it needs), adjusted where
-  the stage file asks for something else (``OVERRIDES``: the long zero check, the drills, the two-wire reading, the
-  log sampling, the short timer chain, L1's open-terminal pin map); the MFCMU corrections a C-V plan needs
+  (``tests/support/visa_cases.py``: every recipe has one, with its scenario and the local files it needs), adjusted
+  where the stage file asks for something else (``OVERRIDES``: the long zero check, the drills, the two-wire reading,
+  the log sampling, the short timer chain, L1's open-terminal pin map); the MFCMU corrections a C-V plan needs
   (R-CORR-01) run first on the same landing; a plan of tier ``needs_confirmation`` runs with ``run_confirmed_plan``
   and its own summary (the scripted human consents); asynchronous runs are followed to the end; the cancel drill is
   the abort file another process's ``safe_shutdown`` writes (at a checkpoint, deterministic), the kill drill a run
@@ -23,6 +23,8 @@ together with their merged evidence options; every step still gets its own verif
 - **Backends**: ``SimRehearsal`` (the simulator ledger: records and captures are refused by design and the steps
   recorded as rehearsed after the walker saw the refusal) and ``tests/visa_loop/test_bringup_sequence_visa.py``
   (``H...`` runs, drafts, fixtures, adopted configuration and reviews in the test's temporary folders).
+
+``VisaRehearsal`` walks the same steps on the visa-loop.
 """
 
 from __future__ import annotations
@@ -31,25 +33,30 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from b1500_test_agent import config
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import effective_kind, load_steps
+from b1500_test_agent.bringup.ledger import effective_kind, load_stage, load_steps
 from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.models.validation import StepDone, StepSpec
+from b1500_test_agent.models.station import SimScenario
+from b1500_test_agent.models.validation import RecordDraft, StepDone, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.session import AbortFile, Transaction
 from b1500_test_agent.transport.sim.instrument import SimulatedInterrupt
-from tests.integration.helpers import REPO_ROOT, World
-from tests.visa_loop.cases import case_of
+from tests.support.fake_visa import LoopBus
+from tests.support.visa_cases import case_of
+from tests.support.visa_world import VisaWorld
+from tests.support.world import REPO_ROOT, World
 
 STEPS = load_steps(REPO_ROOT)
 OWNER = "Owner"
@@ -480,3 +487,107 @@ class SimRehearsal(Rehearsal):
         assert refused.status == "refused" and not refused.ok, f"{spec.id}: {refused.message}"
         self.refusals.append(f"{spec.id}: {refused.message}")
         return {"runs": tuple(named)}
+
+
+# -- the rehearsal on the visa-loop ----------------------------------------------------------------------------------
+
+
+class VisaRehearsal(Rehearsal):
+    """The walk on backend visa: a landing is a new ``LoopBus`` of that scenario (and a service over it); the
+    configuration is adopted, records drafted and reviewed, fixtures captured."""
+
+    backend = "visa"
+
+    def __init__(self, world: VisaWorld) -> None:
+        super().__init__(world.root, world.state_dir)
+        self.world = world
+        self._service: B1500Service | None = None
+        self.drafts: dict[tuple[str, str | None], RecordDraft] = {}
+        self.reviewed: list[str] = []
+        self.land("lab_station")
+
+    @property
+    def service(self) -> B1500Service:
+        assert self._service is not None
+        return self._service
+
+    def write_config(self, rel: str, data: Any) -> None:
+        self.world.write_local(rel, data)
+
+    def land(self, scenario: str, variant: Variant | None = None) -> None:
+        name, data = scenario_data(scenario, variant)
+        if name != self.landed:
+            # one bus folder per landing: the loop instrument keeps its state per scenario
+            bus = LoopBus(self.world.bus_dir / name, SimScenario.model_validate({**data, "name": name}))
+            self._service = self.world.service(bus)
+            self.landed = name
+
+    # -- the visa kinds ----------------------------------------------------------------------------------------------
+
+    def do_config(self, spec: StepSpec) -> dict[str, Any]:
+        """The human adopts: the station proposal (L0.P2), the stage's pin maps and DUT profiles (its proposals where
+        the agent wrote some, else the committed examples); the local settings and station need no file."""
+        drafts: list[str] = []
+        if spec.id == "L0.P2":
+            drafts.append(self.adopt(self.root / "work" / "bringup" / "station.proposed.yaml", "station"))
+        for item in ADOPTED.get(spec.id, ()):
+            folder, name = item.split("/")
+            proposal = self.root / "work" / "bringup" / f"{name}.yaml"
+            source = proposal if proposal.is_file() else self.root / "config" / folder / f"{name}.example.yaml"
+            drafts.append(self.adopt(source, "pinmap" if folder == "pinmaps" else "dut"))
+        return {"drafts": tuple(drafts)}
+
+    def adopt(self, source: Path, kind: str) -> str:
+        report = config.adopt(source, kind, self.world.paths)  # type: ignore[arg-type]
+        assert report.ok, report.problems
+        return source.relative_to(self.root).as_posix()
+
+    def do_record(self, spec: StepSpec) -> dict[str, Any]:
+        drafts = self.draft_records(spec.group)
+        return {"drafts": tuple(d.path for d in drafts if d.path)}
+
+    def do_capture(self, spec: StepSpec) -> dict[str, Any]:
+        sources = self.capture_sources(spec)
+        report = bringup_records.capture(self.service, sources)
+        assert report.ok and report.folder is not None and report.written, report.message
+        tags = sorted({Path(w.path).relative_to(report.folder).parts[0] for w in report.written})
+        runs = tuple(s for s in sources if s != "probe")
+        return {"runs": runs, "probe": None if runs else "latest",
+                "fixtures": tuple(f"{report.folder}/{tag}" for tag in tags)}
+
+    def do_review(self, spec: StepSpec) -> dict[str, Any]:
+        """The agent drafts what the stage still lacks; the human reviews every draft of the stage, fills reviewer
+        and date and moves it to ``validation/hw/``."""
+        self.draft_records(spec.group)
+        for (stage, _key), draft in self.drafts.items():
+            if stage != spec.group or draft.record is None or draft.path is None:
+                continue
+            reviewed = draft.record.model_copy(update={"reviewer": "A. Reviewer", "reviewed_on": date(2026, 12, 2),
+                                                       "result": "pass"})
+            target = self.root / "validation" / "hw" / reviewed.file_name()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(yaml.safe_dump(reviewed.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
+            (self.root / draft.path).unlink()
+            self.reviewed.append(target.relative_to(self.root).as_posix())
+        return {}
+
+    def draft_records(self, stage: str) -> list[RecordDraft]:
+        """``bringup record`` for every record the stage needs and has no draft yet: one per recipe with checks
+        (its first completed run of the stage), the stage record (L0: from the newest probe)."""
+        front = load_stage(self.root, stage)[1]
+        assert front is not None
+        made = []
+        for key in front.record_keys():
+            if (stage, key) in self.drafts:
+                continue
+            if key is None:
+                draft = bringup_records.record(self.service, stage, probe="latest" if stage == "L0" else None,
+                                               operator=OWNER)
+            else:
+                draft = bringup_records.record(self.service, stage, self.stage_runs(stage, key)[:1], recipe_id=key,
+                                               operator=OWNER)
+            assert draft.ok and draft.path is not None and draft.record is not None, draft.message
+            assert draft.record.result != "fail", (draft.path, draft.record.measurements)
+            self.drafts[(stage, key)] = draft
+            made.append(draft)
+        return made

@@ -15,7 +15,7 @@ from b1500_test_agent.models.sim import AbortIgnored, RunInterrupt
 from b1500_test_agent.models.station import SIM_SCALED_DEFAULT, SimScenario, timing_scale
 from b1500_test_agent.transport.sim import SimTransport, SimulatedInterrupt
 from b1500_test_agent.transport.sim.instrument import SCALED_TIME_FACTOR
-from tests.sim.helpers import errx_all, load_scenario, noiseless, on_test_mainframe, run
+from tests.support.scenarios import errx_all, load_scenario, noiseless, on_test_mainframe, run
 
 SWEEP = ("CN 1,3", "DV 3,0,0.1,1E-3", "MM 2,3", "AIT 0,2,1", "WV 1,1,0,0,1,11,1E-3", "WT 0,1")
 """An 11-step sweep with 1 s delay per step (~11 s of virtual time)."""

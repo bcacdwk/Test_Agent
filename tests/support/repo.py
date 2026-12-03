@@ -1,4 +1,5 @@
-"""Helpers shared by the config and model tests."""
+"""The repository for the tests: its root and committed ``config/``, the validated recipe statuses, YAML read and
+write, and a model round trip through JSON and YAML."""
 
 from __future__ import annotations
 

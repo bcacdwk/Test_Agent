@@ -1,4 +1,4 @@
-"""Shared row types of the table-driven rule tests (``test_rules_builtin.py`` v1 rows, ``test_rules_v2.py`` v2 rows):
+"""Shared row types of the table-driven rule tests (``test_rules_builtin.py`` v1 rows, ``rule_rows_v2.py`` v2 rows):
 an expected finding (severity, observed, limit, source, confirm reason) and one case (rule id, builder, phase)."""
 
 from __future__ import annotations

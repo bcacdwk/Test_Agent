@@ -17,7 +17,7 @@ from b1500_test_agent.models.sim import CmuCorrectionLost, CmuOverload, MoscapPa
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
-from tests.sim.helpers import errx_all, load_scenario, noiseless, run, scenario_with
+from tests.support.scenarios import errx_all, load_scenario, noiseless, run, scenario_with
 
 pytestmark = pytest.mark.cmu
 

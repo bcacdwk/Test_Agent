@@ -1,13 +1,12 @@
 """Inflight-marker recovery after a crash and two-process lock contention (blueprint 2.4, 8.1).
 
 The child processes use the ``spawn`` start method (the only one on Windows), so their targets live in
-``tests/safety/helpers.py``.
+``tests/support/safety_harness.py``.
 """
 
 from __future__ import annotations
 
 import json
-import multiprocessing
 from pathlib import Path
 
 import pytest
@@ -16,32 +15,24 @@ from b1500_test_agent.models.sim import IgnoreDz
 from b1500_test_agent.session import CleanupUnverified, InstrumentBusy, InstrumentLock, read_inflight
 from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.sim import sim_state_file
-from tests.safety.helpers import (
+from tests.support.safety_harness import (
     DRAIN,
     GATE,
     PLAN_ID,
+    SPAWN,
     acquire,
     assert_cleanup_order,
     assert_global_invariant,
-    crash_inside_transaction,
+    crash_in_child,
     hold_lock,
     make_harness,
 )
 
-SPAWN = multiprocessing.get_context("spawn")
 RESOURCE = "SIM::nmos_basic"
 
 
-def _crash_child(state_dir: Path) -> None:
-    ready = SPAWN.Event()
-    child = SPAWN.Process(target=crash_inside_transaction, args=(str(state_dir), ready))
-    child.start()
-    child.join(60)
-    assert ready.is_set() and child.exitcode == 4
-
-
 def test_crash_leaves_marker_and_live_outputs_and_the_next_transaction_recovers(tmp_path: Path) -> None:
-    _crash_child(tmp_path)
+    crash_in_child(tmp_path)
     marker = read_inflight(marker_path(tmp_path, RESOURCE))
     assert marker is not None and marker.intent == "crashing body" and marker.pid > 0
     stored = json.loads(sim_state_file(tmp_path, "nmos_basic").read_text(encoding="utf-8"))
@@ -69,7 +60,7 @@ def test_crash_leaves_marker_and_live_outputs_and_the_next_transaction_recovers(
 
 
 def test_unverified_recovery_latches_and_refuses_the_transaction(tmp_path: Path) -> None:
-    _crash_child(tmp_path)
+    crash_in_child(tmp_path)
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))  # the gate output is stuck: recovery cannot verify
     body_ran = False

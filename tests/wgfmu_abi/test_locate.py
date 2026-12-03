@@ -2,9 +2,9 @@
 DllProbe`` "never raises: configured path, else %SystemRoot%\\System32\\wgfmu.dll; PE header machine read in pure
 Python (0x8664 x64, 0x14c x86); non-Windows -> loadable: false", decision 6, §0.1 DLL facts, ATV-15; WP10.2).
 
-Synthetic DLL images (``pe_builder.py``) stand in for the library: an x64 one is loadable on (injected) Windows by a
-64-bit Python; a 32-bit one is not, "install library >= A.03.00" (the first release with the x64 DLL in System32; no
-32-bit bridge); missing, unreadable, foreign and incomplete files are reported, never raised."""
+Synthetic DLL images (``tests/support/pe_builder.py``) stand in for the library: an x64 one is loadable on (injected)
+Windows by a 64-bit Python; a 32-bit one is not, "install library >= A.03.00" (the first release with the x64 DLL in
+System32; no 32-bit bridge); missing, unreadable, foreign and incomplete files are reported, never raised."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from b1500_test_agent.transport.wgfmu.dll import (
     probe_library,
     read_pe,
 )
-from tests.wgfmu_abi.pe_builder import ARM64, LAB_VERSION, X64, X86, build_pe, write_dll
+from tests.support.pe_builder import ARM64, LAB_VERSION, X64, X86, build_pe, write_dll
 
 pytestmark = pytest.mark.wgfmu
 

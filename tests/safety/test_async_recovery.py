@@ -33,9 +33,9 @@ from b1500_test_agent.session.fault import read_restore, restore_path
 from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.session.transaction import Transaction, state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.async_helpers import IDVD_LONG, manifest_of, timed_world
-from tests.integration.helpers import IDVG, make_world
-from tests.safety.helpers import DRAIN, GATE, RUN_ID, acquire, make_harness
+from tests.support.async_runs import IDVD_LONG, manifest_of, timed_world
+from tests.support.safety_harness import DRAIN, GATE, RUN_ID, acquire, make_harness
+from tests.support.world import IDVG, make_world
 
 SPAWN = multiprocessing.get_context("spawn")
 SCENARIO = "nmos_basic"
@@ -155,7 +155,7 @@ def test_an_unverified_recovery_leaves_auto_calibration_off(tmp_path: Path) -> N
 
 
 def test_a_crashed_synchronous_transaction_has_nothing_to_restore(tmp_path: Path) -> None:
-    from tests.safety.helpers import crash_inside_transaction
+    from tests.support.safety_harness import crash_inside_transaction
 
     _run_child(crash_inside_transaction, str(tmp_path), code=4)
     assert read_inflight(marker_path(tmp_path, f"SIM::{SCENARIO}")).auto_calibration_before is None  # type: ignore[union-attr]

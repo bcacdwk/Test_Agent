@@ -16,9 +16,9 @@ from b1500_test_agent.models.plan import PlanRequest
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.rules.engine import RulesEngine
 from b1500_test_agent.rules.tiers import with_rules
-from tests.integration.helpers import REPO_ROOT, World
-from tests.sim.helpers import load_scenario
-from tests.sim.selector_helpers import recorded_station
+from tests.support.scenarios import load_scenario
+from tests.support.selector_wiring import recorded_station
+from tests.support.world import REPO_ROOT, World
 
 RECIPE = "system.selector_check"
 pytestmark = [pytest.mark.spgu, pytest.mark.parametrize("recipe_id", [RECIPE])]

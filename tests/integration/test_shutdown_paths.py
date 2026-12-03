@@ -44,7 +44,7 @@ from b1500_test_agent.paths import ENV_CONFIG_DIR, Paths
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.session import FaultLatch, InstrumentBusy, InstrumentLock, RunJob, Runner, Transaction
 from b1500_test_agent.transport.audit import MemoryAuditSink
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     HOLD_S,
     IDVD_LONG,
     SCENARIO,
@@ -56,7 +56,7 @@ from tests.integration.async_helpers import (
     run_events,
     timed_world,
 )
-from tests.integration.helpers import REPO_ROOT, World, abort_file, abort_files
+from tests.support.world import REPO_ROOT, World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
 

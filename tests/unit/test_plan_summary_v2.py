@@ -12,8 +12,8 @@ from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope, Plan
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import PulseTrain
 from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, _channels, _hertz, _ohms, _seconds, plan_summary, with_rules
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import FORCE, context, engine, live_state, pin_map, recipe, wide_dut
+from tests.support import plans as v2
+from tests.support.plans import FORCE, context, engine, live_state, pin_map, recipe, wide_dut
 
 Ctx = tuple[Any, Any]
 

@@ -35,8 +35,7 @@ from b1500_test_agent.archive.runfiles import (
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.plan import ParamFile, RunProgress
 from b1500_test_agent.models.run import ProgramEntry, RunProgram
-from tests.unit.analysis_helpers import manifest
-from tests.unit.test_data_contract import big_table
+from tests.support.analysis_data import big_table, manifest
 
 STAMP = datetime(2026, 11, 17, 6, 30, 12, tzinfo=UTC)
 

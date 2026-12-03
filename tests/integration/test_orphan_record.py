@@ -29,7 +29,7 @@ from b1500_test_agent.archive.store import RunFolder, RunStore
 from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.models.run import RunStart
 from b1500_test_agent.service.common import ENV_SESSION_TAG
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     hold_at,
     idvd_long,
     in_thread,
@@ -39,7 +39,7 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import IDVG, World
+from tests.support.world import IDVG, World
 
 SPAWN = multiprocessing.get_context("spawn")
 KILLED = 9

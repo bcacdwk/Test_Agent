@@ -18,7 +18,7 @@ from b1500_test_agent.models.station import VisaSettings
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Transport, TransportClosed, TransportError, TransportTimeout
 from b1500_test_agent.transport.visa import DEFAULT_LIBRARY, VisaTransport
-from tests.unit.helpers import REPO_ROOT
+from tests.support.repo import REPO_ROOT
 
 SIM_YAML = REPO_ROOT / "tests" / "fixtures" / "pyvisa_sim" / "b1500.yaml"
 IDN = "Keysight Technologies,B1500A,0,A.06.01.2024.0101"

@@ -35,8 +35,8 @@ from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSour
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.sim.spgu_helpers import fefet_on_spgu
+from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
+from tests.support.spgu import fefet_on_spgu
 
 pytestmark = pytest.mark.spgu
 

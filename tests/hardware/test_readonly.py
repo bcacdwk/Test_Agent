@@ -29,9 +29,9 @@ from b1500_test_agent.models.audit import BUS_EVENTS, TRANSPORT_EVENTS
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.transport.readonly import is_query
 from tests.hardware.rehearsal import changes, run_on_loop, snapshot
-from tests.unit.lab_fixtures import READ, SEQUENCES, load_sequence, real_idvg_header
-from tests.visa_loop.helpers import VisaWorld, make_visa_world
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.lab_fixtures import READ, SEQUENCES, load_sequence, real_idvg_header
+from tests.support.visa_world import VisaWorld, make_visa_world
 
 PROBE_TESTS = 17
 RECORD_TESTS = 13

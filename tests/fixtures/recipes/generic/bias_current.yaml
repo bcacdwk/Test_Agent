@@ -1,6 +1,6 @@
 # Test-only recipe (never in recipes/; WP7.2): a voltage sweep on terminal a with a constant current bias (DI) on
 # terminal b, both measured, terminal g on the GNDU. Runs on the test scenario of two resistors to the GNDU
-# (tests/integration/sweep_cases.py: a = SMU3, b = SMU5): a_I = V/R_a, b_V = i_b x R_b.
+# (tests/support/sweep_cases.py: a = SMU3, b = SMU5): a_I = V/R_a, b_V = i_b x R_b.
 id: generic.bias_current
 version: 1
 title: Test-only voltage sweep with a current bias (bias_i)

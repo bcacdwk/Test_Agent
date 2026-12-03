@@ -20,15 +20,13 @@ import pytest
 
 from b1500_test_agent.analysis import mosfet
 from b1500_test_agent.models.analysis import ExtractionResult
-from tests.unit.lab_fixtures import real_idvg, real_idvg_run
+from tests.support.lab_fixtures import I_CRIT_A, real_idvg, real_idvg_run
 
 pytestmark = pytest.mark.smu
 
 VTH_SPREAD_V = 0.10
 """Stated agreement of the three Vth methods on the lab curve (max - min)."""
 
-I_CRIT_A = 1e-8
-"""Constant-current criterion for this device (module docstring)."""
 
 EXPECTED = {"vth_linear_extrapolation": 0.3489, "vth_max_gm": 0.3821, "vth_constant_current": 0.2964}
 """Values on the lab curve (V), pinned to 2 mV: a regression guard of the extraction code on real data."""

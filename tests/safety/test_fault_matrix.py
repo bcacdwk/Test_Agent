@@ -40,9 +40,16 @@ from b1500_test_agent.models.sim import (
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from tests.safety.helpers import ENVELOPE, GATE, Harness, acquire, assert_global_invariant, make_harness
+from tests.support.safety_harness import (
+    ENVELOPE,
+    GATE,
+    POSITIONS,
+    Harness,
+    acquire,
+    assert_global_invariant,
+    make_harness,
+)
 
-POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "bus_locked", "keyboard_interrupt", "parser_exception",
           "envelope_violation")

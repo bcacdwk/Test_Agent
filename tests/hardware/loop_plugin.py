@@ -2,7 +2,7 @@
 
 ``test_readonly.py`` starts a child ``python -m pytest tests/hardware -m hardware -p tests.hardware.loop_plugin`` with
 ``B1500_HW=1``, ``B1500_HOME`` = a temporary repository whose ``config/local/`` selects backend visa, and the
-visa-loop bus named by the environment (``tests/visa_loop/loop.py`` ``ENV_DIR``/``ENV_SCENARIO``/``ENV_CHUNK``). The
+visa-loop bus named by the environment (``tests/support/fake_visa.py`` ``ENV_DIR``/``ENV_SCENARIO``/``ENV_CHUNK``). The
 only change to the suite is the service factory: the real ``make_bus`` with the visa-loop resource manager injected
 and the temporary repository given as the repository itself (``loop_paths``, as ``tests/visa_loop/serve.py`` does for
 the CLI; backend visa refuses a ``$B1500_HOME`` naming another clone), so the gate, the fixtures,
@@ -19,10 +19,12 @@ import os
 
 import pytest
 
+pytest.register_assert_rewrite("tests.support")  # as tests/conftest.py does: this plugin loads before it
+
 from b1500_test_agent.service import B1500Service
 from tests.hardware import support
-from tests.visa_loop.helpers import bus_factory, loop_paths
-from tests.visa_loop.loop import ENV_DIR, ENV_SCENARIO, LoopBus
+from tests.support.fake_visa import ENV_DIR, ENV_SCENARIO, LoopBus
+from tests.support.visa_world import bus_factory, loop_paths
 
 _BUS = pytest.StashKey[LoopBus]()
 

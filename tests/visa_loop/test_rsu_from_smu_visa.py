@@ -25,9 +25,9 @@ from b1500_test_agent.models.station import Settings, StationProfile
 from b1500_test_agent.session import Session
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.factory import make_bus
-from tests.safety.helpers import DRAIN, GATE, Harness, MemoryRun, assert_global_invariant
-from tests.visa_loop.helpers import REPO_ROOT, VisaWorld
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.safety_harness import DRAIN, GATE, Harness, MemoryRun, assert_global_invariant
+from tests.support.visa_world import REPO_ROOT, VisaWorld
 
 pytestmark = pytest.mark.wgfmu
 

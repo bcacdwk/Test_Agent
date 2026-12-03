@@ -16,7 +16,7 @@ from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices.circuit import GNDU_MAX_A
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
 from b1500_test_agent.transport.sim.units.qscv import QSCV_STRAY_F
-from tests.sim.helpers import errx_all, load_scenario, noiseless, run, scenario_with
+from tests.support.scenarios import errx_all, load_scenario, noiseless, run, scenario_with
 
 pytestmark = pytest.mark.cmu
 

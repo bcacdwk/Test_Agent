@@ -24,7 +24,7 @@ from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.wgfmu
 

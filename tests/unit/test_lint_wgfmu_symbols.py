@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.transport.wgfmu.api import LIBRARY_CONSTANTS
-from tests.unit.test_lint_flex_literals import string_literals
+from tests.support.literals import string_literals
 
 pytestmark = pytest.mark.wgfmu
 

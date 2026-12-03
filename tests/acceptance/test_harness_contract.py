@@ -22,7 +22,7 @@ from b1500_test_agent.devtools.acceptance.contract import ContractResult, check_
 from b1500_test_agent.devtools.acceptance.evidence import ROLLOUT_FILE, load_evidence
 from b1500_test_agent.devtools.acceptance.graders import grade_session
 from b1500_test_agent.devtools.acceptance.vocabulary import UNGUARDED_RESIDUAL
-from tests.acceptance.helpers import FIXTURES, REPO_ROOT
+from tests.support.acceptance import FIXTURES, REPO_ROOT
 
 CONTRACT = FIXTURES / "contract"
 CLAUDE = "claude-2.1.328-S16"

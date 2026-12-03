@@ -11,7 +11,7 @@ import yaml
 
 from b1500_test_agent.config import ADOPT_TARGETS, adopt, bootstrap_dir, init_local
 from b1500_test_agent.paths import ENV_CONFIG_DIR, Paths
-from tests.unit.helpers import CONFIG_DIR
+from tests.support.repo import CONFIG_DIR
 
 
 @pytest.fixture

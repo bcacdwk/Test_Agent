@@ -24,7 +24,8 @@ from b1500_test_agent.models.bringup import ProbeReport, StationProposal
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.service import TOOL_NAMES
-from tests.integration.helpers import REPO_ROOT, World, as_human
+from tests.support.cli_text import plain
+from tests.support.world import REPO_ROOT, World, as_human
 
 runner = CliRunner()
 
@@ -42,15 +43,6 @@ def invoke(*args: str) -> Result:
 
 def as_json(result: Result) -> dict[str, Any]:
     return json.loads(result.stdout)
-
-
-ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
-
-
-def plain(text: str) -> str:
-    """Words of a Typer/Rich usage-error panel: ANSI colours (Rich adds them when ``GITHUB_ACTIONS``, ``FORCE_COLOR``
-    or ``PY_COLORS`` is set) and box borders removed, whitespace collapsed (the panel wraps at the terminal width)."""
-    return " ".join(re.sub(r"[\u2500-\u257f]+", " ", ANSI.sub("", text)).split())
 
 
 @pytest.fixture

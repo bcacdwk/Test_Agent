@@ -24,7 +24,7 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.devtools import cases
 from b1500_test_agent.paths import ENV_HOME
-from tests.unit.helpers import REPO_ROOT
+from tests.support.repo import REPO_ROOT
 
 runner = CliRunner()
 CASE = "example-current-orders-too-high"

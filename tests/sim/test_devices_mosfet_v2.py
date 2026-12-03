@@ -13,7 +13,7 @@ import pytest
 from b1500_test_agent.models.sim import MosfetEkvParams, MosfetParams
 from b1500_test_agent.transport.sim.devices.mosfet import Mosfet, MosfetEkv
 from tests.sim.device_fits import EPS0_F_CM, constant_current_vth, linfit
-from tests.sim.helpers import run, scenario_with, values
+from tests.support.scenarios import run, scenario_with, values
 
 pytestmark = pytest.mark.smu
 

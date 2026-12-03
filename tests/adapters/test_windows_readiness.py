@@ -46,7 +46,7 @@ from b1500_test_agent.deploy import doctor
 from b1500_test_agent.models.recipe import ParamSpec
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.builtin.common import param_problem
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 runner = CliRunner()
 

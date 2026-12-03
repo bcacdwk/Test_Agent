@@ -1,6 +1,6 @@
 """Bring-up steps, the step ledger and ``next | done | check`` on the simulator (v2.1 plan §4.1; WP21.5).
 
-The world is a hermetic copy (``helpers.make_world``) with the committed stage files and ``steps.yaml``; the ledger is
+The world is a hermetic copy (``world.make_world``) with the committed stage files and ``steps.yaml``; the ledger is
 the simulator ledger ``<data>/state/bringup/ledger-sim.jsonl``. The doctor is injected (the CLI runs the real one).
 Covered: the committed sequence (every numbered stage item exactly once), ``next`` on an empty ledger (D1), refusals
 that write nothing (unknown step, missing human words, out of order, not rehearsed, missing evidence), the walk through
@@ -28,7 +28,6 @@ from b1500_test_agent.bringup.ledger import (
     BREAK,
     effective_kind,
     ledger_path,
-    load_steps,
     make_entry,
     read_ledger,
     stage_items,
@@ -41,18 +40,13 @@ from b1500_test_agent.models.validation import (
     STAGES,
     STEPS_FILE,
     EvidenceItem,
-    StepDone,
     StepSpec,
     ledger_entry_sha256,
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
-from tests.integration.helpers import REPO_ROOT, World
-
-STEPS = load_steps(REPO_ROOT)
-DOCTOR_OK = [("python", "PASS", "3.12"), ("harness files", "PASS", "wired"),
-             ("harness versions", "PASS", "= validated")]
-HUMAN = {"human": "done", "by": "Owner"}
+from tests.support.step_walk import STEPS, done, record, rehearsable, walk_deployment_and_start, walk_l0, walk_s0
+from tests.support.world import REPO_ROOT, World
 
 
 @pytest.fixture
@@ -65,65 +59,6 @@ def steps_world(world: World) -> World:
 
 def ledger_file(world: World) -> Path:
     return world.state_dir / "bringup" / "ledger-sim.jsonl"
-
-
-def args_for(step_id: str, **extra: Any) -> StepArgs:
-    """The evidence options a rehearsal gives ``step_id`` (the human's "done", observation keys), plus ``extra``."""
-    spec = STEPS.get(step_id)
-    if spec is None:
-        return StepArgs(**extra)
-    kind = effective_kind(spec, "sim")
-    values: dict[str, Any] = {}
-    if spec.who == "human" or kind == "confirm":
-        values.update(HUMAN)
-    if kind == spec.verify:
-        values["observe"] = tuple(f"{key}=seen" for key in spec.keys)
-    values.update(extra)
-    return StepArgs(**values)
-
-
-def done(service: B1500Service, step_id: str, *, doctor: list[tuple[str, str, str]] | None = None,
-         now: datetime | None = None, **extra: Any) -> StepDone:
-    lines = DOCTOR_OK if doctor is None else doctor
-    return bringup_steps.done(service, step_id, args_for(step_id, **extra), doctor=lambda: lines, now=now)
-
-
-def record(service: B1500Service, step_id: str, **extra: Any) -> StepDone:
-    result = done(service, step_id, **extra)
-    assert result.ok and result.recorded and result.entry is not None, result.message
-    assert result.entry.verdict == "pass" and result.entry.step == step_id
-    return result
-
-
-def rehearsable(specs: list[StepSpec]) -> list[str]:
-    return [s.id for s in specs if effective_kind(s, "sim") is not None]
-
-
-def walk_deployment_and_start(service: B1500Service) -> None:
-    for step_id in [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start)]:
-        record(service, step_id)
-
-
-def walk_s0(service: B1500Service) -> None:
-    for step_id in rehearsable(STEPS.stages["S0"]):
-        record(service, step_id)
-
-
-def walk_l0(service: B1500Service) -> None:
-    admin = B1500Admin(service)
-    for step_id in rehearsable(STEPS.stages["L0"]):
-        extra: dict[str, Any] = {}
-        spec = STEPS.get(step_id)
-        assert spec is not None
-        if spec.verify == "probe":
-            report = admin.probe()
-            assert report.ok and report.simulated, report.message
-            extra["probe"] = "latest"
-        elif spec.verify == "proposal" and effective_kind(spec, "sim") == "proposal":
-            proposal = bringup_station.propose_station(service)
-            assert proposal.ok and proposal.path is not None, proposal.message
-            extra["drafts"] = (proposal.path,)
-        record(service, step_id, **extra)
 
 
 def confirmed_run(service: B1500Service, recipe_id: str, pin_map: str, dut: str, **params: Any) -> str:

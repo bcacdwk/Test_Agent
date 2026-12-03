@@ -53,7 +53,7 @@ from b1500_test_agent.session.inflight import (
     write_finalizing,
     write_inflight,
 )
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     crash_inside_an_async_run,
     manifest_of,
@@ -64,7 +64,7 @@ from tests.integration.async_helpers import (
     start_record,
     timed_world,
 )
-from tests.integration.helpers import IDVG, World
+from tests.support.world import IDVG, World
 
 SPAWN = multiprocessing.get_context("spawn")
 KILLED = 9

@@ -5,7 +5,7 @@ bias), and kind ``wgfmu_waveform``'s builders ``pund`` (``fecap.pund``) and ``pr
 
 The body is the real kind (``PulseReadKind.acquire`` / ``WgfmuWaveformKind.acquire``) running plans the real planner
 compiled, inside ONE transaction on noiseless copies of the ``fecap_basic`` and ``fefet_lab`` scenarios with both
-links spied (``wgfmu_helpers``):
+links spied (``wgfmu_harness``):
 
 - ``pund``: an endurance PUND of 10 cycles (PUND read at cycle 1, a cycling burst of 8 cycles, PUND read at cycle
   10: three WGFMU executions);
@@ -59,18 +59,17 @@ from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportTimeout
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.helpers import assert_cleanup_order, assert_within_envelope
-from tests.safety.wgfmu_helpers import (
+from tests.support.plans import T0, bundle, engine, lab_station, pin_map_exact
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import assert_cleanup_order, assert_within_envelope
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.wgfmu_harness import (
     WgHarness,
     assert_lock_windows,
     library_levels,
     make_wg_harness,
     relocked_after_library,
 )
-from tests.sim.helpers import load_scenario, noiseless
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
-from tests.unit.rules_factory_v2 import lab_station
 
 pytestmark = pytest.mark.wgfmu
 

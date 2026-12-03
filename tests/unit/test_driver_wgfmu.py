@@ -7,10 +7,9 @@ status poll with abort checks, chunked readback, the RSU route and states, and t
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 
-import numpy as np
 import pytest
 
 from b1500_test_agent.driver.errors import DriverStateError
@@ -32,60 +31,13 @@ from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import ChannelSetup, WaveformProgram
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import READBACK_CHUNK, WgfmuApi, WgfmuError
-from tests.safety.wgfmu_helpers import BOTTOM, ENVELOPE, TOP, program
-from tests.unit.rules_factory_v2 import RSU201, lab_station, wave, wg_limits
+from tests.support.plans import RSU201, lab_station, wave, wg_limits
+from tests.support.wgfmu_harness import BOTTOM, ENVELOPE, TOP, FakeApi, program
 
 pytestmark = pytest.mark.wgfmu
 
 SETUP_CALLS = ("set_operation_mode", "set_force_voltage_range", "set_measure_mode", "set_measure_current_range",
                "set_measure_voltage_range", "set_measure_enabled")
-
-
-class FakeApi:
-    """Records every ``WgfmuApi`` call; ``statuses`` are returned by ``status`` in turn (the last one repeats);
-    ``values`` = measured values per channel; ``fail`` = method -> exception raised (once) by that method."""
-
-    def __init__(self, *, statuses: Sequence[tuple[int, float, float]] = ((api.STATUS_COMPLETED, 4e-5, 4e-5),),
-                 values: dict[int, int] | None = None) -> None:
-        self.calls: list[tuple[str, tuple[Any, ...]]] = []
-        self.statuses = list(statuses)
-        self.values = values if values is not None else {TOP: 4000, BOTTOM: 4000}
-        self.fail: dict[str, BaseException] = {}
-        self.warning_lines: list[str] = []
-
-    def __getattr__(self, name: str) -> Callable[..., Any]:
-        if name not in api.API_METHODS:
-            raise AttributeError(name)
-
-        def call(*args: Any) -> Any:
-            self.calls.append((name, args))
-            exc = self.fail.pop(name, None)
-            if exc is not None:
-                raise exc
-            return self._answer(name, args)
-
-        return call
-
-    def _answer(self, name: str, args: tuple[Any, ...]) -> Any:
-        if name == "status":
-            return self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
-        if name == "measure_value_size":
-            n = self.values.get(args[0], 0)
-            return n, n
-        if name == "measure_values":
-            _, offset, size = args
-            t = np.arange(offset, offset + size, dtype=float) * 1e-8
-            return t, np.full(size, float(args[0]))
-        if name == "channel_ids":
-            return [TOP, BOTTOM]
-        if name == "dc_measure_value":
-            return 1.5e-4
-        if name == "warnings":
-            return list(self.warning_lines)
-        return None
-
-    def names(self) -> list[str]:
-        return [name for name, _ in self.calls]
 
 
 def make(envelope: CompiledEnvelope = ENVELOPE, *, guard: bool = True, **kwargs: Any) \

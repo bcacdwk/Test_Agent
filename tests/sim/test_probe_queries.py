@@ -10,7 +10,7 @@ import pytest
 
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.state import load_state_file
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
 
 
 def lab(state_file: Path | None = None) -> SimTransport:

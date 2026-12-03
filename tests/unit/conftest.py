@@ -11,15 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
-from tests.unit.helpers import CONFIG_DIR
-
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test inherits B1500_* overrides from the developer's shell."""
-    for name in (ENV_HOME, ENV_CONFIG_DIR, ENV_DATA_DIR):
-        monkeypatch.delenv(name, raising=False)
+from b1500_test_agent.paths import Paths
+from tests.support.repo import CONFIG_DIR
 
 
 @pytest.fixture

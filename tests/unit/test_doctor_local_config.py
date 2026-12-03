@@ -20,7 +20,7 @@ from b1500_test_agent.deploy.doctor import (
 )
 from b1500_test_agent.models.station import PinMap
 from b1500_test_agent.paths import Paths
-from tests.unit.helpers import read_yaml, write_yaml
+from tests.support.repo import read_yaml, write_yaml
 
 LOCAL = ("config", "local")
 

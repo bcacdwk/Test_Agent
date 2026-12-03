@@ -24,14 +24,11 @@ from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.service import B1500Admin
 from b1500_test_agent.transport.readonly import is_query
-from tests.sim.helpers import load_scenario
-from tests.visa_loop.helpers import VisaWorld, bus_factory
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
+from tests.support.scenarios import load_scenario
+from tests.support.visa_world import FLEX_PART, VisaWorld, bus_factory
 
 RECORD_NAME = re.compile(r"^probe-\d{8}T\d{9}Z(-\d+)?\.json$")
-FLEX_PART = ["visa library", "visa resources", "bus", "identity", "inventory", "error queue", "status byte",
-             "outputs", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library", "fault latch"]
-"""The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read, WP10.2)."""
 
 
 def probe(world: VisaWorld, bus: LoopBus, **kwargs: object) -> ProbeReport:

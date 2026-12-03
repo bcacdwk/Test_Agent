@@ -695,7 +695,7 @@ def reviewed_record_problems(record: ValidationRecord, file_name: str) -> list[s
 FixtureKind = Literal["fmt1", "fmt5", "idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst",
                       "corrst", "adj", "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
                       "wgfmu_warnings", "wgfmu_version"]
-"""Kinds of the golden fixture format (``tests/fixtures/flex/``, documented in ``tests/unit/flex_fixtures.py``): the
+"""Kinds of the golden fixture format (``tests/fixtures/flex/``, documented in ``tests/support/flex_fixtures.py``): the
 FLEX answers and data blocks, plus (v2.1, ``service/evidence.py``) the ASU/SCUU/phase-compensation ``*LRN?`` types,
 the MFCMU correction read-backs and the WGFMU instrument library's error, warning-summary and file-version strings."""
 

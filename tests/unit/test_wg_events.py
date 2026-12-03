@@ -32,14 +32,12 @@ from b1500_test_agent.models.plan import PlanRequest
 from b1500_test_agent.models.policy import Policy
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, WaveformProgram, source_plan
 from b1500_test_agent.rules import RulesEngine
-from tests.integration.helpers import World, make_world
-from tests.safety.wgfmu_helpers import BOTTOM, R_WG_OHM, TOP, wg_scenario
-from tests.sim.spgu_pulse_helpers import REGISTRY, repo_bundle
-from tests.sim.test_wgfmu_rule_parity import WIDE_ENVELOPE
-from tests.sim.wgfmu_examples import ADDRESS, station
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import T0, engine
-from tests.unit.rules_factory_v2 import lab_station
+from tests.support import plans as v2
+from tests.support.plans import T0, engine, lab_station
+from tests.support.spgu_pulse import REGISTRY, repo_bundle
+from tests.support.wgfmu_examples import ADDRESS, station
+from tests.support.wgfmu_harness import BOTTOM, R_WG_OHM, TOP, WIDE_ENVELOPE, wg_scenario
+from tests.support.world import World, make_world
 
 pytestmark = pytest.mark.wgfmu
 
@@ -47,7 +45,7 @@ MOSFET = {"pin_map": "mosfet-wgfmu", "dut_profile": "nmos-wgfmu"}
 
 
 def wg2(mutate: Callable[[dict[str, Any]], None]) -> list[str]:
-    """R-WG-02's block messages for ``rules_factory_v2.wave()`` edited by ``mutate``."""
+    """R-WG-02's block messages for ``plans.wave()`` edited by ``mutate``."""
     cfg, ctx = v2.wgfmu(mutate=mutate)
     report = engine(cfg).evaluate(ctx, "plan")
     return [f.message for f in report.findings if f.rule_id == "R-WG-02" and f.severity == "block"]
@@ -176,7 +174,7 @@ def test_the_policy_limit_counts_every_execution_of_a_catalog(tmp_path: Path) ->
 
 
 def test_a_program_run_as_a_whole_stores_its_source_plan_as_before(tmp_path: Path) -> None:
-    from tests.sim.spgu_pulse_helpers import compile_plan
+    from tests.support.spgu_pulse import compile_plan
 
     plan = compile_plan(tmp_path, "nmos_wgfmu", {"recipe_id": "wgfmu.pulsed_iv", **MOSFET})
     stored = plan.program[SOURCE_PLAN_KEY]

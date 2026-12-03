@@ -20,7 +20,7 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.recipe_check import check_recipes, format_report
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
-from tests.unit.helpers import VALIDATED
+from tests.support.repo import VALIDATED
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "validation" / "hw_validated_without_record"

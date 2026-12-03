@@ -19,19 +19,9 @@ import pytest
 import yaml
 
 from b1500_test_agent.analysis import load_run
-from b1500_test_agent.config import load_config
-from b1500_test_agent.models.analysis import ExtractionResult
-from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.service import B1500Service
-from b1500_test_agent.transport.sim.devices import Circuit
-from tests.integration.async_helpers import (
-    assert_async_invariant,
-    manifest_of,
-    partial_rows,
-    progress_of,
-)
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.test_async_cancel import abort_at
+from tests.support.async_runs import abort_at, assert_async_invariant, manifest_of, partial_rows, progress_of
+from tests.support.sampling import by_quantity, run_request, truth_device
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.smu
 
@@ -44,31 +34,6 @@ GENERIC_CONFIG: dict[str, Any] = {
 }
 """Test-only pin map and DUT profile naming the generic recipe's terminals (no committed example has them)."""
 GENERIC = {"recipe_id": "generic.smu_sampling", "pin_map": "generic-sampling-2t", "dut_profile": "generic-sampling-2t"}
-
-
-def run_request(service: B1500Service, request: dict[str, Any], **params: Any) -> tuple[Any, RunSummary]:
-    """Validate (confirming with the plan's own summary when asked, the test stands in for the human) and run to the
-    end (following an asynchronous run)."""
-    validation = service.validate_plan(**{**request, "params": params})
-    assert validation.ok and validation.plan_id is not None, validation.message
-    if validation.tier == "ok":
-        result = service.run_plan(validation.plan_id)
-    else:
-        assert validation.tier == "needs_confirmation" and validation.summary is not None
-        result = service.run_confirmed_plan(validation.plan_id, validation.summary)
-    if result.outcome == "running":
-        final = service.follow_run(result.run_id or "")
-        assert final is not None
-        result = final
-    return validation, result
-
-
-def by_quantity(results: list[ExtractionResult]) -> dict[str, ExtractionResult]:
-    return {r.quantity: r for r in results}
-
-
-def truth_device(world: World) -> Any:
-    return Circuit(load_config(world.paths).sim_scenario).devices["dut"]  # type: ignore[arg-type]
 
 
 # -- mosfet.id_t_sampling -------------------------------------------------------------------------------------------

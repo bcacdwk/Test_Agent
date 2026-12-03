@@ -10,38 +10,50 @@ server, the hardware suite) learns the root from ``$B1500_HOME`` and its test en
 explicit repository (``loop_paths``), because backend visa refuses a ``$B1500_HOME`` naming another clone than the
 one the package runs from. Services get the real ``make_bus`` with the visa-loop resource manager injected, so the
 whole stack down to ``VisaTransport`` is real.
-The world's ``wgfmu.library`` names a synthetic x64 ``wgfmu.dll`` (``tests/wgfmu_abi/pe_builder.py``) and the bus
+The world's ``wgfmu.library`` names a synthetic x64 ``wgfmu.dll`` (``tests/support/pe_builder.py``) and the bus
 factory injects the loop's WGFMU library (``LoopBus.wgfmu_library``: the real ``WgfmuDll`` over the fake ABI), so the
 library probe and session run as on the lab PC (WP10.2).
+
+Also the per-family setup of visa runs (load standard, SCUU station, MFCMU corrections), the fast BTI cases, a
+safety harness on the visa-loop bus (``visa_harness``), the probe's FLEX lines and a WGFMU run on backend visa with
+its checks (``run_wgfmu_on_visa``).
 """
 
 from __future__ import annotations
 
 import functools
+import json
 import os
 import shutil
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import yaml
 
+from b1500_test_agent.analysis import load_run
 from b1500_test_agent.catalog.executor import BusFactory
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunSummary
+from b1500_test_agent.models.sim import SimFault
+from b1500_test_agent.models.station import Settings
 from b1500_test_agent.paths import ENV_HOME, Paths
 from b1500_test_agent.service import B1500Service
-from b1500_test_agent.transport.audit import AuditSink
+from b1500_test_agent.session import Session
+from b1500_test_agent.transport.audit import AuditSink, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus
 from b1500_test_agent.transport.factory import make_bus
-from tests.integration.sweep_cases import CASES as SWEEP_CASES
-from tests.integration.test_plan_goldens import CASES, GENERIC_3T
-from tests.sim.helpers import load_scenario
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
-from tests.wgfmu_abi.pe_builder import write_dll
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
+from tests.support.pe_builder import write_dll
+from tests.support.plan_goldens import CASES, GENERIC_3T
+from tests.support.safety_harness import Harness, MemoryRun
+from tests.support.scenarios import load_scenario
+from tests.support.sweep_cases import CASES as SWEEP_CASES
+from tests.support.world import make_world, run_to_end
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -107,7 +119,7 @@ CORRECTION_RECIPES = frozenset(c["recipe_id"] for c in CORRECTION_CASES)
 MEASUREMENT_CASES: list[dict[str, Any]] = [*CASES, *SWEEP_CASES, *SPOT_CASES, *CORRECTION_CASES]
 """The nine v1 runnable recipes with their card example requests (or recipe defaults) and v1 scenarios: the seven
 measurement recipes (WP5.5) and ``system.self_test``/``system.self_cal`` (kind ``system`` on visa, WP6.2); plus the
-five WP7.2 sweep recipes (``tests/integration/sweep_cases.CASES``: WI, WSV, MM 16, the two stepped families), the
+five WP7.2 sweep recipes (``tests/support/sweep_cases.py`` ``CASES``: WI, WSV, MM 16, the two stepped families), the
 three WP7.1 spot recipes (``SPOT_CASES``) and the four WP8.2 correction recipes (``CORRECTION_CASES``)."""
 
 SYSTEM_RECIPES = frozenset({"system.self_test", "system.self_cal"})
@@ -322,3 +334,128 @@ def per_transaction_overhead_ms(events: list[AuditEvent]) -> Iterator[float]:
         if event.ev in ("bus_open", "bus_lock", "bus_unlock", "bus_close") and event.tx and event.dur_ms is not None:
             totals[event.tx] = totals.get(event.tx, 0.0) + event.dur_ms
     yield from totals.values()
+
+
+# -- the station's load standard -------------------------------------------------------------------------------------
+
+
+LOAD = {"ls_h": 0.0, "rs_ohm": 100.0}
+
+
+def with_load_standard(world: VisaWorld) -> None:
+    station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
+    station["corrections"] = {"CMU1": {"load": LOAD}}
+    world.write_local("station.yaml", station)
+
+
+# -- C-V: the SCUU station and the MFCMU corrections -----------------------------------------------------------------
+
+
+def scuu_station() -> dict[str, Any]:
+    """The station example with SCUU1 recorded present (the human records it at bring-up stage L6)."""
+    station = yaml.safe_load((REPO_ROOT / "config/station.example.yaml").read_text(encoding="utf-8"))
+    for switch in station["switches"]:
+        if switch["id"] == "SCUU1":
+            switch["present"] = True
+    return station
+
+
+CORRECTIONS = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")
+
+
+def correct(service: B1500Service, pin_map: str, params: dict[str, Any] | None = None) -> None:
+    for recipe_id in CORRECTIONS:
+        extra = {} if recipe_id == "cmu.phase_compensation" else (params or {})
+        result = run_case(service, {"recipe_id": recipe_id, "request": {"params": extra, "pin_map": pin_map}})
+        assert result.ok, result.message
+
+
+# -- fast BTI cases --------------------------------------------------------------------------------------------------
+
+
+FAST = {"recipe_id": "wgfmu.fast_bti", "scenario": "nmos_bti",
+        "request": {"params": {"vg_stress": 2.0, "stress_time": 10.0}, "pin_map": "mosfet-wgfmu",
+                    "dut_profile": "nmos-wgfmu"}}
+
+BODY = {**FAST, "request": {**FAST["request"], "pin_map": "mosfet-wgfmu-body",
+                            "params": {"vg_stress": 2.0, "stress_time": 10.0, "vb": -0.5}}}
+
+
+# -- a safety harness on the visa-loop bus ---------------------------------------------------------------------------
+
+
+class InjectHook:
+    """The hook ``acquire`` fires (``configure`` after the drain bias, before the sweep): injects ``faults`` then."""
+
+    def __init__(self, bus: LoopBus) -> None:
+        self.bus = bus
+        self.at_configure: list[SimFault] = []
+
+    def fire(self, moment: str) -> None:
+        if moment == "configure":
+            for fault in self.at_configure:
+                self.bus.inject(fault)
+
+
+def visa_harness(state_dir: Path, bus: LoopBus) -> Harness:
+    settings = Settings.model_validate({"backend": "visa", "visa": {"timeout_ms": 1000, "lock_timeout_ms": 200}})
+    daily = MemoryAuditSink()
+    session = Session(settings, lambda: make_bus(settings, daily, rm_factory=bus.manager), daily,
+                      state_dir=state_dir)
+    return Harness(session=session, sim=SimpleNamespace(instrument=bus.instrument),  # type: ignore[arg-type]
+                   hook=InjectHook(bus), daily=daily, run=MemoryRun(), state_dir=state_dir)  # type: ignore[arg-type]
+
+
+# -- the probe's FLEX lines ------------------------------------------------------------------------------------------
+
+
+FLEX_PART = ["visa library", "visa resources", "bus", "identity", "inventory", "error queue", "status byte",
+             "outputs", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library", "fault latch"]
+"""The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read, WP10.2)."""
+
+
+# -- running a waveform recipe on backend visa -----------------------------------------------------------------------
+
+
+def sim_table(case: dict[str, Any], tmp_path: Path) -> Any:
+    world = make_world(tmp_path)
+    world.use_scenario(case["scenario"])
+    service = world.service()
+    try:
+        _, result = run_to_end(service, case)
+    finally:
+        service.close()
+    assert result.ok and result.backend == "sim", result.message
+    return load_run(result.run_id or "", data_root=world.data).table
+
+
+def run_wgfmu_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]]) -> tuple[Any, Any]:
+    """Run a WGFMU ``case`` on visa (confirmation reasons: ``case["reasons"]``, default ``unverified_topology``, plus
+    the recipe status's): completed, cleanup verified by ``LOP?``, the library called only with the FLEX lock
+    released (``lock_state``), every RSU the run used back on its rest path; returns the bus and the result."""
+    bus = world.bus(case["scenario"])
+    service = world.service(bus)
+    validation, result = run_to_end(service, case)
+    assert (validation.backend, validation.simulated) == ("visa", False)
+    assert_confirmation(validation, case["recipe_id"], case.get("reasons", {"unverified_topology"}))
+    assert result.ok and result.outcome == "completed", result.message
+    assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
+    assert result.cleanup_verified == "lop"
+    # ATV-14: the library ran with the FLEX lock released; the transaction locked again and released at the end
+    assert lock_state and all(free for _, free in lock_state)
+    assert lock_state[0][0] == "WGFMU_openSession" and lock_state[-1][0] == "WGFMU_closeSession"
+    events = bus_events(world.run_events(result.run_id or ""))
+    assert events[:3] == ["lock_acquired", "bus_open", "bus_lock"] and events[-3:] == ["bus_unlock", "bus_close",
+                                                                                       "lock_released"]
+    assert events.count("bus_unlock") == events.count("bus_lock") >= 3  # snapshot read, phase, final release
+    assert bus.lock_is_free() and all(s.closed for s in bus.sessions)
+    bus.sync_in()
+    assert all(not s.connected and not s.running for s in bus.instrument.state.wgfmu.values())
+    bus.instrument.assert_safe()
+    manifest = json.loads((world.run_dir(result.run_id or "") / "manifest.json").read_text(encoding="utf-8"))
+    cleanup = manifest["cleanup"]
+    assert cleanup["verified"] == "lop" and not cleanup["latched_fault"]
+    rsu = {k: v for k, v in cleanup["switches_after"].items() if k.startswith("RSU")}
+    assert "RSU201.OUT" in rsu and set(rsu.values()) == {"open"}  # every RSU the run used is back on its rest path
+    assert any("WGFMU phase 1: GPIB link unlocked" in a for a in manifest["assumptions"])
+    return bus, result

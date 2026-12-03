@@ -21,12 +21,13 @@ Exemptions (relative to ``src/b1500_test_agent``):
 
 from __future__ import annotations
 
-import ast
 import re
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.support.literals import string_literals
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_DIR = ROOT / "src" / "b1500_test_agent"
@@ -58,35 +59,6 @@ def find_flex(text: str) -> list[str]:
     """Mnemonics found in command position in ``text`` (see the module docstring)."""
     command_position, after_space = PATTERNS
     return [m.group(1) for m in command_position.finditer(text)] + [m.group(1) for m in after_space.finditer(text)]
-
-
-def _docstring_nodes(tree: ast.AST) -> set[int]:
-    """Bare string statements: module/class/function docstrings and attribute docstrings."""
-    return {
-        id(node.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
-    }
-
-
-def string_literals(source: str) -> list[tuple[int, str]]:
-    """``(line, text)`` of every non-docstring string or bytes literal; f-string placeholders become ``0``."""
-    tree = ast.parse(source)
-    skip = _docstring_nodes(tree)
-    found: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            parts = []
-            for value in node.values:
-                skip.add(id(value))
-                parts.append(value.value if isinstance(value, ast.Constant) else "0")
-            found.append((node.lineno, "".join(str(p) for p in parts)))
-        elif isinstance(node, ast.Constant) and id(node) not in skip:
-            if isinstance(node.value, str):
-                found.append((node.lineno, node.value))
-            elif isinstance(node.value, bytes):
-                found.append((node.lineno, node.value.decode("latin-1")))
-    return found
 
 
 def flex_hits(path: Path) -> list[str]:

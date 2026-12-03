@@ -20,7 +20,7 @@ from b1500_test_agent.transport.base import BusLocked, unwrap
 from b1500_test_agent.transport.factory import make_bus
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.sim.helpers import load_scenario
+from tests.support.scenarios import load_scenario
 
 pytestmark = pytest.mark.wgfmu
 

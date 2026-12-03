@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
-from tests.visa_loop.cases import FIXTURE_RECIPES, case_of, collect_cases, prepare, recipe_families, registry
-from tests.visa_loop.helpers import VisaWorld
-from tests.visa_loop.loop import LoopWgfmuLibrary
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.fake_visa import LoopWgfmuLibrary
+from tests.support.visa_cases import FIXTURE_RECIPES, case_of, collect_cases, prepare, recipe_families, registry
+from tests.support.visa_world import VisaWorld
+from tests.support.world import run_to_end
 
 REGISTRY = registry()
 RUNNABLE = sorted(rid for rid in REGISTRY.ids() if REGISTRY.runnable(rid, "visa"))

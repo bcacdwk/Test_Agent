@@ -14,11 +14,11 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.session import AbortFile, Transaction
 from b1500_test_agent.session.inflight import marker_files
-from tests.integration.async_helpers import IDVD_LONG, timed_world
-from tests.integration.helpers import abort_files, make_world
-from tests.sim.helpers import load_scenario
-from tests.visa_loop.helpers import STATUS_REASON_NAMES, VisaWorld, expected_tier, status_reasons
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
+from tests.support.async_runs import IDVD_LONG, timed_world
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
+from tests.support.scenarios import load_scenario
+from tests.support.visa_world import STATUS_REASON_NAMES, VisaWorld, expected_tier, status_reasons
+from tests.support.world import abort_files, make_world
 
 
 def confirmed_run(world: VisaWorld, bus: LoopBus) -> tuple[Any, str]:

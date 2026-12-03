@@ -39,8 +39,8 @@ from b1500_test_agent.deploy.doctor import check_config as doctor_config
 from b1500_test_agent.driver.modules import CMU_SPEC, SMU_PULSE_SPECS
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, save_state_file
-from tests.integration.helpers import IDVG, REPO_ROOT, World, make_world
-from tests.unit.helpers import read_yaml, write_yaml
+from tests.support.repo import read_yaml, write_yaml
+from tests.support.world import IDVG, REPO_ROOT, World, make_world
 
 DIODE = {"recipe_id": "basic.diode_iv", "pin_map": "diode-2t", "dut_profile": "diode-generic"}
 """A plan that names neither ``mosfet-4t`` nor ``nmos-generic``: it must keep validating beside a broken file."""

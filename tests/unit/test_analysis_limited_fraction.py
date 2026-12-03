@@ -33,7 +33,7 @@ from b1500_test_agent.analysis.reliability import sampling_summary
 from b1500_test_agent.analysis.resistor import kelvin_resistance, resistance
 from b1500_test_agent.models.analysis import ExtractionResult, Quantity, TrustPolicy
 from b1500_test_agent.models.recipe import QualityCriteria
-from tests.unit.analysis_helpers import (
+from tests.support.analysis_data import (
     VD,
     idvg_table,
     iv_table,

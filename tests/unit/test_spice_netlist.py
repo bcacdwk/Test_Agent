@@ -1,5 +1,5 @@
 """SPICE export (``analysis/spice.py``, WP7.7): every exported ``.lib``/``.sp`` passes the SPICE-syntax parser of
-``tests/unit/spice_syntax.py`` (blueprint v2 10.3 AC; no external simulator, OD-6) in both dialects, and the parsed
+``tests/support/spice_syntax.py`` (blueprint v2 10.3 AC; no external simulator, OD-6) in both dialects, and the parsed
 netlist's DC sweep, evaluated through its own model card or behavioural source, reproduces the built-in model
 evaluation at every sweep point. The parser itself rejects broken decks."""
 
@@ -10,8 +10,8 @@ import pytest
 
 from b1500_test_agent.analysis.model import CompactModel, export_spice_netlist
 from b1500_test_agent.analysis.spice import SpiceExport
-from tests.unit import spice_syntax as spice
-from tests.unit.analysis_helpers import iv_table, run_of
+from tests.support import spice_syntax as spice
+from tests.support.analysis_data import iv_table, run_of
 
 pytestmark = pytest.mark.smu
 

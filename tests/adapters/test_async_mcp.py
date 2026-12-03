@@ -30,8 +30,7 @@ from b1500_test_agent.adapters.mcp_server import create_server, shutdown_hook
 from b1500_test_agent.deploy import budget, mcp_smoke
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.service import TOOL_NAMES
-from tests.adapters.helpers import call_tool, mcp_server
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     assert_async_invariant,
     idvd_long,
@@ -42,7 +41,8 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import World
+from tests.support.mcp_client import call_tool, mcp_server
+from tests.support.world import World
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(sys.executable).parent

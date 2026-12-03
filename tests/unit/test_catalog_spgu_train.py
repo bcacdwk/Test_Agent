@@ -19,10 +19,10 @@ from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, source_plan
 from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, AlwgProgram, SpguPulseProgram, spgu_programs
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.rules.tiers import with_rules
-from tests.sim.helpers import initial_settings
-from tests.sim.selector_helpers import recorded_station
-from tests.sim.spgu_pulse_helpers import ALWG, CHARGE_PUMPING, PULSE_TRAIN, REGISTRY, compile_plan, repo_bundle
-from tests.unit.rules_factory import T0
+from tests.support.plans import T0
+from tests.support.scenarios import initial_settings
+from tests.support.selector_wiring import recorded_station
+from tests.support.spgu_pulse import ALWG, CHARGE_PUMPING, PULSE_TRAIN, REGISTRY, compile_plan, repo_bundle
 
 pytestmark = pytest.mark.spgu
 

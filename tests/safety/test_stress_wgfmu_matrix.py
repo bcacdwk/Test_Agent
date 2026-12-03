@@ -2,7 +2,7 @@
 both buses (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP10.7 AC "both buses clean after faults").
 
 The body is the real kind (``StressMeasureKind.acquire``) running plans the real planner compiled from the committed
-recipe, inside ONE transaction on the noiseless ``nmos_bti`` scenario with both links spied (``wgfmu_helpers``): a
+recipe, inside ONE transaction on the noiseless ``nmos_bti`` scenario with both links spied (``wgfmu_harness``): a
 short fast BTI (reference read, then four stress reads in a second WGFMU execution) with an SMU body bias on SMU5
 (FLEX ``CN``/``DV`` inside the WGFMU phase, one ``XE`` of the bulk between the two executions: WG Ex. 10/11), and the
 same without the bias. Kind ``system``'s WGFMU library self-test runs through the same phase: its library faults
@@ -51,18 +51,17 @@ from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportTimeout
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.helpers import assert_cleanup_order, assert_within_envelope
-from tests.safety.wgfmu_helpers import (
+from tests.support.plans import T0, bundle, engine, lab_station, pin_map_exact
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import assert_cleanup_order, assert_within_envelope
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.wgfmu_harness import (
     WgHarness,
     assert_lock_windows,
     library_levels,
     make_wg_harness,
     relocked_after_library,
 )
-from tests.sim.helpers import load_scenario, noiseless
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
-from tests.unit.rules_factory_v2 import lab_station
 
 pytestmark = pytest.mark.wgfmu
 

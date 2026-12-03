@@ -19,8 +19,8 @@ from b1500_test_agent.service import TOOL_NAMES, B1500Admin, approx_tokens, args
 from b1500_test_agent.service.common import TRIM_TARGET
 from b1500_test_agent.service.core import RECIPE_FAMILIES
 from b1500_test_agent.session.inflight import marker_files
-from tests.integration.async_helpers import crash_inside_an_async_run, manifest_of, sim_state_safe, timed_world
-from tests.integration.helpers import IDVG, World, as_human, with_unrunnable_recipe
+from tests.support.async_runs import crash_inside_an_async_run, manifest_of, sim_state_safe, timed_world
+from tests.support.world import IDVG, World, as_human, with_unrunnable_recipe
 
 VTH0 = 0.42
 """Truth of config/sim/scenarios/nmos_basic.yaml."""

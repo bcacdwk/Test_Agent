@@ -9,7 +9,7 @@ import pytest
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.base import Transport, TransportClosed, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless, resistor_scenario, run
+from tests.support.scenarios import load_scenario, noiseless, resistor_scenario, run
 
 
 def test_sim_transport_is_a_transport() -> None:

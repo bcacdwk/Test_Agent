@@ -24,7 +24,7 @@ from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.mosfet import MosfetEkv
-from tests.integration.helpers import IDVG, World, plan, run
+from tests.support.world import IDVG, World, plan, run
 
 pytestmark = pytest.mark.smu
 

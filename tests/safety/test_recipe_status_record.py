@@ -19,8 +19,8 @@ import pytest
 import yaml
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from tests.visa_loop.cases import case_of, correct, prepare
-from tests.visa_loop.helpers import REPO_ROOT, VisaWorld, make_visa_world
+from tests.support.visa_cases import case_of, correct, prepare
+from tests.support.visa_world import REPO_ROOT, VisaWorld, make_visa_world
 
 RECIPE = "mosfet.idvg"
 RECORD = f"validation/hw/{RECIPE}.yaml"

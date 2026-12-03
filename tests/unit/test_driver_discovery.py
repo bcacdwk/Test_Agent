@@ -28,7 +28,7 @@ from b1500_test_agent.driver.errors import (
     status_flags,
 )
 from b1500_test_agent.models.station import StatusByte
-from tests.unit.flex_fixtures import FIXTURE_DIR, FlexFixture, all_fixtures, load_fixture
+from tests.support.flex_fixtures import FIXTURE_DIR, FlexFixture, all_fixtures, load_fixture
 
 QUERY_KINDS = ("idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst", "corrst", "adj")
 QUERY_FIXTURES = all_fixtures(*QUERY_KINDS)

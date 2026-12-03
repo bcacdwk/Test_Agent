@@ -16,8 +16,8 @@ from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET, approx_tokens
 from b1500_test_agent.service.common import TRIM_TARGET
 from b1500_test_agent.service.core import fit_plan_validation
-from tests.adapters.helpers import call_tool, call_tools, mcp_server
-from tests.integration.helpers import IDVG, REPO_ROOT, World
+from tests.support.mcp_client import call_tool, call_tools, mcp_server
+from tests.support.world import IDVG, REPO_ROOT, World
 
 
 @pytest.fixture(scope="module")

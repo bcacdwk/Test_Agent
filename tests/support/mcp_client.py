@@ -1,4 +1,6 @@
-"""Helpers of the adapter tests: MCP servers over a test world and calls through the FastMCP in-memory client."""
+"""Helpers of the adapter tests: MCP servers over a test world and calls through the FastMCP in-memory client.
+
+Also the result model of each tool (``RESULT_MODELS``)."""
 
 from __future__ import annotations
 
@@ -7,9 +9,21 @@ import json
 from typing import Any
 
 from fastmcp import Client, FastMCP
+from pydantic import BaseModel
 
 from b1500_test_agent.adapters.mcp_server import create_server
-from tests.integration.helpers import World
+from b1500_test_agent.models.results import (
+    AnalysisResult,
+    NoteResult,
+    PlanValidation,
+    RecipeList,
+    RunDetail,
+    RunList,
+    ShutdownResult,
+    StationStatus,
+)
+from b1500_test_agent.models.run import RunSummary
+from tests.support.world import World
 
 
 def mcp_server(world: World, **kwargs: Any) -> FastMCP:
@@ -43,3 +57,13 @@ def call_tools(server: FastMCP, calls: list[tuple[str, dict[str, Any]]]) -> list
 
 def call_tool(server: FastMCP, name: str, **args: Any) -> dict[str, Any]:
     return call_tools(server, [(name, args)])[0]
+
+
+# -- the result model of each tool -----------------------------------------------------------------------------------
+
+
+RESULT_MODELS: dict[str, type[BaseModel]] = {
+    "station_status": StationStatus, "list_recipes": RecipeList, "validate_plan": PlanValidation,
+    "run_plan": RunSummary, "run_confirmed_plan": RunSummary, "list_runs": RunList, "get_run": RunDetail,
+    "analyze_run": AnalysisResult, "annotate_run": NoteResult, "safe_shutdown": ShutdownResult,
+}

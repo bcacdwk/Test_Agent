@@ -16,21 +16,20 @@ import json
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.archive.corrections import CorrectionStore
-from tests.visa_loop.helpers import CORRECTION_CASES, REPO_ROOT, VisaWorld, bus_events, run_case, status_reasons
+from tests.support.visa_world import (
+    CORRECTION_CASES,
+    VisaWorld,
+    bus_events,
+    run_case,
+    status_reasons,
+    with_load_standard,
+)
 
 pytestmark = pytest.mark.cmu
 
 CMU = 7
-LOAD = {"ls_h": 0.0, "rs_ohm": 100.0}
-
-
-def with_load_standard(world: VisaWorld) -> None:
-    station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
-    station["corrections"] = {"CMU1": {"load": LOAD}}
-    world.write_local("station.yaml", station)
 
 
 def manifest(world: VisaWorld, run_id: str) -> dict[str, Any]:

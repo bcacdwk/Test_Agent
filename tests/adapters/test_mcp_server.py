@@ -15,28 +15,17 @@ from b1500_test_agent.adapters import mcp_server
 from b1500_test_agent.adapters.mcp_server import INSTRUCTIONS, REQUIRES_USER_INTERACTION
 from b1500_test_agent.models.common import ResultEnvelope
 from b1500_test_agent.models.results import (
-    AnalysisResult,
-    NoteResult,
     PlanValidation,
-    RecipeList,
     RunDetail,
-    RunList,
-    ShutdownResult,
-    StationStatus,
 )
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.service import TOOL_NAMES, B1500Service
-from tests.adapters.helpers import call_tool, call_tools, list_tools
-from tests.adapters.helpers import mcp_server as server_for
-from tests.integration.helpers import IDVG, World
+from tests.support.mcp_client import RESULT_MODELS, call_tool, call_tools, list_tools
+from tests.support.mcp_client import mcp_server as server_for
+from tests.support.world import IDVG, World
 
 READ_ONLY = {"station_status", "list_recipes", "validate_plan", "list_runs", "get_run"}
 DESTRUCTIVE = {"run_plan", "run_confirmed_plan"}
-RESULT_MODELS: dict[str, type[BaseModel]] = {
-    "station_status": StationStatus, "list_recipes": RecipeList, "validate_plan": PlanValidation,
-    "run_plan": RunSummary, "run_confirmed_plan": RunSummary, "list_runs": RunList, "get_run": RunDetail,
-    "analyze_run": AnalysisResult, "annotate_run": NoteResult, "safe_shutdown": ShutdownResult,
-}
 
 
 def wire(tool: Any) -> dict[str, Any]:

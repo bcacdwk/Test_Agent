@@ -2,7 +2,7 @@
 ``safety/``; WP9.2 AC "selectors at rest after every fault position", "``selector_stuck`` -> ``cleanup_unverified``").
 
 Two test-local bodies run inside a transaction on ``fefet_lab`` (the FeFET gate on SEL1.OUT1, port 0) with the station
-selectors SEL1/SEL2 declared (``tests/sim/selector_helpers.SELECTORS``):
+selectors SEL1/SEL2 declared (``tests/support/selector_wiring.py`` ``SELECTORS``):
 
 - **route-only** (kind ``spgu_pulse`` ``route_only``, the selector check): SEL1.OUT1 through SMU on, PGU on, PGU open
   and back to open, each through ``Transaction.apply_routes`` (guarded, settle time, read-back) with a host-wait dwell;
@@ -40,10 +40,10 @@ from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSour
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.sim.helpers import initial_settings, load_scenario, noiseless
-from tests.sim.selector_helpers import DRAIN_SMU, GATE_SMU, PGU, SELECTORS, recorded_station, selector_states
-from tests.unit.rules_factory import T0, bundle, dut, engine, pin_map, station
+from tests.support.plans import T0, bundle, dut, engine, pin_map, station
+from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
+from tests.support.scenarios import initial_settings, load_scenario, noiseless
+from tests.support.selector_wiring import DRAIN_SMU, GATE_SMU, PGU, SELECTORS, recorded_station, selector_states
 
 pytestmark = pytest.mark.spgu
 

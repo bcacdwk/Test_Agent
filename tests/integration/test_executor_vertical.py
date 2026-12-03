@@ -16,8 +16,8 @@ from b1500_test_agent.archive import read_audit
 from b1500_test_agent.config import load_config
 from b1500_test_agent.models.run import RunStart
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.integration.helpers import IDVG, MCP, World, plan, run
-from tests.sim.helpers import initial_settings
+from tests.support.scenarios import initial_settings
+from tests.support.world import IDVG, MCP, World, plan, run
 
 VTH0 = 0.42
 """Truth of config/sim/scenarios/nmos_basic.yaml."""

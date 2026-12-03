@@ -34,14 +34,14 @@ from b1500_test_agent.transport.wgfmu.api import (
     STATUS_DONE,
     STATUS_RUNNING,
 )
-from tests.safety.wgfmu_helpers import BOTTOM, TOP, assert_wgfmu_invariant, body, make_wg_harness, program, wg_scenario
-from tests.sim.wgfmu_examples import ADDRESS, Station, station
-from tests.unit.rules_factory_v2 import lab_station
+from tests.support.plans import lab_station
+from tests.support.wgfmu_examples import ADDRESS, Station, station
+from tests.support.wgfmu_harness import BOTTOM, TOP, assert_wgfmu_invariant, body, make_wg_harness, program, wg_scenario
 
 pytestmark = pytest.mark.wgfmu
 
 VALUES = 4000
-"""Values each channel of ``wgfmu_helpers.program()`` stores (10 x 400)."""
+"""Values each channel of ``wgfmu_harness.program()`` stores (10 x 400)."""
 
 
 class Scripted:
@@ -83,7 +83,7 @@ def st() -> Iterator[Station]:
 
 
 def driver(api: Any, waits: list[float] | None = None) -> WgfmuDriver:
-    from tests.sim.test_wgfmu_rule_parity import WIDE_ENVELOPE
+    from tests.support.wgfmu_harness import WIDE_ENVELOPE
 
     return WgfmuDriver(api, OutputGuard(WIDE_ENVELOPE, switches=lab_station().switches),
                        wait=(waits.append if waits is not None else (lambda _s: None)))

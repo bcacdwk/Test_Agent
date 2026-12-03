@@ -60,19 +60,10 @@ from b1500_test_agent.models.sim import IdnOverride
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STEPS_FILE, EvidenceItem, StepDone, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.rehearsal import abort_at_checkpoint
-from tests.integration.test_bringup_steps import (
-    STEPS,
-    args_for,
-    record,
-    rehearsable,
-    walk_deployment_and_start,
-    walk_l0,
-    walk_s0,
-)
-from tests.visa_loop.helpers import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
-from tests.visa_loop.test_bringup_sequence_visa import VisaRehearsal
+from tests.support.rehearsal import VisaRehearsal, abort_at_checkpoint
+from tests.support.step_walk import STEPS, args_for, record, rehearsable, walk_deployment_and_start, walk_l0, walk_s0
+from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
+from tests.support.world import REPO_ROOT, World
 
 HUMAN = {"human": "done", "by": "Owner"}
 CONTACT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "basic.contact_resistor")

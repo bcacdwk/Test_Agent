@@ -3,7 +3,7 @@ synchronous sources ``WSV``/``WSI`` (560-563) and the multi-channel sweep ``MM 1
 PDF 102-103), their errors (220, 223, 224, PDF 578-579; 212 for ``DI``), the ``LOP?`` codes of current sources
 (Table 4-26, PDF 446: 02/03 forcing, 11 voltage compliance) and the post-sweep levels of every sweep source.
 
-The test mainframe (``tests/sim/helpers.NMOS_SLOTS``) has MPSMUs in slots 1-2 and HRSMUs in 3-4;
+The test mainframe (``tests/support/scenarios.py`` ``NMOS_SLOTS``) has MPSMUs in slots 1-2 and HRSMUs in 3-4;
 ``resistor_scenario`` puts a resistor between SMU1 (``a``) and SMU3 (``b``)."""
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from __future__ import annotations
 import pytest
 
 from b1500_test_agent.models.sim import ComplianceAt, IgnoreDz
-from tests.sim.helpers import FIXTURE_DIR, elements, errx_all, resistor_scenario, run, scenario_with, values
-from tests.unit.flex_fixtures import load_fixture
+from tests.support.flex_fixtures import load_fixture
+from tests.support.scenarios import FIXTURE_DIR, elements, errx_all, resistor_scenario, run, scenario_with, values
 
 pytestmark = pytest.mark.smu
 

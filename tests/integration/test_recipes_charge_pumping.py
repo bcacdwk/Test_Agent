@@ -14,9 +14,9 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.integration.helpers import World
-from tests.sim.helpers import load_scenario
-from tests.sim.spgu_pulse_helpers import CHARGE_PUMPING
+from tests.support.scenarios import load_scenario
+from tests.support.spgu_pulse import CHARGE_PUMPING
+from tests.support.world import World
 
 RECIPE = "mosfet.charge_pumping"
 pytestmark = [pytest.mark.spgu, pytest.mark.parametrize("recipe_id", [RECIPE])]

@@ -20,7 +20,7 @@ from b1500_test_agent.devtools.acceptance.scenario import (
     scenario_files,
 )
 from b1500_test_agent.devtools.acceptance.specs import ToolCallsSpec
-from tests.acceptance.helpers import (
+from tests.support.acceptance import (
     CLAUDE_DIR,
     CODEX_DIR,
     REPO_ROOT,

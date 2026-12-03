@@ -21,7 +21,7 @@ from b1500_test_agent.driver.parser import (
     parse_fmt5,
     parse_letter_status,
 )
-from tests.unit.flex_fixtures import FlexFixture, all_fixtures
+from tests.support.flex_fixtures import FlexFixture, all_fixtures
 
 DATA_FIXTURES = all_fixtures("fmt1", "fmt5")
 

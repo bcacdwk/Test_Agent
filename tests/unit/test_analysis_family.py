@@ -13,7 +13,7 @@ from b1500_test_agent.analysis import body_effect, dibl, forward_voltage, run_me
 from b1500_test_agent.analysis.dataset import with_trust
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
-from tests.unit.analysis_helpers import run_of, subthreshold_id
+from tests.support.analysis_data import run_of, subthreshold_id
 
 pytestmark = pytest.mark.smu
 

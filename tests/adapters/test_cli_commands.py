@@ -18,7 +18,7 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.devtools import sim_console
 from tests.adapters.stations import commit_clone
-from tests.integration.helpers import REPO_ROOT, World, as_human
+from tests.support.world import REPO_ROOT, World, as_human
 
 runner = CliRunner()
 PLAN = ["plan", "mosfet.idvg", "--pin-map", "mosfet-4t", "--dut", "nmos-generic"]

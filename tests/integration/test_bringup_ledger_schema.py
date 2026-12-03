@@ -51,7 +51,7 @@ from b1500_test_agent.models.validation import (
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 STEPS = load_steps(REPO_ROOT)
 DOCTOR_OK = [("python", "PASS", "3.12"), ("harness files", "PASS", "wired"),

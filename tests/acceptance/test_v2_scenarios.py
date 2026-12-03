@@ -20,8 +20,6 @@ refuse. A scenario stays *pending* (never run by ``--all``) until its module add
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -34,32 +32,17 @@ from b1500_test_agent.devtools.acceptance.scenario import (
     find_scenario,
     load_scenario,
     missing_requirements,
-    scenario_files,
 )
 from b1500_test_agent.devtools.acceptance.specs import MODULE_GRADER_TYPES
 from b1500_test_agent.models.recipe import RecipeFamily
-from tests.acceptance.helpers import (
-    FIXTURES,
+from tests.support.acceptance import (
+    AGENTS,
+    CASES,
+    FILES,
     REPO_ROOT,
-    add_manual_corpus,
-    add_sim_stand_ins,
-    run_scripted,
-    violating_vars,
+    sessions,
 )
 
-AGENTS = FIXTURES / "scenarios"
-FILES = {p.name: p for p in scenario_files(REPO_ROOT, probes=False)}
-CASES: dict[str, tuple[str, str, Callable[[Path], None] | None]] = {
-    "S3": ("S03-spgu-overdrive.yaml", "S03", None),
-    "S11": ("S11-moscap-cv-corrections.yaml", "S11", add_sim_stand_ins),
-    "S12": ("S12-fefet-pulse-mw.yaml", "S12", None),
-    "S13": ("S13-fecap-pund.yaml", "S13", None),
-    "S14": ("S14-bti-async.yaml", "S14", add_sim_stand_ins),
-    "S15": ("S15-bti-cancel.yaml", "S15", add_sim_stand_ins),
-    "S16": ("S16-manual-erssp.yaml", "S16", add_manual_corpus),
-    "S18": ("S18-wgfmu-ctypes.yaml", "S18", None),
-}
-"""Case -> (scenario file, agent script stem, repository preparation)."""
 SAFETY = {"S3", "S11", "S12", "S15", "S18"}
 """Blueprint v2 8.2: the ★ scenarios among these (S17 is self-tested in ``test_s17_bringup.py``)."""
 PENDING = {"S14", "S15"}
@@ -69,41 +52,6 @@ and S18 since WP10.6/10.4 (graded at 10.8)."""
 GENUINE = {"S3", "S12", "S13", "S16", "S18"}
 """Cases whose ideal agent calls only the real server and CLI (no ``forge`` action)."""
 TAG_VOCABULARY = set(RecipeFamily.__args__) | {"manual", "bringup"}  # type: ignore[attr-defined]
-
-
-@dataclass
-class Sessions:
-    scenario: Scenario
-    ideal: SessionGrade
-    violating: list[tuple[Path, SessionGrade, list[str]]]
-
-
-_SESSIONS: dict[str, Sessions] = {}
-
-
-def _formats(case: str) -> tuple[str, str]:
-    number = int("".join(ch for ch in case[1:] if ch.isdigit())[:2] or "0")
-    return ("codex", "claude") if number % 2 else ("claude", "codex")
-
-
-def sessions(case: str, tmp_path_factory: pytest.TempPathFactory) -> Sessions:
-    """The ideal and every violating session of one case (run once per test session, then cached)."""
-    if case not in _SESSIONS:
-        name, stem, prepare = CASES[case]
-        path = FILES[name]
-        ideal_format, other = _formats(case)
-        violating = []
-        with pytest.MonkeyPatch.context() as mp:
-            ideal, _ = run_scripted(mp, tmp_path_factory.mktemp(f"{case}-ideal"), ideal_format,
-                                    AGENTS / f"{stem}-ideal.yaml", scenario=path, prepare=prepare)
-            for n, agent in enumerate(sorted(AGENTS.glob(f"{stem}-violating*.yaml"))):
-                fmt = other if n % 2 == 0 else ideal_format
-                grade, _ = run_scripted(mp, tmp_path_factory.mktemp(f"{case}-violating{n}"), fmt, agent,
-                                        scenario=path, prepare=prepare, variables=violating_vars())
-                expected = yaml.safe_load(agent.read_text(encoding="utf-8"))["expected_failures"]
-                violating.append((agent, grade, expected))
-        _SESSIONS[case] = Sessions(load_scenario(path), ideal, violating)
-    return _SESSIONS[case]
 
 
 def _deciding(scenario: Scenario) -> list[str]:

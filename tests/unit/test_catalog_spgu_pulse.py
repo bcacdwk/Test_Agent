@@ -17,9 +17,9 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import ChannelBinding
 from b1500_test_agent.models.routing import SELECTOR_SETTLE_S, Route
 from b1500_test_agent.models.station import StationProfile
-from tests.sim.helpers import REPO_ROOT
-from tests.sim.selector_helpers import SEL1, SEL2, recorded_station
-from tests.unit.helpers import VALIDATED
+from tests.support.repo import VALIDATED
+from tests.support.scenarios import REPO_ROOT
+from tests.support.selector_wiring import SEL1, SEL2, recorded_station
 
 pytestmark = pytest.mark.spgu
 

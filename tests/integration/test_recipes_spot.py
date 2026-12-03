@@ -21,7 +21,7 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.transport.sim.units.core import NOISE_MULTIPLIERS
-from tests.integration.helpers import REPO_ROOT, World, plan, run
+from tests.support.world import REPO_ROOT, World, plan, run
 
 pytestmark = pytest.mark.smu
 

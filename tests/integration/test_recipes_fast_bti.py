@@ -33,10 +33,9 @@ from b1500_test_agent.catalog.kinds.stress_wgfmu import WgfmuStressProgram
 from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.abort import AbortFile
-from tests.integration.async_helpers import assert_async_invariant, partial_rows, progress_of, run_events
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.test_async_cancel import abort_at
-from tests.integration.test_recipes_sampling import run_request
+from tests.support.async_runs import abort_at, assert_async_invariant, partial_rows, progress_of, run_events
+from tests.support.sampling import run_request
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.wgfmu
 

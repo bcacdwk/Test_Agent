@@ -28,7 +28,7 @@ from b1500_test_agent.analysis.dataset import parse_value_column, row_reasons, t
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity, TrustPolicy
 from b1500_test_agent.paths import ENV_DATA_DIR
-from tests.unit.analysis_helpers import RUN_ID, VD, append_index, idvg_table, linear_region_id, manifest, write_run
+from tests.support.analysis_data import RUN_ID, VD, append_index, idvg_table, linear_region_id, manifest, write_run
 
 VG = np.linspace(-1.0, 3.0, 11)
 

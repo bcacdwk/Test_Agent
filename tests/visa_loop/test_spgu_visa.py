@@ -14,11 +14,9 @@ from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.sim import SpguNoStop
 from b1500_test_agent.models.sources import pulse_envelope
 from b1500_test_agent.models.spgu import AlwgChannel, AlwgPattern, AlwgProgram, AlwgVector, SpguProgram
-from tests.sim.spgu_helpers import fefet_on_spgu
-from tests.unit.test_driver_spgu_ops import LWP_B_SETUP
-from tests.unit.test_models_spgu import lwp_config_b
-from tests.visa_loop.loop import LoopBus
-from tests.visa_loop.test_faults_visa import visa_harness
+from tests.support.fake_visa import LoopBus
+from tests.support.spgu import LWP_B_SETUP, fefet_on_spgu, lwp_config_b
+from tests.support.visa_world import visa_harness
 
 pytestmark = pytest.mark.spgu
 

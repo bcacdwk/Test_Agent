@@ -15,7 +15,7 @@ import yaml
 
 from b1500_test_agent.deploy import budget
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET
-from tests.integration.helpers import REPO_ROOT, World, plan, run
+from tests.support.world import REPO_ROOT, World, plan, run
 
 CASES = [
     ("resistor_100k", {"recipe_id": "basic.contact_resistor", "pin_map": "resistor-2t",

@@ -12,7 +12,7 @@ import yaml
 
 from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.registry import RecipeRegistry, UnknownRecipeError
-from tests.unit.helpers import REPO_ROOT, VALIDATED
+from tests.support.repo import REPO_ROOT, VALIDATED
 
 RECIPES = REPO_ROOT / "recipes"
 CORRECTION_RECIPES = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short", "cmu.correction_load")

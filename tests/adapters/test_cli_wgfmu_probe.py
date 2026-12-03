@@ -13,8 +13,8 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.models.bringup import ProbeReport
-from tests.adapters.test_cli_bootstrap import plain
-from tests.integration.helpers import World
+from tests.support.cli_text import plain
+from tests.support.world import World
 
 pytestmark = pytest.mark.wgfmu
 

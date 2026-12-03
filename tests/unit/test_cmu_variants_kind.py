@@ -27,9 +27,9 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules import RulesEngine
-from tests.sim.helpers import initial_settings
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0
+from tests.support.plans import T0
+from tests.support.repo import REPO_ROOT
+from tests.support.scenarios import initial_settings
 
 pytestmark = pytest.mark.cmu
 

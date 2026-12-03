@@ -1,6 +1,6 @@
 """Helpers for the ``pulse_read`` tests (WP9.4): the card example requests, the test-only SMU-pulse recipe
 (``tests/fixtures/recipes/generic/smu_pulse_read.yaml``), plans compiled against the committed config, a transaction
-harness on ``fefet_lab`` with the recorded selectors (``selector_helpers.SELECTORS``) and the FeFET model truth."""
+harness on ``fefet_lab`` with the recorded selectors (``selector_wiring.SELECTORS``) and the FeFET model truth."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
-from tests.safety.helpers import Harness, HookTransport
-from tests.sim.helpers import REPO_ROOT, load_scenario
-from tests.sim.spgu_pulse_helpers import pulse_harness, repo_bundle
-from tests.unit.rules_factory import T0
+from tests.support.plans import T0
+from tests.support.safety_harness import Harness, HookTransport
+from tests.support.scenarios import REPO_ROOT, load_scenario
+from tests.support.spgu_pulse import pulse_harness, repo_bundle
 
 SCENARIO = "fefet_lab"
 FIXTURE_RECIPE = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic" / "smu_pulse_read.yaml"

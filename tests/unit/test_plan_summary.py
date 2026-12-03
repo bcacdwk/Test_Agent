@@ -19,7 +19,7 @@ from b1500_test_agent.models.plan import (
     RuleFinding,
 )
 from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, _amps, _channels, _volts, plan_summary, with_rules
-from tests.unit.rules_factory import (
+from tests.support.plans import (
     FORCE,
     IDVD,
     SYSTEM,

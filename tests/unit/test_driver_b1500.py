@@ -10,8 +10,8 @@ from b1500_test_agent.driver.errors import DriverError, DriverStateError, FlexPa
 from b1500_test_agent.driver.guard import OutputGuard
 from b1500_test_agent.models.measurement import Integration, SweepTiming
 from b1500_test_agent.models.station import InstrumentError
+from tests.support.flex_fixtures import all_fixtures
 from tests.unit.driver_helpers import ReadTimeout, SpyTransport, envelope
-from tests.unit.flex_fixtures import all_fixtures
 
 ENV = envelope(ch1=(3.0, 1e-6), ch3=(0.1, 1e-3))
 STAIRCASE = next(f for f in all_fixtures("fmt1") if f.name == "fmt1_staircase_two_channels_compliance.txt")

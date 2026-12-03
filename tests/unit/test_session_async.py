@@ -25,7 +25,7 @@ from b1500_test_agent.session import (
 )
 from b1500_test_agent.session.abort import CORRUPT_ID
 from b1500_test_agent.session.runner import last_values
-from tests.safety.helpers import DRAIN, GATE, make_harness
+from tests.support.safety_harness import DRAIN, GATE, make_harness
 
 RUN = "S20261118T010203Z-abcd"
 RESOURCE = "SIM::nmos_basic"
@@ -275,7 +275,7 @@ def test_transaction_checkpoint_and_auto_calibration_restore(tmp_path: Path) -> 
 
 
 def test_a_cancel_inside_a_transaction_still_runs_the_verified_cleanup(tmp_path: Path) -> None:
-    from tests.safety.helpers import ENVELOPE
+    from tests.support.safety_harness import ENVELOPE
 
     h = make_harness(tmp_path)
     watch = AbortWatch(AbortFile(tmp_path, RESOURCE), run_id=RUN)

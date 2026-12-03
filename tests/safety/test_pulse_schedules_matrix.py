@@ -28,14 +28,8 @@ import pytest
 from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.session import Transaction
-from tests.safety.test_pulse_read_matrix import (
-    FAULTS,
-    LeaveRunning,
-    PulseReadHook,
-    assert_pulse_read_invariant,
-    case_of,
-)
-from tests.sim.pulse_read_helpers import BASE, pr_harness, pr_plan
+from tests.support.pulse_read import BASE, pr_harness, pr_plan
+from tests.support.pulse_read_matrix import FAULTS, LeaveRunning, PulseReadHook, assert_pulse_read_invariant, case_of
 
 pytestmark = pytest.mark.spgu
 

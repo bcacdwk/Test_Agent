@@ -10,7 +10,7 @@ import yaml
 
 from b1500_test_agent.models.routing import SwitchSpec
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import REPO_ROOT
+from tests.support.scenarios import REPO_ROOT
 
 GATE_SMU, DRAIN_SMU, PGU = 3, 4, 101
 

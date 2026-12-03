@@ -28,9 +28,9 @@ from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.session import InstrumentLock
 from b1500_test_agent.transport.sim import sim_state_file
 from b1500_test_agent.transport.sim.state import load_state_file
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import REPO_ROOT, VisaWorld
-from tests.visa_loop.loop import DEFAULT_RESOURCE
+from tests.support.fake_visa import DEFAULT_RESOURCE
+from tests.support.visa_world import REPO_ROOT, VisaWorld
+from tests.support.world import make_world
 
 TIMEOUT_S = 120.0
 IDVG = {"recipe_id": "mosfet.idvg", "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}

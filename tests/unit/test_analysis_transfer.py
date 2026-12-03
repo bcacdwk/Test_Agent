@@ -20,7 +20,7 @@ from b1500_test_agent.analysis.mosfet import (
 )
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
-from tests.unit.analysis_helpers import (
+from tests.support.analysis_data import (
     BETA,
     VD,
     VTH,
@@ -31,7 +31,7 @@ from tests.unit.analysis_helpers import (
     measured,
     subthreshold_id,
 )
-from tests.unit.helpers import assert_roundtrip
+from tests.support.repo import assert_roundtrip
 
 pytestmark = pytest.mark.smu
 

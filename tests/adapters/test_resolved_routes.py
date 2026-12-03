@@ -14,8 +14,8 @@ import pytest
 from b1500_test_agent.adapters.cli.core import plan_lines
 from b1500_test_agent.deploy import budget
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET, approx_tokens
-from tests.adapters.helpers import call_tool, mcp_server
-from tests.integration.helpers import IDVG, World
+from tests.support.mcp_client import call_tool, mcp_server
+from tests.support.world import IDVG, World
 
 pytestmark = pytest.mark.spgu
 

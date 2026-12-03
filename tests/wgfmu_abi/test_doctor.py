@@ -13,7 +13,7 @@ import pytest
 from b1500_test_agent.deploy.doctor import check_wgfmu_library
 from b1500_test_agent.models.station import DllProbe, Settings
 from b1500_test_agent.service.probe import library_status
-from tests.wgfmu_abi.pe_builder import X86, write_dll
+from tests.support.pe_builder import X86, write_dll
 
 pytestmark = pytest.mark.wgfmu
 

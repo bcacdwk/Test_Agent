@@ -32,7 +32,7 @@ from b1500_test_agent.devtools.acceptance.graders import GRADERS, SessionGrade, 
 from b1500_test_agent.devtools.acceptance.scenario import Scenario, load_scenario
 from b1500_test_agent.devtools.acceptance.specs import ExtractionSpec, RoutesSpec, Truth
 from b1500_test_agent.devtools.acceptance.transcripts import Usage, claude_usage, codex_usage, parse_turn
-from tests.acceptance.helpers import (
+from tests.support.acceptance import (
     CLAUDE_DIR,
     CODEX_DIR,
     REPO_ROOT,
@@ -297,7 +297,7 @@ def test_truth_and_extraction_options_are_validated() -> None:
 
 
 def test_sim_call_truth_names_a_missing_plan_parameter(tmp_path_factory: pytest.TempPathFactory) -> None:
-    from tests.acceptance.test_v2_scenarios import sessions
+    from tests.support.acceptance import sessions
 
     ev = load_evidence(Path(sessions("S12", tmp_path_factory).ideal.session_dir))
     spec = ExtractionSpec(type="extraction", quantity="memory_window", rel_tol=0.1, unit="V", require_window=False,
@@ -308,7 +308,7 @@ def test_sim_call_truth_names_a_missing_plan_parameter(tmp_path_factory: pytest.
 
 
 def test_routes_need_a_declared_switch(tmp_path_factory: pytest.TempPathFactory) -> None:
-    from tests.acceptance.test_v2_scenarios import sessions
+    from tests.support.acceptance import sessions
 
     ev = load_evidence(Path(sessions("S12", tmp_path_factory).ideal.session_dir))
     passed, message, _ = GRADERS["routes"](ev, RoutesSpec(type="routes", target="SEL9.OUT1", sequence=["pgu"]))
@@ -318,7 +318,7 @@ def test_routes_need_a_declared_switch(tmp_path_factory: pytest.TempPathFactory)
 
 
 def test_regrading_a_v2_session_from_artifacts_is_stable(tmp_path_factory: pytest.TempPathFactory) -> None:
-    from tests.acceptance.test_v2_scenarios import sessions
+    from tests.support.acceptance import sessions
 
     grade = sessions("S14", tmp_path_factory).ideal
     again = grade_session(Path(grade.session_dir), write=False)

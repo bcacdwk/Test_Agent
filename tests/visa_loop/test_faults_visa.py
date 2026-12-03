@@ -1,11 +1,11 @@
 """Transaction safety over the real ``VisaTransport`` (blueprint 2.4 cleanup, v2 2.4 bus lifecycle, 8.1 safety).
 
-The v1 safety matrix runs on ``SimTransport``; here the same staircase body (``tests.safety.helpers.acquire``) runs
-through a ``Session`` on backend visa over the visa-loop, so the VISA error translation (VI_ERROR_TMO ->
+The v1 safety matrix runs on ``SimTransport``; here the same staircase body (``tests.support.safety_harness.acquire``)
+runs through a ``Session`` on backend visa over the visa-loop, so the VISA error translation (VI_ERROR_TMO ->
 ``TransportTimeout``, VI_ERROR_CONN_LOST -> ``TransportError``, a refused lock -> ``BusLocked``) is what feeds the
 cleanup: ``AB`` for a hung measurement, device clear and one retry after a failed step, ``LOP?`` verification, the
-fault latch when nothing can be verified. Every case asserts the global invariant and that the bus is closed and
-its lock free afterwards.
+fault latch when nothing can be verified. Every case asserts the global invariant and that the bus is closed and its
+lock free afterwards.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -26,37 +25,13 @@ from b1500_test_agent.models.sim import (
     SimFault,
     TimeoutFault,
 )
-from b1500_test_agent.models.station import Settings
-from b1500_test_agent.session import CleanupUnverified, Session
+from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.session.inflight import marker_files
-from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.base import BusLocked, TransportError, TransportTimeout
-from b1500_test_agent.transport.factory import make_bus
-from tests.safety.helpers import Harness, MemoryRun, acquire, assert_global_invariant
-from tests.sim.helpers import load_scenario, noiseless
-from tests.visa_loop.loop import LoopBus
-
-
-class InjectHook:
-    """The hook ``acquire`` fires (``configure`` after the drain bias, before the sweep): injects ``faults`` then."""
-
-    def __init__(self, bus: LoopBus) -> None:
-        self.bus = bus
-        self.at_configure: list[SimFault] = []
-
-    def fire(self, moment: str) -> None:
-        if moment == "configure":
-            for fault in self.at_configure:
-                self.bus.inject(fault)
-
-
-def visa_harness(state_dir: Path, bus: LoopBus) -> Harness:
-    settings = Settings.model_validate({"backend": "visa", "visa": {"timeout_ms": 1000, "lock_timeout_ms": 200}})
-    daily = MemoryAuditSink()
-    session = Session(settings, lambda: make_bus(settings, daily, rm_factory=bus.manager), daily,
-                      state_dir=state_dir)
-    return Harness(session=session, sim=SimpleNamespace(instrument=bus.instrument),  # type: ignore[arg-type]
-                   hook=InjectHook(bus), daily=daily, run=MemoryRun(), state_dir=state_dir)  # type: ignore[arg-type]
+from tests.support.fake_visa import LoopBus
+from tests.support.safety_harness import Harness, MemoryRun, acquire, assert_global_invariant
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.visa_world import visa_harness
 
 
 @dataclass(frozen=True)

@@ -32,9 +32,8 @@ from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.models.sim import Slow
-from tests.visa_loop.helpers import VisaWorld
-from tests.visa_loop.test_cv_visa import scuu_station
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.visa_world import VisaWorld, scuu_station
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.smu
 

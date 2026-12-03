@@ -9,8 +9,8 @@ from b1500_test_agent.analysis import MIN_SNR, RunData, assess_quality, noise_si
 from b1500_test_agent.analysis.quality import not_estimable
 from b1500_test_agent.models.analysis import TrustPolicy
 from b1500_test_agent.models.recipe import QualityCriteria
-from tests.unit.analysis_helpers import idvg_table, linear_region_id, manifest, measured
-from tests.unit.helpers import assert_roundtrip
+from tests.support.analysis_data import idvg_table, linear_region_id, manifest, measured
+from tests.support.repo import assert_roundtrip
 
 VG = np.linspace(-1.0, 3.0, 101)
 

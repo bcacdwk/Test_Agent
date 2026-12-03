@@ -27,9 +27,9 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.recipe import RoleSpec
 from b1500_test_agent.models.sources import source_plan
 from b1500_test_agent.models.spgu import spgu_programs
-from tests.sim.helpers import initial_settings
-from tests.sim.pulse_read_helpers import PROGRAM_READ, SMU_PULSE_READ, WRITE_READ, pr_plan, registry
-from tests.sim.spgu_pulse_helpers import repo_bundle
+from tests.support.pulse_read import PROGRAM_READ, SMU_PULSE_READ, WRITE_READ, pr_plan, registry
+from tests.support.scenarios import initial_settings
+from tests.support.spgu_pulse import repo_bundle
 
 pytestmark = pytest.mark.spgu
 

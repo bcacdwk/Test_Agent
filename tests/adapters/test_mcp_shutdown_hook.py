@@ -29,7 +29,7 @@ import pytest
 from b1500_test_agent.adapters.mcp_server import create_server, shutdown_hook
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.session import RunJob
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     SCENARIO,
     assert_async_invariant,
@@ -39,7 +39,7 @@ from tests.integration.async_helpers import (
     partial_rows,
     timed_world,
 )
-from tests.integration.helpers import REPO_ROOT, World, abort_file, abort_files
+from tests.support.world import REPO_ROOT, World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
 HOOK_WAIT_S = 10.0
@@ -127,8 +127,8 @@ CHILD = textwrap.dedent('''
     sys.path.insert(0, sys.argv[1])
     from b1500_test_agent.adapters.mcp_server import install_shutdown_hooks
     from b1500_test_agent.session import Transaction
-    from tests.integration.async_helpers import IDVD_LONG, timed_world
-    from tests.integration.helpers import make_world
+    from tests.support.async_runs import IDVD_LONG, timed_world
+    from tests.support.world import make_world
 
     original = Transaction.checkpoint
 

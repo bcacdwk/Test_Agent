@@ -10,7 +10,7 @@ Scanned: every ``*.py`` under ``src/``, ``scripts/`` and ``tests/``. Flagged out
   ``PyDLL``, ``LoadLibrary``, ``LoadLibraryEx``...): nothing else may load a DLL.
 
 Mentions in strings and docstrings (messages, the S18 grader's patterns) are not code and are not flagged. The test
-suite's fake library (``tests/wgfmu_abi/fake_lib.py``) uses the ctypes objects the binding hands it through their own
+suite's fake library (``tests/support/fake_wgfmu.py``) uses the ctypes objects the binding hands it through their own
 methods and needs no import; ``numpy.ctypeslib`` is numpy's, not an import of ``ctypes``.
 """
 

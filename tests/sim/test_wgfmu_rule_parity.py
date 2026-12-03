@@ -25,32 +25,18 @@ import pytest
 
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
 from b1500_test_agent.driver.wgfmu import WgfmuDriver
-from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope, WaveformLimits
+from b1500_test_agent.models.plan import CompiledEnvelope
 from b1500_test_agent.models.sources import WaveformProgram
 from b1500_test_agent.transport.sim import wgfmu as sim_wgfmu
 from b1500_test_agent.transport.sim import wgfmu_checks
 from b1500_test_agent.transport.sim.wgfmu_checks import FIRMWARE_CODES
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.wgfmu_helpers import BOTTOM, TOP, wg_scenario
-from tests.sim.wgfmu_examples import ADDRESS, station
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import engine
-from tests.unit.rules_factory_v2 import RSU201, RSU202, lab_station, wave
+from tests.support import plans as v2
+from tests.support.plans import engine, lab_station, wave
+from tests.support.wgfmu_examples import ADDRESS, station
+from tests.support.wgfmu_harness import BOTTOM, WIDE_ENVELOPE, WIDEST_ENVELOPE, wg_scenario
 
 pytestmark = pytest.mark.wgfmu
-
-
-def envelope(limits: WaveformLimits) -> CompiledEnvelope:
-    return CompiledEnvelope(
-        channels={ch: ChannelEnvelope(role=role, max_abs_v=10.0, max_abs_i=None, function="wgfmu")
-                  for ch, role in ((TOP, "top"), (BOTTOM, "bottom"))},
-        routes=frozenset({RSU201, RSU202}), waveform={TOP: limits, BOTTOM: limits})
-
-
-WIDE_ENVELOPE = envelope(WaveformLimits(max_vectors=10_000, max_points=4_000_000, total_time_s=10.0))
-WIDEST_ENVELOPE = envelope(WaveformLimits(max_vectors=10_000, max_points=10_000_000, total_time_s=1e7))
-"""The code cases' envelope: wide enough that the library's limit is reached before the guard's (more than 4,000,000
-values, a 2^40 count, an 11,000 s vector)."""
 
 
 def put(path: tuple[Any, ...], value: Any) -> Callable[[dict[str, Any]], None]:
@@ -151,7 +137,7 @@ CASES: dict[str, Callable[[dict[str, Any]], None] | None] = {
     "off_grid_vector": put(("patterns", "drive", "vectors", 3), [1.0015e-6, 0.0]),
     "off_grid_event_time": event(0, t=5e-9, points=300),
 }
-"""Program edits of ``rules_factory_v2.wave`` (201 drives and measures its voltage, 202 holds 0 V and measures its
+"""Program edits of ``plans.wave`` (201 drives and measures its voltage, 202 holds 0 V and measures its
 current; the averaging-change and overlap cases are R3 review repros B and C on the 4 us ``sense`` pattern)."""
 
 CODE_CASES: dict[int, tuple[str, str]] = {

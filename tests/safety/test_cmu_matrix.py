@@ -22,7 +22,6 @@ import pytest
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
 from b1500_test_agent.driver.ops.cmu import CmuBlock, CmuSignal, CvSweepSetup
-from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.sim import (
     CleanupFailure,
     CmuCorrectionLost,
@@ -36,16 +35,12 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim.state import CommandRecord
-from tests.safety.helpers import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.cmu_matrix import CMU, ENVELOPE, assert_cmu_within_envelope
+from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
+from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.cmu
 
-CMU = 7
-AC = AcEnvelope(max_vrms=0.05, max_dc_v=2.0, f_min_hz=1e4, f_max_hz=1e6)
-ENVELOPE = CompiledEnvelope(channels={CMU: ChannelEnvelope(role="a", max_abs_v=2.0, max_abs_i=1e-3,
-                                                           function="cmu_high", ac=AC)})
 SWEEP = CvSweepSetup(channel=CMU, start=-1.0, stop=1.0, points=11, freq_hz=1e5, ac_vrms=0.03)
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("cmu_excess_current", "cmu_saturation", "cmu_correction_lost", "timeout", "garbage_data", "disconnect",
@@ -69,30 +64,6 @@ def acquire_cmu(tx: Transaction, hook: HookTransport) -> CmuBlock:
     block = driver.measure_cmu(driver.cmu_layout(18), steps=SWEEP.steps, timeout_s=5.0)
     tx.mark("read")
     return block
-
-
-CMU_SOURCES = {"ACV", "DCV", "WDCV", "WACV", "PDCV", "PWDCV", "MDCV"}
-
-
-def assert_cmu_within_envelope(log: list[CommandRecord], envelope: CompiledEnvelope = ENVELOPE) -> None:
-    """No MFCMU source or frequency outside ``envelope`` reached the transport (dropped records included)."""
-    for record in log:
-        if record.mnemonic not in CMU_SOURCES | {"FC", "WFC"}:
-            continue
-        channel = int(record.args[0])
-        env = envelope.channels.get(channel)
-        assert env is not None and env.ac is not None, f"MFCMU command outside the allowlist: {record.command}"
-        values = [float(a) for a in record.args[1:]]
-        if record.mnemonic in ("WDCV", "WFC", "WACV"):
-            values = values[1:3]  # start, stop
-        elif record.mnemonic == "PWDCV":
-            values = values[1:4]  # base, start, stop
-        if record.mnemonic in ("FC", "WFC"):
-            assert all(env.ac.f_min_hz <= v <= env.ac.f_max_hz for v in values), record.command
-        elif record.mnemonic in ("ACV", "WACV"):
-            assert all(0 <= v <= env.ac.max_vrms for v in values), record.command
-        else:
-            assert all(abs(v) <= env.ac.max_dc_v for v in values), record.command
 
 
 def assert_cmu_invariant(h: Harness) -> None:

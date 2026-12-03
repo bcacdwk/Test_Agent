@@ -24,7 +24,7 @@ from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.sim import DielectricParams
 from b1500_test_agent.transport.sim.devices.dielectric import DielectricDevice
-from tests.unit.analysis_helpers import manifest
+from tests.support.analysis_data import manifest
 
 pytestmark = pytest.mark.smu
 

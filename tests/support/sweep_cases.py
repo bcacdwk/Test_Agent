@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 CASES: list[dict[str, Any]] = [
     {"recipe_id": "basic.iv_force_i", "scenario": "diode_basic", "source": "card diode-iv",

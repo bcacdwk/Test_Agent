@@ -26,18 +26,8 @@ from b1500_test_agent.models.plan import RuleFinding
 from b1500_test_agent.models.policy import DutProfile, DutTerminal, TerminalAc, TerminalPair, TerminalPulse
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import PulseTrain
-from tests.unit.rules_factory import (
+from tests.support.plans import (
     IDVG,
-    context,
-    dut,
-    engine,
-    example_station,
-    pin_map,
-    pin_map_exact,
-    recipe,
-    station,
-)
-from tests.unit.rules_factory_v2 import (
     IRANGE_REC,
     MOSCAP,
     NMOS_GATE,
@@ -46,10 +36,18 @@ from tests.unit.rules_factory_v2 import (
     SEL1_SMU,
     TRAIN,
     WG_REC,
+    context,
     cv,
+    dut,
+    engine,
+    example_station,
     lab_station,
+    pin_map,
+    pin_map_exact,
+    recipe,
     smu_pulse,
     spgu,
+    station,
     terminal,
     wgfmu,
 )

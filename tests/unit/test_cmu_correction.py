@@ -20,8 +20,7 @@ from b1500_test_agent.catalog.kinds.cmu_correction import (
     live_after,
     same_frequencies,
 )
-from b1500_test_agent.catalog.planner import Planner, bind_roles
-from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.catalog.planner import bind_roles
 from b1500_test_agent.catalog.schema import CompileError, RawAcquisition
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver, CmuSignal
@@ -29,7 +28,7 @@ from b1500_test_agent.driver.cmu_data import parse_corrl_count, parse_corrl_freq
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import OutputGuard
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope, PlanRequest
+from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.recipe import RoleSpec, side_terminals
 from b1500_test_agent.models.run import CleanupReport, CleanupStep
 from b1500_test_agent.models.station import (
@@ -44,27 +43,19 @@ from b1500_test_agent.models.station import (
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP, correction_next_steps
 from b1500_test_agent.service.status import freshness_text
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import initial_settings, load_scenario, noiseless
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map_exact
+from tests.support import plans as v2
+from tests.support.cmu_correction import CAP, REGISTRY, plan
+from tests.support.plans import T0, dut, engine, example_station, pin_map_exact
+from tests.support.scenarios import initial_settings, load_scenario, noiseless
 
 pytestmark = pytest.mark.cmu
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 KIND = CmuCorrectionKind()
 CMU = 7
-CAP = pin_map_exact("capacitor-cmu", {"a": "7H", "b": "7L"})
 MOSCAP = pin_map_exact("moscap-cmu", {"gate": "7H", "bulk": "7L"})
 IDN = "Keysight Technologies,B1500A,SIM0000001,A.06.01.2024.0101"
 SHA = "a" * 64
-
-
-def plan(recipe_id: str, pin_map=CAP, dut_profile: str | None = None, duts=(), station=None, **params):
-    cfg = bundle(pin_maps=[pin_map], duts=list(duts), station_profile=station)
-    req = PlanRequest.model_validate({"recipe_id": recipe_id, "pin_map": pin_map.name, "dut_profile": dut_profile,
-                                      "params": params})
-    return Planner(REGISTRY, clock=lambda: T0).plan(req, cfg, engine(cfg))
 
 
 def sim_driver(envelope: CompiledEnvelope) -> tuple[B1500Driver, SimTransport]:

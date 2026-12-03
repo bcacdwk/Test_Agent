@@ -2,9 +2,11 @@
 
 Every test of this suite whose name says it runs a recipe ``..._on_backend_visa...`` is parametrized over its cases
 (a ``case`` dict with ``recipe_id``, ``scenario`` and ``request``, or a ``recipe_id`` whose case is a module-level
-dict of the same module). ``collect_cases`` reads those parametrizations from the imported test modules, so the
-registry coverage (``test_registry_coverage``) and the refusal check (``tests/safety/test_refusals_open_no_bus``)
-see exactly the cases the suite runs; nothing is listed by hand.
+dict of the same module). ``collect_cases`` imports the suite's test modules (``tests/visa_loop/test_*.py``) and
+reads those parametrizations, so the registry coverage (``test_registry_coverage``) and the refusal check
+(``tests/safety/test_refusals_open_no_bus``) see exactly the cases the suite runs; nothing is listed by hand. It is
+the one place a test module is read as data, by name at run time; no test imports another test module
+(``tests/unit/test_test_imports.py``).
 
 ``prepare`` applies the per-family configuration the suite's tests write before such a run (recorded selector wiring,
 SCUU recorded present, the load standard, extra local files; the RSU "From SMU" inputs as the scenario cables them,
@@ -23,7 +25,12 @@ from typing import Any
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.service import B1500Service
+from tests.support.selector_wiring import recorded_station
+from tests.support.visa_world import REPO_ROOT, scuu_station, with_load_standard
+from tests.support.visa_world import correct as run_corrections
 
+VISA_LOOP_DIR = Path(__file__).resolve().parents[1] / "visa_loop"
+"""The visa-loop suite whose run tests the cases are read from."""
 RUN_TEST_MARK = "_on_backend_visa"
 """The name part of every test that runs recipes on backend visa through ``VisaTransport``."""
 
@@ -79,7 +86,7 @@ def _module_case(module: Any, recipe_id: str) -> dict[str, Any] | None:
 def collect_cases() -> tuple[VisaCase, ...]:
     """Every recipe case of every visa-loop run test (module docstring), in module order."""
     found: list[VisaCase] = []
-    for path in sorted(Path(__file__).parent.glob("test_*.py")):
+    for path in sorted(VISA_LOOP_DIR.glob("test_*.py")):
         module = importlib.import_module(f"tests.visa_loop.{path.stem}")
         for name, function in vars(module).items():
             if not (name.startswith("test_") and RUN_TEST_MARK in name and callable(function)):
@@ -108,10 +115,6 @@ def case_of(recipe_id: str) -> VisaCase:
 
 def prepare(world: Any, recipe: Recipe, case: dict[str, Any]) -> None:
     """Write the configuration the suite's tests write before running ``case`` (module docstring)."""
-    from tests.sim.selector_helpers import recorded_station
-    from tests.visa_loop.test_cmu_correction_visa import with_load_standard
-    from tests.visa_loop.test_cv_visa import scuu_station
-
     request = case.get("request", {})
     if request.get("pin_map") in SELECTOR_PIN_MAPS or recipe.id == "system.selector_check":
         world.write_local("station.yaml", recorded_station())
@@ -128,12 +131,8 @@ def prepare(world: Any, recipe: Recipe, case: dict[str, Any]) -> None:
 def correct(service: B1500Service, recipe: Recipe, case: dict[str, Any]) -> None:
     """Run the MFCMU corrections a ``cmu_measure`` plan needs (R-CORR-01), as the C-V tests do."""
     if recipe.kind == "cmu_measure":
-        from tests.visa_loop.test_cv_visa import correct as run_corrections
-
         run_corrections(service, case["request"]["pin_map"], case.get("corrections"))
 
 
 def registry() -> RecipeRegistry:
-    from tests.visa_loop.helpers import REPO_ROOT
-
     return RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)

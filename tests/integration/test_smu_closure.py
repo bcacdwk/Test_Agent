@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.smu
 

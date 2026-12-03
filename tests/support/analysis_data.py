@@ -1,9 +1,13 @@
-"""Fixture builders for the analysis tests: manifests, analytic MOSFET curves, tidy tables and run folders."""
+"""Fixture builders for the analysis tests: manifests, analytic MOSFET curves, tidy tables and run folders.
+
+Also MOSCAP C-V runs for the Dit methods (``hf_run``, ``qscv_run``) and large tables for the data contract
+(``big_table``)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +15,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from b1500_test_agent.analysis.dataset import (
     DATA_FILE,
@@ -33,7 +38,12 @@ from b1500_test_agent.models.plan import (
     PlanRequest,
     RulesReport,
 )
+from b1500_test_agent.models.policy import DutGeometry
+from b1500_test_agent.models.recipe import QualityCriteria
 from b1500_test_agent.models.run import ClientInfo, RunManifest
+from b1500_test_agent.models.sim import MoscapParams
+from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
+from tests.support.repo import REPO_ROOT
 
 T0 = datetime(2026, 11, 17, 6, 30, 12, tzinfo=UTC)
 SHA = "0" * 64
@@ -216,3 +226,67 @@ def output_family(vd: np.ndarray, vg_levels: Sequence[float], *, vth: float = 0.
         rows_vg += [vg] * len(vd)
         rows_id += list(np.where(vd < vov, triode, sat))
     return iv_table({"drain_V": rows_vd, "gate_V": rows_vg}, {"drain_I": rows_id})
+
+
+# -- MOSCAP C-V runs for the Dit methods -----------------------------------------------------------------------------
+
+
+CRITERIA = QualityCriteria(limited=[], untrusted=["U", "D", "V", "X", "C", "T", "F", "G", "S"])
+
+GEOMETRY = DutGeometry(area_um2=1.0e4, tox_nm=5.0)
+
+
+def device() -> MoscapDevice:
+    data = yaml.safe_load((REPO_ROOT / "config/sim/scenarios/moscap_dit.yaml").read_text(encoding="utf-8"))
+    return MoscapDevice("dut", MoscapParams(**data["models"]["dut"]["params"]))
+
+
+DEVICE = device()
+
+
+def run_data(table: pd.DataFrame, recipe_id: str, kind: str, *, geometry: DutGeometry | None = GEOMETRY,
+             run_id: str = "S20261124T000000Z-aaaa", params: dict[str, Quantity] | None = None) -> RunData:
+    m = manifest(run_id, recipe_id=recipe_id, kind=kind, params=params or {})
+    return RunData(manifest=m.model_copy(update={"dut_geometry": geometry}), table=with_trust(table, CRITERIA))
+
+
+def qscv_run(*, step: float = 0.05, status: list[str] | None = None, geometry: DutGeometry | None = GEOMETRY,
+             start: float = 2.0, stop: float = -2.5) -> RunData:
+    """The quasi-static curve the instrument returns: ``dQ/dV`` over each transition, at the step voltages."""
+    count = round(abs(stop - start) / step) - 1
+    v = start + math.copysign(step, stop - start) * np.arange(1, count + 1)
+    c = np.array([(DEVICE.charge(x + step / 2) - DEVICE.charge(x - step / 2)) / step for x in v])
+    table = pd.DataFrame({"step": range(len(v)), "dc_v": v, "gate_Cp": c, "gate_Cp_status": status or ["N"] * len(v),
+                          "gate_I": 1e-12 * v, "gate_I_status": "N"})
+    return run_data(table, "moscap.qscv", "smu_qscv", geometry=geometry, run_id="S20261124T000000Z-0001")
+
+
+def hf_run(freqs: list[float] = [1e6], *, geometry: DutGeometry | None = GEOMETRY,  # noqa: B006
+           v: np.ndarray | None = None, recipe_id: str = "moscap.cv") -> RunData:
+    """C-V (Cp-G) of the device in equilibrium at every frequency, series Rs removed."""
+    v = np.linspace(2.0, -2.5, 181) if v is None else v
+    rows: list[dict[str, Any]] = []
+    for f in freqs:
+        omega = 2 * math.pi * f
+        for x in v:
+            y = 1 / (1 / DEVICE._admittance(x, f, None, DEVICE.s_bt) - DEVICE.params.rs_ohm)
+            rows.append({"freq_hz": f, "ac_vrms": 0.03, "dc_v": float(x), "gate_Cp": y.imag / omega,
+                         "gate_Cp_status": "N", "gate_G": y.real, "gate_G_status": "N"})
+    table = pd.DataFrame(rows)
+    table.insert(0, "step", range(len(table)))
+    params = {"freqs_hz": Quantity(value=freqs, unit="Hz")}
+    return run_data(table, recipe_id, "cmu_measure", geometry=geometry, run_id="S20261124T000000Z-0002",
+                    params=params)
+
+
+# -- large tables for the data contract ------------------------------------------------------------------------------
+
+
+def big_table(n: int, *, seed: int = 7) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    status = np.where(rng.random(n) < 1e-3, "V", "N")
+    return with_trust(pd.DataFrame({
+        "step": np.arange(n), "t_s": np.arange(n) * 1e-7,
+        "event": np.where(np.arange(n) < n // 2, "meas_1", "meas_2"), "range": "1mA",
+        "drain_V": rng.normal(size=n), "drain_I": rng.normal(size=n) * 1e-6, "drain_I_status": status,
+    }))

@@ -23,30 +23,24 @@ import pytest
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.discovery import parse_spst
-from b1500_test_agent.driver.errors import parse_errx
 from b1500_test_agent.models.audit import BUS_EVENTS, TRANSPORT_EVENTS
-from b1500_test_agent.models.bringup import ProbeCheck, ProbeReport
+from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL
-from b1500_test_agent.service import B1500Admin, B1500Service
+from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.readonly import is_query
 from b1500_test_agent.transport.wgfmu.api import channel_ids_of
-from tests.hardware.support import audit_events_since
+from tests.hardware.support import (
+    answers,
+    audit_events_since,
+    check_error_queue_drained,
+    check_selector_outputs_at_rest,
+    line,
+)
 
 pytestmark = [pytest.mark.hardware, pytest.mark.hw_l0]
 
-SELECTOR_KIND = "selector_16440a"
 BASE_QUERIES = (flex.IDN_Q, flex.UNT_Q, flex.ERRX_Q, flex.STB_Q, flex.LOP_Q)
 """Queries every probe of a B1500A sends."""
-
-
-def line(report: ProbeReport, name: str) -> ProbeCheck:
-    found = [c for c in report.checks if c.name == name]
-    assert found, f"the probe has no '{name}' line; lines: {[c.name for c in report.checks]} ({report.message})"
-    return found[0]
-
-
-def answers(report: ProbeReport, cmd: str) -> list[str | None]:
-    return [e.resp for e in report.transcript if e.cmd == cmd]
 
 
 def installed_slots(report: ProbeReport, module_type: str) -> list[int]:
@@ -100,14 +94,7 @@ def test_installed_modules_equal_the_local_station_profile(probe_report: ProbeRe
 
 
 def test_error_queue_is_drained(probe_report: ProbeReport, hw_service: B1500Service) -> None:
-    check = line(probe_report, "error queue")
-    assert check.status in ("PASS", "WARN"), check
-    final = answers(probe_report, flex.ERRX_Q)[-1]
-    assert final is not None and parse_errx(final) is None, f"the last ERRX? answer is not empty: {final!r}"
-    if check.status == "WARN":  # errors left by an earlier client were drained; a second drain must find none
-        again = B1500Admin(hw_service).probe()
-        repeat = line(again, "error queue")
-        assert repeat.status == "PASS", f"errors appear again after a drain: {repeat.detail} (first: {check.detail})"
+    check_error_queue_drained(probe_report, hw_service)
 
 
 def test_status_byte_has_no_error_bit(probe_report: ProbeReport) -> None:
@@ -123,15 +110,7 @@ def test_every_output_switch_is_off(probe_report: ProbeReport) -> None:
 
 
 def test_selector_outputs_are_at_rest(probe_report: ProbeReport, hw_config: ConfigBundle) -> None:
-    check = line(probe_report, "selectors")
-    assert check.status in ("PASS", "INFO"), check  # WARN: an output is not in its rest state
-    if probe_report.switch_states is None:
-        return  # no selector declared, or selector control mode off (power-on state; outputs not readable)
-    rest = {f"{s.id}.{output}": s.rest for s in hw_config.station.switches if s.kind == SELECTOR_KIND
-            for output in s.ports}
-    assert probe_report.switch_states and set(probe_report.switch_states) <= set(rest)
-    assert all(state == rest[target] for target, state in probe_report.switch_states.items()), \
-        probe_report.switch_states
+    check_selector_outputs_at_rest(probe_report, hw_config)
 
 
 def test_spgu_output_is_idle(probe_report: ProbeReport) -> None:

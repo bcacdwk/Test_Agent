@@ -14,9 +14,8 @@ from b1500_test_agent.analysis import ANALYSIS_METHODS, RunData, load_run, run_m
 from b1500_test_agent.analysis.dit import dit_high_low
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.policy import DutGeometry
-from tests.integration.helpers import make_world
-from tests.unit.analysis_helpers import idvg_table, manifest, write_run
-from tests.unit.test_analysis_dit import CRITERIA, GEOMETRY, hf_run, qscv_run
+from tests.support.analysis_data import CRITERIA, GEOMETRY, hf_run, idvg_table, manifest, qscv_run, write_run
+from tests.support.world import make_world
 
 HW_RUN = "H20261124T000000Z-0002"
 

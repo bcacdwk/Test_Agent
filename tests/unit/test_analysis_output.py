@@ -9,7 +9,7 @@ import pytest
 from b1500_test_agent.analysis.mosfet import output_metrics
 from b1500_test_agent.analysis.registry import run_method
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import iv_table, output_family, run_of
+from tests.support.analysis_data import iv_table, output_family, run_of
 
 pytestmark = pytest.mark.smu
 

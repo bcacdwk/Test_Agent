@@ -18,7 +18,7 @@ from b1500_test_agent.analysis.pund import plot_pund, pund_polarization
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.policy import DutGeometry
 from b1500_test_agent.models.recipe import QualityCriteria
-from tests.unit.analysis_helpers import manifest
+from tests.support.analysis_data import manifest
 
 pytestmark = pytest.mark.wgfmu
 

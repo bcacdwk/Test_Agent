@@ -8,7 +8,7 @@ import statistics
 import pytest
 
 from b1500_test_agent.models.station import SimScenario
-from tests.sim.helpers import errx_all, resistor_scenario, run, scenario_with, values
+from tests.support.scenarios import errx_all, resistor_scenario, run, scenario_with, values
 
 # -- ADC / range -----------------------------------------------------------------------------------------------------
 

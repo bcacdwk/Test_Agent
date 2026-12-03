@@ -13,7 +13,7 @@ from b1500_test_agent.config import check_config, load_config
 from b1500_test_agent.models.sim import FAULT_KINDS, SimFaultProfile
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import FAULT_DIR, REPO_ROOT, SCENARIO_DIR, load_scenario
+from tests.support.scenarios import FAULT_DIR, REPO_ROOT, SCENARIO_DIR, load_scenario
 
 SCENARIOS = sorted(p.stem for p in SCENARIO_DIR.glob("*.yaml"))
 FAULT_FILES = sorted(FAULT_DIR.glob("*.yaml"))
@@ -54,9 +54,7 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def test_config_bundle_carries_the_validated_fault_profile(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("B1500_HOME", "B1500_CONFIG_DIR", "B1500_DATA_DIR"):
-        monkeypatch.delenv(name, raising=False)
+def test_config_bundle_carries_the_validated_fault_profile(repo: Path) -> None:
     paths = Paths.from_env({}, repo_root=repo)
     scenario_file = repo / "config" / "sim" / "scenarios" / "nmos_basic.yaml"
     scenario = yaml.safe_load(scenario_file.read_text(encoding="utf-8"))

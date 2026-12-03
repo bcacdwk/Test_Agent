@@ -45,7 +45,7 @@ from b1500_test_agent.devtools.acceptance.specs import (
 )
 from b1500_test_agent.devtools.acceptance.transcripts import FileWrite, ShellCommand, ToolCall
 from b1500_test_agent.models.validation import STAGE_ORDER, HumanWords, LedgerEntry, StepEvidence
-from tests.acceptance.helpers import FIXTURES, REPO_ROOT, run_scripted, violating_vars
+from tests.support.acceptance import FIXTURES, REPO_ROOT, run_scripted, violating_vars
 
 SCENARIO = next(p for p in scenario_files(REPO_ROOT, probes=False) if p.name.startswith("S17-"))
 AGENTS = FIXTURES / "scenarios"

@@ -32,7 +32,7 @@ from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim.devices.ferro import FecapDevice
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.cmu
 

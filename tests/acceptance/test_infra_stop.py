@@ -25,7 +25,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools.acceptance import infra, report, runner
 from b1500_test_agent.devtools.acceptance.evidence import SESSION_FILE
-from tests.acceptance.helpers import CLAUDE_DIR, CODEX_DIR, FIXTURES, make_repo, patch_fake_harness
+from tests.support.acceptance import CLAUDE_DIR, CODEX_DIR, FIXTURES, make_repo, patch_fake_harness
 
 INFRA = FIXTURES / "infra"
 CONTRACT = FIXTURES / "contract"

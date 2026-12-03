@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.visa_loop.helpers import (
+from tests.support.visa_world import (
     REPO_ROOT,
     ROUTE_CASES,
     VisaWorld,

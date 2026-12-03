@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import tomllib
@@ -26,12 +27,14 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.service import B1500Admin
 from tests.hardware import support
-from tests.hardware import test_probe as hw_probe
 from tests.hardware.rehearsal import REPO_ROOT, run_on_loop, run_suite
 from tests.hardware.support import ENV_HW, STAGE_IDS, hardware_gate, stage_marker, stage_marker_problems
-from tests.visa_loop.helpers import make_visa_world
+from tests.support.visa_world import make_visa_world
 
-PROBE_TESTS = {f"test_probe.py::{name}" for name in dir(hw_probe) if name.startswith("test_")}
+PROBE_TESTS = {f"test_probe.py::{node.name}" for node in
+               ast.parse(Path(__file__).with_name("test_probe.py").read_text(encoding="utf-8")).body
+               if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
+"""The probe tests (read from the module's source: a test module is never imported by another one)."""
 RECORD_TESTS = {f"test_records.py::test_stage_records[{stage}]" for stage in STAGE_IDS} | {
     "test_records.py::test_every_record_file_belongs_to_a_stage"}
 NODE = re.compile(r"^tests/hardware/(test_\w+\.py::\S+)$", re.MULTILINE)
@@ -236,7 +239,7 @@ def test_an_error_queue_left_by_another_client_is_drained_and_probed_again(tmp_p
         service = world.service(bus)
         report = B1500Admin(service).probe()
         assert {c.name: c.status for c in report.checks}["error queue"] == "WARN"
-        hw_probe.test_error_queue_is_drained(report, service)  # drains, probes again, finds the queue empty
+        support.check_error_queue_drained(report, service)  # drains, probes again, finds the queue empty
         assert len(list((world.root / "work" / "bringup").glob("probe-*.json"))) == 2
     finally:
         world.close()
@@ -251,7 +254,7 @@ def test_selector_outputs_read_back_at_rest_pass(tmp_path: Path) -> None:
         report = B1500Admin(service).probe()
         assert report.switch_states == {"SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open",
                                         "SEL2.OUT2": "open"}
-        hw_probe.test_selector_outputs_are_at_rest(report, service.config.get())
+        support.check_selector_outputs_at_rest(report, service.config.get())
         station = yaml.safe_load((world.local / "station.yaml").read_text(encoding="utf-8"))
         assert {s["id"] for s in station["switches"] if s["kind"] == "selector_16440a"} == {"SEL1", "SEL2"}
     finally:

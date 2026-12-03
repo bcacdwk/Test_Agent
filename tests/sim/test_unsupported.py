@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from b1500_test_agent.transport.sim import flex
-from tests.sim.helpers import errx_all, run
+from tests.support.scenarios import errx_all, run
 
 
 @pytest.mark.parametrize(

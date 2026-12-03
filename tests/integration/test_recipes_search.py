@@ -25,7 +25,7 @@ from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.models.plan import PlanRequest
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.integration.helpers import World
+from tests.support.world import World
 
 pytestmark = pytest.mark.smu
 

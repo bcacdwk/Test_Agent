@@ -24,18 +24,17 @@ from b1500_test_agent.analysis import load_run
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.models.sim import MoscapParams, MosfetParams
+from b1500_test_agent.models.sim import MosfetParams
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
-from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
 from b1500_test_agent.transport.sim.devices.mosfet import Mosfet
 from b1500_test_agent.transport.sim.units.cmu_engine import AC_QUADRATURE
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.moscap import MOSCAP, moscap_truth, scenario, value
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.cmu
 
 CORRECTIONS = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")
-MOSCAP = {"recipe_id": "moscap.cv", "pin_map": "moscap-cmu", "dut_profile": "moscap-generic"}
 SPLIT = {"pin_map": "mosfet-split-cv", "dut_profile": "nmos-cv"}
 SPOT = {"recipe_id": "cmu.spot", "pin_map": "capacitor-cmu", "dut_profile": "capacitor-100p"}
 
@@ -43,14 +42,6 @@ SPOT = {"recipe_id": "cmu.spot", "pin_map": "capacitor-cmu", "dut_profile": "cap
 def recipe(recipe_id: str) -> pytest.MarkDecorator:
     """Parametrize with the recipe id, so ``pytest tests/integration -k <recipe id>`` selects the test."""
     return pytest.mark.parametrize("recipe_id", [recipe_id])
-
-
-def scenario(name: str) -> dict[str, Any]:
-    return yaml.safe_load((REPO_ROOT / f"config/sim/scenarios/{name}.yaml").read_text(encoding="utf-8"))
-
-
-def moscap_truth() -> MoscapDevice:
-    return MoscapDevice("dut", MoscapParams(**scenario("moscap_basic")["models"]["dut"]["params"]))
 
 
 def mosfet_truth() -> Mosfet:
@@ -72,12 +63,6 @@ def run(svc: B1500Service, request: dict[str, Any], **params: Any) -> tuple[Plan
     plan = svc.validate_plan(**request, params=params or None)
     assert plan.tier == "needs_confirmation" and plan.summary is not None, (plan.message, plan.findings)
     return plan, svc.run_confirmed_plan(plan.plan_id, summary=plan.summary)  # type: ignore[arg-type]
-
-
-def value(result: RunSummary, method: str, quantity: str) -> float:
-    found = next(a for a in result.analyses if a.method == method and a.quantity == quantity)
-    assert found.outcome == "ok" and found.value is not None, found.error
-    return found.value
 
 
 def manifest(world: World, run_id: str) -> dict[str, Any]:

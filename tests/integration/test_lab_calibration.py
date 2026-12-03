@@ -26,9 +26,8 @@ import pytest
 from b1500_test_agent.analysis import load_run, mosfet
 from b1500_test_agent.analysis.dataset import RunData
 from b1500_test_agent.models.analysis import ExtractionResult
-from tests.integration.helpers import World, make_world
-from tests.unit.lab_fixtures import REAL_VD, log_decades, real_idvg, real_idvg_run
-from tests.unit.test_analysis_lab_data import I_CRIT_A
+from tests.support.lab_fixtures import I_CRIT_A, REAL_VD, log_decades, real_idvg, real_idvg_run
+from tests.support.world import World, make_world
 
 pytestmark = pytest.mark.smu
 

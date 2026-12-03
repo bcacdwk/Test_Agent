@@ -16,8 +16,8 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.results import AnalysisResult
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.mosfet import MosfetEkv
-from tests.integration.helpers import World
-from tests.unit import spice_syntax as spice
+from tests.support import spice_syntax as spice
+from tests.support.world import World
 
 pytestmark = pytest.mark.smu
 

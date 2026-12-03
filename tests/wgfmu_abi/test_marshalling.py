@@ -12,8 +12,8 @@ import pytest
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import C_FUNCTIONS, WgfmuError
 from b1500_test_agent.transport.wgfmu.dll import C_SIGNATURES, WgfmuDll, argtypes_of
+from tests.support.fake_wgfmu import array, ctype_name, load
 from tests.wgfmu_abi.conftest import Binding
-from tests.wgfmu_abi.fake_lib import array, ctype_name, load
 
 pytestmark = pytest.mark.wgfmu
 

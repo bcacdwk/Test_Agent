@@ -40,8 +40,8 @@ from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.sim import ComplianceAt, ErrxFault, IdnOverride, InterlockOpen
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim import format as simfmt
-from tests.sim.helpers import load_scenario, noiseless, resistor_scenario
-from tests.unit.flex_fixtures import FIXTURE_DIR, all_fixtures
+from tests.support.flex_fixtures import FIXTURE_DIR, all_fixtures
+from tests.support.scenarios import load_scenario, noiseless, resistor_scenario
 
 FORMAT_FIXTURES = sorted((FIXTURE_DIR / "format").glob("*.yaml"))
 R_OHM = 1000.0

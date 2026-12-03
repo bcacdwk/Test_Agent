@@ -21,9 +21,9 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.sim import ComplianceAt
-from tests.integration.helpers import make_world
-from tests.integration.test_lab_idvg_sequence import FLOW_DIFFERENCES, LAB_IDVG_REQUEST, kernel_preview
-from tests.visa_loop.helpers import VisaWorld, assert_confirmation, assert_selectors_restored, without_switch_traffic
+from tests.support.lab_fixtures import FLOW_DIFFERENCES, LAB_IDVG_REQUEST, kernel_preview
+from tests.support.visa_world import VisaWorld, assert_confirmation, assert_selectors_restored, without_switch_traffic
+from tests.support.world import make_world
 
 pytestmark = pytest.mark.smu
 

@@ -21,24 +21,9 @@ from b1500_test_agent.models.spgu import (
     SpguPulseProgram,
     SpguSource,
 )
+from tests.support.spgu import lwp_config_b, two_level
 
 pytestmark = pytest.mark.spgu
-
-
-def lwp_config_b(count: int = 2) -> SpguPulseProgram:
-    """lwp ``test_SPGU.m`` configuration B: 101 and 102 three-level, 0 -> +3 V (delay 0, 2 us) then 0 -> -3 V (delay
-    3 us, 2 us), transitions 100 ns, period 10 us, ``count`` pulses, load 1 MOhm."""
-    sources = {1: SpguSource(delay_s=0.0, width_s=2e-6, lead_s=1e-7, trail_s=1e-7, base_v=0.0, peak_v=3.0),
-               2: SpguSource(delay_s=3e-6, width_s=2e-6, lead_s=1e-7, trail_s=1e-7, base_v=0.0, peak_v=-3.0)}
-    channel = SpguChannel(load_ohm=1e6, levels="three_level", sources=sources)
-    return SpguPulseProgram(period_s=1e-5, count=count, channels={101: channel, 102: channel})
-
-
-def two_level(peak: float = 4.0, *, load: float = 1e6, count: int | None = 1000,
-              duration: float | None = None) -> SpguPulseProgram:
-    source = SpguSource(width_s=1e-6, base_v=0.0, peak_v=peak)
-    return SpguPulseProgram(period_s=1e-4, count=count, duration_s=duration,
-                            channels={101: SpguChannel(load_ohm=load, sources={1: source})})
 
 
 def test_two_level_guard_train_is_the_source() -> None:

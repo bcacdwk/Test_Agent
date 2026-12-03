@@ -31,7 +31,7 @@ from b1500_test_agent.devtools.harness_qualify import (
     SessionSummary,
     TierResult,
 )
-from tests.acceptance.helpers import REPO_ROOT, commit_all, git, make_repo, write_scenario
+from tests.support.acceptance import REPO_ROOT, commit_all, git, make_repo, write_scenario
 
 CARD = ".agents/skills/b1500-test/cards/smu/mosfet-idvg.md"
 RECIPE = "recipes/basic/contact_resistor.yaml"

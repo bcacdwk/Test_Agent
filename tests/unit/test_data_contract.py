@@ -41,7 +41,7 @@ from b1500_test_agent.analysis.dataset import (
 )
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.run import RunManifest
-from tests.unit.analysis_helpers import RUN_ID, manifest
+from tests.support.analysis_data import RUN_ID, big_table, manifest
 
 ROUND_TRIP_LIMIT_S = 5.0
 
@@ -67,16 +67,6 @@ def full_table(n: int = 12) -> pd.DataFrame:
 CANONICAL = ["step", "t_s", "cycle", "segment", "phase", "event", "freq_hz", "ac_vrms", "dc_v", "range",
              "drain_range", "gate_Cp", "gate_Cp_status", "gate_G", "gate_G_status", "drain_V", "drain_I",
              "drain_I_status", "trust"]
-
-
-def big_table(n: int, *, seed: int = 7) -> pd.DataFrame:
-    rng = np.random.default_rng(seed)
-    status = np.where(rng.random(n) < 1e-3, "V", "N")
-    return with_trust(pd.DataFrame({
-        "step": np.arange(n), "t_s": np.arange(n) * 1e-7,
-        "event": np.where(np.arange(n) < n // 2, "meas_1", "meas_2"), "range": "1mA",
-        "drain_V": rng.normal(size=n), "drain_I": rng.normal(size=n) * 1e-6, "drain_I_status": status,
-    }))
 
 
 def finalize(run_dir: Path, data_file: Path, run_manifest: RunManifest | None = None) -> None:

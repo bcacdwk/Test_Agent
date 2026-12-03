@@ -1,5 +1,5 @@
 """The bring-up rehearsal as a test (v2.1 plan §4.4; WP21.7): the whole step sequence of ``steps.yaml`` walked on the
-simulator with a scripted human (``tests/integration/rehearsal.py``), then the failure routing, the resume after a
+simulator with a scripted human (``tests/support/rehearsal.py``), then the failure routing, the resume after a
 break and a tampered ledger. The visa-loop walk of S0-L2 is ``tests/visa_loop/test_bringup_sequence_visa.py``.
 Marker ``rehearsal`` (CI runs these alone, serially).
 
@@ -36,8 +36,8 @@ from b1500_test_agent.bringup.ledger import effective_kind, ledger_path, read_le
 from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, STEPS_FILE
 from b1500_test_agent.service import B1500Admin
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.rehearsal import HUMAN, OWNER, STEPS, SimRehearsal, _stuck_cleanup
+from tests.support.rehearsal import HUMAN, OWNER, STEPS, SimRehearsal, _stuck_cleanup
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.rehearsal
 

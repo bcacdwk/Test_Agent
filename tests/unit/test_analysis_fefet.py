@@ -10,8 +10,8 @@ from b1500_test_agent.analysis import RunData
 from b1500_test_agent.analysis.fefet import memory_window
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
-from tests.unit.analysis_helpers import ekv_like_id, idvg_table, manifest, subthreshold_id
-from tests.unit.helpers import assert_roundtrip
+from tests.support.analysis_data import ekv_like_id, idvg_table, manifest, subthreshold_id
+from tests.support.repo import assert_roundtrip
 
 UP = np.linspace(-4.0, 4.0, 161)
 VTH_FWD, VTH_REV = 1.1, 0.1

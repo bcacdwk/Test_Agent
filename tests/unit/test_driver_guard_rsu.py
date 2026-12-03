@@ -19,9 +19,9 @@ from b1500_test_agent.driver.wgfmu import WgfmuDriver
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope, PulseEnvelope
 from b1500_test_agent.models.routing import Route, rsu_inputs_of, rsu_smu_inputs, same_channel
 from b1500_test_agent.models.sources import ChannelSetup
+from tests.support.plans import lab_station
+from tests.support.wgfmu_harness import FakeApi
 from tests.unit.driver_helpers import SpyTransport
-from tests.unit.rules_factory_v2 import lab_station
-from tests.unit.test_driver_wgfmu import FakeApi
 
 pytestmark = pytest.mark.wgfmu
 

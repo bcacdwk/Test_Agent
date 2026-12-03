@@ -28,47 +28,15 @@ from b1500_test_agent.session import (
 from b1500_test_agent.session.inflight import marker_files, marker_path, new_tx_id
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus, TransportError, TransportTimeout
-from tests.safety.helpers import DRAIN, GATE, MemoryRun, acquire, make_harness
-from tests.unit.driver_helpers import SpyTransport
+from tests.support.safety_harness import DRAIN, GATE, MemoryRun, acquire, make_harness
+from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, HwSpy, Recorder, SpyTransport
 
-LOP_OFF = "LOP" + ",".join(["00"] * 10)
 LOP_ON = "LOP01," + ",".join(["00"] * 9)
-NO_ERROR = '0,"No Error."'
-UNT_NO_SPGU = ";".join(["B1511B,0", "B1511B,0", "B1517A,0", "B1517A,0"] + ["0,0"] * 6)
-"""``UNT?`` of a mainframe without an HV-SPGU: the cleanup reads it once and skips its SPGU step (v2 step 2)."""
 
 
 def holder(**changes: object) -> LockHolder:
     base = LockHolder(pid=1234, host="h", adapter="cli", since=datetime.now(UTC))
     return base.model_copy(update=changes)
-
-
-class Recorder:
-    """Collects ``run_cleanup`` emit calls."""
-
-    def __init__(self) -> None:
-        self.events: list[tuple[str, dict[str, object] | None, str | None]] = []
-
-    def __call__(self, ev: str, data: dict[str, object] | None = None, *, error: str | None = None) -> None:
-        self.events.append((ev, data, error))
-
-
-class HwSpy(SpyTransport):
-    """``SpyTransport`` posing as hardware; ``fail_writes`` maps a command to exceptions raised on its writes."""
-
-    backend = "visa"
-
-    def __init__(self, *args: object, fail_writes: dict[str, list[Exception]] | None = None, **kwargs: object) -> None:
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
-        self.fail_writes = fail_writes or {}
-        self._fixed.setdefault("UNT?", UNT_NO_SPGU)  # no SPGU unless a test answers UNT? itself
-
-    def write(self, cmd: str) -> None:
-        failures = self.fail_writes.get(cmd)
-        if failures:
-            self.log.append(("write-failed", cmd))
-            raise failures.pop(0)
-        super().write(cmd)
 
 
 # -- lock ------------------------------------------------------------------------------------------------------------

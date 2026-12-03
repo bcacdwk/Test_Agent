@@ -51,7 +51,7 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.service.evidence import audit_exchanges
 from b1500_test_agent.session.session import DailyAuditSink
-from tests.integration.helpers import IDVG, World
+from tests.support.world import IDVG, World
 
 METHOD = "vth_linear_extrapolation"
 """The default analysis of ``mosfet.idvg``."""

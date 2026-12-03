@@ -9,8 +9,8 @@ Imports only ``service``, ``models`` and the modules after it in the package's c
 
 **Capture** (``capture``): the instrument answers of hardware runs (``H…``, backend visa, run files unchanged since
 the run) or of a hardware probe record become anonymized golden fixtures in the ``tests/fixtures/flex/`` format
-(``tests/unit/flex_fixtures.py``) under ``work/bringup/fixtures/<run id or probe stem>/<kind>_<nn>.txt``: one file per
-distinct answer, the ``*IDN?`` serial replaced by ``0``, ``expect`` from the driver's parsers, ``source`` naming the
+(``tests/support/flex_fixtures.py``) under ``work/bringup/fixtures/<run id or probe stem>/<kind>_<nn>.txt``: one file
+per distinct answer, the ``*IDN?`` serial replaced by ``0``, ``expect`` from the driver's parsers, ``source`` naming the
 capture and the manual page of the format (``FORMAT_PAGES``: the Programming Guide, the WGFMU guide for the library
 strings); answers the parser rejects go to ``unparsed/`` with the parser's message; a multi-line or empty answer
 (``*LRN? 62`` without an ASU) is listed in ``skipped`` with its command (the run's audit keeps it). The kinds are
@@ -175,7 +175,7 @@ def _anonymize(exchange: CapturedExchange) -> tuple[CapturedExchange, list[str]]
 
 
 def fixture_text(exchange: CapturedExchange, source: str, notes: Sequence[str]) -> str:
-    """One fixture file in the ``tests/fixtures/flex/`` convention (``tests/unit/flex_fixtures.py``)."""
+    """One fixture file in the ``tests/fixtures/flex/`` convention (``tests/support/flex_fixtures.py``)."""
     lines = [f"# source: {source}; response format: {FORMAT_PAGES[exchange.kind]}", f"# kind: {exchange.kind}",
              f"# command: {exchange.command}"]
     if exchange.problem is not None:

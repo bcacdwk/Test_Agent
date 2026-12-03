@@ -16,8 +16,8 @@ from b1500_test_agent.driver.ops.core import DriverBase
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope, PulseEnvelope, WaveformLimits
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import PulseTrain, pulse_envelope
+from tests.support.plans import lab_station
 from tests.unit.driver_helpers import SpyTransport
-from tests.unit.rules_factory_v2 import lab_station
 
 TRAIN = PulseTrain(base_v=0.0, peak_v=4.0, width_s=1e-6, period_s=1e-4, count=1000, load_ohm=1e6)
 SPGU_PULSE = pulse_envelope([TRAIN], source_ohm=50.0)

@@ -33,10 +33,10 @@ from b1500_test_agent.driver.parser import MeasurementStatus, parse_element, par
 from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.sim import ComplianceAt
 from b1500_test_agent.service import ENV_SESSION_TAG
-from tests.unit.flex_fixtures import FIXTURE_DIR, load_fixture
-from tests.unit.test_catalog_qscv import compile_recipe as compile_qscv
-from tests.visa_loop.helpers import VisaWorld, make_visa_world
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.flex_fixtures import FIXTURE_DIR, load_fixture
+from tests.support.qscv import compile_recipe as compile_qscv
+from tests.support.visa_world import VisaWorld, make_visa_world
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.smu
 

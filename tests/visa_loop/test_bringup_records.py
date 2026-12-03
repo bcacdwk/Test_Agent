@@ -25,9 +25,8 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.sim import WgfmuErrorFault
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
-from tests.unit.flex_fixtures import load_fixture
-from tests.visa_loop.helpers import CORRECTION_CASES, MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
-from tests.visa_loop.test_cv_visa import scuu_station
+from tests.support.flex_fixtures import load_fixture
+from tests.support.visa_world import CORRECTION_CASES, MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case, scuu_station
 
 CONTACT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "basic.contact_resistor")
 MULTI = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "generic.smu_multi_sweep")  # L2 too (WP7.2)

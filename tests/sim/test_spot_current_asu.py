@@ -12,7 +12,7 @@ import pytest
 from b1500_test_agent.models.sim import ResistorParams
 from b1500_test_agent.models.station import SimScenario, SimSlot
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import NMOS_SLOTS, errx_all, resistor_scenario, run, scenario_with, values
+from tests.support.scenarios import NMOS_SLOTS, errx_all, resistor_scenario, run, scenario_with, values
 
 pytestmark = pytest.mark.smu
 

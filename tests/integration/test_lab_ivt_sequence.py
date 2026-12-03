@@ -22,8 +22,8 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.models.plan import PlanRequest
-from tests.integration.helpers import World
-from tests.unit.lab_fixtures import load_sequence
+from tests.support.lab_fixtures import load_sequence
+from tests.support.world import World
 
 pytestmark = pytest.mark.smu
 

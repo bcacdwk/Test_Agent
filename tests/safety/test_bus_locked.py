@@ -21,10 +21,17 @@ from b1500_test_agent.session import FaultLatched, read_inflight
 from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.base import BusLocked
 from b1500_test_agent.transport.sim import sim_state_file
-from tests.integration.helpers import make_world, plan, run
-from tests.safety.helpers import GATE, Harness, MemoryRun, acquire, assert_global_invariant, make_harness
-from tests.safety.test_fault_matrix import POSITIONS
-from tests.safety.test_recovery_and_lock import _crash_child
+from tests.support.safety_harness import (
+    GATE,
+    POSITIONS,
+    Harness,
+    MemoryRun,
+    acquire,
+    assert_global_invariant,
+    crash_in_child,
+    make_harness,
+)
+from tests.support.world import make_world, plan, run
 
 
 def assert_refused_without_io(h: Harness, before: int) -> None:
@@ -98,7 +105,7 @@ def test_a_safe_shutdown_that_cannot_take_the_bus_latches_and_blocks_sourcing(tm
 
 
 def test_a_locked_bus_keeps_a_crashed_transactions_marker_for_recovery(tmp_path: Path) -> None:
-    _crash_child(tmp_path)  # outputs on (gate 1.2 V), inflight marker left behind
+    crash_in_child(tmp_path)  # outputs on (gate 1.2 V), inflight marker left behind
     marker = read_inflight(marker_path(tmp_path, "SIM::nmos_basic"))
     assert marker is not None
     h = make_harness(tmp_path)

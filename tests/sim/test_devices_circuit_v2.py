@@ -31,7 +31,7 @@ from b1500_test_agent.transport.sim.devices.kinetics import (
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
 from b1500_test_agent.transport.sim.devices.mosfet import Mosfet
 from b1500_test_agent.transport.sim.devices.noise import NoiseSource
-from tests.sim.helpers import run, scenario_with, values
+from tests.support.scenarios import run, scenario_with, values
 
 V2_MODELS: dict[str, dict[str, Any]] = {
     "mosfet": {"params": {"vth0": 0.5, "bti_a": 5e-3, "rth_k_per_w": 1000.0},

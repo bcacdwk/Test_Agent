@@ -14,8 +14,8 @@ from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices import Circuit, PeriodicDrive, PumpedDevice
 from b1500_test_agent.transport.sim.devices.base import BOLTZMANN_OVER_Q
 from b1500_test_agent.transport.sim.devices.mosfet import CP_THERMAL_VELOCITY_CM_S, Mosfet
-from tests.sim.helpers import load_scenario, noiseless
-from tests.sim.spgu_helpers import send, spgu_scenario
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.spgu import send, spgu_scenario
 
 pytestmark = pytest.mark.spgu
 

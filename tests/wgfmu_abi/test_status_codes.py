@@ -11,9 +11,8 @@ from b1500_test_agent.driver.guard import OutputGuard
 from b1500_test_agent.driver.wgfmu import WgfmuDriver, WgfmuRunFailed
 from b1500_test_agent.models.sim import WgfmuStatusFault
 from b1500_test_agent.transport.wgfmu import api
-from tests.safety.wgfmu_helpers import BOTTOM, TOP, program, wg_scenario
-from tests.sim.test_wgfmu_rule_parity import WIDE_ENVELOPE
-from tests.unit.rules_factory_v2 import lab_station
+from tests.support.plans import lab_station
+from tests.support.wgfmu_harness import BOTTOM, TOP, WIDE_ENVELOPE, program, wg_scenario
 from tests.wgfmu_abi.conftest import Binding
 
 pytestmark = pytest.mark.wgfmu

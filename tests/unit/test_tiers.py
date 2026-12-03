@@ -14,8 +14,7 @@ from b1500_test_agent.models.policy import HardLimits, Policy, SoftLimits
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.engine import RuleContext, config_findings
 from b1500_test_agent.rules.tiers import compute_tier, confirm_reasons, plan_summary, with_rules
-from tests.unit.helpers import write_yaml
-from tests.unit.rules_factory import (
+from tests.support.plans import (
     COUNTING_RECORD,
     FORCE,
     IDVD,
@@ -29,6 +28,7 @@ from tests.unit.rules_factory import (
     pin_map_exact,
     recipe,
 )
+from tests.support.repo import write_yaml
 
 
 def plan_report(cfg_ctx: tuple[object, RuleContext]) -> RulesReport:

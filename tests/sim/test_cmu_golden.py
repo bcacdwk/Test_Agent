@@ -14,8 +14,8 @@ import pytest
 from b1500_test_agent.driver.cmu_data import CmuLayout, parse_cmu_blocks
 from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless, run
-from tests.unit.flex_fixtures import FlexFixture, all_fixtures
+from tests.support.flex_fixtures import FlexFixture, all_fixtures
+from tests.support.scenarios import load_scenario, noiseless, run
 
 pytestmark = pytest.mark.cmu
 

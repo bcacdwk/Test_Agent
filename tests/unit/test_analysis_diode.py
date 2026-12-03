@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.analysis.diode import BOLTZMANN_OVER_Q, diode_fit
-from tests.unit.analysis_helpers import iv_table, run_of
+from tests.support.analysis_data import iv_table, run_of
 
 pytestmark = pytest.mark.smu
 

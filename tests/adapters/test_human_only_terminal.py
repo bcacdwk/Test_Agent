@@ -30,7 +30,7 @@ from b1500_test_agent.adapters.cli import core as cli
 from b1500_test_agent.deploy.update import AGENT_MARKERS, agent_markers
 from b1500_test_agent.session.fault import FaultLatch
 from b1500_test_agent.transport.audit import NullAuditSink
-from tests.integration.helpers import REPO_ROOT, World, as_human
+from tests.support.world import REPO_ROOT, World, as_human
 
 runner = CliRunner()
 FAULT = "fa" + "ult"

@@ -36,20 +36,12 @@ from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope, ParamFil
 from b1500_test_agent.models.policy import Policy
 from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, SpguChannel, SpguPulseProgram, SpguSource
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.rules.engine import RuleContext
 from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import REPO_ROOT, World, make_world
-from tests.unit.rules_factory import IDVG, context, engine, pin_map, recipe, station
-from tests.unit.rules_factory_v2 import SEL1_SMU, cv, spgu, wgfmu
+from tests.support.plans import IDVG, SEL1_SMU, context, cv, engine, pin_map, recipe, spgu, station, wgfmu
+from tests.support.world import REPO_ROOT, World, make_world
 
 IDVG_4T = {"recipe_id": "mosfet.idvg", "pin_map": "mosfet-4t"}
-
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (ENV_HOME, ENV_CONFIG_DIR, ENV_DATA_DIR):
-        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

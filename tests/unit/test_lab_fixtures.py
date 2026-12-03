@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from b1500_test_agent.transport.sim import flex as simflex
-from tests.unit.lab_fixtures import (
+from tests.support.lab_fixtures import (
     LAB_DIR,
     READ,
     REAL_IDVG,

@@ -17,11 +17,11 @@ import pytest
 from b1500_test_agent.adapters.cli.core import status_lines
 from b1500_test_agent.models.station import LiveState, StatusByte
 from b1500_test_agent.service.status import interlock_label
-from tests.integration.helpers import make_world
-from tests.sim.helpers import load_scenario
-from tests.unit.rules_factory import station
-from tests.visa_loop.helpers import make_visa_world
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.plans import station
+from tests.support.scenarios import load_scenario
+from tests.support.visa_world import make_visa_world
+from tests.support.world import make_world
 
 
 def live(stb: int | None, backend: str = "visa") -> LiveState:

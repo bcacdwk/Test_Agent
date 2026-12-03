@@ -13,7 +13,7 @@ from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.models.station import InstalledModule, ModuleInventory, StationProfile
 from b1500_test_agent.service import B1500Admin
 from b1500_test_agent.transport.readonly import ReadOnlyViolation
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 EXAMPLE = StationProfile.model_validate(
     yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8")))

@@ -43,7 +43,7 @@ What the wire does here:
   transaction's ``LOP?`` positive control must catch);
 - the WGFMU instrument library (WP10.2): ``LoopBus.wgfmu_library`` is the ``wgfmu_factory`` of ``make_bus``. It
   returns the REAL ``WgfmuDll`` (platform ``win32`` injected, so its probe reads the synthetic x64 DLL the world wrote)
-  whose loader hands it ``LoopWgfmuLibrary``: the ctypes-shaped fake library of ``tests/wgfmu_abi/fake_lib.py`` over a
+  whose loader hands it ``LoopWgfmuLibrary``: the ctypes-shaped fake library of ``tests/support/fake_wgfmu.py`` over a
   ``SimWgfmu`` on this bus's instrument. Its online calls fail with a communication error while any session holds the
   exclusive VISA lock (ATV-14); ``openSession`` loads the shared state like a VISA session, every call marks it
   changed, ``closeSession`` saves it;
@@ -85,7 +85,7 @@ from b1500_test_agent.transport.sim.state import (
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.visa import visa_status_codes
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
-from tests.wgfmu_abi.fake_lib import FakeWgfmuLibrary
+from tests.support.fake_wgfmu import FakeWgfmuLibrary
 
 DEFAULT_RESOURCE = "GPIB0::17::INSTR"
 DEFAULT_CHUNK_SIZE = 20 * 1024
@@ -178,7 +178,7 @@ class LoopBus:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> LoopBus:
         """The bus a child process of the two-process tests uses (``ENV_DIR``, ``ENV_SCENARIO``, ``ENV_CHUNK``)."""
-        from tests.sim.helpers import load_scenario
+        from tests.support.scenarios import load_scenario
 
         env = os.environ if environ is None else environ
         chunk = int(env.get(ENV_CHUNK) or DEFAULT_CHUNK_SIZE)

@@ -28,8 +28,8 @@ from b1500_test_agent.devtools import coverage
 from b1500_test_agent.models.common import ErrorCode, ResultStatus, ValidationStatus
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.run import RunOutcome
-from tests.integration.helpers import REPO_ROOT, World
-from tests.unit.helpers import VALIDATED
+from tests.support.repo import VALIDATED
+from tests.support.world import REPO_ROOT, World
 
 PROBES: dict[str, tuple[str, str, str | None, dict[str, Any]]] = {
     "spot (MM 1)": ("resistor_100k", "resistor-2t", "resistor-generic", {}),

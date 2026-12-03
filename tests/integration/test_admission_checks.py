@@ -26,8 +26,8 @@ from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim.instrument import SimInstrument
-from tests.integration.helpers import IDVG, REPO_ROOT, World, plan, run
-from tests.visa_loop.helpers import make_visa_world
+from tests.support.visa_world import make_visa_world
+from tests.support.world import IDVG, REPO_ROOT, World, plan, run
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 CORRECTIONS = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")

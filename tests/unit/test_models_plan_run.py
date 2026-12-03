@@ -54,7 +54,7 @@ from b1500_test_agent.models.run import (
     RunManifest,
     RunSummary,
 )
-from tests.unit.helpers import assert_roundtrip
+from tests.support.repo import assert_roundtrip
 
 T0 = datetime(2026, 11, 17, 6, 30, 12, tzinfo=UTC)
 SHA = "0" * 64

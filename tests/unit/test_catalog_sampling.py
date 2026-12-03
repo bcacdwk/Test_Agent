@@ -4,8 +4,7 @@ gaps) on synthetic blocks. Acquisition runs in ``tests/safety``, ``tests/integra
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -15,38 +14,32 @@ from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.kinds.smu_sampling import (
     SEGMENT_S,
     Block,
-    SamplingProgram,
     SmuSamplingKind,
     _Rows,
     log_indices,
 )
 from b1500_test_agent.catalog.planner import Planner, bind_roles, resolve_params
-from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError, RawAcquisition
 from b1500_test_agent.driver.b1500 import RawBlock
 from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.recipe import Recipe
-from b1500_test_agent.transport.sim.format import Element
-from tests.unit.helpers import REPO_ROOT, VALIDATED
-from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map
+from tests.support.plans import T0, bundle, dut, engine, pin_map
+from tests.support.repo import VALIDATED
+from tests.support.sampling import (
+    DRAIN,
+    GATE,
+    KIND,
+    REGISTRY,
+    STATION,
+    XE_AT,
+    chain_program,
+    compile_recipe,
+    element,
+    program_of,
+)
 
 pytestmark = pytest.mark.smu
-
-REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
-STATION = example_station()
-KIND = SmuSamplingKind()
-GATE, DRAIN = 5, 3  # rules-factory mosfet-4t: gate SMU5 (MPSMU), drain SMU3 (HRSMU), source/bulk GNDU
-
-
-def compile_recipe(recipe_id: str, *, pm: Any = None, **values: Any):
-    rec = REGISTRY.get(recipe_id)
-    binding = bind_roles(rec, pm or pin_map(), STATION, "mosfet-4t")
-    return KIND.compile(rec, resolve_params(rec, values)[0], binding, STATION)
-
-
-def program_of(compiled: Any) -> SamplingProgram:
-    return SamplingProgram.model_validate(json.loads(json.dumps(compiled.program)))
 
 
 def recipe_with(recipe_id: str, **role_settings: dict[str, Any]) -> Recipe:
@@ -210,26 +203,11 @@ def test_the_planner_tiers_and_summarises_a_destructive_long_tddb_run() -> None:
 
 # -- table -----------------------------------------------------------------------------------------------------------
 
-XE_AT = datetime(2026, 11, 19, 10, 0, 0, tzinfo=UTC)
-
 
 def raw_block(body: str, *, xe_at: datetime = XE_AT, expected: int = 3) -> RawBlock:
     points = tuple(parse_fmt1(body))
     return RawBlock(raw=body, points=points, fmt=1, expected_points=expected, xe_at=xe_at, read_at=xe_at,
                     duration_s=0.0)
-
-
-def chain_program() -> SamplingProgram:
-    return program_of(compile_recipe("reliability.tddb_cvs", v_stress=4.5, duration=100.0, interval=2.0))
-
-
-def element(index: int, t: float | None, value: float, status: str = "N", ch: int = GATE) -> str:
-    """One sample of one measured channel as the simulator formats it: index, [time stamp,] value."""
-    parts = [Element("N", ch, "X", float(index)).text()]
-    if t is not None:
-        parts.append(Element("N", ch, "T", t).text())
-    parts.append(Element(status, ch, "I", value).text())
-    return ",".join(parts)
 
 
 def test_rows_count_t_s_from_the_bias_step_across_blocks() -> None:

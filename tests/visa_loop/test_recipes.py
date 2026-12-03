@@ -24,8 +24,7 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import (
+from tests.support.visa_world import (
     DATA_CASES,
     MEASUREMENT_CASES,
     STATUS_REASON_NAMES,
@@ -39,6 +38,7 @@ from tests.visa_loop.helpers import (
     status_reasons,
     without_switch_traffic,
 )
+from tests.support.world import make_world
 
 CHUNK = 256
 """Small VISA chunks so that every data block needs several reads (pyvisa's default is 20 kB)."""

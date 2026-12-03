@@ -1,5 +1,5 @@
 """Fixtures of the adapter tests: a hermetic world (temporary repository root with the committed config, temporary
-``B1500_CONFIG_DIR`` and ``B1500_DATA_DIR``) and the CLI environment over it (helpers: ``helpers.py``)."""
+``B1500_CONFIG_DIR`` and ``B1500_DATA_DIR``) and the CLI environment over it (helpers: ``tests/support/world.py``)."""
 
 from __future__ import annotations
 
@@ -8,16 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
-from b1500_test_agent.service import ENV_SESSION_TAG
-from tests.integration.helpers import World, make_world
-
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test inherits B1500_* overrides from the developer's shell."""
-    for name in (ENV_HOME, ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_SESSION_TAG):
-        monkeypatch.delenv(name, raising=False)
+from tests.support.world import World, make_world
 
 
 @pytest.fixture

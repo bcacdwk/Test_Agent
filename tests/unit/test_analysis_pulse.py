@@ -14,7 +14,7 @@ from b1500_test_agent.analysis.dataset import RunData, with_trust
 from b1500_test_agent.analysis.pulse import pulse_plateau, pulsed_vs_dc
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS, REFERENCE_OPTION, run_method
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import idvg_table, manifest, write_run
+from tests.support.analysis_data import idvg_table, manifest, write_run
 
 pytestmark = pytest.mark.smu
 

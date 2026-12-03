@@ -155,9 +155,9 @@ catalogue rows, §7.4 stage): the steps implement a decided scope, they do not d
     (unproven wiring `null`, `certainty: unverified`), example pin maps and DUT profiles with the `pulse`/`ac`
     envelopes its terminals need (`b1500 doctor` reports a pin-map terminal without one).
 12. **Safety and visa-loop rows** (WP11.3): a body per family path of each new kind in
-    `tests/safety/global_matrix.py` (`BODIES`; the matrix test fails while a registered kind has none or a
+    `tests/support/global_matrix.py` (`BODIES`; the matrix test fails while a registered kind has none or a
     fault/position cell has neither a running body nor a written reason), and a `..._on_backend_visa...` run test
-    parametrized over each new recipe's case (`tests/visa_loop/cases.py` collects them; the registry coverage test
+    parametrized over each new recipe's case (`tests/support/visa_cases.py` collects them; the registry coverage test
     fails for a recipe without one); a pytest marker `<family>` in `pyproject.toml` on the family's test files; the
     acceptance scenarios that exercise it carry `tags: [<family>]`.
 

@@ -58,7 +58,7 @@ def test_implementations_have_the_protocol_signatures(impl: type) -> None:
 
 def test_simulator_and_wrapper_are_runtime_instances(tmp_path: Path) -> None:
     from b1500_test_agent.transport.audit import MemoryAuditSink
-    from tests.sim.wgfmu_examples import station
+    from tests.support.wgfmu_examples import station
 
     st = station()
     assert isinstance(st.sim, WgfmuApi) and isinstance(AuditingWgfmu(st.sim, MemoryAuditSink(), backend="sim"),

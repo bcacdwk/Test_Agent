@@ -19,9 +19,9 @@ from b1500_test_agent.models.station import LiveState, StationProfile
 from b1500_test_agent.service.status import switch_status
 from b1500_test_agent.session.routes import cleanup_scope, verify_routes
 from b1500_test_agent.transport.sim import SimTransport
-from tests.safety.helpers import CLEANUP_ORDER, Harness, make_harness
-from tests.sim.helpers import load_scenario, noiseless
-from tests.sim.selector_helpers import SEL1, SEL2, SELECTORS, at_rest, recorded_station, selector_states
+from tests.support.safety_harness import CLEANUP_ORDER, Harness, make_harness
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.selector_wiring import SEL1, SEL2, SELECTORS, at_rest, recorded_station, selector_states
 
 pytestmark = pytest.mark.spgu
 

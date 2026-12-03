@@ -25,13 +25,12 @@ from b1500_test_agent.transport.readonly import is_query
 from b1500_test_agent.transport.sim.state import WgfmuChannelState
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.adapters.test_cli_bootstrap import plain
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import engine
-from tests.visa_loop.helpers import VisaWorld
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus, LoopWgfmuLibrary
-from tests.visa_loop.test_probe import FLEX_PART
-from tests.wgfmu_abi.pe_builder import X86, write_dll
+from tests.support import plans as v2
+from tests.support.cli_text import plain
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus, LoopWgfmuLibrary
+from tests.support.pe_builder import X86, write_dll
+from tests.support.plans import engine
+from tests.support.visa_world import FLEX_PART, VisaWorld
 
 pytestmark = pytest.mark.wgfmu
 
@@ -168,7 +167,7 @@ def test_a_station_without_a_wgfmu_opens_no_library_session(world: VisaWorld) ->
         terminals = yaml.safe_load(path.read_text(encoding="utf-8")).get("terminals") or {}
         if any(str(target).startswith("RSU") for target in terminals.values()):
             path.unlink()
-    from tests.sim.helpers import load_scenario
+    from tests.support.scenarios import load_scenario
 
     scenario = load_scenario("lab_station")
     data = scenario.model_dump(mode="json")

@@ -37,7 +37,7 @@ from b1500_test_agent.models.recipe import QualityCriteria
 from b1500_test_agent.models.sim import MoscapParams, MosfetParams
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
 from b1500_test_agent.transport.sim.devices.mosfet import Mosfet
-from tests.unit.analysis_helpers import manifest
+from tests.support.analysis_data import manifest
 
 pytestmark = pytest.mark.cmu
 

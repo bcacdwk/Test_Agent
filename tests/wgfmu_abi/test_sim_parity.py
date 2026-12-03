@@ -1,6 +1,6 @@
 """The WG programming examples through the C binding (blueprint v2 7.1 "WGFMU fake-ABI", 8.1; WP10.2).
 
-Each replay of WG chapter 3 (``tests/sim/wgfmu_examples.py``: Examples 1-11, the DC guide, Table 4-15) runs twice on
+Each replay of WG chapter 3 (``tests/support/wgfmu_examples.py``: Examples 1-11, the DC guide, Table 4-15) runs twice on
 identical simulated stations: once on ``SimWgfmu`` directly (as WP10.1 tested it) and once through the real
 ``WgfmuDll`` over the ctypes-shaped fake library backed by the same kind of ``SimWgfmu``. Every value, status tuple,
 data array and error (code, return code, text, function) must be identical: the binding adds the C marshalling,
@@ -21,7 +21,7 @@ import pytest
 
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.sim import wgfmu_examples as ex
+from tests.support import wgfmu_examples as ex
 from tests.wgfmu_abi.conftest import make_binding
 
 pytestmark = pytest.mark.wgfmu

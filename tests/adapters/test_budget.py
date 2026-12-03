@@ -11,8 +11,8 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import DEFAULT_MCP_APP_SPEC, app
 from b1500_test_agent.deploy import budget
 from b1500_test_agent.service import TOOL_NAMES
-from tests.adapters.helpers import mcp_server
-from tests.integration.helpers import World
+from tests.support.mcp_client import mcp_server
+from tests.support.world import World
 
 TOTAL_CAP = 4500
 PER_TOOL_CAP = 700

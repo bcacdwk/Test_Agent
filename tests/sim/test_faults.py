@@ -26,7 +26,7 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.models.station import SimSlot
 from b1500_test_agent.transport.base import BusLocked, TransportError, TransportTimeout
 from b1500_test_agent.transport.sim.faults import GARBAGE_ELEMENT
-from tests.sim.helpers import errx_all, resistor_scenario, run, scenario_with
+from tests.support.scenarios import errx_all, resistor_scenario, run, scenario_with
 
 SETUP = ("CN 1,3", "DV 3,0,0,1E-2", "MM 2,1,3", "WV 1,1,0,0,1,5,1E-2")
 

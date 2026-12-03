@@ -1,11 +1,15 @@
 """Helpers for the HV-SPGU simulator tests (WP9.1): scenarios on the lab mainframe (SPGU in slot 1: channels 101 and
-102, canonical 1 and 102) with devices wired to the SPGU outputs, and FLEX shortcuts."""
+102, canonical 1 and 102) with devices wired to the SPGU outputs, and FLEX shortcuts.
+
+Also the lab's configuration B (``lwp_config_b``, the kernel's setup writes ``LWP_B_SETUP``) and a two-level train
+(``two_level``)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
+from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSource
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport
 
@@ -75,3 +79,36 @@ def two_level_setup(sim: SimTransport, *, ch: int = 101, peak: float = 3.0, base
     """``CN``, PG mode, ``run``, period, one two-level channel, ``SPUPD`` (not started)."""
     send(sim, f"CN {ch}", "SIM 0", run, f"SPPER {period}", f"SER {ch},{ser}", f"SPM {ch},1",
          f"SPT {ch},1,0,{width},2E-8,2E-8", f"SPV {ch},1,{base},{peak}", f"SPUPD {ch}")
+
+
+# -- the kernel's SPGU setup for the lab's configuration B -----------------------------------------------------------
+
+
+LWP_B_SETUP = [
+    "SIM 0", "SPRM 1,2", "SPPER 1E-05",
+    "SER 101,1000000", "SPM 101,3", "SPT 101,1,0,2E-06,1E-07,1E-07", "SPV 101,1,0,3",
+    "SPT 101,2,3E-06,2E-06,1E-07,1E-07", "SPV 101,2,0,-3", "ODSW 101,0", "STGP 101,0",
+    "SER 102,1000000", "SPM 102,3", "SPT 102,1,0,2E-06,1E-07,1E-07", "SPV 102,1,0,3",
+    "SPT 102,2,3E-06,2E-06,1E-07,1E-07", "SPV 102,2,0,-3", "ODSW 102,0", "STGP 102,0",
+]  # fmt: skip
+"""The kernel's setup writes for lwp ``test_SPGU.m`` configuration B (compared with the lab's sequence in
+``tests/integration/test_lab_spgu_sequence.py``)."""
+
+
+# -- SPGU programs (lab configuration B, a two-level train) ----------------------------------------------------------
+
+
+def lwp_config_b(count: int = 2) -> SpguPulseProgram:
+    """lwp ``test_SPGU.m`` configuration B: 101 and 102 three-level, 0 -> +3 V (delay 0, 2 us) then 0 -> -3 V (delay
+    3 us, 2 us), transitions 100 ns, period 10 us, ``count`` pulses, load 1 MOhm."""
+    sources = {1: SpguSource(delay_s=0.0, width_s=2e-6, lead_s=1e-7, trail_s=1e-7, base_v=0.0, peak_v=3.0),
+               2: SpguSource(delay_s=3e-6, width_s=2e-6, lead_s=1e-7, trail_s=1e-7, base_v=0.0, peak_v=-3.0)}
+    channel = SpguChannel(load_ohm=1e6, levels="three_level", sources=sources)
+    return SpguPulseProgram(period_s=1e-5, count=count, channels={101: channel, 102: channel})
+
+
+def two_level(peak: float = 4.0, *, load: float = 1e6, count: int | None = 1000,
+              duration: float | None = None) -> SpguPulseProgram:
+    source = SpguSource(width_s=1e-6, base_v=0.0, peak_v=peak)
+    return SpguPulseProgram(period_s=1e-4, count=count, duration_s=duration,
+                            channels={101: SpguChannel(load_ohm=load, sources={1: source})})

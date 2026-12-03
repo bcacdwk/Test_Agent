@@ -19,7 +19,7 @@ from b1500_test_agent.driver.guard import OutputGuard
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.session.cleanup import run_cleanup
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
 from tests.unit.driver_helpers import SpyTransport
 
 pytestmark = pytest.mark.cmu

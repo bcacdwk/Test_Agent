@@ -44,9 +44,9 @@ from tests.hardware.records import (
 )
 from tests.hardware.rehearsal import REPO_ROOT, run_on_loop
 from tests.hardware.support import STAGE_IDS
-from tests.sim.helpers import load_scenario
-from tests.visa_loop.helpers import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.scenarios import load_scenario
+from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
 
 IDVG = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "mosfet.idvg")
 SELF_TEST = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "system.self_test")

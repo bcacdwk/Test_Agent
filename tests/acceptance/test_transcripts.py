@@ -12,7 +12,7 @@ from b1500_test_agent.devtools.acceptance.transcripts import (
     sanitize_lines,
     split_tool_name,
 )
-from tests.acceptance.helpers import CLAUDE_DIR, CODEX_DIR
+from tests.support.acceptance import CLAUDE_DIR, CODEX_DIR
 
 
 def _lines(path):

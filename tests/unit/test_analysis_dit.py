@@ -6,74 +6,22 @@ run, nothing from an offset run, the other C-V methods refusing a QSCV run; ``pl
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
-import yaml
 
-from b1500_test_agent.analysis import RunData, run_method, with_trust
+from b1500_test_agent.analysis import run_method
 from b1500_test_agent.analysis.dit import dit_conductance, dit_high_low, high_low_profile
 from b1500_test_agent.analysis.qscv import qscv_offset_run, quasi_static_role
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.policy import DutGeometry
-from b1500_test_agent.models.recipe import QualityCriteria
-from b1500_test_agent.models.sim import MoscapParams
-from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
-from tests.unit.analysis_helpers import manifest
-from tests.unit.helpers import REPO_ROOT
+from tests.support.analysis_data import CRITERIA, DEVICE, hf_run, qscv_run, run_data
 
 pytestmark = pytest.mark.cmu
 
-CRITERIA = QualityCriteria(limited=[], untrusted=["U", "D", "V", "X", "C", "T", "F", "G", "S"])
-GEOMETRY = DutGeometry(area_um2=1.0e4, tox_nm=5.0)
 FREQS = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6]
-
-
-def device() -> MoscapDevice:
-    data = yaml.safe_load((REPO_ROOT / "config/sim/scenarios/moscap_dit.yaml").read_text(encoding="utf-8"))
-    return MoscapDevice("dut", MoscapParams(**data["models"]["dut"]["params"]))
-
-
-DEVICE = device()
-
-
-def run_data(table: pd.DataFrame, recipe_id: str, kind: str, *, geometry: DutGeometry | None = GEOMETRY,
-             run_id: str = "S20261124T000000Z-aaaa", params: dict[str, Quantity] | None = None) -> RunData:
-    m = manifest(run_id, recipe_id=recipe_id, kind=kind, params=params or {})
-    return RunData(manifest=m.model_copy(update={"dut_geometry": geometry}), table=with_trust(table, CRITERIA))
-
-
-def qscv_run(*, step: float = 0.05, status: list[str] | None = None, geometry: DutGeometry | None = GEOMETRY,
-             start: float = 2.0, stop: float = -2.5) -> RunData:
-    """The quasi-static curve the instrument returns: ``dQ/dV`` over each transition, at the step voltages."""
-    count = round(abs(stop - start) / step) - 1
-    v = start + math.copysign(step, stop - start) * np.arange(1, count + 1)
-    c = np.array([(DEVICE.charge(x + step / 2) - DEVICE.charge(x - step / 2)) / step for x in v])
-    table = pd.DataFrame({"step": range(len(v)), "dc_v": v, "gate_Cp": c, "gate_Cp_status": status or ["N"] * len(v),
-                          "gate_I": 1e-12 * v, "gate_I_status": "N"})
-    return run_data(table, "moscap.qscv", "smu_qscv", geometry=geometry, run_id="S20261124T000000Z-0001")
-
-
-def hf_run(freqs: list[float] = [1e6], *, geometry: DutGeometry | None = GEOMETRY,  # noqa: B006
-           v: np.ndarray | None = None, recipe_id: str = "moscap.cv") -> RunData:
-    """C-V (Cp-G) of the device in equilibrium at every frequency, series Rs removed."""
-    v = np.linspace(2.0, -2.5, 181) if v is None else v
-    rows: list[dict[str, Any]] = []
-    for f in freqs:
-        omega = 2 * math.pi * f
-        for x in v:
-            y = 1 / (1 / DEVICE._admittance(x, f, None, DEVICE.s_bt) - DEVICE.params.rs_ohm)
-            rows.append({"freq_hz": f, "ac_vrms": 0.03, "dc_v": float(x), "gate_Cp": y.imag / omega,
-                         "gate_Cp_status": "N", "gate_G": y.real, "gate_G_status": "N"})
-    table = pd.DataFrame(rows)
-    table.insert(0, "step", range(len(table)))
-    params = {"freqs_hz": Quantity(value=freqs, unit="Hz")}
-    return run_data(table, recipe_id, "cmu_measure", geometry=geometry, run_id="S20261124T000000Z-0002",
-                    params=params)
 
 
 def one(results: list[Any], quantity: str) -> Any:

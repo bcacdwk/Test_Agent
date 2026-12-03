@@ -3,7 +3,7 @@
 The B1500A keeps its data format, time stamps, A/D converter, series resistor, filter, ranging mode, wait times,
 parallel measurement, trigger mode and response mode until power-on, ``*RST`` or a device clear (PG p175 (2-87)), and
 a ``LoopBus`` keeps them the same way: in its in-memory instrument and, per resource, in the mainframe file that a bus
-of any scenario on that resource loads (``tests/visa_loop/loop.py``). Every run sets the time stamps its read parses
+of any scenario on that resource loads (``tests/support/fake_visa.py``). Every run sets the time stamps its read parses
 and its plan's settings to their initial values before it measures, so:
 
 - R2-1: ``mosfet.id_t_sampling`` then ``mosfet.idvg`` on one bus both complete, the Id-Vg with the data of a mainframe
@@ -32,12 +32,12 @@ from b1500_test_agent.models.run import RunManifest, RunSummary
 from b1500_test_agent.models.sim import DirtyMainframe, SimFault, Slow
 from b1500_test_agent.session.lock import resource_slug
 from b1500_test_agent.transport.sim.state import SimMainframe
-from tests.sim.helpers import initial_settings
-from tests.visa_loop.cases import case_of, correct, prepare, registry
-from tests.visa_loop.helpers import VisaWorld, make_visa_world
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus
-from tests.visa_loop.test_fast_bti_visa import BODY as FAST_BTI_BODY
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
+from tests.support.scenarios import initial_settings
+from tests.support.visa_cases import case_of, correct, prepare, registry
+from tests.support.visa_world import BODY as FAST_BTI_BODY
+from tests.support.visa_world import VisaWorld, make_visa_world
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.smu
 

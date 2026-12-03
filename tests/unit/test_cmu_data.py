@@ -24,7 +24,7 @@ from b1500_test_agent.driver.cmu_data import (
 )
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.parser import parse_data, parse_element
-from tests.unit.flex_fixtures import FlexFixture, all_fixtures
+from tests.support.flex_fixtures import FlexFixture, all_fixtures
 
 pytestmark = pytest.mark.cmu
 

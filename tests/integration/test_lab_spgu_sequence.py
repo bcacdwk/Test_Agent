@@ -20,8 +20,8 @@ import pytest
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.ops.spgu import SpguOps
 from b1500_test_agent.models.spgu import SpguPulseProgram
-from tests.unit.lab_fixtures import load_sequence
-from tests.unit.test_models_spgu import lwp_config_b
+from tests.support.lab_fixtures import load_sequence
+from tests.support.spgu import lwp_config_b
 
 pytestmark = pytest.mark.spgu
 

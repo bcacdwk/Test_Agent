@@ -7,7 +7,8 @@
 - ``docs/roadmap.md``: the M12 table of what each stage settles is the stage files' ``TODO(verify)`` lines (a resolved
   item names no stage).
 - ``docs/architecture.md``: every file or folder of the package that "Adding a module family" and the module map
-  name exists, and the dependency line is the import-layering test's.
+  name exists (its dependency line, like the README's and AGENTS.md's, is checked in
+  ``tests/unit/test_import_layering.py`` next to the ranks).
 - ``README.md``: the status names the plan totals and points to the hardware session.
 """
 
@@ -18,8 +19,8 @@ from pathlib import Path
 
 from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.rules.engine import registered_rules
-from tests.safety.global_matrix import BODIES
-from tests.skills.test_bringup_stages import DEFERRED_ITEMS, RESOLVED_ITEMS, STAGE_DEFERRED
+from tests.support.deferrals import DEFERRED_ITEMS, RESOLVED_ITEMS, STAGE_DEFERRED
+from tests.support.global_matrix import BODIES
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "b1500_test_agent"
@@ -113,43 +114,6 @@ def test_the_files_architecture_names_exist() -> None:
                      "`MODULES`", "`MODULE_RULES`", "`STAGES`", "`RecipeFamily`", "`ModuleType`",
                      "`SimInstrument.unsafe_reasons`", "`run_cleanup`"):
         assert registry in adding, registry
-
-
-def test_the_dependency_lines_are_the_layering_test() -> None:
-    """The dependency line of the architecture page, the README and AGENTS.md follows the import test's ranks, and
-    the architecture page names its "imports only" rules."""
-    from tests.unit.test_import_layering import CHAIN, FORBIDDEN, ONLY, RANKS
-
-    line = ("adapters → {bringup →} service → {catalog, rules, archive, analysis, manuals} → session → driver → "
-            "transport")
-    for rel in ("docs/architecture.md", "README.md", "AGENTS.md"):
-        assert line in " ".join(_read(rel).replace("`", " ").split()), rel
-    steps = [re.findall(r"[a-z]+", step) for step in line.split("→")]
-    ranks = [{RANKS[name] for name in step} for step in steps if step != ["bringup"]]
-    assert all(len(r) == 1 for r in ranks) and [r.pop() for r in ranks] == [7, 6, 5, 4, 3, 2]
-    assert RANKS["bringup"] > RANKS["service"]
-    architecture = " ".join(_read("docs/architecture.md").split())
-    assert set(ONLY) == {"fsio", "manuals", "bringup", "config_yaml", "config_lint"}
-    assert ONLY["fsio"] == {"models", "errors"} and "fsio: file primitives" in architecture
-    assert "imports only models and errors" in architecture
-    assert ONLY["config_yaml"] == set() and "config_yaml: the YAML 1.2 core scalars" in architecture
-    assert "imports no package module" in architecture
-    assert ONLY["config_lint"] == {"models"}
-    assert "config_lint: the plausibility warnings of config check; imports only models" in architecture
-    assert ("manuals: imports only models, paths and fsio; bringup: imports only service, models and fsio"
-            in architecture)
-    # the bring-up package: one chain of modules, each importing only the ones after it
-    chain = "station → records → steps → verify → ledger"
-    assert chain in architecture and "(ledger: only models and fsio)" in architecture
-    modules = [name.strip() for name in chain.split("→")]
-    for i, name in enumerate(modules):
-        components, allowed = CHAIN[f"bringup/{name}.py"]
-        assert allowed <= set(modules[i + 1:]), name
-        assert components == ({"models", "fsio"} if name == "ledger" else ONLY["bringup"]), name
-    assert ONLY["manuals"] == {"models", "paths", "fsio"} and ONLY["bringup"] == {"service", "models", "fsio"}
-    # the operator path: a peer of devtools that never imports devtools or adapters
-    assert RANKS["deploy"] == RANKS["devtools"] == RANKS["bringup"] and FORBIDDEN["deploy"] == {"devtools", "adapters"}
-    assert "deploy never imports devtools or adapters, devtools may import deploy" in architecture
 
 
 # -- README.md ------------------------------------------------------------------------------------------------------

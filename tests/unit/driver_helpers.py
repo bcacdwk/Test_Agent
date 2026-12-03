@@ -1,6 +1,8 @@
-"""Test doubles for driver tests: a spy transport that records every command and answers from scripts.
+"""Test doubles for the driver and session tests: a spy transport that records every command and answers from scripts
+(``SpyTransport``), the same spy answering as hardware does to the cleanup's ``LOP?`` verification (``HwSpy``) and a
+recorder of the cleanup's events (``Recorder``).
 
-It satisfies the ``Transport`` protocol of blueprint 2.2 structurally, so driver tests need neither
+``SpyTransport`` satisfies the ``Transport`` protocol of blueprint 2.2 structurally, so driver tests need neither
 ``transport/`` nor the simulator.
 """
 
@@ -99,3 +101,42 @@ def envelope(**channels: tuple[float, float]) -> CompiledEnvelope:
             for name, (v, i) in channels.items()
         }
     )
+
+
+# -- a hardware-like spy (LOP? answers) and an event recorder for the session tests ----------------------------------
+
+
+LOP_OFF = "LOP" + ",".join(["00"] * 10)
+
+NO_ERROR = '0,"No Error."'
+
+UNT_NO_SPGU = ";".join(["B1511B,0", "B1511B,0", "B1517A,0", "B1517A,0"] + ["0,0"] * 6)
+"""``UNT?`` of a mainframe without an HV-SPGU: the cleanup reads it once and skips its SPGU step (v2 step 2)."""
+
+
+class Recorder:
+    """Collects ``run_cleanup`` emit calls."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict[str, object] | None, str | None]] = []
+
+    def __call__(self, ev: str, data: dict[str, object] | None = None, *, error: str | None = None) -> None:
+        self.events.append((ev, data, error))
+
+
+class HwSpy(SpyTransport):
+    """``SpyTransport`` posing as hardware; ``fail_writes`` maps a command to exceptions raised on its writes."""
+
+    backend = "visa"
+
+    def __init__(self, *args: object, fail_writes: dict[str, list[Exception]] | None = None, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.fail_writes = fail_writes or {}
+        self._fixed.setdefault("UNT?", UNT_NO_SPGU)  # no SPGU unless a test answers UNT? itself
+
+    def write(self, cmd: str) -> None:
+        failures = self.fail_writes.get(cmd)
+        if failures:
+            self.log.append(("write-failed", cmd))
+            raise failures.pop(0)
+        super().write(cmd)

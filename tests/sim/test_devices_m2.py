@@ -21,7 +21,7 @@ from b1500_test_agent.transport.sim.devices import Circuit, StatefulDevice
 from b1500_test_agent.transport.sim.devices.basic import DiodeDevice
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.devices.mosfet import DamagedMosfet, MosfetEkv
-from tests.sim.helpers import REPO_ROOT, load_scenario, noiseless, run, scenario_with, values
+from tests.support.scenarios import REPO_ROOT, load_scenario, noiseless, run, scenario_with, values
 
 PINMAP_DIR = REPO_ROOT / "config" / "pinmaps"
 VD = 0.05

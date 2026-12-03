@@ -15,7 +15,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
 from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.session import FaultLatch, InstrumentLock
 from b1500_test_agent.transport.audit import NullAuditSink
-from tests.integration.helpers import CLI, MCP, REPO_ROOT, World, plan, run, with_unrunnable_recipe
+from tests.support.world import CLI, MCP, REPO_ROOT, World, plan, run, with_unrunnable_recipe
 
 CONFIRM = {"vg_stop": 3.5}
 """Above the nmos-generic gate envelope (3 V): needs_confirmation (dut_envelope), within every hard limit."""

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import errx_all, load_scenario, noiseless, run
+from tests.support.scenarios import errx_all, load_scenario, noiseless, run
 
 pytestmark = pytest.mark.cmu
 

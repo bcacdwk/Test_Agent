@@ -19,9 +19,16 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import SWITCH_LEARN, SWITCH_MNEMONICS, VisaWorld, bus_events, run_case, status_reasons
-from tests.visa_loop.test_cv_visa import scuu_station
+from tests.support.visa_world import (
+    SWITCH_LEARN,
+    SWITCH_MNEMONICS,
+    VisaWorld,
+    bus_events,
+    run_case,
+    scuu_station,
+    status_reasons,
+)
+from tests.support.world import make_world
 
 pytestmark = pytest.mark.cmu
 

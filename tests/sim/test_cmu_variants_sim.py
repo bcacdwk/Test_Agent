@@ -20,7 +20,7 @@ from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices.ferro import FecapDevice
 from b1500_test_agent.transport.sim.devices.moscap import GAP_HALF_EV, MoscapDevice
 from b1500_test_agent.transport.sim.units.cmu_engine import AC_QUADRATURE
-from tests.sim.helpers import load_scenario, noiseless, run
+from tests.support.scenarios import load_scenario, noiseless, run
 
 pytestmark = pytest.mark.cmu
 

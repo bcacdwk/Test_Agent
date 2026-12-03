@@ -16,7 +16,7 @@ from b1500_test_agent.analysis import ANALYSIS_METHODS, memory_window_pulse, pul
 from b1500_test_agent.analysis.dataset import with_trust
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, Quantity
-from tests.unit.analysis_helpers import run_of, subthreshold_id
+from tests.support.analysis_data import run_of, subthreshold_id
 
 pytestmark = pytest.mark.spgu
 

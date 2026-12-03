@@ -17,8 +17,8 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.policy import CorrectionPolicy, Policy
 from b1500_test_agent.models.station import CorrectionFreshness, CorrectionRecord
 from b1500_test_agent.paths import ENV_DATA_DIR
-from tests.unit.rules_factory import T0, ZERO_SHA, engine
-from tests.unit.test_rules_builtin import cmu, corr
+from tests.support.cmu_correction import cmu, corr
+from tests.support.plans import T0, ZERO_SHA, engine
 
 pytestmark = pytest.mark.cmu
 

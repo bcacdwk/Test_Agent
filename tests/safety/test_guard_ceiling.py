@@ -20,7 +20,7 @@ import pytest
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope, PulseEnvelope, WaveformLimits
 from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
-from tests.safety.helpers import DRAIN, GATE, assert_global_invariant, make_harness, source_request
+from tests.support.safety_harness import DRAIN, GATE, assert_global_invariant, make_harness, source_request
 
 WIDE_PULSE = PulseEnvelope(max_abs_v_dut=100.0, min_width_s=1e-6, max_width_s=1e-3, max_duty=0.5, max_count=1000,
                            max_on_time_s=1.0, max_short_circuit_a=1.0)

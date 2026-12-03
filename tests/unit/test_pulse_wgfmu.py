@@ -28,10 +28,9 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.policy import DutProfile, DutTerminal, TerminalPulse
 from b1500_test_agent.models.recipe import RoleSpec
-from tests.sim.helpers import initial_settings
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
-from tests.unit.rules_factory_v2 import lab_station
+from tests.support.plans import T0, bundle, engine, lab_station, pin_map_exact
+from tests.support.repo import REPO_ROOT
+from tests.support.scenarios import initial_settings
 
 pytestmark = pytest.mark.wgfmu
 

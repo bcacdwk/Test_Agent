@@ -22,7 +22,7 @@ from b1500_test_agent import fsio
 from b1500_test_agent.analysis.errors import RunNotFoundError
 from b1500_test_agent.archive.store import APPEND_LOCK, NOTES_FILE, RunFolder, RunStore
 from b1500_test_agent.models.run import RunManifest
-from tests.unit.analysis_helpers import idvg_table, manifest
+from tests.support.analysis_data import idvg_table, manifest
 
 NOTES_PER_PROCESS = 500
 RUNS_PER_PROCESS = 25

@@ -26,7 +26,7 @@ from b1500_test_agent.devtools.cases import (
     run_reproduction,
 )
 from b1500_test_agent.devtools.skills.cases import Case
-from tests.integration.helpers import REPO_ROOT
+from tests.support.world import REPO_ROOT
 
 CASES, PROBLEMS = load_cases(REPO_ROOT)
 BY_ID: dict[str, Case] = {case.id: case for case in CASES}

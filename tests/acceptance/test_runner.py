@@ -16,7 +16,7 @@ from b1500_test_agent.devtools.acceptance.graders import grade_session
 from b1500_test_agent.devtools.acceptance.scenario import Scenario, render_prompt
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
 from b1500_test_agent.service import ENV_SESSION_TAG
-from tests.acceptance.helpers import REPO_ROOT, SELFTEST_SCENARIO, make_repo, run_scripted
+from tests.support.acceptance import REPO_ROOT, SELFTEST_SCENARIO, make_repo, run_scripted
 
 BASE = {"id": "T1", "title": "t", "turns": [{"prompt": "hi"}], "graders": [{"type": "runs", "max": 0}]}
 

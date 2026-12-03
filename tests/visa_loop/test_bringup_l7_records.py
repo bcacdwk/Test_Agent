@@ -16,9 +16,9 @@ import pytest
 from b1500_test_agent.bringup import ledger as bringup_ledger
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
-from tests.sim.selector_helpers import recorded_station
-from tests.visa_loop.helpers import REPO_ROOT, VisaWorld
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.selector_wiring import recorded_station
+from tests.support.visa_world import REPO_ROOT, VisaWorld
+from tests.support.world import run_to_end
 
 pytestmark = pytest.mark.spgu
 

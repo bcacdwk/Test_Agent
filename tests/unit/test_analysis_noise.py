@@ -19,7 +19,7 @@ from b1500_test_agent.analysis import spectrum as sp
 from b1500_test_agent.analysis.dataset import RunData, with_trust
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS, methods_for, run_method
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import manifest
+from tests.support.analysis_data import manifest
 
 I0 = 1.0e-5
 

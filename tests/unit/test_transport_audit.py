@@ -16,7 +16,7 @@ from b1500_test_agent.models.sim import BusLockedFault, Disconnect, TimeoutFault
 from b1500_test_agent.transport.audit import AuditingTransport, JsonlAuditSink, MemoryAuditSink, NullAuditSink
 from b1500_test_agent.transport.base import BusLocked, Transport, TransportError, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
-from tests.unit.helpers import CONFIG_DIR, read_yaml
+from tests.support.repo import CONFIG_DIR, read_yaml
 
 BLUEPRINT_KEYS = ["ts", "seq", "run", "tx", "ev", "cmd", "resp", "dur_ms", "intent", "backend"]
 

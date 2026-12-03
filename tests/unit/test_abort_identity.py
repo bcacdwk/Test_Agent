@@ -29,7 +29,7 @@ import pytest
 import b1500_test_agent.session.abort as abort_module
 from b1500_test_agent.session import AbortFile, AbortWatch, RunCancelled, abort_path
 from b1500_test_agent.session.abort import CORRUPT_ID
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     SCENARIO,
     assert_async_invariant,
@@ -38,7 +38,7 @@ from tests.integration.async_helpers import (
     in_thread,
     timed_world,
 )
-from tests.integration.helpers import World, abort_files, make_world
+from tests.support.world import World, abort_files, make_world
 
 RUN = "S20261202T010203Z-abcd"
 SIM = "SIM::nmos_basic"

@@ -47,8 +47,8 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
-from tests.safety.helpers import Harness, HookTransport, assert_global_invariant, make_harness
-from tests.unit.rules_factory import T0, bundle, dut, engine, example_station, pin_map_exact
+from tests.support.plans import T0, bundle, dut, engine, example_station, pin_map_exact
+from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
 
 pytestmark = pytest.mark.smu
 
@@ -418,7 +418,7 @@ def test_asu_range_without_an_asu_on_the_instrument_aborts_before_xe(tmp_path: P
 
 
 def test_asu_range_with_the_asu_present_runs(tmp_path: Path) -> None:
-    from tests.sim.helpers import load_scenario, noiseless
+    from tests.support.scenarios import load_scenario, noiseless
 
     scenario = noiseless(load_scenario("nmos_basic"))
     slots = [s.model_copy(update={"asu": s.slot == GATE}) for s in scenario.slots]

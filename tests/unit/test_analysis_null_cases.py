@@ -17,8 +17,8 @@ from b1500_test_agent.analysis.quality import assess_quality
 from b1500_test_agent.analysis.registry import primary_columns, run_method
 from b1500_test_agent.analysis.reliability import JUMP_PERSIST, time_to_breakdown
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, Quantity
-from tests.unit.analysis_helpers import ekv_like_id, idvg_table, iv_table, linear_region_id, manifest, run_of
-from tests.unit.lab_fixtures import lwp_dir, real_idvg_run
+from tests.support.analysis_data import ekv_like_id, idvg_table, iv_table, linear_region_id, manifest, run_of
+from tests.support.lab_fixtures import lwp_dir, real_idvg_run
 
 TRANSFER = ("vth_linear_extrapolation", "vth_max_gm", "vth_constant_current", "subthreshold_swing", "gm_max",
             "ion_ioff")

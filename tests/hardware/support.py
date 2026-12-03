@@ -26,10 +26,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from b1500_test_agent.config import ConfigLoader
+from b1500_test_agent.config import ConfigBundle, ConfigLoader
 from b1500_test_agent.devtools.skills.common import STAGES
+from b1500_test_agent.driver import flex
+from b1500_test_agent.driver.errors import parse_errx
 from b1500_test_agent.models.audit import AuditEvent
-from b1500_test_agent.service import B1500Service
+from b1500_test_agent.models.bringup import ProbeCheck, ProbeReport
+from b1500_test_agent.service import B1500Admin, B1500Service
 
 ENV_HW = "B1500_HW"
 """Environment switch of the hardware suite: ``1`` on the lab PC with the B1500A connected and the owner present."""
@@ -145,3 +148,43 @@ def audit_events_since(state_dir: Path, since: datetime, *, intent: str | None =
             if event.ts >= since and (intent is None or event.intent == intent):
                 events.append(event)
     return events
+
+
+# -- probe report checks (``test_probe.py``; ``test_suite.py`` runs two on the visa-loop) ------------------------------
+
+SELECTOR_KIND = "selector_16440a"
+
+
+def line(report: ProbeReport, name: str) -> ProbeCheck:
+    found = [c for c in report.checks if c.name == name]
+    assert found, f"the probe has no '{name}' line; lines: {[c.name for c in report.checks]} ({report.message})"
+    return found[0]
+
+
+def answers(report: ProbeReport, cmd: str) -> list[str | None]:
+    return [e.resp for e in report.transcript if e.cmd == cmd]
+
+
+def check_error_queue_drained(probe_report: ProbeReport, service: B1500Service) -> None:
+    """The error queue drains to empty; errors an earlier client left (``WARN``) do not come back on a second probe."""
+    check = line(probe_report, "error queue")
+    assert check.status in ("PASS", "WARN"), check
+    final = answers(probe_report, flex.ERRX_Q)[-1]
+    assert final is not None and parse_errx(final) is None, f"the last ERRX? answer is not empty: {final!r}"
+    if check.status == "WARN":  # errors left by an earlier client were drained; a second drain must find none
+        again = B1500Admin(service).probe()
+        repeat = line(again, "error queue")
+        assert repeat.status == "PASS", f"errors appear again after a drain: {repeat.detail} (first: {check.detail})"
+
+
+def check_selector_outputs_at_rest(probe_report: ProbeReport, config: ConfigBundle) -> None:
+    """Every declared 16440A output the probe read back is in its rest state."""
+    check = line(probe_report, "selectors")
+    assert check.status in ("PASS", "INFO"), check  # WARN: an output is not in its rest state
+    if probe_report.switch_states is None:
+        return  # no selector declared, or selector control mode off (power-on state; outputs not readable)
+    rest = {f"{s.id}.{output}": s.rest for s in config.station.switches if s.kind == SELECTOR_KIND
+            for output in s.ports}
+    assert probe_report.switch_states and set(probe_report.switch_states) <= set(rest)
+    assert all(state == rest[target] for target, state in probe_report.switch_states.items()), \
+        probe_report.switch_states

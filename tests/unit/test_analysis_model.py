@@ -21,7 +21,7 @@ from b1500_test_agent.analysis.model import (
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.analysis.spice import SpiceExport, SweepError, sweep_plan
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import iv_table, run_of
+from tests.support.analysis_data import iv_table, run_of
 
 pytestmark = pytest.mark.smu
 

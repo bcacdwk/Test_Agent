@@ -15,7 +15,7 @@ from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.readonly import ReadOnlyTransport, ReadOnlyViolation, is_query
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.state import CmuPersistent
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
 
 
 @pytest.fixture

@@ -20,7 +20,7 @@ import yaml
 
 from b1500_test_agent.transport.wgfmu import api, dll
 from b1500_test_agent.transport.wgfmu.dll import C_SIGNATURES, argtypes_of
-from tests.wgfmu_abi.fake_lib import ctype_name
+from tests.support.fake_wgfmu import ctype_name
 
 pytestmark = pytest.mark.wgfmu
 

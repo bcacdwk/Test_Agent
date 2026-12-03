@@ -26,7 +26,7 @@ from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
 from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.driver.search import parse_quasi_pulsed, parse_search
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
-from tests.unit.flex_fixtures import FIXTURE_DIR, load_fixture
+from tests.support.flex_fixtures import FIXTURE_DIR, load_fixture
 
 pytestmark = pytest.mark.smu
 

@@ -26,7 +26,7 @@ from b1500_test_agent.models.sim import MoscapParams
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim.devices.moscap import MoscapDevice
 from b1500_test_agent.transport.sim.units.qscv import QSCV_STRAY_F
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.cmu
 

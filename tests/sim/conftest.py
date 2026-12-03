@@ -1,4 +1,4 @@
-"""Fixtures for the simulator tests (helpers live in ``tests/sim/helpers.py``)."""
+"""Fixtures for the simulator tests (scenario helpers: ``tests/support/scenarios.py``)."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ import pytest
 from b1500_test_agent.models.sim import SimFault
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless, on_test_mainframe
+from tests.support.scenarios import load_scenario, noiseless, on_test_mainframe
 
 
 @pytest.fixture
 def nmos() -> SimScenario:
-    """The committed ``nmos_basic`` scenario (with noise) on the FLEX test mainframe (``helpers.NMOS_SLOTS``)."""
+    """The committed ``nmos_basic`` scenario (with noise) on the FLEX test mainframe (``scenarios.NMOS_SLOTS``)."""
     return on_test_mainframe(load_scenario("nmos_basic"))
 
 

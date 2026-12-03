@@ -16,9 +16,9 @@ import pytest
 from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import REPO_ROOT, World
-from tests.sim.selector_helpers import recorded_station, selector_states
-from tests.sim.spgu_pulse_helpers import ALWG, PULSE_TRAIN, compile_plan, pulse_harness
+from tests.support.selector_wiring import recorded_station, selector_states
+from tests.support.spgu_pulse import ALWG, PULSE_TRAIN, compile_plan, pulse_harness
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.spgu
 
@@ -196,7 +196,7 @@ def test_atv19_fallback_sends_spp_and_the_cleanup_verifies(recipe_id: str, tmp_p
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
 def test_a_long_train_runs_async_with_a_checkpoint_every_ten_seconds(recipe_id: str, world: World) -> None:
-    from tests.integration.async_helpers import progress_of
+    from tests.support.async_runs import progress_of
 
     world.use_scenario(SCENARIO)
     service = world.service(adapter="mcp")
@@ -215,8 +215,7 @@ def test_a_long_train_runs_async_with_a_checkpoint_every_ten_seconds(recipe_id: 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
 def test_a_long_train_cancels_at_a_checkpoint_and_the_cleanup_stops_it(recipe_id: str, world: World,
                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.integration.async_helpers import progress_of
-    from tests.integration.test_async_cancel import abort_at
+    from tests.support.async_runs import abort_at, progress_of
 
     world.use_scenario(SCENARIO)
     service = world.service(adapter="mcp")

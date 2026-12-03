@@ -17,7 +17,7 @@ from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.fast_bti import SenseTiming
 from b1500_test_agent.transport.sim import wgfmu_bulk
 from b1500_test_agent.transport.sim.wgfmu_engine import ChannelProgram, Entry, PatternSpec, layout
-from tests.sim import wgfmu_examples as ex
+from tests.support import wgfmu_examples as ex
 
 pytestmark = pytest.mark.wgfmu
 

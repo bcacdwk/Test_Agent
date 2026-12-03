@@ -3,7 +3,6 @@ severity, reason, observed value, limit and source asserted for every finding of
 
 from __future__ import annotations
 
-from datetime import timedelta
 from functools import partial
 from typing import Any
 from unittest.mock import ANY
@@ -23,14 +22,13 @@ from b1500_test_agent.models.policy import (
 )
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.run import FaultRecord
-from b1500_test_agent.models.station import CorrectionRecord, InstrumentError
+from b1500_test_agent.models.station import InstrumentError
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules.builtin import interlock_errors, quality_findings
 from b1500_test_agent.rules.engine import RuleContext, registered_rules
 from b1500_test_agent.rules.tiers import HARD_CEILING_A, HARD_CEILING_V
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rule_cases import Case, F
-from tests.unit.rules_factory import (
+from tests.support.cmu_correction import cmu, corr
+from tests.support.plans import (
     CALIBRATED,
     CMU,
     COUNTING_RECORD,
@@ -38,7 +36,6 @@ from tests.unit.rules_factory import (
     IDVG,
     SYSTEM,
     T0,
-    ZERO_SHA,
     context,
     dut,
     engine,
@@ -52,6 +49,8 @@ from tests.unit.rules_factory import (
     station,
     wide_dut,
 )
+from tests.support.repo import REPO_ROOT
+from tests.unit.rule_cases import Case, F
 
 POL = "config/local/policy.yaml#"
 STA = "config/local/station.yaml#"
@@ -99,23 +98,7 @@ PGU_ENVELOPE = ChannelEnvelope(role="pulse", max_abs_v=4.0, max_abs_i=None, func
 """An SPGU output (no compliance): the DC current checks skip it, the pulse rules (R-PULSE-*, R-SPGU-01) bound it."""
 
 
-def corr(kind: str, freqs: tuple[float, ...] = (1e3, 1e5, 1e6), *, age_h: float = 1.0,
-         station_sha: str = ZERO_SHA) -> CorrectionRecord:
-    """A correction record measured ``age_h`` hours before the plan (``T0``) on the factory's config hashes."""
-    return CorrectionRecord(kind=kind, freqs_hz=[] if kind == "phase" else list(freqs), run_id="S20261117T053012Z-00cd",
-                            ts=T0 - timedelta(hours=age_h), idn="Keysight Technologies,B1500A,SIM1,A.06",
-                            pin_map_sha=ZERO_SHA, station_sha=station_sha,
-                            corr_state={"open": True, "short": True, "load": False})
-
-
 CORRECTED = {"CMU1": [corr("phase"), corr("open"), corr("short")]}
-
-
-def cmu(**kw: Any) -> tuple[ConfigBundle, RuleContext]:
-    """The CMU recipe (gate = cmu_high) on pin map ``cmu-1`` with the gate on CMU1 High (``7H``)."""
-    kw.setdefault("rec", recipe(CMU))
-    kw.setdefault("pm", pin_map(name="cmu-1", gate="7H"))
-    return context(**kw)
 
 
 SEL1_WIRED = station(switches=[{**example_station().switches[0].model_dump(mode="json"),
@@ -462,8 +445,8 @@ def test_rule_table(case: Case) -> None:
 
 
 def test_every_rule_has_ok_and_non_ok_cases() -> None:
-    """Over the v1 rows here and the v2 rows of ``test_rules_v2.py``."""
-    from tests.unit.test_rules_v2 import CASES as V2_CASES
+    """Over the v1 rows here and the v2 rows (``rule_rows_v2.py``, run by ``test_rules_v2.py``)."""
+    from tests.unit.rule_rows_v2 import CASES as V2_CASES
 
     cases = [*CASES, *V2_CASES]
     ok = {c.rule_id for c in cases if not c.expect}

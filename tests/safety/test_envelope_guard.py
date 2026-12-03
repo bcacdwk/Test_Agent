@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.driver.guard import EnvelopeViolation
-from tests.safety.helpers import DRAIN, ENVELOPE, GATE, assert_global_invariant, make_harness
+from tests.support.safety_harness import DRAIN, ENVELOPE, GATE, assert_global_invariant, make_harness
 
 
 def test_buggy_body_requesting_50_v_never_reaches_the_simulator(tmp_path: Path) -> None:

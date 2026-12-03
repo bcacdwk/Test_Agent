@@ -33,7 +33,7 @@ import pytest
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.session import AbortFile, InstrumentLock, read_inflight
 from b1500_test_agent.session.inflight import marker_files, marker_path
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     SCENARIO,
     assert_async_invariant,
@@ -47,7 +47,7 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import World, make_world
+from tests.support.world import World, make_world
 
 BIN = Path(sys.executable).parent
 TIMEOUT_S = 120.0

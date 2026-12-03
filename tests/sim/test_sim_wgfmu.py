@@ -21,8 +21,8 @@ from b1500_test_agent.transport.sim import wgfmu as sim_wgfmu
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.sim.wgfmu_engine import MeasureSpec
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.sim import wgfmu_examples as ex
-from tests.sim.helpers import values
+from tests.support import wgfmu_examples as ex
+from tests.support.scenarios import values
 
 pytestmark = pytest.mark.wgfmu
 

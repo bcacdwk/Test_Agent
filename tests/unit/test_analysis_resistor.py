@@ -8,8 +8,8 @@ import pytest
 
 from b1500_test_agent.analysis.resistor import resistance
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import iv_table, run_of
-from tests.unit.helpers import assert_roundtrip
+from tests.support.analysis_data import iv_table, run_of
+from tests.support.repo import assert_roundtrip
 
 pytestmark = pytest.mark.smu
 

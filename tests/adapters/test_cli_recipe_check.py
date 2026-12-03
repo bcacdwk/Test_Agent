@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
-from tests.unit.helpers import REPO_ROOT
+from tests.support.repo import REPO_ROOT
 
 runner = CliRunner()
 

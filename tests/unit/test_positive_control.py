@@ -15,8 +15,8 @@ import pytest
 from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.models.run import CleanupReport, PositiveControl
 from b1500_test_agent.session import PositiveControlFailed, run_cleanup
-from tests.safety.helpers import make_harness
-from tests.unit.test_session import LOP_OFF, NO_ERROR, HwSpy, Recorder
+from tests.support.safety_harness import make_harness
+from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, HwSpy, Recorder
 
 PASSED = PositiveControl(channels=[3, 4, 5], codes={3: "01", 4: "01", 5: "01"}, ok=True,
                          detail="slot 3 01, slot 4 01, slot 5 01 with the output switches of channels 3, 4, 5 on")

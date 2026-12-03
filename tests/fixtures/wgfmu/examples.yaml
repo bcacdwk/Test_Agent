@@ -2,7 +2,7 @@
 # simulated instrument library (WP10.1, blueprint v2 8.1 "SimWgfmu vs WG Examples 1-11 shapes").
 # `params` are the values of the example code (seconds, volts, channel ids as printed); `expect` are the shapes the
 # example's program produces, derived from the code and the function reference (event counts, data sizes, timings,
-# errors). tests/sim/wgfmu_examples.py replays each example through the WgfmuApi protocol (Python names instead of
+# errors). tests/support/wgfmu_examples.py replays each example through the WgfmuApi protocol (Python names instead of
 # the C functions; C constants as the protocol's literals); tests/sim/test_sim_wgfmu_examples.py checks `expect`.
 # The DUT and mainframe of each replay are test choices (the manual's examples name only channels): WGFMU in slot 1
 # (channels 101/102) and an HRSMU in slot 2 (FLEX channel 201) as in Examples 10 and 11.

@@ -14,8 +14,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
-from tests.integration.helpers import World
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.world import World, run_to_end
 
 pytestmark = pytest.mark.wgfmu
 

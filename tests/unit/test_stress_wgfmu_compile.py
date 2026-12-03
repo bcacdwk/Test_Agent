@@ -23,10 +23,9 @@ from b1500_test_agent.models.policy import DutProfile, DutTerminal
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import source_plan
-from tests.sim.helpers import initial_settings
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, engine, pin_map_exact
-from tests.unit.rules_factory_v2 import lab_station
+from tests.support.plans import T0, bundle, engine, lab_station, pin_map_exact
+from tests.support.repo import REPO_ROOT
+from tests.support.scenarios import initial_settings
 
 pytestmark = pytest.mark.wgfmu
 

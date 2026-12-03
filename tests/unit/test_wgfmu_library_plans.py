@@ -17,10 +17,9 @@ from b1500_test_agent.driver.wgfmu import WgfmuDriver
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import ChannelBinding
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, source_plan
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import context, engine
-from tests.unit.rules_factory_v2 import lab_station, live, probe
-from tests.unit.test_driver_wgfmu import FakeApi
+from tests.support.plans import context, engine, lab_station, live, probe
+from tests.support.repo import REPO_ROOT
+from tests.support.wgfmu_harness import FakeApi
 
 pytestmark = pytest.mark.wgfmu
 

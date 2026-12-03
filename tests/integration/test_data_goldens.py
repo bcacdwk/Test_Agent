@@ -25,16 +25,12 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE, read_table, write_table
 from b1500_test_agent.models.plan import PlanRequest
-from tests.integration.helpers import REPO_ROOT, World, make_world, run
-from tests.integration.test_plan_goldens import CASES as PLAN_CASES
+from tests.support.data_goldens import FIXTURES, fixture_path
+from tests.support.plan_goldens import CASES as PLAN_CASES
+from tests.support.world import REPO_ROOT, World, make_world, run
 
-FIXTURES = REPO_ROOT / "tests" / "fixtures" / "tables"
 CASES: list[dict[str, Any]] = [c for c in PLAN_CASES if not c["recipe_id"].startswith("system.")]
 """The seven v1 measurement recipes, with the request and scenario of their FLEX golden."""
-
-
-def fixture_path(recipe_id: str) -> Path:
-    return FIXTURES / f"v1_{recipe_id}.csv"
 
 
 def archived_table(case: dict[str, Any], world: World) -> bytes:

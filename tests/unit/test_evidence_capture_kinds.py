@@ -29,7 +29,7 @@ from b1500_test_agent.service.evidence import (
     parse_exchange,
     wgfmu_exchange,
 )
-from tests.unit.flex_fixtures import QUERY_KINDS, load_fixture
+from tests.support.flex_fixtures import QUERY_KINDS, load_fixture
 
 NEW_KINDS: tuple[FixtureKind, ...] = ("lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
                                       "wgfmu_warnings", "wgfmu_version")

@@ -7,10 +7,14 @@ Measurement kinds arrive in WP1.7, so ``acquire`` is a small staircase body writ
 
 The module-level ``hold_lock`` and ``crash_inside_transaction`` functions are child-process targets for the
 two-process tests (``multiprocessing`` spawn context, so they must be importable).
+
+Also the fault positions of the staircase body (``POSITIONS``) and a spawned child that dies inside a transaction
+(``crash_in_child``).
 """
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -30,7 +34,7 @@ from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import state_hooks
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
 from b1500_test_agent.transport.sim.state import CommandRecord
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
 
 RUN_ID = "S20261117T063012Z-7f3a"
 PLAN_ID = "P-ABCDEFGHIJ"
@@ -372,3 +376,25 @@ def crash_inside_transaction(state_dir: str, ready: Any) -> None:
     hooks.save_state()
     ready.set()
     os._exit(4)
+
+
+# -- fault positions of the staircase body ---------------------------------------------------------------------------
+
+
+POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
+
+
+# -- a child process that dies inside a transaction ------------------------------------------------------------------
+
+
+SPAWN = multiprocessing.get_context("spawn")
+
+
+def crash_in_child(state_dir: Path) -> None:
+    """A spawned child process dies inside a transaction (``crash_inside_transaction``: outputs on, gate 1.2 V, the
+    inflight marker left behind); returns once it is dead."""
+    ready = SPAWN.Event()
+    child = SPAWN.Process(target=crash_inside_transaction, args=(str(state_dir), ready))
+    child.start()
+    child.join(60)
+    assert ready.is_set() and child.exitcode == 4

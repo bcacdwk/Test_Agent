@@ -42,7 +42,7 @@ from b1500_test_agent.catalog.executor import Executor
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.session import AbortFile, RunControl, RunJob
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     SCENARIO,
     assert_async_invariant,
@@ -54,7 +54,7 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import IDVG, World, abort_files
+from tests.support.world import IDVG, World, abort_files
 
 runner = CliRunner()
 

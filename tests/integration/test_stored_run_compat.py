@@ -29,7 +29,7 @@ from b1500_test_agent.analysis.dataset import INDEX_FILE, MANIFEST_FILE, find_ru
 from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.run import RunManifest
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "runs"
 RELEASES = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())

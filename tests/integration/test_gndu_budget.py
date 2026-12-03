@@ -17,7 +17,7 @@ from b1500_test_agent.models.plan import CompiledEnvelope
 from b1500_test_agent.rules.builtin.limits import gndu_return_a
 from b1500_test_agent.transport.sim.devices.circuit import GNDU_MAX_A
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import World
+from tests.support.world import World
 
 pytestmark = pytest.mark.cmu
 

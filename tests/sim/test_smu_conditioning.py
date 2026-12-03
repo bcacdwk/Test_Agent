@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.sim.helpers import errx_all, resistor_scenario, run
+from tests.support.scenarios import errx_all, resistor_scenario, run
 
 pytestmark = pytest.mark.smu
 

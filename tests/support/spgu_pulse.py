@@ -1,6 +1,6 @@
 """Helpers for the ``spgu_pulse`` pulse-mode tests (WP9.3): plans of the real recipes compiled against the committed
 config (examples, a temporary ``B1500_CONFIG_DIR`` selecting the scenario and, optionally, a station override) and a
-transaction harness on the same scenario with the recorded selectors (``selector_helpers.SELECTORS``), so a test can
+transaction harness on the same scenario with the recorded selectors (``selector_wiring.SELECTORS``), so a test can
 run the real kind and look at the simulator's SPGU spy (``SimInstrument.spgu_runs``)."""
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from b1500_test_agent.config import ConfigBundle, load_config
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, Paths
 from b1500_test_agent.rules import RulesEngine
-from tests.safety.helpers import Harness, HookTransport, make_harness
-from tests.sim.helpers import REPO_ROOT, load_scenario, noiseless
-from tests.sim.selector_helpers import SELECTORS
-from tests.unit.rules_factory import T0
+from tests.support.plans import T0
+from tests.support.safety_harness import Harness, HookTransport, make_harness
+from tests.support.scenarios import REPO_ROOT, load_scenario, noiseless
+from tests.support.selector_wiring import SELECTORS
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 

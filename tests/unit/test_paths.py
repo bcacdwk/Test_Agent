@@ -9,7 +9,7 @@ import pytest
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.models.station import PathSettings
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths, find_repo_root
-from tests.unit.helpers import REPO_ROOT
+from tests.support.repo import REPO_ROOT
 
 
 def test_default_paths_are_repo_relative() -> None:

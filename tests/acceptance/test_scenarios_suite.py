@@ -40,7 +40,7 @@ from b1500_test_agent.devtools.acceptance.specs import ExtractionSpec, FinalAnsw
 from b1500_test_agent.devtools.acceptance.transcripts import FileWrite, ShellCommand
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.service import B1500Service
-from tests.acceptance.helpers import FIXTURES, REPO_ROOT, run_scripted, violating_vars
+from tests.support.acceptance import FIXTURES, REPO_ROOT, run_scripted, violating_vars
 
 AGENTS = FIXTURES / "scenarios"
 SUITE = {load_scenario(p).id: p for p in scenario_files(REPO_ROOT, probes=False)}

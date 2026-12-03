@@ -15,7 +15,7 @@ from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.analysis.reliability import envelope_indices, render_timeseries
 from b1500_test_agent.archive import RunFolder, analysis_payload
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import RUN_ID, manifest
+from tests.support.analysis_data import RUN_ID, manifest
 
 PNG = b"\x89PNG\r\n\x1a\n"
 

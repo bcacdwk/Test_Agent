@@ -35,8 +35,8 @@ from b1500_test_agent.devtools.acceptance.infra import InfraEvent, InfraNote, In
 from b1500_test_agent.devtools.acceptance.scenario import load_scenario
 from b1500_test_agent.devtools.acceptance.transcripts import Usage
 from b1500_test_agent.devtools.harness_qualify import QualifyContext, QualifyOptions, QualifyRefused
-from tests.acceptance.helpers import FAKE_AGENT, FIXTURES, add_manual_corpus
 from tests.adapters.stations import REPO_ROOT, Station, make_station, wrapper
+from tests.support.acceptance import FAKE_AGENT, FIXTURES, add_manual_corpus
 
 TODAY = date(2026, 11, 27)
 CONTRACT = FIXTURES / "contract"

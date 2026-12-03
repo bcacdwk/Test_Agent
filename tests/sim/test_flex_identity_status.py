@@ -8,7 +8,7 @@ import re
 import pytest
 
 from b1500_test_agent.models.station import SimScenario
-from tests.sim.helpers import errx_all, noiseless, resistor_scenario, run, scenario_with
+from tests.support.scenarios import errx_all, noiseless, resistor_scenario, run, scenario_with
 
 
 def test_idn_returns_the_scenario_identity(make_sim, nmos: SimScenario) -> None:

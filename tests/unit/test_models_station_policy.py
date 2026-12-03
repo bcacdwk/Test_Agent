@@ -29,7 +29,7 @@ from b1500_test_agent.models.station import (
     switch_target,
 )
 from b1500_test_agent.rules import tiers
-from tests.unit.helpers import CONFIG_DIR, REPO_ROOT, assert_roundtrip, read_yaml
+from tests.support.repo import CONFIG_DIR, REPO_ROOT, assert_roundtrip, read_yaml
 
 MODELS_DIR = REPO_ROOT / "src" / "b1500_test_agent" / "models"
 

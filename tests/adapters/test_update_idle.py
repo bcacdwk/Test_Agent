@@ -30,7 +30,7 @@ from b1500_test_agent.session.inflight import InflightMarker, marker_path, write
 from b1500_test_agent.session.lock import InstrumentLock
 from b1500_test_agent.transport.audit import NullAuditSink
 from tests.adapters.stations import Station, make_station
-from tests.integration.helpers import REPO_ROOT
+from tests.support.world import REPO_ROOT
 
 RESOURCE = "GPIB0::17::INSTR"
 

@@ -28,7 +28,7 @@ from pydantic import ValidationError
 from b1500_test_agent.config import check_config
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, TWO_SLOT_TYPES, ModuleSlot, StationProfile
 from b1500_test_agent.paths import Paths
-from tests.unit.helpers import REPO_ROOT, read_yaml, write_yaml
+from tests.support.repo import REPO_ROOT, read_yaml, write_yaml
 
 EXAMPLE: dict[str, Any] = read_yaml(REPO_ROOT / "config" / "station.example.yaml")
 

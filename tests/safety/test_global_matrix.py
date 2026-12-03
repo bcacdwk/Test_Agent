@@ -35,9 +35,9 @@ from b1500_test_agent.errors import B1500Error
 from b1500_test_agent.models.sim import FAULT_KINDS
 from b1500_test_agent.session.abort import RunCancelled
 from b1500_test_agent.transport.sim.state import CommandRecord
-from tests.safety import global_matrix as gm
-from tests.sim.selector_helpers import selector_states
-from tests.visa_loop.cases import recipe_families
+from tests.support import global_matrix as gm
+from tests.support.selector_wiring import selector_states
+from tests.support.visa_cases import recipe_families
 
 FAMILY_MARKS = {"smu": pytest.mark.smu, "cmu": pytest.mark.cmu, "spgu": pytest.mark.spgu, "wgfmu": pytest.mark.wgfmu}
 

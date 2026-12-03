@@ -31,11 +31,11 @@ from b1500_test_agent.paths import ENV_DATA_DIR, ENV_HOME, Paths, package_clone
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.session import InflightMarker, InstrumentLock, abort_path, canonical_resource, resource_slug
 from b1500_test_agent.session.inflight import marker_files, marker_path, write_inflight
-from tests.integration.helpers import IDVG, make_world
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import context, engine
-from tests.visa_loop.helpers import VisaWorld, bus_factory, make_visa_world
-from tests.visa_loop.loop import DEFAULT_RESOURCE
+from tests.support.fake_visa import DEFAULT_RESOURCE
+from tests.support.plans import context, engine
+from tests.support.repo import REPO_ROOT
+from tests.support.visa_world import VisaWorld, bus_factory, make_visa_world
+from tests.support.world import IDVG, make_world
 
 
 @pytest.fixture

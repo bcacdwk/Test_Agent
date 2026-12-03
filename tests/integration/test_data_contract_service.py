@@ -13,8 +13,8 @@ from b1500_test_agent.analysis.dataset import load_manifest
 from b1500_test_agent.archive import RunStore
 from b1500_test_agent.service import NPZ_MAX_POINTS
 from b1500_test_agent.service import runs as service_module
-from tests.integration.helpers import IDVG, World
-from tests.integration.test_data_goldens import fixture_path
+from tests.support.data_goldens import fixture_path
+from tests.support.world import IDVG, World
 
 IDVD = {"recipe_id": "mosfet.idvd", "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}
 

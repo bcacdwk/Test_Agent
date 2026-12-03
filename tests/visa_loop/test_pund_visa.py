@@ -15,12 +15,9 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis import load_run
-from tests.visa_loop.helpers import VisaWorld, without_switch_traffic
-from tests.visa_loop.test_wgfmu_waveform_visa import lock_state, run_on_visa, sim_table
+from tests.support.visa_world import VisaWorld, run_wgfmu_on_visa, sim_table, without_switch_traffic
 
 pytestmark = pytest.mark.wgfmu
-
-_ = lock_state  # the fixture, imported for pytest
 
 FECAP = {"pin_map": "fecap-wgfmu", "dut_profile": "fecap-generic"}
 REASONS = {"unverified_pin_map", "unverified_topology"}
@@ -43,7 +40,7 @@ three cycling bursts between them)."""
 @pytest.mark.parametrize("case", CASES, ids=[c["recipe_id"] for c in CASES])
 def test_pund_and_fast_program_read_run_on_backend_visa(case: dict[str, Any], world: VisaWorld, tmp_path: Path,
                                                         lock_state: list[tuple[str, bool]]) -> None:
-    bus, result = run_on_visa(world, case, lock_state)
+    bus, result = run_wgfmu_on_visa(world, case, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in sent  # WGFMU only
     names = [name for name, _ in lock_state]

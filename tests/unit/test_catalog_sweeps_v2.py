@@ -20,9 +20,9 @@ from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.station import PinMap
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import example_station
-from tests.unit.rules_factory import recipe as factory_recipe
+from tests.support.plans import example_station
+from tests.support.plans import recipe as factory_recipe
+from tests.support.repo import REPO_ROOT
 
 pytestmark = pytest.mark.smu
 

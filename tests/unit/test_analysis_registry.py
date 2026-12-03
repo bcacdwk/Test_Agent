@@ -26,8 +26,8 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.recipe import AnalysisSpec, QualityCriteria, RecipeFamily
 from b1500_test_agent.models.validation import STAGES
-from tests.unit.analysis_helpers import VTH, idvg_table, linear_region_id, manifest, measured
-from tests.unit.helpers import REPO_ROOT
+from tests.support.analysis_data import VTH, idvg_table, linear_region_id, manifest, measured
+from tests.support.repo import REPO_ROOT
 
 VG = np.linspace(-1.0, 3.0, 101)
 def idvg_run(recipe_id: str = "mosfet.idvg", drain_status: list[str] | None = None) -> RunData:
@@ -80,7 +80,7 @@ def test_every_named_method_is_registered_and_every_method_serves_a_recipe() -> 
     ("gm_max", ["gm_max"]), ("ion_ioff", ["ion", "ioff", "on_off_ratio"]),
 ])
 def test_transfer_methods_run_through_the_registry(name: str, quantities: list[str]) -> None:
-    from tests.unit.analysis_helpers import ekv_like_id, idvg_table
+    from tests.support.analysis_data import ekv_like_id, idvg_table
 
     data = RunData(manifest(), idvg_table(VG, ekv_like_id(VG)))
     results = run_method(name, data)

@@ -27,7 +27,7 @@ from b1500_test_agent.archive import store as store_module
 from b1500_test_agent.models.analysis import QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunManifest
-from tests.unit.analysis_helpers import idvg_table, manifest
+from tests.support.analysis_data import idvg_table, manifest
 
 STAMP = datetime(2026, 11, 17, 6, 30, 12, tzinfo=UTC)
 

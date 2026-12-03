@@ -27,10 +27,9 @@ from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.driver.b1500 import B1500Driver, RawBlock
 from b1500_test_agent.driver.parser import parse_fmt1
 from b1500_test_agent.models.plan import PlanRecord
-from tests.integration.helpers import make_world
+from tests.support.sampling import GENERIC_CONFIG, KIND, XE_AT, chain_program, element
+from tests.support.world import make_world, run_to_end
 from tests.unit.driver_helpers import SpyTransport
-from tests.unit.test_catalog_sampling import KIND, XE_AT, chain_program, element
-from tests.visa_loop.test_sampling_visa import GENERIC_CONFIG, run_to_end
 
 pytestmark = pytest.mark.smu
 

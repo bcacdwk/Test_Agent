@@ -14,8 +14,8 @@ from b1500_test_agent.driver.ops.spgu import SpguOps
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.sources import pulse_envelope
 from b1500_test_agent.models.spgu import AlwgChannel, AlwgPattern, AlwgProgram, AlwgVector, SpguProgram
+from tests.support.spgu import LWP_B_SETUP, lwp_config_b, two_level
 from tests.unit.driver_helpers import SpyTransport
-from tests.unit.test_models_spgu import lwp_config_b, two_level
 
 pytestmark = pytest.mark.spgu
 
@@ -49,17 +49,6 @@ def driver_for(program: SpguProgram, spy: SpyTransport | None = None, **kwargs: 
                                                                                                SpyTransport]:
     spy = spy if spy is not None else BlockSpy()
     return B1500Driver(spy, OutputGuard(envelope_for(program, **kwargs))), spy
-
-
-LWP_B_SETUP = [
-    "SIM 0", "SPRM 1,2", "SPPER 1E-05",
-    "SER 101,1000000", "SPM 101,3", "SPT 101,1,0,2E-06,1E-07,1E-07", "SPV 101,1,0,3",
-    "SPT 101,2,3E-06,2E-06,1E-07,1E-07", "SPV 101,2,0,-3", "ODSW 101,0", "STGP 101,0",
-    "SER 102,1000000", "SPM 102,3", "SPT 102,1,0,2E-06,1E-07,1E-07", "SPV 102,1,0,3",
-    "SPT 102,2,3E-06,2E-06,1E-07,1E-07", "SPV 102,2,0,-3", "ODSW 102,0", "STGP 102,0",
-]  # fmt: skip
-"""The kernel's setup writes for lwp ``test_SPGU.m`` configuration B (compared with the lab's sequence in
-``tests/integration/test_lab_spgu_sequence.py``)."""
 
 
 def test_configure_writes_the_setup_in_order() -> None:

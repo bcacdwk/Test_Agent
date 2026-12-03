@@ -20,7 +20,7 @@ from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import World, plan, run
+from tests.support.world import World, plan, run
 
 MW = {"recipe_id": "fefet.dual_sweep_mw", "pin_map": "mosfet-4t", "dut_profile": "fefet-generic"}
 

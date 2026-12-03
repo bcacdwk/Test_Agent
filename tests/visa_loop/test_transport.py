@@ -16,8 +16,8 @@ from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import BusLocked, Transport, TransportError, TransportTimeout
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.visa import VisaTransport, visa_status_codes
-from tests.sim.helpers import load_scenario, noiseless
-from tests.visa_loop.loop import DEFAULT_RESOURCE, LoopBus, LoopVisaError, codes
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus, LoopVisaError, codes
+from tests.support.scenarios import load_scenario, noiseless
 
 SETUP = ("CN 3", "DV 3,0,0.1,1E-3", "MM 1,3")
 SWEEP_FMT5 = ("FMT 5", "CN 3,4", "DV 3,0,0.1,1E-3", "MM 2,3", "WV 4,1,0,0,1.5,151,1E-4", "XE")

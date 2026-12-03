@@ -20,8 +20,8 @@ from b1500_test_agent.adapters import cli as cli_package
 from b1500_test_agent.adapters.cli import core as cli_core
 from b1500_test_agent.adapters.mcp_server import create_server
 from b1500_test_agent.service import B1500Service
-from tests.visa_loop.helpers import bus_factory, loop_paths
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.visa_world import bus_factory, loop_paths
 
 USAGE = "usage: python -m tests.visa_loop.serve mcp | cli ARGS..."
 

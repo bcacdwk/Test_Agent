@@ -11,8 +11,8 @@ import pytest
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.analysis.dataset import find_run
 from b1500_test_agent.archive import read_audit
-from tests.integration.helpers import World, plan, run
-from tests.unit.helpers import VALIDATED
+from tests.support.repo import VALIDATED
+from tests.support.world import World, plan, run
 
 
 @pytest.mark.parametrize(("recipe_id", "reason", "query"), [

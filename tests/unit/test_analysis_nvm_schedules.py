@@ -25,7 +25,7 @@ from b1500_test_agent.analysis.dataset import RunData, with_trust
 from b1500_test_agent.analysis.nls import fit_nls, switched_fraction
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult
-from tests.unit.analysis_helpers import run_of, subthreshold_id
+from tests.support.analysis_data import run_of, subthreshold_id
 
 pytestmark = pytest.mark.spgu
 

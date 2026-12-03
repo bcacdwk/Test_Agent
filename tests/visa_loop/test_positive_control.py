@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 from b1500_test_agent.models.run import RunManifest
-from tests.visa_loop.helpers import DATA_CASES, VisaWorld, run_case
+from tests.support.visa_world import DATA_CASES, VisaWorld, run_case
 
 IDVG = next(c for c in DATA_CASES if c["recipe_id"] == "mosfet.idvg")
 

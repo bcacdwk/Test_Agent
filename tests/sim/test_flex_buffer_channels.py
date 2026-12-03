@@ -8,7 +8,7 @@ import itertools
 import pytest
 
 from b1500_test_agent.models.sim import TimeoutFault
-from tests.sim.helpers import elements, errx_all, resistor_scenario, run
+from tests.support.scenarios import elements, errx_all, resistor_scenario, run
 
 SWEEP = ("CN 1,3", "DV 3,0,0,1E-2", "MM 2,3", "WV 1,1,0,0,1,5,1E-2")
 

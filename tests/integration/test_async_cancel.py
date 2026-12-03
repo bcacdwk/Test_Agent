@@ -8,7 +8,6 @@ of ``k`` segments in ``partial.csv`` and a verified cleanup.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,12 +17,13 @@ from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.fsio import atomic_write_json
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import PlanRequest, RunProgress
-from b1500_test_agent.session import AbortFile, Transaction
+from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.inflight import InflightMarker, marker_path
 from b1500_test_agent.transport.sim.state import load_state_file, save_state_file, sim_state_file
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     SCENARIO,
+    abort_at,
     assert_async_invariant,
     idvd_long,
     manifest_of,
@@ -35,25 +35,9 @@ from tests.integration.async_helpers import (
     start_record,
     timed_world,
 )
-from tests.integration.helpers import World, abort_file, abort_files
+from tests.support.world import World, abort_file, abort_files
 
 POINTS = 40  # drain points per IDVD_LONG curve
-
-
-def abort_at(monkeypatch: pytest.MonkeyPatch, world: World, k: int, *, run_id: Callable[[], str | None] = lambda: None,
-             reason: str = "test abort") -> list[datetime]:
-    """Write an abort request (as another process would) when the run reaches checkpoint ``k``."""
-    original = Transaction.checkpoint
-    written: list[datetime] = []
-
-    def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
-        if done == k and not written:
-            abort = AbortFile(world.state_dir, self._session.transport.resource)  # as another process writes it
-            written.append(abort.request(reason, adapter="cli", run_id=run_id()).requested_at)
-        original(self, done, total, phase, rows)
-
-    monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
-    return written
 
 
 @pytest.mark.parametrize("k", [1, 7, 20])
@@ -153,7 +137,7 @@ def test_safe_shutdown_cancels_the_running_run_then_runs_the_full_cleanup(world:
     started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     run_id = started.run_id or ""
     world_progress = lambda: (p := progress_of(world, run_id)) is not None and p.done >= 1
-    from tests.integration.async_helpers import wait_for
+    from tests.support.async_runs import wait_for
 
     wait_for(world_progress, timeout_s=30)
     result = service.safe_shutdown("operator stop")
@@ -345,7 +329,7 @@ def test_the_request_object_records_who_asked(world: World) -> None:
 
 
 def test_plan_request_round_trip_for_the_fixture_recipe(world: World) -> None:
-    from tests.integration.async_helpers import stepped_long
+    from tests.support.async_runs import stepped_long
 
     timed_world(world)
     request = PlanRequest.model_validate(stepped_long(3))

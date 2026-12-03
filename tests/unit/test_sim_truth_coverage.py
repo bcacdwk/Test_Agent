@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from tests.unit.helpers import REPO_ROOT, VALIDATED
+from tests.support.repo import REPO_ROOT, VALIDATED
 
 TESTS = REPO_ROOT / "tests"
 INTEGRATION = TESTS / "integration"

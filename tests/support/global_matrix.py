@@ -2,7 +2,7 @@
 
 One **body** per family path of every registered kind: the committed recipe's plan, compiled by the real planner
 against the committed config (the station profile with the selector wiring recorded at bring-up L7,
-``selector_helpers.recorded_station``), runs through the real kind (``kind.acquire``) inside ONE transaction on the
+``selector_wiring.recorded_station``), runs through the real kind (``kind.acquire``) inside ONE transaction on the
 noiseless committed scenario (``timing: instant``). The session declares every switch of that station (selectors,
 RSUs, SCUU, ASUs), so cleanup steps 5 and 8 run in every case, and its bus carries both links with spies:
 
@@ -99,14 +99,14 @@ from b1500_test_agent.transport.sim.state import CommandRecord
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
-from tests.safety.helpers import PLAN_ID, MemoryRun, assert_cleanup_order, assert_within_envelope
-from tests.safety.test_cmu_matrix import CMU_SOURCES, assert_cmu_within_envelope
-from tests.safety.wgfmu_helpers import assert_lock_windows, relocked_after_library
-from tests.sim.helpers import REPO_ROOT, load_scenario, noiseless
-from tests.sim.pulse_read_helpers import recipes_with_fixture
-from tests.sim.selector_helpers import recorded_station, selector_states
-from tests.sim.spgu_pulse_helpers import repo_bundle
-from tests.unit.rules_factory import T0
+from tests.support.cmu_matrix import CMU_SOURCES, assert_cmu_within_envelope
+from tests.support.plans import T0
+from tests.support.pulse_read import recipes_with_fixture
+from tests.support.safety_harness import PLAN_ID, MemoryRun, assert_cleanup_order, assert_within_envelope
+from tests.support.scenarios import REPO_ROOT, load_scenario, noiseless
+from tests.support.selector_wiring import recorded_station, selector_states
+from tests.support.spgu_pulse import repo_bundle
+from tests.support.wgfmu_harness import assert_lock_windows, relocked_after_library
 
 KINDS = tuple(default_kinds())
 """Every registered kind (blueprint v2 2.7: 14)."""

@@ -1,6 +1,6 @@
 """WGFMU fault matrix with the global invariant v2, WGFMU part (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP10.3).
 
-The body (``wgfmu_helpers.body``) biases SMU3 over FLEX, then runs a two-channel waveform program in the transaction's
+The body (``wgfmu_harness.body``) biases SMU3 over FLEX, then runs a two-channel waveform program in the transaction's
 WGFMU phase (load, run with status polls, chunked readback) on the lab mainframe; both links are spied. Faults
 {``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails`` (always / once), ``wgfmu_dll_missing``, ``wgfmu_status``
 (``done`` with a late value count / ``aborted``), Ctrl-C, a buggy level outside the envelope} x positions {session
@@ -34,7 +34,7 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.session import Transaction
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.wgfmu_helpers import TOP, WgHarness, assert_wgfmu_invariant, body, make_wg_harness
+from tests.support.wgfmu_harness import TOP, WgHarness, assert_wgfmu_invariant, body, make_wg_harness
 
 pytestmark = pytest.mark.wgfmu
 

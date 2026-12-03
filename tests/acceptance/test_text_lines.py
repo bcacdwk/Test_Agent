@@ -12,7 +12,7 @@ import pytest
 
 from b1500_test_agent.devtools.acceptance import infra
 from b1500_test_agent.devtools.acceptance.transcripts import parse_claude, parse_codex_rollout, text_lines
-from tests.acceptance.helpers import CLAUDE_DIR, CODEX_DIR
+from tests.support.acceptance import CLAUDE_DIR, CODEX_DIR
 
 SEPARATORS = (" ", " ", "\u0085")
 

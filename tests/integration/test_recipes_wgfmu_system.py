@@ -17,8 +17,8 @@ import pytest
 import yaml
 
 from b1500_test_agent.analysis.dataset import find_run
-from tests.integration.async_helpers import run_events
-from tests.integration.helpers import REPO_ROOT, World, plan, run
+from tests.support.async_runs import run_events
+from tests.support.world import REPO_ROOT, World, plan, run
 
 pytestmark = pytest.mark.wgfmu
 

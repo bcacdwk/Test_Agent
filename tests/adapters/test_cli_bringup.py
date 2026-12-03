@@ -34,7 +34,7 @@ from b1500_test_agent.models.validation import (
     StepDone,
 )
 from b1500_test_agent.service import TOOL_NAMES
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 runner = CliRunner()
 

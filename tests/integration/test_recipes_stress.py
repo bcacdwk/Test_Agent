@@ -22,16 +22,16 @@ import yaml
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.catalog.kinds.stress_measure import StressProgram
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
+    abort_at,
     assert_async_invariant,
     manifest_of,
     partial_rows,
     progress_of,
     run_events,
 )
-from tests.integration.helpers import REPO_ROOT, World
-from tests.integration.test_async_cancel import abort_at
-from tests.integration.test_recipes_sampling import by_quantity, run_request, truth_device
+from tests.support.sampling import by_quantity, run_request, truth_device
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.smu
 

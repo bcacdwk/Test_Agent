@@ -19,8 +19,8 @@ from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportClosed
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.helpers import assert_cleanup_order
-from tests.safety.wgfmu_helpers import (
+from tests.support.safety_harness import assert_cleanup_order
+from tests.support.wgfmu_harness import (
     BOTTOM,
     LAB_SLOTS,
     R_WG_OHM,

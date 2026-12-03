@@ -11,8 +11,8 @@ import pytest
 from b1500_test_agent.models.plan import AcEnvelope
 from b1500_test_agent.models.sources import PulseTrain
 from b1500_test_agent.rules.tiers import plan_summary, with_rules
-from tests.unit import rules_factory_v2 as v2
-from tests.unit.rules_factory import context, engine, recipe
+from tests.support import plans as v2
+from tests.support.plans import context, engine, recipe
 
 Ctx = tuple[Any, Any]
 

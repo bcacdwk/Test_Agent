@@ -14,7 +14,7 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from tests.acceptance.helpers import REPO_ROOT
+from tests.support.acceptance import REPO_ROOT
 
 pytestmark = pytest.mark.acceptance
 

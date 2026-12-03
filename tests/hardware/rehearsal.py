@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tests.hardware.support import ENV_HW
-from tests.visa_loop.helpers import VisaWorld
-from tests.visa_loop.loop import LoopBus
+from tests.support.fake_visa import LoopBus
+from tests.support.visa_world import VisaWorld
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT_S = 240.0

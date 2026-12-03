@@ -28,7 +28,7 @@ from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
 from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import REPO_ROOT, World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.cmu
 

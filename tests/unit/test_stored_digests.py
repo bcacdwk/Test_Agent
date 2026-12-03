@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,14 +29,13 @@ from b1500_test_agent.catalog.planner import Planner, PlanStore, UnknownPlanErro
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.plan import CompiledEnvelope, Estimate, PlanRecord, PlanRequest
 from b1500_test_agent.models.validation import (
-    GENESIS_SHA256,
-    HumanWords,
     LedgerEntry,
     StepEvidence,
     ledger_entry_sha256,
 )
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, dut, engine, pin_map
+from tests.support.ledger import sample_entry
+from tests.support.plans import T0, bundle, dut, engine, pin_map
+from tests.support.repo import REPO_ROOT
 
 NOTE = "notes_for_humans"
 """The field every extended schema adds, with a default."""
@@ -48,13 +46,6 @@ KNOWN_SHA256 = "007c5bcc1a351e2aae0fb657d9df9b74265c9b020d6f89b3cb21f52735762dfb
 def _extend(model: type[BaseModel], **fields: Any) -> Any:
     """``model`` with the defaulted field ``NOTE`` added (and ``fields`` overridden): same name, same validators."""
     return create_model(model.__name__, __base__=model, **{NOTE: (str, "")}, **fields)
-
-
-def sample_entry(seq: int = 1, prev: str = GENESIS_SHA256) -> LedgerEntry:
-    return make_entry(seq, prev, step="D1", ts=datetime(2026, 12, 1, 9, 30, 12, tzinfo=UTC), backend="sim",
-                      actor="human", verify="confirm", verdict="pass", reason="the human's words (Owner)",
-                      evidence=StepEvidence(observe={"note": "grün ok"},
-                                            human=HumanWords(quote="done – the shield box closed", by="Owner")))
 
 
 def _line(entry: LedgerEntry) -> str:

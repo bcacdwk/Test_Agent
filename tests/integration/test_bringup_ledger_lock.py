@@ -19,7 +19,7 @@ import pytest
 from b1500_test_agent.bringup import ledger as bringup_ledger
 from b1500_test_agent.bringup.ledger import append_entry, read_ledger
 from b1500_test_agent.models.validation import LedgerEntry
-from tests.unit.test_stored_digests import sample_entry
+from tests.support.ledger import sample_entry
 
 SPAWN = multiprocessing.get_context("spawn")
 KILLED = 9

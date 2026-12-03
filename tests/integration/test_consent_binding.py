@@ -16,7 +16,7 @@ from typing import Any
 
 from b1500_test_agent.models.results import PlanValidation
 from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import IDVG, World
+from tests.support.world import IDVG, World
 
 PULSED = {"recipe_id": "basic.pulsed_spot", "pin_map": "resistor-2t", "dut_profile": "resistor-pulsed"}
 

@@ -9,6 +9,8 @@ Plans (pin map ``mosfet-4t``, DUT ``nmos-generic``, scenario ``nmos_basic`` wiri
   ``steps`` gate levels; with the defaults each sweep (one segment) takes ~27 s, so 46 steps are a ~20 min plan and
   504 steps of 2 points with ``delay=13.7`` (~29.9 s segments) a 4 h plan; above 600 s they need ``long_run``
   confirmation.
+
+Also ``abort_at``: an abort request that lands at a chosen checkpoint.
 """
 
 from __future__ import annotations
@@ -34,10 +36,10 @@ from b1500_test_agent.archive.runfiles import read_progress
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import ClientInfo, RunManifest, RunStart, RunSummary
-from b1500_test_agent.session import Transaction
+from b1500_test_agent.session import AbortFile, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.integration.helpers import REPO_ROOT, World, abort_files
+from tests.support.world import REPO_ROOT, World, abort_files
 
 FIXTURE_RECIPE = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic" / "stepped_long.yaml"
 SCENARIO = "nmos_timed"
@@ -256,3 +258,22 @@ def crash_inside_an_async_run(world: World, request: dict[str, Any] | None = Non
     found = report.read_text(encoding="utf-8") if report.is_file() else None
     assert child.exitcode == CRASH_EXIT and found is not None and found.startswith("S"), (child.exitcode, found)
     return found
+
+
+# -- aborting a run at a checkpoint ----------------------------------------------------------------------------------
+
+
+def abort_at(monkeypatch: pytest.MonkeyPatch, world: World, k: int, *, run_id: Callable[[], str | None] = lambda: None,
+             reason: str = "test abort") -> list[datetime]:
+    """Write an abort request (as another process would) when the run reaches checkpoint ``k``."""
+    original = Transaction.checkpoint
+    written: list[datetime] = []
+
+    def checkpoint(self: Transaction, done: int, total: int, phase: str = "", rows: Any = None) -> None:
+        if done == k and not written:
+            abort = AbortFile(world.state_dir, self._session.transport.resource)  # as another process writes it
+            written.append(abort.request(reason, adapter="cli", run_id=run_id()).requested_at)
+        original(self, done, total, phase, rows)
+
+    monkeypatch.setattr(Transaction, "checkpoint", checkpoint)
+    return written

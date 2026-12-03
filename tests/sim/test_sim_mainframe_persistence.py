@@ -24,8 +24,8 @@ from b1500_test_agent.models.station import SimSlot
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.state import SimMainframe, load_mainframe_file, sim_mainframe_file
-from tests.integration.helpers import World, make_world
-from tests.sim.helpers import load_scenario
+from tests.support.scenarios import load_scenario
+from tests.support.world import World, make_world
 
 SAMPLING: dict[str, Any] = {"recipe_id": "mosfet.id_t_sampling", "request": {
     "params": {"vd": 0.1, "points": 201}, "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}}

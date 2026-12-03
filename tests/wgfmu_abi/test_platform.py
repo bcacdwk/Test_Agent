@@ -15,9 +15,9 @@ import pytest
 from b1500_test_agent.transport.wgfmu import api, dll
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
-from tests.sim import wgfmu_examples as wx
-from tests.wgfmu_abi.fake_lib import FakeWgfmuLibrary
-from tests.wgfmu_abi.pe_builder import X86, write_dll
+from tests.support import wgfmu_examples as wx
+from tests.support.fake_wgfmu import FakeWgfmuLibrary
+from tests.support.pe_builder import X86, write_dll
 
 pytestmark = pytest.mark.wgfmu
 

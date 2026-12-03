@@ -12,7 +12,7 @@ import pytest
 from b1500_test_agent.analysis import ANALYSIS_METHODS, RunData
 from b1500_test_agent.analysis.pulse import breakdown_voltage, vth_search_value
 from b1500_test_agent.errors import InvalidInputError
-from tests.unit.analysis_helpers import manifest
+from tests.support.analysis_data import manifest
 
 pytestmark = pytest.mark.smu
 

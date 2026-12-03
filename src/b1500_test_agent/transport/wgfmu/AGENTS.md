@@ -12,7 +12,7 @@ binding `WgfmuDll` (`dll.py`). The simulator implements the same protocol in `tr
   Never hand-edit the block; a new protocol method adds its C functions to `C_FUNCTIONS`, then regenerate.
 - Load only after the probe says loadable: x64 DLL, 64-bit Python, every export. x86 = "install library >=
   A.03.00"; no 32-bit bridge. `locate()`/`probe()` read the file in pure Python, never raise, never load.
-- Never load a real `wgfmu.dll` in tests, on any OS: inject `loader=` (the fake ABI `tests/wgfmu_abi/fake_lib.py`)
+- Never load a real `wgfmu.dll` in tests, on any OS: inject `loader=` (the fake ABI `tests/support/fake_wgfmu.py`)
   and `platform=`; on Windows replace `ctypes.WinDLL`. visa-loop gets the binding from `LoopBus.wgfmu_library`.
 - Strings are ASCII `c_char_p`, arrays numpy float64 buffers, outputs `byref`; readback at most 100,000 values per
   `WGFMU_getMeasureValues` call. Every function returns `int`.

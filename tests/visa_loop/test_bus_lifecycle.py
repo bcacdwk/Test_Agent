@@ -20,7 +20,7 @@ import pytest
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.sim import BusLockedFault
 from b1500_test_agent.service import B1500Admin
-from tests.visa_loop.helpers import MEASUREMENT_CASES, VisaWorld, per_transaction_overhead_ms, run_case
+from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, per_transaction_overhead_ms, run_case
 
 IDVG = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "mosfet.idvg")
 BUS_EVENTS = ("bus_open", "bus_lock", "bus_unlock", "bus_close")

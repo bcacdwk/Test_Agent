@@ -15,7 +15,7 @@ from b1500_test_agent.config import ConfigLoader, check_config, load_config, loa
 from b1500_test_agent.deploy import harness_versions
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME, Paths
-from tests.unit.helpers import read_yaml, write_yaml
+from tests.support.repo import read_yaml, write_yaml
 
 LOCAL = ("config", "local")
 

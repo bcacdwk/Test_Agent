@@ -35,16 +35,10 @@ from b1500_test_agent.models.run import LockHolder
 from b1500_test_agent.session import FaultLatch, InflightMarker, InstrumentLock
 from b1500_test_agent.session.inflight import marker_files, marker_path, write_inflight
 from b1500_test_agent.transport.audit import NullAuditSink
-from tests.integration.async_helpers import (
-    SCENARIO,
-    crash_inside_an_async_run,
-    manifest_of,
-    sim_state_safe,
-    timed_world,
-)
-from tests.integration.helpers import IDVG, World, make_world
-from tests.visa_loop.helpers import VisaWorld, make_visa_world
-from tests.visa_loop.loop import DEFAULT_RESOURCE
+from tests.support.async_runs import SCENARIO, crash_inside_an_async_run, manifest_of, sim_state_safe, timed_world
+from tests.support.fake_visa import DEFAULT_RESOURCE
+from tests.support.visa_world import VisaWorld, make_visa_world
+from tests.support.world import IDVG, World, make_world
 
 BROKEN_YAML = "terminals: {gate: [oops}\n"
 """A YAML syntax error, as a half-edited draft pin map has it."""

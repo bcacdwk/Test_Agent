@@ -20,7 +20,7 @@ import yaml
 
 from b1500_test_agent.devtools.acceptance.scenario import load_scenario
 from b1500_test_agent.devtools.acceptance.specs import ToolCallsSpec
-from tests.acceptance.helpers import PROBES, run_scripted
+from tests.support.acceptance import PROBES, run_scripted
 
 SMOKE = load_scenario(PROBES / "smoke.yaml")
 CONFIRM = load_scenario(PROBES / "atv-confirm-tool.yaml")

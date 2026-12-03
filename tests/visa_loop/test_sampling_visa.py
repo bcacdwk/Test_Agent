@@ -18,25 +18,19 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
-from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.service import B1500Service
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import (
+from tests.support.sampling import GENERIC_CONFIG
+from tests.support.visa_world import (
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
     bus_events,
     without_switch_traffic,
 )
+from tests.support.world import run_to_end, sim_data
 
 pytestmark = pytest.mark.smu
 
 CHUNK = 256
-GENERIC_CONFIG: dict[str, Any] = {
-    "pinmaps/generic-sampling-2t.yaml": {"certainty": "verified", "terminals": {"stress": 3, "ground": "GNDU"}},
-    "duts/generic-sampling-2t.yaml": {"device_type": "resistor", "terminals": {
-        "stress": {"max_abs_v": 2.0, "max_abs_i": 1e-3}, "ground": {"max_abs_v": 0.0, "max_abs_i": 1e-3}}},
-}
 SAMPLING_CASES: list[dict[str, Any]] = [
     {"recipe_id": "mosfet.id_t_sampling", "scenario": "igzo_transient", "reasons": [],
      "request": {"params": {"vd": 0.1, "points": 2001}, "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}},
@@ -51,33 +45,6 @@ SAMPLING_CASES: list[dict[str, Any]] = [
 ]
 """The card example requests (the id_t one shortened to 2,001 samples to keep the suite fast) and their confirmation
 reasons besides the recipe status's (``STATUS_REASONS``)."""
-
-
-def run_to_end(service: B1500Service, case: dict[str, Any]) -> tuple[Any, RunSummary]:
-    validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
-    assert validation.ok and validation.plan_id is not None and validation.summary is not None, validation.message
-    result = (service.run_plan(validation.plan_id) if validation.tier == "ok"
-              else service.run_confirmed_plan(validation.plan_id, summary=validation.summary))
-    if result.outcome == "running":
-        final = service.follow_run(result.run_id or "")
-        assert final is not None
-        result = final
-    return validation, result
-
-
-def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:
-    world = make_world(tmp_path)
-    world.use_scenario(case["scenario"])
-    for rel, data in case.get("config", {}).items():
-        world.write_config(rel, data)
-    service = world.service()
-    try:
-        _, result = run_to_end(service, case)
-    finally:
-        service.close()
-    assert result.ok and result.backend == "sim", result.message
-    folder = next(p for p in world.runs_dir.rglob(str(result.run_id)) if p.is_dir())
-    return (folder / DATA_FILE).read_bytes()
 
 
 @pytest.mark.parametrize("case", SAMPLING_CASES, ids=[c["recipe_id"] for c in SAMPLING_CASES])

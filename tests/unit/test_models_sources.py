@@ -22,7 +22,7 @@ from b1500_test_agent.models.sources import (
     total_pulses,
 )
 from b1500_test_agent.models.station import CmuCorrectionLive, DllProbe
-from tests.unit.rules_factory import live_state
+from tests.support.plans import live_state
 
 
 def test_a_train_is_bounded_and_never_free_running() -> None:

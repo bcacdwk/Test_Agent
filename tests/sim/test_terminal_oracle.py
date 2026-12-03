@@ -27,21 +27,14 @@ import yaml
 
 from b1500_test_agent.devtools.skills.cards import run_corrections
 from b1500_test_agent.models.policy import DutProfile
-from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices import circuit as circuit_module
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, sim_state_file
-from tests.integration.helpers import REPO_ROOT, World, make_world
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
+from tests.support.world import REPO_ROOT, World, make_world
 
 pytestmark = pytest.mark.cmu
-
-
-@pytest.fixture(autouse=True)
-def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (ENV_HOME, ENV_CONFIG_DIR, ENV_DATA_DIR):
-        monkeypatch.delenv(name, raising=False)
 
 
 # -- the accounting --------------------------------------------------------------------------------------------------

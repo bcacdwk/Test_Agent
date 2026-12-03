@@ -1,7 +1,7 @@
 """Blocked and unconfirmed plans open neither bus, for every recipe of the registry (WP11.3; blueprint v2 8.1
 ``safety/``, 2.6).
 
-Each recipe runs the request of its visa-loop case (``tests/visa_loop/cases``) on backend visa with spies on both
+Each recipe runs the request of its visa-loop case (``tests/support/visa_cases.py``) on backend visa with spies on both
 buses: the visa-loop resource manager counts every VISA session opened and locked (FLEX), the fake ``wgfmu.dll``
 records every C call and every library load (WGFMU). Every plan must need a human confirmation whatever the recipe's
 status, so the service plans from a copy of ``recipes/`` in which every recipe also lists ``always_confirm:
@@ -33,9 +33,9 @@ from b1500_test_agent.config import load_yaml
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.session.fault import FaultLatch
 from b1500_test_agent.transport.audit import NullAuditSink
-from tests.visa_loop.cases import case_of, correct, prepare, registry
-from tests.visa_loop.helpers import REPO_ROOT, make_visa_world, status_reasons
-from tests.visa_loop.loop import LoopBus, LoopWgfmuLibrary
+from tests.support.fake_visa import LoopBus, LoopWgfmuLibrary
+from tests.support.visa_cases import case_of, correct, prepare, registry
+from tests.support.visa_world import REPO_ROOT, make_visa_world, status_reasons
 
 REGISTRY = registry()
 RECIPES = sorted(rid for rid in REGISTRY.ids() if REGISTRY.runnable(rid, "visa"))

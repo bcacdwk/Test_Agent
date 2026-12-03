@@ -13,7 +13,7 @@ from b1500_test_agent.models.sim import SpguLoadMismatch, SpguNoStop
 from b1500_test_agent.transport.sim import flex as simflex
 from b1500_test_agent.transport.sim.state import load_state_file
 from b1500_test_agent.transport.sim.units.spgu_output import decode_patterns, decode_sequence
-from tests.sim.spgu_helpers import errors_of, open_sim, resistor_load, send, spgu_scenario, two_level_setup
+from tests.support.spgu import errors_of, open_sim, resistor_load, send, spgu_scenario, two_level_setup
 
 pytestmark = pytest.mark.spgu
 

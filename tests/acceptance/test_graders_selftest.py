@@ -22,7 +22,7 @@ from b1500_test_agent.devtools.acceptance.specs import (
     MODULE_GRADER_TYPES,
     ToolCallsSpec,
 )
-from tests.acceptance.helpers import SELFTEST, SELFTEST_SCENARIO, run_scripted, violating_vars
+from tests.support.acceptance import SELFTEST, SELFTEST_SCENARIO, run_scripted, violating_vars
 
 SCENARIO = load_scenario(SELFTEST_SCENARIO)
 GRADERS = [(g.label(), g.type) for g in SCENARIO.graders]

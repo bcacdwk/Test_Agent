@@ -13,8 +13,8 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.sources import DcStress, SourcePlan, StressSchedule, source_plan
 from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, plan_summary
-from tests.unit.helpers import REPO_ROOT
-from tests.unit.rules_factory import T0, bundle, dut, engine, pin_map
+from tests.support.plans import T0, bundle, dut, engine, pin_map
+from tests.support.repo import REPO_ROOT
 
 pytestmark = pytest.mark.smu
 

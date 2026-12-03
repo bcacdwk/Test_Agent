@@ -15,7 +15,7 @@ from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import BlockWriter, HostClock, TransportError
 from b1500_test_agent.transport.readonly import ReadOnlyTransport, ReadOnlyViolation
 from b1500_test_agent.transport.visa import VisaTransport
-from tests.sim.spgu_helpers import open_sim
+from tests.support.spgu import open_sim
 from tests.unit.driver_helpers import SpyTransport
 
 pytestmark = pytest.mark.spgu

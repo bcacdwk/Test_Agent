@@ -20,10 +20,12 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.analysis import load_run
-from tests.integration.helpers import make_world
-from tests.visa_loop.helpers import VisaWorld, assert_confirmation, bus_events, without_switch_traffic
-from tests.visa_loop.loop import LoopWgfmuLibrary
-from tests.visa_loop.test_sampling_visa import run_to_end
+from tests.support.visa_world import (
+    VisaWorld,
+    run_wgfmu_on_visa,
+    sim_table,
+    without_switch_traffic,
+)
 
 pytestmark = pytest.mark.wgfmu
 
@@ -51,67 +53,12 @@ BODY_CASE: dict[str, Any] = {"recipe_id": "wgfmu.pulsed_iv", "scenario": "nmos_w
                                          "dut_profile": "nmos-wgfmu"}}
 
 
-@pytest.fixture
-def lock_state(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
-    """``(C function, exclusive VISA lock free)`` at each library call."""
-    seen: list[tuple[str, bool]] = []
-    original = LoopWgfmuLibrary.dispatch
-
-    def dispatch(self: LoopWgfmuLibrary, name: str, args: tuple[Any, ...]) -> int:
-        seen.append((name, self.bus.lock_is_free()))
-        return original(self, name, args)
-
-    monkeypatch.setattr(LoopWgfmuLibrary, "dispatch", dispatch)
-    return seen
-
-
-def sim_table(case: dict[str, Any], tmp_path: Path) -> Any:
-    world = make_world(tmp_path)
-    world.use_scenario(case["scenario"])
-    service = world.service()
-    try:
-        _, result = run_to_end(service, case)
-    finally:
-        service.close()
-    assert result.ok and result.backend == "sim", result.message
-    return load_run(result.run_id or "", data_root=world.data).table
-
-
-def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]]) -> tuple[Any, Any]:
-    bus = world.bus(case["scenario"])
-    service = world.service(bus)
-    validation, result = run_to_end(service, case)
-    assert (validation.backend, validation.simulated) == ("visa", False)
-    assert_confirmation(validation, case["recipe_id"], case.get("reasons", {"unverified_topology"}))
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
-    assert result.cleanup_verified == "lop"
-    # ATV-14: the library ran with the FLEX lock released; the transaction locked again and released at the end
-    assert lock_state and all(free for _, free in lock_state)
-    assert lock_state[0][0] == "WGFMU_openSession" and lock_state[-1][0] == "WGFMU_closeSession"
-    events = bus_events(world.run_events(result.run_id or ""))
-    assert events[:3] == ["lock_acquired", "bus_open", "bus_lock"] and events[-3:] == ["bus_unlock", "bus_close",
-                                                                                       "lock_released"]
-    assert events.count("bus_unlock") == events.count("bus_lock") >= 3  # snapshot read, phase, final release
-    assert bus.lock_is_free() and all(s.closed for s in bus.sessions)
-    bus.sync_in()
-    assert all(not s.connected and not s.running for s in bus.instrument.state.wgfmu.values())
-    bus.instrument.assert_safe()
-    manifest = json.loads((world.run_dir(result.run_id or "") / "manifest.json").read_text(encoding="utf-8"))
-    cleanup = manifest["cleanup"]
-    assert cleanup["verified"] == "lop" and not cleanup["latched_fault"]
-    rsu = {k: v for k, v in cleanup["switches_after"].items() if k.startswith("RSU")}
-    assert "RSU201.OUT" in rsu and set(rsu.values()) == {"open"}  # every RSU the run used is back on its rest path
-    assert any("WGFMU phase 1: GPIB link unlocked" in a for a in manifest["assumptions"])
-    return bus, result
-
-
 @pytest.mark.parametrize("case", WAVEFORM_CASES, ids=[c["recipe_id"] + ("-pg" if "gate_mode" in c["request"]["params"]
                                                                           else "") for c in WAVEFORM_CASES])
 def test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld,
                                                                     tmp_path: Path,
                                                                     lock_state: list[tuple[str, bool]]) -> None:
-    bus, result = run_on_visa(world, case, lock_state)
+    bus, result = run_wgfmu_on_visa(world, case, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in sent  # WGFMU only
     names = [name for name, _ in lock_state]
@@ -128,7 +75,7 @@ def test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
 
 def test_an_smu_body_bias_and_the_wgfmu_share_one_transaction_on_visa(world: VisaWorld, tmp_path: Path,
                                                                      lock_state: list[tuple[str, bool]]) -> None:
-    bus, result = run_on_visa(world, BODY_CASE, lock_state)
+    bus, result = run_wgfmu_on_visa(world, BODY_CASE, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)

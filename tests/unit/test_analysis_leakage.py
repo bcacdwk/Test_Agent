@@ -9,7 +9,7 @@ import pytest
 from b1500_test_agent.analysis.leakage import leakage_at
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
-from tests.unit.analysis_helpers import iv_table, run_of
+from tests.support.analysis_data import iv_table, run_of
 
 pytestmark = pytest.mark.smu
 

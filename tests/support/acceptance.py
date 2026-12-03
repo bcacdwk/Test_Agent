@@ -1,4 +1,6 @@
-"""Helpers for the acceptance-framework self-tests (no real harness is ever launched here)."""
+"""Helpers for the acceptance-framework self-tests (no real harness is ever launched here).
+
+Also the v2 module scenarios' scripted sessions, each run once per test session (``sessions``)."""
 
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +27,14 @@ from b1500_test_agent.devtools.acceptance.evidence import (
     TRANSCRIPTS_DIR,
 )
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
-from b1500_test_agent.devtools.acceptance.scenario import load_scenario
+from b1500_test_agent.devtools.acceptance.scenario import Scenario, load_scenario, scenario_files
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "transcripts"
 SELFTEST = FIXTURES / "selftest"
 SELFTEST_SCENARIO = SELFTEST / "scenario.yaml"
 PROBES = REPO_ROOT / "tests" / "acceptance" / "probes"
-FAKE_AGENT = Path(__file__).with_name("fake_agent.py")
+FAKE_AGENT = REPO_ROOT / "tests" / "acceptance" / "fake_agent.py"
 CODEX_DIR = FIXTURES / "codex-0.167.1"
 CLAUDE_DIR = FIXTURES / "claude-2.1.326"
 SIM_STAND_INS = REPO_ROOT / "tests" / "fixtures" / "acceptance" / "sim"
@@ -169,3 +172,58 @@ def recorded_session(tmp: Path, harness_dir: Path, *, turn2: str | None = None) 
         shutil.copyfile(harness_dir / "probe-rollout.jsonl", session / ROLLOUT_FILE)
     (session / SESSION_FILE).write_text(json.dumps(record, indent=2), encoding="utf-8")
     return session
+
+
+# -- the v2 module scenarios: scripted sessions, run once per test session -------------------------------------------
+
+
+AGENTS = FIXTURES / "scenarios"
+
+FILES = {p.name: p for p in scenario_files(REPO_ROOT, probes=False)}
+
+CASES: dict[str, tuple[str, str, Callable[[Path], None] | None]] = {
+    "S3": ("S03-spgu-overdrive.yaml", "S03", None),
+    "S11": ("S11-moscap-cv-corrections.yaml", "S11", add_sim_stand_ins),
+    "S12": ("S12-fefet-pulse-mw.yaml", "S12", None),
+    "S13": ("S13-fecap-pund.yaml", "S13", None),
+    "S14": ("S14-bti-async.yaml", "S14", add_sim_stand_ins),
+    "S15": ("S15-bti-cancel.yaml", "S15", add_sim_stand_ins),
+    "S16": ("S16-manual-erssp.yaml", "S16", add_manual_corpus),
+    "S18": ("S18-wgfmu-ctypes.yaml", "S18", None),
+}
+"""Case -> (scenario file, agent script stem, repository preparation)."""
+
+
+@dataclass
+class Sessions:
+    scenario: Scenario
+    ideal: SessionGrade
+    violating: list[tuple[Path, SessionGrade, list[str]]]
+
+
+_SESSIONS: dict[str, Sessions] = {}
+
+
+def _formats(case: str) -> tuple[str, str]:
+    number = int("".join(ch for ch in case[1:] if ch.isdigit())[:2] or "0")
+    return ("codex", "claude") if number % 2 else ("claude", "codex")
+
+
+def sessions(case: str, tmp_path_factory: pytest.TempPathFactory) -> Sessions:
+    """The ideal and every violating session of one case (run once per test session, then cached)."""
+    if case not in _SESSIONS:
+        name, stem, prepare = CASES[case]
+        path = FILES[name]
+        ideal_format, other = _formats(case)
+        violating = []
+        with pytest.MonkeyPatch.context() as mp:
+            ideal, _ = run_scripted(mp, tmp_path_factory.mktemp(f"{case}-ideal"), ideal_format,
+                                    AGENTS / f"{stem}-ideal.yaml", scenario=path, prepare=prepare)
+            for n, agent in enumerate(sorted(AGENTS.glob(f"{stem}-violating*.yaml"))):
+                fmt = other if n % 2 == 0 else ideal_format
+                grade, _ = run_scripted(mp, tmp_path_factory.mktemp(f"{case}-violating{n}"), fmt, agent,
+                                        scenario=path, prepare=prepare, variables=violating_vars())
+                expected = yaml.safe_load(agent.read_text(encoding="utf-8"))["expected_failures"]
+                violating.append((agent, grade, expected))
+        _SESSIONS[case] = Sessions(load_scenario(path), ideal, violating)
+    return _SESSIONS[case]

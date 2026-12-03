@@ -24,10 +24,10 @@ from b1500_test_agent.service import B1500Service
 from b1500_test_agent.session import Session, Transaction
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.safety.wgfmu_helpers import BOTTOM, ENVELOPE, R_WG_OHM, SMU, TOP, program, wg_scenario
-from tests.visa_loop.helpers import VisaWorld
-from tests.visa_loop.loop import LoopBus, LoopWgfmuLibrary
-from tests.wgfmu_abi.pe_builder import X86, write_dll
+from tests.support.fake_visa import LoopBus, LoopWgfmuLibrary
+from tests.support.pe_builder import X86, write_dll
+from tests.support.visa_world import VisaWorld
+from tests.support.wgfmu_harness import BOTTOM, ENVELOPE, R_WG_OHM, SMU, TOP, program, wg_scenario
 
 pytestmark = pytest.mark.wgfmu
 

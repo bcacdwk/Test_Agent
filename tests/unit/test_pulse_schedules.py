@@ -27,7 +27,7 @@ from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.sources import source_plan
 from b1500_test_agent.models.spgu import SpguPulseProgram
-from tests.sim.pulse_read_helpers import BASE, SMU_PULSE_READ, WRITE_READ, pr_plan, registry
+from tests.support.pulse_read import BASE, SMU_PULSE_READ, WRITE_READ, pr_plan, registry
 
 pytestmark = pytest.mark.spgu
 

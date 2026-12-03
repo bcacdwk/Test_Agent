@@ -15,7 +15,7 @@ from b1500_test_agent.models.analysis import ExtractionResult
 from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.basic import DiodeDevice
-from tests.integration.helpers import World, plan, run
+from tests.support.world import World, plan, run
 
 pytestmark = pytest.mark.smu
 

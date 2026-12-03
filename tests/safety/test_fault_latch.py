@@ -13,7 +13,7 @@ from b1500_test_agent.models.sim import Disconnect, ErrxFault, IgnoreDz
 from b1500_test_agent.models.station import InstrumentError
 from b1500_test_agent.session import CleanupUnverified, FaultClearRefused, FaultLatched, clear_refusals
 from b1500_test_agent.session.inflight import marker_files
-from tests.safety.helpers import DRAIN, GATE, RUN_ID, Harness, acquire, assert_global_invariant, make_harness
+from tests.support.safety_harness import DRAIN, GATE, RUN_ID, Harness, acquire, assert_global_invariant, make_harness
 
 STEPS_OK = [CleanupStep(step=name, ok=True) for name in ("zero", "disconnect", "drain_errors", "verify")]
 

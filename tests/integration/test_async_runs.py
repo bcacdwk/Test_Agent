@@ -17,7 +17,7 @@ from b1500_test_agent.analysis import load_run
 from b1500_test_agent.archive.runfiles import read_partial
 from b1500_test_agent.catalog.kinds.smu_stepped import STEP_OVERHEAD_S
 from b1500_test_agent.models.station import CorrectionRecord
-from tests.integration.async_helpers import (
+from tests.support.async_runs import (
     IDVD_LONG,
     assert_async_invariant,
     idvd_long,
@@ -29,7 +29,7 @@ from tests.integration.async_helpers import (
     timed_world,
     wait_for,
 )
-from tests.integration.helpers import World
+from tests.support.world import World
 
 # -- planning ---------------------------------------------------------------------------------------------------------
 

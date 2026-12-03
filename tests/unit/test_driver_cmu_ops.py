@@ -27,7 +27,7 @@ from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEn
 from b1500_test_agent.models.routing import Route, SwitchPort, SwitchSpec
 from b1500_test_agent.models.sim import CmuOverload
 from b1500_test_agent.transport.sim import SimTransport
-from tests.sim.helpers import load_scenario, noiseless
+from tests.support.scenarios import load_scenario, noiseless
 from tests.unit.driver_helpers import SpyTransport
 
 pytestmark = pytest.mark.cmu

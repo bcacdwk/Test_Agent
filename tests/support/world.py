@@ -5,6 +5,9 @@ Every test gets a hermetic world: a temporary repository root holding a copy of 
 ``config/local/``), a temporary ``B1500_CONFIG_DIR`` for test-specific config files and a temporary
 ``B1500_DATA_DIR`` for plans, runs and simulator state. Recipes come from the repository's ``recipes/`` (or a
 temporary copy when a test edits one). Nothing touches hardware.
+
+``run_to_end`` validates, runs (confirmed when the tier asks) and follows a plan to its end; ``sim_data`` is a
+case's data file from a simulator run.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from typing import Any
 import pytest
 import yaml
 
+from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.catalog.executor import Executor
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigLoader
@@ -199,3 +203,33 @@ def with_unrunnable_recipe(world: World, tmp_path: Path) -> str:
     (recipes / "demo" / "unregistered_kind.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     world.recipes = recipes
     return UNRUNNABLE_DEMO
+
+
+# -- running a plan to its end ---------------------------------------------------------------------------------------
+
+
+def run_to_end(service: B1500Service, case: dict[str, Any]) -> tuple[Any, RunSummary]:
+    validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
+    assert validation.ok and validation.plan_id is not None and validation.summary is not None, validation.message
+    result = (service.run_plan(validation.plan_id) if validation.tier == "ok"
+              else service.run_confirmed_plan(validation.plan_id, summary=validation.summary))
+    if result.outcome == "running":
+        final = service.follow_run(result.run_id or "")
+        assert final is not None
+        result = final
+    return validation, result
+
+
+def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:
+    world = make_world(tmp_path)
+    world.use_scenario(case["scenario"])
+    for rel, data in case.get("config", {}).items():
+        world.write_config(rel, data)
+    service = world.service()
+    try:
+        _, result = run_to_end(service, case)
+    finally:
+        service.close()
+    assert result.ok and result.backend == "sim", result.message
+    folder = next(p for p in world.runs_dir.rglob(str(result.run_id)) if p.is_dir())
+    return (folder / DATA_FILE).read_bytes()

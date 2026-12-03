@@ -7,7 +7,7 @@ the code is the way it is; they are frozen rationale, not a description of today
 
 | File | What | State |
 |---|---|---|
-| [plan-v3.md](plan-v3.md) | v3 plan: correctness before M12, a truthful module layout, docs a newcomer can follow (WP30.1–30.20, phase 1b WP30.21–30.32) | plan of record while v3 runs |
+| [plan-v3.md](plan-v3.md) | v3 plan: correctness before M12, a truthful module layout, docs a newcomer can follow (WP30.1–30.20, phase 1b WP30.21–30.32) | frozen (v3 closed 2026-12-03 with WP30.20, tag `v3`) |
 | [review-v3.md](review-v3.md) | v3 review triage: twelve review reports verified and deduplicated into items T01–T105, phase 1b, hardware checks, OD30-5…9 and D30-23…38 | committed 2026-12-02 (WP30.21) |
 | [progress-v3.md](progress-v3.md) | v3 work-package log, one compact row per WP | appended per WP |
 | [register.md](register.md) | Every plan id (owner decisions, decisions, assumptions to verify) with its status and source; namespaces; legend of the provenance tags in code comments | kept current (test) |

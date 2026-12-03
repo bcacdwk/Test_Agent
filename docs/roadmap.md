@@ -21,9 +21,9 @@ the plans and every plan id: [design/README.md](design/README.md).
 | M11 Integration and closure | Async/debug completeness, coverage ledger closure, full safety + visa-loop, docs and plug-in-and-go closure, final acceptance S1–S18 | **done** (2026-11-26; S1–S18 PASS on both harnesses, [reports](acceptance/)) |
 | M12 Hardware session | Owner at the lab PC: staged bring-up S0–L10, validation records, then per-module developer WPs | owner (outside the v2 goal; section M12 below) |
 | v2.1 Update, debug cases, step-by-step bring-up | Operator `update` and maintainer `qualify`, infra stop, debug cases with simulator reproductions, the bring-up step sequence and ledger, knowledge provenance, RSU input limit | **done** (2026-11-27; acceptance: Codex 6/6, Claude Code 5/6 with S17 an owner-accepted headless limitation; results in [design/history.md](design/history.md)) |
-| v3 Correctness before M12, layout, docs | Fail-closed and lifecycle fixes before the hardware session, a package layout that tells the truth, one gate command, docs by audience | **closing** (2026-12-03: every work package done, version 3.0.0; the final acceptance on both harnesses and the tags follow in WP30.20b; section v3 below) |
+| v3 Correctness before M12, layout, docs | Fail-closed and lifecycle fixes before the hardware session, a package layout that tells the truth, one gate command, docs by audience | **done** (2026-12-03; version 3.0.0; final acceptance PASS on both harnesses: Claude Code 7/7, Codex 8/8, [reports](acceptance/); section v3 below) |
 
-## v3 — Correctness before M12, a truthful layout, docs by audience (closing)
+## v3 — Correctness before M12, a truthful layout, docs by audience (done)
 
 Plan: [design/plan-v3.md](design/plan-v3.md); log: [design/progress-v3.md](design/progress-v3.md). On `main`, one
 commit per work package; nothing in it needs the instrument. The safety rules, limits and tiers, the ten MCP tools
@@ -35,7 +35,7 @@ and the human-only commands keep their meaning; each fixed bug has a regression 
 | 1b Review fixes before M12 | WP30.21–30.32 | emergency stop without a valid configuration; the DUT envelope over every bound terminal; mainframe state between runs; consent summary and run admission; human-only commands, recipe status and hook integrity in the core; unfinalized runs; archive files and readers; WGFMU status and fallbacks; SMU readback on hardware; configuration robustness; analysis gates; bring-up ledger and evidence | done (2026-12-03); its end is the minimum code for M12 (D30-23) |
 | 2 Maintainability | WP30.11–30.17 | acceptance selection; plan-closure machinery retired; invariants instead of inventory pins; packages `bringup/` and `deploy/`; code hygiene; one gate (`uv run b1500 dev gate`) and one regeneration (`uv run b1500 dev regen`); shared test support | done (2026-12-03) |
 | 3 Docs | WP30.18–30.19c | this page with the history moved out, the README by audience; the architecture as built, maintainer and operator guides; acceptance evidence and turns attributed by provenance, not by the clock | done (2026-12-03) |
-| 4 Closure | WP30.20a, WP30.20b | one batched edit of the agent-read text (AGENTS.md, CLAUDE.md, the three skills, the bring-up order of the landings), version 3.0.0; then the final acceptance on both harnesses (S1, S15 ★ and the scenarios whose text or flow changed) and the tags `v2`, `v2.1`, `v3` | agent text and 3.0.0 done (2026-12-03); acceptance and tags: WP30.20b |
+| 4 Closure | WP30.20a, WP30.20b | one batched edit of the agent-read text (AGENTS.md, CLAUDE.md, the three skills, the bring-up order of the landings), version 3.0.0; then the final acceptance on both harnesses (S1, S15 ★ and the scenarios whose text or flow changed) and the tags `v2`, `v2.1`, `v3` | done (2026-12-03): Claude Code 2.1.333 qualified ([report](acceptance/2026-12-03-claude-2.1.333-qualify.md)); S1, S4, S7, S11 ★, S12 ★, S13, S15 ★ PASS on Claude Code 2.1.333 ([report](acceptance/2026-12-03-claude-2.1.333-v3.md)), the same and S17 ★ on Codex 0.172.0 ([report](acceptance/2026-12-03-codex-0.172.0-v3.md)); tags `v2`, `v2.1`, `v3` at the close |
 
 ## M12 — Hardware session (owner)
 
@@ -74,10 +74,8 @@ What each stage settles (the `TODO(verify) (blueprint v2 7.6 items …)` line of
 
 ## Next
 
-1. **v3 close** (WP30.20b): a qualify run for a harness whose installed version is not the validated one, the final
-   acceptance on both harnesses with its reports, then the tags `v2`, `v2.1` and `v3`.
-2. **M12 at the lab PC** (section M12): the first session, then the bring-up S0–L10 with the agent, each step named by
+1. **M12 at the lab PC** (section M12): the first session, then the bring-up S0–L10 with the agent, each step named by
    `uv run b1500 bringup next` and recorded by `uv run b1500 bringup done`. The lab clone runs at least the code of
    v3 phase 1b's end; `uv run b1500 update` brings it to the current `main`.
-3. **After M12, on the Mac:** one developer work package per module from the reviewed records and fixtures (section
+2. **After M12, on the Mac:** one developer work package per module from the reviewed records and fixtures (section
    M12, item 3); the result tables of M12 go to [design/history.md](design/history.md) when it closes.

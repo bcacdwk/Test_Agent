@@ -6,6 +6,7 @@
 > Amended 2026-12-02 (WP30.21): phase 1b (WP30.21–30.32, §4, §5) from the review triage
 > [review-v3.md](review-v3.md), the owner's answers OD30-5…9 (§8) and the decisions D30-23…38 (§9).
 > Amended 2026-12-03 (WP30.20a): the decisions D30-39…41 (§9) recorded at the close.
+> **Frozen** 2026-12-03: v3 closed with WP30.20 (final acceptance PASS on both harnesses, tag `v3`).
 
 # v3 plan: correctness before M12, a truthful module layout, docs a newcomer can follow
 

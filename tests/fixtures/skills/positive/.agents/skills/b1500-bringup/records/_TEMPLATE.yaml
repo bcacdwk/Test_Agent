@@ -4,7 +4,7 @@
 # `reviewer` and `reviewed_on` and moves it to validation/hw/<recipe_id>.yaml (recipe record) or
 # validation/hw/stage-<stage>.yaml (stage record). Measured values are copied from the runs, never edited; the
 # stage's step ledger entries are copied into `steps` (schema version 2), so the reviewer signs the step list.
-schema_version: 2         # 2: with steps (v2 records without this key are version 1)
+schema_version: 2         # with steps
 stage: ""                 # bring-up stage id: S0, L0 .. L10
 recipe_id: null           # e.g. mosfet.idvg; null for a stage record
 recipe_version: null      # recipe version at the runs

@@ -1,4 +1,4 @@
-description: Bring-up steps that do not match the stage file (v2.1 plan §4.1) - a numbered item without a step, a step without an item, an unregistered recipe, a check id the stage lacks (so its real check is fed by no step), an unknown runbook and an unknown command in a session step.
+description: Bring-up steps that do not match the stage file - a numbered item without a step, a step without an item, an unregistered recipe, a check id the stage lacks (so its real check is fed by no step), an unknown runbook and an unknown command in a session step.
 edits:
   - file: .agents/skills/b1500-bringup/steps.yaml
     old: "{id: L4.P1, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}"

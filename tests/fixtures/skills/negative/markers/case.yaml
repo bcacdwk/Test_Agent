@@ -1,5 +1,5 @@
 description: >-
-  Blank markers (v2.1 KD-1, KD-8): a TODO(verify) naming an unknown step, one without step ids, a TODO(owner) without
+  Blank markers: a TODO(verify) naming an unknown step, one without step ids, a TODO(owner) without
   its question, an unknown marker kind and a bare TODO; the combined mention, a placeholder and a well-formed owner
   question pass.
 edits:

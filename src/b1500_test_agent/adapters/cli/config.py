@@ -1,14 +1,8 @@
-"""`b1500 config` group (blueprint v2 7.1; CLI only, no MCP tool): ``check``, and the human-only bootstrap commands
-``init [--visa]`` and ``adopt FILE --as station|settings|policy|pinmap|dut``.
-
-``check`` validates the configuration (rule R-CFG-01) and shows which file each item comes from. ``init`` copies the
-missing core examples into ``config/local/`` and never overwrites; ``adopt`` validates one file against its schema,
-prints the diff against the local file it replaces, keeps that file as ``<file>.bak`` and copies the new one in. Both
-then run the check. They belong to the human: the harness rules (Claude Code ``deny``, Codex ``forbidden``) and the
-guard hook ``scripts/hooks/b1500_guard.py`` block their literal spellings for agents, which only propose (``b1500
-bringup propose-station``), and both commands refuse before writing anything without an interactive terminal or with
-an agent session marker in the environment (``core.refuse_unless_human``, the check of ``b1500 update``). With
-``$B1500_CONFIG_DIR`` set (tests, M3 runner) they write into that directory instead.
+"""``b1500 config`` (CLI only, no MCP tool): ``check`` validates the configuration (rule R-CFG-01) and names each
+file's source; ``init`` and ``adopt`` are the human's (``core.refuse_unless_human`` refuses them in an agent session
+or without a TTY, before anything is written). ``init`` copies the missing core examples into ``config/local/`` and
+never overwrites; ``adopt`` validates one file, shows the diff, keeps the old file as ``.bak`` and copies it in. With
+``$B1500_CONFIG_DIR`` set they write there instead.
 """
 
 from __future__ import annotations

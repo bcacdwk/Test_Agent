@@ -1,35 +1,10 @@
-"""Core `b1500` commands (Typer, blueprint 5.3 v1 / 2.9 v2): the operator commands, one per MCP tool, the human-only
-commands and installation/configuration/server commands, plus the shared CLI plumbing.
+"""The root ``b1500`` app: one operator command per MCP tool (``TOOL_COMMANDS``), the human-only commands, the
+installation and server commands, and the shared CLI plumbing.
 
-Operator commands map one-to-one to the MCP tools (``TOOL_COMMANDS``; parity test) and print either a short human
-summary or, with ``--json``, the service's result model. Exit code 0 when the result is ``ok``, 1 otherwise, 2 for
-usage errors.
-
-- ``status`` · ``recipes [ID] [--device T]`` · ``plan RECIPE -p k=v --pin-map X [--dut Y]`` / ``plan --file F`` /
-  ``plan --plan-id P`` · ``run PLAN_ID [--dut-instance X]`` · ``run --confirm PLAN_ID`` · ``runs`` ·
-  ``show RUN_ID`` · ``analyze RUN_ID METHOD -o k=v`` · ``note RUN_ID TEXT`` · ``shutdown [--reason]``
-- human-only: ``fault clear`` (safe shutdown, then clears the latch only when the shutdown verified the safe state)
-  and ``lock status``
-- ``doctor`` (installation checks) and ``doctor --probe [--wgfmu-session]`` (the read-only instrument probe,
-  blueprint v2 7.1; ``service/probe.py``), ``update [--check]`` (human only, v2.1 plan §2.2: pull, sync, harness wiring
-  and validated harness versions, free checks, one verdict; ``deploy/update.py``), ``harness init
-  --codex|--claude [--check]`` (renders
-  ``config/harness/`` templates into the gitignored ``.codex/config.toml`` / ``.mcp.json``), ``mcp`` (stdio server,
-  same as ``b1500-mcp``); the ``config`` group lives in ``config.py`` and the ``bringup`` group in ``bringup.py``
-
-``run --confirm`` re-validates the plan, prints its summary and asks y/N on an interactive terminal only; without
-a TTY or inside an agent session it exits non-zero and runs nothing (the harness tool confirmation is the approval,
-blueprint 4.3). The run manifest records ``confirmed_via: cli --confirm``. ``fault clear`` and the ``config init|adopt``
-commands of ``config.py`` refuse in the same two cases before they do anything (``human_refusal``: an agent session
-marker in the environment or no TTY, the check ``update`` makes; the harness rules stop only the literal spellings).
-Tests replace ``make_service``/``is_interactive`` on this module and clear the agent markers.
-
-An asynchronous plan (blueprint v2 2.6) stays in the foreground: ``run`` prints a progress line (stderr) at every
-checkpoint until the run ends and then the final result; Ctrl-C asks the run to stop (abort file) and keeps waiting
-for its verified cleanup (a second Ctrl-C only repeats that the cleanup is running, or writes the request when the
-first could not), also when it lands while the run starts. ``b1500 shutdown`` from another terminal cancels a run
-of any process (CLI or MCP server).
-"""
+``run --confirm`` re-validates the plan, prints its summary and asks y/N only in the human's own terminal; with an
+agent session marker or without a TTY it runs nothing, and ``fault clear`` and ``config init|adopt`` refuse the same
+way (``human_refusal``). An asynchronous run stays in the foreground: progress on stderr, Ctrl-C asks it to stop and
+waits for its verified cleanup. Tests replace ``make_service`` and ``is_interactive`` on this module."""
 
 from __future__ import annotations
 
@@ -77,7 +52,7 @@ TOOL_COMMANDS: dict[str, tuple[str, ...]] = {
     "annotate_run": ("note",),
     "safe_shutdown": ("shutdown",),
 }
-"""MCP tool → the CLI command that calls the same service method (blueprint 5.3 parity)."""
+"""MCP tool → the CLI command that calls the same service method."""
 
 PLAN_FILE_KEYS = frozenset({"recipe_id", "params", "pin_map", "dut_profile", "label"})
 
@@ -91,7 +66,7 @@ fault_app = typer.Typer(help="Fault latch (human only).", no_args_is_help=True)
 app.add_typer(fault_app, name="fault")
 lock_app = typer.Typer(help="Instrument lock.", no_args_is_help=True)
 app.add_typer(lock_app, name="lock")
-harness_app = typer.Typer(help="Harness wiring for Codex and Claude Code (blueprint 5.4).", no_args_is_help=True)
+harness_app = typer.Typer(help="Harness wiring for Codex and Claude Code.", no_args_is_help=True)
 app.add_typer(harness_app, name="harness")
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Print the result model as JSON.")]
@@ -767,8 +742,6 @@ def harness_init_command(
     claude: Annotated[bool, typer.Option("--claude", help="Render .mcp.json (Claude Code).")] = False,
     check: Annotated[bool, typer.Option("--check", help="Write nothing; fail on drift or wiring problems.")] =
     False,
-    examples: Annotated[bool, typer.Option("--examples", help="Also rewrite the committed examples (developers, "
-                                                              "after editing config/harness/).")] = False,
     force: Annotated[bool, typer.Option("--force", help="Overwrite a config not written by harness init.")] = False,
     as_json: JsonOption = False,
 ) -> None:
@@ -777,11 +750,10 @@ def harness_init_command(
     names: list[harness.HarnessName] = [n for n, on in (("codex", codex), ("claude", claude)) if on]
     if not names:
         raise typer.BadParameter("give --codex, --claude or both")
-    if check and (examples or force):
-        raise typer.BadParameter("--check writes nothing; drop --examples/--force")
+    if check and force:
+        raise typer.BadParameter("--check writes nothing; drop --force")
     repo_root = find_repo_root()
-    report = harness.check(repo_root, names) if check else harness.init(repo_root, names, force=force,
-                                                                         examples=examples)
+    report = harness.check(repo_root, names) if check else harness.init(repo_root, names, force=force)
     typer.echo(report.model_dump_json(indent=2) if as_json else harness.format_report(report))
     if not report.ok:
         raise typer.Exit(code=1)

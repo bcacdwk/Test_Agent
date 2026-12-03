@@ -1,27 +1,12 @@
-"""The ``b1500`` MCP server (FastMCP, stdio): exactly the ten tools of blueprint 5.1 over ``B1500Service``.
+"""The ``b1500`` MCP server (FastMCP, stdio): exactly the ten tools of ``service.TOOL_NAMES`` over ``B1500Service``,
+nothing that passes FLEX through. Every tool has explicit annotations (Codex's ``auto`` mode decides from them);
+``run_confirmed_plan`` carries ``_meta["anthropic/requiresUserInteraction"]`` unless the policy turns it off (read once
+at creation; an invalid configuration keeps it on). Output schemas are suppressed for the token budget: each
+description states the result shape.
 
-No other tool is registered and nothing passes raw FLEX through. Every tool has explicit annotations
-(``openWorldHint=false`` everywhere; ``readOnlyHint=true`` on the five read-only tools; ``destructiveHint=true`` only
-on ``run_plan`` and ``run_confirmed_plan``), because Codex's ``auto`` approval mode decides from them.
-``run_confirmed_plan`` carries ``_meta["anthropic/requiresUserInteraction"] = true`` (Claude Code then prompts on
-every call, even in bypass modes) unless ``policy.confirmation.claude_require_user_interaction`` is false; the flag
-is read once, when the server is created (an invalid configuration keeps it on).
-
-Generated output schemas are suppressed (blueprint 5.2: they would dominate the token budget); each description
-states the result shape instead, and the server ``instructions`` name the fields every result shares.
-
-Start: ``b1500-mcp`` or ``b1500 mcp`` (stdio). The repository and its configuration are located through
-``$B1500_HOME`` or the package location; the working directory and the chosen repository are logged to stderr.
-
-Asynchronous runs (blueprint v2 2.6) run on a worker thread of this process while the server keeps answering tool
-calls (FastMCP runs synchronous tools in its thread pool; ATV-24). When the server stops - stdin closed by the
-harness, SIGTERM, or interpreter exit - the shutdown hook asks the running run, asynchronous or synchronous (a
-synchronous ``run_plan`` call still running in the thread pool), to stop (its own abort file) and waits up to
-``SHUTDOWN_WAIT_S`` for its verified cleanup; the worker is a non-daemon thread, so the process still lets a longer
-segment end and clean up before it exits. Only a hard kill skips that: then the next transaction's in-flight recovery
-runs the cleanup (documented residual, ``docs/safety-model.md``). The SIGTERM handler only hands the stop to a
-waiting thread: it never takes a lock on the main thread, which may be inside the stdin-closed stop itself.
-"""
+A run executes on a worker thread while the server keeps answering. When the server stops (stdin closed, SIGTERM,
+interpreter exit) the shutdown hook asks the running run to stop and waits up to ``SHUTDOWN_WAIT_S`` for its verified
+cleanup; only a hard kill skips it, and the next transaction's in-flight recovery then cleans up."""
 
 from __future__ import annotations
 
@@ -60,7 +45,7 @@ from b1500_test_agent.service import DEFAULT_MAX_POINTS, DEFAULT_RUN_LIMIT, TOOL
 SERVER_NAME: Final = "b1500"
 REQUIRES_USER_INTERACTION: Final = "anthropic/requiresUserInteraction"
 SHUTDOWN_WAIT_S: Final = 10.0
-"""How long the shutdown hook waits for a cancelled run's cleanup (blueprint v2 2.6)."""
+"""How long the shutdown hook waits for a cancelled run's cleanup."""
 
 INSTRUCTIONS: Final = (
     "Keysight B1500A measurement server (simulator unless backend is visa). Load skill b1500-test before measuring. "
@@ -218,16 +203,14 @@ def create_server(service: B1500Service | None = None, *, require_user_interacti
     registered = [station_status, list_recipes, validate_plan, run_plan, run_confirmed_plan, list_runs, get_run,
                   analyze_run, annotate_run, safe_shutdown]
     if tuple(fn.__name__ for fn in registered) != TOOL_NAMES:  # pragma: no cover - guards edits of this module
-        raise RuntimeError("the MCP server must register exactly the ten tools of blueprint 5.1")
+        raise RuntimeError("the MCP server must register exactly the ten tools of service.TOOL_NAMES")
     return mcp
 
 
 def shutdown_hook(service: B1500Service, *, wait_s: float = SHUTDOWN_WAIT_S) -> Callable[[str], bool]:
-    """``stop(why)``: ask this process's running run, asynchronous or synchronous, to stop (its own abort file,
-    audited) and wait up to ``wait_s`` for its verified cleanup; True when no run is left. Safe to call more than once,
-    from any thread and while another call is under way: the guard is never waited for (a second call meanwhile, e.g.
-    SIGTERM during the stdin-closed stop, only waits up to ``wait_s`` for the run that the first call asked to
-    stop)."""
+    """``stop(why)``: ask this process's running run (asynchronous, or a synchronous ``run_plan`` still in the thread
+    pool) to stop and wait up to ``wait_s`` for its verified cleanup; True when no run is left. Safe from any thread
+    and while another call is under way: that call's request stands, this one only waits."""
     guard = threading.Lock()
 
     def stop(why: str) -> bool:
@@ -249,17 +232,11 @@ def shutdown_hook(service: B1500Service, *, wait_s: float = SHUTDOWN_WAIT_S) -> 
 
 
 def install_shutdown_hooks(service: B1500Service, *, wait_s: float = SHUTDOWN_WAIT_S) -> Callable[[str], bool]:
-    """Wire ``shutdown_hook`` to SIGTERM and to interpreter exit; ``main`` calls it itself when stdin closes. The exit
-    hook is registered with ``threading._register_atexit`` when available, because plain ``atexit`` handlers run only
-    after the interpreter has joined the non-daemon run worker.
-
-    SIGTERM: cancel the run (up to ``wait_s``; when its segment is longer, wait for that segment and the cleanup
-    too), close the instrument link and exit with status 128 + SIGTERM (``os._exit``): the stdio reader thread may
-    still block on stdin, which would otherwise keep the process alive. The handler itself only puts the signal on a
-    queue (``SimpleQueue.put`` is reentrant) for a daemon thread that does all that, so it never waits for a lock the
-    interrupted main thread holds (the stdin-closed stop, the service lock, a stop request being written); later
-    SIGTERMs change nothing. When the main thread finishes its own stop first, the process may end normally
-    instead."""
+    """Wire ``shutdown_hook`` to SIGTERM and to interpreter exit (``threading._register_atexit``: plain ``atexit``
+    runs only after the non-daemon run worker was joined); ``main`` calls it itself when stdin closes. SIGTERM cancels
+    the run (its segment and cleanup at most), closes the instrument link and exits 128 + SIGTERM via ``os._exit`` (the
+    stdio reader may still block on stdin). The handler only queues the signal for a daemon thread, so it never waits
+    for a lock the interrupted main thread holds."""
     stop = shutdown_hook(service, wait_s=wait_s)
     signals: queue.SimpleQueue[int] = queue.SimpleQueue()
 
@@ -291,8 +268,7 @@ def install_shutdown_hooks(service: B1500Service, *, wait_s: float = SHUTDOWN_WA
 
 
 def main() -> None:
-    """Entry point of ``b1500-mcp`` and ``b1500 mcp``: serve the ten tools on stdio (logs go to stderr, which never
-    fails on a legacy Windows code page: ``adapters/streams.py``)."""
+    """Entry point of ``b1500-mcp`` and ``b1500 mcp``: serve the ten tools on stdio, logs on stderr."""
     safe_streams()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(name)s: %(message)s")
     try:

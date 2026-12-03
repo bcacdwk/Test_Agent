@@ -1,16 +1,8 @@
-"""``b1500 manual`` (blueprint 5.2): read the Keysight manuals from the committed page corpus; CLI only (no MCP tool,
-a documented exception of the CLI parity rule).
-
-- ``search "<terms>" [--doc PG,WG] [-k 8]`` → ``PG p433 (4-115) · ERSSP · <snippet>`` lines
-- ``page PG 433 [--to 435] [--printed 4-115] [--max-chars 6000]`` → at most three pages of text
-- ``toc PG [--grep FMT]`` → the PDF outline with printed labels
-- ``status`` → corpus current/stale/missing and which PDFs are in the manuals folder
-- ``build [--src DIR] [--check]`` (developers) → rebuild ``references/manuals/corpus/`` from the PDFs, or verify it;
-  a PDF of another edition than the catalog pins stops a build
-
-Every query command is read-only and takes ``--json`` (the ``models.manuals`` result model). Exit codes: 0 answered
-(``build``/``status``: ok), 1 nothing found or not ok, 2 usage error (unknown document, page out of range). The
-manuals folder is ``$B1500_MANUALS_DIR`` or ``settings.manuals_dir`` (default: the clone's parent).
+"""``b1500 manual`` (CLI only, no MCP tool): ``search``, ``page``, ``toc`` and ``status`` read the committed page
+corpus (read-only, ``--json`` gives the ``models.manuals`` result); ``build [--src DIR] [--check]`` (developers)
+rebuilds ``references/manuals/corpus/`` from the PDFs or verifies it, and a PDF of another edition than the catalog
+pins stops it. Exit 0 answered or ok, 1 nothing found or not ok, 2 usage error. The manuals folder is
+``$B1500_MANUALS_DIR`` or ``settings.manuals_dir`` (default: the clone's parent).
 """
 
 from __future__ import annotations

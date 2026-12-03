@@ -1,43 +1,11 @@
-"""``b1500 dev gate [--tier core|full]`` and ``b1500 dev regen``: the gate of a change, in two tiers, and the one
-refresh of every generated file.
-
-**Gate** (``steps(tier)``): the check sequence of each tier, the only place it is written.
-``.github/workflows/ci.yml`` runs ``uv run b1500 dev gate --tier core`` on every push and pull request and
-``--tier full`` on a release tag (``v*``) and a manual run, each on macOS and Windows (owner decision OD30-11: the
-core job about 100 s or less per OS, the full job under 60 min).
-
-- **core** (the default): ``ruff check``, ``dev recipe-check``, ``dev gen-index --check``, ``dev coverage --check``
-  and ``dev sync-harness --check`` (``CORE_CHECKS``), then the tests that ``tests/core.txt`` lists for this OS, in
-  parallel (``-n auto``), without the ``full``-marked ones (``CORE_SELECTION``). The list is opt-in: the fastest, most
-  important and most revealing tests within the budget, nothing in it because it must be; a test not listed runs in
-  the full tier only, and ``@pytest.mark.full`` keeps a slow test of a listed file out of the core. The list has two
-  parts (``core_parts``; owner, 2026-12-03: Windows, the lab OS, first): the entries above its ``[macos]`` line run on
-  every OS (what the OS can break, and a thin cross-platform smoke: the whole Windows core), the entries below it only
-  in the macOS core (``CoreSystem`` "macos": any OS but Windows), because their result cannot differ by OS.
-- **full**: every check (``CHECKS``: the core checks, ``dev lint-skills``, ``manual status``
-  (``manual build --check`` needs the PDFs) and ``doctor``), then every simulator, visa-loop and fake-ABI test in
-  parallel without the ``wall_clock`` and ``rehearsal`` tests, the ``wall_clock`` tests alone (they assert wall-clock
-  bounds: other workers would take the CPU they measure) from ``WALL_CLOCK_FILES``, and the bring-up rehearsal
-  (``rehearsal``) serially from ``REHEARSAL_FILES``. The three test steps split the selection ``not hardware and not
-  acceptance`` without a gap or an overlap (hardware tests need the lab PC, acceptance sessions are live harness
-  runs); neither ``tests/core.txt`` nor the ``full`` marker narrows the full tier.
-
-The checks of a tier start together, one ``uv run`` child each with its output captured, and are printed in step
-order once all have ended; the test steps then run one after another with their output streamed. Every step runs,
-also after an earlier one failed; after each step one line ``PASS``/``FAIL`` with its time, at the end the same lines
-as a summary. On GitHub Actions (``GITHUB_ACTIONS=true``) each step's output is a collapsed log group, a failed step
-an error annotation and a gate slower than its tier's ``BUDGET_S`` a warning (never a failure: runner noise). Exit 0
-when every step passed, 1 otherwise, 2 when ``uv`` is not on ``PATH`` or ``tests/core.txt`` cannot be read, 130 when
-interrupted (Ctrl-C stops the running children and the remaining steps).
-
-**Regen** (``regen``): every generated, committed file, in dependency order: ``dev gen-index`` (the card index
-``.agents/skills/b1500-test/cards/README.md``, the section list of ``.agents/skills/b1500-test/knowledge/README.md``
-and ``docs/open-questions.md``), ``dev coverage --write`` (``docs/coverage.md``), ``dev sync-harness`` (the
-``.claude/skills/`` copy, after the card index and knowledge list it copies) and the
-committed harness config examples (``.codex/config.example.toml``, ``.mcp.example.json``, rendered from their
-templates as ``harness init --examples`` does; the machine-specific configs are left alone). Each writes only what
-differs, so a second run writes nothing and a clean tree stays clean; every generator runs, also after one reports a
-problem. The manual corpus is not regenerated here (``manual build`` needs the PDFs).
+"""``b1500 dev gate [--tier core|full]`` and ``b1500 dev regen``: the gate of a change and the refresh of every
+generated file. ``steps(tier)`` is the only place the steps are written; CI runs the core tier on a push and the full
+tier on a release tag or a manual run (the tier policy is in ``docs/maintainer.md``). A tier runs its checks together
+(output captured, printed in step order), then its test steps one after another; every step runs, also after a
+failure, with one PASS/FAIL line each. On GitHub Actions each step is a log group, a failure an error annotation and a
+gate over ``BUDGET_S`` a warning. Exit 0 when every step passed, 1 otherwise, ``REFUSED`` without ``uv`` or
+``tests/core.txt``, ``INTERRUPTED`` after Ctrl-C. ``regen`` runs ``GENERATORS`` in dependency order, each writing only
+what differs, so a second run writes nothing (the manual corpus is not regenerated: ``manual build`` needs the PDFs).
 """
 
 from __future__ import annotations
@@ -56,6 +24,7 @@ from typing import Final, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from b1500_test_agent.deploy import harness, sync_harness
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.skills import index as card_index
 
@@ -73,8 +42,8 @@ CoreSystem = Literal["windows", "macos"]
 """Whose core a gate runs: ``windows`` (the every-OS part of the list) or ``macos`` (any other OS: both parts)."""
 CORE_SYSTEMS: Final[tuple[CoreSystem, ...]] = ("windows", "macos")
 MACOS_PART: Final = "[macos]"
-"""The line of ``tests/core.txt`` after which the entries run only in the macOS core: tests whose result cannot
-differ by OS, run where they are fast (the Windows runner is ~4-5x slower per test)."""
+"""The line of ``tests/core.txt`` after which the entries run only in the macOS core (results that cannot differ by
+OS)."""
 WALL_CLOCK_FILES: Final = (
     "tests/adapters/test_async_mcp.py", "tests/integration/test_async_runs.py",
     "tests/integration/test_recipes_nvm_schedules.py", "tests/integration/test_recipes_pund.py",
@@ -82,10 +51,10 @@ WALL_CLOCK_FILES: Final = (
     "tests/sim/test_async_support.py", "tests/sim/test_spgu_kinetics.py", "tests/unit/test_data_contract.py",
     "tests/visa_loop/test_bus_lifecycle.py",
 )
-"""The files that hold ``wall_clock`` tests: the wall-clock step collects only these (the CI workflow test keeps the
-list equal to the files that carry the marker, so no such test drops out of the full tier)."""
+"""The files with ``wall_clock`` tests, which the wall-clock step collects alone (``test_ci_workflow.py`` keeps the
+list equal to the marked files)."""
 REHEARSAL_FILES: Final = ("tests/integration/test_bringup_sequence.py", "tests/visa_loop/test_bringup_sequence_visa.py")
-"""The files of the bring-up rehearsal: the rehearsal step collects only these (same guard)."""
+"""The files of the bring-up rehearsal, which the rehearsal step collects alone (same guard)."""
 BUDGET_S: Final[Mapping[str, float]] = {"core": 75.0, "full": 45 * 60.0}
 """Gate seconds above which GitHub Actions shows a warning: core 75 s (its job is then about 100 s with checkout and
 install), full 45 min (the job stops at 60 min)."""
@@ -465,7 +434,7 @@ def _sync_harness(root: Path) -> RegenItem:
 
 def _harness_examples(root: Path) -> RegenItem:
     report = harness.write_examples(root)
-    return RegenItem(name="harness examples", files=[t.example for t in harness.TARGETS.values()],
+    return RegenItem(name="harness examples", files=[p.example_config for p in PROFILES.values()],
                      written=list(report.written), problems=list(report.problems))
 
 
@@ -474,7 +443,7 @@ GENERATORS: Final[tuple[tuple[str, Generator], ...]] = (
     ("gen-index", _gen_index), ("coverage", _coverage), ("sync-harness", _sync_harness),
     ("harness examples", _harness_examples),
 )
-"""The generators in dependency order (module docstring)."""
+"""The generators in dependency order: ``.claude/skills/`` is copied after the card index and knowledge list."""
 
 
 def regen(root: Path, generators: Sequence[tuple[str, Generator]] = GENERATORS) -> RegenReport:

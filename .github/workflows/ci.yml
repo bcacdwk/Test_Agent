@@ -1,12 +1,6 @@
-# The gate on the development OS (macOS) and the lab OS (Windows), in two tiers (owner decision OD30-11):
-# - core on every branch push and pull request: the quick checks and the tests of tests/core.txt (job ~100 s per OS;
-#   Windows runs the list's every-OS part, what the OS can break and a thin smoke, macOS the whole list);
-# - full on a release tag (v*) and a manual run (Run workflow): every check and every test (job < 60 min per OS).
-# Simulator, visa-loop and fake-ABI only: hardware and harness-acceptance tests never run here. The steps of each
-# tier are written once, in src/b1500_test_agent/devtools/gate.py: `uv run b1500 dev gate --tier <tier>` runs every
-# step even when an earlier one failed, prints one PASS/FAIL line per step and puts each step's output in a log
-# group. A newer push or pull-request update of the same ref cancels the older run; a tag or manual run has a group
-# of its own (its run id), so nothing cancels it. The Python version is the one of .python-version.
+# The gate on macOS and Windows: core on every branch push and pull request, full on a release tag (v*) and a manual
+# run. The steps of each tier live once, in src/b1500_test_agent/devtools/gate.py; the tier policy in
+# docs/maintainer.md. Simulator, visa-loop and fake-ABI tests only.
 name: ci
 
 on:

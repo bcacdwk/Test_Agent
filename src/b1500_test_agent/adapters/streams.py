@@ -1,15 +1,7 @@
-"""Console streams that never fail on a character they cannot encode (blueprint v2 7.1 "Windows CI", WP6.5).
-
-On Windows without UTF-8 mode (``PYTHONUTF8`` unset), a redirected stdout or stderr (a pipe to a coding harness,
-``> file``, ``| Out-File``) uses the ANSI code page: cp1252 on a western Windows, cp936 on a Chinese one. Python then
-raises ``UnicodeEncodeError`` at the first character outside that code page (``Ω`` in a manual page, ``≤`` in a
-``doctor`` line, CJK text in a manual search) and the command dies with a traceback in the middle of its output.
-``safe_streams()`` keeps each stream's encoding but switches its error handler to ``backslashreplace``
-(``Ω`` → ``\\u03a9``): the output degrades visibly instead of failing. UTF-8 streams are left alone: ``PYTHONUTF8=1``
-(the documented lab setting, checked by ``b1500 doctor``), macOS and Linux, and an interactive Windows console
-(Python writes it through the console's UTF-16 API, PEP 528).
-
-The MCP server's JSON-RPC channel is not affected: the stdio transport writes UTF-8 to the binary buffer itself.
+"""Console streams that never fail on a character they cannot encode. On Windows without UTF-8 mode a redirected
+stdout/stderr uses the ANSI code page (cp1252, cp936) and raises ``UnicodeEncodeError`` at the first ``Ω`` or CJK
+character; ``safe_streams()`` keeps the encoding and switches the error handler to ``backslashreplace``. UTF-8 streams
+are left alone; the MCP server's JSON-RPC channel writes UTF-8 bytes itself.
 """
 
 from __future__ import annotations
@@ -30,8 +22,7 @@ def is_utf(encoding: str | None) -> bool:
 
 
 def safe_streams() -> list[str]:
-    """Give ``sys.stdout``/``sys.stderr`` the ``backslashreplace`` error handler when their encoding is not a UTF
-    encoding (see the module docstring); returns the names of the streams changed. Never raises."""
+    """Give each non-UTF standard stream the ``backslashreplace`` handler; the names of those changed. Never raises."""
     changed: list[str] = []
     for name in STREAMS:
         stream = getattr(sys, name, None)

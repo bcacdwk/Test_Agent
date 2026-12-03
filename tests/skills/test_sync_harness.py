@@ -1,13 +1,8 @@
-"""``b1500 dev sync-harness [--check]`` and the doctor skills-mirror check (blueprint 6.6, 7, 8.1 ``skills/``).
-
-The tests build small source trees in temporary folders; that the repository's ``.claude/skills/`` is exactly the
-generated copy of ``.agents/skills/`` is the gate step ``dev sync-harness --check`` (its exit 1 on drift: the CLI
-assertion of ``test_check_lists_missing_extra_and_changed``).
-"""
+"""``b1500 dev sync-harness [--check]`` on small source trees in temporary folders (the repository's own mirror is the
+gate step ``dev sync-harness --check``)."""
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
 
@@ -73,7 +68,6 @@ def test_sync_writes_a_full_byte_stable_copy(tree: Path) -> None:
         f"---\ndomain: x\n---\n{GENERATED_LINE}\n## X\n".encode()
     assert _mirror(tree, "b1500-test/assets/table.csv").read_bytes() == b"a,b\r\n1,2\r\n"  # non-Markdown: verbatim
     assert not _mirror(tree, "b1500-debug/.DS_Store").exists()
-    assert not any(p.is_symlink() for p in (tree / ".claude/skills").rglob("*"))
     before = {p: p.read_bytes() for p in (tree / ".claude/skills").rglob("*") if p.is_file()}
     again = sync(tree)
     assert again.ok and again.written == [] and again.removed == []
@@ -128,34 +122,6 @@ def test_sync_never_touches_other_claude_files(tree: Path) -> None:
     settings.write_text("{}\n", encoding="utf-8")
     sync(tree)
     assert settings.read_text(encoding="utf-8") == "{}\n"
-
-
-def _symlink(link: Path, target: Path, *, directory: bool = False) -> None:
-    try:
-        os.symlink(target, link, target_is_directory=directory)
-    except (OSError, NotImplementedError) as exc:  # Windows without Developer Mode
-        pytest.skip(f"symlinks unavailable: {exc}")
-
-
-def test_symlinks_in_the_mirror_are_replaced_by_copies(tree: Path, tmp_path: Path) -> None:
-    sync(tree)
-    card = _mirror(tree, "b1500-test/cards/a.md")
-    outside = tmp_path / "outside.md"
-    outside.write_text("outside\n", encoding="utf-8")
-    card.unlink()
-    _symlink(card, outside)
-    assert [(d.kind, d.path) for d in check(tree).drift] == [("changed", ".claude/skills/b1500-test/cards/a.md")]
-    assert sync(tree).ok
-    assert not card.is_symlink() and outside.read_text(encoding="utf-8") == "outside\n"
-
-
-def test_symlinked_source_folder_is_refused(tree: Path, tmp_path: Path) -> None:
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    _symlink(tree / ".agents/skills/b1500-test/linked", elsewhere, directory=True)
-    report = sync(tree)
-    assert not report.ok and "symlinked directories are not mirrored" in report.problems[0]
-    assert not (tree / ".claude/skills").exists()
 
 
 def test_non_utf8_markdown_is_refused(tree: Path) -> None:

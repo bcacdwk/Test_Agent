@@ -41,13 +41,12 @@ from pathlib import Path
 from typing import Any
 
 from b1500_test_agent.deploy.harness import CONFIRM_TOOL, SERVER_NAME, TARGETS, render
+from b1500_test_agent.deploy.harness_versions import PROFILES, HarnessName
 from b1500_test_agent.deploy.trust import codex_home
 from b1500_test_agent.devtools.acceptance import approver
-from b1500_test_agent.devtools.acceptance.transcripts import HarnessName
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
 from b1500_test_agent.service import ENV_SESSION_TAG
 
-EXECUTABLES: dict[HarnessName, str] = {"codex": "codex", "claude": "claude"}
 ENV_DROP_PREFIXES = ("CLAUDE", "B1500_", "AI_AGENT", "CODEX_SANDBOX")
 ENV_KEEP = frozenset({"CLAUDE_CONFIG_DIR"})
 CLAUDE_CONFIRM = f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"
@@ -91,9 +90,10 @@ class TurnLaunch:
 
 def executable(harness: HarnessName) -> str:
     """Absolute path of the harness CLI (``HarnessError`` when it is not on PATH)."""
-    found = shutil.which(EXECUTABLES[harness])
+    name = PROFILES[harness].executable
+    found = shutil.which(name)
     if found is None:
-        raise HarnessError(f"{EXECUTABLES[harness]} is not installed or not on PATH")
+        raise HarnessError(f"{name} is not installed or not on PATH")
     return found
 
 

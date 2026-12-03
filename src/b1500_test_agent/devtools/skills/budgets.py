@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 
 from b1500_test_agent.deploy.budget import TokenCounter, load_counter
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.deploy.sync_harness import SKILL_FILE, SOURCE_DIR, normalize_text, source_skills
 from b1500_test_agent.devtools.skills.common import AlwaysLoadedBudget, Lint
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
@@ -20,7 +21,8 @@ CARD_MAX_LINES = 150
 STAGE_MAX_LINES = 150
 KNOWLEDGE_MAX_LINES = 300
 ALWAYS_LOADED_LIMIT = 2_500
-ALWAYS_LOADED_FILES = ("AGENTS.md", "CLAUDE.md")
+ALWAYS_LOADED_FILES = tuple(profile.instruction_file for profile in PROFILES.values())
+"""The harnesses' instruction files (``AGENTS.md``, ``CLAUDE.md``): loaded in every session."""
 
 
 def check_budget(lint: Lint, doc: MarkdownDoc, max_lines: int, what: str, max_bytes: int | None = None) -> None:

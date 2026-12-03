@@ -27,11 +27,14 @@ from typing import Literal
 
 from pydantic import Field
 
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.models.common import StrictModel
 
-GENERATED_LINE = "<!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->"
-SOURCE_DIR = ".agents/skills"
-MIRROR_DIR = ".claude/skills"
+SOURCE_DIR = PROFILES["codex"].skills_dir
+"""The canonical skills: Codex's skills folder."""
+MIRROR_DIR = PROFILES["claude"].skills_dir
+"""The generated copy: Claude Code's skills folder."""
+GENERATED_LINE = f"<!-- GENERATED from {SOURCE_DIR} by b1500 dev sync-harness; edit the source -->"
 SKILL_FILE = "SKILL.md"
 MARKDOWN_SUFFIX = ".md"
 JUNK_FILES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})

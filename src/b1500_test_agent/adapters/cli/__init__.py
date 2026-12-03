@@ -23,7 +23,8 @@ usage errors.
   ``*IDN?``/``UNT?`` -> ``work/bringup/station.proposed.yaml`` + diff vs ``config/local/station.yaml``),
   ``bringup status`` (stages and their records), ``bringup capture RUN_ID...|probe`` (anonymized golden fixtures of
   hardware runs) and ``bringup record STAGE --run H...`` (draft validation record; simulator runs refused)
-- developer: ``dev tool-budget``, ``dev recipe-check``, ``dev mcp-smoke --config F`` (start the server as a harness
+- developer: ``dev gate [--quick]`` (the whole gate, every step, as CI runs it), ``dev regen`` (every generated
+  file), ``dev tool-budget``, ``dev recipe-check``, ``dev mcp-smoke --config F`` (start the server as a harness
   config says and check it), ``dev sim-console`` (raw FLEX, simulator only), ``dev sync-harness [--check]``
   (generated ``.claude/skills/`` copy of ``.agents/skills/``), ``dev lint-skills`` (skill schema, budgets, links),
   ``dev gen-index [--check]`` (generated card index and owner questions), ``dev acceptance`` (M3 harness

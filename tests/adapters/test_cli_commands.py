@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -225,8 +226,11 @@ def test_doctor(cli_world: World) -> None:
                            "synced folder", "state", "skills mirror", "clone files", "harness files",
                            "harness versions",
                            "mcp server", "manual corpus", "manual PDFs", "wgfmu library", "PYTHONUTF8",
-                           "LongPathsEnabled"}
+                           "LongPathsEnabled", "power plan"}
     assert checks["synced folder"]["status"] == "PASS"  # the test clone lives in the system's temporary folder
+    # the bounds of the copied pyproject.toml; the power plan is read on Windows only (a runner's own plan there)
+    assert checks["python"]["status"] == "PASS" and "requires >=" in checks["python"]["detail"]
+    assert checks["power plan"]["status"] in (("PASS", "WARN") if sys.platform == "win32" else ("PASS",))
     # WP21.1: the installed harness CLIs against config/harness/validated.yaml (INFO on a runner without them)
     assert checks["harness versions"]["status"] in ("PASS", "INFO", "WARN")
     assert "validated" in checks["harness versions"]["detail"]
@@ -296,8 +300,8 @@ def test_help_lists_every_command(cli_world: World) -> None:
                     "lock", "doctor", "update", "config", "harness", "mcp", "dev", "manual"):
         assert command in result.stdout
     dev = invoke("dev", "--help")
-    for command in ("tool-budget", "recipe-check", "mcp-smoke", "sim-console", "sync-harness", "lint-skills",
-                    "acceptance"):
+    for command in ("gate", "regen", "tool-budget", "recipe-check", "mcp-smoke", "sim-console", "sync-harness",
+                    "lint-skills", "acceptance"):
         assert command in dev.stdout
 
 

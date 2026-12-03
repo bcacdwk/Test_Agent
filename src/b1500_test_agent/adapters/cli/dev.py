@@ -1,4 +1,5 @@
-"""Developer commands under ``b1500 dev`` (never needed for lab operation): ``tool-budget``, ``recipe-check``,
+"""Developer commands under ``b1500 dev`` (never needed for lab operation): ``gate [--quick]`` (the whole check sequence
+CI runs, ``devtools/gate.py``), ``regen`` (every generated file), ``tool-budget``, ``recipe-check``,
 ``mcp-smoke [--config F] [--async]`` (start the server as a harness config says and check it; ``--async`` also
 runs an asynchronous simulator run through it), ``coverage [--write|--check]`` (generated ``docs/coverage.md``,
 ``devtools/coverage.py``), ``sync-harness [--check]``
@@ -14,6 +15,7 @@ plan §2.3, ``devtools/harness_qualify.py``) and ``cases list|check|reproduce`` 
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import warnings
@@ -26,7 +28,8 @@ import typer
 from b1500_test_agent.adapters.cli import core
 from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, JsonOption
 from b1500_test_agent.deploy import budget, harness, mcp_smoke, sync_harness, update
-from b1500_test_agent.devtools import cases, coverage, harness_qualify, recipe_check, sim_console
+from b1500_test_agent.deploy.harness_versions import HARNESSES
+from b1500_test_agent.devtools import cases, coverage, gate, harness_qualify, recipe_check, sim_console
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index
@@ -126,8 +129,8 @@ def harness_qualify_command(
     docs/acceptance/<date>-<harness>-<version>-qualify.md and bumps config/harness/validated.yaml (you commit both).
     Exit 0 PASS, 1 FAIL, 2 refused, 3 stopped at a login/API/network event (nothing runs after it; Codex's start-up
     model-list refresh timeout is a note, not a stop)."""
-    if harness_name not in (None, "codex", "claude"):
-        raise typer.BadParameter("--harness must be codex or claude")
+    if harness_name not in (None, *HARNESSES):
+        raise typer.BadParameter(f"--harness must be {' or '.join(HARNESSES)}")
     ops = update.UpdateContext.default(interactive=sys.stdin.isatty(), ask=lambda _q: False,
                                        say=lambda text: typer.echo(text, err=True))
     ctx = harness_qualify.QualifyContext(ops=ops, out_dir=(out or runner.default_out()).resolve(), today=date.today(),
@@ -144,6 +147,41 @@ def harness_qualify_command(
     typer.echo(report.model_dump_json(indent=2) if as_json else harness_qualify.format_summary(report))
     if report.exit_code:
         raise typer.Exit(code=report.exit_code)
+
+
+@dev_app.command("gate")
+def gate_command(
+    quick: Annotated[bool, typer.Option("--quick", help="Iterate: the parallel tests of tests/unit, tests/sim, "
+                                                        "tests/safety and tests/wgfmu_abi only, then every check. "
+                                                        "Not the gate.")] = False,
+) -> None:
+    """Run the gate, the whole check sequence CI runs: the tests in parallel without the wall-clock and rehearsal
+    tests, the wall-clock tests alone, the bring-up rehearsal serially, then ruff, recipe-check, lint-skills,
+    gen-index/coverage/sync-harness --check, tool-budget, manual status and doctor. Every step runs, also after a
+    failure; one PASS/FAIL line each and a summary. Exit 0 when every step passed, 1 otherwise, 2 without uv, 130
+    when interrupted."""
+    try:
+        run = gate.uv_runner()
+    except gate.GateRefused as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=gate.NO_UV) from exc
+    report = gate.run_gate(find_repo_root(), run, typer.echo, quick=quick, environ=os.environ)
+    if not report.ok:
+        raise typer.Exit(code=gate.exit_code(report))
+
+
+@dev_app.command("regen")
+def regen_command(
+    root: Annotated[Path | None, typer.Option("--root", help="Repository root (default: this clone).")] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Refresh every generated file: gen-index (card index, owner questions), coverage --write (docs/coverage.md),
+    sync-harness (.claude/skills/) and the committed harness config examples; each writes only what differs, so a
+    second run changes nothing. Exit 1 on any generator's problem."""
+    report = gate.regen(root if root is not None else find_repo_root())
+    typer.echo(report.model_dump_json(indent=2) if as_json else gate.format_regen(report))
+    if not report.ok:
+        raise typer.Exit(code=1)
 
 
 @dev_app.command("tool-budget")

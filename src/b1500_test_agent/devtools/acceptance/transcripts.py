@@ -46,7 +46,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-HarnessName = Literal["codex", "claude"]
+from b1500_test_agent.deploy.harness_versions import HarnessName
+
 OUTPUT_CLIP = 4000
 """Characters of command output / tool result text kept per event."""
 

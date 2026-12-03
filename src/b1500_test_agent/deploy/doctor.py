@@ -1,7 +1,8 @@
 """``b1500 doctor``: installation and station-readiness checks without instrument I/O (blueprint 7).
 
-Each check is PASS, INFO, WARN or FAIL; the command exits non-zero when any check FAILs. Checks: Python version and
-architecture; ``uv.lock`` in sync with ``pyproject.toml`` (``uv lock --check --offline``); imports of the runtime
+Each check is PASS, INFO, WARN or FAIL; the command exits non-zero when any check FAILs. Checks: Python version (within
+``requires-python`` of the clone's ``pyproject.toml``, the one place the bounds are written) and architecture;
+``uv.lock`` in sync with ``pyproject.toml`` (``uv lock --check --offline``); imports of the runtime
 dependencies (``pyvisa`` only located, never imported outside ``transport/visa.py``); configuration (rule R-CFG-01:
 schemas, active files example vs local, why the backend was chosen); ``config/local`` completeness (``local config``,
 blueprint v2 7.1: switch wiring and presence the human has not recorded on a switch a pin map routes through, pulse
@@ -29,7 +30,9 @@ found, INFO when some or all are absent, WARN on an edition mismatch); the WGFMU
 configured or default ``System32\\wgfmu.dll`` located and its PE header read without loading it: path, x64, file
 version, exports; PASS when this Python can load it, FAIL for a 32-bit or incomplete DLL ("install library >=
 A.03.00") and for a missing one when backend visa has a WGFMU, WARN off Windows); ``PYTHONUTF8`` and
-``LongPathsEnabled`` (Windows).
+``LongPathsEnabled`` (Windows); the power plan (Windows, read-only ``powercfg /query`` of the active plan: WARN while
+the PC may sleep or hibernate on AC power or suspend an idle USB device, which would stop a long run or drop a
+USB-GPIB adapter).
 
 The read-only instrument probe (``b1500 doctor --probe``: VISA library and resources, identity, inventory, error
 queue, status byte, outputs, selectors, SPGU, MFCMU corrections; never ``CN`` or a setting command) is a service
@@ -42,10 +45,12 @@ import importlib
 import importlib.util
 import os
 import platform
+import re
 import shutil
 import struct
 import subprocess
 import sys
+import tomllib
 import uuid
 import warnings
 from collections.abc import Callable, Mapping
@@ -57,7 +62,7 @@ from pydantic import BaseModel
 
 from b1500_test_agent.config import ConfigBundle, ConfigLoader
 from b1500_test_agent.deploy import budget, harness, harness_versions, sync_harness
-from b1500_test_agent.deploy.harness_versions import HARNESSES, LABELS, VALIDATED_FILE
+from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, VALIDATED_FILE
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.fsio import RETRY_BUDGET_S
 from b1500_test_agent.manuals import search as manual_search
@@ -111,15 +116,66 @@ def _check(name: str, status: CheckStatus, detail: str) -> DoctorCheck:
     return DoctorCheck(name=name, status=status, detail=detail)
 
 
-def check_python() -> DoctorCheck:
-    version = sys.version_info
+_SPECIFIER: Final = re.compile(r"(~=|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?")
+
+
+def requires_python(repo_root: Path) -> tuple[str | None, str]:
+    """``(specifier, "")``: ``project.requires-python`` of the clone's ``pyproject.toml``; ``(None, why)`` when it
+    cannot be read."""
+    path = repo_root / "pyproject.toml"
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return None, f"pyproject.toml cannot be read ({exc})"
+    spec = data.get("project", {}).get("requires-python")
+    if not isinstance(spec, str) or not spec.strip():
+        return None, "pyproject.toml names no requires-python"
+    return spec.strip(), ""
+
+
+def python_allowed(spec: str, version: tuple[int, ...]) -> bool | None:
+    """Whether ``version`` satisfies the ``requires-python`` specifier ``spec``: comma-separated PEP 440 clauses on
+    release numbers (``>=``, ``>``, ``<=``, ``<``, ``==``/``!=`` with an optional ``.*``, ``~=``); ``None`` when a
+    clause is outside that subset."""
+    for clause in spec.split(","):
+        found = _SPECIFIER.fullmatch(clause.strip())
+        if found is None:
+            return None
+        op, text, wildcard = found.groups()
+        bound = tuple(int(part) for part in text.split("."))
+        if wildcard and op not in ("==", "!="):
+            return None
+        width = max(len(bound), len(version))
+        here, there = version + (0,) * (width - len(version)), bound + (0,) * (width - len(bound))
+        if wildcard or op == "~=":
+            prefix = bound if wildcard else bound[:-1]
+            same = version[:len(prefix)] == prefix
+            ok = (same and here >= there) if op == "~=" else same if op == "==" else not same
+        else:
+            ok = {">=": here >= there, ">": here > there, "<=": here <= there, "<": here < there,
+                  "==": here == there, "!=": here != there}[op]
+        if not ok:
+            return False
+    return True
+
+
+def check_python(repo_root: Path | None) -> DoctorCheck:
+    """This interpreter within ``requires-python`` of the clone's ``pyproject.toml`` (WARN when the bounds cannot be
+    read) and 64-bit."""
     bits = struct.calcsize("P") * 8
     detail = f"{platform.python_implementation()} {platform.python_version()} {platform.machine()} ({bits}-bit)"
-    if not (3, 11) <= version[:2] < (3, 14):
-        return _check("python", "FAIL", detail + "; requires >=3.11,<3.14")
     if bits != 64:
         return _check("python", "FAIL", detail + "; a 64-bit interpreter is required")
-    return _check("python", "PASS", detail)
+    spec, why = requires_python(repo_root) if repo_root is not None else (None, "no repository found")
+    if spec is None:
+        return _check("python", "WARN", detail + f"; supported versions unknown: {why}")
+    allowed = python_allowed(spec, tuple(sys.version_info[:3]))
+    if allowed is None:
+        return _check("python", "WARN", detail + f"; cannot read requires-python {spec!r} of pyproject.toml")
+    if not allowed:
+        return _check("python", "FAIL", detail + f"; pyproject.toml requires {spec} (`uv sync --frozen` sets up the "
+                                                 "Python of .python-version; run b1500 through `uv run`)")
+    return _check("python", "PASS", detail + f" (requires {spec})")
 
 
 def check_uv_lock(repo_root: Path) -> DoctorCheck:
@@ -545,7 +601,7 @@ def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: 
     problems: list[str] = []
     newer = False
     for name in HARNESSES:
-        want, label = validated.get(name), LABELS[name]
+        want, label = validated.get(name), PROFILES[name].label
         found = harness_versions.find_installed(name, which=which, run=run)
         if found is None:
             continue
@@ -559,9 +615,10 @@ def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: 
             newer = newer or harness_versions.version_key(found.version) > harness_versions.version_key(want.version)
         else:
             passed.append(f"{label} {found.version} ({found.method})")
-    wanted = ", ".join(f"{LABELS[n]} {validated.get(n).version}" for n in HARNESSES)
+    wanted = ", ".join(f"{PROFILES[n].label} {validated.get(n).version}" for n in HARNESSES)
     if not passed and not problems:
-        return _check("harness versions", "INFO", f"no harness CLI on PATH (codex, claude); validated: {wanted} "
+        executables = ", ".join(PROFILES[n].executable for n in HARNESSES)
+        return _check("harness versions", "INFO", f"no harness CLI on PATH ({executables}); validated: {wanted} "
                                                   f"({VALIDATED_FILE})")
     if problems:
         hint = "run `uv run b1500 update`" + (
@@ -668,6 +725,73 @@ def check_long_paths(*, windows: bool) -> DoctorCheck:
     return _check("LongPathsEnabled", "WARN", "disabled; keep the clone path short (run paths must stay < 200 chars)")
 
 
+POWER_SETTINGS: Final = (
+    ("sleep", "238c9fa8-0aad-41ed-83f4-97be242c8f20", "29f6c1db-86da-48c5-9fdb-f2b67b1f44da"),
+    ("hibernate", "238c9fa8-0aad-41ed-83f4-97be242c8f20", "9d7815a6-7ee4-497e-8888-515a05f02364"),
+    ("USB selective suspend", "2a737441-1930-4402-8d77-b2bebba308a3", "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"),
+)
+"""``(what, subgroup GUID, setting GUID)`` of the Windows power settings the power-plan check reads: Sleep after
+(``SUB_SLEEP``/``STANDBYIDLE``, seconds, 0 = never), Hibernate after (``HIBERNATEIDLE``, seconds, 0 = never) and the
+USB selective suspend setting (index 0 = disabled, 1 = enabled) of the USB settings subgroup."""
+POWER_FIX: Final = ("powercfg /change standby-timeout-ac 0, powercfg /change hibernate-timeout-ac 0; USB selective "
+                    "suspend: Control Panel > Power Options > Change advanced power settings > USB settings")
+POWERCFG_TIMEOUT_S: Final = 30.0
+_HEX: Final = re.compile(r"\b0x([0-9a-fA-F]+)\b")
+
+PowerRunner = Callable[[list[str]], tuple[int | None, str]]
+"""``argv -> (exit code or None when it could not run, output)``."""
+
+
+def power_index(text: str) -> int | None:
+    """The current AC index of one ``powercfg /query SCHEME_CURRENT <subgroup> <setting>`` answer: the next-to-last
+    hexadecimal value (the answer ends with the AC, then the DC index; the labels are translated on a localized
+    Windows, the values are not); ``None`` without two values. TODO(verify)[L9.P1]: the layout on the lab PC."""
+    values = _HEX.findall(text)
+    return int(values[-2], 16) if len(values) >= 2 else None
+
+
+def _powercfg(argv: list[str]) -> tuple[int | None, str]:
+    try:
+        result = subprocess.run(argv, capture_output=True, timeout=POWERCFG_TIMEOUT_S, check=False,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
+    return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
+
+
+def check_power_plan(*, windows: bool, run: PowerRunner | None = None) -> DoctorCheck:
+    """The active power plan on AC power (Windows): WARN while the PC sleeps or hibernates after an idle time or may
+    suspend an idle USB device: a sleeping PC stops a long run in the middle, a suspended USB-GPIB adapter drops the
+    bus. Read-only (``powercfg /query``); a setting it cannot read is named, never guessed."""
+    if not windows:
+        return _check("power plan", "PASS", "not applicable on this OS")
+    run = run or _powercfg
+    on: list[str] = []
+    off: list[str] = []
+    unread: list[str] = []
+    for what, subgroup, setting in POWER_SETTINGS:
+        code, text = run(["powercfg", "/query", "SCHEME_CURRENT", subgroup, setting])
+        value = power_index(text) if code == 0 else None
+        if value is None:
+            unread.append(what)
+        elif value == 0:
+            off.append(f"{what} off")
+        elif what == "USB selective suspend":
+            on.append(f"{what} enabled")
+        else:
+            on.append(f"{what} after {value} s")
+    if unread and not on and not off:
+        return _check("power plan", "WARN", "cannot read the active power plan (powercfg /query); check by hand that "
+                                            "the PC never sleeps or hibernates on AC power and that USB selective "
+                                            "suspend is disabled")
+    found = "; ".join([*on, *off] + ([f"cannot read {', '.join(unread)}"] if unread else []))
+    if on:
+        return _check("power plan", "WARN", f"on AC power: {found}: a long run stops when the PC sleeps and a "
+                                            f"USB-GPIB adapter can drop off; set them to never/disabled ({POWER_FIX})")
+    status: CheckStatus = "WARN" if unread else "PASS"
+    return _check("power plan", status, f"on AC power: {found}")
+
+
 def station_backend(bundle: ConfigBundle | None, loader: ConfigLoader) -> str:
     """The backend of the station: the bundle's, or while the configuration is invalid the one its settings name
     (``ConfigLoader.shutdown_config``); ``sim`` when not even the settings load."""
@@ -685,12 +809,11 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
     env = os.environ if environ is None else environ
     on_windows = sys.platform == "win32" if windows is None else windows
     loader = ConfigLoader(environ=env)
-    checks = [check_python()]
     try:
         paths = Paths.from_env(env)
     except InvalidConfigError as exc:
-        checks.append(_check("repository", "FAIL", str(exc)))
-        return DoctorReport(ok=False, checks=checks)
+        return DoctorReport(ok=False, checks=[check_python(None), _check("repository", "FAIL", str(exc))])
+    checks = [check_python(paths.repo_root)]
     config_check, bundle = check_config(loader)
     if bundle is not None:
         paths = bundle.paths
@@ -713,6 +836,7 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
         check_wgfmu_library(bundle, env, windows=on_windows),
         check_pythonutf8(env, windows=on_windows),
         check_long_paths(windows=on_windows),
+        check_power_plan(windows=on_windows),
     ]
     return DoctorReport(ok=all(c.status != "FAIL" for c in checks), checks=checks)
 

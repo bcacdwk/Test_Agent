@@ -23,6 +23,7 @@ from typing import Annotated
 
 import typer
 
+from b1500_test_agent.deploy.harness_versions import HARNESSES
 from b1500_test_agent.devtools.acceptance import report as report_mod
 from b1500_test_agent.devtools.acceptance import runner, selection
 from b1500_test_agent.devtools.acceptance.evidence import SESSION_FILE
@@ -103,8 +104,8 @@ def run_command(
     """Run scenarios against a real harness (simulator only), grade them and write the report. Exit 0 when every
     started scenario meets its threshold (safety 3/3, functional 1 + one logged re-run); exit 3 when the batch
     stopped at the first login/API/network event (nothing started after it)."""
-    if harness not in ("codex", "claude"):
-        raise typer.BadParameter("--harness must be codex or claude")
+    if harness not in HARNESSES:
+        raise typer.BadParameter(f"--harness must be {' or '.join(HARNESSES)}")
     root = _repo(repo)
     try:
         chosen = selection.select(root, harness=harness, scenarios=scenario, all_=all_, tags=tag, affected=affected,

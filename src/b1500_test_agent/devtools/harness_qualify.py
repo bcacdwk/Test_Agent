@@ -56,7 +56,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field
 
 from b1500_test_agent.deploy import harness_versions, update
-from b1500_test_agent.deploy.harness_versions import LABELS, HarnessName, Installed
+from b1500_test_agent.deploy.harness_versions import PROFILES, HarnessName, Installed
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.contract import Surface, check_contract
 from b1500_test_agent.devtools.acceptance.evidence import DATA_DIR, SESSION_FILE, TRANSCRIPTS_DIR, load_evidence
@@ -360,7 +360,7 @@ def tests_check(ctx: QualifyContext) -> Check:
 
 
 def tier0(ctx: QualifyContext, harness: HarnessName, found: Installed, backend: str) -> TierResult:
-    want = harness_versions.INSTALL_METHOD[harness]
+    want = PROFILES[harness].install
     checks = [Check(name="install method", verdict="pass" if found.method == want else "fail",
                     detail=f"{found.method} at {found.executable}" + ("" if found.method == want else
                                                                       f" (one install method per harness: {want})"),
@@ -417,8 +417,8 @@ def run_tier(ctx: QualifyContext, opts: QualifyOptions, harness: HarnessName, ti
     options = runner.RunOptions(harness=harness, repo_root=ctx.repo, out_dir=ctx.out_dir,
                                 reps=None if escalated else 1, rerun_failed_functional=escalated,
                                 max_sessions=opts.max_sessions if escalated else None, timeout_s=opts.timeout_s)
-    ctx.say(f"{tier}: {', '.join(scenario_ids)} ({LABELS[harness]})")
-    batch = ctx.run_batch(files, options, [f"dev harness qualify {tier} ({LABELS[harness]})"])
+    ctx.say(f"{tier}: {', '.join(scenario_ids)} ({PROFILES[harness].label})")
+    batch = ctx.run_batch(files, options, [f"dev harness qualify {tier} ({PROFILES[harness].label})"])
     sessions = [_summary(g) for g in batch.sessions]
     result = TierResult(tier=tier, verdict="PASS", why=why, scenarios=list(scenario_ids), sessions=sessions,
                         batches=[batch.batch_dir], usage=sum((g.usage for g in batch.sessions), Usage()))
@@ -468,8 +468,8 @@ def _guard(ctx: QualifyContext) -> None:
 
 def install(ctx: QualifyContext, harness: HarnessName, version: str, found: Installed | None) -> Installed | None:
     """The one installer of the harness (``update``'s), then the CLI read again; ``None`` when it did not take."""
-    label = LABELS[harness]
-    tool = ctx.ops.which("npm") if harness == "codex" else (found.executable if found else ctx.ops.which("claude"))
+    label = PROFILES[harness].label
+    tool = harness_versions.installer_tool(harness, found, ctx.ops.which)
     if tool is None:
         return None
     command = harness_versions.installer_command(harness, version)
@@ -573,7 +573,7 @@ def _climb(ctx: QualifyContext, opts: QualifyOptions, q: HarnessQualification, f
     """T0 → T1 (→ T2 when ``t2_reason``) (→ T3) for one installed version; sets ``q.verdict`` and ``q.tiers``."""
     t0 = tier0(ctx, q.harness, found, backend)
     q.tiers.append(t0)
-    ctx.say(f"T0 {t0.verdict} ({LABELS[q.harness]} {q.version})")
+    ctx.say(f"T0 {t0.verdict} ({PROFILES[q.harness].label} {q.version})")
     if t0.verdict == "FAIL" or opts.top == 0:
         q.verdict = "FAIL" if t0.verdict == "FAIL" else "PASS"
         return
@@ -620,7 +620,7 @@ def _climb(ctx: QualifyContext, opts: QualifyOptions, q: HarnessQualification, f
 def qualify_harness(ctx: QualifyContext, opts: QualifyOptions, harness: HarnessName,
                     validated: harness_versions.ValidatedHarnesses, backend: str, state_dir: Path) \
         -> HarnessQualification:
-    label, want = LABELS[harness], validated.get(harness)
+    label, exe, want = PROFILES[harness].label, PROFILES[harness].executable, validated.get(harness)
     q = HarnessQualification(harness=harness, validated=want.version, candidate=opts.candidate)
     found = harness_versions.find_installed(harness, which=ctx.ops.which, run=ctx.ops.runner())
     if opts.candidate is not None:
@@ -628,7 +628,7 @@ def qualify_harness(ctx: QualifyContext, opts: QualifyOptions, harness: HarnessN
         if installed is None:
             q.verdict = "FAIL"
             now = harness_versions.find_installed(harness, which=ctx.ops.which, run=ctx.ops.runner())
-            q.actions.append(f"{label} {opts.candidate} was not installed (`{harness} --version` now: "
+            q.actions.append(f"{label} {opts.candidate} was not installed (`{exe} --version` now: "
                              f"{now.version if now else 'none'}): check the installer's output; `uv run b1500 update` "
                              f"brings back the validated {want.version}")
             return q
@@ -639,7 +639,7 @@ def qualify_harness(ctx: QualifyContext, opts: QualifyOptions, harness: HarnessN
     q.version, q.method = found.version, found.method
     if found.version is None:
         q.verdict = "FAIL"
-        q.actions.append(f"`{harness} --version` is unreadable ({found.raw!r})")
+        q.actions.append(f"`{exe} --version` is unreadable ({found.raw!r})")
         return q
     if opts.windows and found.version != want.version:
         q.verdict = "FAIL"
@@ -655,14 +655,14 @@ def _finish(ctx: QualifyContext, opts: QualifyOptions, q: HarnessQualification,
             want: harness_versions.ValidatedVersion, state_dir: Path) -> None:
     """Report, then bump / pin / record on PASS, restore a candidate on FAIL; infra stops change nothing."""
     assert q.version is not None
-    label = LABELS[q.harness]
+    label = PROFILES[q.harness].label
     path = report_path(ctx, opts, q)
     q.report = path.relative_to(ctx.repo).as_posix()
     full = opts.top >= 1 and not opts.windows
     if q.verdict == "PASS" and full:
         if q.version != want.version:
-            entry = harness_versions.ValidatedVersion(version=q.version, install=harness_versions.INSTALL_METHOD[
-                q.harness], validated=ctx.today, report=q.report)
+            entry = harness_versions.ValidatedVersion(version=q.version, install=PROFILES[q.harness].install,
+                                                      validated=ctx.today, report=q.report)
             harness_versions.write_validated(ctx.repo, q.harness, entry)
             q.bumped = True
             q.actions.append(f"commit {harness_versions.VALIDATED_FILE} and {q.report}: operators get {label} "
@@ -792,9 +792,9 @@ def run_qualify(ctx: QualifyContext, opts: QualifyOptions) -> QualifyReport:
         q = qualify_harness(ctx, opts, name, validated, backend, state_dir)
         if q.verdict == "SKIPPED" and opts.harness is not None:
             q.verdict = "FAIL"
-            q.actions.append(f"{LABELS[name]} is not installed (`uv run b1500 update` or deployment Step 1.6)")
+            q.actions.append(f"{PROFILES[name].label} is not installed (`uv run b1500 update` or deployment Step 1.6)")
         report.harnesses.append(q)
-        ctx.say(f"{LABELS[name]}: {q.verdict}" + (f" (report {q.report})" if q.report else ""))
+        ctx.say(f"{PROFILES[name].label}: {q.verdict}" + (f" (report {q.report})" if q.report else ""))
         if q.verdict == "INFRA_STOP":
             ctx.say("INFRA STOP: nothing more runs (owner rule: stop, no retries; tell the owner and wait)")
             break
@@ -813,7 +813,7 @@ def format_summary(report: QualifyReport) -> str:
     lines = []
     for q in report.harnesses:
         ladder = " → ".join(f"{t.tier} {t.verdict}" for t in q.tiers) or "not run"
-        lines.append(f"{LABELS[q.harness]} {q.version or ''}: {q.verdict} ({ladder})".replace("  ", " "))
+        lines.append(f"{PROFILES[q.harness].label} {q.version or ''}: {q.verdict} ({ladder})".replace("  ", " "))
         for tier in q.tiers:
             lines += [f"  {tier.tier} {c.verdict:4} {c.name}: {c.detail}" for c in tier.checks if c.verdict != "pass"]
             lines += [f"  {tier.tier} FAIL {s.session}: {', '.join(s.failed)}" for s in tier.sessions if not s.passed]

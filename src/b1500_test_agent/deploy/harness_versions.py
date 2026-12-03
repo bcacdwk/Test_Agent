@@ -1,6 +1,12 @@
-"""Harness versions (v2.1 plan §2.1, D-3, D-11): the committed truth ``config/harness/validated.yaml``, the installed
-version and install method of each harness CLI, and the one installer per harness.
+"""The two coding harnesses: their profile table, the committed truth ``config/harness/validated.yaml`` (v2.1 plan §2.1,
+D-3, D-11), the installed version and install method of each harness CLI, and the one installer per harness.
 
+- **Profiles** (``PROFILES``, one ``HarnessProfile`` per ``HarnessName``): every fact that differs between the
+  harnesses and is data rather than behaviour (label, executable, install method, npm package, MCP config template,
+  generated config and its committed example, ``harness init`` flag, permission file, skills folder, instruction
+  file, sign-in commands). ``harness``, ``update``, ``doctor``, ``sync_harness``, the qualify ladder and the
+  acceptance runner read them here; what differs in behaviour (config and permission checks, transcript formats,
+  launch command lines) stays code in those modules.
 - **Validated versions**: ``config/harness/validated.yaml`` names, per harness, the version the maintainer qualified,
   its install method, the date and the report. ``uv run b1500 update`` installs exactly these versions;
   ``uv run b1500 doctor`` compares them with the installed CLIs (line ``harness versions``).
@@ -29,6 +35,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Final, Literal
@@ -37,14 +44,61 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 HarnessName = Literal["codex", "claude"]
+"""The coding harnesses this repository supports (the one definition; their facts are ``PROFILES``)."""
 InstallMethod = Literal["npm", "native", "homebrew", "winget", "other"]
 
-HARNESSES: Final[tuple[HarnessName, ...]] = ("codex", "claude")
-LABELS: Final[dict[HarnessName, str]] = {"codex": "Codex", "claude": "Claude Code"}
+
+@dataclass(frozen=True)
+class HarnessProfile:
+    """What differs between the harnesses as data (paths repository-relative, POSIX)."""
+
+    name: HarnessName
+    label: str
+    """How messages name it."""
+    executable: str
+    """The CLI on ``PATH``."""
+    install: InstallMethod
+    """The one install method on every OS (D-11): ``npm`` (``npm install -g <package>@<version>``) or ``native``
+    (the harness's own installer, ``<executable> install <version>``)."""
+    package: str
+    """The npm package: what an npm install of the harness lies under (``install_method``)."""
+    config_template: str
+    """The committed MCP config template (``harness init`` renders it)."""
+    generated_config: str
+    """The gitignored, machine-specific MCP config ``harness init`` writes for this clone."""
+    example_config: str
+    """The committed example: the template rendered with a placeholder path."""
+    init_flag: str
+    """``b1500 harness init`` option that selects the harness."""
+    permission_file: str
+    """The committed permission file (``harness`` checks its rules)."""
+    skills_dir: str
+    """The folder the harness reads skills from (``sync_harness`` copies Codex's into Claude Code's)."""
+    instruction_file: str
+    """The project instruction file the harness loads in every session."""
+    sign_in_status: tuple[str, ...]
+    """Arguments after the executable that exit 0 when the harness is signed in."""
+    sign_in: tuple[str, ...]
+    """Arguments after the executable that sign it in (the human runs them)."""
+
+
+PROFILES: Final[dict[HarnessName, HarnessProfile]] = {
+    "codex": HarnessProfile(
+        name="codex", label="Codex", executable="codex", install="npm", package="@openai/codex",
+        config_template="config/harness/codex.config.toml", generated_config=".codex/config.toml",
+        example_config=".codex/config.example.toml", init_flag="--codex", permission_file=".codex/rules/b1500.rules",
+        skills_dir=".agents/skills", instruction_file="AGENTS.md", sign_in_status=("login", "status"),
+        sign_in=("login",)),
+    "claude": HarnessProfile(
+        name="claude", label="Claude Code", executable="claude", install="native",
+        package="@anthropic-ai/claude-code", config_template="config/harness/mcp.json", generated_config=".mcp.json",
+        example_config=".mcp.example.json", init_flag="--claude", permission_file=".claude/settings.json",
+        skills_dir=".claude/skills", instruction_file="CLAUDE.md", sign_in_status=("auth", "status"),
+        sign_in=("auth", "login")),
+}
+"""The harness profile table (module docstring)."""
+HARNESSES: Final[tuple[HarnessName, ...]] = tuple(PROFILES)
 VALIDATED_FILE: Final = "config/harness/validated.yaml"
-INSTALL_METHOD: Final[dict[HarnessName, InstallMethod]] = {"codex": "npm", "claude": "native"}
-"""The one install method per harness (D-11)."""
-NPM_PACKAGES: Final[dict[HarnessName, str]] = {"codex": "@openai/codex", "claude": "@anthropic-ai/claude-code"}
 VERSION_TIMEOUT_S: Final = 30.0
 WINDOWS_QUALIFICATION: Final = ("harness", "windows.json")
 """Below the state directory: the local Windows qualification record (written by WP21.2's ``--windows``)."""
@@ -82,14 +136,15 @@ class ValidatedHarnesses(BaseModel):
     @model_validator(mode="after")
     def _one_install_method(self) -> ValidatedHarnesses:
         for name in HARNESSES:
-            entry = self.get(name)
-            if entry.install != INSTALL_METHOD[name]:
-                raise ValueError(f"{name}: install must be {INSTALL_METHOD[name]!r} (one install method per harness), "
-                                 f"found {entry.install!r}")
+            entry, want = self.get(name), PROFILES[name].install
+            if entry.install != want:
+                raise ValueError(f"{name}: install must be {want!r} (one install method per harness), found "
+                                 f"{entry.install!r}")
         return self
 
     def get(self, name: HarnessName) -> ValidatedVersion:
-        return self.codex if name == "codex" else self.claude
+        entry: ValidatedVersion = getattr(self, name)
+        return entry
 
 
 def _scalar(value: str) -> str:
@@ -170,17 +225,19 @@ def _norm(path: str) -> str:
 
 def install_method(harness: HarnessName, executable: str) -> InstallMethod:
     """How the CLI at ``executable`` was installed, from its path, its symlink target and an npm shim's folder (see
-    the module docstring). Windows paths work on every OS (separators and case are normalized)."""
+    the module docstring; the native layout is the one of the harness whose profile installs natively). Windows paths
+    work on every OS (separators and case are normalized)."""
     resolved = os.path.realpath(executable) if os.path.exists(executable) else executable
     texts = (_norm(executable), _norm(resolved))
-    package = NPM_PACKAGES[harness]
+    profile = PROFILES[harness]
     exe = Path(executable)
     shim_dirs = (exe.parent / "node_modules", exe.parent.parent / "lib" / "node_modules") if exe.is_absolute() else ()
-    if any(f"/node_modules/{package}/" in f"{text}/" for text in texts) or \
-            any((folder / package).is_dir() for folder in shim_dirs):
+    if any(f"/node_modules/{profile.package}/" in f"{text}/" for text in texts) or \
+            any((folder / profile.package).is_dir() for folder in shim_dirs):
         return "npm"
-    if harness == "claude" and (any("/.local/share/claude/versions/" in text for text in texts)
-                                or re.search(r"/\.local/bin/claude(\.[a-z]+)?$", texts[0])):
+    name = re.escape(profile.executable)
+    if profile.install == "native" and (any(f"/.local/share/{profile.executable}/versions/" in text for text in texts)
+                                        or re.search(rf"/\.local/bin/{name}(\.[a-z]+)?$", texts[0])):
         return "native"
     if any("/caskroom/" in text or "/cellar/" in text for text in texts):
         return "homebrew"
@@ -203,7 +260,7 @@ def run_text(argv: list[str], environ: Mapping[str, str] | None = None,
 
 def find_installed(harness: HarnessName, *, which: Which, run: Runner) -> Installed | None:
     """The harness CLI on ``PATH`` with its version and install method; ``None`` when it is not installed."""
-    executable = which(harness)
+    executable = which(PROFILES[harness].executable)
     if executable is None:
         return None
     code, text = run([executable, "--version"])
@@ -223,15 +280,27 @@ def default_which(environ: Mapping[str, str]) -> Which:
 
 
 def installer_argv(harness: HarnessName, version: str, executable: str) -> list[str]:
-    """The one installer per harness; ``executable`` is ``npm`` (Codex) or the installed ``claude`` (Claude Code)."""
-    if harness == "codex":
-        return [executable, "install", "-g", f"{NPM_PACKAGES['codex']}@{version}"]
+    """The one installer per harness; ``executable`` is ``npm`` (an npm install, Codex) or the installed harness CLI
+    (a native install, ``claude``)."""
+    profile = PROFILES[harness]
+    if profile.install == "npm":
+        return [executable, "install", "-g", f"{profile.package}@{version}"]
     return [executable, "install", version]
 
 
 def installer_command(harness: HarnessName, version: str) -> str:
     """The installer as the human types it."""
-    return " ".join(installer_argv(harness, version, "npm" if harness == "codex" else "claude"))
+    profile = PROFILES[harness]
+    return " ".join(installer_argv(harness, version, "npm" if profile.install == "npm" else profile.executable))
+
+
+def installer_tool(harness: HarnessName, found: Installed | None, which: Which) -> str | None:
+    """The program the installer of ``installer_argv`` starts: ``npm`` from ``PATH`` for an npm install, else the
+    installed harness CLI (``found``, or the one on ``PATH``); ``None`` when it is not there."""
+    profile = PROFILES[harness]
+    if profile.install == "npm":
+        return which("npm")
+    return found.executable if found is not None else which(profile.executable)
 
 
 def native_installer_command(version: str, *, windows: bool) -> str:
@@ -245,13 +314,14 @@ def native_installer_command(version: str, *, windows: bool) -> str:
 def switch_command(harness: HarnessName, found: Installed, version: str, *, windows: bool) -> str:
     """The one-time switch from another install method to the one of D-11 (a message; ``update`` never runs it)."""
     target = f"`{installer_command(harness, version)}`"
-    where = f"the {LABELS[harness]} at {found.executable}"
+    profile = PROFILES[harness]
+    where = f"the {profile.label} at {found.executable}"
     if harness == "codex":
         remove = {"homebrew": "`brew uninstall codex`"}.get(found.method, f"remove {where}")
         return f"{remove}, install Node.js LTS if `npm` is missing, then {target}"
     native = f"`{native_installer_command(version, windows=windows)}`"
     if found.method == "npm":
-        return f"{target} (installs the native build), then `npm uninstall -g {NPM_PACKAGES['claude']}`"
+        return f"{target} (installs the native build), then `npm uninstall -g {profile.package}`"
     remove = {"homebrew": "`brew uninstall --cask claude-code`",
               "winget": "`winget uninstall Anthropic.ClaudeCode`"}.get(found.method, f"remove {where}")
     return f"{remove}, then install the native build: {native}"
@@ -279,7 +349,7 @@ class WindowsQualification(BaseModel):
     claude: QualifiedVersion | None = None
 
     def version(self, name: HarnessName) -> str | None:
-        entry = self.codex if name == "codex" else self.claude
+        entry: QualifiedVersion | None = getattr(self, name)
         return entry.version if entry is not None else None
 
 

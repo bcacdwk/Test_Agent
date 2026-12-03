@@ -60,7 +60,7 @@ from pydantic import BaseModel, Field
 
 from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.deploy import doctor, harness, harness_versions, mcp_smoke, trust
-from b1500_test_agent.deploy.harness_versions import HARNESSES, LABELS, HarnessName, Installed
+from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, HarnessName, Installed
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import Paths, find_repo_root
 from b1500_test_agent.session.fault import FaultLatch
@@ -482,8 +482,8 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
     """Check and repair the generated configs; returns the harnesses that have one."""
     generated: list[HarnessName] = [n for n, t in harness.TARGETS.items() if (ctx.repo / t.output).is_file()]
     for name in HARNESSES:
-        if name not in generated and ctx.which(name) is not None and generated:
-            rec.note(f"{LABELS[name]} is installed but not wired in this clone: `uv run b1500 harness init "
+        if name not in generated and ctx.which(PROFILES[name].executable) is not None and generated:
+            rec.note(f"{PROFILES[name].label} is installed but not wired in this clone: `uv run b1500 harness init "
                      f"{harness.TARGETS[name].init_flag}` if you use it")
     if not generated:
         rec.action("wiring", "no harness is wired in this clone: `uv run b1500 harness init --codex` (and "
@@ -519,13 +519,13 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
 
 def _install(ctx: UpdateContext, rec: _Record, found: Installed, want: str) -> Installed | None:
     """Install ``want`` with the one installer of the harness after the human's y/N; the CLI read again."""
-    name, label = found.harness, LABELS[found.harness]
+    name, label = found.harness, PROFILES[found.harness].label
     command = harness_versions.installer_command(name, want)
     if not ctx.ask(f"Install {label} {want} now (installed: {found.version})?"):
         rec.action("versions", f"{label} {found.version} is not the validated {want}: run `uv run b1500 update` "
                                f"again and answer y, or install it yourself: `{command}`")
         return None
-    tool = ctx.which("npm") if name == "codex" else found.executable
+    tool = harness_versions.installer_tool(name, found, ctx.which)
     if tool is None:
         rec.action("versions", f"npm is not on PATH: install Node.js LTS (deployment Step 1), then run `uv run b1500 "
                                f"update` again (it runs `{command}`)")
@@ -536,9 +536,10 @@ def _install(ctx: UpdateContext, rec: _Record, found: Installed, want: str) -> I
     if out.ok and again is not None and again.version == want:
         return again
     now = again.version if again is not None else "none"
-    fallback = (f"`{harness_versions.native_installer_command(want, windows=ctx.windows)}`" if name == "claude"
-                else f"`{command}`")
-    result = f"the installer failed ({out.last_line()})" if not out.ok else f"`{name} --version` now says {now}"
+    fallback = (f"`{harness_versions.native_installer_command(want, windows=ctx.windows)}`"
+                if PROFILES[name].install == "native" else f"`{command}`")
+    exe = PROFILES[name].executable
+    result = f"the installer failed ({out.last_line()})" if not out.ok else f"`{exe} --version` now says {now}"
     rec.action("versions", f"{label} {want} was not installed: {result}; install it yourself with {fallback}, then run "
                            "`uv run b1500 update` again")
     return None
@@ -557,7 +558,7 @@ def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessN
     present = 0
     changed = False
     for name in HARNESSES:
-        want, label = validated.get(name), LABELS[name]
+        want, label = validated.get(name), PROFILES[name].label
         found = harness_versions.find_installed(name, which=ctx.which, run=ctx.runner())
         if found is None:
             parts.append(f"{label} not installed" + (" (optional)" if name == "claude" else ""))
@@ -571,7 +572,8 @@ def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessN
             parts.append(f"{label} {found.version or '?'} ({found.method}, not {want.install})")
             continue
         if found.version is None:
-            rec.note(f"could not read `{name} --version` ({found.raw!r}); the validated version is {want.version}")
+            rec.note(f"could not read `{PROFILES[name].executable} --version` ({found.raw!r}); the validated version "
+                     f"is {want.version}")
             parts.append(f"{label} version unreadable")
             continue
         if found.version == want.version:
@@ -629,7 +631,7 @@ def _hold(ctx: UpdateContext, rec: _Record, *, lab: bool, backend: str, state_di
         rec.step("hold", f"not the lab station (backend {backend}): nothing to hold", skipped=True)
         return
     parts: list[str] = []
-    if ctx.which("claude") is not None:
+    if ctx.which(PROFILES["claude"].executable) is not None:
         path = claude_settings_path(ctx)
         settings, problem = _read_json(path)
         raw = settings.get("env") if settings else None
@@ -646,11 +648,11 @@ def _hold(ctx: UpdateContext, rec: _Record, *, lab: bool, backend: str, state_di
             rec.note(f"Claude Code updates itself: add \"env\": {{\"DISABLE_AUTOUPDATER\": \"1\"}} to {path}{unread} "
                      "once (never DISABLE_UPDATES, which also blocks `claude install`)")
             parts.append("Claude Code auto-update on")
-    if ctx.which("codex") is not None:
+    if ctx.which(PROFILES["codex"].executable) is not None:
         parts.append("Codex from npm does not update itself")
     if ctx.windows and ready:
         record = harness_versions.load_windows_qualification(state_dir)
-        missing = [f"{LABELS[n]} {found.version}" for n, found in ready.items()
+        missing = [f"{PROFILES[n].label} {found.version}" for n, found in ready.items()
                    if record is None or record.version(n) != found.version]
         if missing:
             rec.note(f"maintainer: run `uv run b1500 dev harness qualify --windows` once ({', '.join(missing)} not "
@@ -706,15 +708,15 @@ def _project_entry(entry: str, repo: Path) -> bool:
 def _signed_in(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
     signed = []
     for name, exe in present.items():
-        argv = [exe, "login", "status"] if name == "codex" else [exe, "auth", "status"]
-        out = ctx.run(argv)
+        profile = PROFILES[name]
+        out = ctx.run([exe, *profile.sign_in_status])
+        status, login = (" ".join([profile.executable, *args]) for args in (profile.sign_in_status, profile.sign_in))
         if out.ok:
-            signed.append(LABELS[name])
+            signed.append(profile.label)
         elif out.code is None:
-            rec.note(f"could not run `{' '.join([name, *argv[1:]])}` ({out.last_line()})")
+            rec.note(f"could not run `{status}` ({out.last_line()})")
         else:
-            login = "codex login" if name == "codex" else "claude auth login"
-            rec.action("checks", f"{LABELS[name]} is not signed in: run `{login}`")
+            rec.action("checks", f"{profile.label} is not signed in: run `{login}`")
     if signed:
         parts.append(f"signed in: {', '.join(signed)}")
 
@@ -803,13 +805,14 @@ def _trusted(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], 
     trusted = []
     for name in present:
         state = checks[name]()
+        label = PROFILES[name].label
         if state is True:
-            trusted.append(LABELS[name])
+            trusted.append(label)
         elif state is None:
-            rec.note(f"could not read whether {LABELS[name]} trusts this clone")
+            rec.note(f"could not read whether {label} trusts this clone")
         else:
-            rec.action("checks", f"{LABELS[name]} does not trust this clone yet: start `{name}` in the clone once and "
-                                 "accept the trust question, then close it")
+            rec.action("checks", f"{label} does not trust this clone yet: start `{PROFILES[name].executable}` in the "
+                                 "clone once and accept the trust question, then close it")
     if trusted:
         parts.append(f"trusted by {', '.join(trusted)}")
 
@@ -856,7 +859,8 @@ def _doctor(ctx: UpdateContext, rec: _Record, parts: list[str]) -> None:
 
 
 def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], backend: str) -> None:
-    present: dict[HarnessName, str] = {n: exe for n in HARNESSES if (exe := ctx.which(n)) is not None}
+    present: dict[HarnessName, str] = {n: exe for n in HARNESSES
+                                       if (exe := ctx.which(PROFILES[n].executable)) is not None}
     parts: list[str] = []
     _signed_in(ctx, rec, present, parts)
     _bypass(ctx, rec, present, parts)
@@ -897,7 +901,7 @@ def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, bac
                                    notes=tuple(rec.report.notes)))
 
     for name in harnesses:
-        exe = ctx.which(name)
+        exe = ctx.which(PROFILES[name].executable)
         if exe is None:
             continue
         one = {name: exe}

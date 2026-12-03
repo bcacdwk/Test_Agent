@@ -1,6 +1,5 @@
-"""`b1500 dev recipe-check [--json]` (blueprint 5.3, WP1.7 AC): exit 0 iff the recipe tree has no problems. The
-committed tree itself is the gate step ``dev recipe-check`` (core tier); every kind runs on both backends:
-``tests/integration/test_coverage.py``."""
+"""``b1500 dev recipe-check [--json]`` exits 0 iff the recipe tree has no problems (the committed tree is a gate
+step)."""
 
 from __future__ import annotations
 
@@ -27,7 +26,7 @@ def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "clone"
     shutil.copytree(REPO_ROOT / "recipes", root / "recipes")
     cards = Path(".agents", "skills", "b1500-test", "cards")
-    shutil.copytree(REPO_ROOT / cards, root / cards)  # recipe `card:` paths must resolve (WP2.5)
+    shutil.copytree(REPO_ROOT / cards, root / cards)  # recipe `card:` paths must resolve
     shutil.copytree(REPO_ROOT / "validation" / "hw", root / "validation" / "hw")
     (root / "pyproject.toml").write_text("[project]\nname = 'copy'\n", encoding="utf-8")
     monkeypatch.setenv(ENV_HOME, str(root))

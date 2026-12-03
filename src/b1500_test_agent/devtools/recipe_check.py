@@ -1,21 +1,12 @@
-"""``b1500 dev recipe-check``: load ``recipes/`` against the measurement kinds and list every problem (blueprint 5.3),
-and enforce the promotion rule of blueprint v2 7.2 against ``validation/hw/``.
+"""``b1500 dev recipe-check``: load ``recipes/`` against the measurement kinds, list every problem with each recipe's
+status and backends, and enforce the promotion rule against ``validation/hw/``.
 
-Clean (exit 0) iff ``RecipeRegistry.problems()`` and the promotion problems are empty; the report also lists each
-recipe with its status and whether it is runnable on each backend (its kind has a code path there), and every
-record found.
-
-**Promotion rule.** ``hw_validated`` ⇔ a reviewed hardware record: a recipe with ``status: hw_validated`` needs
-``validation/hw/<recipe_id>.yaml`` that validates as ``ValidationRecord``, is reviewed (``reviewer`` and
-``reviewed_on``), passed (``result: pass``), lists hardware runs only (``H…``) and pins the current recipe file
-(``recipe_sha256`` = the registry entry's ``definition_sha256``: ``recipe_definition_sha256`` of the file's parsed
-mapping, ``models/validation.py``; a schema change does not move it). Every file in
-``validation/hw/`` must be such a reviewed record (recipe record ``<recipe_id>.yaml`` of a registered recipe, or stage
-record ``stage-<stage>.yaml``) or the folder's ``README.md``. A reviewed record of a recipe that is not
-``hw_validated`` yet is a note (promotion pending), as is a stale one (the recipe changed since); for an
-``hw_validated`` recipe a stale record is a problem. The server applies the same rule when it checks a plan
-(``RecipeRegistry.hw_record``, rule R-REC-01): an ``hw_validated`` recipe without such a record is treated as
-``sim_validated``.
+**Promotion rule.** ``hw_validated`` iff ``validation/hw/<recipe_id>.yaml`` is a reviewed (``reviewer``,
+``reviewed_on``), passed ``ValidationRecord`` of hardware ``H…`` runs that pins the current definition digest
+(``recipe_sha256`` = the registry's ``definition_sha256``). Every file there is such a record (recipe or
+``stage-<stage>.yaml``) or the ``README.md``. A reviewed record of a recipe not promoted yet is a note, as is a stale
+one; for an ``hw_validated`` recipe a stale record is a problem. The server applies the same rule (R-REC-01): an
+``hw_validated`` recipe without its record counts as ``sim_validated``.
 """
 
 from __future__ import annotations
@@ -102,8 +93,7 @@ def promotion_problems(registry: RecipeRegistry, records: dict[str, ValidationRe
         if recipe.status == "hw_validated":
             if record is None:
                 problems.append(f"{registry.source(recipe_id)}: status hw_validated without a reviewed record "
-                                f"validation/hw/{recipe_id}.yaml (blueprint v2 7.2; promotions follow the "
-                                "hardware review)")
+                                f"validation/hw/{recipe_id}.yaml (promotions follow the hardware review)")
             elif record.recipe_sha256 != digest:
                 problems.append(f"{registry.source(recipe_id)}: status hw_validated, but validation/hw/{recipe_id}"
                                 ".yaml pins another recipe definition (the recipe changed after its validation: "

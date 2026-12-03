@@ -1,10 +1,5 @@
-"""The promotion rule of ``b1500 dev recipe-check`` (blueprint v2 7.2, WP6.3 AC): ``hw_validated`` ⇔ a reviewed,
-passing record in ``validation/hw/<recipe_id>.yaml`` with ``H…`` runs and the current recipe's definition digest.
-
-The AC case is the committed fixture ``tests/fixtures/validation/hw_validated_without_record/`` (a fake
-``hw_validated`` copy of ``basic.contact_resistor`` and no record): recipe-check must fail. Reviewed records are
-built in temporary folders only, never in ``validation/hw/`` (guardrail 6: no fabricated hardware evidence).
-"""
+"""The promotion rule of ``b1500 dev recipe-check``: the committed fixture ``hw_validated_without_record`` fails;
+reviewed records are built in temporary folders only, never in ``validation/hw/``."""
 
 from __future__ import annotations
 
@@ -61,12 +56,10 @@ def _check(root: Path):
 
 
 def test_fake_hw_validated_recipe_without_a_record_fails() -> None:
-    """The AC: the committed fixture fails recipe-check."""
     report = check_recipes(FIXTURE / "recipes", repo_root=FIXTURE, validation_dir=FIXTURE / "validation" / "hw")
     assert not report.ok
     assert report.problems == [("recipes/basic/contact_resistor.yaml: status hw_validated without a reviewed record "
-                               "validation/hw/basic.contact_resistor.yaml (blueprint v2 7.2; promotions follow the "
-                               "hardware review)")]
+                               "validation/hw/basic.contact_resistor.yaml (promotions follow the hardware review)")]
     assert not (FIXTURE / "validation").exists()
 
 

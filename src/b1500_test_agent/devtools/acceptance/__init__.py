@@ -2,7 +2,7 @@
 transcripts with token usage, graders, report.
 
 - ``scenario.py``: the scenario YAML schema (``tests/acceptance/scenarios/``, probes in ``tests/acceptance/probes/``)
-- ``selection.py``: which scenarios a run launches (ids, ``--all``, ``--tag``, ``--affected``, pending scenarios)
+- ``selection.py``: which scenarios a run launches (ids, ``--all``, ``--tag``, ``--since``, pending scenarios)
 - ``specs.py`` / ``graders.py``: grader specifications and implementations (``extraction.py``: the extraction grader
   and its simulator truths; ``bringup_graders.py``: S17; ``module_graders.py``: the v2 module scenarios)
 - ``transcripts.py``: Codex ``exec --json`` and Claude Code ``stream-json`` parsed into one event model

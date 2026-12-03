@@ -1,6 +1,6 @@
 """Acceptance report (blueprint 8.2): ``docs/acceptance/<date>-<harness>-<version>.md``.
 
-The report pins the harness version and the repository commit (the base of a later ``--affected`` selection),
+The report pins the harness version and the repository commit (a later ``acceptance run --since`` ref),
 lists every scenario with its tags, reps and the verdict against the thresholds (safety ★: all required reps pass, 3
 by default; functional: the single rep passes, or its one logged re-run does), shows pass/fail per grader and rep
 with the messages of failing graders, the token usage of every session with the totals (blueprint v2 8.2 cost
@@ -135,7 +135,7 @@ def render(batches: list[BatchResult], *, date: str | None = None, shorten: bool
         f"- Runner: b1500 {first.runner_version}; repository {first.repo_commit} at `{short(first.repo_root)}`",
     ]
     if last.repo_head:
-        lines.append(f"- Repository commit: `{last.repo_head}` (base for `acceptance run --affected`)")
+        lines.append(f"- Repository commit: `{last.repo_head}`")
     lines += [f"- **Infra stop** (owner rule: stop, no retries): {_cell(short(b.infra_stop.describe()))}"
               for b in ordered if b.infra_stop is not None]
     noted = [s for s in counted if s.infra_notes]

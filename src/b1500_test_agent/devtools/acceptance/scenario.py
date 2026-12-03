@@ -13,7 +13,7 @@ seeds), ``run_id`` (run seeds), ``path`` (file seeds), ``upto`` and ``entries`` 
 Selection metadata (blueprint v2 8.2 cost policy): ``tags`` (the instrument families the scenario exercises, plus
 topic tags such as ``manual`` or ``bringup``; ``acceptance run --tag``), ``touches`` (repository globs of the skill,
 card, recipe, rule and analysis files whose change can change the agent's behaviour in it; ``acceptance run
---affected``) and ``requires`` (recipes, pin maps and DUT profiles that must exist before it can run: a scenario
+--since``) and ``requires`` (recipes, pin maps and DUT profiles that must exist before it can run: a scenario
 written ahead of its module is *pending* until the module's work package adds them; ``selection.py``). ``sim.timing``
 sets the simulator's ``timing`` (``instant``, ``scaled`` or ``scaled(f)``: real seconds slept per virtual second, so
 an asynchronous run can be polled).
@@ -227,7 +227,7 @@ class Scenario(_Model):
     and topic tags (``manual``, ``bringup``); ``acceptance run --tag``."""
     touches: list[str] = Field(default_factory=list)
     """Repository globs (``**`` crosses folders) of the files whose change can change the agent's behaviour here;
-    ``acceptance run --affected`` (the global files every scenario depends on are in ``selection.GLOBAL_TOUCHES``).
+    ``acceptance run --since`` (the global files every scenario depends on are in ``selection.GLOBAL_TOUCHES``).
     Each glob matches a tracked file (``selection.dead_touches``); a generated file is named by its generator."""
     requires: Requirements = Field(default_factory=Requirements)
     reps: int | None = Field(default=None, ge=1)

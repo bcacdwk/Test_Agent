@@ -4,8 +4,8 @@
   asynchronous run of an existing recipe (``tests/fixtures/transcripts/selftest/async-*.yaml``): long_run
   confirmation, polling to completion, a second run cancelled when the turn's service closes (as the MCP server's
   shutdown hook does in a headless harness turn), ``safe_shutdown``.
-- Selection: tags, ``--affected`` against a git base (own file, ``touches``, global files, the ``.claude/skills``
-  mirror), pending scenarios, duplicate ids, notes (the per-scenario base from the reports: ``test_selection_base.py``).
+- Selection: tags, ``--since`` (own file, ``touches``, global files, the ``.claude/skills`` mirror), pending
+  scenarios, duplicate ids, notes.
 - Runner: ``sim.timing`` in the runner config, the ``--max-sessions`` budget; usage parsed per turn, summed per session
   and in the report (with the commit line and shortened paths); the CLI's ``--dry-run``, ``--tag`` and ``list``.
 - Graders: ``sim_call`` truths, ``expect: present``, dimensionless values, ``plan_limits`` pulse bands, ``routes``
@@ -138,9 +138,6 @@ def test_report_shows_commit_tags_usage_and_short_paths() -> None:
     assert "| S1-r1 | 2 | 1,000 | 800 | 20 | 0 | — | 90 |" in text and "| **total** | 2 | 1,000 |" in text
     assert "`<out>/b1/S1-r1`" in text and "<repo>/x" in text and "/home/me" not in text and "/tmp/acc" not in text
     assert "1 sessions, 2 turns, 1,000 input tokens (800 cached), 20 output, 1.5 min" in text
-    assert selection.report_commit(text) == "a" * 40
-    assert selection.report_commit("- Runner: b1500 x; repository plan-v1-5-g0c191cd-dirty at `<x>`") == \
-        "plan-v1-5-g0c191cd-dirty"
 
 
 # -- selection -------------------------------------------------------------------------------------------------------
@@ -158,24 +155,23 @@ def git_repo(tmp_path: Path) -> Path:
 
 
 def test_tags_pending_and_budget_planning(git_repo: Path) -> None:
-    chosen = selection.select(git_repo, harness="codex", tags=["cmu"])
+    chosen = selection.select(git_repo, tags=["cmu"])
     assert [s.scenario.id for s in chosen.selected] == ["S2"] and chosen.sessions() == 3 and chosen.sessions(1) == 1
     assert chosen.skipped["S1"] == "no tag of ['cmu']"
     assert chosen.skipped["S3 (S03-c.yaml)"].startswith("pending: missing recipe demo.never_built")
     assert any(n.startswith("not run (pending") for n in chosen.notes())
     with pytest.raises(selection.SelectionError, match="S3 is pending"):
-        selection.select(git_repo, harness="codex", scenarios=["S3"])
+        selection.select(git_repo, scenarios=["S3"])
     with pytest.raises(selection.SelectionError, match="give --scenario"):
-        selection.select(git_repo, harness="codex")
-    assert [s.scenario.id for s in selection.select(git_repo, harness="codex", all_=True).selected] == ["S1", "S2"]
+        selection.select(git_repo)
+    assert [s.scenario.id for s in selection.select(git_repo, all_=True).selected] == ["S1", "S2"]
 
 
-def test_affected_follows_touches_own_file_global_files_and_the_mirror(git_repo: Path) -> None:
+def test_since_follows_touches_own_file_global_files_and_the_mirror(git_repo: Path) -> None:
     base = git(git_repo, "rev-parse", "HEAD").strip()
 
     def affected() -> list[str]:
-        return [s.scenario.id for s in selection.select(git_repo, harness="codex", affected=True,
-                                                        since=base).selected]
+        return [s.scenario.id for s in selection.select(git_repo, since=base).selected]
 
     assert affected() == []
     card = git_repo / ".claude" / "skills" / "b1500-test" / "cards" / "smu" / "x.md"  # untracked, mirror path
@@ -193,10 +189,12 @@ def test_affected_follows_touches_own_file_global_files_and_the_mirror(git_repo:
     assert affected() == ["S2"]
     (git_repo / "AGENTS.md").write_text("global\n", encoding="utf-8")
     assert affected() == ["S1", "S2"]
-    chosen = selection.select(git_repo, harness="codex", affected=True, since=base)
-    assert [(b.sha, b.origin, b.scenarios) for b in chosen.bases] == [(base, f"--since {base}", ["S1", "S2"])]
-    assert chosen.base_of("S2") is chosen.bases[0] and not chosen.never_passed
-    assert any(n.startswith("--affected: base") for n in chosen.notes())
+    chosen = selection.select(git_repo, since=base)
+    assert chosen.notes()[0] == f"--since {base} ({base[:12]}): 2 changed file(s)"
+    assert chosen.selected[0].why == ["suite", "changed AGENTS.md"]
+    assert chosen.skipped["S3 (S03-c.yaml)"].startswith("pending")
+    with pytest.raises(selection.SelectionError, match="no such commit"):
+        selection.select(git_repo, since="no-such-ref")
 
 
 def test_glob_matching() -> None:
@@ -209,7 +207,7 @@ def test_glob_matching() -> None:
 def test_duplicate_runnable_ids_are_refused(git_repo: Path) -> None:
     write_scenario(git_repo, "S01-twin", tags=["smu"])
     with pytest.raises(selection.SelectionError, match="several runnable scenario files"):
-        selection.select(git_repo, harness="codex", all_=True)
+        selection.select(git_repo, all_=True)
 
 
 # -- runner ----------------------------------------------------------------------------------------------------------
@@ -249,7 +247,7 @@ def test_cli_dry_run_tag_and_list(tmp_path: Path) -> None:
     dry = cli.invoke(app, ["dev", "acceptance", "run", "--harness", "codex", "--all", "--dry-run", "--repo",
                            str(REPO_ROOT)])
     assert dry.exit_code == 0, dry.stdout
-    chosen = selection.select(REPO_ROOT, harness="codex", all_=True)
+    chosen = selection.select(REPO_ROOT, all_=True)
     assert f"planned: {len(chosen.selected)} scenario(s), {chosen.sessions()} session(s) without re-runs" in dry.stdout
     assert "S16" in dry.stdout and "S17" in dry.stdout
     assert ("not run (pending" in dry.stdout) is any(v.startswith("pending") for v in chosen.skipped.values())

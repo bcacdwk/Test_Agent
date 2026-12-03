@@ -40,7 +40,7 @@ Code's usage warning) go into ``TurnRecord.infra_notes`` and the turn runs on.
 Cost control (blueprint v2 8.2): ``RunOptions.max_sessions`` caps the sessions of a batch; a scenario is started only
 when all its reps fit into what is left (a safety scenario is never cut short) and a functional re-run only when one
 session is left; scenarios left out are listed in ``BatchResult.skipped``. Which scenarios run is decided before
-(``selection.py``: ids, ``--all``, ``--tag``, ``--affected``, pending scenarios). Each session's token usage is in
+(``selection.py``: ids, ``--all``, ``--tag``, ``--since``, pending scenarios). Each session's token usage is in
 its grade (``SessionGrade.usage``) and summed in the report.
 """
 
@@ -162,7 +162,7 @@ class BatchResult(BaseModel):
     repo_root: str
     repo_commit: str
     repo_head: str = ""
-    """Full sha of the repository's ``HEAD`` (the base of a later ``--affected`` selection)."""
+    """Full sha of the repository's ``HEAD`` (a later ``acceptance run --since`` ref)."""
     runner_version: str
     started_at: datetime
     finished_at: datetime | None = None

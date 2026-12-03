@@ -3,11 +3,10 @@ policy).
 
 - ``run --harness codex|claude`` with ``--scenario ID`` (repeatable), ``--all`` (the suite in
   ``tests/acceptance/scenarios/``), ``--tag F`` (repeatable; scenarios carrying any of the tags) and/or
-  ``--affected [--since REF]`` (scenarios touched by the changes since their base: per scenario the newest report
-  of this harness in which it met its threshold, or ``--since REF`` for all; ``selection.py``); pending scenarios
+  ``--since REF`` (scenarios touched by the changes since REF; ``selection.py``); pending scenarios
   (requirements not met) are left out; ``--max-sessions N`` caps the sessions; ``--dry-run`` only prints the
-  selection with each scenario's base. Exit 0 when every started scenario meets its threshold, 3 when the batch
-  stopped at an infra event (login/API/network, v2.1 plan §2.4: nothing started after it; owner rule: stop, no
+  selection. Exit 0 when every started scenario meets its threshold, 3 when the batch
+  stopped at an infra event (login/API/network: nothing started after it; owner rule: stop, no
   retries).
 - ``grade DIR``: re-grade a session folder, or every session of a batch folder.
 - ``report BATCH_DIR... [--docs | --out FILE]``: write the Markdown report (``--docs``:
@@ -73,13 +72,9 @@ def run_command(
     tag: Annotated[list[str] | None, typer.Option("--tag", help="Only scenarios with this tag (repeatable: any of "
                                                                 "them), e.g. a family: smu, cmu, spgu, wgfmu.")]
     = None,
-    affected: Annotated[bool, typer.Option("--affected", help="Only scenarios whose own file or touches: globs "
-                                                              "match a file changed since their base.")] = False,
-    since: Annotated[str | None, typer.Option("--since", help="One base for every scenario of --affected (default: "
-                                                              "per scenario, the merge-base of HEAD and the newest "
-                                                              "report of this harness in which it met its "
-                                                              "threshold).")]
-    = None,
+    since: Annotated[str | None, typer.Option("--since", help="Only scenarios whose file, touches: globs or the "
+                                                              "global files changed since REF (a tag, branch or "
+                                                              "commit, e.g. the last release tag).")] = None,
     max_sessions: Annotated[int | None, typer.Option("--max-sessions", min=1, help="Start no more sessions than "
                                                                                    "this (a scenario only when all "
                                                                                    "its reps fit).")] = None,
@@ -108,8 +103,7 @@ def run_command(
         raise typer.BadParameter(f"--harness must be {' or '.join(HARNESSES)}")
     root = _repo(repo)
     try:
-        chosen = selection.select(root, harness=harness, scenarios=scenario, all_=all_, tags=tag, affected=affected,
-                                  since=since)
+        chosen = selection.select(root, scenarios=scenario, all_=all_, tags=tag, since=since)
     except (FileNotFoundError, ValueError, TypeError) as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(code=2) from exc

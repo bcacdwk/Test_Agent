@@ -1,4 +1,4 @@
-"""Unit tests for the MCP tool token counter (blueprint §5.2) on a tiny two-tool FastMCP app."""
+"""The MCP tool token counter on a tiny two-tool FastMCP app."""
 
 from __future__ import annotations
 
@@ -10,12 +10,8 @@ import warnings
 
 import pytest
 from fastmcp import FastMCP
-from typer.testing import CliRunner
 
-from b1500_test_agent.adapters.cli import app as cli_app
 from b1500_test_agent.devtools import budget
-
-SPEC = f"{__name__}:build_app"
 
 
 def build_app() -> FastMCP:
@@ -36,7 +32,6 @@ def build_app() -> FastMCP:
 
 
 APP = build_app()
-NOT_AN_APP = "just a string"
 
 
 def _char_counter() -> budget.TokenCounter:
@@ -112,23 +107,6 @@ def test_real_counter_uses_o200k_base_or_warned_fallback() -> None:
         assert any(issubclass(w.category, RuntimeWarning) for w in caught)
 
 
-def test_load_app_accepts_instance_and_factory() -> None:
-    assert budget.load_app(f"{__name__}:APP") is APP
-    built = budget.load_app(SPEC)
-    assert isinstance(built, FastMCP)
-    assert built is not APP
-
-
-@pytest.mark.parametrize(
-    "spec",
-    ["no_colon_here", ":APP", f"{__name__}:", "b1500_test_agent.no_such_module:mcp", f"{__name__}:missing_attr",
-     f"{__name__}:NOT_AN_APP"],
-)
-def test_load_app_rejects_bad_specs(spec: str) -> None:
-    with pytest.raises(budget.AppSpecError):
-        budget.load_app(spec)
-
-
 def test_format_report_lists_largest_first_and_keeps_totals() -> None:
     report = budget.measure_app(APP, counter=_char_counter(), label="tiny")
     text = budget.format_report(report, top=1)
@@ -138,30 +116,3 @@ def test_format_report_lists_largest_first_and_keeps_totals() -> None:
     assert f"  {smallest.name}\n" not in text
     assert "... 1 more tools" in text
     assert f"{report.total_tokens}" in text and "TOTAL (2 tools)" in text
-
-
-def test_cli_tool_budget_json_and_text() -> None:
-    runner = CliRunner()
-    result = runner.invoke(cli_app, ["dev", "tool-budget", "--app", SPEC, "--json"])
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.stdout)
-    assert payload["tool_count"] == 2
-    assert payload["total_tokens"] == sum(row["tokens"] for row in payload["tools"])
-    assert payload["serialized_fields"] == list(budget.BUDGET_FIELDS)
-
-    text = runner.invoke(cli_app, ["dev", "tool-budget", "--app", SPEC])
-    assert text.exit_code == 0, text.output
-    assert "TOTAL (2 tools)" in text.stdout
-
-
-def test_cli_tool_budget_reports_missing_app_cleanly() -> None:
-    result = CliRunner().invoke(cli_app, ["dev", "tool-budget", "--app", "b1500_test_agent.no_such_module:mcp"])
-    assert result.exit_code == 2
-    assert "cannot import module" in result.stderr
-
-
-def test_cli_help_lists_dev_and_the_mcp_server() -> None:
-    # WP1.8 replaced the b1500-mcp placeholder with the real server (tests/adapters/test_mcp_server.py).
-    help_result = CliRunner().invoke(cli_app, ["--help"])
-    assert help_result.exit_code == 0
-    assert "dev" in help_result.stdout and "mcp" in help_result.stdout

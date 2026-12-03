@@ -1,19 +1,10 @@
-"""Token budget of an MCP tool surface (blueprint §5.2).
-
-The counter builds a FastMCP app in-process, lists its tools through the in-memory client and serializes
-exactly the fields a client receives for the budget (``name``, ``description``, ``inputSchema``,
-``outputSchema``, ``annotations``) as compact JSON, one document per tool. Tokens are counted with the
-``tiktoken`` encoding ``o200k_base``; ``chars / 4`` is reported as a cross-check. When the encoding cannot be
-loaded (for example offline without a cached BPE file) the counter falls back to ``ceil(chars / 3.5)`` and
-emits a warning.
-
-``fastmcp`` is imported lazily so that importing this module (and the CLI) stays cheap.
-"""
+"""Token budget of an MCP tool surface: what a client receives per tool (``BUDGET_FIELDS`` as compact JSON),
+counted with tiktoken ``o200k_base`` (``chars / 4`` as a cross-check). Without the encoding (offline, no cached
+BPE file) the count falls back to ``ceil(chars / 3.5)`` with a warning. ``fastmcp`` is imported lazily."""
 
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
 import math
 import warnings
@@ -30,10 +21,6 @@ ENCODING_NAME = "o200k_base"
 FALLBACK_CHARS_PER_TOKEN = 3.5
 CROSS_CHECK_CHARS_PER_TOKEN = 4
 BUDGET_FIELDS: tuple[str, ...] = ("name", "description", "inputSchema", "outputSchema", "annotations")
-
-
-class AppSpecError(ValueError):
-    """Raised when a ``module:attribute`` app spec cannot be resolved to a FastMCP app."""
 
 
 @dataclass(frozen=True)
@@ -57,7 +44,7 @@ class ToolBudget(BaseModel):
 class BudgetReport(BaseModel):
     """Per-tool and total token budget of one MCP tool surface."""
 
-    app: str = Field(description="Label of the measured app (usually its module:attribute spec).")
+    app: str = Field(description="Label of the measured app.")
     method: str = Field(description="Counting method, e.g. 'tiktoken:o200k_base' or 'chars/3.5'.")
     warning: str | None = None
     serialized_fields: list[str] = Field(default_factory=lambda: list(BUDGET_FIELDS))
@@ -146,28 +133,6 @@ def measure_app(app: Any, counter: TokenCounter | None = None, label: str = "") 
     """Build the budget report of a FastMCP app; must be called outside a running event loop."""
     tools = asyncio.run(list_app_tools(app))
     return measure_tools(tools, counter=counter, label=label)
-
-
-def load_app(spec: str) -> Any:
-    """Resolve ``package.module:attribute`` to a FastMCP app; a zero-argument factory is called once."""
-    from fastmcp import FastMCP
-
-    module_name, sep, attribute = spec.partition(":")
-    if not sep or not module_name or not attribute:
-        raise AppSpecError(f"app spec must look like 'package.module:attribute', got {spec!r}")
-    try:
-        module = importlib.import_module(module_name)
-    except ModuleNotFoundError as exc:
-        raise AppSpecError(f"cannot import module {module_name!r} ({exc})") from exc
-    try:
-        target = getattr(module, attribute)
-    except AttributeError as exc:
-        raise AppSpecError(f"module {module_name!r} has no attribute {attribute!r}") from exc
-    if not isinstance(target, FastMCP) and callable(target):
-        target = target()
-    if not isinstance(target, FastMCP):
-        raise AppSpecError(f"{spec!r} is not a FastMCP app (got {type(target).__name__})")
-    return target
 
 
 def format_report(report: BudgetReport, top: int | None = None) -> str:

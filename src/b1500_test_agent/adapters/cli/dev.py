@@ -27,7 +27,7 @@ from typing import Annotated
 
 import typer
 
-from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, JsonOption
+from b1500_test_agent.adapters.cli.core import JsonOption
 from b1500_test_agent.deploy import harness, mcp_smoke, sync_harness, update
 from b1500_test_agent.deploy.harness_versions import HARNESSES
 from b1500_test_agent.devtools import budget, cases, coverage, gate, harness_qualify, recipe_check
@@ -198,23 +198,16 @@ def regen_command(
 
 @dev_app.command("tool-budget")
 def tool_budget(
-    app_spec: Annotated[
-        str,
-        typer.Option("--app", help="FastMCP app or zero-argument factory as 'package.module:attribute'."),
-    ] = DEFAULT_MCP_APP_SPEC,
     top: Annotated[int | None, typer.Option("--top", min=1, help="List only the N largest tools.")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Count the tokens of an MCP tool surface as a client receives it (tiktoken o200k_base)."""
-    try:
-        mcp_app = budget.load_app(app_spec)
-    except budget.AppSpecError as exc:
-        typer.echo(f"error: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
+    """Count the tokens of the ten MCP tools as a client receives them (tiktoken o200k_base)."""
+    from b1500_test_agent.adapters.mcp_server import create_server  # lazy: the CLI never needs fastmcp otherwise
+
     with warnings.catch_warnings():
         # The fallback warning is carried in the report and echoed once below.
         warnings.simplefilter("ignore", RuntimeWarning)
-        report = budget.measure_app(mcp_app, label=app_spec)
+        report = budget.measure_app(create_server(), label="b1500")
     if report.warning:
         typer.echo(f"warning: {report.warning}", err=True)
     typer.echo(report.model_dump_json(indent=2) if as_json else budget.format_report(report, top=top))
@@ -240,14 +233,10 @@ def mcp_smoke_command(
                                                                      "temporary folder, removed afterwards).")] = None,
     expect_backend: Annotated[str, typer.Option("--expect-backend", help="Backend station_status must report.")] =
     "sim",
-    async_check: Annotated[bool, typer.Option("--async", help="Also run an asynchronous simulator run through the "
-                                                              "server: running, busy, progress, list, "
-                                                              "safe_shutdown cancels it.")] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Start the MCP server exactly as a harness config says, list its tools (exactly ten) and call
-    station_status without instrument I/O (backend must match); with --async also check an asynchronous run
-    end to end over stdio. Exit 1 on any problem."""
+    station_status without instrument I/O (backend must match). Exit 1 on any problem."""
     repo_root = find_repo_root()
     with tempfile.TemporaryDirectory(prefix="b1500-smoke-config-") as scratch:
         try:
@@ -260,8 +249,7 @@ def mcp_smoke_command(
         except mcp_smoke.SmokeConfigError as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(code=2) from exc
-        report = mcp_smoke.run_smoke(launch, data_dir=data_dir, expect_backend=expect_backend,
-                                     async_check=async_check, repo_root=repo_root)
+        report = mcp_smoke.run_smoke(launch, data_dir=data_dir, expect_backend=expect_backend)
     typer.echo(report.model_dump_json(indent=2) if as_json else mcp_smoke.format_report(report))
     if not report.ok:
         raise typer.Exit(code=1)

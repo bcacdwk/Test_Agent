@@ -65,8 +65,6 @@ from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.paths import find_repo_root
 from b1500_test_agent.service import DEFAULT_MAX_POINTS, DEFAULT_RUN_LIMIT, B1500Admin, B1500Service
 
-DEFAULT_MCP_APP_SPEC = "b1500_test_agent.adapters.mcp_server:create_server"
-
 TOOL_COMMANDS: dict[str, tuple[str, ...]] = {
     "station_status": ("status",),
     "list_recipes": ("recipes",),

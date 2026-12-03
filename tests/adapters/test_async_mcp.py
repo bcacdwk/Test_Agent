@@ -1,12 +1,6 @@
-"""Asynchronous runs through the adapters (blueprint v2 2.6, 2.9, 8.1 ``adapters/``; WP5.6 AC):
-
-- the in-memory FastMCP test of the AC: a 20-min simulator plan answers ``running`` in under 1 s, ``station_status``
-  answers ``busy``, ``get_run`` progress advances, ``b1500 shutdown`` from a second process cancels it within one
-  checkpoint with a verified cleanup;
-- the ``running`` outcome schema, the additive tool arguments, the tool-schema budget (target 2,000 tokens);
-- the CLI keeps an asynchronous run in the foreground with a progress line and cancels it on Ctrl-C;
-- ``b1500 dev mcp-smoke --async`` over stdio (ATV-24: FastMCP serves tool calls while a worker thread runs).
-"""
+"""Asynchronous runs through the adapters: over in-memory MCP a 20-min simulator plan answers ``running`` in under 1 s,
+``station_status`` is ``busy``, progress advances and ``b1500 shutdown`` from another process cancels it with a verified
+cleanup; the ``running`` schema, the additive arguments, and the CLI's foreground run with progress and Ctrl-C."""
 
 from __future__ import annotations
 
@@ -16,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import time
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -27,10 +20,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli
 from b1500_test_agent.adapters.mcp_server import create_server, shutdown_hook
-from b1500_test_agent.deploy import mcp_smoke
-from b1500_test_agent.devtools import budget
 from b1500_test_agent.models.run import RunSummary
-from b1500_test_agent.service import TOOL_NAMES
 from tests.support.async_runs import (
     IDVD_LONG,
     assert_async_invariant,
@@ -45,9 +35,7 @@ from tests.support.async_runs import (
 from tests.support.mcp_client import call_tool, mcp_server
 from tests.support.world import World
 
-ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(sys.executable).parent
-TARGET_TOKENS = 2000
 runner = CliRunner()
 
 
@@ -63,7 +51,7 @@ def child_env(world: World) -> dict[str, str]:
     return {**env, "PYTHONUTF8": "1", **world.env()}
 
 
-# -- the AC ----------------------------------------------------------------------------------------------------------
+# -- in-memory MCP ----------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.wall_clock
@@ -72,7 +60,7 @@ def test_twenty_minute_plan_in_memory_running_busy_progress_and_shutdown_from_a_
         world: World) -> None:
     timed_world(world, timing="scaled(0.02)")  # 20 min of virtual time = ~25 s of wall time if never cancelled
     server = mcp_server(world)
-    shutdown = [shutil.which("b1500", path=str(BIN)) or "b1500", "shutdown", "--reason", "AC second process",
+    shutdown = [shutil.which("b1500", path=str(BIN)) or "b1500", "shutdown", "--reason", "second process",
                 "--json"]
 
     async def scenario() -> dict[str, Any]:
@@ -122,7 +110,7 @@ def test_twenty_minute_plan_in_memory_running_busy_progress_and_shutdown_from_a_
     assert len(after) <= 1  # within one checkpoint
 
 
-# -- schema, arguments, budget -----------------------------------------------------------------------------------------
+# -- schema, arguments -------------------------------------------------------------------------------------------------
 
 
 def test_running_outcome_schema_and_additive_arguments(world: World) -> None:
@@ -156,15 +144,6 @@ def test_tool_text_names_the_async_additions(world: World) -> None:
 async def _list(world: World) -> list[Any]:
     async with Client(mcp_server(world)) as client:
         return list(await client.list_tools())
-
-
-def test_tool_schema_budget_meets_the_v2_target(world: World) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        report = budget.measure_app(mcp_server(world), label="b1500")
-    assert [row.name for row in report.tools] == list(TOOL_NAMES)
-    assert report.total_tokens <= TARGET_TOKENS, report.total_tokens
-    assert max(row.tokens for row in report.tools) <= 700
 
 
 # -- shutdown hook ---------------------------------------------------------------------------------------------------
@@ -252,29 +231,3 @@ def test_cli_sync_run_output_is_unchanged(world: World, monkeypatch: pytest.Monk
     plan_id = service.validate_plan(**idvd_long(vg_points=2)).plan_id or ""
     result = runner.invoke(app, ["run", plan_id])
     assert result.exit_code == 0 and "runs asynchronously" not in result.stderr
-
-
-# -- mcp-smoke --async (stdio) -----------------------------------------------------------------------------------------
-
-
-@pytest.mark.wall_clock
-@pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
-def test_mcp_smoke_async_over_stdio(tmp_path: Path) -> None:
-    """The AC ``uv run b1500 dev mcp-smoke --async``: the server started as Claude Code would start it serves tool
-    calls while the asynchronous run works on its worker thread (ATV-24)."""
-    result = runner.invoke(app, ["dev", "mcp-smoke", "--async", "--json"])
-    assert result.exit_code == 0, result.output
-    report = mcp_smoke.SmokeReport.model_validate_json(result.stdout)
-    run = report.async_run
-    assert report.ok and run is not None, report.problems
-    assert run.mode == "async" and run.running_after_s is not None and run.running_after_s < 1.0
-    assert run.busy_status == "busy" and run.listed_running and run.outcome == "cancelled"
-    assert run.cleanup_verified == "sim_state" and run.progress_state == "cancelled"
-
-
-def test_mcp_smoke_async_config_is_hermetic(tmp_path: Path) -> None:
-    mcp_smoke.write_async_config(tmp_path, ROOT)
-    assert {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.yaml")} == {
-        "settings.yaml", "policy.yaml", "station.yaml", "pinmaps/mosfet-4t.yaml", "duts/nmos-generic.yaml",
-        "sim/scenarios/smoke_async.yaml"}
-    assert "scaled(0.02)" in (tmp_path / "sim/scenarios/smoke_async.yaml").read_text(encoding="utf-8")

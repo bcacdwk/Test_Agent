@@ -54,7 +54,7 @@ from typer.core import TyperGroup
 
 from b1500_test_agent.adapters.cli.bringup import bringup_app
 from b1500_test_agent.adapters.cli.config import config_app
-from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, TOOL_COMMANDS, app
+from b1500_test_agent.adapters.cli.core import TOOL_COMMANDS, app
 from b1500_test_agent.adapters.cli.manual import manual_app
 from b1500_test_agent.adapters.streams import safe_streams
 
@@ -94,7 +94,7 @@ app.add_typer(typer.Typer(cls=DevGroup, help="Developer tools (never needed for 
               name="dev")
 app.add_typer(manual_app, name="manual")
 
-__all__ = ["DEFAULT_MCP_APP_SPEC", "TOOL_COMMANDS", "app", "main"]
+__all__ = ["TOOL_COMMANDS", "app", "main"]
 
 
 def main() -> None:

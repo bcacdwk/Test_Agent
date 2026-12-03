@@ -1,18 +1,6 @@
-"""Developer commands under ``b1500 dev`` (never needed for lab operation): ``gate [--tier core|full]`` (the check
-sequence CI runs: core on a push, full on a release tag; ``devtools/gate.py``), ``regen`` (every generated file),
-``tool-budget``, ``recipe-check``,
-``mcp-smoke [--config F] [--async]`` (start the server as a harness config says and check it; ``--async`` also
-runs an asynchronous simulator run through it), ``coverage [--write|--check]`` (generated ``docs/coverage.md``,
-``devtools/coverage.py``), ``sync-harness [--check]``
-(generated ``.claude/skills/`` copy of ``.agents/skills/``), ``lint-skills`` (skill schema, budgets, links; package
-``devtools/skills/``), ``gen-index [--check]`` (generated card index ``cards/README.md`` and owner questions
-``docs/open-questions.md``), ``acceptance`` (M3 harness acceptance
-runner, ``devtools/acceptance/cli.py``), ``harness qualify`` (the maintainer's ladder for a harness version, v2.1
-plan §2.3, ``devtools/harness_qualify.py``) and ``cases list|check|reproduce`` (the debug cases of skill
-``b1500-debug`` and their simulator reproductions, v2.1 plan §3, ``devtools/cases.py``). ``tool-budget``,
-``mcp-smoke`` and ``sync-harness`` run checks of the operator path (``deploy/budget.py``, ``deploy/mcp_smoke.py``,
-``deploy/sync_harness.py``) that ``b1500 doctor`` and ``b1500 update`` also call; the rest is ``devtools/``.
-"""
+"""``b1500 dev``: maintainer commands, never needed for lab operation (the Typer help lists them). The group is lazy
+(``DevGroup`` in ``adapters/cli/__init__.py``): this module, and with it ``devtools/``, loads only when a ``dev``
+command is looked up."""
 
 from __future__ import annotations
 
@@ -46,11 +34,8 @@ class GateTier(StrEnum):
 
 
 dev_app = typer.Typer()
-"""The commands of ``b1500 dev``; the group itself (its help, ``no_args_is_help``) is ``DevGroup`` of
-``adapters/cli/__init__.py``, which imports this module only when a ``dev`` command is looked up."""
 dev_app.add_typer(acceptance_app, name="acceptance")
-harness_app = typer.Typer(help="Maintainer: qualify a harness version before operators get it (v2.1 plan §2.3).",
-                          no_args_is_help=True)
+harness_app = typer.Typer(help="Maintainer: qualify a harness version before operators get it.", no_args_is_help=True)
 dev_app.add_typer(harness_app, name="harness")
 cases_app = typer.Typer(help="Debug cases of skill b1500-debug: list, check and reproduce them on the simulator "
                              "(v2.1 plan §3).", no_args_is_help=True)
@@ -160,18 +145,13 @@ def harness_qualify_command(
 
 @dev_app.command("gate")
 def gate_command(
-    tier: Annotated[GateTier, typer.Option("--tier", help="core (default): what CI runs on every push, the five "
-                                                          "quick checks and the tests of tests/core.txt for this OS. "
-                                                          "full: what CI runs on a release tag or a manual run, "
-                                                          "every check and every test.")] = GateTier.core,
+    tier: Annotated[GateTier, typer.Option("--tier", help="core (default, every push): the quick checks and the "
+                                                          "tests of tests/core.txt for this OS. full (release tag, "
+                                                          "manual run): every check and every test.")] = GateTier.core,
 ) -> None:
-    """Run the gate. Core (default, what CI runs on every push): ruff, recipe-check and the --check of gen-index,
-    coverage and sync-harness together, then the tests listed in tests/core.txt in parallel (on Windows the part
-    above its [macos] line: what the OS can break and a thin smoke; elsewhere both parts). Full (before a tag or a
-    live acceptance batch): those checks plus lint-skills, manual status and doctor, then every test in
-    parallel without the wall-clock and rehearsal tests, the wall-clock tests alone and the bring-up rehearsal serially.
-    Every step runs, also after a failure; one PASS/FAIL line each and a summary. Exit 0 when every step passed, 1
-    otherwise, 2 without uv or tests/core.txt, 130 when interrupted."""
+    """Run the gate as CI does: the tier's checks together, then its test steps; every step runs, also after a
+    failure, with one PASS/FAIL line each. Exit 0 when all passed, 1 otherwise, 2 without uv or tests/core.txt, 130
+    when interrupted."""
     try:
         run = gate.uv_runner()
         report = gate.run_gate(find_repo_root(), run, typer.echo, tier=tier.value, environ=os.environ)
@@ -187,9 +167,8 @@ def regen_command(
     root: Annotated[Path | None, typer.Option("--root", help="Repository root (default: this clone).")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Refresh every generated file: gen-index (card index, owner questions), coverage --write (docs/coverage.md),
-    sync-harness (.claude/skills/) and the committed harness config examples; each writes only what differs, so a
-    second run changes nothing. Exit 1 on any generator's problem."""
+    """Rewrite every generated file that differs (card index, owner questions, .claude/skills/, the harness config
+    examples); a second run writes nothing. Exit 1 on any generator's problem."""
     report = gate.regen(root if root is not None else find_repo_root())
     typer.echo(report.model_dump_json(indent=2) if as_json else gate.format_regen(report))
     if not report.ok:

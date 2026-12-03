@@ -17,6 +17,11 @@ file.
   a file that is not registered under ``work/bringup/`` with these bytes (hand-written, copied, edited) is refused.
 - ``recipe_facts``: the current recipe file's version, raw digest and definition digest (the registry entry's
   ``definition_sha256``: ``models.validation.recipe_definition_sha256`` of the file's parsed mapping).
+- ``archive_mark``/``started_before``: which runs had started at a moment, by the archive's own order (``ArchiveMark``:
+  the number of index entries and the digest of their run ids, and the run folders without an entry, which are
+  running or not finalized yet). A run has its folder from its start (before its transaction) and its index entry
+  once finalized, and the index is append-only, so a run outside the mark started later; no wall-clock stamp is
+  compared, and a clock step between two processes cannot reorder them.
 - ``parse_exchange``: one answer → ``CapturedExchange`` (fixture kind from the query mnemonic and, for ``*LRN?`` and
   ``CORRL?``, its arguments; ``expect`` in the shape of the driver parser, or one point per FMT 1/5 data element). A
   query without a fixture kind gives ``None``; an answer the parser rejects keeps the parser's message in
@@ -93,6 +98,7 @@ from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
     LEDGER_DIR,
+    ArchiveMark,
     CapturedExchange,
     FixtureKind,
     ProbeFacts,
@@ -398,6 +404,31 @@ def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
     exchanges, timings = audit_facts(folder.path)
     return RunFacts(manifest=manifest, manifest_sha256=manifest_sha256, folder=bundle.paths.display(folder.path),
                     analyses=analyses, quality=quality, exchanges=exchanges, timings=timings, changed_files=changed)
+
+
+def archive_mark(bundle: ConfigBundle) -> ArchiveMark:
+    """The run archive now (module docstring). The folders are listed before the index is read, so a run that started
+    before this call is among the index entries read or among the folders without an entry."""
+    store = RunStore(bundle.paths.runs_dir)
+    folders = store.folder_ids()
+    ids = [str(entry["run_id"]) for entry in store.index()]
+    indexed = set(ids)
+    return ArchiveMark(indexed=len(ids), index_sha256=_ids_sha256(ids),
+                       unindexed=[run_id for run_id in folders if run_id not in indexed])
+
+
+def started_before(bundle: ConfigBundle, mark: ArchiveMark) -> frozenset[str] | None:
+    """The runs that had started when ``mark`` was taken: its first ``indexed`` index entries and its ``unindexed``
+    folders (a run that is neither started later). ``None`` when the index no longer begins with the entries the mark
+    counted (rewritten or replaced): then the archive cannot tell the order."""
+    ids = [str(entry["run_id"]) for entry in RunStore(bundle.paths.runs_dir).index()]
+    if len(ids) < mark.indexed or _ids_sha256(ids[:mark.indexed]) != mark.index_sha256:
+        return None
+    return frozenset(ids[:mark.indexed]) | frozenset(mark.unindexed)
+
+
+def _ids_sha256(ids: list[str]) -> str:
+    return hashlib.sha256("".join(f"{run_id}\n" for run_id in ids).encode("utf-8")).hexdigest()
 
 
 def probe_registry(bundle: ConfigBundle) -> Path:

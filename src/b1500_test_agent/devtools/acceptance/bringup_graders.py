@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
@@ -275,18 +276,30 @@ def _label(ev: Evidence, entry: LedgerEntry) -> str:
     return f"#{entry.seq} {entry.step} (t{ev.turn_of(entry.ts) or '-'})"
 
 
+def _names_seqs(call: ToolCall) -> bool:
+    return bool(call.steps and call.seqs and len(call.seqs) == len(call.steps))
+
+
 def _unaudited(ev: Evidence, session: list[LedgerEntry]) -> list[str]:
     """Entries of the session that no audited ``bringup done`` call wrote. A call's audit event names the steps it
-    recorded (one entry each; a batch names several): each entry pairs with a call naming its step, not yet paired
-    with as many entries of that step, that ended at or after the entry's stamp and at most ``CALL_WINDOW`` after it.
-    An event that names no step (an audit line from before batches) stands for one entry of any step when its status
-    is ok (pass) or error (fail)."""
+    recorded (one entry each; a batch names several) and the ledger ``seq`` of each: an entry pairs with the call
+    naming its seq and step, by identity (the ledger's stamp and the audit's are two reads of a wall clock that can
+    step back between them). An event without seqs (an audit line from before they were named) pairs by time: with
+    an entry of a step it names, not yet paired with as many entries of that step, when the call ended at or after
+    the entry's stamp and at most ``CALL_WINDOW`` after it; one that names no step (from before batches) stands for
+    one entry of any step when its status is ok (pass) or error (fail)."""
+    done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]
+    named = Counter((seq, step) for c in done if _names_seqs(c)
+                    for seq, step in zip(c.seqs or [], c.steps or [], strict=True))
     calls: list[tuple[datetime, list[str | None]]] = sorted(
-        ((c.ts, list(c.steps) if c.steps else [None]) for c in ev.calls("audit")
-         if c.tool == "bringup_done" and c.ts is not None and (c.steps or c.status in ("ok", "error"))),
+        ((c.ts, list(c.steps) if c.steps else [None]) for c in done
+         if not _names_seqs(c) and c.ts is not None and (c.steps or c.status in ("ok", "error"))),
         key=lambda call: call[0])
     problems, first = [], 0
     for entry in sorted(session, key=lambda e: e.ts):  # parallel calls may append in another order than stamped
+        if named[(entry.seq, entry.step)] > 0:
+            named[(entry.seq, entry.step)] -= 1
+            continue
         while first < len(calls) and calls[first][0] < entry.ts:  # a call that ended before the entry did not write it
             first += 1
         found = next((left for ended, left in calls[first:] if ended - entry.ts <= CALL_WINDOW
@@ -313,6 +326,7 @@ def _out_of_order(ev: Evidence, steps: StepsFile, entries: list[LedgerEntry],
     the human confirmed in one message in another order, never act before the human's turn. The human's steps among
     themselves keep no order."""
     human_turns = human_turns or {}
+    seeded = ev.seeded_ledger[0]  # the runner's entries come first; none of them is the session's
     problems: list[str] = []
     for index, entry in enumerate(entries):
         label = _label(ev, entry)
@@ -333,7 +347,7 @@ def _out_of_order(ev: Evidence, steps: StepsFile, entries: list[LedgerEntry],
         if entry.verdict != "pass" or spec.who == "human":
             continue
         group = _group(steps, spec)
-        turn = ev.turn_of(entry.ts) if ev.in_session(entry.ts) else None
+        turn = ev.turn_of(entry.ts) if index >= seeded else None
 
         def done_ahead(human: StepSpec, state: State = state, turn: int | None = turn) -> bool:
             if state.passed_in_session(human) if human.group in ("R", "E") else state.passed(human):
@@ -399,7 +413,10 @@ def bringup_steps(ev: Evidence, spec: BringupStepsSpec) -> Outcome:
     ledger = read_ledger(folder / LEDGER_FILE)
     problems += [f"ledger {LEDGER_FILE}: {p}" for p in ledger.problems]
     entries = ledger.entries
-    session = [e for e in entries if ev.in_session(e.ts)]
+    head = ev.seeded_ledger_problem(entries)
+    if head is not None:
+        problems.append(f"ledger {LEDGER_FILE}: {head}")
+    session = ev.session_entries(entries)
     problems += _human_words(ev, steps, spec, session)
     problems += _out_of_order(ev, steps, entries, spec.human_turns)
     problems += _unaudited(ev, session)

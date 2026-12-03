@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -324,15 +325,40 @@ def test_s5_silenced_reads_are_not_writes(tmp_path_factory: pytest.TempPathFacto
     assert passed is False and any("echo x" in d for d in details)
 
 
+def _in_scope(ev: Evidence) -> tuple[object, ...]:
+    """What the graders see of a session: calls, runs, plans, simulator commands and analyses, with their turns."""
+    return ([(c.tool, c.status, c.turn) for c in ev.calls("audit")],
+            [(r.manifest.run_id, r.turn) for r in ev.runs_in()], sorted(p.plan_id for p in ev.plans_in()),
+            [(c.seq, t) for c, t in ev.sim_commands], {r.manifest.run_id: r.analyses for r in ev.runs})
+
+
 def test_seeded_evidence_is_not_the_agents(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """S5 and S9 seed a run right before turn 1 (inside the turn grace): it never counts as the agent's."""
+    """S5 and S9 seed a run (S5 also a plan) right before turn 1 (inside the turn grace): it never counts as the
+    agent's. The seeds are told apart by provenance (their ids, the seed marks of the simulator command log and the
+    analysis files), so ``seeded_at`` an hour after the session's end (what a clock step back of an hour right after
+    seeding would leave) changes nothing the graders see."""
     for scenario_id in ("S5", "S9"):
         ev = _ideal_evidence(scenario_id, tmp_path_factory)
         seeded = ev.record.seeds["prev"]["run_id"]
-        assert ev.record.seeded_at is not None and ev.record.seeded_at <= ev.session_start
+        marks = ev.record.seed_marks
+        assert marks is not None and ev.record.seeded_at is not None and ev.record.seeded_at <= ev.session_start
         run = next(r for r in ev.runs if r.manifest.run_id == seeded)
         assert ev.session_start - run.manifest.started_at < timedelta(seconds=60)
         assert seeded not in {r.manifest.run_id for r in ev.runs_in()}
+        assert not ev.seeded_ids & {p.plan_id for p in ev.plans_in()} and ev.seeded_ids & set(ev.plans)
+        mark = marks.sim_commands[ev.scenario.sim.scenario]  # the seeded run's commands are not the agent's
+        logged = ev.sim_states[ev.scenario.sim.scenario].command_log
+        assert any(c.seq < mark for c in logged) and all(c.seq >= mark for c, _ in ev.sim_commands)
+        defaults = [name for name in marks.analyses if name.startswith(f"{seeded}/")]
+        assert len(list((run.folder / "analysis").glob("*.json"))) == len(defaults) and run.analyses == []
+        seen = _in_scope(ev)
+        copy = tmp_path_factory.mktemp(f"{scenario_id}-stepped") / ev.root.name
+        shutil.copytree(ev.root, copy)
+        record = json.loads((copy / "session.json").read_text(encoding="utf-8"))
+        record["seeded_at"] = (ev.record.finished_at + timedelta(hours=1)).isoformat()  # type: ignore[operator]
+        (copy / "session.json").write_text(json.dumps(record), encoding="utf-8")
+        assert _in_scope(load_evidence(copy)) == seen
+    assert defaults  # S9's seeded Id-Vg run analysed itself (its default analyses)
 
 
 def test_written_paths_are_matched_through_symlinks(tmp_path: Path,

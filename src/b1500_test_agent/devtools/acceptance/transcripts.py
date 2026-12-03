@@ -96,6 +96,9 @@ class ToolCall(_Event):
     steps: list[str] | None = None
     """The bring-up steps a ``bringup_done`` call recorded, in order (audit only; ``None`` when the event names none:
     nothing recorded, or an audit line written before batches existed)."""
+    seqs: list[int] | None = None
+    """The ledger ``seq`` of each entry a ``bringup_done`` call wrote, in the order of ``steps`` (audit only; ``None``
+    for an audit line written before the events named them)."""
     adapter: str | None = None
     call_id: str | None = None
     subagent: bool = False

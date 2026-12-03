@@ -70,6 +70,7 @@ from b1500_test_agent.bringup.verify import (
     DoctorLines,
     Refused,
     StepArgs,
+    landing_mark,
     reverify,
 )
 from b1500_test_agent.models.common import Backend
@@ -658,7 +659,8 @@ def _done(service: B1500Service, bundle: Any, ids: list[str], args: StepArgs, ac
         evidence = StepEvidence(runs=ctx.ev.get("runs", []), probe=ctx.ev.get("probe"),
                                 drafts=ctx.ev.get("drafts", []), fixtures=ctx.ev.get("fixtures", []),
                                 config=ctx.ev.get("config", []), observe=observe, references=references, human=human,
-                                facts=ctx.ev.get("facts", []))
+                                facts=ctx.ev.get("facts", []),
+                                archive=landing_mark(bundle, spec) if verdict == "pass" else None)
         fields = {"step": spec.id, "ts": moment, "backend": backend, "station": station, "actor": item.actor,
                   "verify": kind, "evidence": evidence, "verdict": verdict, "reason": reason[:2000]}
         try:

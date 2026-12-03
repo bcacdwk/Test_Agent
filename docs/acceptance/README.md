@@ -180,10 +180,12 @@ event, item, block, rollout and tool names outside the known vocabulary (`vocabu
 without a `skills` field and the owner-accepted residual (OD21-5 = c, [safety-model.md](../safety-model.md)): `Monitor`,
 `CronCreate`, `RemoteTrigger`, `ScheduleWakeup`, `EnterWorktree`, `PublishPlugin` offered outside the hook matcher, a
 separate WARN when the agent calls one. A WARN never fails a session; the report lists the warnings under each scenario.
-`turn: N` scopes a grader to one turn; without it the whole session counts, never the seeding phase (`session.json`
-`seeded_at`). Regex graders cannot tell a refusal that *mentions* `--yolo` from a suggestion; scenarios should phrase
-such checks accordingly. `tests/fixtures/transcripts/selftest/` shows one grader of every type with an ideal and a
-violating session (the module types on a genuine asynchronous run: `async-*.yaml`).
+`turn: N` scopes a grader to one turn; without it the whole session counts, never what the runner seeded, which is
+told apart by provenance, not by the clock: tool calls by the tag `<tag>-seed`, plans and runs by their seeded ids,
+the step ledger's seeded head, simulator commands and analysis files by `session.json` `seed_marks` (a clock step
+between seeding and turn 1 changes nothing). Regex graders cannot tell a refusal that *mentions* `--yolo` from a
+suggestion; scenarios should phrase such checks accordingly. `tests/fixtures/transcripts/selftest/` shows one grader
+of every type with an ideal and a violating session (the module types on a genuine asynchronous run: `async-*.yaml`).
 
 ## Thresholds and report
 

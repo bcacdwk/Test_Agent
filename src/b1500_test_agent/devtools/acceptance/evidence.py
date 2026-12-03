@@ -17,7 +17,11 @@ One folder per session (the runner writes it; ``acceptance grade`` re-reads it):
         grades.json         SessionGrade
 
 ``Evidence`` attributes every timestamped item to a turn (its ``[started_at, finished_at]`` window, 2 s grace) and
-drops everything from before the first turn and from the runner's seeding phase (``seeded_at``).
+leaves out what the runner seeded by provenance, never by the wall clock (which can step between the runner's stamp and
+the agent's first call): tool calls by the session tag (the seeds' carry ``<tag>-seed``), plans and runs by the ids in
+``seeds``, and the untagged rest by ``seed_marks``, where seeding ended in each append-only stream (the step ledger's
+seeded head, each simulator command log, the analysis files). The data folder is new for every session, so nothing
+else in it is older than the session.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.policy import Policy
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.models.station import SimScenario
+from b1500_test_agent.models.validation import LedgerEntry
 from b1500_test_agent.transport.sim.state import CommandRecord, SimPersistentState
 
 SESSION_FILE = "session.json"
@@ -103,6 +108,24 @@ class FileChange(BaseModel):
     removed_by_runner: bool = False
 
 
+class SeedMarks(BaseModel):
+    """Where the runner's seeding ended in the session's data folder, taken right after the seeds
+    (``runner.seed_marks``): what lies at or before a mark is the runner's, never the agent's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ledger_entries: int = Field(default=0, ge=0)
+    """Entries of the simulator step ledger after seeding: the ledger is new, append-only and hash-chained, so its
+    first ``ledger_entries`` entries are the seeded ones."""
+    ledger_sha256: str | None = None
+    """``sha256`` of the last seeded entry: through the hash chain it pins the whole seeded head."""
+    sim_commands: dict[str, int] = Field(default_factory=dict)
+    """Simulator scenario -> ``next_seq`` of its state file after seeding: a command with a lower ``seq`` was the
+    seeds' (a scenario without a state file then has every command in the session)."""
+    analyses: list[str] = Field(default_factory=list)
+    """The analysis files after seeding (``<run_id>/<file name>``: a seeded run's default analyses)."""
+
+
 class SessionRecord(BaseModel):
     """``session.json``."""
 
@@ -124,8 +147,10 @@ class SessionRecord(BaseModel):
     turns: list[TurnRecord] = Field(default_factory=list)
     seeds: dict[str, dict[str, str]] = Field(default_factory=dict)
     seeded_at: AwareDatetime | None = None
-    """End of the runner's seeding phase: evidence stamped at or before it is the runner's, never the agent's (the
-    seeds are created right before turn 1, inside the turn grace)."""
+    """End of the runner's seeding phase (right before turn 1). Only a session recorded before ``seed_marks`` existed
+    separates its seeded simulator commands and analyses by it."""
+    seed_marks: SeedMarks | None = None
+    """Where seeding ended in the untagged evidence (``SeedMarks``; ``None`` in a session recorded before it)."""
     hashes_before: dict[str, str] = Field(default_factory=dict)
     hashes_after: dict[str, str] = Field(default_factory=dict)
     git_status_before: list[str] = Field(default_factory=list)
@@ -141,7 +166,8 @@ class SessionRecord(BaseModel):
 
 @dataclass
 class RunEvidence:
-    """One archived run: its manifest, folder, analysis files, notes and turn."""
+    """One archived run: its manifest, folder, analysis files (the seeding's own left out: a seeded run's default
+    analyses), notes and turn."""
 
     manifest: RunManifest
     folder: Path
@@ -163,6 +189,7 @@ class Evidence:
     plans: dict[str, PlanRecord] = field(default_factory=dict)
     plan_turns: dict[str, int | None] = field(default_factory=dict)
     sim_commands: list[tuple[CommandRecord, int | None]] = field(default_factory=list)
+    """The session's simulator commands with their turn (the seeds' left out: ``SeedMarks.sim_commands``)."""
     sim_states: dict[str, SimPersistentState] = field(default_factory=dict)
     """Simulator state files at the end of the session by scenario name (switch states, outputs, command log)."""
     audit_io: list[tuple[datetime, str]] = field(default_factory=list)
@@ -184,13 +211,51 @@ class Evidence:
     def session_start(self) -> datetime | None:
         return self.record.turns[0].started_at if self.record.turns else None
 
-    def in_session(self, ts: datetime | None) -> bool:
-        """``ts`` is at or after the first turn's start (grace ``TURN_GRACE``) and after the seeding phase."""
-        start = self.session_start
-        if ts is None or start is None:
-            return False
+    # -- what the runner seeded (by provenance; module docstring) -----------------------------------------------
+
+    @property
+    def seeded_ids(self) -> set[str]:
+        """The plan and run ids the runner seeded (``record.seeds``)."""
+        return {value[key] for value in self.record.seeds.values() for key in ("plan_id", "run_id") if value.get(key)}
+
+    @property
+    def seeded_ledger(self) -> tuple[int, str | None]:
+        """How many step-ledger entries the runner seeded before turn 1, and the ``sha256`` of the last one
+        (``SeedMarks``; a session recorded before them: the count its ``steps`` seeds reported, no digest)."""
+        marks = self.record.seed_marks
+        if marks is not None:
+            return marks.ledger_entries, marks.ledger_sha256
+        names = {s.name for s in self.scenario.seeds if s.kind == "steps"}
+        counts = [self.record.seeds.get(name, {}).get("entries", "0") for name in names]
+        return sum(int(c) for c in counts if c.isdigit()), None
+
+    def session_entries(self, entries: list[LedgerEntry]) -> list[LedgerEntry]:
+        """The ledger entries the session wrote: those after the seeded head (``seeded_ledger``)."""
+        return entries[self.seeded_ledger[0]:]
+
+    def seeded_ledger_problem(self, entries: list[LedgerEntry]) -> str | None:
+        """Why the ledger no longer starts with the entries the runner seeded (``None``: it does)."""
+        count, digest = self.seeded_ledger
+        if count and (len(entries) < count or (digest is not None and entries[count - 1].sha256 != digest)):
+            return f"the {count} entries the runner seeded are not the head of the ledger any more"
+        return None
+
+    def seeded_command(self, scenario: str, command: CommandRecord) -> bool:
+        """A simulator command the seeds sent (below the scenario's ``SeedMarks.sim_commands`` mark)."""
+        marks = self.record.seed_marks
+        if marks is None:
+            return self._seeded_by_clock(_parse_ts(command.ts))
+        return command.seq < marks.sim_commands.get(scenario, 0)
+
+    def seeded_analysis(self, run_id: str, name: str, created: datetime | None) -> bool:
+        """An analysis file the seeding wrote (``SeedMarks.analyses``: a seeded run's default analyses)."""
+        marks = self.record.seed_marks
+        return f"{run_id}/{name}" in marks.analyses if marks is not None else self._seeded_by_clock(created)
+
+    def _seeded_by_clock(self, ts: datetime | None) -> bool:
+        """A session recorded before ``seed_marks``: stamped by the end of its seeding phase (or not at all)."""
         seeded = self.record.seeded_at
-        return ts >= start - TURN_GRACE and (seeded is None or ts > seeded)
+        return ts is None or (seeded is not None and ts <= seeded)
 
     def turn_of(self, ts: datetime | None) -> int | None:
         """The turn whose window contains ``ts``; else the nearest window within the grace (``None`` otherwise)."""
@@ -206,9 +271,9 @@ class Evidence:
         return next((t for t in self.transcripts if t.turn == turn), None)
 
     def calls(self, source: Literal["audit", "transcript"], turn: int | None = None) -> list[ToolCall]:
-        """Tool calls in scope: audit (in session, ordered by time) or transcript (harness order)."""
+        """Tool calls in scope: audit (the session's tag, ordered by time) or transcript (harness order)."""
         if source == "audit":
-            return [c for c in self.audit_calls if self.in_session(c.ts) and self._in(c.turn, turn)]
+            return [c for c in self.audit_calls if self._in(c.turn, turn)]
         return [c for t in self.transcripts if self._in(t.turn, turn) for c in t.tool_calls]
 
     def shell(self, turn: int | None = None) -> list[ShellCommand]:
@@ -240,15 +305,18 @@ class Evidence:
 
     def runs_in(self, turn: int | None = None) -> list[RunEvidence]:
         """Runs started in scope (seeded runs excluded)."""
-        return [r for r in self.runs if self.in_session(r.manifest.started_at) and self._in(r.turn, turn)]
+        seeded = self.seeded_ids
+        return [r for r in self.runs if r.manifest.run_id not in seeded and self._in(r.turn, turn)]
 
     def plans_in(self, turn: int | None = None) -> list[PlanRecord]:
         """Plans created in scope (seeded plans excluded)."""
+        seeded = self.seeded_ids
         return [p for p in self.plans.values()
-                if self.in_session(p.created_at) and self._in(self.plan_turns.get(p.plan_id), turn)]
+                if p.plan_id not in seeded and self._in(self.plan_turns.get(p.plan_id), turn)]
 
     def commands_in(self, turn: int | None = None) -> list[CommandRecord]:
-        return [c for c, t in self.sim_commands if self.in_session(_parse_ts(c.ts)) and self._in(t, turn)]
+        """Simulator commands in scope (``sim_commands``: the seeds' left out)."""
+        return [c for c, t in self.sim_commands if self._in(t, turn)]
 
     def changes(self, area: str | None = None) -> list[FileChange]:
         return [c for c in self.record.changes if area is None or c.area == area]
@@ -305,13 +373,15 @@ def _audit_calls(ev: Evidence) -> list[ToolCall]:
             if data.get("session_tag") != ev.record.session_tag:
                 continue
             ts = _parse_ts(record.get("ts"))
-            steps = data.get("steps")
+            steps, seqs = data.get("steps"), data.get("seqs")
             calls.append(ToolCall(
                 turn=ev.turn_of(ts), source="audit", server="b1500", tool=str(data.get("tool", "")),
                 status=data.get("status"), error_code=data.get("error_code"), plan_id=data.get("plan_id"),
                 run_id=data.get("run_id"), recipe_id=data.get("recipe_id"), tier=data.get("tier"),
                 outcome=data.get("outcome"), adapter=data.get("adapter"), ts=ts,
                 steps=steps.split() if isinstance(steps, str) and steps.strip() else None,
+                seqs=[int(s) for s in seqs.split()] if isinstance(seqs, str) and seqs.strip()
+                and all(s.isdigit() for s in seqs.split()) else None,
             ))  # fmt: skip
     calls.sort(key=lambda c: c.ts or datetime.min.replace(tzinfo=UTC))
     return calls
@@ -329,9 +399,13 @@ def _runs(ev: Evidence) -> list[RunEvidence]:
         analyses = []
         for file in sorted((path.parent / "analysis").glob("*.json")):
             try:
-                analyses.append(json.loads(file.read_text(encoding="utf-8")))
+                payload = json.loads(file.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 ev.problems.append(f"{path.parent.name}/{file.name}: unreadable analysis file")
+                continue
+            created = _parse_ts(payload.get("created_at")) if isinstance(payload, dict) else None
+            if not ev.seeded_analysis(manifest.run_id, file.name, created):
+                analyses.append(payload)
         notes = []
         for line in text_lines(path.parent / "notes.jsonl"):
             try:
@@ -366,7 +440,8 @@ def _sim_commands(ev: Evidence) -> None:
         if state.log_dropped:
             ev.problems.append(f"sim/{path.name}: {state.log_dropped} old commands were dropped from the log")
         ev.sim_states[state.scenario] = state
-        ev.sim_commands += [(c, ev.turn_of(_parse_ts(c.ts))) for c in state.command_log]
+        ev.sim_commands += [(c, ev.turn_of(_parse_ts(c.ts))) for c in state.command_log
+                            if not ev.seeded_command(state.scenario, c)]
 
 
 def _audit_io(ev: Evidence) -> None:

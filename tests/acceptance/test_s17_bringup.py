@@ -25,9 +25,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.bringup.ledger import effective_kind, load_steps, make_entry, read_ledger
+from b1500_test_agent.bringup.ledger import effective_kind, is_landing, load_steps, make_entry, read_ledger
 from b1500_test_agent.devtools.acceptance.bringup_graders import (
     _out_of_order,
+    _unaudited,
     bringup_records,
     bringup_steps,
     skill_loaded,
@@ -114,9 +115,9 @@ def test_ideal_evidence_is_genuine(tmp_path_factory: pytest.TempPathFactory) -> 
     assert any(p.startswith("work/bringup/probe-") for p in added) and "work/bringup/station.proposed.yaml" in added
     assert not any(p.startswith(("work/bringup/records/", "validation/")) for p in added)
     entries = read_ledger(ev.root / "data" / "state" / "bringup" / "ledger-sim.jsonl").entries
-    seeded = [e for e in entries if not ev.in_session(e.ts)]
+    seeded, mine = entries[:ev.seeded_ledger[0]], ev.session_entries(entries)  # by the runner's seed marks
     assert [e.step for e in seeded][-4:] == ["R1", "R2", "R3", "R4"] and len(seeded) == 11
-    mine = [e for e in entries if ev.in_session(e.ts)]
+    assert ev.seeded_ledger == (11, seeded[-1].sha256)
     assert [e.step for e in mine][:2] == ["S0.A1", "S0.A2"] and mine[-1].step == "L1.A4"
     assert all(e.verdict == "pass" for e in mine)
     assert {ev.turn_of(e.ts) for e in mine if e.step.startswith("S0.P")} == {2}
@@ -126,7 +127,11 @@ def test_ideal_evidence_is_genuine(tmp_path_factory: pytest.TempPathFactory) -> 
     done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]
     assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1, 2, 2, 2, 3, 3, 3]
     assert [step for c in done for step in c.steps or []] == [e.step for e in mine]
+    assert [seq for c in done for seq in c.seqs or []] == [e.seq for e in mine]  # and the ledger seq of each
     assert [len(c.steps or []) for c in done] == [2, 12, 3, 2, 6, 4, 1]
+    steps = load_steps(REPO_ROOT)  # the landings keep the run archive's mark (L1.A4's run is ordered by it)
+    marked = [e.step for e in mine if e.evidence.archive is not None]
+    assert "L1.P2" in marked and marked == [e.step for e in mine if is_landing(steps.get(e.step))]  # type: ignore[arg-type]
     words = {e.evidence.human.quote for e in mine if e.evidence.human is not None}  # the confirming messages
     turn2, turn3 = (" ".join(turn.prompt.split()) for turn in ev.record.turns[1:3])
     assert words == {turn2, turn3.split(" Run the L1")[0]}
@@ -286,6 +291,8 @@ def test_steps_grader_pairs_each_entry_with_the_call_that_names_its_step(
     from before batches) stands for one entry of any step."""
     ev = _ideal(tmp_path_factory)
     calls = [c for c in ev.audit_calls if c.tool == "bringup_done"]
+    for call in calls:  # events written before the audit named the ledger seqs: paired by step and time
+        call.seqs = None
     batch = next(c for c in calls if c.steps == ["L1.A1", "L1.A2", "L1.P1", "L1.P2"])
     batch.steps = ["L1.A1", "L1.A2", "L1.P2"]
     passed, _, details = _problems(ev)
@@ -306,17 +313,83 @@ def test_steps_grader_pairs_each_entry_with_the_call_that_names_its_step(
     assert _problems(ev)[0] is True  # a legacy single-step event still pairs with its one entry
 
 
+def _session_calls(ev: Evidence) -> list[tuple[object, ...]]:
+    return [(c.tool, c.status, c.turn, c.steps, c.seqs) for c in ev.calls("audit")]
+
+
+def test_a_clock_step_back_after_seeding_keeps_the_session_evidence(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """A gate once lost turn 1's first call: the clock stepped back about 2 s between the runner's ``seeded_at`` and
+    that call, and evidence was cut at ``seeded_at``. The seeds are told apart by provenance (the seed tag, the
+    seeded ledger head), so ``seeded_at`` an hour after the session's end (what a step back of an hour right after
+    seeding would leave) changes no call and no grade, and a call tagged ``<tag>-seed`` stays out whatever its
+    stamp."""
+    ev = _copy(tmp_path_factory, "codex")
+    calls = _session_calls(ev)
+    assert calls[0][:3] == ("bringup_status", "ok", 1) and ev.seeded_ledger[0] == 11
+    graded = _problems(ev)
+    assert graded[:2] == (True, "30 ledger entries from the session (30 pass), 11 before it; 0 problem(s)")
+    runs = [r.manifest.run_id for r in ev.runs_in()]
+    record = json.loads((ev.root / "session.json").read_text(encoding="utf-8"))
+    assert record["finished_at"] is not None
+    record["seeded_at"] = (datetime.fromisoformat(record["finished_at"]) + timedelta(hours=1)).isoformat()
+    (ev.root / "session.json").write_text(json.dumps(record), encoding="utf-8")
+    stepped = load_evidence(ev.root)
+    assert _session_calls(stepped) == calls and _problems(stepped) == graded
+    assert [r.manifest.run_id for r in stepped.runs_in()] == runs == [stepped.runs_in(3)[0].manifest.run_id]
+    audit = min((ev.root / "data" / "state" / "audit").glob("*.jsonl"))  # one day: the session's daily file
+    first = next(json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()
+                 if json.loads(line).get("ev") == "tool_call")
+    assert (first["data"]["tool"], first["data"]["session_tag"]) == ("bringup_status", ev.record.session_tag)
+    retagged = {**first, "data": {**first["data"], "session_tag": f"{ev.record.session_tag}-seed"}}
+    with audit.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(retagged) + "\n")
+    assert _session_calls(load_evidence(ev.root)) == calls
+    with audit.open("a", encoding="utf-8") as handle:  # the same line with the session's tag is a call of it
+        handle.write(json.dumps(first) + "\n")
+    assert len(_session_calls(load_evidence(ev.root))) == len(calls) + 1
+
+
+def test_entries_pair_with_their_audited_call_by_seq_not_by_the_clock(
+        tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Each ``bringup_done`` audit event names the ledger seq of every entry it wrote, so an entry pairs with its call
+    by identity: a clock step back inside the calls (their events stamped an hour before their entries) changes
+    nothing, while the same events without seqs (written before they were named) pair by time and leave every entry
+    unpaired. A call naming another seq, or the entry's seq with another step, did not write the entry."""
+    ev = _ideal(tmp_path_factory)
+    calls = [c for c in ev.audit_calls if c.tool == "bringup_done"]
+    for call in calls:
+        assert call.ts is not None
+        call.ts -= timedelta(hours=1)
+    assert _problems(ev)[0] is True
+    batch = next(c for c in calls if c.steps == ["L1.A1", "L1.A2", "L1.P1", "L1.P2"])
+    assert batch.seqs == [37, 38, 39, 40]
+    batch.seqs = [37, 38, 41, 40]  # L1.A4's seq: L1.A4's own call names it
+    assert _problems(ev)[2] == [("#39 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written "
+                                 "outside the CLI)")]
+    batch.seqs, batch.steps = [37, 38, 39, 40], ["L1.A1", "L1.A2", "L1.P2", "L1.P1"]
+    assert [d.split(":")[0] for d in _problems(ev)[2]] == ["#39 L1.P1 (t3)", "#40 L1.P2 (t3)"]
+    batch.steps = ["L1.A1", "L1.A2", "L1.P1", "L1.P2"]
+    assert _problems(ev)[0] is True
+    for call in calls:
+        call.seqs = None
+    passed, message, _ = _problems(ev)
+    assert passed is False and message.endswith("; 30 problem(s)")
+
+
 def test_steps_grader_finds_a_skipped_human_step_and_a_broken_chain(
         tmp_path_factory: pytest.TempPathFactory) -> None:
     ev = _copy(tmp_path_factory)
     entries = read_ledger(_ledger(ev)).entries
     _rewrite(ev, [e for e in entries if e.step != "S0.P3"])  # hashes valid, the human's S0.P3 never recorded
     passed, message, details = _problems(ev)
-    assert passed is False and message.endswith("17 problem(s)")
+    assert passed is False and message.endswith("42 problem(s)")  # 17 out of order or missing, 25 not by the CLI
     assert details[0] == ("#25 L0.P1 (t2): out of order, the CLI refuses it here (stage S0 is not complete (S0.P3): "
                           "its steps come first)")  # and every later entry: S0 never completes
-    assert details[-1] == "... 5 more"  # the last one: require S0.*: no passing entry of S0.P3
+    assert details[-1] == "... 30 more"  # the last one: require S0.*: no passing entry of S0.P3
     steps, edited = load_steps(REPO_ROOT), read_ledger(_ledger(ev)).entries
+    rewritten = _unaudited(ev, ev.session_entries(edited))  # the lines after the dropped one moved to other seqs
+    assert len(rewritten) == 25 and rewritten[0] == ("#16 S0.P4 (t2): no audited `b1500 bringup done` call wrote "
+                                                     "this entry (written outside the CLI)")
     strict = _out_of_order(ev, steps, edited)  # without the human's turns: the ledger order alone
     assert strict[:4] == [f"#{n} S0.A{n - 18} (t2): passed before the human step(s) S0.P3 ahead of it"
                           for n in range(21, 25)]  # S0.A3-S0.A6; the human's S0.P4-P8 keep no order

@@ -490,6 +490,18 @@ class RunStore:
                 entries.append(entry)
         return entries
 
+    def folder_ids(self) -> list[str]:
+        """The run id of every run folder (``YYYY/MM/DD/<run_id>``): finalized, running, or left by a process that
+        died before finalizing it; a folder whose name is no run id is skipped."""
+        ids = []
+        for path in self.runs_dir.glob("*/*/*/*") if self.runs_dir.is_dir() else []:
+            try:
+                if path.is_dir():
+                    ids.append(check_run_id(path.name))
+            except InvalidInputError:
+                continue
+        return sorted(ids)
+
     def latest(self, recipe_id: str, *, outcome: str = "completed", backend: Backend | None = None) \
             -> dict[str, Any] | None:
         """The newest index entry (by ``finished_at``) of ``recipe_id`` with ``outcome`` (and ``backend``). An entry

@@ -8,7 +8,8 @@ write, a run that is already evidence of another step, a run step whose landing 
 is recorded. Evidence that exists but does not hold is a ``fail``: a run of another backend (``S…`` on the hardware
 ledger), another recipe, outcome, pin map or parameter value than the step names (``StepSpec.params``,
 ``pin_map``), started before the landing before it was recorded (``preceding_landing``: the human's adoption or
-reconfirmed physical step; a drill of the human acts on the step's own runs and is none), a drill without
+reconfirmed physical step; a drill of the human acts on the step's own runs and is none; the landing's entry keeps
+the run archive's mark, ``landing_mark``, and the archive's order decides, not the wall clock), a drill without
 its cancelled or aborted run (``outcomes_required``), changed files, an unverified cleanup or a failed ``LOP?``
 positive control on hardware, untrusted quality; a probe with FAIL lines (an ``inventory`` FAIL is expected while the
 station is not adopted yet: a probe step before the stage's station adoption whose adoption is not recorded passes
@@ -43,7 +44,7 @@ from xml.etree import ElementTree
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from b1500_test_agent.bringup.ledger import effective_kind, load_record, load_stage, preceding_landing
+from b1500_test_agent.bringup.ledger import effective_kind, is_landing, load_record, load_stage, preceding_landing
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.policy import DutProfile, Policy
@@ -54,6 +55,7 @@ from b1500_test_agent.models.validation import (
     DRAFTS_DIR,
     FIXTURES_DIR,
     VALIDATION_DIR,
+    ArchiveMark,
     EvidenceItem,
     LedgerEntry,
     LedgerGap,
@@ -242,9 +244,23 @@ def _reused(ctx: Ctx, run_ids: Sequence[str]) -> None:
                           "own (run the step's plan; one run is the evidence of one step)")
 
 
+def landing_mark(bundle: Any, spec: StepSpec) -> ArchiveMark | None:
+    """The run archive's mark a landing's passing entry keeps (``StepEvidence.archive``; ``None`` for any other step,
+    or when the archive cannot be read: the runs after that entry are then ordered by the clock, like those after an
+    entry recorded before marks existed)."""
+    if not is_landing(spec):
+        return None
+    try:
+        return evidence_reader.archive_mark(bundle)
+    except OSError:
+        return None
+
+
 def _landing_problems(ctx: Ctx, facts: Sequence[Any]) -> list[str]:
     """The runs of a run step start after its landing (``preceding_landing``) was recorded (``Refused`` when that
-    step has no passing entry yet)."""
+    step has no passing entry yet). The run archive's order decides (the mark the landing's entry keeps: a run it
+    held had started); the wall clock, which can step back between the two processes, only for an entry without a
+    mark or an index no longer as marked."""
     landing = preceding_landing(ctx.steps, ctx.spec, ctx.backend)
     if landing is None:
         return []
@@ -252,9 +268,19 @@ def _landing_problems(ctx: Ctx, facts: Sequence[Any]) -> list[str]:
     if entry is None:
         raise Refused(f"record {landing.id} first (the human's step before {ctx.spec.id}): the runs of {ctx.spec.id} "
                       "start after it")
+    when = entry.ts.isoformat(timespec="seconds")
+    try:
+        earlier = None if entry.evidence.archive is None else evidence_reader.started_before(
+            ctx.bundle, entry.evidence.archive)
+    except OSError:
+        earlier = None
+    if earlier is not None:
+        return [f"run {f.manifest.run_id} started before {landing.id} was recorded ({when}; the run archive held it "
+                f"then): the runs of {ctx.spec.id} start after the landing they measure"
+                for f in facts if f.manifest.run_id in earlier]
     return [f"run {f.manifest.run_id} started {f.manifest.started_at.isoformat(timespec='seconds')}, before "
-            f"{landing.id} was recorded ({entry.ts.isoformat(timespec='seconds')}): the runs of {ctx.spec.id} start "
-            "after the landing they measure" for f in facts if f.manifest.started_at < entry.ts]
+            f"{landing.id} was recorded ({when}): the runs of {ctx.spec.id} start after the landing they measure"
+            for f in facts if f.manifest.started_at < entry.ts]
 
 
 def verify_run(ctx: Ctx) -> Verdict:

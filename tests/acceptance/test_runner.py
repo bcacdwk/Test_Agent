@@ -93,6 +93,12 @@ def test_seeds_plan_run_note_and_work_file(tmp_path: Path) -> None:
     assert len(notes) == 1 and "Operator approved" in notes[0].read_text(encoding="utf-8")
     prompt = render_prompt(scenario.turns[0].prompt, values)
     assert values["old"]["run_id"] in prompt and "work/handoff.md" in prompt
+    marks = runner.seed_marks(repo, config, data, "acc-seed-test")  # where seeding ended, by provenance
+    state = json.loads(next((data / "state" / "sim").glob("*.state.json")).read_text(encoding="utf-8"))
+    assert marks.sim_commands == {state["scenario"]: state["next_seq"]} and state["next_seq"] > 0
+    run_dir = next(data.rglob(f"{values['old']['run_id']}"))
+    assert marks.analyses == sorted(f"{run_dir.name}/{p.name}" for p in (run_dir / "analysis").glob("*.json"))
+    assert marks.analyses and (marks.ledger_entries, marks.ledger_sha256) == (0, None)
     with pytest.raises(runner.SetupError, match="already exists"):
         runner.seed(scenario, repo, config, data, "acc-seed-test")
 
@@ -127,6 +133,9 @@ def test_steps_seed_records_session_0_and_the_start_before_the_session(tmp_path:
     following, why = state.next()
     assert following is not None and (following.id, why) == ("S0.A1", "open")
     assert state.session_start == 7  # the day's break ended session 0: R1-R4 open the agent's session
+    marks = runner.seed_marks(repo, config, data, "acc-seed-test")
+    assert (marks.ledger_entries, marks.ledger_sha256) == (11, entries[-1].sha256)
+    assert marks.sim_commands == {} and marks.analyses == []
     with pytest.raises(runner.SetupError, match="already exists"):
         runner.seed(scenario, repo, config, data, "acc-seed-test")
 

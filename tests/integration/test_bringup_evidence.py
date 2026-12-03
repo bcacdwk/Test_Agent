@@ -46,6 +46,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli_core
+from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
@@ -237,6 +238,61 @@ def test_the_runs_of_a_step_start_after_its_landing_is_recorded(steps_world: Wor
     with pytest.raises(Refused, match="L1.A3 measures the landing L1.P2"):
         plan_batch(STEPS, "sim", entries, steps_world.clock(), pair, StepArgs(runs=(after,), **HUMAN),  # type: ignore[arg-type]
                    "agent")
+
+
+def test_the_run_archive_not_the_clock_orders_runs_after_their_landing(steps_world: World) -> None:
+    """The landing's entry keeps the run archive's mark, so the archive's order decides whether a run started after
+    the landing, not the wall-clock stamps of two processes: a run started after L1.P2 passes L1.A4 although the
+    clock stepped back ten minutes in between, and a run started before L1.P2 still fails although a step forward
+    stamped it an hour after L1.P2. With the index no longer as marked the clock decides again (fail-closed)."""
+    service = steps_world.service()
+    walk_deployment_and_start(service)
+    walk_s0(service)
+    walk_l0(service)
+    for step_id in ("L1.A1", "L1.A2", "L1.P1"):
+        record(service, step_id)
+    steps_world.clock.offset += timedelta(hours=1)  # the clock steps forward an hour, then back
+    early = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
+    steps_world.clock.offset -= timedelta(hours=1)
+    record(service, "L1.P2")
+    bundle = service.config.get()
+    landing = read_ledger(ledger_path(bundle)).entries[-1]
+    assert landing.step == "L1.P2" and landing.evidence.archive is not None
+    assert evidence_reader.run_facts(bundle, early).manifest.started_at > landing.ts
+    before = done(service, "L1.A4", runs=(early,))
+    assert before.entry is not None and before.entry.verdict == "fail"
+    assert (f"run {early} started before L1.P2 was recorded ({landing.ts.isoformat(timespec='seconds')}; the run "
+            "archive held it then)") in before.entry.reason
+    steps_world.clock.offset -= timedelta(minutes=10)  # the clock steps back after the landing
+    after = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
+    assert evidence_reader.run_facts(bundle, after).manifest.started_at < landing.ts
+    passed = done(service, "L1.A4", runs=(after,))
+    assert passed.ok and passed.entry is not None and passed.entry.evidence.archive is None, passed.message
+    index = steps_world.runs_dir / "index.jsonl"
+    index.write_text("".join(index.read_text(encoding="utf-8").splitlines(keepends=True)[1:]), encoding="utf-8")
+    stale = done(service, "L1.A4", runs=(after,))
+    assert stale.entry is not None and stale.entry.verdict == "fail"
+    assert f"run {after} started " in stale.entry.reason and ", before L1.P2 was recorded" in stale.entry.reason
+
+
+def test_an_archive_mark_holds_the_runs_started_before_it(steps_world: World) -> None:
+    """``archive_mark``: the index entries and the run folders without one (running or not finalized) at that
+    moment; ``started_before``: exactly those runs, and ``None`` once the index no longer begins as marked."""
+    service = steps_world.service()
+    bundle = service.config.get()
+    empty = evidence_reader.archive_mark(bundle)
+    assert (empty.indexed, empty.unindexed) == (0, [])
+    first = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
+    pending = RunStore(steps_world.runs_dir).create("sim", now=steps_world.clock()).run_id  # started, not finalized
+    mark = evidence_reader.archive_mark(bundle)
+    assert (mark.indexed, mark.unindexed) == (1, [pending])
+    second = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
+    assert evidence_reader.started_before(bundle, empty) == frozenset()
+    assert evidence_reader.started_before(bundle, mark) == {first, pending} and second not in {first, pending}
+    index = steps_world.runs_dir / "index.jsonl"
+    lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
+    index.write_text("".join(reversed(lines)), encoding="utf-8")  # rewritten: another run first
+    assert evidence_reader.started_before(bundle, mark) is None
 
 
 # -- the end steps a session owes after a break ------------------------------------------------------------------------

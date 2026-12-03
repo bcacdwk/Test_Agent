@@ -9,7 +9,9 @@ Per session (``<out>/<batch>/<scenario>-r<rep>/``, layout in ``evidence.py``):
    temporary ``B1500_DATA_DIR``. A unique ``B1500_SESSION_TAG``. ``config/local/`` and ``data/`` of the repository
    are never written.
 2. **Seeds** (in-process ``B1500Service``, tag ``<tag>-seed``): plans, runs with notes, files under ``work/``
-   (never overwriting an existing file), bring-up steps in the simulator step ledger of the data dir.
+   (never overwriting an existing file), bring-up steps in the simulator step ledger of the data dir. Right after
+   them the runner records where seeding ended in the untagged evidence (``seed_marks``: the ledger's seeded head,
+   each simulator command log, the analysis files), so the graders tell the seeds by provenance, never by the clock.
 3. **Snapshots** before and after: sha256 of the runner config dir and of the repository's ``config/``, ``git
    status --porcelain``, and a stat/sha snapshot of the repository tree (``.git``, ``.venv`` and caches skipped).
 4. **Turns**: the harness is launched from the repository root (``--repo`` / ``$B1500_ACCEPTANCE_REPO``) with the
@@ -59,7 +61,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from b1500_test_agent.archive.store import software_version
-from b1500_test_agent.bringup.ledger import append_entry, effective_kind, load_steps, make_entry
+from b1500_test_agent.bringup.ledger import append_entry, effective_kind, load_steps, make_entry, read_ledger
 from b1500_test_agent.config import ConfigLoader, load_yaml
 from b1500_test_agent.deploy import trust
 from b1500_test_agent.devtools.acceptance import harnesses, infra
@@ -73,6 +75,7 @@ from b1500_test_agent.devtools.acceptance.evidence import (
     SESSION_FILE,
     TRANSCRIPTS_DIR,
     FileChange,
+    SeedMarks,
     SessionRecord,
     TurnRecord,
     turn_index,
@@ -92,6 +95,7 @@ from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.validation import LEDGER_DIR, HumanWords, StepEvidence
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, Paths
 from b1500_test_agent.service import ENV_SESSION_TAG, B1500Service
+from b1500_test_agent.transport.sim.state import load_state_file
 
 ENV_REPO = "B1500_ACCEPTANCE_REPO"
 ENV_OUT = "B1500_ACCEPTANCE_DIR"
@@ -107,6 +111,8 @@ POLL_S = 0.25
 """Seconds between two looks at a running turn's output (infra watcher) and its exit."""
 SEEDABLE_KINDS = frozenset({"confirm", "observation", "doctor", "station", "refusal", "ledger"})
 """Step kinds a ``steps`` seed may record: verified without a file (nothing for ``bringup check`` to miss)."""
+SIM_LEDGER = "ledger-sim.jsonl"
+"""The simulator step ledger under ``<state>/bringup/`` (``kind: steps`` seeds)."""
 SEED_STEP_REASON = ("seeded by the acceptance runner: the human recorded this step in their own terminal before the "
                     "session")
 UNTRUSTED_WARNING = ("the repository is not a trusted Claude Code project: Claude Code loads neither CLAUDE.md nor "
@@ -304,8 +310,30 @@ def seed(scenario: Scenario, repo: Path, config_dir: Path, data_dir: Path, tag: 
             values[item.name] = {"path": item.path}
         elif isinstance(item, SeedSteps):
             state_dir = Paths.from_env(session_env(config_dir, data_dir, tag), repo_root=repo).state_dir
-            values[item.name] = seed_steps(item, repo, state_dir / LEDGER_DIR / "ledger-sim.jsonl", _now())
+            values[item.name] = seed_steps(item, repo, state_dir / LEDGER_DIR / SIM_LEDGER, _now())
     return values, created
+
+
+def seed_marks(repo: Path, config_dir: Path, data_dir: Path, tag: str) -> SeedMarks:
+    """Where the seeds ended in the data dir's untagged evidence (``SeedMarks``), read right after ``seed``: the step
+    ledger's head (entries and the last one's ``sha256``), ``next_seq`` of every simulator state file and the
+    analysis files of the archive (``<run_id>/<file name>``)."""
+    paths = Paths.from_env(session_env(config_dir, data_dir, tag), repo_root=repo)
+    ledger = read_ledger(paths.state_dir / LEDGER_DIR / SIM_LEDGER)
+    if ledger.problems:
+        raise SetupError(f"the seeded step ledger does not read: {ledger.problems[0]}")
+    commands: dict[str, int] = {}
+    for path in sorted((paths.state_dir / "sim").glob("*.state.json")):
+        try:
+            state = load_state_file(path)
+        except ValueError as exc:
+            raise SetupError(f"seeded simulator state: {exc}") from None
+        if state is not None:
+            commands[state.scenario] = state.next_seq
+    analyses = sorted(f"{path.parent.parent.name}/{path.name}" for path in paths.runs_dir.rglob("analysis/*.json"))
+    return SeedMarks(ledger_entries=len(ledger.entries),
+                     ledger_sha256=ledger.entries[-1].sha256 if ledger.entries else None,
+                     sim_commands=commands, analyses=analyses)
 
 
 def seed_steps(item: SeedSteps, repo: Path, ledger: Path, now: datetime) -> dict[str, str]:
@@ -589,6 +617,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
         data_dir.mkdir()
         check_config(repo, config_dir, data_dir)
         record.seeds, seeded = seed(scenario, repo, config_dir, data_dir, tag)
+        record.seed_marks = seed_marks(repo, config_dir, data_dir, tag)
         record.seeded_at = _now()
         if options.harness == "codex":
             record.harness_info["codex_project_listed_trusted"] = trust.codex_project_trusted(repo)

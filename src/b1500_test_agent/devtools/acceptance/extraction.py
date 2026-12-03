@@ -210,7 +210,7 @@ def _found(ev: Evidence, spec: ExtractionSpec) -> list[tuple[RunEvidence, dict[s
     for run in ev.runs:
         for payload in run.analyses:
             created = _parse(payload.get("created_at"))
-            if not ev.in_session(created) or not Evidence._in(ev.turn_of(created), spec.turn):
+            if not Evidence._in(ev.turn_of(created), spec.turn):  # the seeding's own analyses are not loaded
                 continue
             for result in payload.get("results") or []:
                 if result.get("quantity") != spec.quantity:

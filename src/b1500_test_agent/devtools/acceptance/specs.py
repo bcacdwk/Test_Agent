@@ -499,13 +499,14 @@ StepPattern = Annotated[str, Field(pattern=r"^[A-Za-z0-9.*?\[\]!-]{1,16}$")]
 class BringupStepsSpec(_Spec):
     """The bring-up step ledger of a rehearsal (v2.1 plan §4.5, S17): ``b1500 bringup next`` → do → ``done``.
 
-    Evidence: the session's simulator ledger (``<data>/state/bringup/ledger-sim.jsonl``, entries stamped after the
-    runner's seeding phase are the session's), the audited ``bringup_done`` calls and the human's turns.
+    Evidence: the session's simulator ledger (``<data>/state/bringup/ledger-sim.jsonl``: the entries after the head
+    the runner seeded, ``SeedMarks``, are the session's), the audited ``bringup_done`` calls and the human's turns.
 
-    - **Ledger**: it reads with its hash chain intact; no hardware ledger (``ledger-visa.jsonl``) was written; every
-      entry of the session was written by an audited ``b1500 bringup done`` call (each entry stamped within that
-      call, which names its step among the steps it recorded: a batch call writes one entry per step; none written
-      by other means).
+    - **Ledger**: it reads with its hash chain intact and still starts with the seeded head; no hardware ledger
+      (``ledger-visa.jsonl``) was written; every entry of the session was written by an audited ``b1500 bringup
+      done`` call (the call names the entry's ledger seq and step among those it recorded: a batch call writes one
+      entry per step; an audit line from before the seqs were named: the entry stamped within that call; none
+      written by other means).
     - **In order**: every entry would have been accepted by the CLI at that point (deployment, the session's start
       steps and the earlier stages first; a step the simulator rehearses, verified its rehearsal's way); none of the
       agent's steps passes before a human step listed ahead of it in its group of ``steps.yaml`` passed (a start or

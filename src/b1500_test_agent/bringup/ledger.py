@@ -324,8 +324,13 @@ def preceding_landing(steps: StepsFile, spec: StepSpec, backend: Backend) -> Ste
     if spec not in specs:
         return None
     before = specs[:specs.index(spec)]
-    return next((s for s in reversed(before) if ".P" in s.id and (s.verify == "config" or s.reconfirm)
-                 and effective_kind(s, backend) is not None), None)
+    return next((s for s in reversed(before) if is_landing(s) and effective_kind(s, backend) is not None), None)
+
+
+def is_landing(spec: StepSpec) -> bool:
+    """``spec`` can be a landing (``preceding_landing``): a physical step that is a configuration adoption or is
+    confirmed again after a break. Its passing entry keeps the run archive's mark (``StepEvidence.archive``)."""
+    return ".P" in spec.id and (spec.verify == "config" or spec.reconfirm)
 
 
 def make_entry(seq: int, prev: str, **fields: Any) -> LedgerEntry:

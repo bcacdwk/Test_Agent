@@ -419,6 +419,17 @@ class HumanWords(StrictModel):
     by: NonEmptyStr
 
 
+class ArchiveMark(StrictModel):
+    """Where the run archive stood when a landing was recorded: its first ``indexed`` index entries (``index_sha256``
+    = sha256 of their run ids, one per line) and the run folders without an index entry then (``unindexed``: running
+    or not finalized yet). A run started before the landing iff it is one of them: the archive's own order decides,
+    never the wall clock, which can step back between the two processes (``service.evidence.started_before``)."""
+
+    indexed: int = Field(ge=0)
+    index_sha256: Sha256Hex
+    unindexed: list[RunId] = Field(default_factory=list)
+
+
 class StepEvidence(StrictModel):
     """What one ``done`` call verified: runs (manifest digest), the probe record, files under ``work/`` (proposals,
     draft records, a JUnit report: ``drafts``), the fixture folders (one per captured run or probe record), adopted
@@ -439,12 +450,17 @@ class StepEvidence(StrictModel):
     previous entry the human removed in review (a rejected fixture folder, a deleted failing draft, fixtures moved in
     part), with their sha256 then (``None``: gone); the entry pins the rest again and records the human's words.
     Written only when not empty, so every other entry is stored exactly as before the field existed."""
+    archive: ArchiveMark | None = None
+    """A landing's passing entry (``bringup.ledger.is_landing``): the run archive when it was recorded; the runs of
+    the steps after it must have started later. Written only when set, like ``disposed``."""
 
     @model_serializer(mode="wrap")
     def _stored(self, handler: SerializerFunctionWrapHandler) -> Any:
         data = handler(self)
         if isinstance(data, dict) and not self.disposed:
             data.pop("disposed", None)
+        if isinstance(data, dict) and self.archive is None:
+            data.pop("archive", None)
         return data
 
     def summary(self) -> str:
@@ -900,6 +916,12 @@ class StepDone(ResultEnvelope):
     def recorded_steps(self) -> list[str]:
         """The steps this call recorded, in order (the ``tool_call`` audit event names them)."""
         return [entry.step for entry in self.entries]
+
+    @property
+    def recorded_seqs(self) -> list[int]:
+        """The ledger ``seq`` of each entry this call wrote, in the order of ``recorded_steps`` (the audit event names
+        them too: an entry is paired with the call that wrote it by identity, not by the stamps of two clocks)."""
+        return [entry.seq for entry in self.entries]
 
 
 class LedgerGap(StrictModel):

@@ -15,6 +15,7 @@ beside it).
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -29,6 +30,7 @@ from b1500_test_agent.models.policy import DutProfile
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices import Circuit
+from b1500_test_agent.transport.sim.devices import circuit as circuit_module
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, sim_state_file
 from tests.integration.helpers import REPO_ROOT, World, make_world
 from tests.sim.helpers import load_scenario, noiseless
@@ -92,6 +94,104 @@ def test_the_peaks_survive_in_the_simulator_state(tmp_path: Path) -> None:
     assert again.instrument.circuit.terminal_peaks == state.terminal_peaks  # type: ignore[attr-defined]
     again.close()
     assert SimPersistentState(scenario="x").terminal_peaks == {}  # an older state file loads without them
+
+
+# -- the accounting's cost: each level set kept in full once -------------------------------------------------------
+
+AppliedState = tuple[str, dict[str, float | None], dict[str, float]]
+READ, PROGRAM, ERASE, DRAIN_OPEN = {4: 1.0, 3: 0.1}, {4: 3.0, 3: 0.0}, {4: -4.0, 3: 0.0}, {4: 0.5}
+"""Level sets of a FeFET pulse train (``fefet_basic``: gate SMU4, drain SMU3, source and bulk GNDU): the read current
+grows as the pulses program the film, so a repeated level set raises a current peak; the drain floats in the last."""
+
+
+def _applied(circuit: Circuit) -> list[AppliedState]:
+    """The device states of the last evaluation (what ``note_applied`` keeps)."""
+    return [(name, dict(voltages), dict(currents)) for name, (voltages, currents) in circuit._last.items()]
+
+
+def _peaks_by_definition(states: list[AppliedState]) -> tuple[dict[str, tuple[float, float]], dict[str, float]]:
+    """Every applied state's |V|, |I| and pair |V(a) - V(b)| in full, in order (the accounting as specified)."""
+    terminal: dict[str, tuple[float, float]] = {}
+    pair: dict[str, float] = {}
+    for name, voltages, currents in states:
+        for t, level in voltages.items():
+            current = abs(currents.get(t, 0.0))
+            if level is None and current == 0.0:
+                continue
+            peak_v, peak_i = terminal.get(f"{name}.{t}", (0.0, 0.0))
+            terminal[f"{name}.{t}"] = (max(peak_v, abs(level) if level is not None else 0.0), max(peak_i, current))
+        known = sorted((t, v) for t, v in voltages.items() if v is not None)
+        for (a, va), (b, vb) in itertools.combinations(known, 2):
+            pair[f"{name}.{a}-{b}"] = max(pair.get(f"{name}.{a}-{b}", 0.0), abs(va - vb))
+    return terminal, pair
+
+
+@pytest.mark.parametrize("remembered", [None, 2])
+def test_a_pulse_train_keeps_each_level_set_in_full_once_and_every_peak(remembered: int | None,
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hundreds of applied states over four level sets: the full accounting (|V|, the pairs, the key strings) runs
+    once per level set and a repeat compares its currents only, yet every peak equals the accounting by definition,
+    entry by entry and in order. With room for only two level sets (forgotten and kept again) the peaks are the same."""
+    if remembered is not None:
+        monkeypatch.setattr(circuit_module, "_KEPT_LEVEL_SETS_MAX", remembered)
+    in_full: list[str] = []
+    keep_in_full = Circuit._keep_in_full
+
+    def counting(self: Circuit, name: str, *args: Any) -> None:
+        in_full.append(name)
+        keep_in_full(self, name, *args)
+
+    monkeypatch.setattr(Circuit, "_keep_in_full", counting)
+    circuit = Circuit(noiseless(load_scenario("fefet_basic")))
+    states: list[AppliedState] = []
+    raised_by_repeat = 0
+    for step in range(500):
+        before = dict(circuit.terminal_peaks)
+        circuit.advance(1e-5, (READ, PROGRAM, READ, ERASE, DRAIN_OPEN)[step % 5])
+        states += _applied(circuit)
+        if step >= 5 and dict(circuit.terminal_peaks) != before:
+            raised_by_repeat += 1
+    terminal, pair = _peaks_by_definition(states)
+    assert list(circuit.terminal_peaks.items()) == list(terminal.items())
+    assert list(circuit.pair_peaks.items()) == list(pair.items())
+    assert raised_by_repeat > 0  # a repeated read raised its current peaks
+    assert any(voltages["drain"] is None for _, voltages, _ in states)
+    if remembered is None:
+        assert len(in_full) == 4
+    else:
+        assert len(in_full) > 4
+
+
+def _apply(circuit: Circuit, levels: dict[int, float], drain_a: float = 0.0) -> None:
+    """An applied state of ``levels`` in which only the drain carries a current (``drain_a``)."""
+    circuit._collect(levels, lambda _name, _device, voltages: {t: drain_a if t == "drain" else 0.0 for t in voltages})
+    circuit.note_applied()
+
+
+@pytest.mark.parametrize("table", ["terminal_peaks", "pair_peaks"])
+def test_a_replaced_peak_table_is_kept_again_and_both_are_read_only(table: str) -> None:
+    """Replacing a table (a state import) forgets the level sets kept so far: a level set applied before, without any
+    current, is kept in full again. The tables are read-only views, so nothing else can drop an entry behind the
+    accounting's back."""
+    circuit = Circuit(noiseless(load_scenario("nmos_basic")))  # gate 4, drain 3, source GNDU, bulk 5
+    _apply(circuit, {4: 2.0, 3: 0.1})
+    setattr(circuit, table, {})  # what importing a fresh simulator state does
+    _apply(circuit, {4: 2.0, 3: 0.1})
+    assert circuit.terminal_peaks["dut.gate"] == (2.0, 0.0)
+    assert circuit.pair_peaks["dut.drain-gate"] == pytest.approx(1.9)
+    with pytest.raises(TypeError):
+        circuit.terminal_peaks["dut.gate"] = (0.0, 0.0)  # type: ignore[index]
+    with pytest.raises(TypeError):
+        circuit.pair_peaks["dut.drain-gate"] = 0.0  # type: ignore[index]
+
+
+def test_a_current_into_a_terminal_that_floated_idle_is_kept() -> None:
+    """A level set kept while a terminal floated idle, applied again with a current into that terminal: the entry is
+    made as the full accounting makes it (|V| 0, the current)."""
+    circuit = Circuit(noiseless(load_scenario("nmos_basic")))
+    for drain_a in (0.0, 2e-9, 0.0):
+        _apply(circuit, {4: 1.0}, drain_a)  # the drain (SMU3) and the bulk (SMU5) float
+    assert circuit.terminal_peaks["dut.drain"] == (0.0, 2e-9) and "dut.bulk" not in circuit.terminal_peaks
 
 
 # -- the oracle ------------------------------------------------------------------------------------------------------

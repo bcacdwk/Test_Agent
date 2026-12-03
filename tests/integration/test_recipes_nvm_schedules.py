@@ -27,6 +27,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run, pulse_reads, vth_constant_current
 from b1500_test_agent.catalog.kinds.pulse_read import stored_program
+from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.integration.async_helpers import assert_async_invariant, manifest_of, partial_rows, progress_of
@@ -52,6 +53,25 @@ def confirmed(world: World, request: dict[str, Any], **params: Any) -> tuple[Any
     if result.outcome == "running":
         result = service.follow_run(result.run_id or "")
     return validation, result
+
+
+def count_terminal_accounting(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """Count the device states the simulator's terminal accounting is given (``Circuit.note_applied``) and those it
+    keeps in full (``Circuit._keep_in_full``: |V|, the pairs, the key strings) while the test runs."""
+    counts = {"applied": 0, "in_full": 0}
+    note_applied, keep_in_full = Circuit.note_applied, Circuit._keep_in_full
+
+    def counting_note(self: Circuit) -> None:
+        counts["applied"] += len(self._last)
+        note_applied(self)
+
+    def counting_full(self: Circuit, *args: Any) -> None:
+        counts["in_full"] += 1
+        keep_in_full(self, *args)
+
+    monkeypatch.setattr(Circuit, "note_applied", counting_note)
+    monkeypatch.setattr(Circuit, "_keep_in_full", counting_full)
+    return counts
 
 
 def manifest(world: World, run_id: str) -> dict[str, Any]:
@@ -216,8 +236,12 @@ def test_endurance_card_example_is_a_long_async_plan(recipe_id: str, world: Worl
 
 @pytest.mark.parametrize("recipe_id", ["fefet.endurance"])
 @pytest.mark.sim_truth("fefet.endurance")
-def test_a_million_cycles_run_async_and_follow_wake_up_and_fatigue(recipe_id: str, world: World) -> None:
-    """The WP9.5 AC: 10^6-cycle endurance async with checkpoints; MW of every checkpoint within 10 % of the model."""
+def test_a_million_cycles_run_async_and_follow_wake_up_and_fatigue(recipe_id: str, world: World,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """The WP9.5 AC: 10^6-cycle endurance async with checkpoints; MW of every checkpoint within 10 % of the model.
+    The simulator keeps each level set of the bursts in full once and compares only currents at every other step (the
+    cost behind the wall-clock bound of ``test_a_million_cycle_endurance_runs_in_seconds``)."""
+    accounting = count_terminal_accounting(monkeypatch)
     world.use_scenario(SCENARIO)
     service = world.service(adapter="mcp")
     validation = service.validate_plan(**ENDURANCE)
@@ -251,6 +275,7 @@ def test_a_million_cycles_run_async_and_follow_wake_up_and_fatigue(recipe_id: st
     log = route_log(facts["routes"])
     assert sum(1 for _, phase, _ in log if phase == "cycling") == facts["bursts_done"] == facts["bursts_planned"]
     assert log[-1] == ("end", "rest", "SEL1.OUT1->open") and selector_ports(world) == {0: 0, 1: 0, 2: 0, 3: 0}
+    assert accounting["applied"] > 1000 * accounting["in_full"] > 0, accounting
     service.close()
 
 

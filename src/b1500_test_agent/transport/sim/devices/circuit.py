@@ -16,12 +16,18 @@ Terminal accounting, the same way: ``note_applied`` also keeps every wired devic
 (``terminal_peaks``) and the largest |V| between two terminals of one device (``pair_peaks``) of an applied state;
 ``note_levels`` adds an applied state evaluated without currents (an MFCMU step: its AC peak rides on the High side's
 DC level). These are what the DUT saw, from the physical wiring alone, so tests compare them with the DUT profile the
-plan was checked against (rule R-DUT-01)."""
+plan was checked against (rule R-DUT-01). A largest value is the same however often a value is seen, so the levels of
+an applied state (each terminal's |V| and each pair's |V(a) - V(b)|) are kept in full only the first time a device
+sees that level set; a repeat (the same levels, no AC peak) can raise only a current peak, and only those are
+compared. A long pulse train (hundreds of thousands of SPGU steps over a few level sets) then costs a few comparisons
+per step, not the pair work and the key strings of every step. Both peak tables are read-only views, replaced only as
+a whole (the simulator state import), which forgets the level sets kept so far."""
 
 from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import TypeVar
 
 from b1500_test_agent.models.common import StrictModel
@@ -69,6 +75,15 @@ Router = Callable[[], Mapping[str, "Node | None"]]
 GNDU_MAX_A = 4.2
 """The GNDU sinks up to 4.2 A (UG p58 (2-18) "4.2 A"; ``driver/modules.py`` GNDU row)."""
 """Selector output (``"SELPORT0"``) -> the node it connects now, ``None`` = open (``Circuit.router``)."""
+
+_KEPT_LEVEL_SETS_MAX = 1024
+"""Most level sets a ``Circuit`` remembers as kept in full (module docstring); past that it forgets them all and keeps
+each again in full the next time it is applied (the same peaks, more work)."""
+
+KeptLevels = tuple[str, tuple[tuple[str, float | None], ...]]
+"""A device and the level of each of its wired terminals (``None`` = floating) of an applied state kept in full."""
+KeptKeys = dict[str, str]
+"""Wired terminal of a kept level set -> its ``terminal_peaks`` key (``"<device>.<terminal>"``)."""
 
 
 def _typed(params: StrictModel, schema: type[P]) -> P:
@@ -149,10 +164,10 @@ class Circuit:
         """Current (A) into the GNDU-wired terminals at the last evaluation (module docstring)."""
         self.ground_peak_a = 0.0
         """Largest ``|last_ground_a|`` of an applied state (``advance``, ``note_applied``)."""
-        self.terminal_peaks: dict[str, tuple[float, float]] = {}
-        """``"<device>.<terminal>"`` -> (largest |V|, largest |I|) of an applied state (module docstring)."""
-        self.pair_peaks: dict[str, float] = {}
-        """``"<device>.<a>-<b>"`` (``a`` before ``b`` by name) -> largest |V(a) - V(b)| of an applied state."""
+        self._terminal_peaks: dict[str, tuple[float, float]] = {}
+        self._pair_peaks: dict[str, float] = {}
+        self._kept: dict[KeptLevels, KeptKeys] = {}
+        """The level sets kept in full since the peak tables were last replaced (module docstring)."""
         self._last: dict[str, tuple[dict[str, float | None], dict[str, float]]] = {}
         for name, source in self.noise.items():
             target = self.devices.get(source.params.attach)
@@ -166,6 +181,27 @@ class Circuit:
     def has_state(self) -> bool:
         """True when a device has internal state (then the instrument commits applied voltages)."""
         return bool(self.stateful)
+
+    @property
+    def terminal_peaks(self) -> Mapping[str, tuple[float, float]]:
+        """``"<device>.<terminal>"`` -> (largest |V|, largest |I|) of an applied state (module docstring; read-only)."""
+        return MappingProxyType(self._terminal_peaks)
+
+    @terminal_peaks.setter
+    def terminal_peaks(self, peaks: Mapping[str, tuple[float, float]]) -> None:
+        self._terminal_peaks = dict(peaks)
+        self._kept.clear()  # the new table need not hold the levels kept so far
+
+    @property
+    def pair_peaks(self) -> Mapping[str, float]:
+        """``"<device>.<a>-<b>"`` (``a`` before ``b`` by name) -> largest |V(a) - V(b)| of an applied state
+        (read-only)."""
+        return MappingProxyType(self._pair_peaks)
+
+    @pair_peaks.setter
+    def pair_peaks(self, peaks: Mapping[str, float]) -> None:
+        self._pair_peaks = dict(peaks)
+        self._kept.clear()
 
     def routes(self) -> Mapping[str, Node | None]:
         """Selector output -> the node it connects now (empty without selector-wired terminals or a router)."""
@@ -228,8 +264,16 @@ class Circuit:
         """The last evaluation was an applied state: keep its GNDU current in ``ground_peak_a`` and its terminal
         levels and currents in ``terminal_peaks`` and ``pair_peaks``."""
         self.ground_peak_a = max(self.ground_peak_a, abs(self.last_ground_a))
+        kept = self._kept
         for name, (voltages, currents) in self._last.items():
-            self._keep(name, voltages, currents, {})
+            levels = (name, tuple(voltages.items()))
+            keys = kept.get(levels)
+            if keys is not None and self._keep_currents(keys, currents):
+                continue  # a level set kept before: only a current peak could rise
+            self._keep_in_full(name, voltages, currents, {})
+            if len(kept) >= _KEPT_LEVEL_SETS_MAX:
+                kept.clear()
+            kept[levels] = {terminal: f"{name}.{terminal}" for terminal in voltages}
 
     def note_levels(self, levels: Mapping[Node, float], ac_peak: Mapping[Node, float] | None = None) -> None:
         """An applied state evaluated without currents (an MFCMU step): keep each terminal's level plus the AC peak of
@@ -239,23 +283,44 @@ class Circuit:
             wiring = self.wiring.get(name, {})
             extra = {t: ac_peak.get(self._resolve(target, routes), 0.0)  # type: ignore[arg-type]
                      for t, target in wiring.items()} if ac_peak else {}
-            self._keep(name, self.terminal_voltages(name, levels, routes), {}, extra)
+            self._keep_in_full(name, self.terminal_voltages(name, levels, routes), {}, extra)
 
-    def _keep(self, name: str, voltages: Mapping[str, float | None], currents: Mapping[str, float],
-              extra: Mapping[str, float]) -> None:
+    def _keep_currents(self, keys: KeptKeys, currents: Mapping[str, float]) -> bool:
+        """Raise the |I| peaks of a level set kept before (its |V| and pair peaks hold already; a zero current raises
+        nothing); False, to keep the state in full instead, when a terminal carrying current has no entry yet (one
+        that floated and was idle whenever this level set was applied)."""
+        peaks = self._terminal_peaks
+        for terminal, current in currents.items():
+            if not current:
+                continue
+            key = keys.get(terminal)
+            if key is None:
+                continue  # not a wired terminal: never kept
+            peak = peaks.get(key)
+            if peak is None:
+                return False
+            current = abs(current)
+            if current > peak[1]:
+                peaks[key] = (peak[0], current)
+        return True
+
+    def _keep_in_full(self, name: str, voltages: Mapping[str, float | None], currents: Mapping[str, float],
+                      extra: Mapping[str, float]) -> None:
+        """Every terminal's |V| (plus its AC peak in ``extra``) and |I| and every pair's |V(a) - V(b)|."""
+        terminal_peaks, pair_peaks = self._terminal_peaks, self._pair_peaks
         for terminal, level in voltages.items():
             current = abs(currents.get(terminal, 0.0))
             if level is None and current == 0.0:
                 continue  # floating and idle
             key = f"{name}.{terminal}"
-            peak_v, peak_i = self.terminal_peaks.get(key, (0.0, 0.0))
+            peak_v, peak_i = terminal_peaks.get(key, (0.0, 0.0))
             seen = abs(level) + extra.get(terminal, 0.0) if level is not None else 0.0
-            self.terminal_peaks[key] = (max(peak_v, seen), max(peak_i, current))
+            terminal_peaks[key] = (max(peak_v, seen), max(peak_i, current))
         known = sorted((t, v) for t, v in voltages.items() if v is not None)
         for (a, va), (b, vb) in itertools.combinations(known, 2):
             key = f"{name}.{a}-{b}"
             seen = abs(va - vb) + extra.get(a, 0.0) + extra.get(b, 0.0)
-            self.pair_peaks[key] = max(self.pair_peaks.get(key, 0.0), seen)
+            pair_peaks[key] = max(pair_peaks.get(key, 0.0), seen)
 
     def channel_currents(self, levels: Mapping[Node, float]) -> dict[Node, float]:
         """Current (A) delivered by each node in ``levels`` (canonical channel or MFCMU side ``"7H"``/``"7L"`` →

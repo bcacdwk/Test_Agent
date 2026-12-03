@@ -20,22 +20,6 @@ low-frequency noise (LFN) numbers, and how to choose range, sampling and record 
 here are identical to the docstrings of `src/b1500_test_agent/analysis/noise.py` (fit numerics in `spectrum.py`);
 the code wins on any difference and a change to either must change both.
 
-## Contents
-
-- [WGFMU and RSU in one page](#wgfmu-and-rsu-in-one-page)
-- [Fast I-V pulses ramps and timing](#fast-i-v-pulses-ramps-and-timing)
-- [Constant-bias sampling dc_sample](#constant-bias-sampling-dc_sample)
-- [PUND program read and the pulse_read WGFMU path](#pund-program-read-and-the-pulse_read-wgfmu-path)
-- [Random telegraph noise physics](#random-telegraph-noise-physics)
-- [Low-frequency noise physics](#low-frequency-noise-physics)
-- [Choosing range sampling and record length](#choosing-range-sampling-and-record-length)
-- [RTN analysis rtn_levels](#rtn-analysis-rtn_levels)
-- [PSD analysis psd_welch and plot_psd](#psd-analysis-psd_welch-and-plot_psd)
-- [Record statistics it_statistics](#record-statistics-it_statistics)
-- [Module coverage and bring-up L8](#module-coverage-and-bring-up-l8)
-- [Simulator behaviour](#simulator-behaviour)
-- [Troubleshooting noise records](#troubleshooting-noise-records)
-
 ## WGFMU and RSU in one page
 
 - Two channels per module (201, 202 in the lab), each with an RSU near the probe tips (AN-RTN p4 (4)): one RSU on

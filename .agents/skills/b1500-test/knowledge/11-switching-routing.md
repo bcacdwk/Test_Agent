@@ -18,19 +18,6 @@ How a DUT terminal reaches an instrument resource through a switch accessory, ho
 every run ends with every switch at rest. The human cables and records the switches; the agent only plans routes
 through declared outputs and never claims a wiring it cannot read back.
 
-## Contents
-
-- [Switches in the station profile](#switches-in-the-station-profile)
-- [Routes and phases](#routes-and-phases)
-- [The 16440A selector](#the-16440a-selector)
-- [SCUU and ASU paths](#scuu-and-asu-paths)
-- [RSU of the WGFMU](#rsu-of-the-wgfmu)
-- [Guard and rules](#guard-and-rules)
-- [Cleanup and verification](#cleanup-and-verification)
-- [Selector check and recording the wiring](#selector-check-and-recording-the-wiring)
-- [Simulator behaviour](#simulator-behaviour)
-- [Troubleshooting routes](#troubleshooting-routes)
-
 ## Switches in the station profile
 
 - `config/local/station.yaml#switches` lists each accessory: `id` (`SEL1`), `kind` (`selector_16440a`, `scuu`, `asu`,

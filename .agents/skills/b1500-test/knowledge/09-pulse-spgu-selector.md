@@ -18,19 +18,6 @@ the pad depends on the declared load, and what bounds every output. Routing thro
 [11 switching and routing](11-switching-routing.md); program/erase and read sequences are kind `pulse_read`
 ([Program and read](#program-and-read)).
 
-## Contents
-
-- [HV-SPGU output and the SER load](#hv-spgu-output-and-the-ser-load)
-- [PG pulse trains](#pg-pulse-trains)
-- [ALWG waveforms](#alwg-waveforms)
-- [Running a train](#running-a-train)
-- [Readings during a train](#readings-during-a-train)
-- [Guard and rules](#guard-and-rules)
-- [Program and read](#program-and-read)
-- [Simulator behaviour](#simulator-behaviour)
-- [Module coverage and bring-up L7](#module-coverage-and-bring-up-l7)
-- [Troubleshooting pulses](#troubleshooting-pulses)
-
 ## HV-SPGU output and the SER load
 
 - Two channels per module (`101`, `102` in slot 1). 50 Ohm output, **no compliance**: 0 to +-40 V into an open

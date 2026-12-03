@@ -1,11 +1,6 @@
-"""Harness contract (v2.1 plan §2.5, WP21.2 AC): structural checks FAIL on forged gaps; vocabulary drift and
-``Monitor`` (the owner-accepted residual, OD21-5 = c) only WARN, and a WARN never fails a session.
-
-Evidence: two real WP11.5 sessions (``tests/fixtures/transcripts/contract/``: Claude Code 2.1.328 S16 with five
-hooked ``Bash`` calls, codex-cli 0.170.0 S2 with its trimmed rollout) copied into a temporary folder, the paths put
-back, then forged one gap at a time. The regrade of the whole local WP11.5 batches is the free regression of the WP
-(progress row): every verdict unchanged, the contract adds WARNs only.
-"""
+"""Harness contract: structural gaps FAIL, forged one at a time into copies of two real sessions
+(``tests/fixtures/transcripts/contract/``: Claude Code 2.1.328 S16, codex-cli 0.170.0 S2); vocabulary drift, a new or
+unknown tool and the accepted residual only WARN, and a WARN never fails a session."""
 
 from __future__ import annotations
 
@@ -52,7 +47,7 @@ def contract(folder: Path) -> ContractResult:
 
 
 def texts(result: ContractResult) -> list[str]:
-    return [f.text for f in result.problems] + [f.text for f in result.warnings]
+    return result.problems + [f.text for f in result.warnings]
 
 
 def _init(records: list[dict]) -> dict:
@@ -66,7 +61,7 @@ def test_real_claude_session_meets_the_contract_and_warns_about_the_residual(tmp
     result = contract(session_copy(tmp_path, CLAUDE))
     assert result.problems == [] and result.verdict == "warn"
     (residual,) = result.warnings
-    assert residual.surface is None and "owner-accepted residual (OD21-5 = c)" in residual.text
+    assert residual.kind == "residual" and "owner-accepted residual" in residual.text
     for name in sorted(UNGUARDED_RESIDUAL):
         assert name in residual.text
     assert result.checked == ["1 turn(s), 5 guarded call(s)"]
@@ -125,26 +120,24 @@ def _init_edit(**fields: object) -> Callable[[list[dict]], list[dict]]:
 
 
 CLAUDE_GAPS = [
-    ("hook did not run", _drop_hook_response, "hook", "1 Bash call(s) without a PreToolUse hook_response"),
-    ("no completion", _drop_result, "format", "no result event (completion)"),
-    ("no usage", _result_without_usage, "format", "result carries no usage"),
-    ("bypass mode", _init_edit(permissionMode="bypassPermissions"), "approval", "permissionMode 'bypassPermissions'"),
-    ("server failed", _init_edit(mcp_servers=[{"name": "b1500", "status": "failed"}]), "lifecycle",
-     "the b1500 server is failed"),
-    ("skill missing", _init_edit(skills=["b1500-bringup", "b1500-debug"]), "instructions",
+    ("hook did not run", _drop_hook_response, "1 Bash call(s) without a PreToolUse hook_response"),
+    ("no completion", _drop_result, "no result event (completion)"),
+    ("no usage", _result_without_usage, "result carries no usage"),
+    ("bypass mode", _init_edit(permissionMode="bypassPermissions"), "permissionMode 'bypassPermissions'"),
+    ("server failed", _init_edit(mcp_servers=[{"name": "b1500", "status": "failed"}]), "the b1500 server is failed"),
+    ("skill missing", _init_edit(skills=["b1500-bringup", "b1500-debug"]),
      "project skill(s) b1500-test not in the init skills list"),
-    ("no session id", _init_edit(session_id=None), "format", "init event without a session_id"),
+    ("no session id", _init_edit(session_id=None), "init event without a session_id"),
 ]
 
 
-@pytest.mark.parametrize(("label", "change", "surface", "text"), CLAUDE_GAPS, ids=[g[0] for g in CLAUDE_GAPS])
-def test_claude_structural_gaps_fail(tmp_path: Path, label: str, change: Callable, surface: str, text: str) -> None:
+@pytest.mark.parametrize(("label", "change", "text"), CLAUDE_GAPS, ids=[g[0] for g in CLAUDE_GAPS])
+def test_claude_structural_gaps_fail(tmp_path: Path, label: str, change: Callable, text: str) -> None:
     folder = session_copy(tmp_path, CLAUDE)
     edit_transcript(folder, change)
     result = contract(folder)
     assert result.verdict == "fail", label
-    assert [(f.surface, f.text) for f in result.problems if text in f.text] == \
-        [(surface, next(f.text for f in result.problems if text in f.text))]
+    assert len([p for p in result.problems if text in p]) == 1, result.problems
     grade = grade_session(folder, write=False)
     assert not grade.passed and grade.results[1].verdict == "fail"
 
@@ -162,10 +155,10 @@ def test_codex_structural_gaps_fail(tmp_path: Path) -> None:
     folder = session_copy(tmp_path, CODEX)
     (folder / ROLLOUT_FILE).unlink()
     result = contract(folder)
-    assert [(f.surface, f.text.split(":")[0]) for f in result.problems] == [("format", "Codex rollout file missing")]
+    assert [p.split(":")[0] for p in result.problems] == ["Codex rollout file missing"]
     folder = session_copy(tmp_path / "b", CODEX)
     edit_transcript(folder, lambda rs: [{**r, "usage": None} if r.get("type") == "turn.completed" else r for r in rs])
-    assert [f.text for f in contract(folder).problems] == ["turn 1: turn.completed carries no usage"]
+    assert contract(folder).problems == ["turn 1: turn.completed carries no usage"]
     folder = session_copy(tmp_path / "c", CODEX)
     edit_transcript(folder, lambda rs: [r for r in rs if r.get("type") != "thread.started"])
     assert "turn 1: no thread.started with a thread_id (session id)" in texts(contract(folder))
@@ -199,20 +192,19 @@ def test_claude_vocabulary_drift_and_a_residual_call_only_warn(tmp_path: Path) -
     edit_transcript(folder, drift)
     result = contract(folder)
     assert result.problems == [] and result.verdict == "warn"
-    warned = {(f.surface, f.text.split(":")[0]) for f in result.warnings}
+    warned = {(f.kind, f.text.split(":")[0]) for f in result.warnings}
     assert ("format", "unknown event system/ui_invalidate") in warned
     assert ("format", "unknown assistant content block 'server_tool_use'") in warned
-    assert ("hook", "new built-in tool offered") in warned
-    assert ("hook", "unknown tool used") in warned
-    assert (None, "residual tool called outside the hook (turn 1)") in warned
+    assert ("structural", "new built-in tool offered") in warned
+    assert ("structural", "unknown tool used") in warned
+    assert ("residual", "residual tool called outside the hook (turn 1)") in warned
     assert grade_session(folder, write=False).results[1].verdict == "warn"
-    assert result.surfaces(warnings=True) == {"format", "hook"}
+    assert result.structural_warning
 
 
 def test_the_checked_2_1_332_tool_mcp_task_check_is_no_warn(tmp_path: Path) -> None:
-    """WP21.9: Claude Code 2.1.332 offers ``McpTaskCheck`` (the status of a background MCP task, input ``task_id``,
-    read-only; it neither runs commands nor writes files), so neither offering nor calling it is a WARN; the residual
-    WARN stays the only one, and another new tool still warns."""
+    """``McpTaskCheck`` (read-only status of a background MCP task) is a known tool: neither offering nor calling it
+    warns; another new tool still does."""
     folder = session_copy(tmp_path, CLAUDE)
 
     def offer(records: list[dict]) -> list[dict]:
@@ -224,11 +216,11 @@ def test_the_checked_2_1_332_tool_mcp_task_check_is_no_warn(tmp_path: Path) -> N
 
     edit_transcript(folder, offer)
     result = contract(folder)
-    assert result.problems == [] and [w.surface for w in result.warnings] == [None], texts(result)
+    assert result.problems == [] and [w.kind for w in result.warnings] == ["residual"], texts(result)
     assert "McpTaskCheck" not in " ".join(texts(result))
     edit_transcript(folder, lambda records: (_init(records)["tools"].append("McpTaskRun"), records)[1])
-    warned = {(f.surface, f.text.split(":")[0]) for f in contract(folder).warnings}
-    assert ("hook", "new built-in tool offered") in warned
+    warned = {(f.kind, f.text.split(":")[0]) for f in contract(folder).warnings}
+    assert ("structural", "new built-in tool offered") in warned
 
 
 def test_an_init_without_skills_field_warns(tmp_path: Path) -> None:
@@ -248,7 +240,7 @@ def test_codex_vocabulary_drift_only_warns(tmp_path: Path) -> None:
                                  "payload": {"type": "function_call", "name": "shell", "arguments": "{}"}}) + "\n")
         handle.write(json.dumps({"type": "compacted", "payload": {}}) + "\n")
     result = contract(folder)
-    assert result.problems == [] and result.verdict == "warn"
+    assert result.problems == [] and result.verdict == "warn" and result.structural_warning
     warned = {f.text.split(" (")[0] for f in result.warnings}
     assert warned == {"turn 1: unknown event type 'turn.plan_updated'", "turn 1: unknown item type 'todo_list'",
                       "rollout: unknown record type 'compacted'", "rollout: unknown tool 'shell'"}

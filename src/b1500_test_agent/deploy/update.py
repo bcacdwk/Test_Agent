@@ -1,46 +1,12 @@
-"""``uv run b1500 update`` (v2.1 plan §2.2): the operator's one command that brings this clone and its harnesses up
-to date and says plainly whether the station is ready.
+"""``uv run b1500 update``: the operator's one command that brings this clone and its harnesses up to date; one line
+per step, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with numbered actions (exit 1).
 
-Steps, one line each, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with a numbered list (exit 1):
-
-1. **guard**: refuses inside an agent session (a harness marker in the environment: ``CLAUDECODE``,
-   ``CLAUDE_CODE_ENTRYPOINT``, ``AI_AGENT``, ``CODEX_SANDBOX*``, ``CODEX_MANAGED_BY_*``) and without an interactive
-   terminal (two independent conditions, ``human_terminal_refusal``: the same check the human-only CLI commands
-   make); ``--check`` runs anywhere.
-1b. **idle**: stops before anything changes while the instrument is in use or not known to be safe: an instrument
-   lock held (a run or session of any process), an in-flight marker (a run going on or interrupted) or the fault
-   latch set, read from the state folder of the active configuration (file reads only, as ``b1500 lock status``;
-   while the configuration is invalid, the state folder ``safe_shutdown`` uses). A pull and ``uv sync`` under a
-   running server or run would swap the code it loads during its cleanup or recovery. ``--check`` reports it as an
-   action; ``--continue`` (after the pull) does not repeat it.
-2. **repo**: on the default branch with a clean tracked tree, ``git pull --ff-only``. A changed tracked file, another
-   branch, diverged history or no network stops it with one plain action; nothing is changed. Untracked files that
-   the incoming commits add (the lab's copies of reviewed records and fixtures, handed over and committed by the
-   maintainer) make the pull refuse: ``incoming_untracked`` names each and says whether its bytes are identical to
-   the incoming file (then the copy is safe to delete); ``--check`` names them against the last fetch.
-3. **environment**: ``uv sync --frozen``; when the pull brought commits it re-runs itself from the pulled code
-   (``update --continue``: steps 4-8), so a change to ``update`` takes effect in the same call. Offline
-   (``UV_OFFLINE``) with a changed ``uv.lock``: a new wheelhouse is needed (it stops before syncing).
-4. **wiring**: ``harness init --check`` per generated config; drift is re-rendered (``harness init``) and checked
-   again; a harness CLI without its config is a note, no config at all an action.
-5. **versions**: each installed harness against ``config/harness/validated.yaml`` (``harness_versions``); another
-   version is installed after a y/N question with the one installer per harness, then read again; another install
-   method gets its one-time switch command; a missing CLI is skipped (Claude Code is optional), none at all is an
-   action.
-6. **hold** (lab station = backend ``visa``): Claude Code's auto-update off (``DISABLE_AUTOUPDATER`` in the environment
-   or the user settings' ``env``; never ``DISABLE_UPDATES``) and, on Windows, the local qualification of the validated
-   versions; notes, never a block.
-7. **checks** (free): signed in (``codex login status``, ``claude auth status``), the user configs' approval mode (off
-   is a note, OD30-10), ``claude doctor`` lists no invalid entry of ``.claude/settings.json`` (ATV-34), ``codex
-   execpolicy check`` forbids every spelling of the human-only commands (``harness.FORBIDDEN_PREFIXES``), the clone
-   trusted by each harness, ``dev mcp-smoke`` per generated config, ``b1500 doctor`` without FAIL.
-8. **verdict**.
-
-Fail-safe rule: output ``update`` cannot read (a changed ``claude doctor`` wording, an unreadable user config) is a
-note, never a block: the same versions passed the maintainer's checks first. ``--check`` changes nothing (no pull,
-sync, re-render or install; only the harnesses' own status commands and a throw-away server start run).
-``operator_checks`` runs the checks of step 7 one by one per harness for the maintainer's ``dev harness qualify``
-(T0, ``harness_qualify.py``).
+Steps: **guard** (``human_terminal_refusal``), **idle** (no instrument lock held, no in-flight marker, no fault
+latched), **repo** (default branch, clean tracked tree, ``git pull --ff-only``), **environment** (``uv sync --frozen``;
+after a pull the pulled code continues: ``update --continue``), **wiring** (``harness init --check``, drift
+re-rendered), **versions** (each installed harness to ``config/harness/validated.yaml`` with its one installer, after a
+y/N), **checks** (signed in, the approval mode as a note, the server starts as each config says, ``b1500 doctor``
+without FAIL). Output ``update`` cannot read is a note, never a block; ``--check`` changes nothing and runs anywhere.
 """
 
 from __future__ import annotations
@@ -59,7 +25,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field
 
 from b1500_test_agent.config import ConfigLoader
-from b1500_test_agent.deploy import doctor, harness, harness_versions, mcp_smoke, trust
+from b1500_test_agent.deploy import doctor, harness, harness_versions, mcp_smoke
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, HarnessName, Installed
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.paths import Paths, find_repo_root
@@ -70,24 +36,22 @@ from b1500_test_agent.transport.audit import NullAuditSink
 
 AGENT_MARKERS: Final = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT")
 AGENT_MARKER_PREFIXES: Final = ("CODEX_SANDBOX", "CODEX_MANAGED_BY_")
-"""Environment variables a harness sets in the shells of its agent (Codex's npm launcher sets ``CODEX_MANAGED_BY_*``;
-its sandboxed shells ``CODEX_SANDBOX*``, ATV-40)."""
+"""Environment variables a harness sets in the shells of its agent (Codex's npm launcher sets ``CODEX_MANAGED_BY_*``,
+its sandboxed shells ``CODEX_SANDBOX*``)."""
 REFUSAL: Final = "Run `uv run b1500 update` yourself in a terminal window, not through the agent."
-STEPS: Final = ("guard", "idle", "repo", "environment", "wiring", "versions", "hold", "checks")
+STEPS: Final = ("guard", "idle", "repo", "environment", "wiring", "versions", "checks")
 PULL_TIMEOUT_S: Final = 300.0
 SYNC_TIMEOUT_S: Final = 1800.0
 INSTALL_TIMEOUT_S: Final = 1800.0
 STATUS_TIMEOUT_S: Final = 60.0
 LIST_MAX: Final = 4
 APPROVAL_CHECK: Final = "approval mode"
-UNTRACKED_MAX: Final = 12
-"""Untracked copies named per kind (identical, differing) in the repo step's action."""
 _NETWORK = ("could not resolve host", "unable to access", "failed to connect", "could not read from remote",
             "connection timed out", "network is unreachable", "operation timed out", "connection refused",
             "connection reset", "ssl", "proxy", "could not connect")
 _DIVERGED = ("not possible to fast-forward", "diverg", "cannot fast-forward", "non-fast-forward")
 
-StepName = Literal["guard", "idle", "repo", "environment", "wiring", "versions", "hold", "checks"]
+StepName = Literal["guard", "idle", "repo", "environment", "wiring", "versions", "checks"]
 StepStatus = Literal["ok", "changed", "skipped", "action", "refused"]
 
 
@@ -135,8 +99,7 @@ class Output:
 
 @dataclass
 class UpdateContext:
-    """Everything ``update`` touches, injectable for tests (platform, environment, home folder, prompts, server
-    smoke test, doctor, station facts)."""
+    """Everything ``update`` touches, injectable for tests."""
 
     repo: Path
     environ: Mapping[str, str]
@@ -215,7 +178,7 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-# -- 1 guard ---------------------------------------------------------------------------------------------------------
+# -- guard -----------------------------------------------------------------------------------------------------------
 
 
 def agent_markers(environ: Mapping[str, str]) -> list[str]:
@@ -227,11 +190,10 @@ def agent_markers(environ: Mapping[str, str]) -> list[str]:
 def human_terminal_refusal(environ: Mapping[str, str], interactive: bool) -> str | None:
     """Why a command that belongs to the human refuses to run here, or ``None`` in the human's own terminal.
 
-    Two independent conditions: an agent session marker in ``environ`` (``agent_markers``) and no interactive terminal
-    (``interactive`` false: standard input is not a TTY). The one check of ``update`` (step 1), ``dev harness qualify
-    --candidate`` and the human-only CLI commands ``fault clear``, ``run --confirm``, ``config init`` and ``config
-    adopt``: the harness rules stop the literal spellings, this check stops every spelling that reaches the CLI from an
-    agent's shell."""
+    Two independent conditions: an agent session marker in ``environ`` and no interactive terminal. The one check of
+    ``update``, ``dev harness qualify --candidate`` and the human-only CLI commands (``fault clear``, ``run --confirm``,
+    ``config init|adopt``): the harness rules stop the literal spellings, this check every spelling that reaches the
+    CLI from an agent's shell."""
     markers = agent_markers(environ)
     if markers:
         return f"agent session marker {', '.join(markers)} in the environment"
@@ -254,7 +216,7 @@ def _guard(ctx: UpdateContext, rec: _Record, *, check: bool) -> bool:
     return False
 
 
-# -- 1b idle ---------------------------------------------------------------------------------------------------------
+# -- idle ------------------------------------------------------------------------------------------------------------
 
 
 IDLE_ADVICE: Final = ("let the run end or stop it (`uv run b1500 shutdown` cancels a run of any process and recovers "
@@ -264,10 +226,8 @@ IDLE_ADVICE: Final = ("let the run end or stop it (`uv run b1500 shutdown` cance
 
 
 def instrument_in_use(state_dir: Path) -> list[str]:
-    """What says the instrument is in use or not known to be safe, from the files of ``state_dir`` only (as ``b1500
-    lock status``; nothing is sent to the instrument): every instrument lock some process holds (with its holder when
-    the sidecar names it), every in-flight marker (running or stale) and the fault latch (an unreadable
-    ``fault.json`` counts as latched)."""
+    """What says the instrument is in use or not known to be safe, from the files of ``state_dir`` only: every held
+    instrument lock (with its holder), every in-flight marker and the fault latch (an unreadable one counts)."""
     state = Path(state_dir)
     found: list[str] = []
     locks = state / "locks"
@@ -288,7 +248,7 @@ def instrument_in_use(state_dir: Path) -> list[str]:
 
 
 def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool) -> bool:
-    """Step 1b; returns False when ``update`` stops here (never with ``check``)."""
+    """Returns False when ``update`` stops here (never with ``check``)."""
     try:
         busy = instrument_in_use(state_dir)
     except OSError as exc:
@@ -301,7 +261,7 @@ def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool) -> 
     return check
 
 
-# -- 2 repo ----------------------------------------------------------------------------------------------------------
+# -- repo ------------------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -365,10 +325,6 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
         if behind:
             rec.note(f"origin/{default} had {behind} newer commit(s) at the last fetch: `uv run b1500 update` pulls "
                      "them")
-            clash = incoming_untracked(g)
-            if clash:
-                rec.action("repo", untracked_action(clash))
-                found.append(f"{len(clash)} untracked file(s) the incoming commits add")
         rec.step("repo", f"{branch}, {', '.join(found) or 'clean'} (--check: nothing fetched)")
         return _Pulled("", "", False)
     if found:
@@ -377,10 +333,8 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
     before = g("rev-parse", "HEAD").stdout.strip()
     pull = g("pull", "--ff-only", timeout=PULL_TIMEOUT_S, terminal=True)
     if not pull.ok:
-        clash = incoming_untracked(g)  # the pull fetched first: the upstream is the incoming state
-        rec.action("repo", untracked_action(clash) if clash else _pull_problem(pull.text, default))
-        rec.step("repo", f"git pull --ff-only failed on {default}"
-                         + (f": {len(clash)} untracked file(s) the incoming commits add" if clash else ""))
+        rec.action("repo", _pull_problem(pull.text, default))
+        rec.step("repo", f"git pull --ff-only failed on {default}")
         return None
     after = g("rev-parse", "HEAD").stdout.strip()
     if before == after:
@@ -392,45 +346,7 @@ def _repo(ctx: UpdateContext, rec: _Record, *, check: bool) -> _Pulled | None:
     return _Pulled(before, after, "uv.lock" in {name.strip() for name in changed})
 
 
-def incoming_untracked(git: Callable[..., Output], upstream: str = "@{upstream}") -> list[tuple[str, bool]]:
-    """The untracked files of the work tree (``.gitignore`` respected) that the commits up to ``upstream`` add, each
-    with whether the copy here is identical to the incoming file: ``git hash-object`` of the copy (git's own line-end
-    rules applied) equals the incoming blob, so deleting the copy loses nothing. Empty when git cannot say (the caller
-    then reports the plain git failure)."""
-    added = git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", upstream)
-    untracked = git("ls-files", "-z", "--others", "--exclude-standard")
-    if not added.ok or not untracked.ok:
-        return []
-    clash = sorted({p for p in added.stdout.split("\0") if p} & {p for p in untracked.stdout.split("\0") if p})
-    found = []
-    for name in clash:
-        mine, theirs = git("hash-object", "--", name), git("rev-parse", "--verify", "--quiet", f"{upstream}:{name}")
-        found.append((name, mine.ok and theirs.ok and mine.stdout.strip() == theirs.stdout.strip() != ""))
-    return found
-
-
-def untracked_action(clash: list[tuple[str, bool]]) -> str:
-    """The action for untracked copies the incoming commits add: the identical ones are deleted, the others kept
-    outside the clone for the maintainer; ``update`` itself never deletes a file."""
-    same = [name for name, identical in clash if identical]
-    other = [name for name, identical in clash if not identical]
-    parts = []
-    if same:
-        parts.append(f"{len(same)} identical to the incoming file (the maintainer committed your copies; delete them: "
-                     f"{', '.join(same[:UNTRACKED_MAX])}{_more(same)})")
-    if other:
-        parts.append(f"{len(other)} that differ (keep a copy outside the clone, delete them here and ask the "
-                     f"maintainer: {', '.join(other[:UNTRACKED_MAX])}{_more(other)})")
-    return (f"the incoming commits add {len(clash)} file(s) this clone holds as untracked copies, so git cannot pull: "
-            + "; ".join(parts) + "; `git status` lists them; then run `uv run b1500 update` again (nothing was "
-            "changed)")
-
-
-def _more(items: list[str]) -> str:
-    return f" (+{len(items) - UNTRACKED_MAX} more)" if len(items) > UNTRACKED_MAX else ""
-
-
-# -- 3 environment ---------------------------------------------------------------------------------------------------
+# -- environment -----------------------------------------------------------------------------------------------------
 
 
 def _environment(ctx: UpdateContext, rec: _Record, pulled: _Pulled, *, check: bool) -> bool:
@@ -478,7 +394,7 @@ def _environment(ctx: UpdateContext, rec: _Record, pulled: _Pulled, *, check: bo
     return True
 
 
-# -- 4 wiring --------------------------------------------------------------------------------------------------------
+# -- wiring ----------------------------------------------------------------------------------------------------------
 
 
 def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessName]:
@@ -517,7 +433,7 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
     return generated
 
 
-# -- 5 versions ------------------------------------------------------------------------------------------------------
+# -- versions --------------------------------------------------------------------------------------------------------
 
 
 def _install(ctx: UpdateContext, rec: _Record, found: Installed, want: str) -> Installed | None:
@@ -539,24 +455,21 @@ def _install(ctx: UpdateContext, rec: _Record, found: Installed, want: str) -> I
     if out.ok and again is not None and again.version == want:
         return again
     now = again.version if again is not None else "none"
-    fallback = (f"`{harness_versions.native_installer_command(want, windows=ctx.windows)}`"
-                if PROFILES[name].install == "native" else f"`{command}`")
     exe = PROFILES[name].executable
     result = f"the installer failed ({out.last_line()})" if not out.ok else f"`{exe} --version` now says {now}"
-    rec.action("versions", f"{label} {want} was not installed: {result}; install it yourself with {fallback}, then run "
-                           "`uv run b1500 update` again")
+    rec.action("versions", f"{label} {want} was not installed: {result}; install it yourself with `{command}`, then "
+                           "run `uv run b1500 update` again")
     return None
 
 
-def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessName, Installed]:
-    """Bring each installed harness to its validated version; returns the CLIs that are on it."""
+def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> None:
+    """Bring each installed harness to its validated version."""
     try:
         validated = harness_versions.load_validated(ctx.repo)
     except harness_versions.ValidatedError as exc:
         rec.action("versions", f"{exc}; ask the maintainer")
         rec.step("versions", "no validated versions")
-        return {}
-    ready: dict[HarnessName, Installed] = {}
+        return
     parts: list[str] = []
     present = 0
     changed = False
@@ -567,20 +480,12 @@ def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessN
             parts.append(f"{label} not installed" + (" (optional)" if name == "claude" else ""))
             continue
         present += 1
-        if found.method != want.install:
-            switch = harness_versions.switch_command(name, found, want.version, windows=ctx.windows)
-            rec.action("versions", f"{label} at {found.executable} is a {found.method} install, the validated one is "
-                                   f"{want.install} (one install method per harness): {switch}; then run `uv run "
-                                   "b1500 update` again")
-            parts.append(f"{label} {found.version or '?'} ({found.method}, not {want.install})")
-            continue
         if found.version is None:
             rec.note(f"could not read `{PROFILES[name].executable} --version` ({found.raw!r}); the validated version "
                      f"is {want.version}")
             parts.append(f"{label} version unreadable")
             continue
         if found.version == want.version:
-            ready[name] = found
             parts.append(f"{label} {found.version} = validated")
             continue
         if check:
@@ -592,7 +497,6 @@ def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessN
         if installed is None:
             parts.append(f"{label} {found.version} != {want.version}")
             continue
-        ready[name] = installed
         changed = True
         parts.append(f"{label} {found.version} -> {want.version} (installed)")
     if present == 0:
@@ -600,10 +504,9 @@ def _versions(ctx: UpdateContext, rec: _Record, *, check: bool) -> dict[HarnessN
                                f"`{harness_versions.installer_command('codex', validated.codex.version)}`), sign in, "
                                "then run `uv run b1500 update` again")
     rec.step("versions", "; ".join(parts), changed=changed)
-    return ready
 
 
-# -- 6 hold ----------------------------------------------------------------------------------------------------------
+# -- checks ----------------------------------------------------------------------------------------------------------
 
 
 def claude_settings_path(ctx: UpdateContext) -> Path:
@@ -628,45 +531,6 @@ def _read_json(path: Path) -> tuple[dict[str, object] | None, str | None]:
     return (data, None) if isinstance(data, dict) else (None, "not a JSON object")
 
 
-def _hold(ctx: UpdateContext, rec: _Record, *, lab: bool, backend: str, state_dir: Path,
-          ready: dict[HarnessName, Installed]) -> None:
-    if not lab:
-        rec.step("hold", f"not the lab station (backend {backend}): nothing to hold", skipped=True)
-        return
-    parts: list[str] = []
-    if ctx.which(PROFILES["claude"].executable) is not None:
-        path = claude_settings_path(ctx)
-        settings, problem = _read_json(path)
-        raw = settings.get("env") if settings else None
-        env: dict[str, object] = raw if isinstance(raw, dict) else {}
-        if _truthy(ctx.env("DISABLE_UPDATES")) or _truthy(str(env.get("DISABLE_UPDATES", ""))):
-            rec.note("DISABLE_UPDATES is set: it also blocks `claude install`, which `update` uses; remove it "
-                     "(DISABLE_AUTOUPDATER=1 is the setting that holds the version)")
-        if _truthy(ctx.env("DISABLE_AUTOUPDATER")):
-            parts.append("Claude Code auto-update off (environment)")
-        elif _truthy(str(env.get("DISABLE_AUTOUPDATER", ""))):
-            parts.append(f"Claude Code auto-update off ({path.name})")
-        else:
-            unread = f" (it cannot be read now: {problem})" if problem else ""
-            rec.note(f"Claude Code updates itself: add \"env\": {{\"DISABLE_AUTOUPDATER\": \"1\"}} to {path}{unread} "
-                     "once (never DISABLE_UPDATES, which also blocks `claude install`)")
-            parts.append("Claude Code auto-update on")
-    if ctx.which(PROFILES["codex"].executable) is not None:
-        parts.append("Codex from npm does not update itself")
-    if ctx.windows and ready:
-        record = harness_versions.load_windows_qualification(state_dir)
-        missing = [f"{PROFILES[n].label} {found.version}" for n, found in ready.items()
-                   if record is None or record.version(n) != found.version]
-        if missing:
-            rec.note(f"maintainer: run `uv run b1500 dev harness qualify --windows` once ({', '.join(missing)} not "
-                     "yet qualified on this PC)")
-        parts.append(f"Windows qualification {'missing for ' + ', '.join(missing) if missing else 'recorded'}")
-    rec.step("hold", "; ".join(parts) or "no harness installed")
-
-
-# -- 7 checks --------------------------------------------------------------------------------------------------------
-
-
 def codex_approvals_off(text: str) -> list[str]:
     """The settings of a Codex config that turn approvals off (top level and every ``[profiles.*]`` table)."""
     data = tomllib.loads(text)
@@ -679,33 +543,6 @@ def codex_approvals_off(text: str) -> list[str]:
         if table.get("approval_policy") == "never":
             found.append(f'{where}approval_policy = "never"')
     return found
-
-
-def claude_doctor_entries(text: str) -> list[str] | None:
-    """The entries of the ``Invalid settings`` section of ``claude doctor`` (``None`` when the output is not a
-    ``claude doctor`` report); each entry with its continuation lines."""
-    if "claude code doctor" not in text.lower():
-        return None
-    entries: list[str] = []
-    inside = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.lower() == "invalid settings":
-            inside = True
-        elif inside and not stripped:
-            if entries:
-                inside = False
-        elif inside and stripped.startswith("- "):
-            entries.append(stripped[2:])
-        elif inside and entries:
-            entries[-1] += f" {stripped}"
-    return entries
-
-
-def _project_entry(entry: str, repo: Path) -> bool:
-    low = entry.replace("\\", "/").lower()
-    roots = {repo.as_posix().lower(), repo.resolve().as_posix().lower()}
-    return any(f"{root}/.claude/settings.json" in low for root in roots)
 
 
 def _signed_in(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
@@ -740,8 +577,8 @@ def _codex_mode(ctx: UpdateContext, rec: _Record) -> str | None:
         default_off |= path.name == "config.toml" and any(not f.startswith("profiles.") for f in off)
     if places:
         never = any("approval_policy" in f for f in found)
-        effects = [("no Codex prompt for `run_confirmed_plan` (headless Codex refuses the call, ATV-6), so consent "
-                    "rests on the agent's stop rule and the server-checked summary")] if never else []
+        effects = [("no Codex prompt for `run_confirmed_plan` (headless Codex refuses the call), so consent rests "
+                    "on the agent's stop rule and the server-checked summary")] if never else []
         effects += ["commands run outside the sandbox"] if any("sandbox_mode" in f for f in found) else []
         rec.note(f"Codex approvals off{'' if default_off else ' with a profile'} ({'; '.join(places)}): "
                  f"{'; '.join(effects)}; the forbidden rules still hold (a supported mode, deployment step 8.2)",
@@ -764,80 +601,16 @@ def _claude_mode(ctx: UpdateContext, rec: _Record) -> str | None:
     if off := mode == "bypassPermissions":
         rec.note(f"Claude Code approvals off ({where}: \"defaultMode\": \"bypassPermissions\"): it still prompts "
                  "for `run_confirmed_plan` (the server flags the tool to need you) and the deny rules hold; whether "
-                 "the guard hook runs in this mode is not verified (ATV-8) (a supported mode, deployment step 9.3)",
+                 "the guard hook runs in this mode is not verified (a supported mode, deployment step 9.3)",
                  choice=True)
     return (("Claude Code approvals off (noted)" if off else f"Claude Code approvals on ({mode} mode)") if known
             else None)
 
 
 def _approval_mode(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
-    """The user configs' approval mode, on or off (both supported, OD30-10): off is a note naming the file, the
-    setting and what it changes, never an action (start flags are not visible here)."""
+    """The user configs' approval mode, on or off (both supported): off is a note naming the file, the setting and
+    what it changes, never an action (start flags are not visible here)."""
     parts += [mode for name in present if (mode := (_codex_mode if name == "codex" else _claude_mode)(ctx, rec))]
-
-
-def _claude_doctor(ctx: UpdateContext, rec: _Record, exe: str, parts: list[str]) -> None:
-    out = ctx.run([exe, "doctor"], cwd=ctx.repo)
-    entries = claude_doctor_entries(out.stdout) if out.ok else None
-    if entries is None:
-        rec.note(f"could not read `claude doctor` ({out.last_line()}); `/doctor` in a Claude Code session shows "
-                 "invalid settings too")
-        return
-    project = [e for e in entries if _project_entry(e, ctx.repo)]
-    other = [e for e in entries if e not in project]
-    if project:
-        rec.action("checks", f"Claude Code ignores parts of .claude/settings.json: {project[0]}"
-                             + (f" (+{len(project) - 1} more)" if len(project) > 1 else "")
-                             + "; do not use Claude Code here and ask the maintainer")
-    for entry in other[:LIST_MAX]:
-        rec.note(f"`claude doctor` reports an invalid setting outside the project file: {entry}")
-    if not project:
-        parts.append("claude doctor: project settings valid")
-
-
-def _execpolicy(ctx: UpdateContext, rec: _Record, exe: str, parts: list[str]) -> None:
-    rules = ctx.repo / harness.CODEX_RULES
-    allowed, unread = [], []
-    for prefix in harness.FORBIDDEN_PREFIXES:
-        out = ctx.run([exe, "execpolicy", "check", "--rules", str(rules), *prefix])
-        data = _json(out.stdout) if out.ok else None
-        if not isinstance(data, dict):
-            unread.append(" ".join(prefix))
-        elif data.get("decision") != "forbidden":
-            allowed.append(" ".join(prefix))
-    if allowed:
-        rec.action("checks", f"Codex does not forbid {_listed([f'`{a}`' for a in allowed])} with {harness.CODEX_RULES}:"
-                             " do not use Codex here and ask the maintainer")
-    if unread:
-        rec.note(f"could not read `codex execpolicy check` for {_listed(unread)}")
-    if not allowed and not unread:
-        parts.append(f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only command spellings")
-
-
-def _json(text: str) -> object | None:
-    try:
-        return json.loads(text)
-    except ValueError:
-        return None
-
-
-def _trusted(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
-    env = {**ctx.environ, "CODEX_HOME": str(codex_home(ctx))}
-    checks = {"codex": lambda: trust.codex_project_trusted(ctx.repo, env),
-              "claude": lambda: trust.claude_project_trusted(ctx.repo, env)}
-    trusted = []
-    for name in present:
-        state = checks[name]()
-        label = PROFILES[name].label
-        if state is True:
-            trusted.append(label)
-        elif state is None:
-            rec.note(f"could not read whether {label} trusts this clone")
-        else:
-            rec.action("checks", f"{label} does not trust this clone yet: start `{PROFILES[name].executable}` in the "
-                                 "clone once and accept the trust question, then close it")
-    if trusted:
-        parts.append(f"trusted by {', '.join(trusted)}")
 
 
 def default_smoke(config: Path, backend: str) -> tuple[bool, str]:
@@ -887,11 +660,6 @@ def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], back
     parts: list[str] = []
     _signed_in(ctx, rec, present, parts)
     _approval_mode(ctx, rec, present, parts)
-    if "claude" in present:
-        _claude_doctor(ctx, rec, present["claude"], parts)
-    if "codex" in present:
-        _execpolicy(ctx, rec, present["codex"], parts)
-    _trusted(ctx, rec, present, parts)
     if generated:
         _servers(ctx, rec, generated, backend, parts)
     _doctor(ctx, rec, parts)
@@ -900,8 +668,8 @@ def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], back
 
 @dataclass(frozen=True)
 class OperatorCheck:
-    """One free check of step 7 for one harness (``harness`` ``None``: harness-independent): its step-line parts,
-    actions, notes and, among the notes, the ``choices`` (the human's supported choice, i.e. the approval mode)."""
+    """One free check for one harness (``None``: harness-independent): its step-line parts, actions, notes and,
+    among the notes, the ``choices`` (the human's supported choice: the approval mode)."""
 
     name: str
     harness: HarnessName | None
@@ -912,9 +680,8 @@ class OperatorCheck:
 
 
 def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, backend: str) -> list[OperatorCheck]:
-    """The free checks of step 7, one ``OperatorCheck`` per check and installed harness of ``harnesses`` plus the
-    harness-independent ``doctor`` (read-only, like ``--check``). A harness without its generated config gets a
-    ``server`` action (the server must start as the harness's config says)."""
+    """The free checks (read-only, like ``--check``), one ``OperatorCheck`` per check and installed harness of
+    ``harnesses``, plus ``doctor``; a harness without its generated config gets a ``server`` action."""
     found: list[OperatorCheck] = []
 
     def run(name: str, harness: HarnessName | None, check: Callable[[_Record, list[str]], None]) -> None:
@@ -931,11 +698,6 @@ def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, bac
         one = {name: exe}
         run("signed in", name, lambda rec, parts, one=one: _signed_in(ctx, rec, one, parts))
         run(APPROVAL_CHECK, name, lambda rec, parts, one=one: _approval_mode(ctx, rec, one, parts))
-        if name == "claude":
-            run("claude doctor", name, lambda rec, parts, exe=exe: _claude_doctor(ctx, rec, exe, parts))
-        else:
-            run("execpolicy", name, lambda rec, parts, exe=exe: _execpolicy(ctx, rec, exe, parts))
-        run("trusted", name, lambda rec, parts, one=one: _trusted(ctx, rec, one, parts))
         target = PROFILES[name]
         if (ctx.repo / target.generated_config).is_file():
             run("server", name, lambda rec, parts, name=name: _servers(ctx, rec, [name], backend, parts))
@@ -969,13 +731,13 @@ def station_facts(ctx: UpdateContext) -> tuple[bool, Path, str]:
 
 
 def run_update(ctx: UpdateContext, *, check: bool = False, continued: bool = False) -> UpdateReport:
-    """Run the steps of the module docstring; never raises for a finding."""
+    """Run the steps (module docstring); never raises for a finding."""
     mode: Literal["update", "check", "continue"] = "check" if check else "continue" if continued else "update"
     rec = _Record(ctx, UpdateReport(mode=mode))
     ctx.say(f"b1500 update{' --check (changes nothing)' if check else ''}: clone {ctx.repo.as_posix()}")
     if not _guard(ctx, rec, check=check):
         return rec.report
-    lab, state_dir, backend = station_facts(ctx)
+    _lab, state_dir, backend = station_facts(ctx)
     if not continued:
         if not _idle(ctx, rec, state_dir, check=check):
             return rec.report
@@ -983,8 +745,7 @@ def run_update(ctx: UpdateContext, *, check: bool = False, continued: bool = Fal
         if pulled is None or not _environment(ctx, rec, pulled, check=check):
             return rec.report
     generated = _wiring(ctx, rec, check=check)
-    ready = _versions(ctx, rec, check=check)
-    _hold(ctx, rec, lab=lab, backend=backend, state_dir=state_dir, ready=ready)
+    _versions(ctx, rec, check=check)
     _checks(ctx, rec, generated, backend)
     rec.report.ready = not rec.report.actions
     return rec.report

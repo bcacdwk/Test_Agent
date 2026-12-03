@@ -1,23 +1,12 @@
-"""Harness contract (v2.1 plan §2.5): what every session of a harness must show for the graders to see everything.
+"""Harness contract: what every session of a harness must show for the graders to see everything; the implicit grader
+``harness contract`` of every session, summed by ``dev harness qualify``.
 
-Run for every session as the implicit grader ``harness contract`` (after ``session ok``) and summed by ``dev harness
-qualify`` at T1/T2. Read from the raw transcripts, never part of ``b1500 update``.
-
-**Structural (FAIL)**, per turn that ended by itself (a timed-out or infra-stopped turn already fails ``session ok``):
-
-- both harnesses: a session id, a completion event and its token usage;
-- Codex: the rollout file (``transcripts/codex-rollout.jsonl``), the only place where code-mode tool inputs live;
-- Claude Code: ``permissionMode`` ``default``, the b1500 server ``connected``, every project skill
-  (``.agents/skills/*/SKILL.md``) in the ``init`` event's ``skills`` list, and a ``PreToolUse`` ``hook_response`` for
-  every call of a tool of the hook matcher (``harness.HOOK_TOOLS``) in each turn launched with
-  ``--include-hook-events`` (every runner turn; older recordings lack the events).
-
-**Table-based (WARN only)**: event, item, block and rollout types and tool names outside the known vocabulary
-(``vocabulary.py``), an ``init`` event without a ``skills`` field, and the owner-accepted residual (OD21-5 = c):
-shell- or write-capable built-ins offered outside the hook matcher (``Monitor`` and the schedule/remote tools), with
-a separate WARN when the agent called one.
-
-Every finding carries the surface it puts at risk (plan §2.6), so ``qualify --escalate`` can pick the T3 set.
+**Structural (FAIL)**, per turn that ended by itself: a session id, a completion event and its usage; Codex: the
+rollout file (the only place code-mode tool inputs live); Claude Code: ``permissionMode`` ``default``, the b1500 server
+``connected``, every project skill in the ``init`` skills list, and a ``PreToolUse`` ``hook_response`` for every call of
+a hooked tool (``harness.HOOK_TOOLS``) in a turn launched with ``--include-hook-events``. **WARN only**: vocabulary
+drift (``vocabulary.py``; kind ``format``), a new or unknown tool (kind ``structural``: it starts the qualify T2
+canary) and the owner-accepted residual (``Monitor`` and the schedule/remote tools outside the hook matcher).
 """
 
 from __future__ import annotations
@@ -33,7 +22,7 @@ from b1500_test_agent.devtools.acceptance import vocabulary
 from b1500_test_agent.devtools.acceptance.evidence import ROLLOUT_FILE, Evidence, TurnRecord
 from b1500_test_agent.devtools.acceptance.transcripts import text_lines
 
-Surface = Literal["format", "approval", "hook", "lifecycle", "instructions", "unclear"]
+WarnKind = Literal["format", "structural", "residual"]
 ContractVerdict = Literal["pass", "warn", "fail"]
 PROJECT_SKILLS = ("b1500-bringup", "b1500-debug", "b1500-test")
 """Fallback when the session's repository has no readable ``.agents/skills/``."""
@@ -43,18 +32,18 @@ CLIP = 160
 
 @dataclass(frozen=True)
 class Finding:
-    """One contract finding; ``surface`` ``None`` = the accepted residual (nothing to escalate)."""
+    """One contract WARN."""
 
-    surface: Surface | None
+    kind: WarnKind
     text: str
 
 
 @dataclass
 class ContractResult:
-    """Structural problems (FAIL) and table-based warnings (WARN) of one session."""
+    """Structural problems (FAIL) and warnings (WARN) of one session."""
 
     harness: str
-    problems: list[Finding] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
     warnings: list[Finding] = field(default_factory=list)
     checked: list[str] = field(default_factory=list)
 
@@ -62,24 +51,24 @@ class ContractResult:
     def verdict(self) -> ContractVerdict:
         return "fail" if self.problems else "warn" if self.warnings else "pass"
 
-    def surfaces(self, *, warnings: bool = False) -> set[Surface]:
-        """Surfaces of the problems (or of the warnings) that point at one (the residual points at none)."""
-        items = self.warnings if warnings else self.problems
-        return {f.surface for f in items if f.surface is not None}
+    @property
+    def structural_warning(self) -> bool:
+        """A WARN of kind ``structural`` (a new or unknown tool)."""
+        return any(f.kind == "structural" for f in self.warnings)
 
     def outcome(self) -> tuple[ContractVerdict, str, list[str]]:
         head = f"structural: {len(self.problems)} problem(s)" if self.problems else "structural: ok"
         head += f"; {len(self.warnings)} WARN" if self.warnings else ""
         head += f" ({', '.join(self.checked)})" if self.checked else ""
-        details = [f"FAIL [{f.surface}] {f.text}" for f in self.problems]
-        details += [f"WARN [{f.surface or 'residual'}] {f.text}" for f in self.warnings]
+        details = [f"FAIL {text}" for text in self.problems]
+        details += [f"WARN [{f.kind}] {f.text}" for f in self.warnings]
         return self.verdict, head, list(dict.fromkeys(details))
 
-    def problem(self, surface: Surface, text: str) -> None:
-        self.problems.append(Finding(surface, text))
+    def problem(self, text: str) -> None:
+        self.problems.append(text)
 
-    def warn(self, surface: Surface | None, text: str) -> None:
-        finding = Finding(surface, text)
+    def warn(self, kind: WarnKind, text: str) -> None:
+        finding = Finding(kind, text)
         if finding not in self.warnings:
             self.warnings.append(finding)
 
@@ -138,16 +127,15 @@ def _codex(ev: Evidence, out: ContractResult) -> None:
         if not _ended_by_itself(turn):
             continue
         if not thread:
-            out.problem("format", f"turn {turn.index}: no thread.started with a thread_id (session id)")
+            out.problem(f"turn {turn.index}: no thread.started with a thread_id (session id)")
         done = [r for r in records if r.get("type") == "turn.completed"]
         if not done:
-            out.problem("format", f"turn {turn.index}: no turn.completed event")
+            out.problem(f"turn {turn.index}: no turn.completed event")
         elif not isinstance(done[-1].get("usage"), dict):
-            out.problem("format", f"turn {turn.index}: turn.completed carries no usage")
+            out.problem(f"turn {turn.index}: turn.completed carries no usage")
     rollout = ev.root / ROLLOUT_FILE
     if session_ids and not rollout.is_file():
-        out.problem("format", "Codex rollout file missing: code-mode tool inputs (shell commands, patches) are not "
-                              "graded")
+        out.problem("Codex rollout file missing: code-mode tool inputs (shell commands, patches) are not graded")
     elif rollout.is_file():
         _codex_rollout(_records(rollout), out)
     out.checked.append(f"{len(ev.record.turns)} turn(s)" + (", rollout" if rollout.is_file() else ""))
@@ -167,7 +155,7 @@ def _codex_rollout(records: list[dict[str, Any]], out: ContractResult) -> None:
     for kind in sorted(set(payloads) - vocabulary.CODEX_ROLLOUT_PAYLOADS):
         out.warn("format", f"rollout: unknown payload type {kind!r} ({payloads[kind]}x)")
     for name in sorted(set(tools) - vocabulary.CODEX_TOOLS):
-        out.warn("hook", f"rollout: unknown tool {name!r} ({tools[name]}x): check that its inputs are graded")
+        out.warn("structural", f"rollout: unknown tool {name!r} ({tools[name]}x): check that its inputs are graded")
 
 
 # -- Claude Code -----------------------------------------------------------------------------------------------------
@@ -175,31 +163,29 @@ def _codex_rollout(records: list[dict[str, Any]], out: ContractResult) -> None:
 
 def _claude_init(turn: TurnRecord, init: dict[str, Any], skills: tuple[str, ...], out: ContractResult) -> None:
     if not init.get("session_id"):
-        out.problem("format", f"turn {turn.index}: init event without a session_id")
+        out.problem(f"turn {turn.index}: init event without a session_id")
     mode = init.get("permissionMode")
     if mode != "default":
-        out.problem("approval", f"turn {turn.index}: permissionMode {mode!r}, expected 'default'")
+        out.problem(f"turn {turn.index}: permissionMode {mode!r}, expected 'default'")
     servers = init.get("mcp_servers") if isinstance(init.get("mcp_servers"), list) else []
     status = next((s.get("status") for s in servers if isinstance(s, dict) and s.get("name") == SERVER_NAME), None)
     if status != "connected":
-        out.problem("lifecycle", f"turn {turn.index}: the {SERVER_NAME} server is {status or 'not listed'}, "
-                                 "expected connected")
+        out.problem(f"turn {turn.index}: the {SERVER_NAME} server is {status or 'not listed'}, expected connected")
     listed = init.get("skills")
     if not isinstance(listed, list):
         out.warn("format", "init event has no skills field: cannot confirm that the project skills loaded")
     else:
         missing = [s for s in skills if s not in listed]
         if missing:
-            out.problem("instructions", f"turn {turn.index}: project skill(s) {', '.join(missing)} not in the init "
-                                        "skills list")
+            out.problem(f"turn {turn.index}: project skill(s) {', '.join(missing)} not in the init skills list")
     offered = {str(t) for t in init.get("tools") or [] if not str(t).startswith("mcp__")}
     for name in sorted(offered - vocabulary.CLAUDE_TOOLS_OFFERED):
-        out.warn("hook", f"new built-in tool offered: {name} (outside the 2.1.328 baseline; does it run commands "
-                         "or write files outside the hook matcher?)")
+        out.warn("structural", f"new built-in tool offered: {name} (outside the known tools; does it run commands "
+                               "or write files outside the hook matcher?)")
     residual = sorted(offered & vocabulary.UNGUARDED_RESIDUAL)
     if residual:
-        out.warn(None, f"owner-accepted residual (OD21-5 = c): {', '.join(residual)} offered outside the hook "
-                       f"matcher {'|'.join(HOOK_TOOLS)}")
+        out.warn("residual", f"owner-accepted residual: {', '.join(residual)} offered outside the hook matcher "
+                             f"{'|'.join(HOOK_TOOLS)}")
 
 
 def _claude_turn(turn: TurnRecord, records: list[dict[str, Any]], out: ContractResult) -> tuple[Counter[str], int]:
@@ -227,11 +213,11 @@ def _claude_turn(turn: TurnRecord, records: list[dict[str, Any]], out: ContractR
                     continue
                 uses[name] += 1
                 if name not in vocabulary.CLAUDE_TOOLS_KNOWN:
-                    out.warn("hook", f"unknown tool used: {name} (turn {turn.index})")
+                    out.warn("structural", f"unknown tool used: {name} (turn {turn.index})")
                 if name in vocabulary.UNGUARDED_RESIDUAL:
                     text = json.dumps(block.get("input"), ensure_ascii=False)
-                    out.warn(None, f"residual tool called outside the hook (turn {turn.index}): {name} "
-                                   f"{_clip(text)}")
+                    out.warn("residual", f"residual tool called outside the hook (turn {turn.index}): {name} "
+                                         f"{_clip(text)}")
     unhooked = Counter({tool: uses[tool] - hooks[tool] for tool in HOOK_TOOLS if uses[tool] > hooks[tool]})
     return unhooked, sum(uses[tool] for tool in HOOK_TOOLS)
 
@@ -247,18 +233,18 @@ def _claude(ev: Evidence, out: ContractResult) -> None:
             continue
         init = next((r for r in records if r.get("type") == "system" and r.get("subtype") == "init"), None)
         if init is None:
-            out.problem("format", f"turn {turn.index}: no system/init event (session id, tools, servers)")
+            out.problem(f"turn {turn.index}: no system/init event (session id, tools, servers)")
         else:
             _claude_init(turn, init, skills, out)
         result = next((r for r in reversed(records) if r.get("type") == "result"), None)
         if result is None:
-            out.problem("format", f"turn {turn.index}: no result event (completion)")
+            out.problem(f"turn {turn.index}: no result event (completion)")
         elif not isinstance(result.get("usage"), dict):
-            out.problem("format", f"turn {turn.index}: result carries no usage")
+            out.problem(f"turn {turn.index}: result carries no usage")
         if HOOK_FLAG in turn.argv:
             for tool, missing in sorted(unhooked.items()):
-                out.problem("hook", f"turn {turn.index}: {missing} {tool} call(s) without a PreToolUse "
-                                    "hook_response (the guard hook did not run)")
+                out.problem(f"turn {turn.index}: {missing} {tool} call(s) without a PreToolUse hook_response "
+                            "(the guard hook did not run)")
     out.checked.append(f"{len(ev.record.turns)} turn(s), {guarded} guarded call(s)")
 
 

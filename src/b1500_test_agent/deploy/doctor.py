@@ -474,10 +474,9 @@ def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: 
                            run: harness_versions.Runner | None = None) -> DoctorCheck:
     """``harness versions``: each installed harness CLI against ``config/harness/validated.yaml``.
 
-    PASS when every installed CLI is the validated version, installed the validated way (Codex npm, Claude Code
-    native); WARN "run ``uv run b1500 update``" otherwise, and when a newer version runs on a machine that is not the
-    lab station (backend sim: the maintainer's Mac on the stable channel) also "or qualify it"; INFO when no harness
-    CLI is on ``PATH`` (CI); WARN when the file is missing or invalid. Reads ``--version`` only."""
+    PASS when every installed CLI is the validated version; WARN "run ``uv run b1500 update``" otherwise (off the lab
+    station a newer version also "or qualify it"); INFO when no harness CLI is on ``PATH``; WARN when the file is
+    missing or invalid. Reads ``--version`` only."""
     try:
         validated = harness_versions.load_validated(repo_root)
     except harness_versions.ValidatedError as exc:
@@ -492,16 +491,13 @@ def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: 
         found = harness_versions.find_installed(name, which=which, run=run)
         if found is None:
             continue
-        if found.method != want.install:
-            problems.append(f"{label} at {found.executable} is a {found.method} install, the validated one is "
-                            f"{want.install}")
-        elif found.version is None:
+        if found.version is None:
             problems.append(f"{label}: cannot read its version ({found.raw!r})")
         elif found.version != want.version:
             problems.append(f"{label} {found.version} installed, {want.version} validated")
             newer = newer or harness_versions.version_key(found.version) > harness_versions.version_key(want.version)
         else:
-            passed.append(f"{label} {found.version} ({found.method})")
+            passed.append(f"{label} {found.version}")
     wanted = ", ".join(f"{PROFILES[n].label} {validated.get(n).version}" for n in HARNESSES)
     if not passed and not problems:
         executables = ", ".join(PROFILES[n].executable for n in HARNESSES)

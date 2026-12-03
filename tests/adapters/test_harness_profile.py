@@ -56,7 +56,7 @@ def test_install_and_lookup_follow_the_profile(name: HarnessName) -> None:
     else:
         assert argv == ["TOOL", "install", "1.2.3"] and tool == f"/usr/local/bin/{profile.executable}"
         assert harness_versions.installer_command(name, "1.2.3") == f"{profile.executable} install 1.2.3"
-        mine = Installed(harness=name, executable="/opt/mine", version="1.0.0", raw="1.0.0", method="native")
+        mine = Installed(harness=name, executable="/opt/mine", version="1.0.0", raw="1.0.0")
         assert harness_versions.installer_tool(name, mine, which) == "/opt/mine"
     assert harness_versions.installer_tool(name, None, lambda program: None) is None
 

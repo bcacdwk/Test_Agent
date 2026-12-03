@@ -50,37 +50,29 @@ def harness_qualify_command(
     up_to: Annotated[int | None, typer.Option("--up-to", min=0, max=2, help="Highest tier: 0 free checks only "
                                                                             "(never a bump); 1 probes (default; the "
                                                                             "T2 canary still runs when T1 ends with "
-                                                                            "a WARN on a structural surface: a new or "
-                                                                            "unknown tool); 2 canary always.")]
+                                                                            "a structural WARN: a new or unknown "
+                                                                            "tool); 2 canary always.")]
     = None,
-    escalate: Annotated[bool, typer.Option("--escalate", help="T3: run the scenarios mapped to a failed or at-risk "
-                                                              "surface with the §8.2 reps.")] = False,
-    max_sessions: Annotated[int | None, typer.Option("--max-sessions", min=1, help="Cap the T3 sessions.")] = None,
     windows: Annotated[bool, typer.Option("--windows", help="Lab PC: T0 + T1 + S16 on the installed, validated "
-                                                            "version (fixed ladder, no --up-to); records "
-                                                            "data/state/harness/windows.json, no bump.")] = False,
-    pin: Annotated[bool, typer.Option("--pin", help="On PASS also write the sanitized T1 sessions to "
-                                                    "tests/fixtures/transcripts/<harness>-<version>/.")] = False,
+                                                            "version (fixed ladder, no --up-to); report under "
+                                                            "work/harness/, no bump.")] = False,
     out: Annotated[Path | None, typer.Option("--out", help=f"Session artifacts (default ${runner.ENV_OUT} or "
                                                            "<system temp>/b1500-acceptance).")] = None,
     timeout: Annotated[float | None, typer.Option("--timeout", min=1, help="Per-turn timeout in seconds.")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Qualify a harness version: T0 free checks, T1 probes (default stop), T2 canary (S4, S5, S16) with --up-to 2 or
-    after a structural T1 WARN, T3 with --escalate. A PASS from T1 up writes
-    docs/acceptance/<date>-<harness>-<version>-qualify.md and bumps config/harness/validated.yaml (you commit both).
-    Exit 0 PASS, 1 FAIL, 2 refused, 3 stopped at a login/API/network event (nothing runs after it; Codex's start-up
-    model-list refresh timeout is a note, not a stop)."""
+    after a structural T1 WARN. A PASS from T1 up writes docs/acceptance/<date>-<harness>-<version>-qualify.md and
+    bumps config/harness/validated.yaml (you commit both). Exit 0 PASS, 1 FAIL, 2 refused, 3 stopped at a
+    login/API/network event (nothing runs after it; Codex's start-up model-list refresh timeout is a note)."""
     if harness_name not in (None, *HARNESSES):
         raise typer.BadParameter(f"--harness must be {' or '.join(HARNESSES)}")
     ops = update.UpdateContext.default(interactive=sys.stdin.isatty(), ask=lambda _q: False,
                                        say=lambda text: typer.echo(text, err=True))
     ctx = harness_qualify.QualifyContext(ops=ops, out_dir=(out or runner.default_out()).resolve(), today=date.today(),
-                                         run_batch=harness_qualify.default_batch_runner(ops.say),
-                                         run_tests=harness_qualify.default_test_runner)
+                                         run_batch=harness_qualify.default_batch_runner(ops.say))
     opts = harness_qualify.QualifyOptions(harness=harness_name, candidate=candidate,  # type: ignore[arg-type]
-                                          up_to=up_to, escalate=escalate, max_sessions=max_sessions, windows=windows,
-                                          pin=pin, timeout_s=timeout)
+                                          up_to=up_to, windows=windows, timeout_s=timeout)
     try:
         report = harness_qualify.run_qualify(ctx, opts)
     except harness_qualify.QualifyRefused as exc:

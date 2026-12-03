@@ -1,20 +1,17 @@
-"""Fake ``git``, ``uv``, ``npm``, ``claude`` and ``codex`` for ``tests/adapters/test_update.py`` (v2.1 plan §2.2 AC:
-fake executables on PATH cover every row of ``b1500 update``; no real installer, network or harness ever runs).
+"""Fake ``git``, ``uv``, ``npm``, ``claude`` and ``codex`` for the ``update`` and qualify tests (no real installer,
+network or harness ever runs).
 
-The tests put a tiny wrapper per tool on ``PATH`` (``tool`` with a ``#!/bin/sh`` line, ``tool.cmd`` on Windows) that
-runs ``python fake_tools.py <tool> <args...>``. State lives in the JSON file ``$FAKE_TOOLS_WORLD``; every call is
-appended to ``$FAKE_TOOLS_LOG`` (one JSON list ``[tool, *args]`` per line), so a test can assert that nothing was
-pulled, synced or installed. Installers change the world (the next ``--version`` reads the new version). Output is
-written as UTF-8 bytes, as the real Node and Rust CLIs write to a pipe: the fakes run with ``-I -S``, where Python's
-own stdout would use the Windows code page (the CI failure of 06c2dbe).
+The tests put a tiny wrapper per tool on ``PATH`` that runs ``python fake_tools.py <tool> <args...>``. State lives in
+the JSON file ``$FAKE_TOOLS_WORLD``; every call is appended to ``$FAKE_TOOLS_LOG`` (one JSON list ``[tool, *args]`` per
+line). Installers change the world (the next ``--version`` reads the new version). Output is written as UTF-8 bytes,
+as the real Node and Rust CLIs write to a pipe (the fakes run with ``-I -S``, where Python's own stdout would use the
+Windows code page).
 
-World keys (all optional): ``git`` {branch, default, dirty, head, new_head, pull: ok|uptodate|diverged|offline|
-error, lock_changed, behind}; ``uv`` {sync: ok|fail, check: ok|differs, continue_exit}; ``npm`` {install: ok|fail,
-latest}; ``codex`` {version, login: bool, execpolicy: forbid|allow|garbage, version_text, help_drop: [flags]};
-``claude`` {version, login: bool, doctor: clean|invalid|garbage, install: ok|fail|stays, repo, latest, help_drop,
-permission_modes: [modes]}. ``--help`` prints the flags the real CLIs document (codex-cli 0.170.0 ``exec`` / ``exec
-resume``, Claude Code 2.1.328; ``--permission-mode`` with the choices of 2.1.333, or ``permission_modes``), minus
-``help_drop`` (``dev harness qualify`` T0, ``tests/adapters/test_harness_qualify.py``).
+World keys (all optional): ``git`` {branch, default, dirty, head, new_head, pull: ok|uptodate|diverged|offline|error,
+lock_changed, behind}; ``uv`` {sync: ok|fail, check: ok|differs, continue_exit}; ``npm`` {install: ok|fail, latest};
+``codex`` {version, login, execpolicy: forbid|allow|garbage, version_text, help_drop}; ``claude`` {version, login,
+doctor: clean|invalid|garbage, install: ok|fail|stays, repo, latest, help_drop, permission_modes}. ``--help`` prints
+the flags the real CLIs document, minus ``help_drop``.
 """
 
 from __future__ import annotations

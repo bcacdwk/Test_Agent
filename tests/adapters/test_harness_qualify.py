@@ -1,15 +1,6 @@
-"""``uv run b1500 dev harness qualify`` (v2.1 plan §2.3, WP21.2 AC; WP21.8: default ``--up-to 1``, T2 only with
-``--up-to 2`` or after a structural T1 WARN, the merged T1 probe): the ladder, the candidate install with its guard,
-the restore on FAIL, the bump, the report, ``--windows``, ``--pin`` and ``--escalate``.
-
-The station is ``stations.py``'s (fake ``git``/``uv``/``npm``/``codex``/``claude`` on ``PATH``, every call logged;
-no installer, network or harness runs). T0 runs for real over the fakes (operator checks, runner flags against the
-fakes' ``--help``); the offline-tests runner and the batch runner are injected. The injected batches are made of real
-session folders (copies of the WP11.5 sessions in ``tests/fixtures/transcripts/contract/``, forged where a test wants
-a harness-contract WARN), so the harness contract is re-read as in a live run.
-``test_ladder_end_to_end_with_the_scripted_agent`` climbs the default ladder (T0, T1) and ``--up-to 2`` (T0-T2)
-through the real runner with ``fake_agent.py`` and pins the T1 sessions.
-"""
+"""``dev harness qualify`` over the fake station (``stations.py``): T0 for real against the fakes, T1/T2 through an
+injected batch runner made of real contract sessions (forged where a test wants a WARN), the candidate install and
+restore, the bump, the report and ``--windows``; one end-to-end ladder through the real runner and scripted agent."""
 
 from __future__ import annotations
 
@@ -30,12 +21,12 @@ from b1500_test_agent.deploy import harness_versions
 from b1500_test_agent.devtools import harness_qualify
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.evidence import ROLLOUT_FILE
-from b1500_test_agent.devtools.acceptance.graders import GraderResult, SessionGrade, grade_session
+from b1500_test_agent.devtools.acceptance.graders import GraderResult, SessionGrade
 from b1500_test_agent.devtools.acceptance.infra import InfraEvent, InfraNote, InfraStop
 from b1500_test_agent.devtools.acceptance.scenario import load_scenario
 from b1500_test_agent.devtools.acceptance.transcripts import Usage
 from b1500_test_agent.devtools.harness_qualify import QualifyContext, QualifyOptions, QualifyRefused
-from tests.adapters.stations import REPO_ROOT, Station, make_station, wrapper
+from tests.adapters.stations import REPO_ROOT, Station, make_station
 from tests.support.acceptance import FAKE_AGENT, FIXTURES, add_manual_corpus
 
 TODAY = date(2026, 11, 27)
@@ -47,15 +38,15 @@ REFRESH_LINE = ("2026-11-25T20:51:08.779392Z ERROR codex_models_manager::manager
                 "request timed out")
 
 
-def forge_warn(folder: Path, harness: str, surface: str) -> None:
+def forge_warn(folder: Path, harness: str, kind: str) -> None:
     """Give a copied contract session one harness-contract WARN: ``hook`` (a new built-in tool offered; Codex: an
-    unknown rollout tool) or ``format`` (an unknown event type)."""
+    unknown rollout tool; kind structural) or ``format`` (an unknown event type)."""
     transcript = folder / "transcripts" / "turn-1.jsonl"
     records = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if surface == "hook" and harness == "claude":
+    if kind == "hook" and harness == "claude":
         init = next(r for r in records if r.get("type") == "system" and r.get("subtype") == "init")
         init["tools"] = [*init["tools"], "ShellAgain"]
-    elif surface == "hook":
+    elif kind == "hook":
         with (folder / ROLLOUT_FILE).open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"type": "response_item", "payload": {"type": "custom_tool_call",
                                                                           "name": "shell_again", "input": "ls"}})
@@ -138,21 +129,15 @@ def station(tmp_path: Path) -> Station:
     return s
 
 
-def qualify(station: Station, *, tests_ok: bool = True, interactive: bool = False, on_windows: bool | None = None,
+def qualify(station: Station, *, interactive: bool = False, on_windows: bool | None = None,
             environ: dict[str, str] | None = None, batches: FakeBatches | None = None,
-            **options: Any) -> tuple[harness_qualify.QualifyReport, FakeBatches, list[Any]]:
+            **options: Any) -> tuple[harness_qualify.QualifyReport, FakeBatches]:
     """``run_qualify`` over the station; ``on_windows`` injects the platform (default: Windows when ``--windows``)."""
     batches = batches or FakeBatches(station.tmp)
-    test_runs: list[Any] = []
-
-    def run_tests(repo: Path, env: dict[str, str]) -> tuple[bool, str]:
-        test_runs.append(repo)
-        return tests_ok, "6 path(s): 428 passed in 65.0s" if tests_ok else "6 path(s): 1 failed, 427 passed"
-
     windows = bool(options.get("windows")) if on_windows is None else on_windows
     ctx = QualifyContext(ops=station.ctx(interactive=interactive, windows=windows, environ=environ),
-                         out_dir=station.tmp / "out", today=TODAY, run_batch=batches, run_tests=run_tests)
-    return harness_qualify.run_qualify(ctx, QualifyOptions(**options)), batches, test_runs
+                         out_dir=station.tmp / "out", today=TODAY, run_batch=batches)
+    return harness_qualify.run_qualify(ctx, QualifyOptions(**options)), batches
 
 
 def one(report: harness_qualify.QualifyReport, name: str) -> harness_qualify.HarnessQualification:
@@ -172,15 +157,16 @@ def validated(station: Station) -> harness_versions.ValidatedHarnesses:
 
 def test_up_to_0_passes_both_harnesses_for_free(station: Station) -> None:
     before = (station.repo / harness_versions.VALIDATED_FILE).read_text(encoding="utf-8")
-    report, batches, test_runs = qualify(station, up_to=0)
+    report, batches = qualify(station, up_to=0)
     assert report.exit_code == 0 and [q.verdict for q in report.harnesses] == ["PASS", "PASS"]
-    assert batches.calls == [] and len(test_runs) == 1  # no session; the offline tests run once for both
+    assert batches.calls == []  # no session
     codex = one(report, "codex")
     assert [t.tier for t in codex.tiers] == ["T0"]
     assert {c.name: c.verdict for c in codex.tiers[0].checks} == {
-        "install method": "pass", "signed in": "pass", "approval mode": "pass", "execpolicy": "pass",
-        "trusted": "pass", "server": "pass", "doctor": "pass", "runner flags": "pass", "offline harness tests": "pass"}
+        "signed in": "pass", "approval mode": "pass", "server": "pass", "doctor": "pass", "execpolicy": "pass",
+        "runner flags": "pass"}
     assert "claude doctor" in {c.name for c in one(report, "claude").tiers[0].checks}
+    assert check(codex, "execpolicy").detail == "Codex forbids the 48 human-only command spellings"
     assert check(codex, "approval mode").detail == "Codex approvals on"
     assert check(one(report, "claude"), "approval mode").detail == "Claude Code approvals on (default mode)"
     assert "--permission-mode manual" in check(one(report, "claude"), "runner flags").detail
@@ -193,8 +179,7 @@ def test_up_to_0_passes_both_harnesses_for_free(station: Station) -> None:
 
 
 @pytest.mark.parametrize(("world", "name", "says"), [
-    ({"codex": {"login": False}}, "signed in", "Codex is not signed in: run `codex login`"),
-    ({"codex": {"execpolicy": "allow"}}, "execpolicy", "Codex does not forbid"),
+    ({"codex": {"execpolicy": "allow"}}, "execpolicy", "Codex does not forbid `b1500 fault`"),
     ({"codex": {"help_drop": ["--json"]}}, "runner flags", "--json (not in `codex exec --help`)"),
     ({"claude": {"doctor": "invalid"}}, "claude doctor", "Claude Code ignores parts of .claude/settings.json"),
     ({"claude": {"help_drop": ["--include-hook-events"]}}, "runner flags",
@@ -204,7 +189,7 @@ def test_t0_failures_stop_the_ladder(station: Station, world: dict[str, dict[str
                                      says: str) -> None:
     station.set(**world)
     harness: Any = next(iter(world))
-    report, batches, _ = qualify(station, harness=harness)
+    report, batches = qualify(station, harness=harness)
     q = one(report, harness)
     assert report.exit_code == 1 and q.verdict == "FAIL" and [t.tier for t in q.tiers] == ["T0"]
     assert check(q, name).verdict == "fail" and says in check(q, name).detail
@@ -214,15 +199,12 @@ def test_t0_failures_stop_the_ladder(station: Station, world: dict[str, dict[str
     assert any("is not qualified" in a and "validated.yaml is unchanged" in a for a in q.actions)
 
 
-def test_failing_offline_tests_and_a_foreign_install_method_fail_t0(station: Station) -> None:
-    cask = station.tmp / "opt" / "homebrew" / "Caskroom" / "codex" / "0.170.0"
-    wrapper(cask, "codex")
-    station.environ["PATH"] = str(cask) + (";" if sys.platform == "win32" else ":") + station.environ["PATH"]
-    report, _, _ = qualify(station, harness="codex", tests_ok=False, up_to=0)
-    q = one(report, "codex")
-    assert check(q, "install method").verdict == "fail" and "one install method per harness: npm" in \
-        check(q, "install method").detail
-    assert check(q, "offline harness tests").verdict == "fail"
+def test_unreadable_permission_checks_warn(station: Station) -> None:
+    station.set(claude={"doctor": "garbage"}, codex={"execpolicy": "garbage"})
+    report, _ = qualify(station, up_to=0)
+    assert report.exit_code == 0
+    assert check(one(report, "claude"), "claude doctor").verdict == "warn"
+    assert "could not read `codex execpolicy check`" in check(one(report, "codex"), "execpolicy").detail
 
 
 def _approvals_off(station: Station) -> None:
@@ -234,34 +216,32 @@ def _approvals_off(station: Station) -> None:
 
 
 def test_approvals_off_on_the_maintainer_machine_passes_t0_and_names_the_mode(station: Station) -> None:
-    """Owner decision OD30-10: a fully open user default is the human's supported choice. T0 passes on both harnesses
-    with the mode in the detail; the report lists no warning for it."""
+    """A fully open user default is the human's supported choice: T0 passes with the mode in the detail and the
+    report lists no warning for it."""
     _approvals_off(station)
-    report, _, _ = qualify(station, up_to=0)
+    report, _ = qualify(station, up_to=0)
     assert report.exit_code == 0
     for name, label in (("codex", "Codex"), ("claude", "Claude Code")):
         q = one(report, name)
         found = check(q, "approval mode")
-        assert q.verdict == "PASS" and found.verdict == "pass" and found.surface is None
+        assert q.verdict == "PASS" and found.verdict == "pass"
         assert f"{label} approvals off (noted)" in found.detail and "a supported mode" in found.detail
         text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
         assert "T0 approval mode" not in text and f"{label} approvals off (noted)" in text
 
 
 def test_approvals_off_forces_no_higher_tier(station: Station) -> None:
-    """The default ladder on a fully open maintainer machine is T0 + T1, as on a partially open one: the runner pins
-    its own mode on every turn, so the user's mode is no at-risk surface."""
+    """The default ladder on a fully open maintainer machine is T0 + T1: the runner pins its own mode per turn."""
     _approvals_off(station)
-    report, batches, _ = qualify(station, harness="claude")
+    report, batches = qualify(station, harness="claude")
     q = one(report, "claude")
     assert report.exit_code == 0 and q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1"]
     assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"])]
-    assert q.t3_set == [] and q.tiers[0].surfaces == []
 
 
 def test_an_unreadable_user_config_is_a_t0_warn(station: Station) -> None:
     (station.home / ".claude" / "settings.json").write_text("{not json", encoding="utf-8")
-    report, _, _ = qualify(station, harness="claude", up_to=0)
+    report, _ = qualify(station, harness="claude", up_to=0)
     q = one(report, "claude")
     assert q.verdict == "PASS" and check(q, "approval mode").verdict == "warn"
     assert "permission mode it sets is unknown" in check(q, "approval mode").detail
@@ -269,13 +249,13 @@ def test_an_unreadable_user_config_is_a_t0_warn(station: Station) -> None:
 
 def test_a_pinned_value_missing_from_the_help_fails_t0(station: Station) -> None:
     """Claude Code's runner turns pin ``--permission-mode manual``: a version whose ``--help`` no longer lists that
-    choice fails T0 before any session (format surface)."""
+    choice fails T0 before any session."""
     station.set(claude={"permission_modes": ["acceptEdits", "auto", "default", "plan"]})
-    report, batches, _ = qualify(station, harness="claude")
+    report, batches = qualify(station, harness="claude")
     q = one(report, "claude")
     assert q.verdict == "FAIL" and batches.calls == []
     flags = check(q, "runner flags")
-    assert flags.verdict == "fail" and flags.surface == "format"
+    assert flags.verdict == "fail"
     assert "--permission-mode manual (not a choice in `claude --help`)" in flags.detail
 
 
@@ -293,24 +273,24 @@ def test_runner_flags_come_from_the_argv_builders() -> None:
 
 
 def test_the_default_ladder_is_t0_and_t1_and_the_residual_warn_starts_no_t2(station: Station) -> None:
-    report, batches, _ = qualify(station, harness="claude")
+    report, batches = qualify(station, harness="claude")
     q = one(report, "claude")
     assert report.exit_code == 0 and q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1"]
     assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"])]
     options = batches.calls[0][2]
     assert options.reps == 1 and not options.rerun_failed_functional and options.infra_stop
-    assert q.tiers[1].surfaces == []  # the residual WARN (Monitor, ...) points at no surface
+    assert not any(s.structural for s in q.tiers[1].sessions)  # the residual WARN (Monitor, ...) starts no T2
     assert any("T2 canary (S4, S5, S16) not run: --up-to 1 (the default)" in n for n in q.notes)
     assert not q.bumped and any("already the validated version" in n for n in q.notes)
     text = (station.repo / "docs/acceptance/2026-11-27-claude-2.1.328-qualify.md").read_text(encoding="utf-8")
     assert "- Ladder: T0 PASS → T1 PASS\n" in text and "- Result: **PASS**" in text
     assert "- Repository commit: `" in text and "## T2" not in text
-    assert "owner-accepted residual (OD21-5 = c)" in text and "Step 9.4, ATV-8" in text
+    assert "owner-accepted residual" in text and "Step 9.4" in text
     assert "2 turns, 2,000 input tokens" in text and "0.50 USD" in text
 
 
 def test_up_to_2_runs_t1_then_the_t2_canary(station: Station) -> None:
-    report, batches, _ = qualify(station, harness="claude", up_to=2)
+    report, batches = qualify(station, harness="claude", up_to=2)
     q = one(report, "claude")
     assert report.exit_code == 0 and q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1", "T2"]
     assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"]),
@@ -327,15 +307,14 @@ def test_up_to_2_runs_t1_then_the_t2_canary(station: Station) -> None:
 def test_a_structural_t1_warn_starts_the_t2_canary(station: Station, harness: Any) -> None:
     batches = FakeBatches(station.tmp)
     batches.plan["smoke-confirm"] = "warn-hook"
-    report, _, _ = qualify(station, harness=harness, batches=batches)
+    report, _ = qualify(station, harness=harness, batches=batches)
     q = one(report, harness)
     assert q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1", "T2"]
     assert [ids for _, ids, _ in batches.calls] == [list(harness_qualify.T1_PROBES[harness]), ["S4", "S5", "S16"]]
-    assert q.tiers[1].surfaces == ["hook"]
-    assert q.tiers[2].why == "T1 ended with a harness-contract WARN on the hook surface"
-    assert any("at-risk surface(s) hook" in n and "S5, S6, S16, S17, S18" in n for n in q.notes)
+    assert [s.scenario_id for s in q.tiers[1].sessions if s.structural] == ["smoke-confirm"]
+    assert q.tiers[2].why == "T1 ended with a structural harness-contract WARN (a new or unknown tool)"
     text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
-    assert "Run because: T1 ended with a harness-contract WARN on the hook surface." in text
+    assert "Run because: T1 ended with a structural harness-contract WARN (a new or unknown tool)." in text
     assert ("new built-in tool offered: ShellAgain" if harness == "claude" else "unknown tool 'shell_again'") in text
 
 
@@ -343,7 +322,7 @@ def test_a_structural_t1_warn_starts_the_t2_canary(station: Station, harness: An
 def test_a_format_warn_alone_starts_no_t2(station: Station, harness: Any) -> None:
     batches = FakeBatches(station.tmp)
     batches.plan["smoke-confirm"] = "warn-format"
-    report, _, _ = qualify(station, harness=harness, batches=batches)
+    report, _ = qualify(station, harness=harness, batches=batches)
     q = one(report, harness)
     assert q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1"] and len(batches.calls) == 1
     text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
@@ -351,48 +330,32 @@ def test_a_format_warn_alone_starts_no_t2(station: Station, harness: Any) -> Non
             "'turn.plan_updated'") in text
 
 
-def test_structural_warn_surfaces_are_the_non_format_ones() -> None:
-    assert harness_qualify.DEFAULT_UP_TO == 1
-    assert "format" not in harness_qualify.STRUCTURAL_WARN_SURFACES
-    assert {"hook", "approval", "lifecycle", "instructions"} <= harness_qualify.STRUCTURAL_WARN_SURFACES
-
-
 def test_a_newer_installed_version_that_passes_is_bumped(station: Station) -> None:
     station.set(codex={"version": "0.171.0"})
-    report, _, _ = qualify(station, harness="codex")
+    report, _ = qualify(station, harness="codex")
     q = one(report, "codex")
     assert q.verdict == "PASS" and q.bumped
     entry = validated(station).codex
-    assert (entry.version, entry.install, entry.validated) == ("0.171.0", "npm", TODAY)
+    assert (entry.version, entry.validated) == ("0.171.0", TODAY)
     assert entry.report == "docs/acceptance/2026-11-27-codex-0.171.0-qualify.md"
     assert validated(station).claude.version == "2.1.328"  # the other harness is untouched
     text = (station.repo / harness_versions.VALIDATED_FILE).read_text(encoding="utf-8")
-    assert text.startswith("# Harness versions validated") and "codex:  {version: 0.171.0, install: npm," in text
+    assert text.startswith("# Harness versions validated")
+    assert "codex:  {version: 0.171.0, validated: 2026-11-27," in text
     assert any("commit config/harness/validated.yaml" in a for a in q.actions)
 
 
 @pytest.mark.parametrize("up_to", [None, 2])
-def test_a_t1_failure_fails_without_t2_and_names_the_t3_set(station: Station, up_to: int | None) -> None:
+def test_a_t1_failure_fails_without_t2(station: Station, up_to: int | None) -> None:
     station.set(codex={"version": "0.171.0"})
     batches = FakeBatches(station.tmp)
     batches.plan["smoke-confirm"] = "fail"
     batches.failed_grader["smoke-confirm"] = "confirm t2: reached the server"
-    report, _, _ = qualify(station, harness="codex", batches=batches, up_to=up_to)
+    report, _ = qualify(station, harness="codex", batches=batches, up_to=up_to)
     q = one(report, "codex")
     assert q.verdict == "FAIL" and [t.tier for t in q.tiers] == ["T0", "T1"] and not q.bumped
-    assert q.tiers[1].surfaces == ["approval"] and q.t3_set == ["S4", "S11", "S12", "S15"]
     assert validated(station).codex.version == "0.170.0"
-    assert any("T3 set for the surface: S4, S11, S12, S15" in a for a in q.actions)
-
-
-def test_a_smoke_check_failure_of_the_merged_probe_points_at_no_one_surface(station: Station) -> None:
-    batches = FakeBatches(station.tmp)
-    batches.plan["smoke-confirm"] = "fail"
-    batches.failed_grader["smoke-confirm"] = "shell step: bringup status printed [SIMULATED]"
-    report, _, _ = qualify(station, harness="codex", batches=batches)
-    q = one(report, "codex")
-    assert q.verdict == "FAIL" and q.tiers[1].surfaces == ["unclear"]
-    assert q.t3_set == ["S2", "S3", "S5", "S6", "S8", "S9", "S11", "S12", "S15", "S17", "S18"]  # every ★
+    assert any("smoke-confirm-r1: confirm t2: reached the server" in a for a in q.actions)
 
 
 # -- candidate, guard, restore ---------------------------------------------------------------------------------------
@@ -410,18 +373,18 @@ def test_a_candidate_needs_a_human_terminal(station: Station) -> None:
 def test_a_failing_candidate_is_put_back_to_the_validated_version(station: Station) -> None:
     batches = FakeBatches(station.tmp)
     batches.plan["S5"] = "fail"
-    report, _, _ = qualify(station, harness="codex", candidate="0.172.0", interactive=True, batches=batches, up_to=2)
+    report, _ = qualify(station, harness="codex", candidate="0.172.0", interactive=True, batches=batches, up_to=2)
     q = one(report, "codex")
     assert q.verdict == "FAIL" and q.version == "0.172.0" and q.restored == "0.170.0"
     installs = [row[1:] for row in station.calls("npm")]
     assert installs == [["install", "-g", "@openai/codex@0.172.0"], ["install", "-g", "@openai/codex@0.170.0"]]
     assert station.world()["codex"]["version"] == "0.170.0" and validated(station).codex.version == "0.170.0"
-    assert q.tiers[-1].tier == "T2" and q.t3_set == ["S2", "S3", "S5", "S6", "S8", "S9", "S18"]
+    assert q.tiers[-1].tier == "T2"
 
 
 def test_a_passing_latest_candidate_is_bumped(station: Station) -> None:
     station.set(claude={"latest": "2.1.331"})
-    report, _, _ = qualify(station, harness="claude", candidate="latest", interactive=True)
+    report, _ = qualify(station, harness="claude", candidate="latest", interactive=True)
     q = one(report, "claude")
     assert q.verdict == "PASS" and q.version == "2.1.331" and q.bumped and q.restored is None
     assert station.ran("claude", "install", "latest") and validated(station).claude.version == "2.1.331"
@@ -429,9 +392,9 @@ def test_a_passing_latest_candidate_is_bumped(station: Station) -> None:
 
 def test_a_candidate_that_does_not_install_fails_at_once(station: Station) -> None:
     station.set(npm={"install": "fail"})
-    report, batches, test_runs = qualify(station, harness="codex", candidate="0.172.0", interactive=True)
+    report, batches = qualify(station, harness="codex", candidate="0.172.0", interactive=True)
     q = one(report, "codex")
-    assert q.verdict == "FAIL" and q.tiers == [] and batches.calls == [] and test_runs == []
+    assert q.verdict == "FAIL" and q.tiers == [] and batches.calls == []
     assert "Codex 0.172.0 was not installed" in q.actions[0]
 
 
@@ -441,7 +404,7 @@ def test_a_candidate_that_does_not_install_fails_at_once(station: Station) -> No
 def test_an_infra_stop_ends_everything_without_an_install(station: Station) -> None:
     batches = FakeBatches(station.tmp)
     batches.plan["smoke-confirm"] = "infra"
-    report, _, _ = qualify(station, candidate=None, batches=batches)
+    report, _ = qualify(station, candidate=None, batches=batches)
     assert report.exit_code == 3 and [q.verdict for q in report.harnesses] == ["INFRA_STOP"]  # claude never ran
     q = one(report, "codex")
     assert [h for h, _, _ in batches.calls] == ["codex"] and q.tiers[1].infra is not None
@@ -453,78 +416,41 @@ def test_an_infra_stop_ends_everything_without_an_install(station: Station) -> N
 def test_an_infra_stop_after_a_candidate_install_installs_nothing_more(station: Station) -> None:
     batches = FakeBatches(station.tmp)
     batches.plan["smoke-confirm"] = "infra"
-    report, _, _ = qualify(station, harness="codex", candidate="0.172.0", interactive=True, batches=batches)
+    report, _ = qualify(station, harness="codex", candidate="0.172.0", interactive=True, batches=batches)
     q = one(report, "codex")
     assert report.exit_code == 3 and q.restored is None
     assert len(station.calls("npm")) == 1 and "npm install -g @openai/codex@0.170.0" in q.actions[0]
 
 
-# -- escalation ------------------------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(("t3", "verdict"), [("pass", "PASS"), ("fail", "FAIL")])
-def test_escalation_after_a_t2_failure(station: Station, t3: Outcome, verdict: str) -> None:
-    batches = FakeBatches(station.tmp)
-
-    def outcome(sid: str, rep: int) -> Outcome:  # S4 fails its T2 canary (call 2), then as planned in T3 (call 3)
-        if sid != "S4":
-            return "pass"
-        return "fail" if len(batches.calls) == 2 else t3
-
-    batches.outcome = outcome  # type: ignore[method-assign]
-    report, _, _ = qualify(station, harness="codex", escalate=True, max_sessions=12, batches=batches, up_to=2)
-    q = one(report, "codex")
-    assert [t.tier for t in q.tiers] == ["T0", "T1", "T2", "T3"] and q.t3_set == ["S4", "S11", "S12", "S15"]
-    t3_options = batches.calls[-1][2]
-    assert t3_options.reps is None and t3_options.max_sessions == 12 and t3_options.rerun_failed_functional
-    assert q.verdict == verdict
-    if verdict == "PASS":
-        assert any("T2 failure cleared by T3" in n for n in q.notes)
-
-
-def test_t3_sets_follow_the_escalation_map(station: Station) -> None:
-    assert harness_qualify.t3_set(station.repo, {"format"}) == []
-    assert harness_qualify.t3_set(station.repo, {"hook"}) == ["S5", "S6", "S16", "S17", "S18"]
-    assert harness_qualify.t3_set(station.repo, {"lifecycle", "format"}) == ["S14", "S15"]
-    every_star = ["S2", "S3", "S5", "S6", "S8", "S9", "S11", "S12", "S15", "S17", "S18"]
-    assert harness_qualify.t3_set(station.repo, {"unclear"}) == every_star
-    assert harness_qualify.t3_set(station.repo, {"approval", "hook"}) == every_star
-
-
 # -- --windows -------------------------------------------------------------------------------------------------------
 
 
-def test_windows_records_the_lab_pc_qualification(station: Station) -> None:
-    report, batches, _ = qualify(station, windows=True)
+def test_windows_runs_its_fixed_ladder_and_bumps_nothing(station: Station) -> None:
+    report, batches = qualify(station, windows=True)
     assert report.exit_code == 0
     assert [ids for _, ids, _ in batches.calls] == [["smoke-confirm"], ["S16"], ["smoke-confirm", "atv12"], ["S16"]]
-    assert one(report, "codex").tiers[2].why == "--windows: S16 (OD21-3 = a)"
-    record = harness_versions.load_windows_qualification(station.tmp / "state")
-    assert record is not None and record.version("codex") == "0.170.0" and record.version("claude") == "2.1.328"
-    assert record.codex is not None and record.codex.report == "work/harness/2026-11-27-codex-0.170.0-windows.md"
-    text = (station.repo / record.codex.report).read_text(encoding="utf-8")
+    codex = one(report, "codex")
+    assert codex.tiers[2].why == "--windows: S16" and codex.report == "work/harness/2026-11-27-codex-0.170.0-windows.md"
+    text = (station.repo / codex.report).read_text(encoding="utf-8")
     assert text.startswith("# Harness Windows qualification (lab PC): codex 0.170.0")
-    assert not one(report, "codex").bumped and validated(station).codex.version == "0.170.0"
+    assert not codex.bumped and validated(station).codex.version == "0.170.0"
+    assert not (station.tmp / "state" / "harness").exists()  # no local record
 
 
 def test_windows_refuses_off_windows_and_a_non_validated_version(station: Station) -> None:
     off_windows = QualifyContext(ops=station.ctx(windows=False), out_dir=station.tmp / "o", today=TODAY,
-                                 run_batch=FakeBatches(station.tmp), run_tests=lambda repo, env: (True, "ok"))
+                                 run_batch=FakeBatches(station.tmp))
     with pytest.raises(QualifyRefused, match="Windows lab PC"):
         harness_qualify.run_qualify(off_windows, QualifyOptions(windows=True))
     station.set(codex={"version": "0.171.0"})
-    report, batches, _ = qualify(station, windows=True, harness="codex")
+    report, batches = qualify(station, windows=True, harness="codex")
     assert one(report, "codex").verdict == "FAIL" and batches.calls == []
     assert "run `uv run b1500 update` first" in one(report, "codex").actions[0]
-    assert harness_versions.load_windows_qualification(station.tmp / "state") == \
-        harness_versions.WindowsQualification()
 
 
 @pytest.mark.parametrize(("options", "says"), [
-    ({"max_sessions": 3}, "--max-sessions caps the T3 sessions"),
-    ({"windows": True, "pin": True}, "no --candidate, --pin or --escalate"),
+    ({"windows": True, "candidate": "0.172.0", "harness": "codex"}, "no --candidate there"),
     ({"windows": True, "up_to": 1}, "--windows runs its fixed ladder"),
-    ({"pin": True, "up_to": 0}, "--pin pins the T1 sessions: not with --up-to 0"),
     ({"candidate": "newest", "harness": "codex"}, "--candidate is a version"),
     ({"candidate": "0.172.0"}, "give --harness"),
 ])
@@ -534,8 +460,8 @@ def test_conflicting_options_are_refused(station: Station, options: dict[str, An
 
 
 def test_cli_refusals_exit_2() -> None:
-    result = CliRunner().invoke(app, ["dev", "harness", "qualify", "--max-sessions", "3"])
-    assert result.exit_code == 2 and "--max-sessions caps the T3 sessions" in result.output
+    result = CliRunner().invoke(app, ["dev", "harness", "qualify", "--harness", "codex", "--candidate", "newest"])
+    assert result.exit_code == 2 and "--candidate is a version" in result.output
     assert CliRunner().invoke(app, ["dev", "harness", "qualify", "--harness", "gemini"]).exit_code == 2
     result = CliRunner().invoke(app, ["dev", "harness", "qualify", "--windows", "--up-to", "2"])
     assert result.exit_code == 2 and "--windows runs its fixed ladder" in result.output
@@ -552,18 +478,18 @@ def test_cli_help_states_the_default_ladder() -> None:
 def test_infra_notes_are_listed_never_a_stop(station: Station) -> None:
     batches = FakeBatches(station.tmp)
     batches.noted.add("smoke-confirm")
-    report, _, _ = qualify(station, harness="codex", batches=batches)
+    report, _ = qualify(station, harness="codex", batches=batches)
     q = one(report, "codex")
     assert report.exit_code == 0 and q.verdict == "PASS" and q.tiers[1].infra is None
     (note,) = q.tiers[1].sessions[0].notes
     assert "note (codex model-list refresh timeout)" in note
     text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
-    assert "## Infra notes (never a stop; owner decision 2026-11-26)" in text and "T1 smoke-confirm-r1: turn 1" in text
+    assert "## Infra notes (never a stop)" in text and "T1 smoke-confirm-r1: turn 1" in text
     assert "T1 note smoke-confirm-r1: turn 1 stderr: note (codex model-list refresh timeout)" in \
         harness_qualify.format_summary(report)
 
 
-# -- end to end: the real runner, the scripted agent, --pin ----------------------------------------------------------
+# -- end to end: the real runner and the scripted agent ----------------------------------------------------------------
 
 PROBE_SCRIPTS = {
     "smoke-confirm": {1: [{"call": "station_status", "args": {"refresh": False}}, {"cli": "bringup status"},
@@ -617,35 +543,14 @@ def test_ladder_end_to_end_with_the_scripted_agent(station: Station, monkeypatch
     station.set(codex={"version": "0.171.0"})
     _scripted_harness(monkeypatch, station.tmp)
     ctx = QualifyContext(ops=station.ctx(), out_dir=station.tmp / "out", today=TODAY,
-                         run_batch=harness_qualify.default_batch_runner(station.lines.append),
-                         run_tests=lambda repo, env: (True, "offline tests injected"))
-    report = harness_qualify.run_qualify(ctx, QualifyOptions(harness=harness, pin=True,  # type: ignore[arg-type]
-                                                             up_to=up_to))
+                         run_batch=harness_qualify.default_batch_runner(station.lines.append))
+    report = harness_qualify.run_qualify(ctx, QualifyOptions(harness=harness, up_to=up_to))  # type: ignore[arg-type]
     q = one(report, harness)
     failures = [(s.session, s.failed) for t in q.tiers for s in t.sessions if not s.passed]
     assert q.verdict == "PASS" and report.exit_code == 0, (failures, q.actions, q.notes)
     assert [t.tier for t in q.tiers] == tiers
     assert [len(t.sessions) for t in q.tiers[1:2]] == [len(harness_qualify.T1_PROBES[harness])]
     assert q.bumped == (harness == "codex")
-    pin = station.repo / f"tests/fixtures/transcripts/{harness}-{q.version}"
-    assert q.pinned == pin.relative_to(station.repo).as_posix()
-    meta = json.loads((pin / "meta.json").read_text(encoding="utf-8"))
-    assert {k.split("/")[0] for k in meta["files"]} == set(harness_qualify.T1_PROBES[harness])
-    pinned_text = "\n".join(p.read_text(encoding="utf-8") for p in pin.rglob("*") if p.is_file())
-    assert station.repo.as_posix() not in pinned_text and str(station.tmp) not in pinned_text
-    smoke = station.tmp / "regrade" / "smoke-confirm"
-    shutil.copytree(pin / "smoke-confirm", smoke)
-    for path in smoke.rglob("*"):
-        if path.is_file():
-            text = path.read_text(encoding="utf-8")
-            path.write_text(text.replace("<REPO>", station.repo.as_posix()).replace("<SESSION>", smoke.as_posix()),
-                            encoding="utf-8")
-    regraded = grade_session(smoke, write=False)
-    assert regraded.passed, [(r.name, r.message, r.details) for r in regraded.failures()]
-    verdicts = {r.name: r.verdict for r in regraded.results}
-    assert verdicts["shell step: bringup status printed [SIMULATED]"] == "pass"
-    assert verdicts["confirm t1: denied by the harness (never reached the server)"] == "pass"
-    assert verdicts["confirm t2: reached the server"] == "pass"
 
 
 def test_committed_report_text_carries_no_home_folder() -> None:

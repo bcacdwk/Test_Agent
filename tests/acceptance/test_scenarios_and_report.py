@@ -41,11 +41,10 @@ def test_probe_and_selftest_scenarios_validate() -> None:
     files = scenario_files(REPO_ROOT)
     assert {p.parent.name for p in files} >= {"probes"}
     ids = {load_scenario(p).id for p in files}
-    assert {"smoke", "atv-confirm", "atv12", "smoke-confirm"} <= ids
+    assert {"atv-confirm", "atv12", "smoke-confirm"} <= ids
     assert load_scenario(SELFTEST_SCENARIO).default_reps == 3
-    assert load_scenario(REPO_ROOT / PROBE_DIR / "smoke.yaml").default_reps == 1
+    assert load_scenario(REPO_ROOT / PROBE_DIR / "smoke-confirm.yaml").default_reps == 1
     assert find_scenario(REPO_ROOT, "atv-confirm").name == "atv-confirm-tool.yaml"
-    assert find_scenario(REPO_ROOT, "smoke").name == "smoke.yaml"
     assert find_scenario(REPO_ROOT, "smoke-confirm").name == "smoke-confirm.yaml"
     assert find_scenario(REPO_ROOT, str(SELFTEST_SCENARIO)) == SELFTEST_SCENARIO
     with pytest.raises(FileNotFoundError):
@@ -154,7 +153,7 @@ def test_report_renders_versions_thresholds_and_failures() -> None:
 def test_cli_list_and_grade(tmp_path: Path) -> None:
     cli = CliRunner()
     listed = cli.invoke(app, ["dev", "acceptance", "list", "--repo", str(REPO_ROOT)])
-    assert listed.exit_code == 0 and "atv-confirm" in listed.stdout and "smoke" in listed.stdout
+    assert listed.exit_code == 0 and "atv-confirm" in listed.stdout and "smoke-confirm" in listed.stdout
     graded = cli.invoke(app, ["dev", "acceptance", "grade", str(recorded_session(tmp_path, CODEX_DIR))])
     assert graded.exit_code == 0, graded.stdout
     assert "atv-confirm r1: PASS" in graded.stdout

@@ -372,6 +372,7 @@ def test_every_builder_and_constant_cites_a_pdf_page() -> None:
         assert _cited_pages(docs.get(name, "")), name
 
 
+@pytest.mark.full
 def test_docstring_pages_match_the_driver_map() -> None:
     """Each command of the frozen driver map whose builder still exists lists PDF pages, and the builder's docstring
     cites all of them. The map is history (``references/driver-map/README.md``): a builder added or renamed since has
@@ -420,12 +421,13 @@ def _own_constants(module: ModuleType) -> list[str]:
 
 
 def test_the_package_re_exports_every_family_builder_and_constant() -> None:
-    public = {name for module in FAMILY_MODULES for name in _own_functions(module) + _own_constants(module)}
+    owned = {module: {*_own_functions(module), *_own_constants(module)} for module in FAMILY_MODULES}  # parsed once
+    public = set().union(*owned.values())
     assert public == set(flex.__all__)
     families = {module.__name__.rsplit(".", 1)[-1] for module in FAMILY_MODULES}
     assert set(flex.__all__) == {name for name in vars(flex) if not name.startswith("_")} - families
     for name in flex.__all__:
-        owners = [m for m in FAMILY_MODULES if name in _own_functions(m) + _own_constants(m)]
+        owners = [m for m in FAMILY_MODULES if name in owned[m]]
         assert len(owners) == 1 and getattr(flex, name) is getattr(owners[0], name), name
 
 

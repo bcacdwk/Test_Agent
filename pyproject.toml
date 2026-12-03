@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "b1500-test-agent"
-version = "3.0.1"
+version = "3.1.0"
 description = "Safety-gated Keysight B1500A measurement kernel with a 10-tool MCP server, CLI and agent skills."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -76,6 +76,7 @@ markers = [
   "spgu: HV-SPGU + 16440A family (builders, driver, simulator, cleanup step 2, selector routes, pulse kinds, recipes, analyses, safety, visa-loop, stage L7, ledger; blueprint v2 8.1 family marker)",
   "wgfmu: WGFMU instrument library, simulator and recipes (blueprint v2 8.1 family marker)",
   "wall_clock: asserts a wall-clock bound of the plan (e.g. a 4 h instant run < 2 s); CI runs these alone",
+  "full: a slow test inside a file that tests/core.txt lists; only the full tier runs it (release tag, manual CI run, uv run b1500 dev gate --tier full)",
   "rehearsal: the bring-up rehearsal (v2.1 plan 4.4): the whole steps.yaml sequence on the simulator, S0-L2 on the visa-loop, failure routing, resume, tamper; CI runs these alone, serially",
   "sim_truth(*recipe_ids): an integration test that runs these recipes on the simulator and compares their results with the simulator's model truth; tests/unit/test_sim_truth_coverage.py requires one for every validated recipe",
 ]

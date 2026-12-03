@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_DIR = ROOT / "src" / "b1500_test_agent"
 
@@ -50,7 +52,7 @@ def _functions_by_node(tree: ast.AST) -> dict[int, str]:
 
 def rst_findings(source: str) -> list[tuple[int, str, str | None]]:
     """``(line, what, enclosing function)`` of every ``RST`` reference and every ``.reset(...)`` call."""
-    tree = ast.parse(source)
+    tree = sources.parsed(source)
     owner = _functions_by_node(tree)
     found: list[tuple[int, str, str | None]] = []
     for node in ast.walk(tree):
@@ -88,7 +90,7 @@ def test_rst_reaches_the_instrument_only_through_kind_system() -> None:
     files = _scanned_files()
     assert len(files) > 50
     problems = [p for path in files
-                for p in problems_of(path.read_text(encoding="utf-8"), path.relative_to(PACKAGE_DIR).as_posix())]
+                for p in problems_of(sources.source(path), path.relative_to(PACKAGE_DIR).as_posix())]
     assert problems == []
 
 

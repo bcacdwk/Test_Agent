@@ -1,12 +1,12 @@
 """``b1500 dev gen-index [--check]`` (blueprint v2 6.1, 6.2): the generated card index ``cards/README.md`` and the
 generated section list of ``knowledge/README.md``.
 
-The repository's index is current; the text is a deterministic function of the card frontmatter and the registry
-(one section per family in ``Recipe.family`` order, LF line endings, no timestamps); ``--check`` reports drift and
-writes nothing; writing refuses while a card's frontmatter is invalid; the CLI exits 1 on drift or problems. The
-knowledge section list is current, lists every H2 heading of every knowledge file (the PUND sections of 06b and 10
-included, which the hand-kept list had lost), follows a new or renamed heading only after ``gen-index`` (``--check``
-fails before), and cannot be placed without its marker or with a knowledge file that has no Domains row.
+The text is a deterministic function of the card frontmatter and the registry (one section per family in
+``Recipe.family`` order, LF line endings, no timestamps); ``--check`` reports drift and writes nothing; writing refuses
+while a card's frontmatter is invalid; the CLI exits 1 on drift or problems. The knowledge section list lists every H2
+heading of every knowledge file once, in file order, follows a new or renamed heading only after ``gen-index``
+(``--check`` fails before), and cannot be placed without its marker or with a knowledge file that has no Domains row.
+That the committed files are current is the gate step ``dev gen-index --check``.
 """
 
 from __future__ import annotations
@@ -38,11 +38,6 @@ def _copy(tmp_path: Path) -> Path:
     return root
 
 
-def test_repository_index_is_current() -> None:
-    report = index.gen_index(ROOT, check=True)
-    assert report.ok and not report.drift and report.cards >= 7, index.format_report(report)
-
-
 def test_index_is_deterministic_lf_and_has_one_section_per_family() -> None:
     cards, problems = index.collect_cards(ROOT / ".agents" / "skills" / "b1500-test")
     assert problems == []
@@ -52,7 +47,6 @@ def test_index_is_deterministic_lf_and_has_one_section_per_family() -> None:
     headings = [line[3:] for line in first.splitlines() if line.startswith("## ")]
     assert headings == list(FAMILIES)
     assert first.splitlines()[0] == index.INDEX_MARKER
-    assert (ROOT / INDEX).read_bytes() == first.encode("utf-8")
 
 
 def test_check_reports_drift_and_write_repairs_it(tmp_path: Path) -> None:
@@ -111,15 +105,10 @@ def _section_list(text: str) -> list[str]:
     return lines[start:end]
 
 
-def test_repository_knowledge_section_list_is_current_and_complete() -> None:
+def test_the_knowledge_section_list_has_every_heading_once_in_file_order() -> None:
     text, files, problems = index.render_knowledge(ROOT / KNOWLEDGE.parent)
-    assert problems == [] and text is not None and files == 13
-    assert (ROOT / KNOWLEDGE).read_bytes() == text.encode("utf-8")
+    assert problems == [] and text is not None and files
     listed = _section_list(text)
-    for restored in ("- [PUND](06b-analysis-time-pulse.md#pund)",
-                     ("- [PUND program read and the pulse_read WGFMU path]"
-                      "(10-wgfmu-fast-iv-noise.md#pund-program-read-and-the-pulse_read-wgfmu-path)")):
-        assert restored in listed, restored
     # every H2 heading of every knowledge file once, in file order, a file's own "Contents" left out
     expected = []
     for path in sorted((ROOT / KNOWLEDGE.parent).glob("*.md")):

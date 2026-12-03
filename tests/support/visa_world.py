@@ -429,10 +429,45 @@ def sim_table(case: dict[str, Any], tmp_path: Path) -> Any:
     return load_run(result.run_id or "", data_root=world.data).table
 
 
-def run_wgfmu_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]]) -> tuple[Any, Any]:
+class LibraryCalls(list[tuple[str, bool]]):
+    """``(C function, exclusive VISA lock free)`` at each WGFMU library call (fixture ``lock_state`` of the visa-loop
+    suite), each call's arguments in ``args`` (enum values as their numbers); ``checked`` once ``check_library_calls``
+    ran on it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.args: list[tuple[Any, ...]] = []
+        self.checked = False
+
+
+LIBRARY_WORK = frozenset({"WGFMU_execute", "WGFMU_dcforceVoltage", "WGFMU_doSelfTest", "WGFMU_doSelfCalibration"})
+"""C functions that do a recipe's work (sequencer run, DC force, self-test, self-calibration)."""
+
+
+def check_library_calls(calls: LibraryCalls, bus: LoopBus) -> None:
+    """What every WGFMU run on backend visa shows on the fake ABI (``LoopWgfmuLibrary``, the C functions the real
+    ``WgfmuDll`` calls through ctypes marshalling): the library was loaded through the binding from the synthetic x64
+    DLL, every C call ran with the FLEX exclusive VISA lock released (ATV-14), each session it opened was closed and
+    the last call closes one, the recipe's own work (sequencer, DC force, self-test/cal) went through it, and every
+    RSU channel it connected was disconnected again."""
+    assert bus.stats.wgfmu_loads >= 1, "the WGFMU binding never loaded the (fake) wgfmu.dll"
+    names = [name for name, _ in calls]
+    assert names and all(free for _, free in calls), "a library call while a VISA session held the lock"
+    assert names.count("WGFMU_openSession") == names.count("WGFMU_closeSession") >= 1
+    assert names[-1] == "WGFMU_closeSession"
+    assert LIBRARY_WORK & set(names), f"the recipe's work did not go through the library: {sorted(set(names))}"
+    pairs = list(zip(names, calls.args, strict=True))
+    for index, (name, args) in enumerate(pairs):
+        if name == "WGFMU_connect":
+            later = [a for n, a in pairs[index + 1:] if n == "WGFMU_disconnect"]
+            assert any(a[:1] == args[:1] for a in later), f"channel {args[0]} connected and never disconnected"
+    calls.checked = True
+
+
+def run_wgfmu_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: LibraryCalls) -> tuple[Any, Any]:
     """Run a WGFMU ``case`` on visa (confirmation reasons: ``case["reasons"]``, default ``unverified_topology``, plus
-    the recipe status's): completed, cleanup verified by ``LOP?``, the library called only with the FLEX lock
-    released (``lock_state``), every RSU the run used back on its rest path; returns the bus and the result."""
+    the recipe status's): completed, cleanup verified by ``LOP?``, the library calls as ``check_library_calls``
+    requires (``lock_state``), every RSU the run used back on its rest path; returns the bus and the result."""
     bus = world.bus(case["scenario"])
     service = world.service(bus)
     validation, result = run_to_end(service, case)
@@ -442,8 +477,8 @@ def run_wgfmu_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[t
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"
     # ATV-14: the library ran with the FLEX lock released; the transaction locked again and released at the end
-    assert lock_state and all(free for _, free in lock_state)
-    assert lock_state[0][0] == "WGFMU_openSession" and lock_state[-1][0] == "WGFMU_closeSession"
+    check_library_calls(lock_state, bus)
+    assert lock_state[0][0] == "WGFMU_openSession"
     events = bus_events(world.run_events(result.run_id or ""))
     assert events[:3] == ["lock_acquired", "bus_open", "bus_lock"] and events[-3:] == ["bus_unlock", "bus_close",
                                                                                        "lock_released"]

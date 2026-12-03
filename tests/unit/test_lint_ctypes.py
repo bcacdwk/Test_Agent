@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import sources
+
 pytestmark = pytest.mark.wgfmu
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,7 +38,7 @@ LOADERS = frozenset({"WinDLL", "windll", "CDLL", "cdll", "OleDLL", "oledll", "Py
 def ctypes_uses(source: str) -> list[tuple[int, str]]:
     """``(line, what)`` of every ctypes import and DLL-loader name in ``source``."""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(sources.parsed(source)):
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
@@ -67,7 +69,7 @@ def test_only_the_dll_binding_imports_ctypes_or_loads_a_library() -> None:
             if "/.venv/" in f"/{rel}" or rel in ALLOWED:
                 continue
             scanned += 1
-            offenders.extend(f"{rel}:{line}: {what}" for line, what in ctypes_uses(path.read_text(encoding="utf-8")))
+            offenders.extend(f"{rel}:{line}: {what}" for line, what in ctypes_uses(sources.source(path)))
     assert scanned > 200
     assert offenders == []
 

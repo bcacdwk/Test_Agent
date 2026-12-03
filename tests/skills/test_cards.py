@@ -2,11 +2,12 @@
 
 ``b1500 dev lint-skills`` (``test_lint_skills.py``) checks frontmatter, family folders, sections, budgets, links,
 the card-recipe graph, modules/routes/stage, parameter tables, the generated index and that each example plan
-validates on its simulator scenario. These tests derive the card set from the card files and check what the
-acceptance scenarios and the bring-up rely on beyond that: every card in its family folder, recipe and card pointing
-at each other, the v2 frontmatter (stage, manual citations, the routes of the SPGU, SCUU and RSU cards), the example
-plans of S1 (Vth on ``nmos_basic``) and S10 (memory window on ``fefet_basic``), the generated index rows, debug ids
-that are runbooks, a simulator validation record per card plus the hardware record path and stage, no simulator
+validates on its simulator scenario (the gate step ``dev lint-skills``, full tier: card and recipe pointing at each
+other, debug ids that are runbooks, the stage, the citation form and the routes a card's recipes allow, each with a
+negative case under ``tests/fixtures/skills/negative/``). These tests derive the card set from the card files and
+check what the acceptance scenarios and the bring-up rely on beyond that: every card in its family folder, every card
+citing a manual page, the example plans of S1 (Vth on ``nmos_basic``) and S10 (memory window on ``fefet_basic``), the
+generated index rows, a simulator validation record per card plus the hardware record path and stage, no simulator
 scenario named in the expected-result section, and no reserved-slot folder or row (WP11.2 deleted them).
 """
 
@@ -20,8 +21,7 @@ import yaml
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.cards import lowest_status
-from b1500_test_agent.devtools.skills.citations import CANONICAL
-from b1500_test_agent.devtools.skills.common import CARD_SECTIONS, CARDLESS_RECIPES, STAGES, CardFrontmatter
+from b1500_test_agent.devtools.skills.common import CARD_SECTIONS, CARDLESS_RECIPES, CardFrontmatter
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,22 +29,6 @@ SKILL_DIR = ROOT / ".agents" / "skills" / "b1500-test"
 CARDS = sorted(p.relative_to(SKILL_DIR / "cards").with_suffix("").as_posix()
                for p in (SKILL_DIR / "cards").glob("*/*.md"))
 """Every card, ``<family>/<name>`` (the files; the lint's ``card_layout`` keeps them in family folders)."""
-ROUTES = {"spgu/selector-check": ["selector_16440a:smu", "selector_16440a:pgu", "selector_16440a:pgu_open"],
-          "spgu/spgu-pulse-train": ["selector_16440a:pgu"], "spgu/charge-pumping": ["selector_16440a:pgu"],
-          "cmu/cmu-correction": ["scuu:cmu"], "cmu/moscap-cv": ["scuu:cmu"], "cmu/mosfet-split-cv": ["scuu:cmu"],
-          "nvm/fefet-pulse-write-read": ["selector_16440a:pgu", "selector_16440a:smu", "rsu:wgfmu"],  # +WP10.6
-          "cmu/moscap-cf-ct": ["scuu:cmu"],  # WP8.4
-          "nvm/fecap-pund": ["rsu:wgfmu"],  # WP10.6
-          "wgfmu/wgfmu-pulsed-iv": ["rsu:wgfmu"], "wgfmu/wgfmu-custom-waveform": ["rsu:wgfmu"],
-          "nvm/fefet-switching-kinetics": ["selector_16440a:pgu", "selector_16440a:smu"],  # WP9.5
-          "nvm/fefet-endurance-retention": ["selector_16440a:pgu", "selector_16440a:smu"],
-          "cmu/moscap-dit": ["scuu:smu", "scuu:cmu"],  # WP8.5
-          "wgfmu/wgfmu-rtn-noise": ["rsu:wgfmu"],  # WP10.5
-          "reliability/bti-stress-measure": ["rsu:wgfmu"]}  # WP10.7: the fast BTI's RSU path
-"""Cards whose recipes set switch routes (WP9.2, WP9.3; WP8.3: the MFCMU recipes through an SCUU when the pin map says
-so; WP9.4: program/read through the selector; WP10.4: the RSU path of the WGFMU; WP8.5: QSCV through the SCUU's SMU
-path); every other card's recipes route nothing ("Routes: none")."""
-RUNBOOKS = {p.stem for p in (ROOT / ".agents" / "skills" / "b1500-debug" / "runbooks").glob("*.md")}
 RUN_ID = re.compile(r"\bS\d{8}T\d{6}Z-[0-9a-f]{4}\b")
 SCENARIOS = sorted(p.stem for p in (ROOT / "config" / "sim" / "scenarios").glob("*.yaml"))
 
@@ -78,27 +62,12 @@ def test_cards_live_in_family_folders_beside_only_the_index_and_the_template() -
     assert CARDS and all(card.split("/")[0] == _front(card).family for card in CARDS)
     assert not (SKILL_DIR / "cards" / "reserved").exists()
     assert sorted(p.name for p in (SKILL_DIR / "cards").glob("*.md")) == ["README.md", "_TEMPLATE.md"]
-    assert set(ROUTES) <= set(CARDS)  # every routed card exists
 
 
-@pytest.mark.parametrize("card", CARDS)
-def test_card_and_recipe_point_at_each_other(card: str, registry: RecipeRegistry) -> None:
-    front = _front(card)
-    for recipe in front.recipes:
-        assert registry.get(recipe).card == f".agents/skills/b1500-test/cards/{card}.md"
-        assert registry.get(recipe).family == front.family == card.split("/")[0]
-    carded = {r for r in registry.ids() if registry.get(r).card == f".agents/skills/b1500-test/cards/{card}.md"}
-    assert carded == set(front.recipes)  # the recipes pointing at the card are exactly the ones it lists
-    assert set(front.debug) <= RUNBOOKS
-
-
-@pytest.mark.parametrize("card", CARDS)
-def test_card_frontmatter_v2(card: str) -> None:
-    front = _front(card)
-    assert front.bringup_stage in STAGES and set(front.recipe_stages.values()) <= set(STAGES)
-    assert front.manual and all(CANONICAL.fullmatch(entry) for entry in front.manual)
-    assert front.routes == ROUTES.get(card, [])  # the SPGU cards (WP9.2, WP9.3) and the SCUU path (WP8.3) route
-    assert front.intent
+def test_every_card_cites_a_manual_page() -> None:
+    """The model and the lint allow an empty ``manual`` list; every card cites at least one page (the form of each
+    citation is the citation lint's, the stage the ``StageId`` literal's and the lint's ``card_stage``)."""
+    assert [card for card in CARDS if not _front(card).manual] == []
 
 
 @pytest.mark.parametrize("card", CARDS)

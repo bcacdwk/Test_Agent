@@ -105,6 +105,12 @@ def collect_cases() -> tuple[VisaCase, ...]:
     return tuple(found)
 
 
+def run_test(found: VisaCase) -> Any:
+    """The test function of ``found`` (``found.test`` is ``module::function`` of the visa-loop suite)."""
+    module, name = found.test.split("::")
+    return getattr(importlib.import_module(f"tests.visa_loop.{module}"), name)
+
+
 def case_of(recipe_id: str) -> VisaCase:
     """The first collected case of ``recipe_id``."""
     for found in collect_cases():

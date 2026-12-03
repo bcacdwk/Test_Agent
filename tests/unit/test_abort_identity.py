@@ -140,6 +140,7 @@ class _ClockBehind(datetime):
         return datetime.now(tz) - timedelta(minutes=10)
 
 
+@pytest.mark.full
 @pytest.mark.parametrize("mode", ["sync", "async"])
 def test_safe_shutdown_with_the_clock_behind_still_cancels_the_run(
         world: World, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:

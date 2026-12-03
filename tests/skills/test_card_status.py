@@ -100,15 +100,11 @@ def _holding(status: str, recipes: tuple[str, ...]) -> str:
     return f"is not the lowest status of its recipes: {status} ({', '.join(recipes)})"
 
 
+# The wiring through edited copies and check_card, clean and with the problem; the status logic of every other
+# combination is test_lowest_status and test_the_problem_names_the_recipes_that_hold_the_card.
 @pytest.mark.parametrize("promoted, card_status, problem", [
-    ((), "sim_validated", None),
     (CARD_RECIPES[:1], "sim_validated", None),  # one recipe promoted alone: the card stays (was every choice wrong)
-    (CARD_RECIPES[:-1], "sim_validated", None),
-    (CARD_RECIPES, "hw_validated", None),  # the last one promoted: the card follows
     (CARD_RECIPES[:1], "hw_validated", "status hw_validated " + _holding("sim_validated", CARD_RECIPES[1:])),
-    (CARD_RECIPES[:-1], "hw_validated", "status hw_validated " + _holding("sim_validated", CARD_RECIPES[-1:])),
-    (CARD_RECIPES, "sim_validated", "status sim_validated " + _holding("hw_validated", CARD_RECIPES)),
-    ((), "draft", "status draft " + _holding("sim_validated", CARD_RECIPES)),
 ])  # fmt: skip
 def test_a_promotion_one_recipe_at_a_time_lints_clean(tmp_path: Path, promoted: tuple[str, ...], card_status: str,
                                                       problem: str | None) -> None:

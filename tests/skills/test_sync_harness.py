@@ -1,7 +1,8 @@
 """``b1500 dev sync-harness [--check]`` and the doctor skills-mirror check (blueprint 6.6, 7, 8.1 ``skills/``).
 
-The repository's ``.claude/skills/`` must be exactly the generated copy of ``.agents/skills/``; the other tests build
-small source trees in temporary folders.
+The tests build small source trees in temporary folders; that the repository's ``.claude/skills/`` is exactly the
+generated copy of ``.agents/skills/`` is the gate step ``dev sync-harness --check`` (its exit 1 on drift: the CLI
+assertion of ``test_check_lists_missing_extra_and_changed``).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.deploy import doctor, sync_harness
+from b1500_test_agent.deploy import doctor
 from b1500_test_agent.deploy.sync_harness import GENERATED_LINE, check, render_markdown, sync
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,18 +46,6 @@ def tree(tmp_path: Path) -> Path:
 
 def _mirror(root: Path, rel: str) -> Path:
     return root / ".claude/skills" / rel
-
-
-def test_repository_mirror_is_in_sync() -> None:
-    report = check(ROOT)
-    assert report.ok, sync_harness.format_report(report)
-    assert "b1500-test" in report.skills and report.files >= 1
-
-
-def test_cli_check_on_the_repository() -> None:
-    result = CliRunner().invoke(app, ["dev", "sync-harness", "--check"])
-    assert result.exit_code == 0, result.output
-    assert result.stdout.startswith("skills mirror: in sync")
 
 
 def test_render_inserts_the_generated_line_after_the_frontmatter() -> None:

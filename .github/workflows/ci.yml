@@ -1,27 +1,37 @@
-# The full gate on the development OS (macOS) and the lab OS (Windows); blueprint v2 7.1 "Windows CI", 8.1, 10
-# (Definition of done). Simulator, visa-loop and fake-ABI only: hardware and harness-acceptance tests never run here.
-# The gate's steps are written once, in src/b1500_test_agent/devtools/gate.py: `uv run b1500 dev gate` runs every
-# step even when an earlier one failed (one run reports every red step), prints one PASS/FAIL line per step and puts
-# each step's output in a log group. The Python version is the one of .python-version.
+# The gate on the development OS (macOS) and the lab OS (Windows), in two tiers (owner decision OD30-11):
+# - core on every branch push and pull request: the quick checks and the tests of tests/core.txt (job ~100 s per OS);
+# - full on a release tag (v*) and a manual run (Run workflow): every check and every test (job < 60 min per OS).
+# Simulator, visa-loop and fake-ABI only: hardware and harness-acceptance tests never run here. The steps of each
+# tier are written once, in src/b1500_test_agent/devtools/gate.py: `uv run b1500 dev gate --tier <tier>` runs every
+# step even when an earlier one failed, prints one PASS/FAIL line per step and puts each step's output in a log
+# group. A newer push or pull-request update of the same ref cancels the older run; a tag or manual run has a group
+# of its own (its run id), so nothing cancels it. The Python version is the one of .python-version.
 name: ci
 
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: ["**"]  # every branch push: core
+    tags: ["v*"]  # release tags: full (other tags start nothing)
+  pull_request:  # core
+  workflow_dispatch:  # manual run: full
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gate:
-    name: gate (${{ matrix.os }})
+    name: gate ${{ matrix.tier }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
+        tier: ["${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 'full' || 'core' }}"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50  # the Windows runner needs ~30 min for the parallel step alone (12.4k tests, 2026-12-02)
+    timeout-minutes: ${{ matrix.tier == 'full' && 60 || 5 }}  # full < 1 h (owner); core ~100 s, 5 min stops a hang
     env:
       PYTHONUTF8: "1"  # the lab setting (setx PYTHONUTF8 1); tests that need it off set it per child process
     steps:
@@ -31,5 +41,5 @@ jobs:
           version: "0.13.8"
       - name: Install (uv.lock, frozen)
         run: uv sync --frozen
-      - name: Gate (every step, one PASS/FAIL line each)
-        run: uv run b1500 dev gate
+      - name: Gate (every step of the tier, one PASS/FAIL line each)
+        run: uv run b1500 dev gate --tier ${{ matrix.tier }}

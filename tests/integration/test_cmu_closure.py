@@ -1,7 +1,6 @@
-"""CMU module closure (WP8.6, blueprint v2 10 intro "Per-module closure AC", 3.2, 6.1, 7.4): the ``cmu`` family
-listing shows exactly the registry's CMU recipes with their own statuses, the L6 stage file checks each recipe it
-runs (so the stage drafts one record per recipe) with the pass criteria of 7.4, the CMU runbooks of §6.1 exist and
-the cards point to them, and the S11 flow runs on the real recipes.
+"""CMU module closure (WP8.6, blueprint v2 10 intro "Per-module closure AC", 3.2, 6.1, 7.4): the L6 stage file checks
+each recipe it runs (so the stage drafts one record per recipe) with the pass criteria of 7.4, the CMU runbooks of §6.1
+exist and the cards point to them, and the S11 flow runs on the real recipes.
 
 The §3.2 recipe list is not restated: each recipe's status is checked by its model-truth test
 (``tests/unit/test_sim_truth_coverage.py``) and the promotion rule, its card and stage both ways by
@@ -15,9 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from typer.testing import CliRunner
 
-from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP
@@ -46,18 +43,6 @@ def svc(world: World) -> B1500Service:
 
 def _front(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---")[1])
-
-
-def test_recipes_family_cmu_lists_the_registrys_cmu_recipes(world: World, monkeypatch: pytest.MonkeyPatch,
-                                                            registry: RecipeRegistry) -> None:
-    for name, setting in world.env().items():
-        monkeypatch.setenv(name, setting)
-    result = CliRunner().invoke(app, ["recipes", "--family", "cmu", "--json"])
-    assert result.exit_code == 0, result.output
-    listing = yaml.safe_load(result.stdout)
-    statuses = {entry["id"]: entry["status"] for entry in listing["recipes"]}
-    assert statuses and statuses == {r: registry.get(r).status for r in registry.ids()
-                                     if registry.get(r).family == "cmu"}
 
 
 def test_the_l6_stage_checks_every_recipe_it_runs() -> None:

@@ -24,6 +24,8 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from tests.support import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests"
 SHARED = ("support", "fixtures")
@@ -50,7 +52,7 @@ def _targets(module: str, names: list[str], exists: IsModule) -> list[str]:
 def imported_modules(source: str, package: str, exists: IsModule) -> list[tuple[int, str, bool]]:
     """``(line, module, embedded)`` of every ``tests.*`` module the source imports; ``package`` resolves relative
     imports (``tests.unit`` for a file of ``tests/unit/``)."""
-    tree = ast.parse(source)
+    tree = sources.parsed(source)
     found: list[tuple[int, str, bool]] = []
     statement_lines: set[int] = set()
     for node in ast.walk(tree):
@@ -109,7 +111,7 @@ def suite_files() -> list[Path]:
 
 def test_no_file_imports_a_test_module_or_another_folder() -> None:
     problems = [problem for path in suite_files()
-                for problem in import_problems(path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))]
+                for problem in import_problems(path.relative_to(ROOT).as_posix(), sources.source(path))]
     assert problems == [], "\n".join(problems)
 
 
@@ -128,7 +130,7 @@ def test_the_scan_is_not_vacuous() -> None:
     for path in suite_files():
         rel = path.relative_to(ROOT)
         package = ".".join(rel.with_suffix("").parts[:-1])
-        for line, module, inside_string in imported_modules(path.read_text(encoding="utf-8"), package, is_module):
+        for line, module, inside_string in imported_modules(sources.source(path), package, is_module):
             if module.count("."):
                 seen.setdefault(module.split(".")[1], set()).add(rel.parts[1])
             if inside_string:

@@ -118,8 +118,9 @@ def test_always_loaded_token_budget() -> None:
 def test_developer_section_names_the_layering_the_gate_and_the_generated_files() -> None:
     """The developer section points to the plans (``docs/design/README.md``) and ``docs/maintainer.md``, names the
     layering of the import test (its line is checked in ``tests/unit/test_import_layering.py``), the confinement rules
-    of the guardrail tests, the hardware evidence rule, the one gate command CI runs (``devtools/gate.py``) and the
-    regeneration with the files it writes (each named command exists: the doc-command test)."""
+    of the guardrail tests, the hardware evidence rule, the one gate command CI runs (``devtools/gate.py``: its core
+    tier on a push, ``--tier full`` on a tag) and the regeneration with the files it writes (each named command
+    exists: the doc-command test)."""
     from b1500_test_agent.devtools.gate import GENERATORS
     from b1500_test_agent.devtools.skills.commands import alternatives, named_commands
 
@@ -132,7 +133,7 @@ def test_developer_section_names_the_layering_the_gate_and_the_generated_files()
         assert needle in " ".join(dev.split()), needle
     assert "blueprint.md" not in text  # the v2 plan is frozen history in docs/design/, not the plan of record
     named = {" ".join(variant) for tokens in named_commands(dev) for variant in alternatives(tokens)}
-    assert {"dev gate", "dev regen"} <= named and "`--quick`" in dev
+    assert {"dev gate", "dev regen"} <= named and "`--tier full`" in dev
     assert "pytest" not in dev and "ruff" not in dev  # one gate command: its steps live in devtools/gate.py only
     assert [name for name, _ in GENERATORS] == ["gen-index", "coverage", "sync-harness", "harness examples"]
     for generated in ("`.claude/skills/`", "`cards/README.md`", "the knowledge index", "`docs/coverage.md`",

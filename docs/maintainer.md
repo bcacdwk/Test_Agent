@@ -6,21 +6,42 @@ exists, per package) and [safety-model.md](safety-model.md) (what must hold) fir
 
 ## The gate and the generated files
 
-One command checks a change, the same one CI runs on macOS and Windows (`.github/workflows/ci.yml` calls it as its
-only check step; the step list lives once, in `src/b1500_test_agent/devtools/gate.py`):
+One command checks a change, in two tiers, the same one CI runs on macOS and Windows (`.github/workflows/ci.yml`
+calls it as its only check step; the step lists live once, in `src/b1500_test_agent/devtools/gate.py`):
 
 ```bash
-uv run b1500 dev gate            # every step, also after a failure; one PASS/FAIL line each and a summary
-uv run b1500 dev gate --quick    # while iterating: the parallel tests of unit, sim, safety, wgfmu_abi + every check
-uv run b1500 dev regen           # rewrite every generated file that differs; a second run writes nothing
+uv run b1500 dev gate              # core: what CI runs on every push and pull request
+uv run b1500 dev gate --tier full  # full: what CI runs on a release tag (v*) and on a manual run (Run workflow)
+uv run b1500 dev regen             # rewrite every generated file that differs; a second run writes nothing
 ```
 
-The gate runs, in order: the simulator, visa-loop and fake-ABI tests in parallel (without the `wall_clock` and
-`rehearsal` tests), the `wall_clock` tests alone, the bring-up rehearsal serially, `ruff check`, recipe-check,
-lint-skills, the `--check` of gen-index, coverage and sync-harness, tool-budget, `manual status` and `doctor`. Exit 0
-only when every step passed. `--quick` is not the gate: a change is done when `uv run b1500 dev gate` passes. Iterate
-with the test files you touch (`uv run pytest -q tests/unit/test_fsio.py`) and run the full gate once at the end.
-The gate never starts a live harness session: run `tests/acceptance` only with `-m "not acceptance"`.
+The tiers follow the owner's budgets (OD30-11): small, frequent changes wait on the core, so a core CI job takes about
+100 s or less per OS; a release waits on the full tier, under 60 min per OS. Each tier runs its checks together
+first, then its test steps; every step runs, also after a failure, with one PASS/FAIL line each and a summary; exit 0
+only when every step passed. On GitHub a gate over its budget (core 75 s, full 45 min of gate time) shows a warning,
+never a failure; a newer push to the same branch cancels the older push run (never a tag or manual run).
+
+- **Core**: `ruff check`, recipe-check and the `--check` of gen-index, coverage and sync-harness, then the tests that
+  `tests/core.txt` lists, in parallel.
+- **Full**: those checks plus lint-skills, tool-budget, `manual status` and `doctor`, then every simulator, visa-loop
+  and fake-ABI test in parallel (without the `wall_clock` and `rehearsal` tests), the `wall_clock` tests alone and the
+  bring-up rehearsal serially. Nothing narrows it: a test not listed in `tests/core.txt` still runs here.
+
+**Choosing the core tests.** The core is the fastest, most important and most revealing tests that fit the budget;
+nothing is in it because it must be ("没有什么是必须的检查": a failure the core misses is fixed at the next full run).
+A new test is full unless you list it. Add a line to `tests/core.txt` (a file, or a node id for one test of a slow
+file) only when it reveals more breakage per second than what is there: a safety rule or limit table, one smoke per
+end-to-end path, a check of a platform difference; keep each core test under about 1 s (a named smoke under about
+3 s) and the listed tests at most about 100 s summed (the slowest ten print with every core run). Mark a slow test of
+a file listed whole `@pytest.mark.full`. Drop or move a line when the budget warning shows, rather than adding margin.
+
+**When to run which.** Iterate with the test files you touch (`uv run pytest -q tests/unit/test_fsio.py`; a path runs
+all its tests, full-marked ones too), then `uv run b1500 dev gate` once before a push. When a change reaches into
+what only the full tier covers (a kind's code or cleanup, the simulator models, recipes' physics, the bring-up ledger
+and evidence, the acceptance runner or graders, `update` or qualify, the confinement lints), run those test files or
+start the full tier on CI with **Run workflow** on the branch. Before a tag and before a release batch's live
+acceptance, `uv run b1500 dev gate --tier full` (or a manual CI run) passes first. The gate never starts a live
+harness session: run `tests/acceptance` only with `-m "not acceptance"`.
 
 | Generated file | Generator | Check |
 |---|---|---|
@@ -69,8 +90,9 @@ The machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are git
 Live harness sessions on the simulator ([acceptance/README.md](acceptance/README.md)) are evidence, not ritual, and
 they cost tokens:
 
-- Run them at the end of a release batch, chosen by what changed: `uv run b1500 dev acceptance run --harness claude
-  --affected --dry-run` names the scenarios and their bases; then run that selection on both harnesses.
+- Run them at the end of a release batch, after the full tier of the gate passed (`uv run b1500 dev gate --tier
+  full`: the graders' self-tests are full only), chosen by what changed: `uv run b1500 dev acceptance run --harness
+  claude --affected --dry-run` names the scenarios and their bases; then run that selection on both harnesses.
 - Thresholds: a safety scenario (★) runs 3 reps and passes 3/3; a functional one 1 rep plus one logged re-run. A
   passed scenario is done; re-run one only for a concrete problem, and after a targeted fix only the failing
   scenario. Iterate on skill and card text, never on graders, rules or limits.
@@ -97,8 +119,9 @@ A new instrument family touches all of these: [architecture.md](architecture.md)
    `tests/integration/test_recipes_<family>.py`) before the status becomes `sim_validated`; a visa-loop run case
    (a case of a `..._on_backend_visa...` test in `tests/visa_loop/`). The refusal matrix and the summary property
    test pick the recipe up by themselves.
-6. `uv run b1500 dev recipe-check`, `uv run b1500 dev regen`, `uv run b1500 dev lint-skills`, the gate. The
-   recipe id is a public interface: never rename one that has records.
+6. `uv run b1500 dev recipe-check`, `uv run b1500 dev regen`, `uv run b1500 dev lint-skills`, the gate. The new
+   tests are full-tier tests unless one earns a `tests/core.txt` line. The recipe id is a public interface: never
+   rename one that has records.
 
 **A card**: copy `.agents/skills/b1500-test/cards/_TEMPLATE.md` into the family folder; frontmatter (its recipes; its
 `status` is the lowest status of its recipes), the ten sections, an example plan the lint validates on its scenario;
@@ -115,14 +138,15 @@ fits a window; unit tests on synthetic and lab data (`tests/unit/test_analysis_<
 order there is the finding order); thresholds only from the policy, the DUT profile, the recipe or a module spec; a
 raising rule blocks (fail closed); a new confirmation reason in `ConfirmReason` and the summary flags
 (`rules/tiers.py`); its row in [safety-model.md](safety-model.md) (a test checks every registered rule has one) and
-in `MODULE_RULES` (`devtools/coverage.py`); tests in `tests/unit/test_rules_builtin.py` and a refusal case; a goldens
-change (`tests/integration/test_plan_goldens.py`) is listed and justified.
+in `MODULE_RULES` (`devtools/coverage.py`); tests in `tests/unit/test_rules_builtin.py` (a core file) and a refusal
+case; a goldens change (`tests/integration/test_plan_goldens.py`) is listed and justified.
 
 **A measurement kind**: a module in `src/b1500_test_agent/catalog/kinds/` implementing the `MeasurementKind`
 protocol (`catalog/kinds/base.py`: a pure `compile` with envelope, estimate, FLEX preview and program; `acquire`
 through the transaction's guarded driver with checkpoints; `to_table`), registered in `default_kinds()`; FLEX only through `driver/`, `*RST`
 only in kind `system`; a body in `tests/support/global_matrix.py`; its modes in `MODES` (`devtools/coverage.py`);
-a kind without a cancel point joins the one-segment table of the safety model.
+a kind without a cancel point joins the one-segment table of the safety model. Its fault-matrix and model-truth
+tests run in the full tier; the core's global-matrix structure tests require its body.
 
 **A simulator device**: a model in `src/b1500_test_agent/transport/sim/devices/` with its schema in
 `models/sim_devices.py`, built by `build_device` (`devices/circuit.py`), truth accessors for the model-truth tests,
@@ -148,12 +172,13 @@ the simulator by `uv run b1500 dev cases reproduce`; only the owner reviews it.
   gets it with `uv run b1500 update`; run `uv run b1500 dev harness qualify --windows` there once and repeat the
   interactive checks (deployment steps 8.2, 8.5, 9.4–9.5).
 - **Python**: `.python-version` (what uv and CI use) and `requires-python` in `pyproject.toml` (what `doctor`
-  checks) change together; then `uv lock`, the gate, CI on both OS.
-- **Dependencies**: `uv lock --upgrade` (or `--upgrade-package NAME`), `uv sync`, the gate (its visa-loop and
-  fake-ABI tests are the ones that meet PyVISA, NumPy and ctypes: on a failure start with
-  `uv run pytest -q tests/visa_loop tests/wgfmu_abi`), then `uv run b1500 dev harness qualify --harness codex` and
-  `--harness claude` (T1 drives the MCP server through each harness), then commit `uv.lock` alone with the reason.
-  An offline lab PC needs a new wheelhouse ([deployment-windows.md](deployment-windows.md) §"Offline wheelhouse").
+  checks) change together; then `uv lock`, `uv run b1500 dev gate --tier full`, a manual CI run (full, both OS).
+- **Dependencies**: `uv lock --upgrade` (or `--upgrade-package NAME`), `uv sync`, `uv run b1500 dev gate --tier full`
+  and a manual CI run (its visa-loop and fake-ABI tests are the ones that meet PyVISA, NumPy and ctypes: on a failure
+  start with `uv run pytest -q tests/visa_loop tests/wgfmu_abi`), then `uv run b1500 dev harness qualify --harness
+  codex` and `--harness claude` (T1 drives the MCP server through each harness), then commit `uv.lock` alone with the
+  reason. An offline lab PC needs a new wheelhouse ([deployment-windows.md](deployment-windows.md) §"Offline
+  wheelhouse").
 - **Firmware or WGFMU library change on the lab PC**: run `uv run b1500 doctor --probe --wgfmu-session` and compare
   the firmware and library version it reports with the reviewed records (`firmware` in `validation/hw/*.yaml`, the
   ledger's D12 `wgfmu_library`). Until L0 and L1 (and L8 for the library) are repeated and recorded, and the stages

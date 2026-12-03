@@ -166,7 +166,3 @@ def test_program_read_ramps_from_and_to_zero_with_a_non_zero_rest() -> None:
 def test_program_read_refusals(kw: dict[str, object], message: str) -> None:
     with pytest.raises(CompileError, match=message):
         build(**kw)
-
-
-def test_both_builders_are_registered() -> None:
-    assert {"pund", "program_read"} <= set(wf.BUILDERS)

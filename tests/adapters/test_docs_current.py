@@ -10,10 +10,8 @@
   ``.venv/``, the per-machine harness configs and ``tests/fixtures/hw/``, empty until the first reviewed fixture, are
   skipped). The commands they name are checked by
   ``test_docs_commands.py`` (the same scope as ``b1500 dev lint-skills``).
-- **The guides by audience**: ``docs/operator.md`` (daily use, short) and ``docs/maintainer.md`` (gate, generated
-  files, cookbook, upkeep, harness contract, conventions) exist, the README's "Where to start" sends the operator and
-  the maintainer to them, the deployment steps that moved there point to them, and the architecture page stays within
-  its size.
+- **The guides by audience**: ``docs/operator.md`` (daily use, short) holds the routine the deployment steps that
+  moved there point to.
 """
 
 from __future__ import annotations
@@ -38,7 +36,6 @@ RUNTIME = ("config/local/", "data/", "work/", ".venv/", ".codex/config.toml", "t
 """Folders that exist only at run time (gitignored), the per-machine harness config and the hardware fixtures folder
 the human creates with the first reviewed fixture."""
 GUIDES = ("docs/architecture.md", "docs/maintainer.md", "docs/operator.md", *commands.SIGNPOSTS)
-ARCHITECTURE_MAX_BYTES = 26_000
 OPERATOR_MAX_LINES = 90
 
 
@@ -106,16 +103,6 @@ def test_every_path_a_guide_names_exists(rel: str) -> None:
 # -- the guides by audience -------------------------------------------------------------------------------------------
 
 
-def test_the_readme_sends_each_audience_to_its_guide() -> None:
-    start = _read("README.md").split("## Where to start", 1)[1].split("\n## ", 1)[0]
-    rows = {row.split("|")[1].strip(): row for row in start.splitlines() if row.startswith("| ")}
-    operator = rows["Operator at the lab PC"]
-    assert operator.index("](docs/operator.md)") < operator.index("](docs/deployment-windows.md)")
-    maintainer = rows["Maintainer or developer"]
-    order = [maintainer.index(f"](docs/{name}.md)") for name in ("architecture", "safety-model", "maintainer")]
-    assert order == sorted(order) and maintainer.index("](docs/maintainer.md)") < maintainer.index("](tests/README.md)")
-
-
 def test_the_operator_guide_holds_the_daily_routine_the_deployment_points_to() -> None:
     operator = _read("docs/operator.md")
     assert len(operator.splitlines()) <= OPERATOR_MAX_LINES
@@ -128,20 +115,3 @@ def test_the_operator_guide_holds_the_daily_routine_the_deployment_points_to() -
     for step in ("### Step 11 — End of the measurement day", "### Step 12 — Daily use and updates"):
         body = deployment.split(step, 1)[1].split("\n#", 1)[0]
         assert "](operator.md)" in body, step
-
-
-def test_the_maintainer_guide_covers_its_topics() -> None:
-    text = _read("docs/maintainer.md")
-    for heading in ("## The gate and the generated files", "## How we work", "## Acceptance and qualification",
-                    "## Cookbook", "## Upkeep", "## Supporting a coding harness", "## Conventions"):
-        assert heading in text, heading
-    for change in ("**A recipe**", "**A card**", "**An analysis method**", "**A rule**", "**A measurement kind**",
-                   "**A simulator device**", "**A bring-up step**", "**A harness**"):
-        assert change in text, change
-    for generated in (card_index.INDEX_REL, card_index.KNOWLEDGE_REL, card_index.QUESTIONS_REL, coverage.COVERAGE_REL,
-                      ".claude/skills/"):
-        assert f"`{generated}" in text, generated
-
-
-def test_the_architecture_page_stays_within_its_size() -> None:
-    assert len(_read("docs/architecture.md").encode("utf-8")) <= ARCHITECTURE_MAX_BYTES

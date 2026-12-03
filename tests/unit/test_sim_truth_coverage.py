@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from tests.support import sources
 from tests.support.repo import REPO_ROOT, VALIDATED
 
 TESTS = REPO_ROOT / "tests"
@@ -67,7 +68,7 @@ def scan(root: Path, integration: Path) -> Scan:
     result = Scan()
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root.parent).as_posix()
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        tree = sources.parsed(path.read_text(encoding="utf-8"))
         owner: dict[int, str] = {}
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):

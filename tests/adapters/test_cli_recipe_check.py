@@ -1,4 +1,6 @@
-"""`b1500 dev recipe-check [--json]` (blueprint 5.3, WP1.7 AC): exit 0 iff the recipe tree has no problems."""
+"""`b1500 dev recipe-check [--json]` (blueprint 5.3, WP1.7 AC): exit 0 iff the recipe tree has no problems. The
+committed tree itself is the gate step ``dev recipe-check`` (core tier); every kind runs on both backends:
+``tests/integration/test_coverage.py``."""
 
 from __future__ import annotations
 
@@ -10,7 +12,6 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
 from tests.support.repo import REPO_ROOT
 
@@ -31,16 +32,6 @@ def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "pyproject.toml").write_text("[project]\nname = 'copy'\n", encoding="utf-8")
     monkeypatch.setenv(ENV_HOME, str(root))
     return root
-
-
-def test_committed_recipes_are_clean(clone: Path) -> None:
-    result = runner.invoke(app, ["dev", "recipe-check"])
-    assert result.exit_code == 0, result.output
-    registry = RecipeRegistry.load(clone / "recipes", repo_root=clone)
-    assert result.output.startswith(f"recipes: clean ({len(registry.ids())} loaded")
-    rows = {line.split()[0]: line for line in result.output.splitlines()[1:] if line.startswith("  ")}
-    assert set(registry.ids()) <= set(rows)  # one row per recipe, each runnable on both backends
-    assert all(rows[r].endswith("sim:runnable  visa:runnable") for r in registry.ids())
 
 
 def test_problems_exit_non_zero_with_json(clone: Path) -> None:

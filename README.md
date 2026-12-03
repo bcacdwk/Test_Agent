@@ -72,7 +72,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.11–3.13. From the repos
 ```bash
 uv sync                                                        # creates .venv/ in the clone from uv.lock
 uv run b1500 doctor                                            # installation and config checks (PASS/WARN/FAIL)
-uv run b1500 dev gate                                          # the developer gate, as CI runs it
+uv run b1500 dev gate                                          # the developer gate, as CI runs it on a push
 uv run b1500 --help                                            # operator, human-only and developer commands
 ```
 
@@ -86,10 +86,12 @@ uv run b1500 run PLAN_ID                                                # tier o
 uv run b1500 analyze RUN_ID vth_linear_extrapolation                    # Vth, derived, with its fit window
 ```
 
-The developer gate is one command, `uv run b1500 dev gate`, and CI runs the same command on macOS and Windows: the
-simulator, visa-loop and fake-ABI tests, ruff, the recipe and skill checks, the checks of the generated files, the
-tool budget, the manual corpus and `doctor`, one PASS/FAIL line per step. While iterating,
-`uv run b1500 dev gate --quick` runs a fast subset; `uv run b1500 dev regen` refreshes every generated file.
+The developer gate is one command in two tiers, and CI runs the same command on macOS and Windows, one PASS/FAIL
+line per step. `uv run b1500 dev gate` (core, what CI runs on every push, about 100 s per CI job): ruff, the recipe
+check, the checks of the generated files and the most revealing tests, listed in `tests/core.txt`.
+`uv run b1500 dev gate --tier full` (what CI runs on a release tag or a manual run): every simulator, visa-loop and
+fake-ABI test, the skill lint, the tool budget, the manual corpus and `doctor` as well. `uv run b1500 dev regen`
+refreshes every generated file.
 
 Everything stays inside the clone: `.venv/`, `data/` (run archive and state), `config/local/` (human-owned live
 configuration) and `work/` (agent scratch) are gitignored. Only `*.example.yaml` configuration is committed.

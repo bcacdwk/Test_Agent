@@ -28,9 +28,11 @@ from b1500_test_agent.analysis import load_run
 from tests.support.visa_world import (
     BODY,
     FAST,
+    LibraryCalls,
     VisaWorld,
     assert_confirmation,
     bus_events,
+    check_library_calls,
     sim_table,
     without_switch_traffic,
 )
@@ -42,7 +44,7 @@ SYSTEM = [{"recipe_id": r, "scenario": "nmos_bti", "request": {"pin_map": "mosfe
           for r in ("system.wgfmu_self_test", "system.wgfmu_self_cal")]
 
 
-def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[str, bool]],
+def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: LibraryCalls,
                 reasons: set[str]) -> tuple[Any, Any, dict[str, Any]]:
     """Run ``case`` on visa; its plan's confirmation reasons are ``reasons`` plus the recipe status's."""
     bus = world.bus(case["scenario"])
@@ -53,8 +55,7 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[s
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"
-    assert lock_state and all(free for _, free in lock_state)  # ATV-14: the library only with the lock released
-    assert lock_state[-1][0] == "WGFMU_closeSession"
+    check_library_calls(lock_state, bus)  # ATV-14: the library only with the lock released, sessions closed
     events = bus_events(world.run_events(result.run_id or ""))
     assert events[:3] == ["lock_acquired", "bus_open", "bus_lock"] and events[-3:] == ["bus_unlock", "bus_close",
                                                                                        "lock_released"]
@@ -70,7 +71,7 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: list[tuple[s
 
 @pytest.mark.parametrize("case", [FAST], ids=[FAST["recipe_id"]])  # the registry coverage reads the case
 def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld, tmp_path: Path,
-                                                            lock_state: list[tuple[str, bool]]) -> None:
+                                                            lock_state: LibraryCalls) -> None:
     bus, result, manifest = run_on_visa(world, case, lock_state, {"destructive", "unverified_topology"})
     names = [name for name, _ in lock_state]
     runs = manifest["kind_result"]["runs_done"]
@@ -86,7 +87,7 @@ def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any
 
 
 def test_an_smu_bias_and_the_wgfmu_interleave_in_one_run_on_visa(world: VisaWorld, tmp_path: Path,
-                                                                lock_state: list[tuple[str, bool]]) -> None:
+                                                                lock_state: LibraryCalls) -> None:
     bus, result, manifest = run_on_visa(world, BODY, lock_state, {"destructive", "unverified_topology"})
     sent = without_switch_traffic(bus.instrument.command_log)
     cn = sent.index("CN")
@@ -108,7 +109,7 @@ def test_an_smu_bias_and_the_wgfmu_interleave_in_one_run_on_visa(world: VisaWorl
 
 @pytest.mark.parametrize("case", SYSTEM, ids=[c["recipe_id"] for c in SYSTEM])
 def test_wgfmu_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world: VisaWorld,
-                                                           lock_state: list[tuple[str, bool]]) -> None:
+                                                           lock_state: LibraryCalls) -> None:
     reason = "system_" + case["recipe_id"].split(".")[1].replace("wgfmu_", "")
     bus, _, manifest = run_on_visa(world, case, lock_state, {reason})
     call = "WGFMU_doSelfTest" if case["recipe_id"].endswith("self_test") else "WGFMU_doSelfCalibration"

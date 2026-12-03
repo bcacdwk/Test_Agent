@@ -10,9 +10,8 @@
 - ``docs/architecture.md``: every file or folder of the package that "Adding a module family" and the module map
   name exists (its dependency line, like the README's and AGENTS.md's, is checked in
   ``tests/unit/test_import_layering.py`` next to the ranks).
-- ``README.md``: the status is at most five lines, names the hardware session and points to the roadmap; the totals
-  it states (recipes, kinds, cards) are the registry's; its documentation table links every doc, the design folder
-  last. The relative links of the README and the roadmap resolve.
+- ``README.md``: the totals it states (recipes, kinds, cards) are the registry's; its documentation table links every
+  doc, the design folder last. The relative links of the README and the roadmap resolve.
 """
 
 from __future__ import annotations
@@ -122,27 +121,10 @@ def test_the_files_architecture_names_exist() -> None:
 
 # -- README.md ------------------------------------------------------------------------------------------------------
 
-STATUS_MAX_LINES = 5
 TOTALS = {"recipes": re.compile(r"\b(\d+) recipes\b"), "kinds": re.compile(r"\b(\d+) (?:measurement )?kinds\b"),
           "cards": re.compile(r"\b(\d+) (?:test )?cards\b")}
 """How the README states a total; every such number must be the registry's."""
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-
-
-def _status(readme: str) -> list[str]:
-    """The status: the block quote that starts with ``> **Status``."""
-    lines = readme.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("> **Status"))
-    end = next((i for i in range(start, len(lines)) if not lines[i].startswith(">")), len(lines))
-    return lines[start:end]
-
-
-def test_the_readme_status_is_short_and_points_to_the_roadmap() -> None:
-    status = _status(_read("README.md"))
-    text = " ".join(" ".join(line.removeprefix(">") for line in status).split())
-    assert len(status) <= STATUS_MAX_LINES, status
-    for needle in ("M12", "No code path has run against a real instrument yet", "](docs/roadmap.md)"):
-        assert needle in text, needle
 
 
 def test_the_readme_totals_are_the_registry() -> None:

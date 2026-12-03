@@ -21,6 +21,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from tests.support.visa_world import (
+    LibraryCalls,
     VisaWorld,
     run_wgfmu_on_visa,
     sim_table,
@@ -57,7 +58,7 @@ BODY_CASE: dict[str, Any] = {"recipe_id": "wgfmu.pulsed_iv", "scenario": "nmos_w
                                                                           else "") for c in WAVEFORM_CASES])
 def test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld,
                                                                     tmp_path: Path,
-                                                                    lock_state: list[tuple[str, bool]]) -> None:
+                                                                    lock_state: LibraryCalls) -> None:
     bus, result = run_wgfmu_on_visa(world, case, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in sent  # WGFMU only
@@ -74,7 +75,7 @@ def test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
 
 
 def test_an_smu_body_bias_and_the_wgfmu_share_one_transaction_on_visa(world: VisaWorld, tmp_path: Path,
-                                                                     lock_state: list[tuple[str, bool]]) -> None:
+                                                                     lock_state: LibraryCalls) -> None:
     bus, result = run_wgfmu_on_visa(world, BODY_CASE, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
     cn = sent.index("CN")

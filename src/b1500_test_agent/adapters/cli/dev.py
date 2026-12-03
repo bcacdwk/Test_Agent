@@ -1,5 +1,6 @@
-"""Developer commands under ``b1500 dev`` (never needed for lab operation): ``gate [--quick]`` (the whole check sequence
-CI runs, ``devtools/gate.py``), ``regen`` (every generated file), ``tool-budget``, ``recipe-check``,
+"""Developer commands under ``b1500 dev`` (never needed for lab operation): ``gate [--tier core|full]`` (the check
+sequence CI runs: core on a push, full on a release tag; ``devtools/gate.py``), ``regen`` (every generated file),
+``tool-budget``, ``recipe-check``,
 ``mcp-smoke [--config F] [--async]`` (start the server as a harness config says and check it; ``--async`` also
 runs an asynchronous simulator run through it), ``coverage [--write|--check]`` (generated ``docs/coverage.md``,
 ``devtools/coverage.py``), ``sync-harness [--check]``
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import warnings
 from datetime import date
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -35,6 +37,14 @@ from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index
 from b1500_test_agent.devtools.skills import lint as lint_skills
 from b1500_test_agent.paths import find_repo_root
+
+
+class GateTier(StrEnum):
+    """The two tiers of ``dev gate`` (``devtools/gate.py`` ``TIERS``)."""
+
+    core = "core"
+    full = "full"
+
 
 dev_app = typer.Typer()
 """The commands of ``b1500 dev``; the group itself (its help, ``no_args_is_help``) is ``DevGroup`` of
@@ -151,21 +161,23 @@ def harness_qualify_command(
 
 @dev_app.command("gate")
 def gate_command(
-    quick: Annotated[bool, typer.Option("--quick", help="Iterate: the parallel tests of tests/unit, tests/sim, "
-                                                        "tests/safety and tests/wgfmu_abi only, then every check. "
-                                                        "Not the gate.")] = False,
+    tier: Annotated[GateTier, typer.Option("--tier", help="core (default): what CI runs on every push, the five "
+                                                          "quick checks and the tests of tests/core.txt. full: what "
+                                                          "CI runs on a release tag or a manual run, every check and "
+                                                          "every test.")] = GateTier.core,
 ) -> None:
-    """Run the gate, the whole check sequence CI runs: the tests in parallel without the wall-clock and rehearsal
-    tests, the wall-clock tests alone, the bring-up rehearsal serially, then ruff, recipe-check, lint-skills,
-    gen-index/coverage/sync-harness --check, tool-budget, manual status and doctor. Every step runs, also after a
-    failure; one PASS/FAIL line each and a summary. Exit 0 when every step passed, 1 otherwise, 2 without uv, 130
-    when interrupted."""
+    """Run the gate. Core (default, what CI runs on every push): ruff, recipe-check and the --check of gen-index,
+    coverage and sync-harness together, then the tests listed in tests/core.txt in parallel. Full (before a tag or a
+    live acceptance batch): those checks plus lint-skills, tool-budget, manual status and doctor, then every test in
+    parallel without the wall-clock and rehearsal tests, the wall-clock tests alone and the bring-up rehearsal serially.
+    Every step runs, also after a failure; one PASS/FAIL line each and a summary. Exit 0 when every step passed, 1
+    otherwise, 2 without uv or tests/core.txt, 130 when interrupted."""
     try:
         run = gate.uv_runner()
+        report = gate.run_gate(find_repo_root(), run, typer.echo, tier=tier.value, environ=os.environ)
     except gate.GateRefused as exc:
         typer.echo(f"error: {exc}", err=True)
-        raise typer.Exit(code=gate.NO_UV) from exc
-    report = gate.run_gate(find_repo_root(), run, typer.echo, quick=quick, environ=os.environ)
+        raise typer.Exit(code=gate.REFUSED) from exc
     if not report.ok:
         raise typer.Exit(code=gate.exit_code(report))
 

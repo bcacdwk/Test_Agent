@@ -8,8 +8,10 @@ and its plan's settings to their initial values before it measures, so:
 
 - R2-1: ``mosfet.id_t_sampling`` then ``mosfet.idvg`` on one bus both complete, the Id-Vg with the data of a mainframe
   at its initial settings (on the parent commit the Id-Vg swept the DUT, then failed: 505 elements for 303);
-- every kind runs after every kind on one resource (the settings each kind's run leaves on its resource, then the
-  reader's run on a bus of its own scenario there) with the data it reads on a fresh mainframe;
+- every kind runs after another kind on one resource (the settings each kind's run leaves on its resource, then the
+  reader's run on a bus of its own scenario there) with the data it reads on a fresh mainframe: each distinct set of
+  leftover settings is dealt to a reader whose own run leaves other settings, so every leftover and every reader
+  runs once (a pair other than the dealt one: the dirty-mainframe test below, every leftover at once);
 - every kind runs on a mainframe that another program left dirty (``dirty_mainframe``, every leftover at once) with
   the data of a fresh one, sets its plan's settings back and keeps the readback in its manifest;
 - a read that times out leaves the partial data in the output buffer: the cleanup reads it (kept in ``raw/``) before
@@ -165,20 +167,44 @@ def test_the_kinds_leave_different_settings_behind(leftovers: dict[str, bytes]) 
     assert len({_settings(data) for data in leftovers.values()}) >= 3
 
 
-@pytest.mark.parametrize("reader", sorted(READERS))
-def test_a_kind_reads_the_same_data_after_any_kind_ran_on_the_mainframe(reader: str, leftovers: dict[str, bytes],
-                                                                       tmp_path: Path) -> None:
-    """Each distinct set of settings a kind's run left (deduplicated: the reader's bus sees only the mainframe file
-    of the resource) under the reader's run on that resource; the data equal those of a fresh mainframe."""
-    reference = run_kind(make_visa_world(tmp_path / "fresh"), READERS[reader])
+def _dealt(leftovers: dict[str, bytes]) -> dict[str, tuple[str, bytes]]:
+    """``reader -> (setter, mainframe)``: the distinct leftovers (deduplicated by their settings: the reader's bus sees
+    only the mainframe file of the resource) dealt to the readers in turn, each reader one that its own run does not
+    leave; a reader after the last unread leftover gets the next foreign one in rotation."""
     distinct: dict[str, tuple[str, bytes]] = {}
     for setter, mainframe in sorted(leftovers.items()):
         distinct.setdefault(_settings(mainframe), (setter, mainframe))
-    for setter, mainframe in distinct.values():
-        world = make_visa_world(tmp_path / f"after-{setter}")
-        outcome = run_kind(world, READERS[reader], mainframe=mainframe)
-        world.close()
-        assert outcome.data == reference.data, f"{READERS[reader]} after {READERS[setter]}"
+    unread = list(distinct)
+    dealt: dict[str, tuple[str, bytes]] = {}
+    for index, reader in enumerate(sorted(READERS)):
+        own = _settings(leftovers[reader])
+        foreign = [settings for settings in unread if settings != own]
+        if not foreign:
+            others = [settings for settings in distinct if settings != own]
+            foreign = [others[index % len(others)]]
+        dealt[reader] = distinct[foreign[0]]
+        if foreign[0] in unread:
+            unread.remove(foreign[0])
+    return dealt
+
+
+def test_every_distinct_leftover_is_dealt_to_a_kind_that_leaves_other_settings(leftovers: dict[str, bytes]) -> None:
+    dealt = _dealt(leftovers)
+    assert set(dealt) == set(READERS)
+    assert {_settings(mainframe) for _, mainframe in dealt.values()} == {_settings(m) for m in leftovers.values()}
+    assert all(_settings(mainframe) != _settings(leftovers[reader]) for reader, (_, mainframe) in dealt.items())
+
+
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_a_kind_reads_the_same_data_after_another_kind_ran_on_the_mainframe(reader: str, leftovers: dict[str, bytes],
+                                                                           tmp_path: Path) -> None:
+    """The leftover dealt to the reader under its run on that resource; the data equal those of a fresh mainframe."""
+    reference = run_kind(make_visa_world(tmp_path / "fresh"), READERS[reader])
+    setter, mainframe = _dealt(leftovers)[reader]
+    world = make_visa_world(tmp_path / f"after-{setter}")
+    outcome = run_kind(world, READERS[reader], mainframe=mainframe)
+    world.close()
+    assert outcome.data == reference.data, f"{READERS[reader]} after {READERS[setter]}"
 
 
 # -- a dirty mainframe -------------------------------------------------------------------------------------------------

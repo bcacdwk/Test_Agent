@@ -47,6 +47,16 @@ def clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+@pytest.fixture
+def one_case(clone: Path) -> Path:
+    """The clone with ``CASE`` as its only case: the commands that reproduce every case run one reproduction (every
+    case's reproduction on the simulator: ``tests/integration/test_debug_cases.py``)."""
+    for path in (clone / CASE_FILE).parent.glob("example-*.md"):
+        if path.name != CASE_FILE.name:
+            path.unlink()
+    return clone
+
+
 def invoke(*args: str) -> Any:
     return runner.invoke(app, ["dev", "cases", *args])
 
@@ -60,23 +70,22 @@ def test_list_without_reproduction(clone: Path) -> None:
             "run; 1 open question(s)") in lines
 
 
-def test_list_reproduces_every_case_on_the_simulator(clone: Path) -> None:
+def test_list_reproduces_each_case_on_the_simulator(one_case: Path) -> None:
     result = invoke("list", "--json")
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert payload["ok"] is True and payload["problems"] == []
-    assert {row["id"]: row["reproduction"] for row in payload["cases"]} == {
-        "example-current-orders-too-high": "pass", "example-cv-shape-abnormal": "pass",
-        "example-igzo-vth-drift": "pass", "example-noisy-data": "pass"}
+    assert {row["id"]: row["reproduction"] for row in payload["cases"]} == {CASE: "pass"}
     assert {row["origin"] for row in payload["cases"]} == {"illustrative"}
+    assert len(payload["reproductions"]) == 1
     for report in payload["reproductions"]:
         assert report["simulated"] is True and report["backend"] == "sim" and report["data_dir"] is None
-    assert not (clone / "work").exists() and not (clone / "data").exists()  # temporary folders only
+    assert not (one_case / "work").exists() and not (one_case / "data").exists()  # temporary folders only
 
 
-def test_check_lints_and_reports_a_failing_reproduction(clone: Path) -> None:
+def test_check_lints_and_reports_a_failing_reproduction(one_case: Path) -> None:
     assert invoke("check").exit_code == 0
-    path = clone / CASE_FILE
+    path = one_case / CASE_FILE
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("contact.result('resistance') < 1.0e+6", "contact.result('resistance') > 1.0e+6"),
                     encoding="utf-8")

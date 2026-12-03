@@ -1,6 +1,7 @@
 """Building blocks of lint-skills v2 (blueprint v2 6.2): schema constants stay in step with the models, module and
 route derivation from recipe roles, family-folder placement, recipe-qualified parameter rows, the ``b1500``
-command walk (alternatives, options, scope) and the repository's stage notes."""
+command walk (alternatives, options, scope) and the stage notes (the repository's lint is the gate step
+``dev lint-skills``, full tier; its 12 stage files: ``tests/skills/test_bringup_stages.py``)."""
 
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import pytest
 from pydantic import ValidationError
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.devtools.skills import lint as lint_skills
 from b1500_test_agent.devtools.skills.cards import (
     analysis_example_problem,
     card_folder_problem,
@@ -170,18 +170,6 @@ def test_command_scope_skips_the_plan_and_session_reports() -> None:
     assert "AGENTS.md" in files and "CLAUDE.md" in files and "src/b1500_test_agent/driver/AGENTS.md" in files
     assert "docs/acceptance/README.md" in files
     assert not any(f.startswith(("docs/design/", "docs/acceptance/20", ".claude/")) for f in files)
-
-
-def test_repository_lint_has_a_stage_file_for_every_stage() -> None:
-    """WP6.3 wrote S0, L0-L4 and L10, the module closures L5-L9 (WP10.8 L8, the last): no card waits for a stage."""
-    report = lint_skills.lint_skills(ROOT)
-    assert report.ok, lint_skills.format_report(report)
-    assert not [n for n in report.notes if n.startswith("bring-up stage ")]
-    assert report.stages == [f".agents/skills/b1500-bringup/stages/{stem}.md" for stem in sorted(
-        ("s0-physical", "l0-probe-config", "l1-smu-zero", "l2-resistors", "l3-diode", "l4-mosfet",
-         "l5-smu-advanced", "l6-cmu", "l7-spgu-selector", "l8-wgfmu", "l9-long-runs", "l10-harness-handoff"))]
-    assert "recipes without a card by design: generic.smu_staircase" in report.notes
-    assert report.skills == ["b1500-bringup", "b1500-debug", "b1500-test"]
 
 
 def test_a_missing_stage_file_is_a_note_naming_the_waiting_cards() -> None:

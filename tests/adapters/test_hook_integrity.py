@@ -134,6 +134,7 @@ def test_the_settings_run_the_hook_isolated_so_a_shadow_module_cannot_open_it(tm
     assert shadowed.returncode == 0  # the shadow module opened the hook: the reason for -I
 
 
+@pytest.mark.full
 def test_update_names_a_planted_file(tmp_path: Path) -> None:
     station: Station = make_station(tmp_path)
     (station.repo / "scripts" / "hooks" / "json.py").write_text(SHADOW, encoding="utf-8")

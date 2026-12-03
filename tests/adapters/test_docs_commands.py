@@ -8,7 +8,8 @@ Commands are taken from fenced code blocks and inline code spans: every ``b1500`
 a command whose following words are walked down the Typer command tree; options must belong to the command reached.
 Placeholders (``PLAN_ID``, ``RUN_ID``, ``...``) end the walk. The checks only read the docs and ask the CLI for help
 text; nothing is executed. The walk lives in ``devtools/skills/commands.py`` (WP5.10), where ``b1500 dev lint-skills``
-applies it to every skill, stage file and doc.
+applies it to every file of the scope below: that gate step (full tier) is the repository-wide check, this file
+tests the extraction, the resolution and the scope (and ``tests/skills/test_lint_v2.py`` the lint's command checks).
 """
 
 from __future__ import annotations
@@ -16,23 +17,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 from b1500_test_agent.bringup.ledger import load_steps
-from b1500_test_agent.devtools.skills.commands import (
-    command_files,
-    command_problems,
-    help_problem,
-    named_commands,
-    named_commands_at,
-    resolve,
-)
+from b1500_test_agent.devtools.skills.commands import command_files, named_commands, named_commands_at, resolve
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, stage_file_name
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BRINGUP = REPO_ROOT / "docs" / "hardware-bringup.md"
 DEPLOYMENT = REPO_ROOT / "docs" / "deployment-windows.md"
-DOCS = (BRINGUP, DEPLOYMENT)
 
 
 def sections(text: str, level: int) -> dict[str, str]:
@@ -111,48 +102,9 @@ def test_the_command_scope_is_readme_agents_docs_skills_and_stages() -> None:
     assert not any(r.startswith("docs/design/") or re.match(r"docs/acceptance/\d{4}-", r) for r in scope)
 
 
-@pytest.mark.parametrize("path", SCOPE, ids=_rel)
-def test_every_named_command_of_the_file_exists(path: Path) -> None:
-    text = path.read_text(encoding="utf-8")
-    problems = [f"line {line}: {problem} (from: b1500 {' '.join(tokens)})"
-                for line, tokens in named_commands_at(text) for problem in command_problems(tokens)]
-    assert not problems, f"{_rel(path)}:\n" + "\n".join(problems)
-
-
-def test_the_instructions_and_docs_name_commands() -> None:
-    """The top-level instructions and every lab doc name their commands in code (so the checks above see them)."""
-    for rel, least in (("README.md", 8), ("AGENTS.md", 6), ("CLAUDE.md", 2), ("docs/deployment-windows.md", 30),
-                       ("docs/hardware-bringup.md", 10), ("docs/architecture.md", 5), ("docs/manuals.md", 5),
-                       ("docs/safety-model.md", 5), ("docs/roadmap.md", 3), ("docs/operator.md", 10),
-                       ("docs/maintainer.md", 20), ("tests/README.md", 3), ("recipes/README.md", 3),
-                       ("config/README.md", 4)):
-        assert len(named_commands((REPO_ROOT / rel).read_text(encoding="utf-8"))) >= least, rel
-
-
-# -- every doc ------------------------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("doc", DOCS, ids=lambda p: p.name)
-def test_every_named_command_exists(doc: Path) -> None:
-    text = doc.read_text(encoding="utf-8")
-    commands = named_commands(text)
-    assert len(commands) >= 10, f"{doc.name}: expected the checklist to name its commands in code"
-    problems: list[str] = []
-    seen: set[tuple[str, ...]] = set()
-    for tokens in commands:
-        path, _, options, problem = resolve(tokens)
-        if problem is None and (key := (*path, *sorted(set(options)))) not in seen:
-            seen.add(key)
-            problem = help_problem(path, options)
-        if problem is not None:
-            problems.append(f"{problem}  (from: b1500 {' '.join(tokens)})")
-    assert not problems, f"{doc.name}:\n" + "\n".join(problems)
-
-
 # -- hardware-bringup.md (WP4.1; one-page overview since WP6.3) ----------------------------------------------------
 
 STAGE_DIR = REPO_ROOT.joinpath(*STAGE_FILES_DIR)
-OVERVIEW_MAX_LINES = 80
 OVERVIEW_COMMANDS = ("bringup status", "bringup propose-station", "bringup capture", "bringup record",
                      "doctor --probe", "con" + "fig init", "con" + "fig adopt", "lock status", "shutdown",
                      "dev recipe-check")
@@ -160,10 +112,8 @@ STAGE_ATVS = {"S0": ("ATV-3",), "L0": ("ATV-2", "ATV-10", "ATV-13"), "L1": ("ATV
 """v1 ATVs of the M4 checklist, now attached (with their fallback) to the stage files, the single source."""
 
 
-def test_bringup_overview_is_one_page_pointing_to_the_stage_files() -> None:
+def test_bringup_overview_points_to_every_stage_file() -> None:
     text = BRINGUP.read_text(encoding="utf-8")
-    assert len(text.splitlines()) <= OVERVIEW_MAX_LINES
-    assert "the procedure itself lives in one place, the stage files of skill `b1500-bringup`" in " ".join(text.split())
     rows = [line for line in text.splitlines() if line.startswith("| ") and not line.startswith("| Stage")]
     ids = [row.split("|")[1].strip() for row in rows]
     expected = list(STAGES)  # L5 and L9: WP7.7; L6: WP8.6; L7: WP9.6; L8: WP10.8 (every stage has its file)

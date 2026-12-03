@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.support import sources
 from tests.support.literals import string_literals
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,7 +64,7 @@ def find_flex(text: str) -> list[str]:
 
 def flex_hits(path: Path) -> list[str]:
     hits = []
-    for line, text in string_literals(path.read_text(encoding="utf-8")):
+    for line, text in string_literals(sources.source(path)):
         hits.extend(f"{path.relative_to(ROOT).as_posix()}:{line}: {m} in {text!r}" for m in find_flex(text))
     return hits
 

@@ -1,6 +1,7 @@
-"""Manual citation lint (blueprint 5.2, WP5.8): every citation in the repository checks out, and bad ids, pages,
-printed labels and keywords are caught in both the canonical (``PG p433 (4-115)``) and the v1 (``PG PDF 380,
-printed 4-62``) forms."""
+"""Manual citation lint (blueprint 5.2, WP5.8): bad ids, pages, printed labels and keywords are caught in both the
+canonical (``PG p433 (4-115)``) and the v1 (``PG PDF 380, printed 4-62``) forms. That every citation of the repository
+checks out is the gate step ``dev lint-skills`` (full tier); its wiring is the negative lint case ``bad-citation-page``
+and the positive fixture's citation note (``tests/skills/test_lint_skills.py``)."""
 
 from __future__ import annotations
 
@@ -9,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools.skills import lint as lint_skills
 from b1500_test_agent.devtools.skills.citations import (
     check_citations,
     citation_problems,
@@ -29,14 +29,6 @@ CORPUS = Corpus.load(ManualPaths(references=ROOT / "references" / "manuals", man
 
 def problems_of(text: str, corpus: Corpus | None = CORPUS) -> list[tuple[str, list[str]]]:
     return [(c.text, citation_problems(c, CATALOG, corpus)) for c in find_citations(text, CATALOG)]
-
-
-def test_repository_citations_all_check_out() -> None:
-    lint = Lint(ROOT, ROOT / "recipes", ROOT / "config")
-    count = check_citations(lint)
-    assert lint.problems == [], [f"{p.file}:{p.line}: {p.message}" for p in lint.problems]
-    assert count >= 150
-    assert lint.notes == [f"citations: {count} checked (ids, pages, printed labels and keywords)"]
 
 
 def test_scope_covers_skills_recipes_source_and_docs_but_not_references() -> None:
@@ -120,16 +112,3 @@ def test_check_citations_without_corpus_or_catalog(tmp_path: Path) -> None:
     broken = Lint(root, root / "recipes", root / "config")
     check_citations(broken)
     assert [p.code for p in broken.problems] == ["citation"] and "invalid" in broken.problems[0].message
-
-
-def test_lint_skills_runs_the_citation_check(tmp_path: Path) -> None:
-    report = lint_skills.lint_skills(ROOT)
-    assert report.ok and any(note.startswith("citations: ") for note in report.notes)
-    root = tmp_path / "skills-root"
-    shutil.copytree(ROOT / ".agents", root / ".agents")
-    shutil.copytree(ROOT / "references" / "manuals", root / "references" / "manuals")
-    knowledge = root / ".agents" / "skills" / "b1500-test" / "knowledge" / "02-b1500-instrument.md"
-    knowledge.write_text(knowledge.read_text(encoding="utf-8") + "\nSee PG p9999.\n", encoding="utf-8")
-    bad = lint_skills.lint_skills(root, recipes_dir=ROOT / "recipes", config_dir=ROOT / "config")
-    assert [(p.code, p.file) for p in bad.problems if p.code == "citation"] == [
-        ("citation", ".agents/skills/b1500-test/knowledge/02-b1500-instrument.md")]

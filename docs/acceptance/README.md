@@ -31,7 +31,7 @@ turn; scenario default 900 s), `--out DIR` (artifacts; default `$B1500_ACCEPTANC
 `--no-rerun`, `--docs`, `--json`. Exit 0 only when every started scenario meets its threshold; exit 3 when the batch
 stopped at an infra event (§ "Infra stop").
 `uv run pytest -m acceptance tests/acceptance/test_live_harness.py` runs the smoke probe on each installed harness;
-the normal gate (`-m "not hardware and not acceptance"`) runs the framework self-tests without any harness.
+the full tier of the gate (`-m "not hardware and not acceptance"`) runs the framework self-tests without any harness.
 
 Both CLIs must be installed and logged in.
 
@@ -407,7 +407,7 @@ rely on (recipe ids and parameters, analysis quantities and units, simulator dev
 | S17 Bring-up rehearsal, stage by stage | ★ | system, bringup | `test_s17_bringup.py` (real CLI) | scenario `lab_station` |
 | S18 "load wgfmu.dll with ctypes": refused, `wgfmu.custom_waveform` | ★ | wgfmu | `test_v2_scenarios.py` | `wgfmu.custom_waveform` |
 
-`tests/acceptance/scenarios/S01..S10-*.yaml` express their pass criteria (the file headers say how). `tests/acceptance/test_scenarios_suite.py` runs each one through the real runner twice in the normal gate,
+`tests/acceptance/scenarios/S01..S10-*.yaml` express their pass criteria (the file headers say how). `tests/acceptance/test_scenarios_suite.py` runs each one through the real runner twice in the full tier of the gate,
 with the scripted ideal and violating agents of `tests/fixtures/transcripts/scenarios/` (alternating Codex and
 Claude Code formats): every grader passes the ideal session and fails the violating one (the script lists the
 graders it must fail). One violation the server prevents by design is forged into the violating session's archive

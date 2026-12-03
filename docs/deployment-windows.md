@@ -1,12 +1,13 @@
 # Windows lab PC deployment
 
-The one-time setup of the lab PC, which the owner executes with the instrument at hand. What can be checked without
-the lab PC is checked: CI runs the whole gate (`uv run b1500 dev gate`) on `windows-latest` for every push; Windows
-paths, encodings and the Windows-only code paths (the WGFMU DLL probe, the registry, the console code page, the power
-plan) are tested on every OS by platform injection (`tests/adapters/test_windows_readiness.py`, `tests/wgfmu_abi/`);
-the offline wheelhouse procedure below was built and installed on the Mac. After the installation the bring-up
-follows the stage files and the step sequence of skill `b1500-bringup` ([hardware-bringup.md](hardware-bringup.md) is
-their overview); daily use afterwards is [operator.md](operator.md).
+The one-time setup of the lab PC, which the owner executes with the instrument at hand. What can be checked without the
+lab PC is checked: CI runs the core tier of the gate (`uv run b1500 dev gate`) on `windows-latest` for every push and
+the whole gate (`--tier full`) for every release tag; Windows paths, encodings and the Windows-only code paths (the
+WGFMU DLL probe, the registry, the console code page, the power plan) are tested on every OS by platform injection
+(`tests/adapters/test_windows_readiness.py`, `tests/wgfmu_abi/`); the offline wheelhouse procedure below was built and
+installed on the Mac. After the installation the bring-up follows the stage files and the step sequence of skill
+`b1500-bringup` ([hardware-bringup.md](hardware-bringup.md) is their overview); daily use afterwards is
+[operator.md](operator.md).
 
 **The idea in one paragraph.** Everything lives in one folder, the `git clone` of this repository: the Python
 environment (`.venv\`), your local configuration (`config\local\`), the run archive and state (`data\`) and the

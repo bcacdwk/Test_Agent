@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.transport.wgfmu.api import LIBRARY_CONSTANTS
+from tests.support import sources
 from tests.support.literals import string_literals
 
 pytestmark = pytest.mark.wgfmu
@@ -83,7 +84,7 @@ def symbol_hits(source: str, where: str = "<source>") -> list[str]:
     if "WGFMU_" not in source:  # no token at all: skip the parse
         return []
     hits = []
-    texts = string_literals(source) + _identifiers(ast.parse(source))
+    texts = string_literals(source) + _identifiers(sources.parsed(source))
     for line, text in texts:
         hits.extend(f"{where}:{line}: {tok}" for tok in TOKEN.findall(text) if is_library_symbol(tok))
     return hits
@@ -103,12 +104,12 @@ def test_library_symbols_only_in_the_wgfmu_transport_and_its_simulator() -> None
     scanned = {p.relative_to(PACKAGE_DIR).as_posix() for p in files}
     assert {"models/sources.py", "rules/builtin/pulse.py", "driver/modules.py", "transport/sim/wgfmu_engine.py",
             "transport/sim/wgfmu_checks.py", "transport/factory.py"} <= scanned
-    hits = [h for p in files for h in symbol_hits(p.read_text(encoding="utf-8"), p.relative_to(ROOT).as_posix())]
+    hits = [h for p in files for h in symbol_hits(sources.source(p), p.relative_to(ROOT).as_posix())]
     assert hits == []
 
 
 def test_the_allowed_modules_hold_library_symbols_so_the_lint_is_not_vacuous() -> None:
-    hits = [h for p in _files(allowed=True) for h in symbol_hits(p.read_text(encoding="utf-8"))]
+    hits = [h for p in _files(allowed=True) for h in symbol_hits(sources.source(p))]
     found = {h.rsplit(": ", 1)[1] for h in hits}
     assert {"WGFMU_openSession", "WGFMU_addVectors", "WGFMU_setMeasureEvent", "WGFMU_OPERATION_MODE_FASTIV",
             "WGFMU_MEASURE_EVENT_DATA_RAW", "WGFMU_STATUS_COMPLETED", "WGFMU_FW_ERROR"} <= found

@@ -2,9 +2,10 @@
 (``devtools/skills/markers.py``) and ``docs/open-questions.md`` written by ``b1500 dev gen-index``
 (``devtools/skills/questions.py``).
 
-The repository has no marker problem and its question list is current; each marker form is accepted or refused as
-the knowledge README's conventions say (step ids exist, owner questions end with ``?``, mentions and placeholders
-pass); questions are collected from Markdown, YAML comments and debug cases, grouped by topic with links."""
+The repository has no marker problem (the question list's drift is the gate step ``dev gen-index --check``); each
+marker form is accepted or refused as the knowledge README's conventions say (step ids exist, owner questions end with
+``?``, mentions and placeholders pass); questions are collected from Markdown, YAML comments and debug cases, grouped
+by topic with links."""
 
 from __future__ import annotations
 
@@ -183,11 +184,3 @@ def test_gen_index_writes_and_checks_the_question_list(tmp_path: Path) -> None:
     assert index.gen_index(root, check=True).questions_drift
     result = runner.invoke(app, ["dev", "gen-index", "--check", "--root", str(root)])
     assert result.exit_code == 1 and "owner questions: DRIFT" in result.output
-
-
-def test_repository_question_list_is_current_and_lists_the_stage_and_case_questions() -> None:
-    state = questions.gen_questions(ROOT, check=True)
-    assert not state.drift, "docs/open-questions.md is stale: run `uv run b1500 dev gen-index`"
-    text = (ROOT / questions.QUESTIONS_REL).read_text(encoding="utf-8")
-    assert "## Bring-up: provisional acceptance criteria" in text and "## Debug cases: what the lab has seen" in text
-    assert "l6-cmu.md#4-expected-values" in text and "example-noisy-data.md#open-questions-for-the-owner" in text

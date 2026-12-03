@@ -1,9 +1,9 @@
 # Tests
 
 Simulator, visa-loop and fake-ABI tests; only `hardware/` reads a B1500A, on the lab PC. A change is checked with
-`uv run b1500 dev gate` (iterate with `--quick`). Design: [architecture](../docs/architecture.md),
-[safety model](../docs/safety-model.md); how to change things: [maintainer guide](../docs/maintainer.md); live harness
-sessions: [acceptance](../docs/acceptance/README.md).
+`uv run b1500 dev gate` (the core tier, `core.txt`) and, before a tag, `--tier full` (every test). Design:
+[architecture](../docs/architecture.md), [safety model](../docs/safety-model.md); how to change things:
+[maintainer guide](../docs/maintainer.md); live harness sessions: [acceptance](../docs/acceptance/README.md).
 
 | Folder | What it tests |
 |---|---|
@@ -29,12 +29,16 @@ your shell reaches a test, `unit/test_clean_env.py`; hardware tests keep theirs)
 | `hardware`, `hw_s0` ... `hw_l10` | lab PC only (`B1500_HW=1`, backend visa, owner present), one stage each: `uv run pytest -m "hardware and hw_l0" -rs` |
 | `acceptance` | live Codex / Claude Code sessions, started only by `uv run b1500 dev acceptance run` (they cost tokens) |
 | `wall_clock`, `rehearsal` | a wall-clock bound (runs alone); the bring-up rehearsal (runs serially) |
+| `full` | a slow test in a file that `core.txt` lists: only the full tier runs it |
 | `sim_truth("<recipe id>")` | compares a recipe's results with the model truth; every `sim_validated` recipe needs one |
 | `smu`, `cmu`, `spgu`, `wgfmu`, `manuals` | one family: `uv run pytest -q -m wgfmu` |
 
-**Gate selections** (`src/b1500_test_agent/devtools/gate.py`, what CI runs): `-m "not hardware and not acceptance and
-not wall_clock and not rehearsal" -n auto`; `-m "wall_clock and not hardware and not acceptance"`; `-m "rehearsal and
-not hardware and not acceptance"`; ruff and the `dev` checks. `--quick`: the first over `unit/ sim/ safety/ wgfmu_abi/`.
+**Gate selections** (`src/b1500_test_agent/devtools/gate.py`, what CI runs). Core (every push): the entries of
+`core.txt` with `-m "not hardware and not acceptance and not full" -n auto`, after ruff and four `dev` checks. Full (a
+`v*` tag, a manual run): `-m "not hardware and not acceptance and not wall_clock and not rehearsal" -n auto` over the
+whole tree; `-m "wall_clock and not hardware and not acceptance"` over the files with that marker; `-m "rehearsal and
+not hardware and not acceptance"` over the rehearsal's two files; ruff and every `dev` check first. A new test is full
+unless `core.txt` lists it ([maintainer guide](../docs/maintainer.md) §"The gate and the generated files").
 
 | Golden (`fixtures/`) | Checked by | Regenerate |
 |---|---|---|

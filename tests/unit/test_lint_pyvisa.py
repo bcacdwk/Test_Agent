@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED_DIRS = ("src", "scripts", "tests")
 ALLOWED = frozenset({"src/b1500_test_agent/transport/visa.py"})
@@ -23,7 +25,7 @@ _DYNAMIC_IMPORTERS = frozenset({"__import__", "import_module", "importorskip"})
 def pyvisa_imports(source: str) -> list[int]:
     """Line numbers of every pyvisa import in ``source``."""
     lines: list[int] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(sources.parsed(source)):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -55,7 +57,7 @@ def test_only_transport_visa_imports_pyvisa() -> None:
             if "/.venv/" in f"/{rel}" or rel in ALLOWED:
                 continue
             scanned += 1
-            offenders.extend(f"{rel}:{line}" for line in pyvisa_imports(path.read_text(encoding="utf-8")))
+            offenders.extend(f"{rel}:{line}" for line in pyvisa_imports(sources.source(path)))
     assert scanned > 20
     assert offenders == []
 

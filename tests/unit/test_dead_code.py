@@ -14,6 +14,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from tests.support import sources
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC = REPO_ROOT / "src" / "b1500_test_agent"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -64,7 +66,7 @@ def definitions(path: Path) -> list[tuple[str, int, str]]:
                 found.extend((t.id, node.lineno, "constant") for t in targets
                              if isinstance(t, ast.Name) and t.id.isupper())
 
-    visit(ast.parse(path.read_text(encoding="utf-8")).body, False)
+    visit(sources.parsed(path.read_text(encoding="utf-8")).body, False)
     return [(n, line, kind) for n, line, kind in found if not (n.startswith("__") and n.endswith("__"))]
 
 

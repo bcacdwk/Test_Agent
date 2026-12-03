@@ -1,9 +1,8 @@
-"""WGFMU + RSU closure (WP10.8, blueprint v2 10 intro "Per-module closure AC", 3.4, 6.1, 7.4, 8.2): the ``wgfmu``
-family listing and the nvm, reliability and system listings show exactly the registry's recipes with their own
-statuses, every recipe whose roles use the WGFMU is run by the stage file of its card's stage with a cleanup check and
-a check of its own, stage L8 runs exactly the recipes the cards put on it, the WGFMU runbooks of §6.1 exist and the
-cards point to them, and the acceptance scenarios S13 and S18 are runnable with the card text their graders need
-(method ids next to the derived Pr and Ec; the S18 path).
+"""WGFMU + RSU closure (WP10.8, blueprint v2 10 intro "Per-module closure AC", 3.4, 6.1, 7.4, 8.2): every recipe whose
+roles use the WGFMU is run by the stage file of its card's stage with a cleanup check and a check of its own, stage L8
+runs exactly the recipes the cards put on it, the WGFMU runbooks of §6.1 exist and the cards point to them, and the
+acceptance scenarios S13 and S18 are runnable with the card text their graders need (method ids next to the derived Pr
+and Ec; the S18 path).
 
 The §3.4 recipe list is not restated: the module's recipes are the registry's recipes whose roles use the WGFMU
 (``devtools.coverage``; the library self-test and self-calibration have no roles, L8 checks them with every other
@@ -17,14 +16,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from typer.testing import CliRunner
 
-from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
-from tests.support.world import REPO_ROOT, World
+from tests.support.world import REPO_ROOT
 
 pytestmark = pytest.mark.wgfmu
 
@@ -62,22 +59,6 @@ def _section(card: str, number: int) -> str:
     text = (CARDS / f"{card}.md").read_text(encoding="utf-8")
     start = text.index(f"\n## {number}. ")
     return text[start:text.index("\n## ", start + 1)]
-
-
-def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict[str, dict]:
-    for name, value in world.env().items():
-        monkeypatch.setenv(name, value)
-    result = CliRunner().invoke(app, ["recipes", "--family", family, "--json"])
-    assert result.exit_code == 0, result.output
-    return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
-
-
-@pytest.mark.parametrize("family", ["wgfmu", "nvm", "reliability", "system"])
-def test_the_family_listing_shows_the_registrys_recipes(family: str, world: World, monkeypatch: pytest.MonkeyPatch,
-                                                         registry: RecipeRegistry) -> None:
-    listing = _listing(world, monkeypatch, family)
-    assert listing and {r: e["status"] for r, e in listing.items()} == {
-        r: registry.get(r).status for r in registry.ids() if registry.get(r).family == family}
 
 
 def test_every_wgfmu_recipe_sits_on_its_stage_and_the_stage_checks_it(module_recipes: list[str],

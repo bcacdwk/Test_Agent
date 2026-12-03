@@ -1,7 +1,7 @@
-"""HV-SPGU + 16440A closure (WP9.6, blueprint v2 10 intro "Per-module closure AC", 3.3, 7.4, 8.2): the ``spgu`` and
-``nvm`` family listings show exactly the registry's recipes with their own statuses and kinds, every recipe that uses
-the HV-SPGU or a selector is run and checked by the stage file of its card's stage, stage L7 runs exactly the recipes
-the cards put on it, and the module's acceptance scenarios (S12, the rewritten S3) are runnable while v1's S3 is gone.
+"""HV-SPGU + 16440A closure (WP9.6, blueprint v2 10 intro "Per-module closure AC", 3.3, 7.4, 8.2): every recipe that
+uses the HV-SPGU or a selector is run and checked by the stage file of its card's stage, stage L7 runs exactly the
+recipes the cards put on it, and the module's acceptance scenarios (S12, the rewritten S3) are runnable while v1's S3 is
+gone.
 
 The §3.3 recipe list is not restated: the recipes of the module are the registry's recipes whose roles use the
 HV-SPGU or a 16440A selector (``devtools.coverage``); each recipe's status is checked by its model-truth test
@@ -12,15 +12,13 @@ from __future__ import annotations
 
 import pytest
 import yaml
-from typer.testing import CliRunner
 
-from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.acceptance.scenario import find_scenario, load_scenario, missing_requirements
 from b1500_test_agent.devtools.skills.common import CardFrontmatter
-from tests.support.world import REPO_ROOT, World
+from tests.support.world import REPO_ROOT
 
 pytestmark = pytest.mark.spgu
 
@@ -37,23 +35,6 @@ def module_recipes() -> list[str]:
     assert sources is not None, problems
     _rows, members = coverage._module_rows(sources)
     return sorted(set(members["HV-SPGU"]) | set(members["16440A selector x2"]))
-
-
-def _listing(world: World, monkeypatch: pytest.MonkeyPatch, family: str) -> dict[str, dict]:
-    for name, value in world.env().items():
-        monkeypatch.setenv(name, value)
-    result = CliRunner().invoke(app, ["recipes", "--family", family, "--json"])
-    assert result.exit_code == 0, result.output
-    return {entry["id"]: entry for entry in yaml.safe_load(result.stdout)["recipes"]}
-
-
-@pytest.mark.parametrize("family", ["spgu", "nvm"])
-def test_the_family_listing_shows_the_registrys_recipes(family: str, world: World, monkeypatch: pytest.MonkeyPatch,
-                                                         registry: RecipeRegistry) -> None:
-    listing = _listing(world, monkeypatch, family)
-    expected = {r: registry.get(r) for r in registry.ids() if registry.get(r).family == family}
-    assert listing and {r: (e["status"], e["kind"]) for r, e in listing.items()} == {
-        r: (x.status, x.kind) for r, x in expected.items()}
 
 
 def test_every_spgu_and_selector_recipe_is_run_and_checked_by_its_stage(module_recipes: list[str],

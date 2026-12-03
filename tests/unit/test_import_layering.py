@@ -56,6 +56,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "b1500_test_agent"
 PACKAGE_DIR = ROOT / "src" / PACKAGE
@@ -135,7 +137,7 @@ def imported_modules(source: str, rel: str) -> list[tuple[int, str]]:
     module_parts = _module_parts(rel)
     package_parts = module_parts if is_package else module_parts[:-1]
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(sources.parsed(source)):
         if isinstance(node, ast.Import):
             found.extend((node.lineno, alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -212,7 +214,7 @@ def test_package_follows_the_layering() -> None:
     problems = []
     for path in files:
         rel = path.relative_to(PACKAGE_DIR).as_posix()
-        problems.extend(layering_problems(path.read_text(encoding="utf-8"), rel))
+        problems.extend(layering_problems(sources.source(path), rel))
     assert problems == []
 
 

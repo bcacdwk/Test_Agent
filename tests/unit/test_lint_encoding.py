@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import sources
+
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED_DIRS = ("src", "scripts", "tests")
 SUBPROCESS_CALLS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
@@ -60,7 +62,7 @@ def _text_mode(mode: object) -> bool:
 def problems_in(source: str) -> list[tuple[int, str]]:
     """``(line, what)`` of every text-mode call without an encoding in ``source``."""
     found: list[tuple[int, str]] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(sources.parsed(source)):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -100,7 +102,7 @@ def test_every_text_mode_io_names_its_encoding() -> None:
     files = scanned_files()
     assert len(files) > 300
     problems = [f"{path.relative_to(ROOT).as_posix()}:{line}: {what}"
-                for path in files for line, what in problems_in(path.read_text(encoding="utf-8"))]
+                for path in files for line, what in problems_in(sources.source(path))]
     assert not problems, "\n".join(problems)
 
 

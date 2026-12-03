@@ -58,6 +58,10 @@ def prepared(world: World) -> dict[str, str]:
             "summary": confirm.summary}
 
 
+USES_IDS = frozenset({"run_plan", "run_confirmed_plan", "get_run", "analyze_run", "annotate_run"})
+"""The tools whose arguments name the prepared run or plans; the others are called on a fresh world."""
+
+
 def cases(ids: dict[str, str]) -> dict[str, tuple[list[str], dict[str, Any]]]:
     """tool → (CLI arguments after the command, MCP arguments)."""
     return {
@@ -77,7 +81,7 @@ def cases(ids: dict[str, str]) -> dict[str, tuple[list[str], dict[str, Any]]]:
 @pytest.mark.parametrize("tool", TOOL_NAMES)
 def test_cli_and_mcp_call_the_same_method_with_the_same_model(world: World, monkeypatch: pytest.MonkeyPatch,
                                                               tool: str) -> None:
-    ids = prepared(world)
+    ids = prepared(world) if tool in USES_IDS else dict.fromkeys(("plan_id", "run_id", "confirm_id", "summary"), "")
     cli_args, mcp_args = cases(ids)[tool]
     cli_spy = Spy(world.service(adapter="cli"))
     monkeypatch.setattr(cli, "make_service", lambda: cli_spy)

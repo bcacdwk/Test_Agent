@@ -45,6 +45,7 @@ def named(name: str, data: dict[str, Any]) -> dict[str, Any]:
 # -- Package boundaries ----------------------------------------------------------------------------------------------
 
 
+@pytest.mark.full
 def test_models_is_a_leaf_package() -> None:
     """models/ imports only pydantic, the standard library and its own modules (blueprint 2)."""
     for path in sorted(MODELS_DIR.glob("*.py")):

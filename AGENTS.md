@@ -53,4 +53,4 @@ L4 transaction → `session/`, `catalog/`, `recipes/`, `archive/` · L5 analysis
 - Commit only `*.example.yaml` config and small anonymized fixtures. Edit skills in `.agents/skills/**` only;
   generated (`uv run b1500 dev regen`): `.claude/skills/`, `cards/README.md`, the knowledge index,
   `docs/coverage.md`, `docs/open-questions.md`.
-- Gate (what CI runs): `uv run b1500 dev gate`; iterate with `--quick`.
+- Gate (CI per push): `uv run b1500 dev gate`; per tag `--tier full`.

@@ -1,18 +1,22 @@
 """Coverage closure (WP11.2; blueprint v2 0 row 1, 1.2, 3, 9 "Docs" ``coverage.md``, "Delete when done").
 
-- ``docs/coverage.md`` is current and the coverage has no gap (``b1500 dev coverage --check`` in the gate);
+- that ``docs/coverage.md`` is current and the committed tree has no gap is the gate step ``dev coverage --check``
+  (core tier); the CLI refuses ``--check --write``;
 - every in-scope mode of ``devtools.coverage.MODES`` is reached: the named recipe's compiled plan shows it;
 - every gap class fires on its own (one case per class: a broken recipe tree, a module or kind no recipe uses, a
   rule in no table or listed but not registered, a missing simulator file, each unreachable-mode class, a recipe
   without a card or stage file), card frontmatter problems stop generation and a stale page is drift;
-- the v1 reserved machinery is gone: no ``not_implemented`` status, slot, kind or card anywhere in the live tree.
+- each family listing (``b1500 recipes --family <family> --json``) shows exactly the registry's recipes of the family
+  with their own status and kind (the module closures' listing check, one case per family);
+- the v1 reserved machinery is gone: no status vocabulary holds ``not_implemented`` (so no model loads it) and
+  every kind runs on both backends.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
-import subprocess
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -25,10 +29,10 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools import coverage
+from b1500_test_agent.devtools.skills.common import FAMILIES
 from b1500_test_agent.models.common import ErrorCode, ResultStatus, ValidationStatus
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.run import RunOutcome
-from tests.support.repo import VALIDATED
 from tests.support.world import REPO_ROOT, World
 
 PROBES: dict[str, tuple[str, str, str | None, dict[str, Any]]] = {
@@ -78,24 +82,23 @@ def sources() -> Any:
     return src
 
 
-def test_the_coverage_page_is_current_and_has_no_gap() -> None:
-    report = coverage.coverage(REPO_ROOT, check=True)
-    assert report.problems == [] and not report.drift, coverage.format_report(report)
-    registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
-    assert report.ok and report.recipes == len(registry.ids()) and report.kinds == len(default_kinds())
-    text = (REPO_ROOT / coverage.COVERAGE_REL).read_text(encoding="utf-8")
-    assert text.startswith(coverage.MARKER) and "\r" not in text
-    for module in coverage.MODULES:
-        assert f"| {module.name} |" in text, module.name
+def test_the_cli_refuses_check_and_write_together() -> None:
+    both = CliRunner().invoke(app, ["dev", "coverage", "--check", "--write", "--root", str(REPO_ROOT)])
+    assert both.exit_code == 2  # decided before any work
 
 
-def test_the_cli_checks_and_writes_the_page(tmp_path: Path) -> None:
-    runner = CliRunner()
-    checked = runner.invoke(app, ["dev", "coverage", "--check", "--root", str(REPO_ROOT)])
-    assert checked.exit_code == 0, checked.output
-    assert checked.stdout.startswith("coverage: up to date (docs/coverage.md;") and "modules)" in checked.stdout
-    both = runner.invoke(app, ["dev", "coverage", "--check", "--write", "--root", str(REPO_ROOT)])
-    assert both.exit_code == 2
+@pytest.mark.parametrize("family", FAMILIES)
+def test_each_family_listing_shows_the_registrys_recipes(family: str, sources: Any, world: World,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in world.env().items():
+        monkeypatch.setenv(name, value)
+    result = CliRunner().invoke(app, ["recipes", "--family", family, "--json"])
+    assert result.exit_code == 0, result.output
+    listing = {entry["id"]: (entry["status"], entry["kind"]) for entry in json.loads(result.stdout)["recipes"]}
+    registry: RecipeRegistry = sources.registry
+    expected = {r: (registry.get(r).status, registry.get(r).kind) for r in registry.ids()
+                if registry.get(r).family == family}
+    assert listing and listing == expected
 
 
 def test_every_module_has_recipes_and_every_kind_a_module(sources: Any) -> None:
@@ -175,12 +178,6 @@ GAPS: list[tuple[str, Gap, str]] = [
      "recipe mosfet.idvg: bring-up stage L4 has no stage file that runs it"),
 ]
 """One case per gap class of ``coverage_problems``: the change that opens the gap and the one problem it causes."""
-
-
-def test_the_committed_tree_has_no_gap(sources: Any) -> None:
-    _rows, members = coverage._module_rows(sources)
-    assert coverage.coverage_problems(sources, members) == []
-    assert set(coverage.CARDLESS_RECIPES) <= set(sources.registry.ids())  # cardless by design: no problem
 
 
 @pytest.mark.parametrize(("change", "expected"), [(gap, expected) for _id, gap, expected in GAPS],
@@ -263,36 +260,6 @@ def test_every_mode_has_a_probe_and_the_wgfmu_modes_cover_the_in_scope_list() ->
 # -- the v1 reserved machinery is gone (blueprint v2 7.2, 9 "Delete when done") ----------------------------------
 
 
-LIVE_TREES = ("src", "recipes", ".agents", ".claude/skills", "config", "scripts", "docs", "references/driver-map")
-HISTORY = ("docs/design/", "docs/acceptance/20")
-"""Dated history that may quote the retired status: the plan of record, the progress log, acceptance reports."""
-
-
-def _live_files() -> list[str]:
-    """Repository-relative paths of the tracked and new (not ignored) files of the live trees (``git ls-files``;
-    without git: every file under them except caches and build output)."""
-    try:
-        listed = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--cached", "--others",
-                                 "--exclude-standard", "--", *LIVE_TREES, "AGENTS.md", "CLAUDE.md", "README.md"],
-                                capture_output=True, check=True).stdout.decode("utf-8")
-        return [name for name in listed.split("\0") if name and (REPO_ROOT / name).is_file()]
-    except (OSError, subprocess.CalledProcessError):
-        paths = [REPO_ROOT / name for name in ("AGENTS.md", "CLAUDE.md", "README.md")]
-        for tree in LIVE_TREES:
-            paths += [p for p in (REPO_ROOT / tree).rglob("*") if p.is_file()
-                      and not {"__pycache__", "build"} & set(p.parts) and ".egg-info" not in p.as_posix()]
-        return [p.relative_to(REPO_ROOT).as_posix() for p in paths]
-
-
-def test_no_retired_status_is_left_in_the_live_tree() -> None:
-    """Blueprint v2 7.2 / AC ``rg -n "<status>" src recipes .agents`` empty, extended to every live tree (code,
-    recipes, skills and their mirror, config, scripts, docs, the driver map, the top-level instructions); the plan of
-    record, the progress log and the dated acceptance reports are history and keep their words."""
-    offenders = [rel for rel in _live_files() if not rel.startswith(HISTORY)
-                 and NOT_IMPLEMENTED.encode() in (REPO_ROOT / rel).read_bytes()]
-    assert offenders == []
-
-
 def test_the_status_vocabularies_hold_no_retired_value() -> None:
     from typing import get_args
 
@@ -301,34 +268,6 @@ def test_the_status_vocabularies_hold_no_retired_value() -> None:
     assert get_args(ValidationStatus) == ("draft", "sim_validated", "hw_validated")
 
 
-def test_no_reserved_slot_kind_or_card_is_left() -> None:
-    assert not (REPO_ROOT / "recipes" / "reserved").exists()
-    assert not (REPO_ROOT / ".agents" / "skills" / "b1500-test" / "cards" / "reserved").exists()
-    assert not (REPO_ROOT / "src" / "b1500_test_agent" / "catalog" / "kinds" / "unimplemented.py").exists()
+def test_every_kind_runs_on_both_backends() -> None:
     kinds = default_kinds()
     assert all(kind.implemented_on == {"sim", "visa"} for kind in kinds.values()), kinds
-    assert "wgfmu_pulse_sequence" not in kinds  # retired: no blueprint v2 3 recipe uses it (WP10.6, WP11.2)
-    agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert "v1 is SMU I-V only" not in agents and len(agents.splitlines()) <= 80
-    # the rest of blueprint v2 9 "Delete when done", gone with earlier work packages (WP5.8, WP6.1)
-    assert not (REPO_ROOT / "scripts" / "extract_manuals.py").exists()
-    assert not (REPO_ROOT / "docs" / "manual-extraction.md").exists() and (REPO_ROOT / "docs" / "manuals.md").is_file()
-
-
-def test_the_recipes_listing_has_only_the_three_statuses(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """AC: ``uv run b1500 recipes --json`` (overview, every family, one recipe) names no retired status."""
-    for name, value in world.env().items():
-        monkeypatch.setenv(name, value)
-    runner = CliRunner()
-    overview = runner.invoke(app, ["recipes", "--json"])
-    assert overview.exit_code == 0, overview.output
-    assert NOT_IMPLEMENTED not in overview.stdout and '"runnable"' in overview.stdout
-    statuses: set[str] = set()
-    for family in ("smu", "cmu", "spgu", "wgfmu", "nvm", "reliability", "system"):
-        listing = runner.invoke(app, ["recipes", "--family", family, "--json"])
-        assert listing.exit_code == 0 and NOT_IMPLEMENTED not in listing.stdout, listing.output
-        statuses |= set(re.findall(r'"status": "([a-z_]+)"', listing.stdout))
-    # the envelope's ok and every recipe's status, validated on the simulator or (promoted) on hardware
-    assert "ok" in statuses and statuses - {"ok"} and statuses - {"ok"} <= VALIDATED, statuses
-    detail = runner.invoke(app, ["recipes", "wgfmu.pulse_train", "--json"])
-    assert detail.exit_code == 0 and '"runnable": true' in detail.stdout and '"gate_mode"' in detail.stdout

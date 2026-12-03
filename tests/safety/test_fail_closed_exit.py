@@ -212,6 +212,7 @@ def test_safe_shutdown_without_a_link_and_an_unwritable_latch_holds_it(
 # -- r2b: an unverified recovery whose latch cannot be written --------------------------------------------------------
 
 
+@pytest.mark.full
 def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survive(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     crash(tmp_path)
@@ -249,6 +250,7 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
     assert not marker_files(tmp_path) and sources(tmp_path) == sourced
 
 
+@pytest.mark.full
 def test_a_held_latch_leaves_the_auto_calibration_state_to_the_kept_marker(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     """The marker that stays carries the state (its recovery restores it), so the held latch, once it reaches the
@@ -269,6 +271,7 @@ def test_a_held_latch_leaves_the_auto_calibration_state_to_the_kept_marker(
     assert on_disk.run_id == RUN_ID and on_disk.auto_calibration is None
 
 
+@pytest.mark.full
 def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Path) -> None:
     crash(tmp_path)
     h = make_harness(tmp_path)
@@ -284,6 +287,7 @@ def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Pat
 # -- r2c: the same at the service level -------------------------------------------------------------------------------
 
 
+@pytest.mark.full
 def test_r2c_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     world = make_world(tmp_path)
@@ -367,6 +371,7 @@ def test_r1_a_non_utf8_marker_is_recovered_by_safe_shutdown_and_by_the_next_tran
     assert not marker_files(tmp_path)
 
 
+@pytest.mark.full
 def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_files(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.state_dir.mkdir(parents=True, exist_ok=True)
@@ -534,6 +539,7 @@ def test_r4_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: P
     assert other.session.fault_latch.get() is not None and (tmp_path / "fault.json").exists()
 
 
+@pytest.mark.full
 @pytest.mark.parametrize("stuck", [False, True], ids=["verified", "unverified"])
 def test_an_interrupt_during_a_recovery_is_raised_after_the_recovery_completed(tmp_path: Path, stuck: bool) -> None:
     crash(tmp_path)

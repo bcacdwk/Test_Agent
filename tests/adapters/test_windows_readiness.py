@@ -97,6 +97,7 @@ def test_the_name_check_knows_the_windows_rules() -> None:
 # -- what a session writes ------------------------------------------------------------------------------------------
 
 
+@pytest.mark.full
 def test_every_file_a_session_writes_is_a_valid_windows_path(cli_world: World) -> None:
     """A measurement with analysis, plot, note, status, probe, station proposal and shutdown on the simulator: every
     file and folder it creates under the clone (``data/``, ``work/``) has a Windows-valid name, in particular no
@@ -334,6 +335,7 @@ def _console_run(monkeypatch: pytest.MonkeyPatch, encoding: str, *args: str) -> 
     return (code if isinstance(code, int) else 1), out.getvalue(), err.getvalue()
 
 
+@pytest.mark.full
 @pytest.mark.parametrize("encoding", LEGACY_CODE_PAGES)
 @pytest.mark.parametrize(("args", "expect", "needs_world"), [
     (("manual", "search", "随机电报噪声", "--top", "3"), "AN-RTN", False),  # the committed corpus of this clone

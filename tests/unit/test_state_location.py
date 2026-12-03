@@ -155,6 +155,7 @@ def test_spellings_of_one_gpib_instrument_share_lock_marker_and_abort_file(tmp_p
         assert other.is_held() and other.holder() == holder
 
 
+@pytest.mark.full
 def test_a_marker_written_under_another_spelling_is_this_resources_and_is_recovered(visa: VisaWorld) -> None:
     assert DEFAULT_RESOURCE == "GPIB0::17::INSTR"
     marker = marker_path(visa.state_dir, "GPIB0::17")

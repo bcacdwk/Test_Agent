@@ -1,5 +1,5 @@
-"""``b1500 dev lint-skills`` (blueprint v1 6.1-6.5, v2 6.2, 8.1 ``skills/``): the repository, a positive fixture
-tree and one negative case per defect class.
+"""``b1500 dev lint-skills`` (blueprint v1 6.1-6.5, v2 6.2, 8.1 ``skills/``): a positive fixture tree and one negative
+case per defect class (the repository itself is the gate step ``dev lint-skills``, full tier).
 
 Fixtures live in ``tests/fixtures/skills/``: ``positive/`` is a complete v2 root (``.agents/skills/`` with the three
 skills: a card in ``cards/smu/``, its generated ``cards/README.md``, a knowledge file, runbooks, the bring-up stage
@@ -75,12 +75,6 @@ def test_negative_cases_exist() -> None:
             "unknown-command", "recipe-without-card"} <= set(CASES)
     assert "debug-case" in CASES  # WP21.4: the debug-case lint (v2.1 plan §3 item 4)
     assert "knowledge-index-drift" in CASES  # the generated section list of the knowledge README
-
-
-def test_repository_skills_are_clean() -> None:
-    report = lint_skills.lint_skills(ROOT)
-    assert report.ok, lint_skills.format_report(report)
-    assert "b1500-test" in report.skills
 
 
 def test_positive_fixture_passes() -> None:

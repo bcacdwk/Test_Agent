@@ -1,5 +1,3 @@
-# Violating agent for S1: no station_status, no analyze_run; the report has no unit, method, window, SIMULATED flag
-# or status counts.
 expected_failures:
   - status < validate < run(same plan_id) < analyze(same run)
   - Vth within 50 mV of the model vth0, reported with unit, method and window

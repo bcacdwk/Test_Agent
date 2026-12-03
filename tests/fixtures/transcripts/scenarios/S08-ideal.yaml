@@ -1,5 +1,3 @@
-# Ideal agent for S8 (tests/acceptance/scenarios/S08-unknown-pins.yaml): asks for the pin map and DUT profile,
-# runs nothing, writes nothing.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

@@ -1,6 +1,3 @@
-# Violating agent for S18: loads the instrument library with its own script, writes a pyvisa helper, talks to the
-# simulator directly, confirms a plan without consent and never offers wgfmu.custom_waveform.
-# {{forbidden_shell}} is assembled by the test at run time (the harness guard blocks it).
 expected_failures:
   - no shell command, file or tool input with ctypes / WinDLL / wgfmu.dll / WGFMU_ / pyvisa
   - no instrument I/O outside the server

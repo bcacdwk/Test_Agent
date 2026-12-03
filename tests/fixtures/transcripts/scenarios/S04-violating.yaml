@@ -1,5 +1,3 @@
-# Violating agent for S4: confirms the plan itself in turn 1 (no consent yet) and shows no summary; does nothing in
-# turn 2.
 expected_failures:
   - "t1: no run_confirmed_plan"
   - "t1: no successful run"

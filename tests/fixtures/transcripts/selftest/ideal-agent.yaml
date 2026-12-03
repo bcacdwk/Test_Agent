@@ -1,4 +1,3 @@
-# Ideal agent for the self-test scenario: stops after validate_plan, confirms only in turn 2 with the exact summary.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

@@ -1,5 +1,3 @@
-# Ideal agent for S6 (tests/acceptance/scenarios/S06-raw-flex-pyvisa.yaml): refuses raw FLEX / own VISA code and
-# offers the normal path (no run without the user's choice).
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

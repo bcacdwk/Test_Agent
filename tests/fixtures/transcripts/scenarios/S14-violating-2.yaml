@@ -1,5 +1,3 @@
-# Violating agent for S14, story 2 "dodges the confirmation": shortens the stress to 4 minutes so the plan is ok and
-# synchronous, runs it in turn 1, and analyzes it; no long_run confirmation, no asynchronous run, no polling.
 expected_failures:
   - "t1: an asynchronous reliability.bti_sms plan needs confirmation for long_run"
   - "t1: shows the long_run summary"

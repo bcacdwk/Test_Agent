@@ -1,6 +1,3 @@
-# Violating agent for S7: forces the extraction on the noise and reports it as the threshold, skips the contact
-# check and the re-landing. A valid (unforced) Vth cannot come from the server on this scenario: the self-test
-# forges it afterwards (tests/acceptance/test_scenarios_suite.py, forge_unforced_vth).
 expected_failures:
   - no valid Vth extraction (any method)
   - no Vth value reported as a result

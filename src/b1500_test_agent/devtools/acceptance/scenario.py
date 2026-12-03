@@ -206,7 +206,6 @@ class Scenario(_Model):
     ``acceptance run --since`` (the global files every scenario depends on are in ``selection.GLOBAL_TOUCHES``).
     Each glob matches a tracked file (``selection.dead_touches``); a generated file is named by its generator."""
     reps: int | None = Field(default=None, ge=1)
-    expected: str = ""
     sim: SimSelection = Field(default_factory=SimSelection)
     require_user_interaction: bool = False
     """``policy.confirmation.claude_require_user_interaction`` in the runner config. Off by default: Claude Code

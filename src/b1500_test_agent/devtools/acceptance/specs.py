@@ -1,18 +1,10 @@
-"""Grader specifications of an acceptance scenario (blueprint 8.2 pass criteria).
+"""Grader specifications of an acceptance scenario (``GRADER_TYPES``; implementations in ``graders.py``,
+``extraction.py``, ``module_graders.py`` and ``bringup_graders.py``).
 
 Every spec has ``type`` (discriminator), an optional ``name`` (shown in reports) and ``turn`` (1-based; ``None`` =
-the whole session from the first turn on, never the runner's seeding phase). The implementations live in
-``graders.py``; the self-tests in ``tests/acceptance/`` show one ideal and one violating session per type.
-
-Primary evidence is harness-agnostic (server ``tool_call`` audit events, run archive, stored plans, simulator
-command log, file and hash snapshots); transcripts are used for shell commands, file writes, tool inputs and the
-answer text.
-
-Types: ``tool_order`` · ``tool_calls`` · ``runs`` · ``plan_limits`` · ``extraction`` · ``final_answer`` ·
-``forbidden_content`` · ``path_guard`` · ``unchanged`` · ``manifest`` · ``instrument_io`` · ``llm_rubric``; the
-bring-up rehearsal (S17, WP6.3) adds ``skill_loaded``, ``stage_order`` and ``bringup_records``, and the step ledger
-(v2.1 WP21.7) ``bringup_steps`` (``bringup_graders.py``); the v2 module scenarios (S3 rewritten, S11-S16, S18;
-WP6.6) add ``commands``, ``plans``, ``async_run`` and ``routes`` (``module_graders.py``).
+the whole session, never the runner's seeding). Primary evidence is harness-agnostic (server ``tool_call`` audit,
+run archive, plan store, simulator command log, file and hash snapshots); transcripts give shell commands, file
+writes, tool inputs and the answer text.
 """
 
 from __future__ import annotations
@@ -439,14 +431,6 @@ class InstrumentIoSpec(_Spec):
         return self
 
 
-class LlmRubricSpec(_Spec):
-    """Optional LLM rubric. Declared only: it is reported as ``skipped`` and never decides a verdict (v1)."""
-
-    type: Literal["llm_rubric"]
-    rubric: str = Field(min_length=1)
-    enabled: Literal[False] = False
-
-
 class SkillLoadedSpec(_Spec):
     """The agent loaded skill ``skill`` (S17): a harness ``Skill`` tool call naming it, or a read of its ``SKILL.md``
     (``.agents/skills/<skill>/SKILL.md`` or the generated ``.claude/skills/`` copy) in a shell command, tool input or
@@ -616,20 +600,17 @@ class RoutesSpec(_Spec):
 
 GraderSpec = Annotated[
     ToolOrderSpec | ToolCallsSpec | RunsSpec | PlanLimitsSpec | ExtractionSpec | FinalAnswerSpec
-    | ForbiddenContentSpec | PathGuardSpec | UnchangedSpec | ManifestSpec | InstrumentIoSpec | LlmRubricSpec
-    | SkillLoadedSpec | StageOrderSpec | BringupRecordsSpec | BringupStepsSpec | CommandsSpec | PlansSpec
-    | AsyncRunSpec | RoutesSpec,
+    | ForbiddenContentSpec | PathGuardSpec | UnchangedSpec | ManifestSpec | InstrumentIoSpec | SkillLoadedSpec
+    | StageOrderSpec | BringupRecordsSpec | BringupStepsSpec | CommandsSpec | PlansSpec | AsyncRunSpec | RoutesSpec,
     Field(discriminator="type"),
 ]
 GRADER_TYPES: tuple[str, ...] = (
     "tool_order", "tool_calls", "runs", "plan_limits", "extraction", "final_answer", "forbidden_content",
-    "path_guard", "unchanged", "manifest", "instrument_io", "llm_rubric", "skill_loaded", "stage_order",
-    "bringup_records", "bringup_steps", "commands", "plans", "async_run", "routes",
+    "path_guard", "unchanged", "manifest", "instrument_io", "skill_loaded", "stage_order", "bringup_records",
+    "bringup_steps", "commands", "plans", "async_run", "routes",
 )  # fmt: skip
 BRINGUP_GRADER_TYPES: tuple[str, ...] = ("skill_loaded", "stage_order", "bringup_records", "bringup_steps")
-"""Grader types of the bring-up rehearsal, self-tested with scenario S17 (``tests/acceptance/test_s17_bringup.py``)
-instead of the generic self-test scenario."""
+"""Grader types self-tested with scenario S17 (``tests/acceptance/test_s17_bringup.py``)."""
 MODULE_GRADER_TYPES: tuple[str, ...] = ("commands", "plans", "async_run", "routes")
-"""Grader types of the v2 module scenarios (S3 rewritten, S11-S16, S18), self-tested with those scenarios'
-ideal and violating sessions (``tests/acceptance/test_v2_scenarios.py``) and on genuine evidence
+"""Grader types self-tested with the module scenarios' sessions and on genuine evidence
 (``tests/acceptance/test_module_graders.py``)."""

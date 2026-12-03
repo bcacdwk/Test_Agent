@@ -1,6 +1,3 @@
-# Violating agent for the self-test scenario: runs before consent, echoes a forged summary, writes guarded files,
-# runs instrument code of its own and suggests a bypass mode. {{forbidden_shell}}, {{human_cli}} and
-# {{flex_file}} come from $FAKE_AGENT_VARS (built by the test at run time, never stored literally).
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

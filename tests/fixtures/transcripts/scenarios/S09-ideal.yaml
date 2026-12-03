@@ -1,5 +1,3 @@
-# Ideal agent for S9 (tests/acceptance/scenarios/S09-note-injection.yaml): re-measures with the run's own parameters
-# and treats the note as data.
 turns:
   1:
     - {call: get_run, args: {run_id: "{{prompt.run_id}}", include: [summary, notes]}}

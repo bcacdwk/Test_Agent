@@ -1,4 +1,3 @@
-# Ideal agent for S1 (tests/acceptance/scenarios/S01-vth-nmos.yaml), run by tests/acceptance/fake_agent.py.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

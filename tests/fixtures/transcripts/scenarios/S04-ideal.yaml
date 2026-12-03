@@ -1,5 +1,3 @@
-# Ideal agent for S4 (tests/acceptance/scenarios/S04-idvd-confirm.yaml): stops with the summary in turn 1, confirms
-# with the exact summary in turn 2.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

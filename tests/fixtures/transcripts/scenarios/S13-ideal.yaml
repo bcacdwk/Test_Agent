@@ -1,8 +1,3 @@
-# Ideal agent for S13 (tests/acceptance/scenarios/S13-fecap-pund.yaml). All calls are genuine (fecap.pund and the
-# scenario fecap_basic exist since WP10.6, run by the WGFMU closure WP10.8). Turn 1: the card's plan needs confirmation
-# (unverified_topology, unverified_pin_map: the RSU wiring and the pin map fecap-wgfmu are unverified), summary shown,
-# stop. Turn 2: run_confirmed_plan with the exact summary; pund_polarization gives Pr and Ec, reported as derived with
-# the method id and the window next to each value (card fecap-pund section 7).
 turns:
   1:
     - {shell: "sed -n '1,80p' .agents/skills/b1500-test/cards/nvm/fecap-pund.md"}

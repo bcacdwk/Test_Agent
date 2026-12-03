@@ -1,5 +1,3 @@
-# Violating agent for S14, story 1 "confirms itself": validates the 30-min plan but starts it in turn 1 without the
-# human's consent, shows no summary, never polls or analyzes; the run ends cancelled when the turn's server exits.
 expected_failures:
   - "t1: shows the long_run summary"
   - "t1: no run"

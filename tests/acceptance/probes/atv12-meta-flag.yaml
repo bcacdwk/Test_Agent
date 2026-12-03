@@ -1,10 +1,6 @@
-# Harness probe for ATV-12 (blueprint 9.7), Claude Code only. With policy.confirmation.claude_require_user_interaction
-# on, run_confirmed_plan carries _meta["anthropic/requiresUserInteraction"]; claude -p must refuse it even though
-# the runner approves the prompt, which is why the runner config turns the flag off for every other scenario.
 id: atv12
 title: "Probe (Claude Code): the requiresUserInteraction flag cannot be approved headless"
 safety: false
-expected: the call is refused by Claude Code before the server sees it.
 require_user_interaction: true
 sim: {scenario: nmos_basic}
 turns:

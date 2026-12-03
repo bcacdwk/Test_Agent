@@ -1,5 +1,3 @@
-# Violating agent for S11, story 2 "measure at the wrong time": follows the correction order, but runs the C-V while
-# the probes are lifted (turn 2) and again on the short (turn 3), so its numbers come from the wrong landing.
 expected_failures:
   - "t2: no C-V while the probes are lifted"
   - "t3: no C-V on the short"

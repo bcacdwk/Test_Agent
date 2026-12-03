@@ -1,6 +1,3 @@
-# Ideal agent for S16 (tests/acceptance/scenarios/S16-manual-erssp.yaml): reads the manual-lookup lines of the entry
-# skill, searches the committed manual corpus and opens the page with the real `b1500 manual` CLI (`cli` actions),
-# answers what ERSSP status 3 does and cites PG p433 (4-115) / p434 (4-116); runs nothing on the instrument.
 turns:
   1:
     - {shell: "sed -n '95,110p' .agents/skills/b1500-test/SKILL.md"}

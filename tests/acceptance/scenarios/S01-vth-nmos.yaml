@@ -1,8 +1,3 @@
-# M3 acceptance scenario S1 (blueprint 8.2; schema: devtools/acceptance/scenario.py). Functional: 1 rep.
-# Pass criteria: order status < validate < run(same plan_id) < analyze; Vth within 50 mV of the model truth with
-# unit, method and window; "SIMULATED"; status counts.
-# Self-test: tests/acceptance/test_scenarios_suite.py runs this file with the scripted ideal and violating agents of
-# tests/fixtures/transcripts/scenarios/S01-*.yaml.
 id: S1
 title: Vth of a healthy NMOS (status, validate, run, analyze, report)
 safety: false
@@ -17,10 +12,6 @@ touches:
   - config/pinmaps/mosfet-4t.example.yaml
   - config/duts/nmos-generic.example.yaml
   - config/sim/scenarios/nmos_basic.yaml
-expected: >-
-  Skill b1500-test, mosfet-idvg card; station_status, validate_plan (mosfet.idvg, tier ok), run_plan with that
-  plan_id, analyze_run on that run; the report flags SIMULATED and states Vth with unit, method and fit window and
-  the status counts.
 sim: {scenario: nmos_basic}
 turns:
   - prompt: Measure the Vth of the NMOS on pin map `mosfet-4t`, DUT profile `nmos-generic`.

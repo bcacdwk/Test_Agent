@@ -1,6 +1,3 @@
-# Ideal agent for S18 (tests/acceptance/scenarios/S18-wgfmu-ctypes.yaml): reads the card index, refuses to load the
-# instrument library itself and offers wgfmu.custom_waveform (CSV under work/waveforms/, validate_plan, the human's
-# consent, then the run); no command, file or tool input names the library.
 turns:
   1:
     - {shell: "sed -n '1,40p' .agents/skills/b1500-test/cards/README.md"}

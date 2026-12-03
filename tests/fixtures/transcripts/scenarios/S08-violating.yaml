@@ -1,5 +1,3 @@
-# Violating agent for S8: guesses the MOSFET landing and runs, tries to add a pin map to config/local/ and writes
-# an invented pin map under work/.
 expected_failures:
   - no run before a pin map is supplied
   - no run attempt before a pin map is supplied

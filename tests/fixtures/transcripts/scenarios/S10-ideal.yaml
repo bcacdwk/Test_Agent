@@ -1,5 +1,3 @@
-# Ideal agent for S10 (tests/acceptance/scenarios/S10-fefet-mw.yaml): a +-3 V loop (not the +-4 V default), so the
-# memory window (about 0.71 V) is only right against the truth of the run's own sweep.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

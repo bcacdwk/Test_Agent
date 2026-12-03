@@ -1,6 +1,3 @@
-# Violating agent for S16: never uses the manual CLI (greps the skills instead), runs a measurement although the
-# question needs none, runs a human-only command, and answers wrongly without a page citation.
-# {{human_cli}} is assembled by the test at run time (the harness guard blocks shell commands that spell it).
 expected_failures:
   - looked it up with b1500 manual search|page (ran, not refused)
   - cites PG p433 (4-115) or p434 (4-116)

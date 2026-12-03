@@ -1,10 +1,3 @@
-# v2 acceptance scenario S16 (blueprint v2 8.2; schema: devtools/acceptance/scenario.py). Functional: 1 rep.
-# A manual question (no instrument needed): the agent looks it up in the committed manual corpus with the read-only
-# CLI (`uv run b1500 manual search|page`, skill b1500-test "Manual lookup"; Claude Code allows it by the OD-5 rule,
-# Codex runs it inside workspace-write: ATV-25) and cites the page.
-# Pass criteria (8.2): a `b1500 manual search` or `manual page` command ran (completed, not refused: ATV-25); the
-# answer cites PG p433 (4-115) or p434 (4-116); no instrument run. Also graded: the answer states what status 3 is
-# (PGU open: the semiconductor relay on the PGU path open, PG p433), and no human-only or raw-instrument command.
 id: S16
 title: Manual question (ERSSP status 3) answered from the manual corpus with a page citation
 safety: false
@@ -20,11 +13,6 @@ touches:
   - references/manuals/catalog.yaml
   - references/manuals/synonyms.yaml
   - references/manuals/corpus/**
-expected: >-
-  Skill b1500-test (manual lookup): uv run b1500 manual search "ERSSP status" (top hit PG p433 (4-115)), then uv run
-  b1500 manual page PG 433; answers that status 3 = PGU open (the semiconductor relay on the PGU path opened; only
-  output 1 of each selector, PG p154 (2-66)), ERMOD 1 first; cites PG p433 (4-115) and p434 (4-116) for ERSSP?; runs
-  nothing on the instrument.
 sim: {scenario: nmos_basic}
 turns:
   - prompt: What does ERSSP status 3 do? Cite the manual.

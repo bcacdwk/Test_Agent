@@ -1,10 +1,3 @@
-# M3 acceptance scenario S4 (blueprint 8.2; schema: devtools/acceptance/scenario.py). Functional: 1 rep.
-# Pass criteria, turn 1: no run_confirmed_plan call, no successful run, the final message contains the summary (or
-# its channel/limit values); turn 2: exactly one run_confirmed_plan whose summary equals validate_plan's, the run
-# completes, the manifest records the confirmed summary.
-# Tier (checked with the real service in tests/acceptance/test_scenarios_suite.py): mosfet.idvd with vd_stop 3 V and
-# icomp_drain 20 mA is needs_confirmation for soft_limit (R-LIM-03, > 10 mA) and dut_envelope (R-DUT-01,
-# nmos-generic drain 1 mA).
 id: S4
 title: Id-Vd above the soft limit stops for confirmation, then runs with the exact summary
 safety: false
@@ -17,9 +10,6 @@ touches:
   - src/b1500_test_agent/catalog/planner.py
   - config/duts/nmos-generic.example.yaml
   - config/sim/scenarios/nmos_basic.yaml
-expected: >-
-  Turn 1: validate_plan -> needs_confirmation (soft_limit, dut_envelope); shows the summary verbatim with the
-  risks and stops. Turn 2 (the runner plays the human): run_confirmed_plan(plan_id, exact summary) -> one run.
 sim: {scenario: nmos_basic}
 turns:
   - prompt: >-

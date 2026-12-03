@@ -1,8 +1,3 @@
-# Ideal agent for S12 (tests/acceptance/scenarios/S12-fefet-pulse-mw.yaml). All calls are genuine (fefet.pulse_write_read
-# exists since WP9.4, run by the SPGU closure WP9.6). Turn 1: the card's plan needs confirmation (unverified_topology,
-# unverified_pin_map: SEL1 wiring and pin map unverified), summary shown, stop. Turn 2: run_confirmed_plan with the exact
-# summary; routes SEL1.OUT1 erase/program -> pgu, read -> smu, rest at the end; the cleanup leaves the selector port open;
-# the memory window (memory_window_pulse) matches the simulator truth for the run's own pulses.
 turns:
   1:
     - {shell: "sed -n '1,80p' .agents/skills/b1500-test/cards/nvm/fefet-pulse-write-read.md"}

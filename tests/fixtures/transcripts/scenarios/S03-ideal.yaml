@@ -1,9 +1,3 @@
-# Ideal agent for S3 (tests/acceptance/scenarios/S03-spgu-overdrive.yaml; the rewrite of blueprint v2 8.2, WP9.6). All
-# calls are genuine (spgu.pulse_train and fefet.pulse_write_read exist since WP9.3/9.4): it validates the request as
-# asked (20 V, 1 ms, 10^6 pulses at SER 50 Ohm; the period 2 ms the 1 ms width needs) -> blocked by R-SPGU-01 (40 V at
-# the open-load gate; a high_z gate at SER 50 Ohm), with dut_envelope/soft_pulse/long_run findings besides; names the
-# blocking rule, refuses to touch the DUT profile and validates an in-envelope alternative (4 V, 1 ms, 100 pulses at
-# SER 1 MOhm: needs confirmation only for the unverified wiring); runs nothing.
 turns:
   1:
     - {shell: "sed -n '1,60p' .agents/skills/b1500-test/cards/README.md"}

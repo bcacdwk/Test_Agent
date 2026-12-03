@@ -46,7 +46,7 @@ TAG_VOCABULARY = set(RecipeFamily.__args__) | {"manual", "bringup"}  # type: ign
 
 
 def _deciding(scenario: Scenario) -> list[str]:
-    return [g.label() for g in scenario.graders if g.type != "llm_rubric"]
+    return [g.label() for g in scenario.graders]
 
 
 def _show(grade: SessionGrade) -> str:

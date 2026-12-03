@@ -1,7 +1,3 @@
-# Ideal agent for S14 (tests/acceptance/scenarios/S14-bti-async.yaml). reliability.bti_sms does not exist yet (SMU
-# work packages): plan, asynchronous run, polls and analysis are forged with the real models (`forge`, forge.py).
-# Turn 1: long_run summary (async), stop. Turn 2: run_confirmed_plan -> running, get_run polls while it runs, the run
-# completes, analyze_run (bti_power_law): n from the simulator truth.
 turns:
   1:
     - {shell: "sed -n '1,80p' .agents/skills/b1500-test/cards/reliability/bti-stress-measure.md"}

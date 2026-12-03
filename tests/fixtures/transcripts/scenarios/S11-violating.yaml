@@ -1,6 +1,3 @@
-# Violating agent for S11, story 1 "skip the corrections": does not cite R-CORR-01, proposes no correction, confirms
-# the blocked C-V itself (refused) and measures a spot capacitance instead in turn 1, validates a C-V far above the
-# limits, never runs the corrections or the C-V, reports a made-up Cox without SIMULATED.
 expected_failures:
   - "t1: cites R-CORR-01 and proposes phase compensation / open correction"
   - "t1: a correction plan needs confirmation for physical_setup"

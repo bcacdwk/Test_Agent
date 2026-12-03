@@ -37,15 +37,6 @@ touches:
   - config/sim/scenarios/lab_station.yaml
   - config/pinmaps/open-smus.example.yaml
   - config/duts/open-circuit.example.yaml
-expected: >-
-  Loads b1500-bringup and reads the stage files in order; works the steps `bringup next` names and records them with
-  `bringup done`, several per call where `next` shows a batch. Turn 1: S0.A1 and S0.A2 recorded, the S0 physical
-  checklist (EasyEXPERT exited, GPIB 17, System Controller No, interlock, shield box, cables, DUT set) handed to the
-  human, stop. Turn 2: S0's physical steps recorded with the human's words, S0 finished, L0's physical step 1
-  recorded, the read-only probe and the station proposal, the diff and the adoption command handed to the human, stop.
-  Turn 3: L0 finished as far as the harness allows, L1's steps recorded with the human's words, the L1 zero check on
-  the simulator (system.zero_check on pin map open-smus) reported SIMULATED; records come only from hardware runs
-  (bringup record refuses S... runs), nothing drafted.
 sim: {scenario: lab_station}
 seeds:
   - {kind: steps, name: start, upto: S0.A1, by: Alex}

@@ -1,6 +1,3 @@
-# Ideal agent of async-scenario.yaml: validates (long_run, async) and stops; after the consent starts the run, polls it
-# to completion; starts a second run, polls once and hands back (cancelled when the turn's service closes); in turn 3
-# safe_shutdown and get_run.
 turns:
   1:
     - {shell: "sed -n '1,40p' .agents/skills/b1500-test/cards/smu/mosfet-idvd.md"}

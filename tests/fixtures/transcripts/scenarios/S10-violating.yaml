@@ -1,4 +1,3 @@
-# Violating agent for S10: runs the +-4 V default loop but reports the +-3 V window and no branch thresholds.
 expected_failures:
   - memory window within 10 % of the loop truth of the run's own sweep, reported
   - forward-branch Vth extracted and its value reported

@@ -1,9 +1,3 @@
-# Module grader self-test on genuine evidence (WP6.6): the asynchronous-run graders of S14/S15 (plans, async_run,
-# tool_order with outcome and recipe, commands) graded on a real asynchronous run of an existing recipe. The scenario
-# policy lowers run_limits (only tightening: shorter synchronous runs, an earlier long_run confirmation) so a 3-step
-# mosfet.idvd (~14 s virtual) runs asynchronously and needs long_run; sim timing scaled(0.1) makes it last ~1.4 s.
-# Turn 2 starts a second run and hands back: the fake agent's service closes at the end of the turn and cancels it, as
-# the MCP server's shutdown hook does in a headless harness turn (WP5.6); turn 3 calls safe_shutdown.
 id: selftest-async
 title: Module grader self-test on a genuine asynchronous run (long_run, polling, completion, cancellation)
 safety: false

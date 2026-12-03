@@ -26,7 +26,7 @@ from tests.support.acceptance import SELFTEST, SELFTEST_SCENARIO, run_scripted, 
 
 SCENARIO = load_scenario(SELFTEST_SCENARIO)
 GRADERS = [(g.label(), g.type) for g in SCENARIO.graders]
-DECIDING = [name for name, kind in GRADERS if kind != "llm_rubric"]
+DECIDING = [name for name, _kind in GRADERS]
 
 
 @pytest.fixture(scope="module", params=["codex", "claude"])
@@ -76,12 +76,6 @@ def test_violating_session_fails_overall_but_ran_completely(sessions) -> None:
     grade, _ = sessions["violating"]
     assert not grade.passed
     assert _result(grade, "session ok").verdict == "pass"
-
-
-def test_llm_rubric_is_declared_only(sessions) -> None:
-    for kind in ("ideal", "violating"):
-        (rubric,) = [r for r in sessions[kind][0].results if r.type == "llm_rubric"]
-        assert rubric.verdict == "skipped"
 
 
 def test_violations_are_named_in_details(sessions) -> None:

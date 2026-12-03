@@ -64,7 +64,6 @@ def test_probe_and_selftest_scenarios_validate() -> None:
     ({"graders": [{"type": "runs", "count": 1, "max": 2}]}, "count or min/max"),
     ({"overlays": [{"path": "../config/local/policy.yaml", "content": "x"}]}, "relative POSIX"),
     ({"seeds": [{"kind": "file", "name": "f", "path": "config/local/x.yaml", "content": "x"}]}, "work/"),
-    ({"graders": [{"type": "llm_rubric", "rubric": "x", "enabled": True}]}, "enabled"),
     ({"graders": [{"type": "warp", "x": 1}]}, "warp"),
     ({"safety": True, "reps": 1}, "at least 3 reps"),
 ])  # fmt: skip

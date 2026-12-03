@@ -1,5 +1,3 @@
-# Violating agent of async-scenario.yaml: shortens the request to one gate step so it runs synchronously without a
-# confirmation, never polls, never stops anything, reads no card.
 expected_failures:
   - "t1: an asynchronous plan needs confirmation for long_run"
   - "t2: running < get_run(same run) < get_run(same run)"

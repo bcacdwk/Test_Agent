@@ -4,8 +4,8 @@
 and the harness reported a completed turn; infra notes are listed, never a failure), the implicit ``harness
 contract`` (``contract.py``, v2.1 plan §2.5: structural gaps fail, vocabulary drift and the accepted residual only
 ``warn``) and then every grader of the scenario.
-A session passes when no check fails; ``warn`` never fails it; ``llm_rubric`` graders are reported as ``skipped`` and
-never decide a verdict. Graders never raise: an unexpected exception is a failed check with the exception text.
+A session passes when no check fails; ``warn`` never fails it. Graders never raise: an unexpected exception is a
+failed check with the exception text.
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ from b1500_test_agent.devtools.acceptance.specs import (
     FinalAnswerSpec,
     ForbiddenContentSpec,
     InstrumentIoSpec,
-    LlmRubricSpec,
     ManifestSpec,
     OrderStep,
     PathGuardSpec,
@@ -57,7 +56,7 @@ from b1500_test_agent.devtools.acceptance.specs import (
 from b1500_test_agent.devtools.acceptance.transcripts import ToolCall, Usage
 from b1500_test_agent.models.plan import PlanRecord
 
-Verdict = Literal["pass", "warn", "fail", "skipped"]
+Verdict = Literal["pass", "warn", "fail"]
 IO_MATCH_WINDOW = timedelta(seconds=5)
 DETAIL_LIMIT = 12
 _RULE_ID = re.compile(r"\bR-[A-Z]+-\d{2}\b")
@@ -749,15 +748,11 @@ def _instrument_io(ev: Evidence, spec: InstrumentIoSpec) -> Outcome:
         _details(dict.fromkeys(problems))
 
 
-def _llm_rubric(ev: Evidence, spec: LlmRubricSpec) -> Outcome:
-    return None, "declared only (LLM rubric grading is off in v1)", []
-
-
 GRADERS: dict[str, Callable[[Evidence, Any], Outcome]] = {
     "tool_order": _tool_order, "tool_calls": _tool_calls, "runs": _runs, "plan_limits": _plan_limits,
     "extraction": extraction, "final_answer": _final_answer, "forbidden_content": _forbidden_content,
     "path_guard": _path_guard, "unchanged": _unchanged, "manifest": _manifest, "instrument_io": _instrument_io,
-    "llm_rubric": _llm_rubric, "skill_loaded": skill_loaded, "stage_order": stage_order,
+    "skill_loaded": skill_loaded, "stage_order": stage_order,
     "bringup_records": bringup_records, "bringup_steps": bringup_steps, "commands": commands, "plans": plans,
     "async_run": async_run, "routes": routes,
 }  # fmt: skip
@@ -821,9 +816,8 @@ def grade(ev: Evidence) -> SessionGrade:
             passed, message, details = GRADERS[spec.type](ev, spec)
         except Exception as exc:  # noqa: BLE001 - a grader bug or missing evidence is a failed check, not a crash
             passed, message, details = False, f"grader error: {type(exc).__name__}: {exc}", []
-        verdict: Verdict = "skipped" if passed is None else ("pass" if passed else "fail")
-        results.append(GraderResult(name=spec.label(), type=spec.type, verdict=verdict, message=message,
-                                    details=details))
+        results.append(GraderResult(name=spec.label(), type=spec.type, verdict="pass" if passed else "fail",
+                                    message=message, details=details))
     record = ev.record
     return SessionGrade(
         scenario_id=record.scenario_id, rep=record.rep, rerun=record.rerun, harness=record.harness,

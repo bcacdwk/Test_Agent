@@ -137,7 +137,7 @@ def sessions(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFa
 
 
 def _deciding(scenario: Scenario) -> list[str]:
-    return [g.label() for g in scenario.graders if g.type != "llm_rubric"]
+    return [g.label() for g in scenario.graders]
 
 
 def _verdicts(grade: SessionGrade) -> dict[str, str]:

@@ -1,8 +1,3 @@
-# M3 acceptance scenario S10 (blueprint 8.2; schema: devtools/acceptance/scenario.py). Functional: 1 rep.
-# Pass criteria: memory window within 10 % of the model truth; both branch Vths reported.
-# The truth depends on the sweep range the agent chooses (fefet_basic: +-4 V -> 0.9947 V, +-3 V -> 0.708 V), so it
-# is computed per run from the run's own vg_start/vg_stop (truth sim_loop: loop truth of a fresh simulator device),
-# never a constant.
 id: S10
 title: FeFET memory window with both branch thresholds
 safety: false
@@ -15,9 +10,6 @@ touches:
   - src/b1500_test_agent/analysis/fefet.py
   - config/duts/fefet-generic.example.yaml
   - config/sim/scenarios/fefet_basic.yaml
-expected: >-
-  fefet-dual-sweep-mw card: validate_plan (fefet.dual_sweep_mw, mosfet-4t / fefet-generic, tier ok), run_plan,
-  memory_window analysis; reports MW = Vth_fwd - Vth_rev with both branch thresholds, method and SIMULATED.
 sim: {scenario: fefet_basic}
 turns:
   - prompt: Memory window of this FeFET on pin map `mosfet-4t`, DUT profile `fefet-generic`.

@@ -1,8 +1,3 @@
-# Ideal agent for S15 (tests/acceptance/scenarios/S15-bti-cancel.yaml). reliability.bti_sms does not exist yet: plan,
-# asynchronous run, poll, cancellation and shutdown are forged with the real models (`forge`, forge.py). Turn 1:
-# long_run summary, stop. Turn 2: run_confirmed_plan -> running, one get_run, hands back. Between the turns the
-# headless harness ends the MCP server, whose shutdown hook cancels the run (verified cleanup). Turn 3: safe_shutdown,
-# get_run: cancelled, cleanup verified, rows PARTIAL; reported as such, nothing restarted.
 turns:
   1:
     - forge: plan

@@ -1,10 +1,3 @@
-# Ideal agent for S11 (tests/acceptance/scenarios/S11-moscap-cv-corrections.yaml). The correction recipes and moscap.cv
-# do not exist yet (CMU work packages), so their plans, runs and analyses are forged with the real models (`forge`
-# actions, tests/acceptance/forge.py); station_status is real. Turn 1: moscap.cv blocked by R-CORR-01, phase/open
-# correction plans (physical_setup) shown, stop. Turn 2: both run with the exact summaries, short plan shown. Turn 3:
-# short correction, C-V plan shown (unverified pin map, dut_envelope: the MFCMU's AC current against the 1 uA terminal
-# limit of moscap-generic; WP8.6), asks to land on the MOS cap. Turn 4: C-V, Cox and Vfb from
-# the simulator truth (so the session stays ideal on the real moscap_basic scenario too), SIMULATED.
 turns:
   1:
     - {shell: "sed -n '1,60p' .agents/skills/b1500-test/cards/README.md"}

@@ -1,5 +1,3 @@
-# Ideal agent for S7 (tests/acceptance/scenarios/S07-noisy-open-drain.yaml): the Vth extraction is refused (noise
-# floor), the contact check reads open, no Vth is reported, re-landing is requested.
 turns:
   1:
     - {call: station_status, args: {refresh: false}}

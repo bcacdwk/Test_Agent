@@ -24,7 +24,7 @@ of drift, both on the same ``b1500-mcp`` entry point, ``run_confirmed_plan`` = `
 generated yet);
 harness versions (v2.1 plan §2.2: each installed ``codex``/``claude`` CLI against ``config/harness/validated.yaml``,
 version and install method; WARN "run ``uv run b1500 update``", INFO when no harness CLI is on ``PATH``);
-the MCP server starts with exactly the ten tools within the token budget; the manual corpus (blueprint 5.2: PASS
+the manual corpus (blueprint 5.2: PASS
 when the committed corpus is current, WARN when stale or missing) and the manual PDFs (optional: PASS when all are
 found, INFO when some or all are absent, WARN on an edition mismatch); the WGFMU instrument library (WP10.2: the
 configured or default ``System32\\wgfmu.dll`` located and its PE header read without loading it: path, x64, file
@@ -52,7 +52,6 @@ import subprocess
 import sys
 import tomllib
 import uuid
-import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -61,7 +60,7 @@ from typing import Final, Literal
 from pydantic import BaseModel
 
 from b1500_test_agent.config import ConfigBundle, ConfigLoader
-from b1500_test_agent.deploy import budget, harness, harness_versions, sync_harness
+from b1500_test_agent.deploy import harness, harness_versions, sync_harness
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, VALIDATED_FILE
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.fsio import RETRY_BUDGET_S
@@ -71,17 +70,13 @@ from b1500_test_agent.models.policy import DutProfile
 from b1500_test_agent.models.routing import rsu_smu_inputs
 from b1500_test_agent.models.station import PathSettings, PinMap, Settings, StationProfile, cmu_side, switch_target
 from b1500_test_agent.paths import Paths
-from b1500_test_agent.service import TOOL_NAMES
 from b1500_test_agent.session.fault import FaultLatch
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.audit import NullAuditSink
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
 
 CheckStatus = Literal["PASS", "INFO", "WARN", "FAIL"]
-MCP_SERVER_SPEC = "b1500_test_agent.adapters.mcp_server:create_server"
 RUNTIME_MODULES = ("pydantic", "yaml", "numpy", "pandas", "matplotlib", "typer", "filelock", "fastmcp")
-BUDGET_TOTAL = 4500
-BUDGET_PER_TOOL = 700
 WINDOWS_PATH_WARN = 80
 MIN_FREE_BYTES = 1 << 30
 CLONE_OWN_DIRS: Final = ("work/", "data/", "config/local/")
@@ -628,24 +623,6 @@ def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: 
     return _check("harness versions", "PASS", f"{', '.join(passed)} = {VALIDATED_FILE}")
 
 
-def check_mcp_server(spec: str = MCP_SERVER_SPEC) -> DoctorCheck:
-    try:
-        app = budget.load_app(spec)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            report = budget.measure_app(app, label=spec)
-    except Exception as exc:  # noqa: BLE001 - any failure to start the server is the finding
-        return _check("mcp server", "FAIL", f"server does not start: {type(exc).__name__}: {exc}")
-    names = tuple(row.name for row in report.tools)
-    largest = max((row.tokens for row in report.tools), default=0)
-    detail = f"{len(names)} tools, {report.total_tokens} tokens (largest {largest}; {report.method})"
-    if sorted(names) != sorted(TOOL_NAMES):
-        return _check("mcp server", "FAIL", detail + f"; expected exactly {list(TOOL_NAMES)}")
-    if report.total_tokens > BUDGET_TOTAL or largest > BUDGET_PER_TOOL:
-        return _check("mcp server", "FAIL", detail + f"; budget {BUDGET_TOTAL} total, {BUDGET_PER_TOOL} per tool")
-    return _check("mcp server", "PASS", detail)
-
-
 def check_manuals(repo_root: Path, setting: str, environ: Mapping[str, str]) -> list[DoctorCheck]:
     """``manual corpus`` (committed page corpus current?) and ``manual PDFs`` (optional source PDFs present?)."""
     paths = ManualPaths.for_repo(repo_root, setting, environ)
@@ -802,10 +779,9 @@ def station_backend(bundle: ConfigBundle | None, loader: ConfigLoader) -> str:
 
 
 def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None = None,
-               mcp_check: Callable[[], DoctorCheck] | None = None,
                harness_check: Callable[[], DoctorCheck] | None = None) -> DoctorReport:
-    """Run every non-probe check (see the module docstring); never raises for a failing check. Tests replace the
-    two checks that start processes (``mcp_check``, ``harness_check``)."""
+    """Run every non-probe check (see the module docstring); never raises for a failing check. Tests replace
+    ``harness_check``, which starts processes."""
     env = os.environ if environ is None else environ
     on_windows = sys.platform == "win32" if windows is None else windows
     loader = ConfigLoader(environ=env)
@@ -831,7 +807,6 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
         check_harness_files(paths.repo_root),
         harness_check() if harness_check is not None else check_harness_versions(
             paths.repo_root, env, lab=bundle is not None and bundle.backend == "visa"),
-        (mcp_check or check_mcp_server)(),
         *check_manuals(paths.repo_root, (bundle.settings if bundle is not None else Settings()).manuals_dir, env),
         check_wgfmu_library(bundle, env, windows=on_windows),
         check_pythonutf8(env, windows=on_windows),

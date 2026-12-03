@@ -12,7 +12,6 @@ from pathlib import Path
 
 from b1500_test_agent.config import load_config
 from b1500_test_agent.deploy.doctor import (
-    DoctorCheck,
     check_local_config,
     run_doctor,
     switch_gaps,
@@ -175,16 +174,12 @@ def test_switch_gaps_skip_switches_declared_absent(repo_paths: Paths) -> None:
     assert switch_gaps(absent) == {}
 
 
-def _no_server() -> DoctorCheck:
-    return DoctorCheck(name="mcp server", status="PASS", detail="not started in this test")
-
-
 def test_doctor_runs_the_check_and_an_invalid_config_is_only_info(repo: Path) -> None:
     env = {"B1500_HOME": str(repo)}
-    report = run_doctor(environ=env, windows=False, mcp_check=_no_server)
+    report = run_doctor(environ=env, windows=False)
     checks = {c.name: c for c in report.checks}
     assert checks["local config"].status == "PASS"
     write_yaml(repo / "config" / "station.example.yaml", {"name": "broken"})
-    report = run_doctor(environ=env, windows=False, mcp_check=_no_server)
+    report = run_doctor(environ=env, windows=False)
     checks = {c.name: c for c in report.checks}
     assert checks["config"].status == "FAIL" and checks["local config"].status == "INFO"

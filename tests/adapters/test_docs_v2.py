@@ -5,11 +5,14 @@
   without compliance, async residuals incl. the Codex headless turn end, the locked bus) and the kinds without a
   cancel point are exactly the kinds whose safety-matrix bodies never reach a segment boundary (WP11.3).
 - ``docs/roadmap.md``: the M12 table of what each stage settles is the stage files' ``TODO(verify)`` lines (a resolved
-  item names no stage).
+  item names no stage). The result tables of the finished milestones are history (``docs/design/history.md``) and
+  not checked.
 - ``docs/architecture.md``: every file or folder of the package that "Adding a module family" and the module map
   name exists (its dependency line, like the README's and AGENTS.md's, is checked in
   ``tests/unit/test_import_layering.py`` next to the ranks).
-- ``README.md``: the status names the plan totals and points to the hardware session.
+- ``README.md``: the status is at most five lines, names the hardware session and points to the roadmap; the totals
+  it states (recipes, kinds, cards) are the registry's; its documentation table links every doc, the design folder
+  last. The relative links of the README and the roadmap resolve.
 """
 
 from __future__ import annotations
@@ -17,7 +20,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from b1500_test_agent.catalog.kinds import default_kinds
+from b1500_test_agent.devtools.coverage import load_sources
 from b1500_test_agent.rules.engine import registered_rules
 from tests.support.deferrals import DEFERRED_ITEMS, RESOLVED_ITEMS, STAGE_DEFERRED
 from tests.support.global_matrix import BODIES
@@ -82,9 +88,6 @@ def test_the_roadmap_m12_table_is_the_stage_files_deferral_lists() -> None:
         named = set(re.findall(r"\b(S0|L10|L\d)\b", cell))
         assert named == {stage for stage, items in STAGE_DEFERRED.items() if item in items}, (item, cell)
         assert (item in RESOLVED_ITEMS) == cell.startswith("resolved"), (item, cell)  # v2.1: item 14 (OD-4)
-    status = _section(_read("docs/roadmap.md"), "## M11 — Integration and closure")
-    for wp in ("11.1", "11.2", "11.3", "11.4", "11.5"):
-        assert f"| {wp} " in status, wp
 
 
 # -- architecture.md ------------------------------------------------------------------------------------------------
@@ -118,12 +121,54 @@ def test_the_files_architecture_names_exist() -> None:
 
 # -- README.md ------------------------------------------------------------------------------------------------------
 
+STATUS_MAX_LINES = 5
+TOTALS = {"recipes": re.compile(r"\b(\d+) recipes\b"), "kinds": re.compile(r"\b(\d+) (?:measurement )?kinds\b"),
+          "cards": re.compile(r"\b(\d+) (?:test )?cards\b")}
+"""How the README states a total; every such number must be the registry's."""
+LINK = re.compile(r"\]\(([^)\s]+)\)")
 
-def test_the_readme_status_names_the_hardware_session_and_where_the_totals_are() -> None:
-    """The totals (recipes, kinds, cards) live in the generated ``docs/coverage.md`` (checked by ``b1500 dev
-    coverage --check``); the README points there."""
-    readme = " ".join(_read("README.md").replace("\n> ", "\n").split())  # the status is a block quote
-    for needle in ("M12", "WP11.5",
-                   "No code path has run against a real instrument yet", "docs/deployment-windows.md",
-                   "docs/hardware-bringup.md", "docs/coverage.md"):
-        assert needle in readme, needle
+
+def _status(readme: str) -> list[str]:
+    """The status: the block quote that starts with ``> **Status``."""
+    lines = readme.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("> **Status"))
+    end = next((i for i in range(start, len(lines)) if not lines[i].startswith(">")), len(lines))
+    return lines[start:end]
+
+
+def test_the_readme_status_is_short_and_points_to_the_roadmap() -> None:
+    status = _status(_read("README.md"))
+    text = " ".join(" ".join(line.removeprefix(">") for line in status).split())
+    assert len(status) <= STATUS_MAX_LINES, status
+    for needle in ("M12", "No code path has run against a real instrument yet", "](docs/roadmap.md)"):
+        assert needle in text, needle
+
+
+def test_the_readme_totals_are_the_registry() -> None:
+    """The README states each total in words (``68 recipes``); the numbers come from the recipe registry, its kinds
+    and the card files, as ``docs/coverage.md`` counts them."""
+    sources, problems = load_sources(ROOT)
+    assert sources is not None, problems
+    counts = {"recipes": len(sources.registry.ids()), "kinds": len(sources.registry.kinds),
+              "cards": len(sources.cards)}
+    readme = " ".join(_read("README.md").split())
+    for name, pattern in TOTALS.items():
+        assert {int(n) for n in pattern.findall(readme)} == {counts[name]}, (name, counts[name])
+
+
+def test_the_readme_lists_every_doc_by_audience_with_the_design_folder_last() -> None:
+    table = _section(_read("README.md"), "## Documentation")
+    rows = [line for line in table.splitlines() if line.startswith("| ") and not line.startswith("| For ")]
+    linked = [LINK.search(row).group(1) for row in rows if LINK.search(row)]
+    docs = {f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md")}
+    assert docs | {"docs/acceptance/README.md", "AGENTS.md"} <= set(linked), sorted(docs - set(linked))
+    assert linked[-1] == "docs/design/README.md"
+    assert [row.split("|")[1].strip() for row in rows][-1] == "Design"
+
+
+@pytest.mark.parametrize("rel", ["README.md", "docs/roadmap.md"])
+def test_the_links_of_the_readme_and_the_roadmap_resolve(rel: str) -> None:
+    path = ROOT / rel
+    targets = [t for t in LINK.findall(_read(rel)) if "://" not in t and not t.startswith("#")]
+    assert targets
+    assert [t for t in targets if not (path.parent / t.split("#", 1)[0]).exists()] == []

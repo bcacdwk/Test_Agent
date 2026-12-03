@@ -9,23 +9,28 @@ through `validate_plan → run_plan` or, when a human must confirm, `run_confirm
 limits, tiers, per-command output guards and a verified safe shutdown. A simulator of the whole station stands in
 for the instrument, so everything is developed and tested without hardware.
 
-> **Status (2026-11-26): v2 built and closed on the simulator (M5–M11); the final harness acceptance S1–S18
-> (WP11.5) passed on Codex and Claude Code. v2.1 added the operator's `uv run b1500 update` and the maintainer's
-> harness qualification, debug cases with simulator reproductions, the bring-up as a verified step sequence with a
-> ledger (`uv run b1500 bringup next`) and explicit blanks instead of unfounded values in the skills (targeted
-> acceptance WP21.9: Codex 6/6, Claude Code 5/6 with S17 an owner-accepted headless limitation;
-> [docs/roadmap.md](docs/roadmap.md) §v2.1). The hardware session M12 is the owner's.** The whole station is covered: SMUs with the GNDU, the MFCMU
-> (+SCUU, QSCV), the HV-SPGU with two 16440A selectors and the WGFMU with its RSUs, in 68 recipes, 14 measurement
-> kinds and 34 test cards, every recipe `sim_validated` against the simulator's device models and run through the
-> real VISA transport against the simulator (visa-loop) and through a fake of the WGFMU library's C interface. The
-> gate (tests, lint, recipe check, skill lint, card index, coverage page, skill mirror, tool budget, manual corpus,
-> `doctor`) runs in CI on macOS and Windows. Three skills (`b1500-test`, `b1500-debug`, `b1500-bringup`) guide the
-> agent; the acceptance scenarios passed on both harnesses at every module closure
-> ([docs/acceptance/](docs/acceptance/)). **No code path has run against a real instrument yet:** the lab bring-up
-> (stages S0–L10, [docs/hardware-bringup.md](docs/hardware-bringup.md)) is the owner's session M12
-> ([docs/roadmap.md](docs/roadmap.md)).
+> **Status:** v2 (the whole station, simulated) and v2.1 (operator update, debug cases, step-by-step bring-up) are
+> closed with their harness acceptance on Codex and Claude Code; v3 (fixes before the hardware session, a truthful
+> package layout, docs by audience) is in progress. **No code path has run against a real instrument yet:** the lab
+> bring-up M12 is the owner's session. Milestones, results and what M12 settles: [docs/roadmap.md](docs/roadmap.md).
+
+## Where to start
+
+Everyone starts with this page. Then, by who you are:
+
+| You are | Read, in this order |
+|---|---|
+| Operator at the lab PC | [docs/deployment-windows.md](docs/deployment-windows.md) (the first time §"First session", every day Step 12 "Daily use and updates") → [docs/hardware-bringup.md](docs/hardware-bringup.md) |
+| Owner | [docs/roadmap.md](docs/roadmap.md) → [docs/open-questions.md](docs/open-questions.md) → [docs/design/register.md](docs/design/register.md) (the open decisions) |
+| Maintainer or developer | [docs/architecture.md](docs/architecture.md) → [docs/safety-model.md](docs/safety-model.md) → [tests/README.md](tests/README.md) → the nested `AGENTS.md` of `src/b1500_test_agent/{driver,analysis,transport/wgfmu}/` → [docs/design/README.md](docs/design/README.md) for why the code is the way it is |
+| Coding agent | [AGENTS.md](AGENTS.md) (Claude Code: [CLAUDE.md](CLAUDE.md)) → the skills in `.agents/skills/` |
 
 ## Scope
+
+The whole station: SMUs with the GNDU, the MFCMU (+SCUU, QSCV), the HV-SPGU with two 16440A selectors and the
+WGFMU with its RSUs, in 68 recipes, 14 measurement kinds and 34 test cards. Every recipe is compared with the
+simulator's device models by a model-truth test and runs through the real VISA transport against the simulator
+(visa-loop); the WGFMU recipes also run through a fake of the WGFMU library's C interface.
 
 | Module | What runs |
 |---|---|
@@ -67,8 +72,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.11–3.13. From the repos
 ```bash
 uv sync                                                        # creates .venv/ in the clone from uv.lock
 uv run b1500 doctor                                            # installation and config checks (PASS/WARN/FAIL)
-uv run pytest -m "not hardware and not acceptance" -n auto     # simulator, visa-loop and fake-ABI suite
-uv run ruff check
+uv run b1500 dev gate                                          # the developer gate, as CI runs it
 uv run b1500 --help                                            # operator, human-only and developer commands
 ```
 
@@ -82,9 +86,10 @@ uv run b1500 run PLAN_ID                                                # tier o
 uv run b1500 analyze RUN_ID vth_linear_extrapolation                    # Vth, derived, with its fit window
 ```
 
-The developer gate (blueprint v2 §10, the CI job): the tests above, then `uv run b1500 dev recipe-check`,
-`uv run b1500 dev lint-skills`, `uv run b1500 dev gen-index --check`, `uv run b1500 dev coverage --check`,
-`uv run b1500 dev sync-harness --check`, `uv run b1500 dev tool-budget` and `uv run b1500 manual status`.
+The developer gate is one command, `uv run b1500 dev gate`, and CI runs the same command on macOS and Windows: the
+simulator, visa-loop and fake-ABI tests, ruff, the recipe and skill checks, the checks of the generated files, the
+tool budget, the manual corpus and `doctor`, one PASS/FAIL line per step. While iterating,
+`uv run b1500 dev gate --quick` runs a fast subset; `uv run b1500 dev regen` refreshes every generated file.
 
 Everything stays inside the clone: `.venv/`, `data/` (run archive and state), `config/local/` (human-owned live
 configuration) and `work/` (agent scratch) are gitignored. Only `*.example.yaml` configuration is committed.
@@ -144,20 +149,22 @@ wheelhouse); then the coding agent follows skill `b1500-bringup` stage by stage 
 
 ## Documentation
 
-| Document | Content |
-|---|---|
-| [docs/design/blueprint.md](docs/design/blueprint.md) | Plan of record (v2): interfaces, rules, tools, skills, milestones |
-| [docs/design/progress.md](docs/design/progress.md) | Work-package log with acceptance results and handoff notes |
-| [docs/architecture.md](docs/architecture.md) | Layers, dependency rules, module map, adding a module family |
-| [docs/safety-model.md](docs/safety-model.md) | Rules, tiers, confirmation, guard, cleanup, async runs, residual risks |
-| [docs/roadmap.md](docs/roadmap.md) | Milestones M0–M12 and v2.1 with their status; what the hardware session settles |
-| [docs/open-questions.md](docs/open-questions.md) | GENERATED: the questions only the owner can answer (devices, films, station, lab practice), each with its file |
-| [docs/coverage.md](docs/coverage.md) | GENERATED: per module the kinds, recipes, cards, rules, simulator model, stages; the modes |
-| [docs/manuals.md](docs/manuals.md) | Manual corpus: `b1500 manual search\|page\|toc`, catalog, citations |
-| [docs/deployment-windows.md](docs/deployment-windows.md) | Windows lab PC: first session, procedure, `uv run b1500 update`, offline wheelhouse, harness permissions |
-| [docs/hardware-bringup.md](docs/hardware-bringup.md) | Bring-up overview: stages S0–L10, who does what, records |
-| [docs/acceptance/](docs/acceptance/README.md) | Harness acceptance runner, scenarios, session reports; the maintainer's `uv run b1500 dev harness qualify` for a new harness version |
-| [AGENTS.md](AGENTS.md) | Instructions for coding agents (also loaded by Claude Code via `CLAUDE.md`) |
+| For | Document | Content |
+|---|---|---|
+| Operator | [docs/deployment-windows.md](docs/deployment-windows.md) | Windows lab PC: first session, procedure, daily use and `uv run b1500 update`, offline wheelhouse, harness permissions |
+| Operator | [docs/hardware-bringup.md](docs/hardware-bringup.md) | Bring-up overview: stages S0–L10, who does what, records |
+| Operator | [docs/manuals.md](docs/manuals.md) | Manual corpus: `b1500 manual search\|page\|toc`, catalog, citations |
+| Owner | [docs/roadmap.md](docs/roadmap.md) | Milestones and their status, v3, what the hardware session settles, what comes next |
+| Owner | [docs/open-questions.md](docs/open-questions.md) | GENERATED: the questions only the owner can answer (devices, films, station, lab practice), each with its file |
+| Owner | [docs/coverage.md](docs/coverage.md) | GENERATED: per module the kinds, recipes, cards, rules, simulator model, stages; the modes |
+| Maintainer | [docs/architecture.md](docs/architecture.md) | Layers, dependency rules, module map, adding a module family |
+| Maintainer | [docs/safety-model.md](docs/safety-model.md) | Rules, tiers, confirmation, guard, cleanup, async runs, residual risks |
+| Maintainer | [tests/README.md](tests/README.md) | Test folders, markers, the gate's selections, shared test code, goldens |
+| Maintainer | [docs/acceptance/](docs/acceptance/README.md) | Harness acceptance runner, scenarios, session reports; the maintainer's `uv run b1500 dev harness qualify` for a new harness version |
+| Maintainer | [validation/hw/](validation/hw/README.md) | Reviewed hardware records, the only evidence that promotes a recipe to `hw_validated` |
+| Agent | [AGENTS.md](AGENTS.md) | Instructions for coding agents (also loaded by Claude Code via `CLAUDE.md`) |
+| Agent | [.agents/skills/](.agents/skills/) | The skills `b1500-test`, `b1500-debug` and `b1500-bringup` (Claude Code reads the generated copy in `.claude/skills/`) |
+| Design | [docs/design/](docs/design/README.md) | Why the code is the way it is, frozen: the plans (v1 to v3), the work-package logs, the register of every plan id, the milestone history |
 
 ## License
 

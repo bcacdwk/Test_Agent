@@ -2,8 +2,8 @@
 
 The plans this repository was built from, the work-package logs and the register of every plan id. They record why
 the code is the way it is; they are frozen rationale, not a description of today. What exists now is described in
-[../architecture.md](../architecture.md) and [../safety-model.md](../safety-model.md); status and milestones are in
-[../roadmap.md](../roadmap.md).
+[../architecture.md](../architecture.md) and [../safety-model.md](../safety-model.md); status, milestones and what
+comes next are in [../roadmap.md](../roadmap.md).
 
 | File | What | State |
 |---|---|---|
@@ -14,6 +14,7 @@ the code is the way it is; they are frozen rationale, not a description of today
 | [plan-v2.1.md](plan-v2.1.md) | v2.1 plan: operator `update` and maintainer `qualify`, debug cases, step-by-step bring-up (WP21.x) | frozen (v2.1 closed at `8e0992d`) |
 | [blueprint.md](blueprint.md) | v2 plan of record: whole instrument, lab-ready (M5–M12, WP5.1–11.5) | frozen at the v2 close (`0397f18`) |
 | [progress.md](progress.md) | Work-package log of v1, v2 and v2.1 with acceptance results and handoff notes | frozen after v2.1 |
+| [history.md](history.md) | Milestone history: the roadmap's sections M0–M11 and v2.1 with their result tables, moved verbatim | frozen (moved 2026-12-03) |
 | v1 plan | M0–M4 plan: `git show plan-v1:docs/design/blueprint.md` (tag `plan-v1`) | frozen |
 | v0.2 design | The retired 379-tool fake-MCP design: tag `archive/v0.2-fake-mcp` | archived |
 

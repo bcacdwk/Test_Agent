@@ -249,24 +249,22 @@ def test_deployment_checks_sandbox_risks_and_one_hardening_note() -> None:
 # -- deployment-windows.md v2 (WP6.5) -------------------------------------------------------------------------------
 
 BRINGUP_PROMPT = "Use skill b1500-bringup and continue the hardware bring-up from the current stage."
-FIRST_SESSION = (  # v2.1: session 0 = the deployment steps D1-D12, then the bring-up sessions, in this order
-    "git push", "**D1**", "winget install astral-sh.uv", "uv python install 3.12", "**D2**", "IO Libraries", "**D3**",
-    "A.03.00", "System32", "**D4**", "DISABLE_AUTOUPDATER", "**D5**", "setx PYTHONUTF8 1", "**D6**", "git clone",
-    "C:\\b1500\\test_agent", "B1500_MANUALS_DIR", "**D7**", "uv sync --frozen", "uv run b1500 manual status",
+FIRST_SESSION = (  # session 0 = the deployment steps D1-D12 in order with their key commands, then the sessions
+    "**D1**", "winget install astral-sh.uv", "uv python install 3.12", "**D2**", "**D3**", "**D4**", "**D5**",
+    "setx PYTHONUTF8 1", "**D6**", "git clone", "**D7**", "uv sync --frozen", "uv run b1500 manual status",
     "uv run b1500 con" + "fig init --visa", "uv run b1500 doctor", "**D8**", "uv run b1500 harness init --codex",
-    "**D9**", "codex doctor --summary", "**D10**", "uv run b1500 update", "Ready.", "harness qualify --windows",
-    "**D11**", "/hooks", "**D12**", "Recorded results", BRINGUP_PROMPT, "uv run b1500 bringup next",
-    "uv run b1500 bringup done", "Exit EasyEXPERT", "GPIB address 17", "uv run b1500 doctor --probe",
-    "uv run b1500 bringup propose-station",
+    "**D9**", "codex doctor --summary", "**D10**", "uv run b1500 update", "uv run b1500 dev harness qualify --windows",
+    "**D11**", "/hooks", "**D12**", BRINGUP_PROMPT, "uv run b1500 bringup next", "uv run b1500 bringup done",
+    "uv run b1500 doctor --probe --wgfmu-session", "uv run b1500 bringup propose-station",
     "uv run b1500 con" + "fig adopt work\\bringup\\station.proposed.yaml --as station", "uv run b1500 config check",
-    "$env:B1500_HW = \"1\"; uv run pytest -m hardware", "data\\runs\\", "validation\\hw\\",
-    "tests\\fixtures\\hw\\", "OD-7", "lab/bringup-<date>", "OneDrive", "hw_validated",
+    "$env:B1500_HW = \"1\"; uv run pytest -m hardware",
 )
-WHEELHOUSE = (  # the procedure checked on the Mac, in order
+"""Commands and step ids only: the prose around them (who installs what, where files go) may be reworded freely."""
+WHEELHOUSE = (  # the commands of the procedure checked on the Mac, in order (Mac, then the lab PC)
     "uv export --frozen --no-hashes --no-emit-project",
     ("uv pip compile requirements.txt --no-deps --python-platform x86_64-pc-windows-msvc --python-version 3.12"),
     "--platform win_amd64 --python-version 3.12",
-    '"setuptools>=69" wheel', "--target wheelhouse-check", "never commit wheels", "Checked on the Mac",
+    '"setuptools>=69" wheel', "--target wheelhouse-check",
     "setx UV_OFFLINE 1", "--no-index --find-links ..\\wheelhouse -r ..\\requirements-win.txt", "--no-deps -e .",
     "uv sync --frozen",
 )
@@ -285,7 +283,7 @@ def _ordered(body: str, markers: tuple[str, ...]) -> dict[str, int]:
 
 def test_deployment_first_session_is_the_deployment_step_sequence() -> None:
     """v2.1 (WP21.6): the First session is session 0 = the deployment steps D1-D12 of ``steps.yaml`` in their order
-    (each list item names one step, bold), framed by the developer's push and the bring-up sessions."""
+    (each list item names one step, bold), each with its key commands, then the bring-up sessions."""
     raw = deployment_sections()["First session"]
     items = re.findall(r"^(\d+)\. ", raw, re.MULTILINE)
     assert [int(n) for n in items] == list(range(1, len(items) + 1)) and len(items) == 16
@@ -305,11 +303,10 @@ def test_deployment_hardware_suite_sets_b1500_hw() -> None:
 
 
 def test_deployment_offline_wheelhouse_is_the_checked_procedure() -> None:
+    """The commands in order; the sizes of one dated check are not pinned (``.gitignore`` keeps the wheels out)."""
     body = " ".join(deployment_sections()["Offline wheelhouse"].replace("\\\n", " ").split())
     positions = _ordered(body, WHEELHOUSE)
     assert all(p >= 0 for p in positions.values()), {m: p for m, p in positions.items() if p < 0}
-    for size_fact in ("98 wheels", "81 MB", "12.6 MB", "96 packages"):
-        assert size_fact in body, size_fact  # within the 50 MB per file / 500 MB total download budget
 
 
 def test_deployment_keeps_what_the_stage_files_point_to() -> None:

@@ -4,17 +4,12 @@ title: MOSFET charge pumping — Icp vs frequency and base level, charge per cyc
 family: spgu
 intent: [charge pumping, Icp, interface traps, Dit, Nit, base-level sweep, gate pulses, substrate current]
 recipes: [mosfet.charge_pumping]
-device_types: [nmos, pmos]
-modules: [HVSPGU, HRSMU, MPSMU]
-routes: [selector_16440a:pgu]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/05-reliability-defects.md#charge-pumping, knowledge/05-reliability-defects.md#interface-traps-dit, knowledge/09-pulse-spgu-selector.md#readings-during-a-train, knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [EX p518 (9-12) "Charge Pumping", PG p142 (2-54) "SPST", PG p507 (4-189) "SER", PG p512 (4-194) "SPRM"]
-debug: [spgu-pulse-no-effect, spgu-load-mismatch, spgu-selector-state, noisy-data]
 sources: [blueprint v2 3.3 (mosfet.charge_pumping, nmos_cv), 2.7 (SMU spot during the train), Groeseneken et al. IEEE TED 31 42 (1984; not checked in the repo; TODO(cite))]
-version: 1
 ---
 
 # MOSFET charge pumping

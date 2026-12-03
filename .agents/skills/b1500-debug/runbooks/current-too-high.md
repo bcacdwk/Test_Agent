@@ -3,8 +3,7 @@ id: current-too-high
 title: Current orders of magnitude above expected
 maturity: seed
 sources: [general practice (not checked against a source), CC p44 (2-2) "leakage current", UG p119 (3-41) "guard",
-  PG p583 (5-11) errors 303-320, lwp/matlab_B1500/IdVg_test_2025100*.csv (lab HRSMU floor), example case
-  example-current-orders-too-high (illustrative)]
+  PG p583 (5-11) errors 303-320, lwp/matlab_B1500/IdVg_test_2025100*.csv (lab HRSMU floor)]
 ---
 
 # Current too high
@@ -23,7 +22,7 @@ sources: [general practice (not checked against a source), CC p44 (2-2) "leakage
    leakage: CC p44 (2-2), UG p119 (3-41)).
 3. Wrong pin map or swapped terminals; wrong die (the `dut_instance` label does not match what is landed).
 4. Device already broken down, shorted or defective (general practice); simulator scenario `gd_short` models a
-   gate-drain short (SIMULATED reproduction: example case `example-current-orders-too-high`, illustrative).
+   gate-drain short (SIMULATED).
 
 ## First safe checks
 

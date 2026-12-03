@@ -3,7 +3,7 @@ id: vth-drift-igzo
 title: IGZO or oxide TFT Vth differs from run to run
 maturity: seed
 sources: [general knowledge of oxide TFTs and general practice (not checked against a source), knowledge 05 "IGZO
-  instability mechanisms" (skill b1500-test), example case example-igzo-vth-drift (illustrative)]
+  instability mechanisms" (skill b1500-test)]
 ---
 
 # Vth drift on IGZO and oxide TFTs
@@ -15,7 +15,7 @@ sources: [general knowledge of oxide TFTs and general practice (not checked agai
 - Hysteresis between sweep directions, or a slow return between sessions.
 
 Simulator (cause 2 only): `igzo_drift_repeat` makes every DC sweep a bias stress, so Vth rises from run to run
-and less with a narrower or shorter sweep (example case `example-igzo-vth-drift`, illustrative); `igzo_transient`
+and less with a narrower or shorter sweep; `igzo_transient`
 drifts under a held bias (sampling, bias stress). Moisture, temperature and light have no model.
 
 ## Likely causes

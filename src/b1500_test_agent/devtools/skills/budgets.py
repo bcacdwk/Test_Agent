@@ -1,6 +1,5 @@
 """Budgets of the skill lint: line/byte limits per file kind and the always-loaded token budget (``AGENTS.md`` +
-``CLAUDE.md`` + every skill's frontmatter ``description``), counted like ``deploy/budget.py``."""
-
+``CLAUDE.md`` + every skill's frontmatter ``description``, counted by ``devtools/budget.py``)."""
 
 from __future__ import annotations
 

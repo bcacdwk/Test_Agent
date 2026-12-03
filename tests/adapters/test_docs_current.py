@@ -21,14 +21,13 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.skills import commands
 from b1500_test_agent.devtools.skills import index as card_index
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "src" / "b1500_test_agent"
 WORK_PACKAGE_TAG = re.compile(r"\bWP\d+\.\d+")
-EXEMPT = {"docs/roadmap.md", coverage.COVERAGE_REL, card_index.QUESTIONS_REL}
+EXEMPT = {"docs/roadmap.md", card_index.QUESTIONS_REL}
 """The roadmap's milestone table names work packages; generated pages are written from their sources."""
 PATH = re.compile(r"`([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+/?)`")
 """A path in backticks: two or more parts, no placeholder, wildcard, space or URL."""

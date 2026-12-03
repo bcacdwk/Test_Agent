@@ -4,17 +4,12 @@ title: SMU zero check — every SMU at 0 V on open terminals; offset and noise f
 family: system
 intent: [zero check, noise floor, offset current, open terminals, SMU floor, baseline]
 recipes: [system.zero_check]
-device_types: []
-modules: [HRSMU, MPSMU]
-routes: []
 bringup_stage: L1
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/02b-smu-modes.md#zero-check-floor, knowledge/02-b1500-instrument.md#integration-time-and-ranging, knowledge/03-probe-station-wiring.md#guard-for-low-current, knowledge/03-probe-station-wiring.md#shielding-grounding-and-interlock, knowledge/02-b1500-instrument.md#measurement-sequence-and-cleanup]
 manual: [PG p470 (4-152) "MM", PG p501 (4-183) "RI", PG p337 (4-19) "1 pA limited auto", PG p396 (4-78) "DV"]
-debug: [noisy-data, compliance-hit, current-too-high, cleanup-failed-fault, errx-codes, async-run-interrupted]
 sources: [blueprint v2 3.1 (system.zero_check), 7.4 (stage L1 floors), "deck slide 12 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251004_*.csv]
-version: 1
 ---
 
 # SMU zero check

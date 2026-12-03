@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 
 from b1500_test_agent.catalog.kinds import default_kinds
-from b1500_test_agent.devtools.coverage import load_sources
+from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.devtools.skills.index import collect_cards
 from b1500_test_agent.rules.engine import registered_rules
 from tests.support.deferrals import DEFERRED_ITEMS, RESOLVED_ITEMS, STAGE_DEFERRED
 from tests.support.global_matrix import BODIES
@@ -129,11 +130,11 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 def test_the_readme_totals_are_the_registry() -> None:
     """The README states each total in words (``68 recipes``); the numbers come from the recipe registry, its kinds
-    and the card files, as ``docs/coverage.md`` counts them."""
-    sources, problems = load_sources(ROOT)
-    assert sources is not None, problems
-    counts = {"recipes": len(sources.registry.ids()), "kinds": len(sources.registry.kinds),
-              "cards": len(sources.cards)}
+    and the card files."""
+    registry = RecipeRegistry.load(ROOT / "recipes", repo_root=ROOT)
+    cards, problems = collect_cards(ROOT / ".agents" / "skills" / "b1500-test")
+    assert problems == []
+    counts = {"recipes": len(registry.ids()), "kinds": len(registry.kinds), "cards": len(cards)}
     readme = " ".join(_read("README.md").split())
     for name, pattern in TOTALS.items():
         assert {int(n) for n in pattern.findall(readme)} == {counts[name]}, (name, counts[name])

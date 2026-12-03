@@ -4,17 +4,12 @@ title: FeFET dual gate sweep (Id-Vg double sweep) — Vth_fwd, Vth_rev, memory w
 family: nvm
 intent: [FeFET, memory window, hysteresis, dual sweep, Vth_fwd/Vth_rev]
 recipes: [fefet.dual_sweep_mw]
-device_types: [fefet]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#fefet-memory-window-by-dual-sweep, knowledge/04-ferroelectric-oxide.md#read-disturb-and-sweep-rate-effects, knowledge/06-analysis-extraction.md#memory-window, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/05-reliability-defects.md#ferroelectric-wake-up-imprint-and-fatigue]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-debug: [noisy-data, compliance-hit, vth-drift-igzo, current-too-high, errx-codes, cleanup-failed-fault]
 sources: [blueprint 6.4, "deck slide 13, 15 (topics only, illustrative: not evidence)", "MW definition and sign rule: knowledge 04 (physics)"]
-version: 1
 ---
 
 # FeFET dual sweep and memory window

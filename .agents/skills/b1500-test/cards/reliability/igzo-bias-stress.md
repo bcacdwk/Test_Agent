@@ -4,17 +4,12 @@ title: IGZO TFT bias stress (PBS/NBS) — dVth(t) stretched exponential tau, bet
 family: reliability
 intent: [IGZO, oxide TFT, bias stress, PBS, NBS, positive bias stress, negative bias stress, Vth shift, dVth(t), stretched exponential, tau, beta]
 recipes: [igzo.bias_stress]
-device_types: [igzo_tft, nmos]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#igzo-instability-mechanisms, knowledge/05-reliability-defects.md#stress-measure-analysis, knowledge/06b-analysis-time-pulse.md#sampling-summary-and-relaxation-fit]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p568 (4-250) "WV", PG p396 (4-78) "DV"]
-debug: [stress-degradation-unexpected, vth-drift-igzo, compliance-hit, noisy-data, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 3.1 2.7 and 4.2, "deck slide 17 (topics only, illustrative: not evidence)", "stretched-exponential form after Libsch and Kanicki, APL 62, 1286 (1993), an a-Si:H TFT paper, not page-checked (TODO(cite))"]
-version: 1
 ---
 
 # IGZO bias stress (PBS/NBS)

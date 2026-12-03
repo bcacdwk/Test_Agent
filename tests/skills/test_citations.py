@@ -1,7 +1,5 @@
-"""Manual citation lint (blueprint 5.2, WP5.8): bad ids, pages, printed labels and keywords are caught in both the
-canonical (``PG p433 (4-115)``) and the v1 (``PG PDF 380, printed 4-62``) forms. That every citation of the repository
-checks out is the gate step ``dev lint-skills`` (full tier); its wiring is the negative lint case ``bad-citation-page``
-and the positive fixture's citation note (``tests/skills/test_lint_skills.py``)."""
+"""Manual citation lint: bad ids, pages, printed labels and keywords are caught in the canonical
+(``PG p433 (4-115)``) and the legacy (``PG PDF 380, printed 4-62``) forms."""
 
 from __future__ import annotations
 
@@ -10,13 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.devtools.skills.citations import (
-    check_citations,
-    citation_problems,
-    find_citations,
-    lint_files,
-)
-from b1500_test_agent.devtools.skills.common import Lint
+from b1500_test_agent.devtools.skills.citations import SCOPE, check_citations, citation_problems, find_citations
+from b1500_test_agent.devtools.skills.common import Lint, repo_files
 from b1500_test_agent.manuals.catalog import ManualPaths, load_catalog
 from b1500_test_agent.manuals.search import Corpus
 
@@ -32,7 +25,7 @@ def problems_of(text: str, corpus: Corpus | None = CORPUS) -> list[tuple[str, li
 
 
 def test_scope_covers_skills_recipes_source_and_docs_but_not_references() -> None:
-    files = {p.relative_to(ROOT).as_posix() for p in lint_files(ROOT, ROOT / "recipes")}
+    files = {p.relative_to(ROOT).as_posix() for p in repo_files(ROOT, SCOPE)}
     assert ".agents/skills/b1500-test/knowledge/02-b1500-instrument.md" in files
     assert "src/b1500_test_agent/driver/flex/core.py" in files and "src/b1500_test_agent/driver/AGENTS.md" in files
     assert "docs/manuals.md" in files and "README.md" in files
@@ -59,7 +52,7 @@ def test_non_citations_are_ignored() -> None:
     assert problems_of("XY p3, the PG prefix, p433 alone, PGP p2, SMU p1, MM p2 and B1500A p5") == []
 
 
-def test_legacy_v1_citations() -> None:
+def test_legacy_citations() -> None:
     text = ("PG PDF 380, printed 4-62; PG PDF 503-504, printed 4-185 to 4-186; PG PDF 470, 380, 568-569; "
             "UG PDF 58; WG Ed. 5 PDF 24; WG Ed. 8 PDF 16 (1-4); CC PDF 9 (printed 1-3)")
     assert all(problems == [] for _, problems in problems_of(text)), problems_of(text)

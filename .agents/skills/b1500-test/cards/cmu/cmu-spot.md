@@ -4,17 +4,12 @@ title: MFCMU spot capacitance — C (Cp-G, Cs-Rs, Z-theta) at a frequency list, 
 family: cmu
 intent: [spot C, capacitance, known capacitor, 100 pF standard, Cp, Cs, impedance, Z-theta, D factor, correction check]
 recipes: [cmu.spot]
-device_types: [capacitor, moscap, fecap]
-modules: [MFCMU]
-routes: []
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#impedance-models-cp-g-cs-rs-z-theta, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path]
 manual: ['PG p252 (3-72) "Spot C"', 'PG p470 (4-152) "MM"', 'PG p441 (4-123) "IMP"', 'PG p354 (4-36) "ACT"', 'PG p347 (4-29) "Cp"']
-debug: [cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 2.7 (kind cmu_measure), blueprint v2 3.2 (cmu.spot), blueprint v2 4.2 (fixture + capacitor)]
-version: 1
 ---
 
 # MFCMU spot capacitance

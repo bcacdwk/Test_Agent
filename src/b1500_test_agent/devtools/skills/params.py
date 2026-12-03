@@ -1,5 +1,12 @@
-"""Card parameter tables (section 4 of a test card): value, interval and list parsing with SI prefixes and units,
-and the checks of each row against the recipe ``ParamSpec`` (default, recommended, recipe range)."""
+"""Card parameter tables (section 4 of a test card; problem codes ``param_table``, ``param_range``).
+
+The table's first four header cells are ``param | default | recommended | recipe range`` (further columns are free
+text). ``param`` is a parameter of the card's recipes; ``param (recipe.id, ...)`` limits the row to those recipes.
+Values: a number with an optional SI prefix and the unit (``-1 V``, ``50 mV``, ``1e-6``), intervals ``low..high``
+(also ``low … high``, ``low to high``, ``[low, high]``; a unitless low end takes the high end's unit), enum choices
+and lists separated by ``,``, ``true``/``false``; ``-``, ``—``, empty or ``n/a`` mean none (``required`` too, for the
+default). ``default`` equals the recipe default and lies in the recipe range, ``recommended`` lies in it, ``recipe
+range`` equals it (enum: the full choice list or none)."""
 
 
 from __future__ import annotations
@@ -20,10 +27,8 @@ SI_PREFIXES = {"f": 1e-15, "p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1
                "G": 1e9}
 
 
-# == Values of the card parameter table ===============================================================================
-
 _NUMBER = re.compile(r"^\s*([+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?)\s*(.*?)\s*$")
-MINUS_SIGN = "\u2212"  # typographic minus (U+2212), as written in the deck
+MINUS_SIGN = "\u2212"  # typographic minus (U+2212)
 _RANGE_SEP = re.compile(r"\s*(?:\.\.|…|\bto\b)\s*")
 _BRACKETS = re.compile(r"^\[(.*)\]\s*(\S*)\s*$")
 
@@ -110,7 +115,8 @@ def _is_none(cell: str, *, required_ok: bool = False) -> bool:
     return text in NONE_MARKERS or (required_ok and text in REQUIRED_MARKERS)
 
 
-def _split_row(line: str) -> list[str]:
+def split_row(line: str) -> list[str]:
+    """The cells of a Markdown table row (``\\|`` is a literal bar)."""
     text = line.strip().removeprefix("|")
     if text.endswith("|") and not text.endswith("\\|"):
         text = text[:-1]
@@ -154,7 +160,7 @@ def param_rows(doc: MarkdownDoc, start: int, end: int) -> tuple[list[ParamRow], 
     number = start
     while number < end:
         line = doc.lines[number - 1]
-        cells = [_clean(c).lower() for c in _split_row(line)] if line.lstrip().startswith("|") else []
+        cells = [_clean(c).lower() for c in split_row(line)] if line.lstrip().startswith("|") else []
         if number in doc.fenced or tuple(cells[:4]) != PARAM_TABLE_COLUMNS:
             number += 1
             continue
@@ -164,7 +170,7 @@ def param_rows(doc: MarkdownDoc, start: int, end: int) -> tuple[list[ParamRow], 
             continue
         number += 2
         while number < end and doc.lines[number - 1].lstrip().startswith("|") and number not in doc.fenced:
-            row = _split_row(doc.lines[number - 1])
+            row = split_row(doc.lines[number - 1])
             if len(row) < 4:
                 problems.append((number, f"parameter table row has {len(row)} cells; expected at least 4"))
             else:
@@ -206,7 +212,7 @@ def check_param_row(row: ParamRow, recipe_id: str, spec: ParamSpec) -> list[tupl
                 flag("param_range", f"{where}: recipe range {items} differs from the recipe choices "
                      f"{choices}")
         return out
-    if spec.type == "file":  # a CSV path (WP10.4): the default is the recipe's library file, no window
+    if spec.type == "file":  # a CSV path: the default is the recipe's library file, no window
         if _is_none(row.default, required_ok=True):
             if spec.default is not None:
                 flag("param_range", f"{where}: default is empty but the recipe default is {spec.default}")

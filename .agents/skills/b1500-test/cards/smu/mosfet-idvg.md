@@ -4,17 +4,12 @@ title: MOSFET transfer curve (Id-Vg) — Vth, SS, gm_max, Ion/Ioff; families for
 family: smu
 intent: [Vth, gm, SS, Ion/Ioff, Id-Vg, transfer curve, DIBL, body effect, Vth vs Vd, saturation Vth]
 recipes: [mosfet.idvg, mosfet.idvg_family, mosfet.idvg_sync, mosfet.body_effect]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/06-analysis-extraction.md#vth-linear-extrapolation, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/06-analysis-extraction.md#vth-at-maximum-gm, knowledge/06-analysis-extraction.md#subthreshold-swing, knowledge/06-analysis-extraction.md#on-and-off-current, knowledge/06-analysis-extraction.md#dibl-and-body-effect, knowledge/06-analysis-extraction.md#quality-gate-and-noise, knowledge/01-device-physics.md#mosfet-threshold-voltage-definitions, knowledge/04-ferroelectric-oxide.md#igzo-and-oxide-tft-specifics]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM", PG p562 (4-244) "WSV"]
-debug: [noisy-data, compliance-hit, current-too-high, vth-drift-igzo, errx-codes, cleanup-failed-fault]
 sources: ["deck slide 6, 9, 15 (topics only, illustrative: not evidence)", blueprint v2 3.1, lwp/matlab_B1500/test_IdVg.m]
-version: 1
 ---
 
 # MOSFET Id-Vg

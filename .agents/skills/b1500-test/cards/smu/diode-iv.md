@@ -4,17 +4,12 @@ title: Diode I-V (voltage staircase or log current sweep) — Is, n, Rs, leakage
 family: smu
 intent: [diode, Is, ideality, Rs, reverse leakage, forward I-V, forward voltage, Vf, current forcing]
 recipes: [basic.diode_iv, basic.iv_force_i]
-device_types: [diode]
-modules: [HRSMU, GNDU]
-routes: []
 bringup_stage: L3
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/01-device-physics.md#pn-diode-shockley-equation-and-ideality-factor, knowledge/01-device-physics.md#diode-series-resistance-reverse-leakage-and-breakdown, knowledge/06-analysis-extraction.md#diode-fit-is-n-and-rs, knowledge/06-analysis-extraction.md#forward-voltage, knowledge/06-analysis-extraction.md#leakage-at-bias, knowledge/03-probe-station-wiring.md#guard-for-low-current]
 manual: [PG p568-569 (4-250) "WV", PG p551-552 (4-233) "WI", PG p552 (4-234) "WM"]
-debug: [compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint 6.4, "deck slide 9, 10 (topics only, illustrative: not evidence)"]
-version: 1
 ---
 
 # Diode I-V

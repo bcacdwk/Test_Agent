@@ -4,17 +4,12 @@ title: WGFMU random telegraph noise and low-frequency noise — constant bias, l
 family: wgfmu
 intent: [RTN, random telegraph noise, trap, capture time, emission time, LFN, low-frequency noise, 1/f noise, flicker noise, PSD, noise spectrum, WGFMU]
 recipes: [wgfmu.rtn, wgfmu.lfn]
-device_types: [nmos, pmos, igzo_tft]
-modules: [WGFMU, GNDU]
-routes: [rsu:wgfmu]
 bringup_stage: L8
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/10-wgfmu-fast-iv-noise.md#random-telegraph-noise-physics, knowledge/10-wgfmu-fast-iv-noise.md#low-frequency-noise-physics, knowledge/10-wgfmu-fast-iv-noise.md#choosing-range-sampling-and-record-length, knowledge/10-wgfmu-fast-iv-noise.md#rtn-analysis-rtn_levels, knowledge/10-wgfmu-fast-iv-noise.md#psd-analysis-psd_welch-and-plot_psd, knowledge/11-switching-routing.md#rsu-of-the-wgfmu]
 manual: [WG p125 (4-55) "setMeasureEvent", WG p126 (4-56) "average", WG p142 (4-72) "6003", WG p16 (1-4) "full scale", AN-RTN p3 (3) "RTN", AN-RTN p5 (5) "400", AN-RTN p7 (7) "2.4 MHz", AN-RTN p8 (8) "RTN"]
-debug: [wgfmu-range-overflow, wgfmu-memory-budget, noisy-data, wgfmu-library-error, wgfmu-rsu-route, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.7.1 builder dc_sample, blueprint v2 2.10 noise.py, blueprint v2 3.4, blueprint v2 4.2 noise targets, Keysight application note 5990-3705 RTN, lwp/1530 LFN_noise_meas.cpp]
-version: 1
 ---
 
 # WGFMU random telegraph and low-frequency noise

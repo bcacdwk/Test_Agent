@@ -18,7 +18,7 @@ import typer
 from b1500_test_agent.adapters.cli.core import JsonOption
 from b1500_test_agent.deploy import harness, mcp_smoke, sync_harness, update
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES
-from b1500_test_agent.devtools import budget, cases, coverage, gate, harness_qualify, recipe_check
+from b1500_test_agent.devtools import budget, gate, harness_qualify, recipe_check
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index
@@ -37,58 +37,6 @@ dev_app = typer.Typer()
 dev_app.add_typer(acceptance_app, name="acceptance")
 harness_app = typer.Typer(help="Maintainer: qualify a harness version before operators get it.", no_args_is_help=True)
 dev_app.add_typer(harness_app, name="harness")
-cases_app = typer.Typer(help="Debug cases of skill b1500-debug: list, check and reproduce them on the simulator "
-                             "(v2.1 plan §3).", no_args_is_help=True)
-dev_app.add_typer(cases_app, name="cases")
-
-
-@cases_app.command("list")
-def cases_list_command(
-    reproduce: Annotated[bool, typer.Option("--reproduce/--no-reproduce", help="Run every reproduction on the "
-                                                                               "simulator (temporary data folders) "
-                                                                               "for its verdict.")] = True,
-    as_json: JsonOption = False,
-) -> None:
-    """List the debug cases: status (draft or reviewed by whom), origin (observed or illustrative), runbook, lab runs,
-    reproduction verdict [SIMULATED] and open questions for the owner. Exit 1 on a case problem or a failed
-    reproduction."""
-    report = cases.cases_report(reproduce_all=reproduce)
-    typer.echo(cases.report_json(report) if as_json else cases.format_cases(report))
-    if not report.ok:
-        raise typer.Exit(code=1)
-
-
-@cases_app.command("check")
-def cases_check_command(
-    reproduce: Annotated[bool, typer.Option("--reproduce", help="Also run every reproduction and check its symptom "
-                                                                "signature and discriminator.")] = False,
-    as_json: JsonOption = False,
-) -> None:
-    """Lint the case template and the cases (keys, sections, review rules, runbook links, reproduction references,
-    open questions); with --reproduce also run each reproduction. Exit 0 iff everything passes."""
-    report = cases.cases_report(reproduce_all=reproduce)
-    typer.echo(cases.report_json(report) if as_json else cases.format_cases(report, verbose=False))
-    if not report.ok:
-        raise typer.Exit(code=1)
-
-
-@cases_app.command("reproduce")
-def cases_reproduce_command(
-    case_id: Annotated[str, typer.Argument(help="Case id (file name without .md).")],
-    out: Annotated[Path | None, typer.Option("--out", help="Empty or new folder for data/ and report.json (default "
-                                                           "work/cases/<case>/<UTC stamp>/).")] = None,
-    as_json: JsonOption = False,
-) -> None:
-    """Run one case's simulator reproduction (backend sim, committed config only) and show each step's run and every
-    expectation with the values it read; the runs stay in the output folder. Exit 1 when it does not reproduce."""
-    try:
-        report = cases.reproduce(case_id, out=out)
-    except (cases.CaseRefused, FileExistsError) as exc:
-        typer.echo(f"error: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
-    typer.echo(cases.report_json(report) if as_json else cases.format_reproduction(report))
-    if not report.ok:
-        raise typer.Exit(code=1)
 
 
 @harness_app.command("qualify")
@@ -195,7 +143,7 @@ def tool_budget(
 @dev_app.command("recipe-check")
 def recipe_check_command(as_json: JsonOption = False) -> None:
     """Load recipes/ against the measurement kinds and list every problem (schema, kind, card, analysis method,
-    $param references, waveform files, hardware promotion). Exit code 0 iff there are none."""
+    $param references, waveform files, hardware promotion). Exit 0 iff there is none."""
     report = recipe_check.check_recipes()
     typer.echo(report.model_dump_json(indent=2) if as_json else recipe_check.format_report(report))
     if not report.ok:
@@ -258,8 +206,9 @@ def lint_skills_command(
                                                                          "(default: <root>/config).")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Check skill frontmatter, budgets, links and the card/recipe/knowledge/runbook graph; validate each card's
-    example plan on the simulator. Exit 1 with one line per problem."""
+    """Check the skills: frontmatter, budgets, links, cards and their example plans (validated on the simulator),
+    the card-recipe graph, stage files and steps, debug cases, citations, b1500 commands and blank markers. Exit 1
+    with one line per problem."""
     report = lint_skills.lint_skills(root, config_dir=config_dir)
     typer.echo(report.model_dump_json(indent=2) if as_json else lint_skills.format_report(report))
     if not report.ok:
@@ -268,40 +217,17 @@ def lint_skills_command(
 
 @dev_app.command("gen-index")
 def gen_index_command(
-    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 1 when cards/README.md, the knowledge "
-                                                        "README's section list or docs/open-questions.md differs "
-                                                        "from the generated text.")] = False,
+    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 1 when cards/README.md or "
+                                                        "docs/open-questions.md differs from the generated text.")]
+    = False,
     root: Annotated[Path | None, typer.Option("--root", help="Root with .agents/skills/ and recipes/ (default: this "
                                                              "clone).")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Write the generated card index .agents/skills/b1500-test/cards/README.md from the card frontmatter and the
-    recipe registry, the section list of .agents/skills/b1500-test/knowledge/README.md from the knowledge files' H2
-    headings, and the owner's question list docs/open-questions.md from every owner-question marker and the debug
-    cases' open questions; --check only compares. Exit 1 on drift, invalid card frontmatter or a section list that
-    cannot be placed."""
+    """Write the card index .agents/skills/b1500-test/cards/README.md (from the card frontmatter and the recipes)
+    and the owner's question list docs/open-questions.md (from the owner-question markers); --check only compares.
+    Exit 1 on drift or invalid card frontmatter."""
     report = card_index.gen_index(root, check=check)
     typer.echo(report.model_dump_json(indent=2) if as_json else card_index.format_report(report))
     if not report.ok:
         raise typer.Exit(code=1)
-
-
-@dev_app.command("coverage")
-def coverage_command(
-    write: Annotated[bool, typer.Option("--write", help="Write docs/coverage.md (the default).")] = False,
-    check: Annotated[bool, typer.Option("--check", help="Write nothing; exit 1 when docs/coverage.md differs from "
-                                                        "the generated page or the coverage has a gap.")] = False,
-    root: Annotated[Path | None, typer.Option("--root", help="Repository root (default: this clone).")] = None,
-    as_json: JsonOption = False,
-) -> None:
-    """Generate docs/coverage.md: per module the kinds, recipes, cards, rules, simulator model and bring-up stages,
-    the in-scope modes and the recipes; --check only compares. Exit 1 on drift or any coverage gap (module without
-    recipe, unused kind, rule in no table, unreachable mode, recipe without card or stage)."""
-    if write and check:
-        typer.echo("error: --write and --check exclude each other", err=True)
-        raise typer.Exit(code=2)
-    report = coverage.coverage(root, check=check)
-    typer.echo(report.model_dump_json(indent=2) if as_json else coverage.format_report(report))
-    if not report.ok:
-        raise typer.Exit(code=1)
-

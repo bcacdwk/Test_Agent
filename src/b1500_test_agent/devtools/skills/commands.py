@@ -1,23 +1,10 @@
-"""Every ``b1500`` command named in the skills (stage files included) and the docs exists in the CLI (blueprint v2
-6.2, 8.1 ``skills/``); problem code ``command``.
-
-Commands are taken from fenced code blocks and inline code spans: every ``b1500`` token (also after ``uv run``)
-starts a command whose following words are walked down the Typer command tree; options must belong to the command
-reached, which must be listed by its parent's ``--help`` and answer its own ``--help`` listing every option.
-Placeholders (``PLAN_ID``, ``<terms>``, ``...``) end the walk; ``a|b`` alternatives (``status|recipes``,
-``--codex|--claude``) are checked one by one. Nothing is executed except ``--help``.
-
-"Listed by ``--help``" is decided from the command tree (a command or option shows in the help unless it is
-``hidden``), never by searching the rendered help text: Typer renders help through Rich, which colours and
-re-wraps it whenever ``GITHUB_ACTIONS``, ``FORCE_COLOR`` or ``PY_COLORS`` is set or the terminal is narrow, so a
-text search answered differently on CI than on the developer's machine (WP6.5). ``--help`` itself still runs once
-per command and must exit 0.
-
-Scope: ``.agents/skills/**/*.md``, ``docs/**/*.md`` except ``docs/design/`` (the plan of record and the WP log name
-planned and retired commands) and the dated session reports ``docs/acceptance/<YYYY-MM-DD>-*.md`` (history),
-``README.md``, ``AGENTS.md``, ``CLAUDE.md``, the signposts of the folders a maintainer opens (``SIGNPOSTS``:
-``tests/README.md``, ``recipes/README.md``, ``config/README.md``, ``scripts/README.md``) and the nested
-``src/b1500_test_agent/**/*.md``.
+"""Every ``b1500`` command named in the skills and the current docs exists in the CLI with the options it is given
+(problem code ``command``). Commands come from fenced code blocks and inline code spans: every ``b1500`` token (also
+after ``uv run``) starts a command whose following words are walked down the Typer command tree, and its options
+must belong to the command reached. Placeholders (``PLAN_ID``, ``<terms>``, ``...``) end the walk; ``a|b``
+alternatives are checked one by one. Nothing is executed. Scope (``command_files``): the skills, ``docs/`` without
+``docs/design/`` and the dated acceptance reports, ``README.md``, ``AGENTS.md``, ``CLAUDE.md``, the folder
+signposts and the nested ``src/**/*.md``.
 """
 
 from __future__ import annotations
@@ -29,7 +16,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from b1500_test_agent.devtools.skills.common import Lint
+from b1500_test_agent.devtools.skills.common import Lint, repo_files
 
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 INLINE_SPAN = re.compile(r"`([^`]+)`")
@@ -41,9 +28,11 @@ OPTION_NAME = re.compile(r"^--?[A-Za-z0-9][A-Za-z0-9-]*")
 """The option name at the start of a token: ``--json`` of ``--json=x`` or of ``--json)",`` (a permission rule's
 JSON line in a doc); what follows the name is no part of it."""
 STOP_TOKENS = frozenset({";", "&&", "||", "|", "b1500", "uv"})
-DESIGN_DOCS = "design"
 SIGNPOSTS = ("tests/README.md", "recipes/README.md", "config/README.md", "scripts/README.md")
-DATED_REPORT = re.compile(r"^acceptance/\d{4}-\d{2}-\d{2}-[^/]+\.md$")
+"""The READMEs of the folders a maintainer opens."""
+SCOPE = (".agents/skills/**/*.md", "docs/**/*.md", "src/b1500_test_agent/**/*.md", "README.md", "AGENTS.md",
+         "CLAUDE.md", *SIGNPOSTS)
+EXCLUDED = ("docs/design/*", "docs/acceptance/[0-9][0-9][0-9][0-9]-*")
 
 
 def code_snippets(text: str) -> list[tuple[int, str]]:
@@ -163,82 +152,19 @@ def resolve(tokens: list[str]) -> tuple[list[str], Any, list[str], str | None]:
     return path, command, options, None
 
 
-@cache
-def _help_exit_code(path: tuple[str, ...]) -> int:
-    from typer.testing import CliRunner
-
-    from b1500_test_agent.adapters.cli import app
-
-    return CliRunner().invoke(app, [*path, "--help"]).exit_code
-
-
-def _command_at(path: list[str]) -> Any | None:
-    """The command the words ``path`` name in the CLI tree (``None`` when a word names no command)."""
-    command: Any = _root_command()
-    for name in path:
-        sub = _subcommand(command, name) if isinstance(getattr(command, "commands", None), dict) else None
-        if sub is None:
-            return None
-        command = sub
-    return command
-
-
-def _listed_options(command: Any) -> set[str]:
-    """Every option name the command's ``--help`` lists: its non-hidden parameters' names plus ``--help``."""
-    listed = {"--help"}
-    for param in command.params:
-        if not getattr(param, "hidden", False):
-            listed.update((*param.opts, *param.secondary_opts))
-    return listed
-
-
-def help_problem(path: list[str], options: list[str]) -> str | None:
-    """The command appears in its parent's ``--help`` (it exists and is not hidden), its own ``--help`` exits 0 and
-    lists every option (each belongs to a non-hidden parameter). Decided from the command tree, see the module
-    docstring."""
-    command = _command_at(path)
-    if path and (command is None or getattr(command, "hidden", False)):
-        return f"`b1500 {' '.join(path)}` is not listed by `b1500 {' '.join([*path[:-1], '--help'])}`"
-    if command is None:  # the root itself cannot be missing; kept for type narrowing
-        return "`b1500 --help` exits with no command tree"
-    code = _help_exit_code(tuple(path))
-    if code != 0:
-        return f"`b1500 {' '.join([*path, '--help'])}` exits {code}"
-    missing = [option for option in options if option not in _listed_options(command)]
-    if missing:
-        return f"`b1500 {' '.join([*path, '--help'])}` does not list {', '.join(missing)}"
-    return None
-
-
 def command_problems(tokens: list[str]) -> list[str]:
     """What is wrong with one named command (every alternative checked)."""
     problems: list[str] = []
     for variant in alternatives(tokens):
-        path, _command, options, problem = resolve(variant)
-        problem = problem or help_problem(path, sorted(set(options)))
+        problem = resolve(variant)[3]
         if problem and problem not in problems:
             problems.append(problem)
     return problems
 
 
 def command_files(root: Path) -> list[Path]:
-    """The files in scope (see the module docstring), sorted."""
-    files: set[Path] = set()
-    skills = root / ".agents" / "skills"
-    if skills.is_dir():
-        files.update(skills.rglob("*.md"))
-    docs = root / "docs"
-    if docs.is_dir():
-        for path in docs.rglob("*.md"):
-            rel = path.relative_to(docs)
-            if rel.parts[0] != DESIGN_DOCS and not DATED_REPORT.match(rel.as_posix()):
-                files.add(path)
-    source = root / "src" / "b1500_test_agent"
-    if source.is_dir():
-        files.update(source.rglob("*.md"))
-    files.update(p for p in (root / "README.md", root / "AGENTS.md", root / "CLAUDE.md") if p.is_file())
-    files.update(p for p in (root / rel for rel in SIGNPOSTS) if p.is_file())
-    return sorted(p for p in files if p.is_file() and not p.is_symlink())
+    """The files in scope (module docstring), sorted."""
+    return repo_files(root, SCOPE, EXCLUDED)
 
 
 def check_commands(lint: Lint) -> int:
@@ -248,7 +174,7 @@ def check_commands(lint: Lint) -> int:
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            continue  # unreadable skill files are reported by the layout checks
+            continue  # unreadable skill files are the layout checks'
         for line, tokens in named_commands_at(text):
             count += 1
             for problem in command_problems(tokens):

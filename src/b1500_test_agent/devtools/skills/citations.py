@@ -1,21 +1,14 @@
-"""Manual citation lint (blueprint 5.2), part of ``b1500 dev lint-skills`` and pytest; problem code ``citation``.
+"""Manual citation lint (problem code ``citation``) over the skills, recipes, source docstrings and comments
+(``src/**/*.py`` and the nested ``*.md``) and the docs, against ``references/manuals/catalog.yaml`` and, when it
+exists, the page corpus (``references/`` itself and the generated ``.claude/skills/`` copy are not linted).
 
-Scope: the skills (``.agents/skills/**/*.md``), recipes (``recipes/**/*.yaml``), source docstrings and comments
-(``src/b1500_test_agent/**/*.py`` and its nested ``*.md``, which include the driver) and the docs (``docs/**/*.md``,
-``README.md``, ``AGENTS.md``). ``references/`` is not linted (read-only extracts with their own page conventions), nor
-is the generated ``.claude/skills/`` copy.
+- Canonical: ``<ID> p<N>[-<M>] [(<printed>)] ["<keyword>"]``, e.g. ``PG p433 (4-115) "ERSSP"``. ``ID`` is a catalog
+  id or any ``AN-<TOPIC>``; ``1 <= N <= M <= pages``; the printed label is the corpus label of page ``N``; the
+  keyword (any case, whitespace-insensitive) occurs on pages ``N..M``.
+- Legacy: ``<ID> [Ed. <E>] PDF <N>[-<M>][, <K>...] [, printed <X>[ to <Y>]]``, the same page and label checks for
+  every listed page; ``Ed. <E>`` selects the catalog edition (``WG Ed. 5`` = ``WG5``).
 
-Forms checked against ``references/manuals/catalog.yaml`` and, when it exists, the page corpus:
-
-- Canonical: ``<ID> p<N>[-<M>] [(<printed>)] ["<keyword>"]``, e.g. ``PG p433 (4-115)`` or ``PG p433 (4-115)
-  "ERSSP"``. ``ID`` is a catalog id or any ``AN-<TOPIC>`` (an unknown one is a problem); ``1 <= N <= M <= pages``;
-  the printed label must be the corpus label of page ``N``; the keyword (any case, whitespace-insensitive) must occur
-  on pages ``N..M``.
-- Legacy (v1 docs and docstrings): ``<ID> [Ed. <E>] PDF <N>[-<M>][, <K>...] [, printed <X>[ to <Y>]]`` with the
-  same page-range check for every listed page and label checks for ``X`` (page ``N``) and ``Y`` (page ``M``).
-  ``Ed. <E>`` selects the catalog edition (``WG Ed. 5`` = ``WG5``).
-
-Without a corpus only ids and page ranges are checked (a note says so); without a catalog nothing is checked (note).
+Without a corpus only ids and page ranges are checked, without a catalog nothing (a note says which).
 """
 
 from __future__ import annotations
@@ -23,9 +16,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
-from b1500_test_agent.devtools.skills.common import Lint
+from b1500_test_agent.devtools.skills.common import Lint, repo_files
 from b1500_test_agent.manuals.catalog import ManualError, ManualPaths, load_catalog
 from b1500_test_agent.manuals.search import Corpus, fold
 from b1500_test_agent.models.manuals import ManualCatalog, ManualDoc
@@ -61,23 +53,8 @@ class Citation:
     problem: str = ""
 
 
-def lint_files(root: Path, recipes_dir: Path) -> list[Path]:
-    """The files in scope (see the module docstring), sorted."""
-    files: set[Path] = set()
-    skills = root / ".agents" / "skills"
-    if skills.is_dir():
-        files.update(skills.rglob("*.md"))
-    if recipes_dir.is_dir():
-        files.update(recipes_dir.rglob("*.yaml"))
-    source = root / "src" / "b1500_test_agent"
-    if source.is_dir():
-        files.update(source.rglob("*.py"))
-        files.update(source.rglob("*.md"))
-    docs = root / "docs"
-    if docs.is_dir():
-        files.update(docs.rglob("*.md"))
-    files.update(p for p in (root / "README.md", root / "AGENTS.md") if p.is_file())
-    return sorted(p for p in files if p.is_file() and not p.is_symlink())
+SCOPE = (".agents/skills/**/*.md", "recipes/**/*.yaml", "src/b1500_test_agent/**/*.py",
+         "src/b1500_test_agent/**/*.md", "docs/**/*.md", "README.md", "AGENTS.md")
 
 
 def _label_key(label: str) -> str:
@@ -163,11 +140,11 @@ def check_citations(lint: Lint) -> int:
         lint.add("citation", paths.catalog, str(exc))
         return 0
     count = 0
-    for path in lint_files(lint.root, lint.recipes_dir):
+    for path in repo_files(lint.root, SCOPE):
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            continue  # unreadable skill files are reported by the layout checks
+            continue  # unreadable skill files are the layout checks'
         for citation in find_citations(text, catalog):
             count += 1
             for problem in citation_problems(citation, catalog, corpus):

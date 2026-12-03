@@ -5,17 +5,12 @@ family: smu
 intent: [compact model, SPICE, HSPICE, ngspice, model card, netlist, EKV, level 1, model fit, simulation comparison]
 recipes: []
 analysis: [compact_model_fit, model_compare, export_spice_netlist]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: never
 knowledge: [knowledge/07-compact-models.md#workflow, knowledge/07-compact-models.md#ekv-model, knowledge/07-compact-models.md#level-1-model, knowledge/07-compact-models.md#spice-export, knowledge/07-compact-models.md#reading-the-results, knowledge/06-analysis-extraction.md#reporting-rules-measured-versus-derived]
 manual: [PG p568-569 (4-250) "WV"]
-debug: [noisy-data, compliance-hit, current-too-high]
 sources: [blueprint v2 0 row 26, 2.10 model.py, 12 OD-6, "deck slide 16 (domain 7; topics only, illustrative: not evidence)", config/sim/scenarios/lab_nmos_2025.yaml (offline fit of lwp/matlab_B1500/IdVg_test_20251001_*.csv)]
-version: 1
 ---
 
 # Compact model and SPICE export

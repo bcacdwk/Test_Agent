@@ -4,17 +4,12 @@ title: MFCMU phase compensation and open/short/load correction — correction re
 family: cmu
 intent: [phase compensation, open correction, short correction, load correction, CMU correction, R-CORR-01, ADJ, 'CORR?']
 recipes: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short, cmu.correction_load]
-device_types: [capacitor, moscap, fecap]
-modules: [MFCMU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/02-b1500-instrument.md#mfcmu-phase-compensation-and-correction, knowledge/03-probe-station-wiring.md#signal-path-from-smu-to-pad]
 manual: ['PG p251 (3-71) "Data Correction"', 'PG p355 (4-37) "ADJ"', 'PG p382 (4-64) "CORR?"', 'PG p379 (4-61) "CLCORR"', 'PG p389 (4-71) "DCORR"', 'PG p384 (4-66) "CORRDT?"', 'PG p175 (2-87) "device clear"']
-debug: [cmu-correction-stale, cmu-cv-distortion, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 0 (decision 11), blueprint v2 2.6, blueprint v2 3.2, blueprint v2 4.2]
-version: 1
 ---
 
 # MFCMU phase compensation and open/short/load correction

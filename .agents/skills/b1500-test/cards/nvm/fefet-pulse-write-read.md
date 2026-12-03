@@ -4,18 +4,13 @@ title: FeFET pulse write/read — erase/program pulses (SPGU via the selector, o
 family: nvm
 intent: [FeFET, memory window from pulses, program pulse, erase pulse, write read, program verify, pulse then read, SPGU program SMU read, fast read, WGFMU program read]
 recipes: [fefet.pulse_write_read, spgu.program_smu_read, fefet.fast_program_read]
-device_types: [fefet, flash, nvm]
-modules: [HVSPGU, HRSMU, MPSMU, GNDU, WGFMU]
-routes: [selector_16440a:pgu, selector_16440a:smu, rsu:wgfmu]
 bringup_stage: L7
 recipe_stages: {fefet.fast_program_read: L8}
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/09-pulse-spgu-selector.md#program-and-read, knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/06b-analysis-time-pulse.md#program-read-memory-window, knowledge/04-ferroelectric-oxide.md#pulse-write-read-endurance-and-retention, knowledge/11-switching-routing.md#the-16440a-selector, knowledge/10-wgfmu-fast-iv-noise.md#pund-program-read-and-the-pulse_read-wgfmu-path]
 manual: [PG p433 (4-115) "ERSSP", PG p507 (4-189) "SER", PG p512 (4-194) "SPRM", PG p142 (2-54) "SPST", PG p568-569 (4-250) "WV", WG p125 (4-55) "setMeasureEvent", WG p80 (4-10) "addSequence"]
-debug: [spgu-pulse-no-effect, spgu-selector-state, spgu-load-mismatch, compliance-hit, noisy-data, wgfmu-range-overflow, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.7 pulse_read, blueprint v2 2.7.1 program_read, blueprint v2 2.10 nvm.py, blueprint v2 3.3, blueprint v2 3.4 (fefet.fast_program_read), blueprint v2 4.2 ferro, lwp/matlab_B1500/test_SPGU.m and lib/SPGU_pulse.m (lab script settings, not recommendations)]
-version: 1
 ---
 
 # FeFET pulse write/read and memory window from pulses

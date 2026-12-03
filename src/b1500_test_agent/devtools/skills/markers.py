@@ -1,46 +1,29 @@
-"""Blank markers (v2.1 KD-1, KD-8): the ``TODO(owner)`` / ``TODO(verify)[<step ids>]`` / ``TODO(cite)`` lint of
-``b1500 dev lint-skills`` and the owner questions that ``b1500 dev gen-index`` collects into
-``docs/open-questions.md`` (``devtools/skills/questions.py``).
+"""Blank markers: the ``TODO(owner)`` / ``TODO(verify)[<step ids>]`` / ``TODO(cite)`` lint of ``b1500 dev
+lint-skills``; ``questions.py`` lists the owner questions. The grammar (knowledge ``README.md`` "Conventions"):
 
-A value nobody has a source for is left blank with one marker (knowledge ``README.md`` "Conventions"):
+- ``TODO(owner): <question>?``: a colon (after the closing backtick in Markdown), then one question ending with ``?``
+  within ``MAX_QUESTION_CHARS`` characters (a ``?`` inside a code span does not end it); it may run over the
+  following lines of its paragraph or comment block.
+- ``TODO(verify)[<step ids>]``: the brackets name existing steps of ``b1500-bringup/steps.yaml`` (``L6.A2``, several
+  separated by commas).
+- ``TODO(cite)``: a literature or data-sheet value that needs a checked source.
 
-- ``TODO(owner): <question>?`` — only the owner knows it (device, film, process, station, lab practice). A colon
-  follows the marker (after its closing backtick in Markdown), then one question that ends with ``?`` within
-  ``MAX_QUESTION_CHARS`` characters; a ``?`` inside a backtick code span (``ERSSP?``) does not end it. The question
-  may run over the following lines of the same paragraph or comment block.
-- ``TODO(verify)[<step ids>]`` — a hardware measurement at bring-up gives it: the brackets name steps of
-  ``.agents/skills/b1500-bringup/steps.yaml`` (``L6.A2``; several separated by commas), each of which must exist.
-  The stage files' summary line ``- TODO(verify) (blueprint v2 7.6 items <n>, ...)`` keeps its form: the steps that
-  settle those items carry them in ``steps.yaml`` (``items:``).
-- ``TODO(cite)`` — a literature or data-sheet value that needs a checked source.
-
-Accepted mentions (text about the markers, not a blank): the combined form ``TODO(owner|verify|cite)`` (any two or
-three kinds), placeholders (``TODO(verify)[<step ids>]``, ``TODO(owner): <question ending with ?>``) and the files of
-``CONVENTION_FILES`` (the convention text itself, the templates and the lint's own code). Everything else is a
-problem: ``todo_verify`` (no step ids, an unknown step), ``todo_owner`` (no question), ``todo_marker`` (an unknown
-kind such as ``TODO(later)`` or a bare ``TODO``).
-
-Scope (``marker_files``): the skills (``.agents/skills/**``, ``*.md``/``*.yaml``), ``src/b1500_test_agent/**``
-(``*.py``, ``*.md``), ``docs/**/*.md`` without ``docs/design/`` (plan history) and ``docs/acceptance/`` (dated
-reports), ``README.md``, ``AGENTS.md``, ``CLAUDE.md``, ``recipes/**/*.yaml`` and ``config/**/*.yaml`` without
-``config/local/`` (the human's files, never read); a recipe or config folder outside the root (a fixture tree linted
-with the repository's config) is not scanned. Generated files (``GENERATED_FILES``) are skipped; tests are not
-in scope (fixtures and assertions quote markers on purpose). Debug cases keep their owner questions as the numbered
-items of "Open questions for the owner" (the case lint, ``cases.py``), so their ``TODO(owner)`` markers are left to
-that lint.
+Mentions pass: the combined form ``TODO(owner|verify|cite)``, placeholders (``TODO(verify)[<step ids>]``,
+``TODO(owner): <question ending with ?>``) and the ``CONVENTION_FILES``. Anything else is a problem (``todo_verify``,
+``todo_owner``, ``todo_marker`` for an unknown kind or a bare ``TODO``). Scope (``marker_files``): skills, ``src``,
+current docs, ``README.md``, ``AGENTS.md``, ``CLAUDE.md``, recipes and committed config; never tests,
+``config/local/`` or the generated files.
 """
-
 
 from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
-from fnmatch import fnmatch
 from pathlib import Path
 from typing import Final, Literal
 
-from b1500_test_agent.devtools.skills.common import STAGES, Lint, ProblemCode
+from b1500_test_agent.devtools.skills.common import STAGES, Lint, ProblemCode, repo_files
 
 KINDS: Final = ("owner", "verify", "cite")
 MAX_QUESTION_CHARS: Final = 700
@@ -50,26 +33,26 @@ STEP_ID: Final = re.compile(r"^(?:[DRE]\d+|(?:S0|L\d+)\.(?:[PA]\d+|R))$")
 
 CONVENTION_FILES: Final[tuple[str, ...]] = (
     ".agents/skills/b1500-test/knowledge/README.md",  # defines the markers (section "Conventions")
-    ".agents/skills/*/cards/_TEMPLATE.md",  # templates: placeholders and the rules for the files made from them
-    ".agents/skills/*/stages/_TEMPLATE.md",
-    ".agents/skills/*/cases/_TEMPLATE.md",
     ".agents/skills/*/records/_TEMPLATE.yaml",
-    "src/b1500_test_agent/devtools/*",  # the lint, the generator and the case lint name the markers
+    "src/b1500_test_agent/devtools/*",  # the lint and the generator name the markers
 )
-"""Files whose markers are mentions (definitions, templates, the lint's own code): neither checked nor collected."""
-GENERATED_FILES: Final[tuple[str, ...]] = (
-    "docs/open-questions.md", "docs/coverage.md", ".agents/skills/b1500-test/cards/README.md")
-CASES_GLOB: Final = ".agents/skills/b1500-debug/cases/*.md"
+"""Files whose markers are mentions: neither checked nor collected."""
+GENERATED_FILES: Final[tuple[str, ...]] = ("docs/open-questions.md", ".agents/skills/b1500-test/cards/README.md")
+SCOPE: Final[tuple[str, ...]] = (
+    ".agents/skills/**/*.md", ".agents/skills/**/*.yaml", "src/b1500_test_agent/**/*.py",
+    "src/b1500_test_agent/**/*.md", "docs/**/*.md", "README.md", "AGENTS.md", "CLAUDE.md", "recipes/**/*.yaml",
+    "config/**/*.yaml",
+)
+EXCLUDED: Final[tuple[str, ...]] = ("docs/design/*", "docs/acceptance/*", "config/local/*")
 
 _MARKER = re.compile(r"TODO\((?P<body>[^)\n]{0,40})\)")
 _BARE = re.compile(r"\bTODO\b(?!\()")
 _COMBINED = re.compile(r"^(?:owner|verify|cite)(?:\|(?:owner|verify|cite))+$")
-_SUMMARY = re.compile(r"^ \(blueprint v2 7\.6 items? ")
 _LEADER = re.compile(r"^\s*(?:#+(?=\s|$)|//)?\s*")
 _STOP_MD = re.compile(r"^\s*(?:[-*+]\s|\d+\.\s|#{1,6}\s|\||```|~~~)")
 
 MarkerKind = Literal["owner", "verify", "cite"]
-MarkerForm = Literal["live", "placeholder", "summary"]
+MarkerForm = Literal["live", "placeholder"]
 
 
 @dataclass(frozen=True)
@@ -93,43 +76,9 @@ class MarkerProblem:
     message: str
 
 
-def _matches(rel: str, patterns: Collection[str]) -> bool:
-    return any(fnmatch(rel, pattern) for pattern in patterns)
-
-
-def marker_files(root: Path, recipes_dir: Path | None = None, config_dir: Path | None = None) -> list[Path]:
-    """The files in scope under ``root`` (module docstring), sorted; convention and generated files excluded."""
-    recipes_dir = recipes_dir or root / "recipes"
-    config_dir = config_dir or root / "config"
-    found: set[Path] = set()
-    skills = root / ".agents" / "skills"
-    if skills.is_dir():
-        found.update(p for pattern in ("*.md", "*.yaml") for p in skills.rglob(pattern))
-    source = root / "src" / "b1500_test_agent"
-    if source.is_dir():
-        found.update(p for pattern in ("*.py", "*.md") for p in source.rglob(pattern))
-    docs = root / "docs"
-    if docs.is_dir():
-        found.update(p for p in docs.rglob("*.md")
-                     if not {"design", "acceptance"} & set(p.relative_to(docs).parts[:1]))
-    found.update(p for p in (root / "README.md", root / "AGENTS.md", root / "CLAUDE.md") if p.is_file())
-    if recipes_dir.is_dir() and recipes_dir.resolve().is_relative_to(root.resolve()):
-        found.update(recipes_dir.rglob("*.yaml"))
-    if config_dir.is_dir() and config_dir.resolve().is_relative_to(root.resolve()):
-        found.update(p for p in config_dir.rglob("*.yaml") if "local" not in p.relative_to(config_dir).parts[:1])
-    out = []
-    for path in sorted(found):
-        rel = relpath(root, path)
-        if path.is_file() and not path.is_symlink() and not _matches(rel, CONVENTION_FILES + GENERATED_FILES):
-            out.append(path)
-    return out
-
-
-def relpath(root: Path, path: Path) -> str:
-    try:
-        return path.relative_to(root).as_posix()
-    except ValueError:
-        return path.as_posix()
+def marker_files(root: Path) -> list[Path]:
+    """The files in scope under ``root`` (module docstring), sorted."""
+    return repo_files(root, SCOPE, EXCLUDED + CONVENTION_FILES + GENERATED_FILES)
 
 
 def _line_of(text: str, pos: int) -> int:
@@ -168,7 +117,6 @@ def scan_text(text: str, rel: str) -> tuple[list[Marker], list[MarkerProblem]]:
     markers: list[Marker] = []
     problems: list[MarkerProblem] = []
     markdown = rel.endswith(".md")
-    case_file = _matches(rel, (CASES_GLOB,))
     for match in _BARE.finditer(text):
         problems.append(MarkerProblem("todo_marker", rel, _line_of(text, match.start()),
                                       "a bare TODO: use TODO(owner): <question>?, TODO(verify)[<step ids>] or "
@@ -188,7 +136,7 @@ def scan_text(text: str, rel: str) -> tuple[list[Marker], list[MarkerProblem]]:
             marker = _verify(after, rel, line, problems)
             if marker is not None:
                 markers.append(marker)
-        elif not case_file:
+        else:
             marker = _owner(text, len(text) - len(after), rel, line, markdown, problems)
             if marker is not None:
                 markers.append(marker)
@@ -212,8 +160,6 @@ def _verify(after: str, rel: str, line: int, problems: list[MarkerProblem]) -> M
                                           "is not a step id (L6.A2, S0.P5, D3; several separated by commas)"))
             return None
         return Marker("verify", "live", rel, line, ids=ids)
-    if _SUMMARY.match(after):
-        return Marker("verify", "summary", rel, line)
     problems.append(MarkerProblem("todo_verify", rel, line, "TODO(verify) without step ids: name the bring-up steps "
                                   "that record the fact, TODO(verify)[<step ids>] (steps.yaml); a fact no step can "
                                   "record is reworded or, for a data-sheet or literature value, TODO(cite)"))
@@ -235,18 +181,16 @@ def _owner(text: str, start: int, rel: str, line: int, markdown: bool,
     return None
 
 
-def scan_files(root: Path, recipes_dir: Path | None = None,
-               config_dir: Path | None = None) -> tuple[list[Marker], list[MarkerProblem]]:
-    """Markers and form problems of every file in scope (unreadable files are skipped: the layout checks report
-    them)."""
+def scan_files(root: Path) -> tuple[list[Marker], list[MarkerProblem]]:
+    """Markers and form problems of every file in scope (unreadable files are the layout checks')."""
     markers: list[Marker] = []
     problems: list[MarkerProblem] = []
-    for path in marker_files(root, recipes_dir, config_dir):
+    for path in marker_files(root):
         try:
             text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
         except (OSError, UnicodeDecodeError):
             continue
-        found, wrong = scan_text(text, relpath(root, path))
+        found, wrong = scan_text(text, path.relative_to(root).as_posix())
         markers += found
         problems += wrong
     return markers, problems
@@ -270,16 +214,15 @@ def unknown_steps(markers: list[Marker], step_ids: Collection[str]) -> Iterator[
 def check_markers(lint: Lint, step_ids: Collection[str] | None) -> list[Marker]:
     """Lint every marker under ``lint.root`` (problems to ``lint``, one note with the counts); returns the markers.
     ``step_ids`` ``None`` (no valid ``steps.yaml``): the step ids are not checked (a note says so)."""
-    markers, problems = scan_files(lint.root, lint.recipes_dir, lint.config_dir)
+    markers, problems = scan_files(lint.root)
     if step_ids is not None:
         problems += list(unknown_steps(markers, step_ids))
     for problem in problems:
         lint.add(problem.code, problem.file, problem.message, problem.line)
     count = {kind: sum(1 for m in markers if m.kind == kind and m.form == "live") for kind in KINDS}
     ids = {i for m in markers for i in m.ids}
-    summaries = sum(1 for m in markers if m.form == "summary")
     checked = "" if step_ids is not None else " (step ids not checked: no valid steps.yaml)"
     lint.notes.append(f"markers: TODO(owner) {count['owner']} (questions for docs/open-questions.md), "
-                      f"TODO(verify)[...] {count['verify']} naming {len(ids)} steps{checked}, stage summary lines "
-                      f"{summaries}, TODO(cite) {count['cite']}")
+                      f"TODO(verify)[...] {count['verify']} naming {len(ids)} steps{checked}, "
+                      f"TODO(cite) {count['cite']}")
     return markers

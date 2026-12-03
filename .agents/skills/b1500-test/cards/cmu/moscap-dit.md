@@ -5,17 +5,12 @@ family: cmu
 intent: [QSCV, quasi-static C-V, low-frequency C-V, leakage compensation, Dit, interface traps, high-low, conductance method, Dit profile, multi-frequency C-V, Gp/w, SCUU same landing]
 recipes: [moscap.qscv, moscap.cv_multi_freq]
 analysis: [cv_cox, dit_high_low, dit_conductance, plot_cv]
-device_types: [moscap]
-modules: [MPSMU, HRSMU, MFCMU, GNDU]
-routes: [scuu:smu, scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#quasi-static-c-v, knowledge/08-capacitance-cv.md#dit-over-the-band-gap, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v, knowledge/02b-smu-modes.md#quasi-static-c-v-mm-13]
 manual: ['PG p115 (2-27) "Quasi-static CV"', 'PG p497 (4-179) "QSV"', 'PG p496 (4-178) "QST"', 'PG p493 (4-175) "QSL"', 'PG p499 (4-181) "QSZ"', 'PG p520 (4-202) "SSP"']
-debug: [noisy-data, compliance-hit, cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 2.7 (kind smu_qscv), blueprint v2 2.10 (dit_high_low, dit_conductance), blueprint v2 3.2 (moscap.qscv, moscap.cv_multi_freq), blueprint v2 4.2 (moscap Dit)]
-version: 1
 ---
 
 # MOS capacitor Dit over the band gap

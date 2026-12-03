@@ -4,17 +4,12 @@ title: SMU spot, four-wire (Kelvin) and multi-channel sweep — spot I/V at bias
 family: smu
 intent: [spot measurement, single bias point, bias list, current forcing, Kelvin, 4-wire, low resistance, milliohm, multi-channel sweep, MM 16, several sweep terminals, WNX]
 recipes: [generic.smu_spot, resistor.kelvin_4w, generic.smu_multi_sweep]
-device_types: [resistor]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L2
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/03-probe-station-wiring.md#kelvin-four-wire-connection, knowledge/03-probe-station-wiring.md#four-wire-resistance, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/02-b1500-instrument.md#integration-time-and-ranging, knowledge/02-b1500-instrument.md#measurement-modes, knowledge/01-device-physics.md#resistor-contact-versus-bulk-resistance]
 manual: [PG p391 (4-73) "DI", PG p396 (4-78) "DV", PG p470 (4-152) "MM", PG p380 (4-62) "CMM", PG p102 (2-14) "Multi Channel Sweep", PG p557 (4-239) "WNX", PG p226 (3-46) "Table 3-13"]
-debug: [noisy-data, compliance-hit, current-too-high, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.7 (smu_spot), blueprint v2 3.1 (generic.smu_spot; resistor.kelvin_4w; generic.smu_multi_sweep), blueprint v2 6.3, blueprint v2 7.4 (L2), "deck slide 12 (topics only, illustrative: not evidence)", Programming Guide Table 3-13]
-version: 2
 ---
 
 # SMU spot, four-wire resistance and multi-channel sweep

@@ -1,6 +1,5 @@
-"""``b1500 manual`` (blueprint 5.2, WP5.8) through ``CliRunner``: search/page/toc/status on the committed corpus,
-build and ``--check`` on the fixture tree, the extract fallback, exit codes, the ``doctor`` manual checks, the
-``docs/manuals.md`` command names, and the CLI-only exception of the parity rule (no MCP tool)."""
+"""``b1500 manual`` through ``CliRunner``: search/page/toc/status on the committed corpus, build and ``--check`` on
+the fixture tree, the extract fallback, exit codes and the ``doctor`` manual checks."""
 
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy.doctor import check_manuals
-from b1500_test_agent.devtools.skills.commands import help_problem, named_commands, resolve
 from b1500_test_agent.manuals.catalog import ENV_MANUALS_DIR
 from b1500_test_agent.models.manuals import ManualBuildReport, ManualPageResult, ManualSearchResult, ManualStatus
 from b1500_test_agent.paths import ENV_HOME
@@ -167,21 +165,3 @@ def test_doctor_manual_checks(tmp_path: Path) -> None:
     assert check_manuals(clone, "..", env)[1].status == "WARN"  # edition mismatch
     (tree / "catalog.yaml").write_text("docs: [", encoding="utf-8")
     assert check_manuals(clone, "..", env)[0].status == "FAIL"
-
-
-# -- docs and parity ---------------------------------------------------------------------------------------------------
-
-
-def test_manuals_doc_names_only_existing_commands() -> None:
-    text = (REPO / "docs" / "manuals.md").read_text(encoding="utf-8")
-    commands = named_commands(text)
-    assert len(commands) >= 8
-    problems = []
-    for tokens in commands:
-        path, _, options, problem = resolve(tokens)
-        problem = problem or help_problem(path, options)
-        if problem:
-            problems.append(f"{problem} (from b1500 {' '.join(tokens)})")
-    assert not problems, problems
-    named = {" ".join(tokens[:2]) for tokens in commands}
-    assert {"manual search", "manual page", "manual toc", "manual status", "manual build"} <= named

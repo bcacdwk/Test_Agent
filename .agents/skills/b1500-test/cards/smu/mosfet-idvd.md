@@ -4,17 +4,12 @@ title: MOSFET output curves (Id-Vd family over gate steps) — Ron, gds, saturat
 family: smu
 intent: [output curves, Id-Vd, Ron, gds, saturation]
 recipes: [mosfet.idvd]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/06-analysis-extraction.md#output-metrics-ron-and-gds, knowledge/01-device-physics.md#mosfet-output-characteristics, knowledge/02-b1500-instrument.md#data-status-codes, knowledge/02-b1500-instrument.md#integration-time-and-ranging]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-debug: [compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault]
 sources: ["deck slide 6, 10, 15 (topics only, illustrative: not evidence)", blueprint v2 3.1]
-version: 1
 ---
 
 # MOSFET Id-Vd

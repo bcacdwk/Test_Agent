@@ -12,9 +12,9 @@ Families: [smu](#smu) · [cmu](#cmu) · [spgu](#spgu) · [wgfmu](#wgfmu) · [nvm
 
 SMU I-V with HRSMU/MPSMU and the GNDU: contact and resistance, diode, MOSFET DC, leakage, spot/Kelvin, pulsed, sampling, search.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| smu | Vth, gm, SS, Ion/Ioff | [mosfet-idvg](smu/mosfet-idvg.md) | `mosfet.idvg` | sim_validated | HRSMU, MPSMU, GNDU | L4 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| smu | Vth, gm, SS, Ion/Ioff | [mosfet-idvg](smu/mosfet-idvg.md) | `mosfet.idvg` | sim_validated | L4 |
 
 ## cmu
 

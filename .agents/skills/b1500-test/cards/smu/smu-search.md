@@ -4,17 +4,12 @@ title: SMU search — MOSFET threshold voltage by binary search at Id = I_crit x
 family: smu
 intent: [Vth search, threshold voltage search, binary search, constant-current Vth, fast Vth, Vth mapping, search]
 recipes: [mosfet.vth_search]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, HPSMU, GNDU]
-routes: []
 bringup_stage: L5
 status: sim_validated
 confirmation: never
 knowledge: [knowledge/02b-smu-modes.md#search-measurements-mm-9-14-15, knowledge/06b-analysis-time-pulse.md#threshold-voltage-by-search, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/02-b1500-instrument.md#data-status-codes]
 manual: [PG p108-109 (2-20) "Binary Search", PG p366 (4-48) "BGI", PG p370 (4-52) "BSM", PG p374-375 (4-56) "BSV", PG p223 (3-43) "Binary Search"]
-debug: [compliance-hit, noisy-data, current-too-high, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 3.1, 2.7 and 4.2, PG binary search p108-109, PG example Table 3-12 p222-223]
-version: 1
 ---
 
 # SMU search: threshold voltage

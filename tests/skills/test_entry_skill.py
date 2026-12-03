@@ -1,14 +1,6 @@
-"""Entry skill ``b1500-test`` v2 (blueprint v2 6.1, 6.2, 5.2 "Agents") and the test-card template (6.3): the parts an
-agent relies on.
-
-Budgets, links and frontmatter are checked by ``b1500 dev lint-skills`` (``test_lint_skills.py``); these tests pin
-the content the acceptance scenarios and later work packages depend on: the ten parts in order, every tool in the
-tools part, every result in the tier table plus the v2 confirm reasons, the family router (≤ 8 rows, one per
-family, each linking ``cards/README.md#<family>``), the async workflow (WP5.6 behaviour, blueprint 2.6/2.9), the
-four-line manual lookup with the citation form and the doc-id table of the knowledge index, and the template's
-frontmatter fields and section-4 contract (parameter table + example plan), which the lint checks only on real
-cards. Assertions look for names, not for link syntax.
-"""
+"""Entry skill ``b1500-test``: the content agents and the acceptance graders rely on (the ten parts, every tool,
+every result and confirm reason, the family router, the async workflow, the manual lookup and the knowledge
+index's manual table)."""
 
 from __future__ import annotations
 
@@ -16,12 +8,9 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
-from b1500_test_agent.devtools.skills.cards import EXAMPLE_PLAN_INFO
-from b1500_test_agent.devtools.skills.common import CARD_SECTIONS, FAMILIES, CardFrontmatter, ExamplePlan
+from b1500_test_agent.devtools.skills.common import FAMILIES
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
-from b1500_test_agent.devtools.skills.params import param_rows
 from b1500_test_agent.manuals.catalog import load_catalog
 from b1500_test_agent.service import TOOL_NAMES
 
@@ -42,7 +31,7 @@ PARTS = (
 )
 RESULTS = ("ok", "needs_confirmation", "blocked", "summary_mismatch", "busy", "fault", "invalid_config",
            "invalid_input", "error", "plan_stale")
-"""The results part 5 names (WP11.2: no retired reserved status, ``models.common.ResultStatus``)."""
+"""The results part 5 names (``models.common.ResultStatus``)."""
 NEW_CONFIRM_REASONS = ("soft_pulse", "soft_cmu", "long_run", "physical_setup", "unverified_topology")
 MAX_ROUTER_ROWS = 8
 MANUAL_LOOKUP_LINES = 4
@@ -61,11 +50,6 @@ def _part(doc: MarkdownDoc, number: int, title: str) -> str:
 @pytest.fixture(scope="module")
 def skill() -> MarkdownDoc:
     return _doc("SKILL.md")
-
-
-@pytest.fixture(scope="module")
-def template() -> MarkdownDoc:
-    return _doc("cards/_TEMPLATE.md")
 
 
 def test_entry_skill_has_the_ten_parts_in_order(skill: MarkdownDoc) -> None:
@@ -93,12 +77,11 @@ def test_family_router_links_every_family_index(skill: MarkdownDoc) -> None:
     linked = [m.group(1) for row in rows for m in re.finditer(r"\(cards/README\.md#([a-z]+)\)", row)]
     assert linked == list(FAMILIES)
     assert "not runnable" in text and "never emulate" in text and "`generic.smu_staircase`" in text
-    assert "not_" + "implemented" not in text and "Reserved" not in text  # WP11.2
     assert "cards/smu/" not in text  # cards are reached through the generated index, one hop from here
 
 
 def test_long_runs_describe_the_async_workflow(skill: MarkdownDoc) -> None:
-    """Blueprint 2.6/2.9 (built by WP5.6): run -> outcome running -> poll get_run include=progress -> report;
+    """Run -> outcome running -> poll get_run include=progress -> report;
     cancel = safe_shutdown from any process; partial data labelled."""
     text = _part(skill, 6, "Long runs")
     for needle in ("`outcome: running`", "`run_id`", "`eta_s`", "get_run(run_id, include=[progress])", "`busy`",
@@ -142,26 +125,3 @@ def test_ad_hoc_analysis_imports_only_the_analysis_package(skill: MarkdownDoc) -
     imports = [line.strip() for line in text.splitlines() if line.strip().startswith(("import ", "from "))]
     assert imports and all(line.startswith("from b1500_test_agent.analysis import ") for line in imports)
     assert "work/<run_id>/" in text
-
-
-def test_template_frontmatter_has_exactly_the_card_fields(template: MarkdownDoc) -> None:
-    assert template.front_error is None and isinstance(template.front, dict)
-    assert list(template.front) == list(CardFrontmatter.model_fields)
-
-
-def test_template_has_the_ten_sections(template: MarkdownDoc) -> None:
-    assert [h.text for h in template.headings if h.level == 2] == [
-        f"{i}. {title}" for i, title in enumerate(CARD_SECTIONS, 1)]
-
-
-def test_template_section_4_follows_the_card_contract(template: MarkdownDoc) -> None:
-    span = template.section(f"4. {CARD_SECTIONS[3]}")
-    assert span is not None
-    rows, problems = param_rows(template, span[0] + 1, span[1])
-    assert problems == [] and len(rows) >= 1
-    blocks = [f for f in template.fences if f.info in EXAMPLE_PLAN_INFO and span[0] < f.line < span[1]]
-    assert len(blocks) == 1
-    plan = yaml.safe_load(blocks[0].body)
-    assert isinstance(plan, dict) and set(plan) <= set(ExamplePlan.model_fields)
-    required = {name for name, spec in ExamplePlan.model_fields.items() if spec.is_required()}
-    assert required <= set(plan)

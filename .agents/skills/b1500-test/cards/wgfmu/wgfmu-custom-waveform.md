@@ -4,17 +4,12 @@ title: WGFMU custom waveform from CSV files and WGFMU DC spot — lab waveforms,
 family: wgfmu
 intent: [WGFMU, custom waveform, arbitrary waveform, CSV waveform, waveform file, lab waveform, lwp, fast sampling, WGFMU DC, DC spot, RSU check, known resistor]
 recipes: [wgfmu.custom_waveform, wgfmu.dc_spot]
-device_types: [nmos, pmos, igzo_tft, fefet]
-modules: [WGFMU, GNDU]
-routes: [rsu:wgfmu]
 bringup_stage: L8
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/10-wgfmu-fast-iv-noise.md#wgfmu-and-rsu-in-one-page, knowledge/11-switching-routing.md#rsu-of-the-wgfmu, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/06b-analysis-time-pulse.md#pulse-plateau]
 manual: [WG p125 (4-55) "setMeasureEvent", WG p128 (4-58) "setRangeEvent", WG p142 (4-72) "6001", WG p89 (4-19) "dcforceVoltage", WG p90 (4-20) "dcmeasureValue", WG p70 (3-30) "DC"]
-debug: [wgfmu-memory-budget, wgfmu-range-overflow, wgfmu-library-error, wgfmu-rsu-route, cleanup-failed-fault]
 sources: [blueprint v2 decision 21, blueprint v2 2.7.1 builders table and dc_spot, blueprint v2 2.10 npz data contract, blueprint v2 3.4, blueprint v2 4.4 lab sample, lwp/1530 LFN_noise_meas.cpp]
-version: 1
 ---
 
 # WGFMU custom waveform and DC spot

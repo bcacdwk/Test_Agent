@@ -4,17 +4,12 @@ title: HCI and SILC — drain-current degradation b t^m under hot-carrier stress
 family: reliability
 intent: [HCI, hot carrier, hot-carrier injection, drain degradation, dId/Id0, Idlin, SILC, stress-induced leakage, gate leakage growth, injected charge]
 recipes: [reliability.hci, reliability.silc]
-device_types: [nmos, pmos]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#hot-carrier-injection-hci, knowledge/05-reliability-defects.md#oxide-traps-silc-and-charge-trapping, knowledge/05-reliability-defects.md#stress-measure-analysis]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p470 (4-152) "MM", PG p396 (4-78) "DV"]
-debug: [stress-degradation-unexpected, compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 3.1 2.7 and 4.2, "deck slide 14 (topics only, illustrative: not evidence)", AN-REL p6, "model forms after Takeda and Suzuki IEEE EDL 4 111 (1983) and DiMaria and Cartier JAP 78 3883 (1995), not page-checked (TODO(cite))"]
-version: 1
 ---
 
 # HCI and SILC

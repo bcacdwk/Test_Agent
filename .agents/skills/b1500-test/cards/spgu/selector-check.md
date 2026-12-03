@@ -4,17 +4,12 @@ title: 16440A selector check — every declared output through SMU, PGU, PGU ope
 family: spgu
 intent: [selector check, 16440A, ERSSP, selector wiring, relay check, SEL1, SEL2, PGU open, route check]
 recipes: [system.selector_check]
-device_types: []
-modules: []
-routes: [selector_16440a:smu, selector_16440a:pgu, selector_16440a:pgu_open]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/11-switching-routing.md#the-16440a-selector, knowledge/11-switching-routing.md#selector-check-and-recording-the-wiring, knowledge/11-switching-routing.md#cleanup-and-verification, knowledge/11-switching-routing.md#guard-and-rules, knowledge/03-probe-station-wiring.md#scuu-gswu-and-the-16440a-selector]
 manual: [PG p433 (4-115) "ERSSP", PG p434 (4-116) "connection state", PG p419 (4-101) "ERMOD", PG p154 (2-66) "semiconductor relay", SEL p12 (6) "LEDs"]
-debug: [cleanup-failed-fault, errx-codes, visa-no-connection]
 sources: [blueprint v2 3.3 (system.selector_check), 2.6 (cleanup steps 5 and 8), 7.4 (stage L7), lwp SPGU_pulse.m]
-version: 1
 ---
 
 # 16440A selector check

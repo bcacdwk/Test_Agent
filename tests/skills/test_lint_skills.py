@@ -1,16 +1,6 @@
-"""``b1500 dev lint-skills`` (blueprint v1 6.1-6.5, v2 6.2, 8.1 ``skills/``): a positive fixture tree and one negative
-case per defect class (the repository itself is the gate step ``dev lint-skills``, full tier).
-
-Fixtures live in ``tests/fixtures/skills/``: ``positive/`` is a complete v2 root (``.agents/skills/`` with the three
-skills: a card in ``cards/smu/``, its generated ``cards/README.md``, a knowledge file, runbooks, the bring-up stage
-template, one stage file and the record template; ``recipes/`` whose ``mosfet.idvg`` copy points at the card; a copy
-of the manual-corpus fixture catalog and corpus under ``references/manuals/`` so citations are checked; config
-comes from the repository's committed ``config/``). Each ``negative/<case>/`` holds ``case.yaml`` (``edits``: exact
-text substitutions in positive files, each ``old`` occurring exactly once; ``move``: positive files to rename,
-``{from, to}``; ``delete``: positive files to remove; ``expect``: the problems as ``code``/``file``/message
-substring) and optionally ``tree/``, copied over the positive tree. A case passes when the lint fails with exactly
-the expected problems and nothing else.
-"""
+"""``b1500 dev lint-skills`` on the positive fixture tree ``tests/fixtures/skills/positive/`` (config from the committed
+``config/``) and on each ``negative/<case>/``: ``case.yaml`` edits (``edits`` exact substitutions, ``move``,
+``delete``) and an optional ``tree/`` overlay; the lint must report exactly the ``expect`` problems."""
 
 from __future__ import annotations
 
@@ -65,23 +55,11 @@ def _lint(root: Path) -> LintReport:
     return lint_skills.lint_skills(root, config_dir=CONFIG)
 
 
-def test_negative_cases_exist() -> None:
-    assert {"broken-link", "param-out-of-range", "dangling-card-path", "card-lists-missing-recipe", "over-budget",
-            "bad-frontmatter"} <= set(CASES)
-    # WP5.10 (blueprint 10.1 AC): missing index row, bad citation page, card outside a family folder, and the other
-    # v2 checks
-    assert {"missing-index-row", "bad-citation-page", "card-outside-family-folder", "card-modules-routes",
-            "card-family-mismatch", "card-stage-not-run", "card-manual-form", "stage-files",
-            "unknown-command", "recipe-without-card"} <= set(CASES)
-    assert "debug-case" in CASES  # WP21.4: the debug-case lint (v2.1 plan §3 item 4)
-    assert "knowledge-index-drift" in CASES  # the generated section list of the knowledge README
-
-
 def test_positive_fixture_passes() -> None:
     report = _lint(POSITIVE)
     assert report.ok, lint_skills.format_report(report)
     assert report.skills == ["b1500-bringup", "b1500-debug", "b1500-test"]
-    assert report.cards == [CARD]  # _TEMPLATE.md and the index README.md are not cards
+    assert report.cards == [CARD]  # the index README.md is no card
     assert report.stages == [STAGE]
     assert "citations: 2 checked (ids, pages, printed labels and keywords)" in report.notes
     assert any(note.startswith("b1500 commands: ") for note in report.notes)
@@ -152,7 +130,6 @@ def test_missing_entry_skill_and_skill_root(tmp_path: Path) -> None:
     shutil.rmtree(root / ".agents/skills/b1500-test")
     report = _lint(root)
     assert ("skill_layout", ".agents/skills/b1500-test") in {(p.code, p.file) for p in report.problems}
-    assert "recipe_card" in {p.code for p in report.problems}  # the recipe still points at the removed card
     shutil.rmtree(root / ".agents")
     assert any(p.code == "skill_layout" and "not found" in p.message for p in _lint(root).problems)
 

@@ -4,17 +4,12 @@ title: MOSFET split C-V — Cgc plateau (Cox*W*L, EOT), Cgd, C-V threshold volta
 family: cmu
 intent: [split C-V, split CV, Cgc, Cgd, gate capacitance, gate-channel, gate-drain, Miller, Cox*W*L, EOT, inversion charge]
 recipes: [mosfet.cgc_cv, mosfet.cgd_cv]
-device_types: [nmos, pmos]
-modules: [MFCMU, MPSMU, HRSMU, GNDU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#split-c-v-cgc-and-cgd, knowledge/08-capacitance-cv.md#threshold-voltage-from-c-v, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p470 (4-152) "MM"', 'PG p549 (4-231) "WDCV"', 'PG p396 (4-78) "DV"', 'PG p520 (4-202) "SSP"']
-debug: [cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 2.7, blueprint v2 3.2 (mosfet.cgc_cv, mosfet.cgd_cv), blueprint v2 4.2 (mosfet +cv), Koomen 1973 (split C-V; not checked in the repo; TODO(cite))]
-version: 1
 ---
 
 # MOSFET split C-V

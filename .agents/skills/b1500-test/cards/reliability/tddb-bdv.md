@@ -4,17 +4,12 @@ title: Dielectric and junction breakdown — TDDB constant-voltage stress, break
 family: reliability
 intent: [TDDB, time to breakdown, t_bd, dielectric breakdown, gate oxide reliability, Weibull, constant voltage stress, BDV, breakdown voltage, V-ramp, junction breakdown, avalanche]
 recipes: [reliability.tddb_cvs, dielectric.bdv, basic.breakdown_search]
-device_types: [dielectric, moscap, nmos, pmos, diode]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#tddb-constant-voltage-stress, knowledge/05-reliability-defects.md#breakdown-voltage-ramps, knowledge/06b-analysis-time-pulse.md#time-to-breakdown-and-weibull, knowledge/06b-analysis-time-pulse.md#breakdown-voltage, knowledge/02b-smu-modes.md#sampling-measurement-mm-10, knowledge/02b-smu-modes.md#search-measurements-mm-9-14-15]
 manual: [PG p472-473 (4-154) "MSC", PG p474-475 (4-156) "MT", PG p106-107 (2-18) "Quasi-Pulsed Spot", PG p365 (4-47) "BDV", PG p364 (4-46) "BDM", PG p53 (1-33) "quasi-pulsed", PG p110-111 (2-22) "Linear Search", PG p459-460 (4-141) "LSV"]
-debug: [compliance-hit, current-too-high, smu-sampling-skips, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 3.1 and 4.2, AN-REL p5, "JEDEC JESD92 and JESD35, McPherson and Mogul J. Appl. Phys. 84 1513 (1998): not in the repository, not checked (TODO(cite))", PG examples Tables 3-10 and 3-11]
-version: 2
 ---
 
 # Dielectric and junction breakdown (TDDB, BDV, breakdown search)

@@ -1,13 +1,6 @@
-"""A card's status is the lowest status of its recipes (lint ``card_status``, ``devtools/skills/cards.py``).
-
-Recipes are promoted to ``hw_validated`` one at a time, each on its own reviewed hardware record
-(``validation/hw/README.md``), while a card often holds several recipes (``smu/mosfet-idvg``: four). The card's
-``status`` is therefore the lowest status of its recipes (``draft`` < ``sim_validated`` < ``hw_validated``): a partial
-promotion leaves the card where its other recipes are and lints clean, the card follows when its last recipe is
-promoted, and a card that claims another status than that is a problem naming the recipes that hold it. Promotions
-are made in temporary copies only, each recipe's and the card's status set explicitly (whatever the committed files
-say); no hardware evidence is written to the repository.
-"""
+"""A card's status is the lowest status of its recipes (lint ``card_status``): recipes are promoted one at a time on
+their own reviewed records, so a partial promotion leaves the card where its other recipes are. Promotions happen
+in temporary copies only."""
 
 from __future__ import annotations
 
@@ -92,7 +85,7 @@ def _lint_card(tmp_path: Path, promoted: tuple[str, ...], card_status: str) -> l
         r: "hw_validated" if r in promoted else "sim_validated" for r in CARD_RECIPES}
     lint = Lint(root, root / "recipes", ROOT / "config")
     runbooks = {p.stem for p in (ROOT / ".agents" / "skills" / "b1500-debug" / "runbooks").glob("*.md")}
-    assert check_card(lint, card, registry, root / ENTRY, runbooks, {}, None) is not None
+    assert check_card(lint, card, registry, root / ENTRY, runbooks, {}) is not None
     return lint.problems
 
 

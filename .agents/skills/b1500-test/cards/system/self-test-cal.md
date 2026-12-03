@@ -4,18 +4,13 @@ title: Instrument self-test and self-calibration (*TST?, *CAL? or the WGFMU libr
 family: system
 intent: [self-test, self-calibration, '*TST?', '*CAL?', module check, recalibrate, WGFMU self-test, WGFMU self-calibration, instrument library]
 recipes: [system.self_test, system.self_cal, system.wgfmu_self_test, system.wgfmu_self_cal]
-device_types: []
-modules: []
-routes: []
 bringup_stage: L1
 recipe_stages: {system.wgfmu_self_test: L8, system.wgfmu_self_cal: L8}
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/02-b1500-instrument.md#self-test-self-calibration-and-auto-calibration, knowledge/02-b1500-instrument.md#status-byte-errors-and-interlock, knowledge/02-b1500-instrument.md#measurement-sequence-and-cleanup]
 manual: ['PG p540-541 (4-222) "*TST?"', 'PG p376-377 (4-58) "*CAL?"', PG p377 (4-59) "open the measurement terminals", WG p92 (4-22) "WGFMU_doSelfTest", WG p91 (4-21) "WGFMU_doSelfCalibration", WG p36 (2-14) "Open the measurement terminals", WG p129 (4-59) "600 s"]
-debug: [errx-codes, wgfmu-library-error, cleanup-failed-fault]
 sources: [blueprint 3.1, blueprint v2 3.4, blueprint 6.3, "deck slide 9 (topics only, illustrative: not evidence)", config/sim/scenarios/lab_station.yaml (slots from lwp/matlab_B1500/B1500_Config.mat)]
-version: 2
 ---
 
 # Instrument self-test and self-calibration

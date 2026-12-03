@@ -1,5 +1,5 @@
-"""Markdown model of the skill lint: headings (GitHub-style ids), fences, links, ``<a id>`` anchors and frontmatter;
-``MarkdownDoc.section`` finds a heading's line range."""
+"""Markdown model of the skill lint: headings (GitHub-style ids), fences, links, ``<a id>`` anchors and
+frontmatter; ``MarkdownDoc.section`` finds a heading's line range."""
 
 
 from __future__ import annotations
@@ -13,8 +13,6 @@ import yaml
 
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.deploy.sync_harness import frontmatter_end, normalize_text
-
-# == Markdown =========================================================================================================
 
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)")
 _FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
@@ -76,6 +74,11 @@ class MarkdownDoc:
                 end = next((h.line for h in self.headings[index + 1:] if h.level <= level), len(self.lines) + 1)
                 return heading.line, end
         return None
+
+    def section_text(self, title: str, level: int = 2) -> str | None:
+        """Body of the heading ``title`` (``None`` when it is missing)."""
+        span = self.section(title, level)
+        return None if span is None else "\n".join(self.lines[span[0]:span[1] - 1])
 
 
 def norm_title(text: str) -> str:

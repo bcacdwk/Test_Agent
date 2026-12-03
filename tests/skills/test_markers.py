@@ -1,11 +1,6 @@
-"""Blank markers and the owner's question list (v2.1 KD-1, KD-2, KD-8): the marker lint of ``b1500 dev lint-skills``
-(``devtools/skills/markers.py``) and ``docs/open-questions.md`` written by ``b1500 dev gen-index``
-(``devtools/skills/questions.py``).
-
-The repository has no marker problem (the question list's drift is the gate step ``dev gen-index --check``); each
-marker form is accepted or refused as the knowledge README's conventions say (step ids exist, owner questions end with
-``?``, mentions and placeholders pass); questions are collected from Markdown, YAML comments and debug cases, grouped
-by topic with links."""
+"""Blank markers (``devtools/skills/markers.py``) and ``docs/open-questions.md`` (``questions.py``): the repository
+has no marker problem; each form is accepted or refused as the knowledge README's conventions say; questions are
+listed per file."""
 
 from __future__ import annotations
 
@@ -39,8 +34,6 @@ def test_repository_markers_are_clean_and_counted() -> None:
     found = markers.check_markers(lint, {spec.id for spec in steps.all()})
     assert lint.problems == []
     assert any(m.kind == "verify" and m.form == "live" for m in found)
-    stage_lines = [m for m in found if m.form == "summary" and "/b1500-bringup/stages/" in m.file]
-    assert len(stage_lines) == 12  # one per stage file (S0, L0-L10)
     assert any(m.kind == "owner" and m.question.endswith("?") for m in found)
     assert lint.notes and lint.notes[0].startswith("markers: ")
 
@@ -56,9 +49,8 @@ def test_verify_markers_carry_their_step_ids(text: str, ids: tuple[str, ...]) ->
 
 
 def test_verify_forms_that_need_no_ids_and_the_refused_ones() -> None:
-    found, problems = _scan(f"- {_T}(verify) (blueprint v2 7.6 items 3, 8): the blocks\n"
-                            f"see `{_T}(verify)[<step ids>]`\n")
-    assert problems == [] and [m.form for m in found] == ["summary", "placeholder"]
+    found, problems = _scan(f"see `{_T}(verify)[<step ids>]`\n")
+    assert problems == [] and [m.form for m in found] == ["placeholder"]
     _found, problems = _scan(f"a {_T}(verify) at bring-up L7\n")
     assert [p.code for p in problems] == ["todo_verify"] and "without step ids" in problems[0].message
     _found, problems = _scan(f"a {_T}(verify)[L7] and {_T}(verify)[at L8]\n")
@@ -102,16 +94,10 @@ def test_unknown_kinds_and_bare_markers_are_problems() -> None:
     assert {p.code for p in problems} == {"todo_marker"}
 
 
-def test_case_files_leave_owner_questions_to_the_case_lint() -> None:
-    found, problems = _scan(f"Noise. {_T}(owner): which current level.\n",
-                            ".agents/skills/b1500-debug/cases/2026-11-05-x.md")
-    assert found == [] and problems == []
-
-
 def test_scope_skips_conventions_generated_files_tests_and_local_config(tmp_path: Path) -> None:
     files = {
         ".agents/skills/b1500-test/knowledge/README.md": "convention",
-        ".agents/skills/b1500-test/cards/_TEMPLATE.md": "template",
+        ".agents/skills/b1500-bringup/records/_TEMPLATE.yaml": "template",
         "docs/open-questions.md": "generated",
         "docs/design/progress.md": "history",
         "docs/acceptance/2026-11-26-x.md": "report",
@@ -127,7 +113,7 @@ def test_scope_skips_conventions_generated_files_tests_and_local_config(tmp_path
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-    found = {markers.relpath(tmp_path, p) for p in markers.marker_files(tmp_path)}
+    found = {p.relative_to(tmp_path).as_posix() for p in markers.marker_files(tmp_path)}
     assert found == {rel for rel, text in files.items() if text == "in"}
 
 
@@ -136,37 +122,25 @@ def _tree(tmp_path: Path) -> Path:
     shutil.copytree(POSITIVE, root)
     knowledge = root / KNOWLEDGE
     knowledge.write_text(knowledge.read_text(encoding="utf-8") + (
-        f"\n## Owner facts\n\nFilm: `{_T}(owner)`: which films does the lab measure?\n"
-        f"Again: `{_T}(owner)`: Which films does the lab   measure?\n"), encoding="utf-8")
+        f"\n## Owner facts\n\nFilm: `{_T}(owner)`: which films does the lab measure?\n"), encoding="utf-8")
     duts = root / "config" / "duts"
     duts.mkdir(parents=True)
     (duts / "x.example.yaml").write_text(f"device_type: x  # {_T}(owner): which Vc does\n# the film have?\n",
                                          encoding="utf-8")
-    case = root / ".agents/skills/b1500-debug/cases/example-x.md"
-    case.write_text("---\ntitle: 'Example: X'\n---\n# X\n\n## Open questions for the owner\n\n"
-                    "1. Has the lab seen this problem? If yes, record it.\n2. Which rest time does the lab\n"
-                    "   use between sweeps?\n", encoding="utf-8")
     return root
 
 
-def test_questions_are_grouped_by_topic_with_links_and_merged(tmp_path: Path) -> None:
+def test_questions_are_listed_per_file_with_their_line(tmp_path: Path) -> None:
     root = _tree(tmp_path)
-    found, titles = questions.collect_questions(root)
-    assert [(q.topic, q.question, len(q.places)) for q in found] == [
-        ("Devices, films, processes and lab practice", "which films does the lab measure?", 2),
-        ("DUT profiles", "which Vc does the film have?", 1),
-        ("Debug cases: what the lab has seen", "Has the lab seen this problem? If yes, record it.", 1),
-        ("Debug cases: what the lab has seen", "Which rest time does the lab use between sweeps?", 1),
-    ]
-    assert found[0].places[0].anchor == "owner-facts" and titles[".agents/skills/b1500-debug/cases/example-x.md"] \
-        == "Example: X"
-    text = questions.render_questions(found, titles)
+    found = questions.owner_questions(root)
+    assert [(q.file, q.question) for q in found] == [
+        (KNOWLEDGE, "which films does the lab measure?"),
+        ("config/duts/x.example.yaml", "which Vc does the film have?")]
+    text = questions.render_questions(found)
     assert text.startswith(questions.QUESTIONS_MARKER + "\n# Open questions for the owner\n")
-    assert "4 questions in 3 files." in text and "\r" not in text and text.endswith("\n")
-    assert f"- Which films does the lab measure? ([Owner facts](../{KNOWLEDGE}#owner-facts); " in text
-    assert "- Which Vc does the film have? ([x.example.yaml](../config/duts/x.example.yaml))" in text
-    assert text.index("## Devices, films") < text.index("## DUT profiles") < text.index("## Debug cases")
-    assert questions.render_questions(*questions.collect_questions(root)) == text  # deterministic
+    assert "2 questions in 2 files." in text and "\r" not in text and text.endswith("\n")
+    assert f"## [{KNOWLEDGE}](../{KNOWLEDGE})\n\n- Which films does the lab measure? (line " in text
+    assert "- Which Vc does the film have? (line 1)" in text
 
 
 def test_gen_index_writes_and_checks_the_question_list(tmp_path: Path) -> None:
@@ -175,9 +149,8 @@ def test_gen_index_writes_and_checks_the_question_list(tmp_path: Path) -> None:
     report = index.gen_index(root, check=True)
     assert not report.ok and report.questions_drift and (root / questions.QUESTIONS_REL).read_bytes() == before
     written = index.gen_index(root)
-    assert written.ok and written.questions_written and written.questions == 4
-    assert index.gen_index(root, check=True).ok
-    assert "owner questions: up to date (docs/open-questions.md, 4 questions)" in index.format_report(
+    assert written.ok and written.questions_written and written.questions == 2
+    assert "owner questions: up to date (docs/open-questions.md, 2 questions)" in index.format_report(
         index.gen_index(root, check=True))
     (root / KNOWLEDGE).write_text((root / KNOWLEDGE).read_text(encoding="utf-8").replace("films", "stacks"),
                                   encoding="utf-8")

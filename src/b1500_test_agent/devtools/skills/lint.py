@@ -1,6 +1,4 @@
-"""``b1500 dev lint-skills`` entry point: runs every check of this package over a root and formats the report (the
-checks are listed in the package docstring)."""
-
+"""``b1500 dev lint-skills``: runs every check of this package over a root and formats the report."""
 
 from __future__ import annotations
 
@@ -19,14 +17,8 @@ from b1500_test_agent.devtools.skills.budgets import (
     always_loaded_budget,
     check_budget,
 )
-from b1500_test_agent.devtools.skills.cards import (
-    check_card,
-    check_recipes,
-    check_sections,
-    find_card_paths,
-    validate_examples,
-)
-from b1500_test_agent.devtools.skills.cases import Case, check_cases
+from b1500_test_agent.devtools.skills.cards import check_card, check_recipes, find_card_paths, validate_examples
+from b1500_test_agent.devtools.skills.cases import check_cases
 from b1500_test_agent.devtools.skills.citations import check_citations
 from b1500_test_agent.devtools.skills.commands import check_commands
 from b1500_test_agent.devtools.skills.common import (
@@ -39,7 +31,6 @@ from b1500_test_agent.devtools.skills.common import (
     README,
     RUNBOOKS_DIR,
     STAGES_DIR,
-    TEMPLATE,
     Card,
     KnowledgeFrontmatter,
     Lint,
@@ -48,21 +39,21 @@ from b1500_test_agent.devtools.skills.common import (
     StageFrontmatter,
     model_front,
 )
-from b1500_test_agent.devtools.skills.index import check_index, check_knowledge_index
 from b1500_test_agent.devtools.skills.layout import check_skill_front, skill_files
 from b1500_test_agent.devtools.skills.links import check_links
 from b1500_test_agent.devtools.skills.markers import check_markers
-from b1500_test_agent.devtools.skills.stages import check_bringup, check_steps, missing_stage_notes, steps_note
-from b1500_test_agent.manuals.catalog import ManualError, load_catalog
+from b1500_test_agent.devtools.skills.stages import check_bringup, check_steps, steps_note
 from b1500_test_agent.paths import find_repo_root
 
 
 def lint_skills(root: Path | None = None, *, recipes_dir: Path | None = None, config_dir: Path | None = None,
                 counter: TokenCounter | None = None) -> LintReport:
-    """Lint the skills under ``root`` (default: the located repository); see the module docstring."""
+    """Lint the skills under ``root`` (default: the located repository): skills in ``<root>/.agents/skills/``,
+    recipes in ``<root>/recipes/``, config in ``<root>/config/`` (each folder overridable). ``ok`` iff no
+    problem; notes never fail the run."""
     root = Path(root).resolve() if root is not None else find_repo_root()
     lint = Lint(root, Path(recipes_dir).resolve() if recipes_dir else root / "recipes",
-                 Path(config_dir).resolve() if config_dir else root / "config")
+                Path(config_dir).resolve() if config_dir else root / "config")
     base = root / SOURCE_DIR
     skills: list[str] = []
     if not base.is_dir():
@@ -103,7 +94,6 @@ def lint_skills(root: Path | None = None, *, recipes_dir: Path | None = None, co
             if path.name != README:
                 knowledge.append(lint.rel(path))
                 model_front(lint, doc, KnowledgeFrontmatter, "knowledge file")
-        check_knowledge_index(lint, entry_dir)
     runbooks = sorted(p.stem for p in (debug_dir / RUNBOOKS_DIR).glob("*.md")) \
         if DEBUG_SKILL in skills and (debug_dir / RUNBOOKS_DIR).is_dir() else []
     if not lint.recipes_dir.is_dir():
@@ -115,34 +105,17 @@ def lint_skills(root: Path | None = None, *, recipes_dir: Path | None = None, co
     if BRINGUP_SKILL in skills:
         stages = check_bringup(lint, base / BRINGUP_SKILL, registry)
         steps = check_steps(lint, base / BRINGUP_SKILL, registry, stages, runbooks)
-    cases: list[Case] = check_cases(lint, debug_dir, registry, runbooks) if DEBUG_SKILL in skills else []
-    if cases:
-        lint.notes.append(f"debug cases: {len(cases)} ({sum(c.front.status == 'reviewed' for c in cases)} reviewed, "
-                          f"{sum(c.front.open_questions for c in cases)} open questions for the owner, "
-                          f"{sum(c.front.reproduction is not None for c in cases)} with a simulator reproduction: "
-                          "`uv run b1500 dev cases check --reproduce` runs them)")
-    catalog_ids = manual_ids(root)
+    cases = check_cases(lint, debug_dir, set(runbooks)) if DEBUG_SKILL in skills else 0
     cards: list[Card] = []
     card_paths = find_card_paths(entry_dir) if ENTRY_SKILL in skills else []
     for path in card_paths:
-        card = check_card(lint, path, registry, entry_dir, set(runbooks), stages, catalog_ids)
+        card = check_card(lint, path, registry, entry_dir, set(runbooks), stages)
         if card is not None:
             cards.append(card)
-    other = sorted(set((entry_dir / CARDS_DIR).glob("*.md")) - set(card_paths)) if ENTRY_SKILL in skills else []
-    for path in other:  # _TEMPLATE.md (and the index README.md): card budget; the template has the card sections
-        doc = lint.doc(path)
+    for path in sorted(set((entry_dir / CARDS_DIR).glob("*.md")) - set(card_paths)) if ENTRY_SKILL in skills else []:
+        doc = lint.doc(path)  # the generated index
         if doc is not None:
             check_budget(lint, doc, CARD_MAX_LINES, path.name)
-            if path.name == TEMPLATE:
-                check_sections(lint, doc)
-    if ENTRY_SKILL in skills and (entry_dir / CARDS_DIR).is_dir():
-        if len(cards) == len(card_paths):
-            check_index(lint, entry_dir, [(c.doc.path.relative_to(entry_dir / CARDS_DIR).as_posix(), c.front)
-                                          for c in cards], registry)
-        else:
-            lint.notes.append(f"{CARDS_DIR}/{README} not compared with the generated index: fix the card "
-                              "frontmatter first")
-    lint.notes.extend(missing_stage_notes(cards, stages))
     cardless = [r for r in CARDLESS_RECIPES if r in registry.ids()]
     if cardless:
         lint.notes.append("recipes without a card by design: " + ", ".join(cardless))
@@ -161,26 +134,12 @@ def lint_skills(root: Path | None = None, *, recipes_dir: Path | None = None, co
     if steps is not None:
         lint.notes.append(steps_note(steps))
     problems = sorted(lint.problems, key=lambda p: (p.file, p.line or 0, p.code, p.message))
-    stage_files = sorted(lint.rel(base / BRINGUP_SKILL / STAGES_DIR / p.name)
-                         for p in (base / BRINGUP_SKILL / STAGES_DIR).glob("*.md") if not p.name.startswith("_")) \
+    stage_files = sorted(lint.rel(p) for p in (base / BRINGUP_SKILL / STAGES_DIR).glob("[!_]*.md")) \
         if BRINGUP_SKILL in skills and (base / BRINGUP_SKILL / STAGES_DIR).is_dir() else []
-    case_files = sorted(lint.rel(c.doc.path) for c in cases)
     return LintReport(ok=not problems, root=root.as_posix(), skills=skills,
                       cards=[lint.rel(p) for p in card_paths], knowledge=knowledge,
-                      runbooks=runbooks, stages=stage_files, cases=case_files, example_plans=examples,
+                      runbooks=runbooks, stages=stage_files, cases=cases, example_plans=examples,
                       always_loaded=budget, notes=lint.notes, problems=dedupe(problems))
-
-
-def manual_ids(root: Path) -> set[str] | None:
-    """Document ids of ``references/manuals/catalog.yaml`` under ``root`` (``None`` without a readable catalog; the
-    citation lint reports a broken one)."""
-    path = root / "references" / "manuals" / "catalog.yaml"
-    if not path.is_file():
-        return None
-    try:
-        return set(load_catalog(path).ids)
-    except ManualError:
-        return None
 
 
 def dedupe(problems: Iterable[LintProblem]) -> list[LintProblem]:
@@ -203,7 +162,7 @@ def format_report(report: LintReport) -> str:
     """Human-readable report: verdict and counts, the always-loaded budget, notes and problems."""
     verdict = "clean" if report.ok else f"{len(report.problems)} PROBLEM(S)"
     lines = [(f"skills: {verdict} ({len(report.skills)} skills, {len(report.cards)} cards, "
-              f"{len(report.knowledge)} knowledge files, {len(report.runbooks)} runbooks, {len(report.cases)} "
+              f"{len(report.knowledge)} knowledge files, {len(report.runbooks)} runbooks, {report.cases} "
               f"debug cases, {len(report.stages)} stage files; root {report.root})")]
     for check in report.example_plans:
         lines.append(f"  example plan {check.card}: {check.recipe_id} on {check.sim_scenario} -> {check.status}, "
@@ -214,4 +173,3 @@ def format_report(report: LintReport) -> str:
     lines += [f"  note: {note}" for note in report.notes]
     lines += [f"  {format_problem(problem)}" for problem in report.problems]
     return "\n".join(lines)
-

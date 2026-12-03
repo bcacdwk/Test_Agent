@@ -25,7 +25,6 @@ from pydantic import BaseModel, Field
 
 from b1500_test_agent.deploy import harness, sync_harness
 from b1500_test_agent.deploy.harness_versions import PROFILES
-from b1500_test_agent.devtools import coverage
 from b1500_test_agent.devtools.skills import index as card_index
 
 Tier = Literal["core", "full"]
@@ -94,7 +93,6 @@ CORE_CHECKS: Final[tuple[Step, ...]] = (
     Step("ruff", _uv_run("ruff", "check")),
     Step("recipe-check", _uv_run("b1500", "dev", "recipe-check")),
     Step("gen-index", _uv_run("b1500", "dev", "gen-index", "--check")),
-    Step("coverage", _uv_run("b1500", "dev", "coverage", "--check")),
     Step("sync-harness", _uv_run("b1500", "dev", "sync-harness", "--check")),
 )
 """The checks of the core tier (a few seconds each, mostly interpreter start)."""
@@ -411,15 +409,8 @@ class RegenReport(BaseModel):
 def _gen_index(root: Path) -> RegenItem:
     report = card_index.gen_index(root)
     written = [path for path, done in ((report.path, report.written),
-                                       (report.knowledge_path, report.knowledge_written),
                                        (report.questions_path, report.questions_written)) if done]
-    return RegenItem(name="gen-index", files=[report.path, report.knowledge_path, report.questions_path],
-                     written=written, problems=list(report.problems))
-
-
-def _coverage(root: Path) -> RegenItem:
-    report = coverage.coverage(root)
-    return RegenItem(name="coverage", files=[report.path], written=[report.path] if report.written else [],
+    return RegenItem(name="gen-index", files=[report.path, report.questions_path], written=written,
                      problems=list(report.problems))
 
 
@@ -440,10 +431,9 @@ def _harness_examples(root: Path) -> RegenItem:
 
 Generator = Callable[[Path], RegenItem]
 GENERATORS: Final[tuple[tuple[str, Generator], ...]] = (
-    ("gen-index", _gen_index), ("coverage", _coverage), ("sync-harness", _sync_harness),
-    ("harness examples", _harness_examples),
+    ("gen-index", _gen_index), ("sync-harness", _sync_harness), ("harness examples", _harness_examples),
 )
-"""The generators in dependency order: ``.claude/skills/`` is copied after the card index and knowledge list."""
+"""The generators in dependency order: ``.claude/skills/`` is copied after the card index."""
 
 
 def regen(root: Path, generators: Sequence[tuple[str, Generator]] = GENERATORS) -> RegenReport:

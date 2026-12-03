@@ -4,17 +4,12 @@ title: MOS capacitor C-V — Cox, EOT, Nsub, Vfb, Vth, hysteresis; AC-level swee
 family: cmu
 intent: [C-V, MOS capacitor, Cox, EOT, flatband Vfb, doping Nsub, hysteresis, SCUU same landing, AC level, small signal, pulsed C-V, deep depletion]
 recipes: [moscap.cv, moscap.cv_ac_level, moscap.pulsed_cv]
-device_types: [moscap]
-modules: [MFCMU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#high-frequency-c-v-of-a-mos-capacitor, knowledge/08-capacitance-cv.md#oxide-capacitance-and-eot, knowledge/08-capacitance-cv.md#doping-from-1c2, knowledge/08-capacitance-cv.md#flatband-voltage, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v, knowledge/08-capacitance-cv.md#ac-level-dependence, knowledge/08-capacitance-cv.md#pulsed-c-v]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p549 (4-231) "WDCV"', 'PG p554 (4-236) "WMDCV"', 'PG p520 (4-202) "SSP"', 'AN-CV p6 (6) "SCUU"', 'PG p270 (3-90) "CV (AC Level) Sweep"', 'PG p547 (4-229) "WACV"', 'PG p265 (3-85) "Pulsed Sweep CV"', 'PG p487 (4-169) "PTDCV"', 'PG p489 (4-171) "PWDCV"']
-debug: [cmu-correction-stale, cmu-cv-distortion, cmu-series-resistance, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 2.7, blueprint v2 2.10 (cv.py), blueprint v2 3.2 (moscap.cv, cv_ac_level, pulsed_cv), blueprint v2 4.2 (moscap)]
-version: 1
 ---
 
 # MOS capacitor C-V

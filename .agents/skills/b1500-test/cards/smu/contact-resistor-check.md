@@ -4,17 +4,12 @@ title: Contact / resistor check (±0.1 V) — R, linearity, offset; open, short 
 family: smu
 intent: [contact check, landing, resistance, open/short, 2-wire R]
 recipes: [basic.contact_resistor]
-device_types: [resistor, nmos, pmos, igzo_tft, fefet, diode]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L2
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/03-probe-station-wiring.md#contact-checks, knowledge/01-device-physics.md#resistor-contact-versus-bulk-resistance, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/03-probe-station-wiring.md#probe-contact-and-overdrive]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-debug: [noisy-data, compliance-hit, current-too-high, errx-codes, cleanup-failed-fault]
 sources: [blueprint 6.4, "deck slide 12, 17 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251004_*.csv]
-version: 1
 ---
 
 # Contact / resistor check

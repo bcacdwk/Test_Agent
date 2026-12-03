@@ -2,7 +2,7 @@
 id: cmu-cv-distortion
 title: C-V curve distorted (Cmax above Cox, stretch-out, humps, deep depletion, branches apart, status U/D)
 maturity: seed
-sources: [general practice (triage order; not checked against a source), example case example-cv-shape-abnormal (illustrative), PG p52 (1-32) CMU status, PG p251 (3-71) data correction, PG p348 (4-30) MFCMU ranges, EX p320 (4-26) four-terminal pair and error correction, "Nicollian & Brews, MOS Physics and Technology (1982): chapter numbers not checked, TODO(cite)", src/b1500_test_agent/analysis/cv.py and cv_variants.py (WP8.3-8.4), catalog/kinds/cmu_correction.py (correction data read-back, WP8.6)]
+sources: [general practice (triage order; not checked against a source), PG p52 (1-32) CMU status, PG p251 (3-71) data correction, PG p348 (4-30) MFCMU ranges, EX p320 (4-26) four-terminal pair and error correction, "Nicollian & Brews, MOS Physics and Technology (1982): chapter numbers not checked, TODO(cite)", src/b1500_test_agent/analysis/cv.py and cv_variants.py, catalog/kinds/cmu_correction.py (correction data read-back)]
 ---
 
 # C-V distortion (MFCMU, `cmu_measure` runs)
@@ -27,8 +27,7 @@ sources: [general practice (triage order; not checked against a source), example
 2. Series resistance (substrate, back contact, probe): Cp falls at high f in accumulation. Runbook
    [cmu-series-resistance](cmu-series-resistance.md).
 3. Gate leakage: a large G (D above 1, a rule of thumb not checked against a source) makes Cp unreliable, mostly in
-   accumulation and inversion (simulator example (scenario `moscap_leaky`), not a real-device value: at 1 kHz Cp
-   rises above Cox and loses its plateau, normal at 1 MHz).
+   accumulation and inversion.
 4. AC level too large for a curved C-V: the swing averages the transition (C = C0 + C'' Vac^2 / 4, Vac in rms).
 5. Sweep history: from accumulation into inversion (or too fast) drives deep depletion; a light leak generates
    carriers; border traps or mobile ions split the double sweep (hysteresis larger than the repeatability of the
@@ -39,7 +38,7 @@ sources: [general practice (triage order; not checked against a source), example
 
 ## First safe checks
 
-Order (general practice, not a recorded lab procedure; example case `example-cv-shape-abnormal`, illustrative):
+Order (general practice, not a recorded lab procedure):
 redo the corrections, lower the AC level, then measure the gate leakage first.
 
 1. `get_run(run_id, include=[summary, quality, audit])`: status counts, the summary's `corr` age, the plan's

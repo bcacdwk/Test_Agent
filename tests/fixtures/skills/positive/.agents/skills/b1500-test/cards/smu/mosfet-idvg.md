@@ -4,17 +4,12 @@ title: MOSFET transfer curve (Id-Vg) — Vth, gm_max, SS, Ion/Ioff
 family: smu
 intent: [Vth, gm, SS, Ion/Ioff]
 recipes: [mosfet.idvg]
-device_types: [nmos, pmos]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/06-analysis-extraction.md#vth-linear-extrapolation, knowledge/06-analysis-extraction.md#legacy-ss]
 manual: [FX p1 (9-1) "FIXCMD"]
-debug: [noisy-data, compliance-hit]
 sources: [deck slide 6, fixture for b1500 dev lint-skills]
-version: 1
 ---
 
 # MOSFET Id-Vg (fixture card)

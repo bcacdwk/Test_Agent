@@ -1,40 +1,21 @@
-"""Building blocks of lint-skills v2 (blueprint v2 6.2): schema constants stay in step with the models, module and
-route derivation from recipe roles, family-folder placement, recipe-qualified parameter rows, the ``b1500``
-command walk (alternatives, options, scope) and the stage notes (the repository's lint is the gate step
-``dev lint-skills``, full tier; its 12 stage files: ``tests/skills/test_bringup_stages.py``)."""
+"""Building blocks of the skill lint: schema constants in step with the models, family-folder placement,
+recipe-qualified parameter rows, the ``b1500`` command walk and scope, and analysis-only cards."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.devtools.skills.cards import (
-    analysis_example_problem,
-    card_folder_problem,
-    check_analysis,
-    recipe_modules,
-    recipe_routes,
-)
+from b1500_test_agent.devtools.skills.cards import analysis_example_problem, card_folder_problem, check_analysis
 from b1500_test_agent.devtools.skills.commands import alternatives, command_files, command_problems, named_commands_at
-from b1500_test_agent.devtools.skills.common import (
-    CARDLESS_RECIPES,
-    FAMILIES,
-    STAGES,
-    CardFrontmatter,
-    CardModule,
-    Lint,
-    StageId,
-)
+from b1500_test_agent.devtools.skills.common import CARDLESS_RECIPES, FAMILIES, STAGES, CardFrontmatter, Lint, StageId
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
 from b1500_test_agent.devtools.skills.params import ParamRow, check_param_row, split_param_cell
-from b1500_test_agent.devtools.skills.stages import missing_stage_notes
 from b1500_test_agent.models.recipe import ParamSpec, RecipeFamily
-from b1500_test_agent.models.station import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / ".agents" / "skills" / "b1500-test"
@@ -46,10 +27,9 @@ def registry() -> RecipeRegistry:
 
 
 def test_schema_constants_follow_the_models() -> None:
-    assert set(get_args(CardModule)) == {*get_args(ModuleType), "GNDU"}
     assert FAMILIES == get_args(RecipeFamily)
     assert tuple(STAGES) == get_args(StageId)
-    assert [stem for stem, _goal in STAGES.values()] == [  # blueprint v2 6.1 file names
+    assert [stem for stem, _goal in STAGES.values()] == [
         "s0-physical", "l0-probe-config", "l1-smu-zero", "l2-resistors", "l3-diode", "l4-mosfet", "l5-smu-advanced",
         "l6-cmu", "l7-spgu-selector", "l8-wgfmu", "l9-long-runs", "l10-harness-handoff"]
 
@@ -58,15 +38,6 @@ def test_cardless_recipes_are_runnable_and_cardless(registry: RecipeRegistry) ->
     for recipe_id in CARDLESS_RECIPES:
         recipe = registry.get(recipe_id)
         assert recipe.card is None and registry.runnable(recipe_id, "sim") and registry.runnable(recipe_id, "visa")
-
-
-def test_recipe_modules_and_routes(registry: RecipeRegistry) -> None:
-    diode = registry.get("basic.diode_iv")
-    assert {"HRSMU", "GNDU"} <= recipe_modules(diode)  # anode HRSMU only; cathode SMU or GNDU
-    assert "MFCMU" not in recipe_modules(diode) and "HVSPGU" not in recipe_modules(diode)
-    assert recipe_modules(registry.get("system.self_test")) is None  # no roles: the whole instrument
-    assert recipe_routes(registry.get("mosfet.idvg")) == {"selector_16440a:smu", "scuu:smu", "asu:smu", "rsu:smu"}
-    assert recipe_routes(registry.get("system.self_cal")) == set()
 
 
 def test_card_folder_problem() -> None:
@@ -87,7 +58,7 @@ def test_split_param_cell(cell: str, name: str, recipes: tuple[str, ...]) -> Non
 
 
 def test_file_parameter_rows_name_the_library_default_and_no_window() -> None:
-    """WP10.4: a ``file`` parameter row states the recipe's default path; recommended and recipe range are ``-``."""
+    """A ``file`` parameter row states the recipe's default path; recommended and recipe range are ``-``."""
     spec = ParamSpec(type="file", default="recipes/waveforms/lwp_sample.csv")
 
     def row(default: str, recommended: str = "-", range_: str = "-") -> ParamRow:
@@ -112,53 +83,6 @@ def test_command_alternatives_and_problems() -> None:
         "`b1500 manual page` has no option --bogus"]
 
 
-def test_command_check_does_not_depend_on_how_help_is_rendered(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Typer colours and re-wraps its Rich help when ``GITHUB_ACTIONS``/``FORCE_COLOR`` is set or the terminal is
-    narrow (every CI command check failed that way, WP6.5); the verdicts come from the command tree, so they stay."""
-    from typer import rich_utils
-    from typer.testing import CliRunner
-
-    from b1500_test_agent.adapters.cli import app
-    from b1500_test_agent.devtools.skills import commands
-
-    monkeypatch.setattr(rich_utils, "FORCE_TERMINAL", True)
-    monkeypatch.setattr(rich_utils, "MAX_WIDTH", 40)
-    commands._help_exit_code.cache_clear()
-    try:
-        assert "\x1b[" in CliRunner().invoke(app, ["run", "--help"]).output  # the condition is real
-        assert command_problems(["status|recipes|plan|runs|show|analyze|note|shutdown", "--json"]) == []
-        assert command_problems(["run", "--confirm", "PLAN_ID"]) == []
-        assert command_problems(["manual", "page", "--printed", "4-115"]) == []
-        assert command_problems(["dev", "sync-harness|gen-index|lint-skills"]) == []
-        assert command_problems(["manual", "page", "--bogus"]) == ["`b1500 manual page` has no option --bogus"]
-    finally:
-        commands._help_exit_code.cache_clear()
-
-
-def test_hidden_commands_and_options_count_as_not_listed(monkeypatch: pytest.MonkeyPatch) -> None:
-    import typer
-
-    from b1500_test_agent.devtools.skills import commands
-
-    demo = typer.Typer()
-
-    @demo.command()
-    def shown(flag: bool = typer.Option(False, "--flag"), secret: bool = typer.Option(False, "--secret", hidden=True)) \
-            -> None:
-        """A listed command with a hidden option."""
-
-    @demo.command(hidden=True)
-    def ghost() -> None:
-        """A hidden command."""
-
-    monkeypatch.setattr(commands, "_root_command", lambda: typer.main.get_command(demo))
-    monkeypatch.setattr(commands, "_help_exit_code", lambda path: 0)
-    assert commands.help_problem(["shown"], ["--flag", "--help"]) is None
-    assert commands.help_problem(["shown"], ["--secret"]) == "`b1500 shown --help` does not list --secret"
-    assert commands.help_problem(["ghost"], []) == "`b1500 ghost` is not listed by `b1500 --help`"
-    assert commands.help_problem(["nowhere"], []) == "`b1500 nowhere` is not listed by `b1500 --help`"
-
-
 def test_command_extraction_has_line_numbers() -> None:
     text = "prose b1500 status\n\n`uv run b1500 doctor --probe` and `b1500 dev`\n```bash\nuv run b1500 runs\n```\n"
     assert named_commands_at(text) == [(3, ["doctor", "--probe"]), (3, ["dev"]), (5, ["runs"])]
@@ -172,17 +96,7 @@ def test_command_scope_skips_the_plan_and_session_reports() -> None:
     assert not any(f.startswith(("docs/design/", "docs/acceptance/20", ".claude/")) for f in files)
 
 
-def test_a_missing_stage_file_is_a_note_naming_the_waiting_cards() -> None:
-    """A card naming a stage whose file is missing (a deleted or unreadable file) gets a note, never a problem."""
-    cards = [SimpleNamespace(front=SimpleNamespace(id="fecap-pund", stages=["L8", "L9"])),
-             SimpleNamespace(front=SimpleNamespace(id="wgfmu-rtn-noise", stages=["L8"])),
-             SimpleNamespace(front=SimpleNamespace(id="zero-check", stages=["L1"]))]
-    notes = missing_stage_notes(cards, {"L1": None, "L9": None})  # type: ignore[arg-type, dict-item]
-    assert notes == [("bring-up stage L8 has no stage file (.agents/skills/b1500-bringup/stages/l8-wgfmu.md); cards "
-                      "waiting: fecap-pund, wgfmu-rtn-noise")]
-
-
-# -- analysis-only cards (WP7.7: smu/compact-model-spice) ------------------------------------------------------------
+# -- analysis-only cards (smu/compact-model-spice) -------------------------------------------------------------------
 
 
 def _front(**changes: object) -> dict[str, object]:

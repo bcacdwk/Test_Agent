@@ -4,17 +4,12 @@ title: FeFET endurance and retention — bipolar cycling with checkpoint reads, 
 family: nvm
 intent: [FeFET, endurance, cycling, program erase cycles, wake-up, fatigue, retention, data retention, memory window versus cycles, memory window versus time, 10 years]
 recipes: [fefet.endurance, fefet.retention]
-device_types: [fefet]
-modules: [HVSPGU, HRSMU, MPSMU, GNDU]
-routes: [selector_16440a:pgu, selector_16440a:smu]
 bringup_stage: L9
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#pulse-write-read-endurance-and-retention, knowledge/04-ferroelectric-oxide.md#retention, knowledge/06b-analysis-time-pulse.md#endurance, knowledge/06b-analysis-time-pulse.md#retention, knowledge/09-pulse-spgu-selector.md#program-and-read, knowledge/05-reliability-defects.md#ferroelectric-wake-up-imprint-and-fatigue]
 manual: [PG p433 (4-115) "ERSSP", PG p507 (4-189) "SER", PG p512-513 (4-194) "SPRM", PG p146 (2-58) "3-level", PG p142 (2-54) "SPST"]
-debug: [spgu-pulse-no-effect, spgu-selector-state, spgu-load-mismatch, compliance-hit, noisy-data, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.6 async runs, blueprint v2 2.7 pulse_read, blueprint v2 2.10 nvm.py, blueprint v2 3.3, blueprint v2 4.2 ferro, AN-NVM]
-version: 1
 ---
 
 # FeFET endurance and retention

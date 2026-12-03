@@ -4,17 +4,12 @@ title: Ferroelectric capacitor C-V butterfly — coercive voltage, imprint, Ec (
 family: nvm
 intent: [FeCap, ferroelectric capacitor, C-V butterfly, coercive voltage, coercive field, Ec, Vc, imprint, HZO, small-signal C-V]
 recipes: [fecap.cv_butterfly]
-device_types: [fecap]
-modules: [MFCMU]
-routes: []
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#fecap-c-v-butterfly, knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps, knowledge/04-ferroelectric-oxide.md#fecap-p-v-and-pund, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p549 (4-231) "WDCV"', 'PG p554 (4-236) "WMDCV"']
-debug: [cmu-correction-stale, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint v2 3.2 (fecap.cv_butterfly), blueprint v2 4.2 (ferro FeCap), blueprint v2 6.3 (fecap-pund; split from it in WP10.6 so each card has one bring-up stage)]
-version: 1
 ---
 
 # Ferroelectric capacitor: C-V butterfly

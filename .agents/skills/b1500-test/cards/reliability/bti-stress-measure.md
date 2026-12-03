@@ -4,17 +4,12 @@ title: BTI stress-measure-stress — dVth(t) = A t^n at log read times (SMU read
 family: reliability
 intent: [BTI, NBTI, PBTI, bias temperature instability, stress-measure-stress, fast BTI, ultra-fast BTI, WGFMU, Vth shift, dVth, power law, recovery]
 recipes: [reliability.bti_sms, wgfmu.fast_bti]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU, WGFMU]
-routes: [rsu:wgfmu]
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#bti-stress-measure-stress, knowledge/05-reliability-defects.md#stress-measure-analysis, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/11-switching-routing.md#rsu-of-the-wgfmu]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p396 (4-78) "DV", WG p125 (4-55) "setMeasureEvent", WG p66 (3-26) "Example 10", WG p19 (1-7) "SMU input"]
-debug: [stress-degradation-unexpected, vth-drift-igzo, compliance-hit, noisy-data, wgfmu-range-overflow, wgfmu-library-error, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 3.1 3.4 2.7 2.7.1 and 4.2, "deck slide 14 (topics only, illustrative: not evidence)", AN-REL p7, "Kaczer et al. IRPS 2008 (not page-checked, TODO(cite))", "WG Ex. 10 and 11 (SMU bias and SMU sampling with the WGFMU via the RSU SMU path, WG p66 (3-26), WG p68 (3-28); not BTI examples)"]
-version: 2
 ---
 
 # BTI stress-measure-stress

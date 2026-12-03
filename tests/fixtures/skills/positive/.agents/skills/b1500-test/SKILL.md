@@ -16,7 +16,7 @@ Pick a card from the [card index](#card-index), read it, then validate its
 
 Look things up with `uv run b1500 manual search "FIXCMD" --doc FX` and cite `FX p1 (9-1)`.
 
-New cards start from the [template][template]; the generated [card index](cards/README.md) lists every card.
+New cards copy a card of their family; the generated [card index][index] lists every card.
 
 ## Knowledge map
 
@@ -31,4 +31,4 @@ Links inside code are not links: `[x](missing.md)` and
 [y](also-missing.md)
 ```
 
-[template]: cards/_TEMPLATE.md
+[index]: cards/README.md

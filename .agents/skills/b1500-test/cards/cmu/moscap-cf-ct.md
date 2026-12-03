@@ -4,17 +4,12 @@ title: MOS capacitor C-f and C-t — frequency dispersion (Dit, trap time consta
 family: cmu
 intent: [C-f, frequency dispersion, conductance Gp/w, Dit, interface traps, trap time constant, C-t, transient, deep depletion, recovery, generation, inversion layer formation]
 recipes: [moscap.cf, moscap.ct]
-device_types: [moscap]
-modules: [MFCMU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#c-f-and-frequency-dispersion, knowledge/08-capacitance-cv.md#c-t-and-deep-depletion-recovery, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path, knowledge/08-capacitance-cv.md#high-frequency-c-v-of-a-mos-capacitor]
 manual: ['PG p275 (3-95) "C-f Sweep"', 'PG p550 (4-232) "WFC"', 'PG p126 (2-38) "C-f Sweep"', 'PG p280 (3-100) "C-t Sampling"', 'PG p467 (4-149) "MDCV"', 'PG p476 (4-158) "MTDCV"', 'PG p348 (4-30) "Setting resolution"']
-debug: [cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.7 (kind cmu_measure MM 22/26), blueprint v2 2.10 (cf_dispersion), blueprint v2 3.2 (moscap.cf, moscap.ct), blueprint v2 4.2 (moscap Dit, deep depletion)]
-version: 1
 ---
 
 # MOS capacitor C-f and C-t

@@ -4,17 +4,12 @@ title: Gate leakage (Ig-Vg, drain and source at 0 V) — leakage at the operatin
 family: smu
 intent: [gate leakage, Ig, oxide, Ig-Vg]
 recipes: [mosfet.gate_leakage]
-device_types: [nmos, pmos, igzo_tft, fefet]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/05-reliability-defects.md#gate-leakage-and-tddb-safe-envelope, knowledge/06-analysis-extraction.md#leakage-at-bias, knowledge/03-probe-station-wiring.md#guard-for-low-current, knowledge/03-probe-station-wiring.md#asu-and-the-1-pa-range, knowledge/05-reliability-defects.md#oxide-traps-silc-and-charge-trapping]
 manual: [PG p568-569 (4-250) "WV", PG p564 (4-246) "WT", PG p552 (4-234) "WM", PG p505 (4-187) "SAP", PG p337 (4-19) "1 pA limited auto"]
-debug: [compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault]
 sources: [blueprint 6.4, "deck slide 14 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251001_*.csv]
-version: 1
 ---
 
 # Gate leakage

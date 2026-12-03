@@ -4,13 +4,8 @@ title: <one-line symptom>
 status: draft
 reviewed_by: null
 runbook: <runbook id | new>
-origin: observed
-backend: <sim | visa | none>
-station: <station profile name, or "unknown">
-device: <device type>
+backend: <sim | visa>
 runs: [<run_id>]
-sources: [<run notes>]
-reproduction: null
 open_questions: 0
 ---
 
@@ -18,40 +13,10 @@ open_questions: 0
 
 ## Symptom
 
-What looked wrong; then [the runbook](../runbooks/noisy-data.md#symptom) it updates.
+## Data
 
-## Observed data and status codes
+## Checks
 
-Run ids, status codes, values.
-
-## Physical checks
-
-Questions and answers.
-
-## Instrument checks
-
-Findings.
-
-## DUT hypotheses
-
-Hypotheses.
-
-## Resolution
-
-Outcome.
-
-## Reproducible
-
-Yes or no.
-
-## Proposed follow-up
-
-Runbook change.
-
-## Simulator reproduction (SIMULATED)
-
-The cause has no simulator model, or one run of the reproduction.
+## Result
 
 ## Open questions for the owner
-
-Numbered questions only the human can answer.

@@ -4,17 +4,12 @@ title: FeFET switching kinetics — amplitude x width grid or ISPP of gate pulse
 family: nvm
 intent: [FeFET, switching kinetics, switching time, NLS, nucleation limited switching, pulse amplitude width map, ISPP, incremental step pulse, tau0, Merz law]
 recipes: [fefet.switching_kinetics]
-device_types: [fefet]
-modules: [HVSPGU, HRSMU, MPSMU, GNDU]
-routes: [selector_16440a:pgu, selector_16440a:smu]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#pulse-switching-kinetics, knowledge/06b-analysis-time-pulse.md#switching-kinetics, knowledge/09-pulse-spgu-selector.md#program-and-read, knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [PG p433 (4-115) "ERSSP", PG p507 (4-189) "SER", PG p512 (4-194) "SPRM", PG p146 (2-58) "3-level", PG p142 (2-54) "SPST"]
-debug: [spgu-pulse-no-effect, spgu-selector-state, spgu-load-mismatch, compliance-hit, noisy-data, cleanup-failed-fault]
 sources: [blueprint v2 2.7 pulse_read, blueprint v2 2.10 nvm.py, blueprint v2 3.3, blueprint v2 4.2 ferro, "NLS model form after Tagantsev et al., Phys. Rev. B 66, 214109 (2002), not page-checked (TODO(cite))"]
-version: 1
 ---
 
 # FeFET switching kinetics (amplitude x width grid, ISPP)

@@ -4,17 +4,12 @@ title: HV-SPGU pulse train and ALWG waveform on a gate — bounded output, SER l
 family: spgu
 intent: [SPGU pulse, pulse train, gate pulses, program pulse, erase pulse, ALWG, arbitrary waveform, SER, load impedance, 3-level pulse]
 recipes: [spgu.pulse_train, spgu.alwg_sequence]
-device_types: [fefet, nmos, pmos, fecap, capacitor]
-modules: [HVSPGU]
-routes: [selector_16440a:pgu]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/09-pulse-spgu-selector.md#pg-pulse-trains, knowledge/09-pulse-spgu-selector.md#alwg-waveforms, knowledge/09-pulse-spgu-selector.md#running-a-train, knowledge/09-pulse-spgu-selector.md#guard-and-rules, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [PG p507 (4-189) "SER", PG p512 (4-194) "SPRM", PG p142 (2-54) "SPST", PG p146 (2-58) "3-level", PG p149 (2-61) "ALWG", PG p433 (4-115) "ERSSP"]
-debug: [spgu-pulse-no-effect, spgu-load-mismatch, spgu-selector-state, cleanup-failed-fault, async-run-interrupted]
 sources: [blueprint v2 2.7 spgu_pulse, blueprint v2 2.8 R-PULSE-01..03 and R-SPGU-01, blueprint v2 3.3, lwp SPGU_pulse.m and test_SPGU.m]
-version: 1
 ---
 
 # HV-SPGU pulse train and ALWG waveform

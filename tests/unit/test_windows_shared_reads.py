@@ -77,6 +77,7 @@ from b1500_test_agent.transport.sim.state import (
     sim_state_file,
 )
 from tests.support.analysis_data import RUN_ID, T0, idvg_table, plan_record, write_run
+from tests.support.clock import FakeClock
 from tests.support.cmu_correction import corr
 from tests.support.ledger import sample_entry
 
@@ -349,9 +350,12 @@ def test_windows_reader_past_the_budget_treats_the_file_as_unreadable(name: str,
     case = CASES[name](tmp_path, request)
     monkeypatch.setattr(fsio, "_WINDOWS", True)
     monkeypatch.setattr(fsio, "RETRY_BUDGET_S", SHORT_BUDGET_S)
+    clock = FakeClock()  # virtual time: the retry count no longer depends on how fast the machine is (CI 47058218007)
+    monkeypatch.setattr(fsio, "time", clock)
     calls = refuse_opens(monkeypatch, case.target, None)
     case.unreadable(case.read)
     assert len(calls) > 2  # retried before it gave up
+    assert sum(clock.sleeps) == pytest.approx(SHORT_BUDGET_S)  # ... for exactly the budget
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

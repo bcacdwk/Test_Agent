@@ -26,21 +26,7 @@ import pytest
 
 from b1500_test_agent import fsio
 from b1500_test_agent.session import AbortFile
-
-
-class FakeClock:
-    """Stand-in for ``fsio.time``: ``sleep`` advances ``monotonic`` at once and is recorded."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-        self.sleeps: list[float] = []
-
-    def monotonic(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.sleeps.append(seconds)
-        self.now += seconds
+from tests.support.clock import FakeClock
 
 
 @pytest.fixture

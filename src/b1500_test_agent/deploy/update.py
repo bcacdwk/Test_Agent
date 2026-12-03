@@ -483,11 +483,11 @@ def _environment(ctx: UpdateContext, rec: _Record, pulled: _Pulled, *, check: bo
 
 def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessName]:
     """Check and repair the generated configs; returns the harnesses that have one."""
-    generated: list[HarnessName] = [n for n, t in harness.TARGETS.items() if (ctx.repo / t.output).is_file()]
+    generated: list[HarnessName] = [n for n, p in PROFILES.items() if (ctx.repo / p.generated_config).is_file()]
     for name in HARNESSES:
         if name not in generated and ctx.which(PROFILES[name].executable) is not None and generated:
             rec.note(f"{PROFILES[name].label} is installed but not wired in this clone: `uv run b1500 harness init "
-                     f"{harness.TARGETS[name].init_flag}` if you use it")
+                     f"{PROFILES[name].init_flag}` if you use it")
     if not generated:
         rec.action("wiring", "no harness is wired in this clone: `uv run b1500 harness init --codex` (and "
                              "`--claude` for Claude Code), then run `uv run b1500 update` again")
@@ -495,7 +495,7 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
         return generated
     repaired: list[str] = []
     for name in generated:
-        target = harness.TARGETS[name]
+        target = PROFILES[name]
         found = harness.check(ctx.repo, [name])
         if found.ok:
             continue
@@ -506,12 +506,12 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
         harness.init(ctx.repo, [name])
         again = harness.check(ctx.repo, [name])
         if again.ok:
-            repaired.append(target.output)
+            repaired.append(target.generated_config)
             continue
         more = f" (+{len(again.problems) - 1} more: `uv run b1500 harness init {target.init_flag} --check`)" \
             if len(again.problems) > 1 else ""
         rec.action("wiring", f"{again.problems[0]}{more}")
-    outputs = ", ".join(harness.TARGETS[n].output for n in generated)
+    outputs = ", ".join(PROFILES[n].generated_config for n in generated)
     rec.step("wiring", f"{outputs} checked" + (f"; re-rendered {', '.join(repaired)}" if repaired else ""),
              changed=bool(repaired))
     return generated
@@ -853,7 +853,7 @@ def _servers(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], bac
     smoke = ctx.smoke or default_smoke
     started = []
     for name in generated:
-        rel = harness.TARGETS[name].output
+        rel = PROFILES[name].generated_config
         ok, detail = smoke(ctx.repo / rel, backend)
         if ok:
             started.append(f"{rel} {detail}")
@@ -936,12 +936,12 @@ def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, bac
         else:
             run("execpolicy", name, lambda rec, parts, exe=exe: _execpolicy(ctx, rec, exe, parts))
         run("trusted", name, lambda rec, parts, one=one: _trusted(ctx, rec, one, parts))
-        target = harness.TARGETS[name]
-        if (ctx.repo / target.output).is_file():
+        target = PROFILES[name]
+        if (ctx.repo / target.generated_config).is_file():
             run("server", name, lambda rec, parts, name=name: _servers(ctx, rec, [name], backend, parts))
         else:
             run("server", name, lambda rec, parts, target=target: rec.action(
-                "checks", f"{target.output} is missing: `uv run b1500 harness init {target.init_flag}`"))
+                "checks", f"{target.generated_config} is missing: `uv run b1500 harness init {target.init_flag}`"))
     run("doctor", None, lambda rec, parts: _doctor(ctx, rec, parts))
     return found
 

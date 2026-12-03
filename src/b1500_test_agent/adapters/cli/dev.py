@@ -17,7 +17,7 @@ import typer
 
 from b1500_test_agent.adapters.cli.core import JsonOption
 from b1500_test_agent.deploy import harness, mcp_smoke, sync_harness, update
-from b1500_test_agent.deploy.harness_versions import HARNESSES
+from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES
 from b1500_test_agent.devtools import budget, cases, coverage, gate, harness_qualify, recipe_check
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
@@ -220,10 +220,10 @@ def mcp_smoke_command(
     with tempfile.TemporaryDirectory(prefix="b1500-smoke-config-") as scratch:
         try:
             if config is None:
-                target = harness.TARGETS["claude"]
-                config = Path(scratch) / Path(target.output).name
-                config.write_text(harness.render(target, (repo_root / target.template).read_text(encoding="utf-8"),
-                                                 repo_root), encoding="utf-8")
+                profile = PROFILES["claude"]
+                config = Path(scratch) / Path(profile.generated_config).name
+                template = (repo_root / profile.config_template).read_text(encoding="utf-8")
+                config.write_text(harness.render(profile, template, repo_root), encoding="utf-8")
             launch = mcp_smoke.load_launch(config, server)
         except mcp_smoke.SmokeConfigError as exc:
             typer.echo(f"error: {exc}", err=True)

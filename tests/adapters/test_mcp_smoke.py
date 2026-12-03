@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import harness, mcp_smoke
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.service import TOOL_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,9 +21,9 @@ needs_uv = pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on P
 
 def rendered(tmp_path: Path, name: harness.HarnessName) -> Path:
     """The real clone's config of ``name`` rendered into ``tmp_path`` (the repository itself is not touched)."""
-    target = harness.TARGETS[name]
-    text = harness.render(target, (ROOT / target.template).read_text(encoding="utf-8"), ROOT)
-    path = tmp_path / Path(target.output).name
+    profile = PROFILES[name]
+    text = harness.render(profile, (ROOT / profile.config_template).read_text(encoding="utf-8"), ROOT)
+    path = tmp_path / Path(profile.generated_config).name
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -76,7 +77,6 @@ def test_a_server_that_cannot_start_is_a_finding_not_a_crash(tmp_path: Path) -> 
 @needs_uv
 @pytest.mark.parametrize("name", ["codex", "claude"])
 def test_smoke_against_the_rendered_configs(tmp_path: Path, name: harness.HarnessName) -> None:
-    """The AC: started exactly as configured, the server lists the ten tools and reports backend sim."""
     data = tmp_path / "data"
     report = mcp_smoke.run_smoke(mcp_smoke.load_launch(rendered(tmp_path, name)), data_dir=data)
     assert report.ok, mcp_smoke.format_report(report)

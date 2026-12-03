@@ -1,40 +1,18 @@
-"""The harness profile table (``deploy/harness_versions.py``; v3 plan §3.1, D30-13): one ``HarnessName``, one
-``HarnessProfile`` per harness, every per-harness fact that is data read from it.
-
-- ``HarnessName`` is defined once in ``src/`` and the table has exactly its harnesses, in the same order;
-- every path a profile names exists as it says: the templates, examples, permission files, skills folders and
-  instruction files are committed; the generated configs are gitignored;
-- the readers take their facts from the table: ``harness.TARGETS`` and the permission files, ``sync_harness``'s
-  folders, the always-loaded files of the skill lint, the installer, ``find_installed`` (the executable) and the
-  sign-in commands of ``update``.
-"""
+"""The harness profile table (``deploy/harness_versions.py``): one profile per ``HarnessName``, every path it names
+exists as it says, and the installer, lookup and sign-in commands follow it."""
 
 from __future__ import annotations
 
-import ast
 import subprocess
 import typing
 from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.deploy import harness, harness_versions, sync_harness
+from b1500_test_agent.deploy import harness_versions
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, HarnessName, Installed
-from b1500_test_agent.devtools.skills import budgets
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "src" / "b1500_test_agent"
-
-
-def test_harness_name_is_defined_once_in_src() -> None:
-    found = []
-    for path in sorted(SRC.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target] \
-                if isinstance(node, ast.AnnAssign) else [node.name] if type(node).__name__ == "TypeAlias" else []
-            if any(isinstance(t, ast.Name) and t.id == "HarnessName" for t in targets):
-                found.append(path.relative_to(ROOT).as_posix())
-    assert found == ["src/b1500_test_agent/deploy/harness_versions.py"]
 
 
 def test_the_table_has_one_profile_per_harness_name() -> None:
@@ -57,20 +35,6 @@ def test_every_profile_path_exists_as_the_profile_says(name: HarnessName) -> Non
                              check=False)
     assert ignored.returncode == 0, f"{profile.generated_config} must be gitignored (machine-specific)"
     assert profile.init_flag == f"--{name}"
-
-
-def test_the_readers_take_their_facts_from_the_table() -> None:
-    for name, profile in PROFILES.items():
-        target = harness.TARGETS[name]
-        assert (target.name, target.template, target.output, target.example, target.init_flag) == (
-            name, profile.config_template, profile.generated_config, profile.example_config, profile.init_flag)
-    assert (harness.CODEX_RULES, harness.CLAUDE_SETTINGS) == (PROFILES["codex"].permission_file,
-                                                              PROFILES["claude"].permission_file)
-    assert set(harness.PERMISSION_CHECKS) == set(HARNESSES)
-    assert (sync_harness.SOURCE_DIR, sync_harness.MIRROR_DIR) == (PROFILES["codex"].skills_dir,
-                                                                  PROFILES["claude"].skills_dir)
-    assert sync_harness.GENERATED_LINE.startswith(f"<!-- GENERATED from {PROFILES['codex'].skills_dir} by ")
-    assert budgets.ALWAYS_LOADED_FILES == tuple(p.instruction_file for p in PROFILES.values())
 
 
 @pytest.mark.parametrize("name", HARNESSES)

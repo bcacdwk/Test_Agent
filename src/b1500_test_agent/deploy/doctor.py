@@ -558,17 +558,17 @@ def check_clone_files(repo_root: Path, *, lab: bool) -> DoctorCheck:
 
 
 def check_harness_files(repo_root: Path) -> DoctorCheck:
-    """Committed harness files wired per blueprint 5.4; generated configs free of drift on one entry point."""
-    _, problems = harness.committed_problems(repo_root, harness.TARGETS)
-    generated = [t for t in harness.TARGETS.values() if (repo_root / t.output).is_file()]
-    for target in generated:
-        problems += harness.rendered_problems(repo_root, target)
+    """Committed harness files wired; generated configs free of drift on one entry point."""
+    _, problems = harness.committed_problems(repo_root, HARNESSES)
+    generated = [p for p in PROFILES.values() if (repo_root / p.generated_config).is_file()]
+    for profile in generated:
+        problems += harness.rendered_problems(repo_root, profile)
     if problems:
         more = f" (+{len(problems) - 3} more; b1500 harness init --codex --claude --check)" if len(problems) > 3 else ""
         return _check("harness files", "FAIL", "; ".join(problems[:3]) + more)
     modes = {"codex": f"{harness.CONFIRM_TOOL} prompt", "claude": f"{harness.CONFIRM_TOOL} ask"}
-    parts = [f"{t.name}: {t.output} ({modes[t.name]})" if t in generated else f"{t.name}: not generated"
-             for t in harness.TARGETS.values()]
+    parts = [f"{p.name}: {p.generated_config} ({modes[p.name]})" if p in generated else f"{p.name}: not generated"
+             for p in PROFILES.values()]
     launch = harness.expected_launch("<clone>")
     entry = f"{launch.command} {' '.join(launch.args)} -> {harness.ENTRY_POINT_TARGET}"
     detail = "; ".join(parts) + f"; entry point {entry}"

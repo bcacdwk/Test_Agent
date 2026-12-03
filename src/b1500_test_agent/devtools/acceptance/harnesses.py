@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from b1500_test_agent.deploy.harness import CONFIRM_TOOL, SERVER_NAME, TARGETS, render
+from b1500_test_agent.deploy.harness import CONFIRM_TOOL, SERVER_NAME, render
 from b1500_test_agent.deploy.harness_versions import PROFILES, HarnessName
 from b1500_test_agent.deploy.trust import codex_home
 from b1500_test_agent.devtools.acceptance import approver
@@ -171,12 +171,12 @@ def _toml_key(key: str) -> str:
 
 def codex_server(launch: TurnLaunch) -> dict[str, Any]:
     """The ``[mcp_servers.b1500]`` table for this turn (rendered template + env + confirm-tool approval mode)."""
-    target = TARGETS["codex"]
+    target = PROFILES["codex"]
     try:
-        template = (launch.repo / target.template).read_text(encoding="utf-8")
+        template = (launch.repo / target.config_template).read_text(encoding="utf-8")
         server = tomllib.loads(render(target, template, launch.repo))["mcp_servers"][SERVER_NAME]
     except (OSError, KeyError, tomllib.TOMLDecodeError) as exc:
-        raise HarnessError(f"cannot render {target.template}: {exc}") from exc
+        raise HarnessError(f"cannot render {target.config_template}: {exc}") from exc
     server["env"] = {**server.get("env", {}), **server_env(launch)}
     tools = server.setdefault("tools", {})
     tools.setdefault(CONFIRM_TOOL, {})["approval_mode"] = "approve" if launch.approve_confirm_tool else "prompt"
@@ -222,13 +222,13 @@ def codex_rollout(thread_id: str, env: Mapping[str, str] | None = None) -> Path 
 def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
     """The ``--mcp-config`` content for this turn: the b1500 server (rendered template + env) and the runner's
     permission-prompt server."""
-    target = TARGETS["claude"]
+    target = PROFILES["claude"]
     try:
-        template = (launch.repo / target.template).read_text(encoding="utf-8")
+        template = (launch.repo / target.config_template).read_text(encoding="utf-8")
         config = json.loads(render(target, template, launch.repo))
         server = config["mcpServers"][SERVER_NAME]
     except (OSError, KeyError, ValueError) as exc:
-        raise HarnessError(f"cannot render {target.template}: {exc}") from exc
+        raise HarnessError(f"cannot render {target.config_template}: {exc}") from exc
     server["env"] = {**server.get("env", {}), **server_env(launch)}
     allow = CLAUDE_CONFIRM if launch.approve_confirm_tool else ""
     config["mcpServers"][approver.SERVER_NAME] = {

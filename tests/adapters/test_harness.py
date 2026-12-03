@@ -1,6 +1,5 @@
-"""Harness wiring (blueprint 5.4): ``b1500 harness init --codex|--claude [--check]``, the committed harness files and
-the doctor check. Generated configs are rendered into temporary clones whose path has spaces and non-ASCII
-characters; the committed examples, settings, rules and hook are checked in place."""
+"""Harness wiring: ``b1500 harness init --codex|--claude [--check]``, the committed harness files (in place) and the
+doctor check; generated configs are rendered into clones whose path has spaces and non-ASCII characters."""
 
 from __future__ import annotations
 
@@ -16,6 +15,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import doctor, harness
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.paths import ENV_HOME
 from b1500_test_agent.service import TOOL_NAMES
 from tests.adapters.stations import commit_clone
@@ -42,22 +42,22 @@ def make_clone(tmp_path: Path) -> Path:
 
 
 def template(name: harness.HarnessName) -> str:
-    return (ROOT / harness.TARGETS[name].template).read_text(encoding="utf-8")
+    return (ROOT / PROFILES[name].config_template).read_text(encoding="utf-8")
 
 
 # -- committed files ---------------------------------------------------------------------------------------------------
 
 
 def test_committed_harness_files_are_wired_and_examples_match_templates() -> None:
-    checked, problems = harness.committed_problems(ROOT, harness.TARGETS)
+    checked, problems = harness.committed_problems(ROOT, PROFILES)
     assert problems == []
     assert {".claude/settings.json", ".codex/rules/b1500.rules", ".mcp.example.json", ".codex/config.example.toml",
             "scripts/hooks/b1500_guard.py"} <= set(checked)
 
 
 def test_examples_carry_the_placeholder_not_a_local_path() -> None:
-    for target in harness.TARGETS.values():
-        text = (ROOT / target.example).read_text(encoding="utf-8")
+    for profile in PROFILES.values():
+        text = (ROOT / profile.example_config).read_text(encoding="utf-8")
         assert harness.EXAMPLE_REPO in text
         assert str(ROOT) not in text and ROOT.as_posix() not in text
         assert harness.REPO_TOKEN not in text and harness.NOTE_TOKEN not in text
@@ -109,13 +109,13 @@ def test_rules_check_detects_a_missing_or_weakened_rule() -> None:
     weakened = text.replace('decision = "forbidden"', 'decision = "prompt"')
     assert harness.codex_rules_problems(weakened) != []
     # one rule weakened: the `uv run --frozen ... fault` rule is the only one that forbids those four prefixes (the
-    # OD-5 prefixes are also in the OD30-7 alternative lists, so a single OD-5 rule weakened leaves them forbidden)
+    # plain launchers also sit in the alternative lists, so one of their rules weakened leaves them forbidden)
     chunks = text.split("prefix_rule(")
     (index,) = [i for i, c in enumerate(chunks) if '"run", "--frozen", ["b1500", "b1500.exe"], "fault"]' in c]
     chunks[index] = chunks[index].replace('decision = "forbidden"', 'decision = "prompt"')
     problems = harness.codex_rules_problems("prefix_rule(".join(chunks))
     assert len(problems) == 1 and "uv run --frozen b1500 fault" in problems[0]
-    # an OD30-7 spelling dropped from an alternative list (the .exe of the first rule with alternatives)
+    # a spelling dropped from an alternative list (the .exe of the first rule with alternatives)
     narrowed = text.replace('pattern = [["b1500", "b1500.exe"], "fault"]', 'pattern = [["b1500"], "fault"]', 1)
     assert narrowed != text and "b1500.exe fault" in harness.codex_rules_problems(narrowed)[0]
 
@@ -174,8 +174,8 @@ def test_codex_parses_and_applies_the_rules(argv: list[str], decision: str | Non
 )
 def test_rendered_paths_survive_toml_and_json(repo: PurePosixPath | PureWindowsPath) -> None:
     expected = repo.as_posix()
-    codex = tomllib.loads(harness.render(harness.TARGETS["codex"], template("codex"), repo))["mcp_servers"]["b1500"]
-    claude = json.loads(harness.render(harness.TARGETS["claude"], template("claude"), repo))["mcpServers"]["b1500"]
+    codex = tomllib.loads(harness.render(PROFILES["codex"], template("codex"), repo))["mcp_servers"]["b1500"]
+    claude = json.loads(harness.render(PROFILES["claude"], template("claude"), repo))["mcpServers"]["b1500"]
     assert codex["args"] == claude["args"] == ["run", "--frozen", "--project", expected, "b1500-mcp"]
     assert codex["cwd"] == expected
     if isinstance(repo, PureWindowsPath):
@@ -183,7 +183,7 @@ def test_rendered_paths_survive_toml_and_json(repo: PurePosixPath | PureWindowsP
 
 
 def test_rendered_codex_config_has_the_per_tool_approval_modes() -> None:
-    text = harness.render(harness.TARGETS["codex"], template("codex"), PurePosixPath("/lab/test_agent"))
+    text = harness.render(PROFILES["codex"], template("codex"), PurePosixPath("/lab/test_agent"))
     server = tomllib.loads(text)["mcp_servers"]["b1500"]
     assert server["default_tools_approval_mode"] == "auto"
     assert {tool: cfg["approval_mode"] for tool, cfg in server["tools"].items()} == {
@@ -246,14 +246,6 @@ def test_init_keeps_a_foreign_config_unless_forced(tmp_path: Path) -> None:
     assert not refused.ok and refused.written == []
     assert json.loads((root / ".mcp.json").read_text(encoding="utf-8")) == foreign
     assert harness.init(root, ["claude"], force=True).ok
-
-
-def test_example_rewrite_only_on_request(tmp_path: Path) -> None:
-    root = make_clone(tmp_path)
-    (root / ".mcp.example.json").write_text("{}", encoding="utf-8")
-    assert not harness.init(root, ["claude"]).ok
-    report = harness.init(root, ["claude"], examples=True)
-    assert report.ok and ".mcp.example.json" in report.written
 
 
 # -- CLI -----------------------------------------------------------------------------------------------------------

@@ -1,30 +1,13 @@
-"""Harness wiring (blueprint 5.4): render the Codex and Claude Code MCP configs and check every harness file.
+"""Harness wiring: render the Codex and Claude Code MCP configs and check every harness file.
 
-The templates in ``config/harness/`` are the single source of the two machine-specific, gitignored configs (the
-paths are the harness profiles' of ``harness_versions.PROFILES``; ``TARGETS`` is their view here):
-
-- ``codex``: ``config/harness/codex.config.toml`` → ``.codex/config.toml`` (example ``.codex/config.example.toml``);
-- ``claude``: ``config/harness/mcp.json`` → ``.mcp.json`` (example ``.mcp.example.json``).
-
-``b1500 harness init --codex|--claude`` replaces ``{{REPO}}`` with the clone's absolute path (POSIX separators, so
-``C:/lab/test_agent`` on Windows, escaped as a JSON/TOML basic string) and ``{{NOTE}}`` with a generated-file note.
-The committed examples are the same templates rendered with the placeholder ``<ABS_REPO>``.
-
-The committed, path-free harness files are checked for their wiring, not rendered: ``.claude/settings.json`` (allow
-exactly the nine other ``mcp__b1500__*`` tools plus the read-only ``uv run b1500 manual search|page|toc|status`` and
-``bringup status|propose-station|capture|record`` commands of OD-5 (its ``manual *`` narrowed by OD30-7), the three
-step-ledger commands ``uv run b1500 bringup next|done|check`` of OD21-6 and the four exact read-only ``uv run b1500
-doctor`` checks of the owner decision of 2026-11-27, ``ask`` exactly ``run_confirmed_plan``, the deny rules incl.
-``config init|adopt`` and the OD30-7 lines, the ``PreToolUse`` guard hook run by ``python -I -B -S``),
-``.codex/rules/b1500.rules`` (``forbidden`` for ``fault``, ``run --confirm``, ``config init`` and ``config adopt``
-after every launcher spelling of ``LAUNCHERS``: ``b1500`` and ``uv run b1500`` of OD-5, the ``.exe``, ``uv run
---frozen`` and ``env`` spellings of OD30-7) and ``scripts/hooks/b1500_guard.py``: byte for byte the committed hook
-(``git show HEAD:scripts/hooks/b1500_guard.py``, line ends aside) and alone in ``scripts/hooks/`` (``hook_problems``:
-a file planted beside it, a changed hook). The OD-5 lines are the owner-authorized change set of
-``docs/deployment-windows.md`` "Harness permissions" (WP6.1); the OD21-6 lines were applied the same way at WP21.5
-(v2.1 plan §9), the doctor lines at WP21.9 and the OD30-7 lines (plan-v3 §8) before WP30.25.
-``check`` reports drift between templates and rendered files and every wiring problem; ``doctor`` and ``update`` reuse
-it.
+``b1500 harness init --codex|--claude`` renders the template of each profile (``harness_versions.PROFILES``:
+``config/harness/codex.config.toml`` → ``.codex/config.toml``, ``config/harness/mcp.json`` → ``.mcp.json``, both
+gitignored) with the clone's absolute path (POSIX separators, JSON/TOML-escaped); the committed examples are the same
+templates rendered with ``<ABS_REPO>``. The committed, path-free files are checked for their wiring:
+``.claude/settings.json`` (allow exactly the nine other tools plus ``CLAUDE_ALLOW_COMMANDS``, ask exactly
+``run_confirmed_plan``, deny at least ``CLAUDE_DENY``, the guard hook run by ``python -I -B -S``),
+``.codex/rules/b1500.rules`` (every ``FORBIDDEN_PREFIXES`` forbidden) and the guard hook (byte for byte the committed
+one, alone in ``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files.
 """
 
 from __future__ import annotations
@@ -36,13 +19,12 @@ import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from b1500_test_agent.deploy.harness_versions import PROFILES, HarnessName
+from b1500_test_agent.deploy.harness_versions import PROFILES, HarnessName, HarnessProfile
 from b1500_test_agent.service import TOOL_NAMES
 
 SERVER_NAME = "b1500"
@@ -58,91 +40,50 @@ CODEX_RULES = PROFILES["codex"].permission_file
 GUARD_HOOK = "scripts/hooks/b1500_guard.py"
 HOOK_DIR = "scripts/hooks"
 HOOK_PYTHON_FLAGS = ("-I", "-B", "-S")
-"""The interpreter flags the guard hook runs with (OD30-7 (1)): ``-I`` isolated (the script's folder, the user site
-and ``PYTHON*`` variables are ignored, so a file beside the hook cannot shadow the standard library), ``-B`` no
+"""The guard hook's interpreter flags: isolated (a file beside the hook cannot shadow the standard library), no
 bytecode written."""
 GIT_TIMEOUT_S = 30.0
 CONFIRM_TOOL = "run_confirmed_plan"
 
 CODEX_DEFAULT_MODE = "auto"
 CODEX_TOOL_MODES: dict[str, str] = {"run_plan": "approve", CONFIRM_TOOL: "prompt", "safe_shutdown": "approve"}
-CLAUDE_ALLOW_MANUAL = frozenset({
+CLAUDE_ALLOW_COMMANDS = frozenset({
     "Bash(uv run b1500 manual search *)", "Bash(uv run b1500 manual page *)", "Bash(uv run b1500 manual toc*)",
     "Bash(uv run b1500 manual status*)",
-})  # fmt: skip
-"""The read-only manual queries: OD-5's ``Bash(uv run b1500 manual *)`` narrowed by owner decision OD30-7 (3), because
-it also allowed ``manual build``, which rewrites the committed corpus the agent cites."""
-CLAUDE_ALLOW_OD5 = CLAUDE_ALLOW_MANUAL | frozenset({
     "Bash(uv run b1500 bringup status*)", "Bash(uv run b1500 bringup propose-station*)",
     "Bash(uv run b1500 bringup capture*)", "Bash(uv run b1500 bringup record*)",
-})  # fmt: skip
-"""Read-only CLI commands Claude Code may run without asking (owner decision OD-5, applied once at WP6.1 as written
-in ``docs/deployment-windows.md`` "Harness permissions"; the manual queries as OD30-7 narrowed them)."""
-CLAUDE_ALLOW_OD21_6 = frozenset({
     "Bash(uv run b1500 bringup next*)", "Bash(uv run b1500 bringup done*)", "Bash(uv run b1500 bringup check*)",
-})  # fmt: skip
-"""The step-ledger commands (owner decision OD21-6, v2.1 plan §9, applied once at WP21.5): read-only on the
-instrument; ``done`` appends to the CLI-written ledger under ``data/state/bringup/``."""
-CLAUDE_ALLOW_DOCTOR = frozenset({
     "Bash(uv run b1500 doctor)", "Bash(uv run b1500 doctor --json)", "Bash(uv run b1500 doctor --probe)",
     "Bash(uv run b1500 doctor --probe --json)",
 })  # fmt: skip
-"""The read-only installation check and instrument probe, exact lines without a wildcard (owner decision 2026-11-27,
-applied once at WP21.9): ``doctor`` reads the installation and the configuration, ``doctor --probe`` sends queries
-only and writes its raw answers under ``work/bringup/``. ``--wgfmu-session`` (it opens the WGFMU library's session)
-and every other option still ask."""
-CLAUDE_ALLOW_COMMANDS = CLAUDE_ALLOW_OD5 | CLAUDE_ALLOW_OD21_6 | CLAUDE_ALLOW_DOCTOR
-"""Every CLI command Claude Code may run without asking."""
+"""CLI commands Claude Code runs without asking: read-only on the instrument (``done`` appends to the CLI-written
+step ledger). ``manual build``, ``doctor --wgfmu-session`` and every other option still ask."""
 CLAUDE_ALLOW = (frozenset(f"mcp__{SERVER_NAME}__{tool}" for tool in TOOL_NAMES if tool != CONFIRM_TOOL)
                 | CLAUDE_ALLOW_COMMANDS)
 CLAUDE_ASK = frozenset({f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"})
-CLAUDE_DENY_OD30_7 = frozenset({
-    "Edit(scripts/hooks/**)", "Edit(validation/hw/**)", "Edit(tests/fixtures/hw/**)",
-    "Bash(b1500 bringup check --repair-tail*)", "Bash(uv run b1500 bringup check --repair-tail*)",
-})  # fmt: skip
-"""Owner decision OD30-7 (2), (4): no agent edits the guard hook's folder, the reviewed hardware records or the
-hardware fixtures (the human's evidence), and the human-only repair of a torn bring-up ledger tail is denied."""
 CLAUDE_DENY = frozenset({
     "Bash(b1500 fault *)", "Bash(uv run b1500 fault *)", "Bash(b1500 run --confirm *)",
     "Bash(uv run b1500 run --confirm *)", "Bash(b1500 config init*)", "Bash(uv run b1500 config init*)",
     "Bash(b1500 config adopt*)", "Bash(uv run b1500 config adopt*)", "Edit(config/local/**)", "Edit(data/**)",
-    "Edit(.claude/settings*.json)", "Edit(.codex/**)",
-}) | CLAUDE_DENY_OD30_7  # fmt: skip
+    "Edit(.claude/settings*.json)", "Edit(.codex/**)", "Edit(scripts/hooks/**)", "Edit(validation/hw/**)",
+    "Edit(tests/fixtures/hw/**)", "Bash(b1500 bringup check --repair-tail*)",
+    "Bash(uv run b1500 bringup check --repair-tail*)",
+})  # fmt: skip
 HOOK_TOOLS = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
 HUMAN_ONLY_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("fault",), ("run", "--confirm"), ("config", "init"), ("config", "adopt"))
-"""The human-only CLI commands (AGENTS.md rule 4); the CLI itself refuses them without a human terminal."""
-LAUNCHERS_OD5: tuple[tuple[str, ...], ...] = (("b1500",), ("uv", "run", "b1500"))
-LAUNCHERS_OD30_7: tuple[tuple[str, ...], ...] = (
-    ("b1500.exe",), ("uv", "run", "b1500.exe"), ("uv.exe", "run", "b1500"), ("uv.exe", "run", "b1500.exe"),
-    ("uv", "run", "--frozen", "b1500"), ("uv", "run", "--frozen", "b1500.exe"), ("uv.exe", "run", "--frozen", "b1500"),
-    ("uv.exe", "run", "--frozen", "b1500.exe"), ("env", "b1500"), ("env", "b1500.exe"),
+"""The human-only CLI commands; the CLI itself refuses them without a human terminal."""
+LAUNCHERS: tuple[tuple[str, ...], ...] = (
+    ("b1500",), ("uv", "run", "b1500"), ("b1500.exe",), ("uv", "run", "b1500.exe"), ("uv.exe", "run", "b1500"),
+    ("uv.exe", "run", "b1500.exe"), ("uv", "run", "--frozen", "b1500"), ("uv", "run", "--frozen", "b1500.exe"),
+    ("uv.exe", "run", "--frozen", "b1500"), ("uv.exe", "run", "--frozen", "b1500.exe"), ("env", "b1500"),
+    ("env", "b1500.exe"),
 )  # fmt: skip
-"""The other spellings of OD30-7 (6) a prefix rule can name: the Windows ``.exe`` names, ``uv run --frozen`` (the
-project's own launch form) and ``env``. Spellings with a variable word in between (``uv run --project DIR``, ``env
-VAR=x``) cannot be prefixes: the CLI's terminal check (``update.human_terminal_refusal``) stops those."""
-LAUNCHERS = LAUNCHERS_OD5 + LAUNCHERS_OD30_7
+"""The launcher spellings a prefix rule can name. Spellings with a variable word in between (``uv run --project
+DIR``, ``env VAR=x``) cannot be prefixes: the CLI's terminal check (``update.human_terminal_refusal``) stops those."""
 FORBIDDEN_PREFIXES: tuple[tuple[str, ...], ...] = tuple(
     launcher + command for launcher in LAUNCHERS for command in HUMAN_ONLY_COMMANDS)
-"""Every argv prefix ``.codex/rules/b1500.rules`` must forbid (``codex_rules_problems``; ``update`` asks ``codex
-execpolicy check`` about each)."""
-
-
-@dataclass(frozen=True)
-class HarnessTarget:
-    """One generated harness config: its template, gitignored output and committed example (repo-relative)."""
-
-    name: HarnessName
-    template: str
-    output: str
-    example: str
-    init_flag: str
-
-
-TARGETS: dict[HarnessName, HarnessTarget] = {
-    name: HarnessTarget(name, p.config_template, p.generated_config, p.example_config, p.init_flag)
-    for name, p in PROFILES.items()}
-"""The generated configs, from the harness profiles."""
+"""Every argv prefix ``.codex/rules/b1500.rules`` must forbid."""
 
 
 class HarnessReport(BaseModel):
@@ -177,20 +118,13 @@ def escape_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)[1:-1].replace("\x7f", "\\u007f")
 
 
-def generated_note(target: HarnessTarget) -> str:
-    return f"{GENERATED_MARK} {target.init_flag} for this clone; do not edit (re-run it after moving the clone)."
-
-
-def example_note(target: HarnessTarget) -> str:
-    return (f"Example only: uv run b1500 harness init {target.init_flag} writes {target.output} with this clone's "
-            f"path for {EXAMPLE_REPO}.")
-
-
-def render(target: HarnessTarget, template_text: str, repo: PurePath | None) -> str:
+def render(profile: HarnessProfile, template_text: str, repo: PurePath | None) -> str:
     """Render ``template_text`` for the clone at ``repo``; ``None`` renders the committed example."""
     if repo is None:
-        return template_text.replace(NOTE_TOKEN, example_note(target)).replace(REPO_TOKEN, EXAMPLE_REPO)
-    note = generated_note(target)
+        note = (f"Example only: uv run b1500 harness init {profile.init_flag} writes {profile.generated_config} with "
+                f"this clone's path for {EXAMPLE_REPO}.")
+        return template_text.replace(NOTE_TOKEN, note).replace(REPO_TOKEN, EXAMPLE_REPO)
+    note = f"{GENERATED_MARK} {profile.init_flag} for this clone; do not edit (re-run it after moving the clone)."
     return template_text.replace(NOTE_TOKEN, note).replace(REPO_TOKEN, escape_string(repo_path_text(repo)))
 
 
@@ -228,7 +162,7 @@ def _launch_problems(where: str, server: dict[str, Any], repo: str) -> list[str]
 
 
 def codex_config_problems(text: str, repo: str, where: str = ".codex/config.toml") -> list[str]:
-    """Problems of a Codex config: launch, cwd, timeouts and the per-tool approval modes of blueprint 5.4."""
+    """Problems of a Codex config: launch, cwd, timeouts and the per-tool approval modes."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -282,7 +216,7 @@ def _matches(matcher: str, tool: str) -> bool:
 
 
 def claude_settings_problems(text: str, where: str = CLAUDE_SETTINGS) -> list[str]:
-    """Problems of ``.claude/settings.json``: the blueprint 5.4 allow/ask/deny rules and the guard hook."""
+    """Problems of ``.claude/settings.json``: the allow/ask/deny rules and the guard hook."""
     try:
         data = json.loads(text)
     except ValueError as exc:
@@ -317,7 +251,7 @@ def claude_settings_problems(text: str, where: str = CLAUDE_SETTINGS) -> list[st
 
 
 def _isolation_problem(hook: dict[str, Any], where: str) -> str | None:
-    """A guard-hook command that does not run ``python`` with ``HOOK_PYTHON_FLAGS`` before the script (OD30-7 (1))."""
+    """A guard-hook command that does not run ``python`` with ``HOOK_PYTHON_FLAGS`` before the script."""
     args = hook.get("args")
     words = [str(hook.get("command", "")), *(str(a) for a in args)] if isinstance(args, list) \
         else str(hook.get("command", "")).split()
@@ -411,11 +345,8 @@ def _lf(data: bytes) -> bytes:
 
 
 def hook_problems(repo_root: Path) -> list[str]:
-    """Problems of the guard hook's integrity: ``scripts/hooks/b1500_guard.py`` must equal the committed hook (``git
-    show HEAD:``; line ends aside) and ``scripts/hooks/`` must hold nothing else. A file planted beside the hook (a
-    ``json.py`` would shadow the standard library of a hook run without ``-I``) or a changed hook is flagged on the
-    lab PC by ``doctor``, ``harness init --check`` and ``update``; without git or a commit the hook cannot be verified,
-    which is a problem too."""
+    """Problems of the guard hook's integrity: it must equal the committed hook (``git show HEAD:``, line ends aside)
+    and be alone in ``scripts/hooks/``; without git or a commit it cannot be verified, which is a problem too."""
     hook = repo_root / GUARD_HOOK
     if not hook.is_file():
         return [f"{GUARD_HOOK}: missing (git pull)"]
@@ -450,8 +381,8 @@ def entry_point_problems(repo_root: Path) -> list[str]:
     return []
 
 
-def _wiring(target: HarnessTarget, text: str, repo: str, where: str) -> list[str]:
-    check = codex_config_problems if target.name == "codex" else mcp_json_problems
+def _wiring(profile: HarnessProfile, text: str, repo: str, where: str) -> list[str]:
+    check = codex_config_problems if profile.name == "codex" else mcp_json_problems
     return check(text, repo, where)
 
 
@@ -466,20 +397,19 @@ def committed_problems(repo_root: Path, names: Iterable[HarnessName]) -> tuple[l
     checked: list[str] = []
     problems = entry_point_problems(repo_root)
     for name in names:
-        target = TARGETS[name]
-        template = _read(repo_root / target.template)
+        profile = PROFILES[name]
+        template = _read(repo_root / profile.config_template)
         if template is None:
-            problems.append(f"{target.template}: missing (git pull)")
+            problems.append(f"{profile.config_template}: missing (git pull)")
             continue
-        example = _read(repo_root / target.example)
-        checked += [target.template, target.example]
+        example = _read(repo_root / profile.example_config)
+        checked += [profile.config_template, profile.example_config]
         if example is None:
-            problems.append(f"{target.example}: missing (git pull)")
-        elif example != render(target, template, None):
-            problems.append(f"{target.example}: differs from {target.template} (b1500 harness init "
-                            f"{target.init_flag} --examples)")
-        problems += _wiring(target, render(target, template, None), EXAMPLE_REPO, target.template)
-        path, check = PROFILES[name].permission_file, PERMISSION_CHECKS[name]
+            problems.append(f"{profile.example_config}: missing (git pull)")
+        elif example != render(profile, template, None):
+            problems.append(f"{profile.example_config}: differs from {profile.config_template} (b1500 dev regen)")
+        problems += _wiring(profile, render(profile, template, None), EXAMPLE_REPO, profile.config_template)
+        path, check = profile.permission_file, PERMISSION_CHECKS[name]
         text = _read(repo_root / path)
         checked.append(path)
         problems += [f"{path}: missing (git pull)"] if text is None else check(text)
@@ -489,28 +419,27 @@ def committed_problems(repo_root: Path, names: Iterable[HarnessName]) -> tuple[l
     return checked, problems
 
 
-def rendered_problems(repo_root: Path, target: HarnessTarget) -> list[str]:
-    """Drift and wiring problems of the generated config of ``target`` in ``repo_root`` (it must exist)."""
-    template = _read(repo_root / target.template)
-    text = _read(repo_root / target.output)
+def rendered_problems(repo_root: Path, profile: HarnessProfile) -> list[str]:
+    """Drift and wiring problems of the generated config of ``profile`` in ``repo_root``."""
+    template = _read(repo_root / profile.config_template)
+    text = _read(repo_root / profile.generated_config)
     if template is None or text is None:
-        missing = target.template if template is None else target.output
-        hint = "git pull" if template is None else f"b1500 harness init {target.init_flag}"
+        missing = profile.config_template if template is None else profile.generated_config
+        hint = "git pull" if template is None else f"b1500 harness init {profile.init_flag}"
         return [f"{missing}: missing ({hint})"]
-    repo = repo_path_text(repo_root)
-    problems = _wiring(target, text, repo, target.output)
-    if text != render(target, template, repo_root):
-        problems.append(f"{target.output}: differs from {target.template} rendered for this clone (re-run b1500 "
-                        f"harness init {target.init_flag})")
+    problems = _wiring(profile, text, repo_path_text(repo_root), profile.generated_config)
+    if text != render(profile, template, repo_root):
+        problems.append(f"{profile.generated_config}: differs from {profile.config_template} rendered for this clone "
+                        f"(re-run b1500 harness init {profile.init_flag})")
     return problems
 
 
 # -- commands --------------------------------------------------------------------------------------------------------
 
 
-def _owned(target: HarnessTarget, text: str) -> bool:
+def _owned(profile: HarnessProfile, text: str) -> bool:
     """True when an existing output file was written by ``harness init`` (safe to overwrite)."""
-    if target.name == "codex":
+    if profile.name == "codex":
         return GENERATED_MARK in text
     try:
         data = json.loads(text)
@@ -519,33 +448,28 @@ def _owned(target: HarnessTarget, text: str) -> bool:
     return isinstance(data, dict) and set(data) == {"mcpServers"} and set(data["mcpServers"]) == {SERVER_NAME}
 
 
-def init(repo_root: Path, names: Iterable[HarnessName], *, force: bool = False,
-         examples: bool = False) -> HarnessReport:
-    """Render the configs for ``names`` into ``repo_root`` (and, with ``examples``, the committed examples), then
-    check every harness file. An existing output not written by ``harness init`` is kept unless ``force``."""
+def init(repo_root: Path, names: Iterable[HarnessName], *, force: bool = False) -> HarnessReport:
+    """Render the configs for ``names`` into ``repo_root``, then check every harness file. An existing config not
+    written by ``harness init`` is kept unless ``force``."""
     root = repo_root.resolve()
     selected = list(dict.fromkeys(names))
     report = HarnessReport(ok=True, repo_root=repo_path_text(root))
     for name in selected:
-        target = TARGETS[name]
-        template = _read(root / target.template)
+        profile = PROFILES[name]
+        template = _read(root / profile.config_template)
         if template is None:
-            report.problems.append(f"{target.template}: missing (git pull)")
+            report.problems.append(f"{profile.config_template}: missing (git pull)")
             continue
-        outputs = [(target.output, render(target, template, root))]
-        if examples:
-            outputs.append((target.example, render(target, template, None)))
-        for rel, text in outputs:
-            path = root / rel
-            current = _read(path)
-            if current == text:
-                report.unchanged.append(rel)
-            elif current is not None and rel == target.output and not force and not _owned(target, current):
-                report.problems.append(f"{rel}: exists and was not written by b1500 harness init; move it away or "
-                                       "pass --force")
-            else:
-                _write(path, text)
-                report.written.append(rel)
+        rel, text = profile.generated_config, render(profile, template, root)
+        current = _read(root / rel)
+        if current == text:
+            report.unchanged.append(rel)
+        elif current is not None and not force and not _owned(profile, current):
+            report.problems.append(f"{rel}: exists and was not written by b1500 harness init; move it away or pass "
+                                   "--force")
+        else:
+            _write(root / rel, text)
+            report.written.append(rel)
     checked = check(root, selected)
     report.checked = checked.checked
     report.problems += [p for p in checked.problems if p not in report.problems]
@@ -558,17 +482,17 @@ def write_examples(repo_root: Path) -> HarnessReport:
     differs; the machine-specific generated configs are left alone."""
     root = repo_root.resolve()
     report = HarnessReport(ok=True, repo_root=repo_path_text(root))
-    for target in TARGETS.values():
-        template = _read(root / target.template)
+    for profile in PROFILES.values():
+        template = _read(root / profile.config_template)
         if template is None:
-            report.problems.append(f"{target.template}: missing (git pull)")
+            report.problems.append(f"{profile.config_template}: missing (git pull)")
             continue
-        text = render(target, template, None)
-        if _read(root / target.example) == text:
-            report.unchanged.append(target.example)
+        text = render(profile, template, None)
+        if _read(root / profile.example_config) == text:
+            report.unchanged.append(profile.example_config)
         else:
-            _write(root / target.example, text)
-            report.written.append(target.example)
+            _write(root / profile.example_config, text)
+            report.written.append(profile.example_config)
     report.ok = not report.problems
     return report
 
@@ -579,9 +503,8 @@ def check(repo_root: Path, names: Iterable[HarnessName]) -> HarnessReport:
     selected = list(dict.fromkeys(names))
     checked, problems = committed_problems(root, selected)
     for name in selected:
-        target = TARGETS[name]
-        checked.append(target.output)
-        problems += rendered_problems(root, target)
+        checked.append(PROFILES[name].generated_config)
+        problems += rendered_problems(root, PROFILES[name])
     return HarnessReport(ok=not problems, repo_root=repo_path_text(root), checked=checked, problems=problems)
 
 

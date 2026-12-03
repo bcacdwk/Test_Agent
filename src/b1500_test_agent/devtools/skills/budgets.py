@@ -7,9 +7,9 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
-from b1500_test_agent.deploy.budget import TokenCounter, load_counter
 from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.deploy.sync_harness import SKILL_FILE, SOURCE_DIR, normalize_text, source_skills
+from b1500_test_agent.devtools.budget import TokenCounter, load_counter
 from b1500_test_agent.devtools.skills.common import AlwaysLoadedBudget, Lint
 from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, parse_markdown
 

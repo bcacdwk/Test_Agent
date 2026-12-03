@@ -8,8 +8,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.deploy.budget import TokenCounter
 from b1500_test_agent.deploy.sync_harness import SKILL_FILE, SOURCE_DIR
+from b1500_test_agent.devtools.budget import TokenCounter
 from b1500_test_agent.devtools.skills.budgets import (
     CARD_MAX_LINES,
     DEBUG_MAX_LINES,

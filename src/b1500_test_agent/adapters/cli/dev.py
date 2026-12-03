@@ -28,9 +28,9 @@ from typing import Annotated
 import typer
 
 from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, JsonOption
-from b1500_test_agent.deploy import budget, harness, mcp_smoke, sync_harness, update
+from b1500_test_agent.deploy import harness, mcp_smoke, sync_harness, update
 from b1500_test_agent.deploy.harness_versions import HARNESSES
-from b1500_test_agent.devtools import cases, coverage, gate, harness_qualify, recipe_check
+from b1500_test_agent.devtools import budget, cases, coverage, gate, harness_qualify, recipe_check
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index

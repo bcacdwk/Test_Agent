@@ -13,7 +13,7 @@ from fastmcp import FastMCP
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app as cli_app
-from b1500_test_agent.deploy import budget
+from b1500_test_agent.devtools import budget
 
 SPEC = f"{__name__}:build_app"
 

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.deploy.budget import load_counter
+from b1500_test_agent.devtools.budget import load_counter
 from b1500_test_agent.devtools.skills.budgets import ALWAYS_LOADED_LIMIT, always_loaded_budget
 
 ROOT = Path(__file__).resolve().parents[2]

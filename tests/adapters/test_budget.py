@@ -9,7 +9,7 @@ import warnings
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import DEFAULT_MCP_APP_SPEC, app
-from b1500_test_agent.deploy import budget
+from b1500_test_agent.devtools import budget
 from b1500_test_agent.service import TOOL_NAMES
 from tests.support.mcp_client import mcp_server
 from tests.support.world import World

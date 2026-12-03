@@ -1,11 +1,6 @@
-"""Child output is UTF-8 on every OS (CI fix from 06c2dbe: on Windows the fake ``claude doctor``'s ``›`` arrived as
-``�`` because the fake, run with ``-I -S``, wrote in the console code page).
-
-The harness CLIs (Node, Rust) write UTF-8 to a pipe whatever the code page, so every place that captures a child's
-text decodes UTF-8 (``errors="replace"``), and the fakes write UTF-8 bytes. These tests inject non-ASCII lines and run
-on every OS: a decoder left on the locale code page fails them on Windows, a fake that writes the code page fails the
-byte check everywhere.
-"""
+"""Child output is UTF-8 on every OS: every place that captures a harness CLI's text decodes UTF-8
+(``errors="replace"``) and the fakes write UTF-8 bytes; a decoder left on the Windows code page, or a fake that writes
+it, fails these non-ASCII lines."""
 
 from __future__ import annotations
 

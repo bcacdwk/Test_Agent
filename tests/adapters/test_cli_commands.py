@@ -1,6 +1,6 @@
-"""Every ``b1500`` operator, human-only and developer command through ``CliRunner`` (blueprint 5.3, 7, WP1.8 AC):
-``run`` on a ``needs_confirmation`` plan exits non-zero with ``confirmation_required``; ``run --confirm`` without a
-TTY exits non-zero and runs nothing."""
+"""Every ``b1500`` operator, human-only and developer command through ``CliRunner``: ``run`` on a
+``needs_confirmation`` plan exits non-zero with ``confirmation_required``; ``run --confirm`` without a TTY runs
+nothing."""
 
 from __future__ import annotations
 
@@ -62,8 +62,8 @@ def test_status(cli_world: World) -> None:
 
 def test_recipes(cli_world: World) -> None:
     index = invoke("recipes")
-    assert index.exit_code == 0 and "mosfet.idvg" in index.stdout  # WP11.2: no reserved slot or status is left
-    assert "\nsmu: " in index.stdout and " runnable: " in index.stdout  # one line per family (WP7.3)
+    assert index.exit_code == 0 and "mosfet.idvg" in index.stdout
+    assert "\nsmu: " in index.stdout and " runnable: " in index.stdout  # one line per family
     one = invoke("recipes", "mosfet.idvg")
     assert one.exit_code == 0 and "not runnable" not in one.stdout and "vg_start" in one.stdout
     assert "analysis defaults: vth_linear_extrapolation" in one.stdout
@@ -190,7 +190,7 @@ def test_runs_show_analyze_note(cli_world: World) -> None:
     assert "vth = " in analyzed.stdout and "derived window" in analyzed.stdout
     quality = as_json(invoke("analyze", run_id, "quality_report", "--json"))
     assert quality["quality"]["verdict"] == "ok"
-    gm = invoke("analyze", run_id, "gm_max", "--json")  # implemented by WP2.2 (was a declared stub)
+    gm = invoke("analyze", run_id, "gm_max", "--json")
     assert gm.exit_code == 0 and as_json(gm)["results"][0]["quantity"] == "gm_max"
     leak = invoke("analyze", run_id, "leakage_at", "-o", "v=1.0", "-o", "limit_a=1e-9", "-o", "y=gate_I")
     assert leak.exit_code == 1 and "does not apply" in leak.stdout  # leakage_at is not a method of mosfet.idvg
@@ -260,7 +260,7 @@ def test_doctor_reports_a_latched_fault(cli_world: World) -> None:
 
 
 def test_doctor_probe_runs_read_only_on_the_simulator(cli_world: World) -> None:
-    """v2 (WP6.1): the probe also reads the simulator (bring-up rehearsal); it sends queries only."""
+    """The probe also reads the simulator (bring-up rehearsal) and sends queries only."""
     result = invoke("doctor", "--probe")
     assert result.exit_code == 0, result.output
     assert "SIMULATED probe of SIM::nmos_basic" in result.stdout and "PASS  outputs" in result.stdout

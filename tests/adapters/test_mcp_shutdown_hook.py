@@ -1,16 +1,6 @@
-"""The MCP server's shutdown hook (``adapters/mcp_server.py``; blueprint v2 2.6).
-
-What must hold when the server stops (stdin closed by the harness, SIGTERM, interpreter exit):
-
-- **The hook stops a synchronous run too** (plan-v3 finding A:R-1, repro r1b): a ``run_plan`` call still running in
-  the server's thread pool is asked to stop through its own abort file and cancelled at its next checkpoint, and
-  ``service.close()`` (what SIGTERM does next) no longer waits for the whole run.
-- **The hook never waits for a stop under way** (A:R-4, repro r5): a second call - SIGTERM arriving on the main thread
-  while ``main()``'s stdin-closed stop waits for the run - does not block on the first call's guard; it waits for the
-  run that the first call asked to stop. The SIGTERM handler only hands the stop to a waiting thread, so the server
-  exits within the hook's wait (plus a second) instead of deadlocking (POSIX only: SIGTERM cannot be caught on
-  Windows).
-"""
+"""The MCP server's shutdown hook stops a synchronous ``run_plan`` still in the thread pool (abort file, cancelled at
+its next checkpoint, ``service.close()`` no longer waits for the whole run) and never waits for a stop under way (a
+second call waits for the run the first asked to stop; POSIX SIGTERM exits within the hook's wait)."""
 
 from __future__ import annotations
 
@@ -186,9 +176,8 @@ def manifest_of_child(tmp_path: Path, run_id: str) -> RunManifest:
 
 @posix_only
 def test_sigterm_after_stdin_eof_exits_within_the_hooks_wait(tmp_path: Path) -> None:
-    """Repro r5: the stdin-closed stop waits for the run; SIGTERM 0.5 s later. Before the fix the handler re-entered
-    the hook on the main thread and deadlocked on its guard; now the process exits within the wait plus a second,
-    with the run cancelled and cleaned up."""
+    """The stdin-closed stop waits for the run; SIGTERM 0.5 s later must not deadlock on the hook's guard: the process
+    exits within the wait plus a second, with the run cancelled and cleaned up."""
     code, elapsed, run_id, out = run_child(tmp_path, "after-stdin-eof", wait_s=HOOK_WAIT_S, segment_s=2.0)
     assert code in (0, SIGTERM_EXIT), out  # the main thread may finish its own stop first and exit normally
     assert elapsed <= HOOK_WAIT_S + 1.0, (elapsed, out)

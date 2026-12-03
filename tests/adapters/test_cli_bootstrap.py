@@ -1,9 +1,6 @@
-"""The plug-in-and-go CLI of WP6.1 (blueprint v2 7.1): ``doctor --probe``, ``bringup propose-station`` and the
-human-only ``config init [--visa]`` / ``config adopt FILE --as KIND``.
-
-Every test runs in a temporary clone: ``config init``/``adopt`` write into ``$B1500_CONFIG_DIR`` (``cli_world``) or
-into the temporary clone's ``config/local/`` (``clone``); the repository's own ``config/local/`` is never touched.
-These groups are documented CLI-only exceptions of the MCP/CLI parity rule (no MCP tool)."""
+"""The bootstrap CLI: ``doctor --probe``, ``bringup propose-station`` and the human-only ``config init|adopt``, in a
+temporary clone (``config init``/``adopt`` write into ``$B1500_CONFIG_DIR`` or the clone's ``config/local/``, never the
+repository's)."""
 
 from __future__ import annotations
 
@@ -123,7 +120,7 @@ def test_config_adopt_validates_diffs_backs_up_and_copies(clone: Path, tmp_path:
 
 def test_config_adopt_normalises_windows_line_ends(clone: Path, tmp_path: Path) -> None:
     """A proposal saved with CRLF on the lab PC (Notepad, ``Out-File``) is adopted with LF line ends, and adopting it
-    again (or its LF twin) is ``unchanged``: line ends never count as a difference (WP6.5, any OS)."""
+    again (or its LF twin) is ``unchanged``: line ends never count as a difference (any OS)."""
     assert invoke("config", "init").exit_code == 0
     local = clone / "config" / "local" / "station.yaml"
     text = local.read_text(encoding="utf-8").replace("lab-b1500a-example", "lab-b1500a")
@@ -170,9 +167,8 @@ def test_config_adopt_names_pin_maps_and_duts_after_the_file(clone: Path) -> Non
 
 
 def test_config_adopt_refuses_a_file_that_breaks_the_configuration(cli_world: World, tmp_path: Path) -> None:
-    """The candidate configuration is checked in memory first (review T62/R6-8): a station without the switch a pin
-    map uses would disable that pin map, so the adopt is refused and nothing is written (before WP30.30 it wrote the
-    file and reported the broken configuration afterwards)."""
+    """The candidate configuration is checked in memory first: a station without the switch a pin map uses would
+    disable that pin map, so the adopt is refused and nothing is written."""
     station = yaml.safe_load((REPO_ROOT / "config" / "station.example.yaml").read_text(encoding="utf-8"))
     station["switches"] = [s for s in station["switches"] if s["id"] != "SEL1"]  # pin map fefet-sel needs SEL1
     path = tmp_path / "station.yaml"

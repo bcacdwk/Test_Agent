@@ -1,6 +1,5 @@
-"""Helpers of the adapter tests: MCP servers over a test world and calls through the FastMCP in-memory client.
-
-Also the result model of each tool (``RESULT_MODELS``)."""
+"""MCP servers over a test world, calls through the FastMCP in-memory client, and each tool's result model
+(``RESULT_MODELS``)."""
 
 from __future__ import annotations
 

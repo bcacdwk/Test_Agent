@@ -1,4 +1,4 @@
-"""`b1500 config check [--json]` (blueprint 5.3, 7): exit codes, structured errors, file and backend report."""
+"""``b1500 config check [--json]``: exit codes, structured errors, file and backend report."""
 
 from __future__ import annotations
 

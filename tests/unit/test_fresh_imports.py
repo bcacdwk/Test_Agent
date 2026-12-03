@@ -1,11 +1,6 @@
-"""Import order: every package imports alone in a fresh interpreter, and so does every module of ``catalog`` (its
-package ``__init__`` files used to import the executor and every kind, an order the composite kinds relied on:
-``catalog.blocks`` imported first failed once they stopped). A package or module that needs another one imported
-first fails here, whatever order the rest of the suite happens to import them in.
-
-One child interpreter per list: before each name it drops every ``b1500_test_agent`` module from ``sys.modules``, so
-each name is imported first, as in a fresh interpreter (the third-party modules stay loaded: the property is the
-package's own import order), and it reports every name that failed with its traceback."""
+"""Every package, and every module of ``catalog``, imports alone in a fresh interpreter: one child per list drops
+every ``b1500_test_agent`` module before each name, so a module that needs another imported first fails here whatever
+order the suite imports them in."""
 
 from __future__ import annotations
 

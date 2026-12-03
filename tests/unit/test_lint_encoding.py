@@ -1,18 +1,6 @@
-"""UTF-8 lint (AGENTS.md "Windows-safe code", blueprint v2 7.1/8.1, WP6.5): every text-mode file or pipe names its
-encoding.
-
-Without ``encoding=``, Python uses the locale's code page: UTF-8 on macOS, but cp1252 or cp936 on the Windows lab PC
-unless ``PYTHONUTF8=1`` is set, so the same code reads or writes different bytes there (or fails on ``Ω``, ``µ`` and
-CJK text). Scanned: every ``*.py`` under ``src/``, ``scripts/`` and ``tests/``. Flagged when no encoding is given:
-
-- the builtin ``open(...)``/``io.open(...)`` in text mode (no ``b`` in the mode);
-- ``<path>.open(mode, ...)`` with a literal text mode (``"r"``, ``"w"``, ``"a"``, ``"x"``, ``"+"``), or a text-only
-  keyword (``newline``, ``errors``). A bare ``.open()`` is left out: in this code base it is a transport, a session
-  or the run store, never a file;
-- ``.read_text()`` / ``.write_text()`` (encoding as keyword or positional argument);
-- ``subprocess.run|Popen|check_output|check_call|call`` with ``text=True`` / ``universal_newlines=True``;
-- ``tempfile.TemporaryFile|NamedTemporaryFile|SpooledTemporaryFile`` in a text mode and ``io.TextIOWrapper``.
-"""
+"""UTF-8 lint over every ``*.py`` of ``src/``, ``scripts/`` and ``tests/``: a text-mode ``open``, ``Path.open`` with a
+literal text mode or text-only keyword, ``read_text``/``write_text``, a ``subprocess`` call with ``text=True`` and a
+text-mode temporary file or ``TextIOWrapper`` name their encoding (Windows uses the code page otherwise)."""
 
 from __future__ import annotations
 
@@ -73,7 +61,7 @@ def problems_in(source: str) -> list[tuple[int, str]]:
             mode = _mode(node, 1)
             if (mode is None or _text_mode(mode)) and not _has_encoding(node, 3):
                 found.append((node.lineno, f"open({mode!r}) without encoding"))
-        elif name == "open" and isinstance(func, ast.Attribute):
+        elif name == "open" and isinstance(func, ast.Attribute):  # a bare .open() is a transport or session here
             mode = _mode(node, 0)
             textish = _text_mode(mode) or (mode is None and bool(_keywords(node) & TEXT_ONLY_KEYWORDS))
             if textish and not _has_encoding(node, 2):

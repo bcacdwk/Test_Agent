@@ -1,6 +1,6 @@
-"""The ``b1500`` MCP server through the FastMCP in-memory client (blueprint 5.1, 8.1 ``adapters/``, ATV-12): exactly
-the ten tools, explicit annotations, the ``requiresUserInteraction`` flag following the policy, instructions and
-description limits, schema-valid outputs that always carry ``backend``/``simulated``."""
+"""The ``b1500`` MCP server through the FastMCP in-memory client: exactly the ten tools, explicit annotations, the
+``requiresUserInteraction`` flag following the policy, instruction and description limits, schema-valid outputs that
+always carry ``backend``/``simulated``."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def test_requires_user_interaction_follows_the_policy(world: World, flag: bool) 
     if not flag:
         world.write_config("policy.yaml", {"confirmation": {"claude_require_user_interaction": False}})
     tools = tools_by_name(world)
-    meta = tools["run_confirmed_plan"].get("_meta", {})  # ATV-12: _meta reaches tools/list
+    meta = tools["run_confirmed_plan"].get("_meta", {})  # _meta reaches tools/list
     assert meta.get(REQUIRES_USER_INTERACTION, False) is flag
     for name, tool in tools.items():
         if name != "run_confirmed_plan":
@@ -89,7 +89,7 @@ def test_instructions_and_descriptions_stay_small(world: World) -> None:
         assert len(description) <= 400, name
         assert sentences(description) <= 3, name
         assert re.search(r"\bUse\b.*\b(after|before|first)\b", description), name
-        assert "outputSchema" not in tool, name  # suppressed (blueprint 5.2); the description states the shape
+        assert "outputSchema" not in tool, name  # suppressed; the description states the shape
 
 
 def test_tool_parameters_mirror_the_service_methods(world: World) -> None:

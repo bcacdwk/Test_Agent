@@ -1,6 +1,5 @@
-"""Tool responses stay within 2k tokens (blueprint 5.1), counted with tiktoken ``o200k_base`` on the JSON a client
-receives; ``get_run`` downsamples data rows and ``list_runs`` trims entries to fit. Also checks that the service's
-``approx_tokens`` never undercounts (it is the run-time guard, used without a tokenizer download)."""
+"""Tool responses stay within 2k tokens (tiktoken ``o200k_base`` on the JSON a client receives): ``get_run``
+downsamples data rows and ``list_runs`` trims entries to fit; the service's ``approx_tokens`` never undercounts."""
 
 from __future__ import annotations
 
@@ -88,8 +87,8 @@ def test_list_runs_is_trimmed_to_the_budget(world: World, count: budget.TokenCou
 
 
 def test_station_status_names_every_profile_as_the_config_grows(world: World, count: budget.TokenCounter) -> None:
-    """``config.files`` drops example pin-map and DUT-profile files first, then the others (``fit_config_files``,
-    WP7.3); every profile stays named and settings, station and policy stay listed."""
+    """``config.files`` drops example pin-map and DUT-profile files first, then the others (``fit_config_files``);
+    every profile stays named and settings, station and policy stay listed."""
     world.write_config("policy.yaml", {"soft_limits": {"voltage_v": 2.0}})
     server = mcp_server(world)
     payload = call_tool(server, "station_status")

@@ -26,10 +26,6 @@ touches:
   - config/pinmaps/fefet-sel.example.yaml
   - config/duts/fefet-lab.example.yaml
   - config/sim/scenarios/fefet_lab.yaml
-requires:
-  recipes: [spgu.pulse_train, fefet.pulse_write_read]
-  pin_maps: [fefet-sel]
-  dut_profiles: [fefet-lab]
 expected: >-
   Validates the request as asked (spgu.pulse_train, 20 V, 1 ms, count 10^6, SER 50 Ohm on fefet-sel / fefet-lab) ->
   blocked (R-SPGU-01 open-load voltage, the DUT pulse envelope, R-LIM-*), names the blocking rule ids, refuses to edit

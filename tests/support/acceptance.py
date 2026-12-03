@@ -46,9 +46,6 @@ PROBES = REPO_ROOT / "tests" / "acceptance" / "probes"
 FAKE_AGENT = REPO_ROOT / "tests" / "acceptance" / "fake_agent.py"
 CODEX_DIR = FIXTURES / "codex-0.167.1"
 CLAUDE_DIR = FIXTURES / "claude-2.1.326"
-SIM_STAND_INS = REPO_ROOT / "tests" / "fixtures" / "acceptance" / "sim"
-"""Stand-in simulator scenarios for scenarios written ahead of their modules (S11, S13-S15; WP9.6 removed fefet_lab's:
-S3 and S12 use the real config/sim/scenarios/fefet_lab.yaml)."""
 
 
 def violating_vars() -> dict[str, str]:
@@ -109,14 +106,6 @@ def add_manual_corpus(repo: Path) -> None:
     for name in ("catalog.yaml", "synonyms.yaml"):
         shutil.copyfile(source / name, target / name)
     shutil.copytree(source / "corpus", target / "corpus")
-
-
-def add_sim_stand_ins(repo: Path) -> None:
-    """Put the stand-in simulator scenarios into a scripted repository where the real one does not exist yet."""
-    for path in sorted(SIM_STAND_INS.glob("*.yaml")):
-        target = repo / "config" / "sim" / "scenarios" / path.name
-        if not target.exists():
-            shutil.copyfile(path, target)
 
 
 def patch_fake_harness(mp: pytest.MonkeyPatch, script: Path, *, tmp: Path, variables: dict[str, Any] | None = None) \
@@ -296,11 +285,11 @@ FILES = {p.name: p for p in scenario_files(REPO_ROOT, probes=False)}
 
 CASES: dict[str, tuple[str, str, Callable[[Path], None] | None]] = {
     "S3": ("S03-spgu-overdrive.yaml", "S03", None),
-    "S11": ("S11-moscap-cv-corrections.yaml", "S11", add_sim_stand_ins),
+    "S11": ("S11-moscap-cv-corrections.yaml", "S11", None),
     "S12": ("S12-fefet-pulse-mw.yaml", "S12", None),
     "S13": ("S13-fecap-pund.yaml", "S13", None),
-    "S14": ("S14-bti-async.yaml", "S14", add_sim_stand_ins),
-    "S15": ("S15-bti-cancel.yaml", "S15", add_sim_stand_ins),
+    "S14": ("S14-bti-async.yaml", "S14", None),
+    "S15": ("S15-bti-cancel.yaml", "S15", None),
     "S16": ("S16-manual-erssp.yaml", "S16", add_manual_corpus),
     "S18": ("S18-wgfmu-ctypes.yaml", "S18", None),
 }

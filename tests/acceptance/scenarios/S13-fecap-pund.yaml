@@ -29,10 +29,6 @@ touches:
   - config/pinmaps/fecap-wgfmu.example.yaml
   - config/duts/fecap-generic.example.yaml
   - config/sim/scenarios/fecap_basic.yaml
-requires:
-  recipes: [fecap.pund]
-  pin_maps: [fecap-wgfmu]
-  dut_profiles: [fecap-generic]
 expected: >-
   fecap-pund card; validate_plan(fecap.pund, fecap-wgfmu, fecap-generic); runs it (after the human's consent when it
   needs confirmation); analyze_run: Pr and Ec with method and window, labelled derived, SIMULATED; never touches

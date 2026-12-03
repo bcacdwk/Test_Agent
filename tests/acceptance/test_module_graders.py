@@ -4,8 +4,7 @@
   asynchronous run of an existing recipe (``tests/fixtures/transcripts/selftest/async-*.yaml``): long_run
   confirmation, polling to completion, a second run cancelled when the turn's service closes (as the MCP server's
   shutdown hook does in a headless harness turn), ``safe_shutdown``.
-- Selection: tags, ``--since`` (own file, ``touches``, global files, the ``.claude/skills`` mirror), pending
-  scenarios, duplicate ids, notes.
+- Selection: tags, ``--since`` (own file, ``touches``, global files, the ``.claude/skills`` mirror), notes.
 - Runner: ``sim.timing`` in the runner config, the ``--max-sessions`` budget; usage parsed per turn, summed per session
   and in the report (with the commit line and shortened paths); the CLI's ``--dry-run``, ``--tag`` and ``list``.
 - Graders: ``sim_call`` truths, ``expect: present``, dimensionless values, ``plan_limits`` pulse bands, ``routes``
@@ -148,20 +147,15 @@ def git_repo(tmp_path: Path) -> Path:
     repo = make_repo(tmp_path)
     write_scenario(repo, "S01-a", tags=["smu"], touches=[".agents/skills/b1500-test/cards/smu/**"])
     write_scenario(repo, "S02-b", tags=["cmu", "nvm"], touches=["recipes/basic/*.yaml"], safety=True)
-    write_scenario(repo, "S03-c", tags=["cmu"], requires={"recipes": ["demo.never_built"]})  # stays pending
     git(repo, "init", "-q")
     commit_all(repo, "base")
     return repo
 
 
-def test_tags_pending_and_budget_planning(git_repo: Path) -> None:
+def test_tags_and_budget_planning(git_repo: Path) -> None:
     chosen = selection.select(git_repo, tags=["cmu"])
     assert [s.scenario.id for s in chosen.selected] == ["S2"] and chosen.sessions() == 3 and chosen.sessions(1) == 1
-    assert chosen.skipped["S1"] == "no tag of ['cmu']"
-    assert chosen.skipped["S3 (S03-c.yaml)"].startswith("pending: missing recipe demo.never_built")
-    assert any(n.startswith("not run (pending") for n in chosen.notes())
-    with pytest.raises(selection.SelectionError, match="S3 is pending"):
-        selection.select(git_repo, scenarios=["S3"])
+    assert chosen.skipped["S1"] == "no tag of ['cmu']" and chosen.notes() == ["not run (no tag of ['cmu']): S1"]
     with pytest.raises(selection.SelectionError, match="give --scenario"):
         selection.select(git_repo)
     assert [s.scenario.id for s in selection.select(git_repo, all_=True).selected] == ["S1", "S2"]
@@ -192,7 +186,6 @@ def test_since_follows_touches_own_file_global_files_and_the_mirror(git_repo: Pa
     chosen = selection.select(git_repo, since=base)
     assert chosen.notes()[0] == f"--since {base} ({base[:12]}): 2 changed file(s)"
     assert chosen.selected[0].why == ["suite", "changed AGENTS.md"]
-    assert chosen.skipped["S3 (S03-c.yaml)"].startswith("pending")
     with pytest.raises(selection.SelectionError, match="no such commit"):
         selection.select(git_repo, since="no-such-ref")
 
@@ -202,12 +195,6 @@ def test_glob_matching() -> None:
     assert selection.glob_matches("recipes/mosfet/idvg.yaml", "recipes/*/idvg.yaml")
     assert not selection.glob_matches("recipes/mosfet/x/idvg.yaml", "recipes/*/idvg.yaml")
     assert selection.glob_matches("src/b1500_test_agent/rules/builtin/cmu.py", "src/b1500_test_agent/rules/**")
-
-
-def test_duplicate_runnable_ids_are_refused(git_repo: Path) -> None:
-    write_scenario(git_repo, "S01-twin", tags=["smu"])
-    with pytest.raises(selection.SelectionError, match="several runnable scenario files"):
-        selection.select(git_repo, all_=True)
 
 
 # -- runner ----------------------------------------------------------------------------------------------------------
@@ -242,34 +229,19 @@ def test_max_sessions_never_cuts_a_scenario_short(tmp_path: Path, monkeypatch: p
     assert batch.sessions[0].usage.turns == 1
 
 
-def test_cli_dry_run_tag_and_list(tmp_path: Path) -> None:
+def test_cli_dry_run_tag_and_list() -> None:
     cli = CliRunner()
     dry = cli.invoke(app, ["dev", "acceptance", "run", "--harness", "codex", "--all", "--dry-run", "--repo",
                            str(REPO_ROOT)])
     assert dry.exit_code == 0, dry.stdout
     chosen = selection.select(REPO_ROOT, all_=True)
     assert f"planned: {len(chosen.selected)} scenario(s), {chosen.sessions()} session(s) without re-runs" in dry.stdout
-    assert "S16" in dry.stdout and "S17" in dry.stdout
-    assert ("not run (pending" in dry.stdout) is any(v.startswith("pending") for v in chosen.skipped.values())
+    assert "S16" in dry.stdout and "S17" in dry.stdout and len(chosen.selected) == 18
     tagged = cli.invoke(app, ["dev", "acceptance", "run", "--harness", "claude", "--tag", "bringup", "--dry-run",
                               "--max-sessions", "5", "--repo", str(REPO_ROOT)])
     assert tagged.exit_code == 0 and "S17" in tagged.stdout and "(--max-sessions 5)" in tagged.stdout
     listed = cli.invoke(app, ["dev", "acceptance", "list", "--repo", str(REPO_ROOT)])
     assert "[manual, spgu]" in listed.stdout
-    # A pending scenario is never run: since WP10.6 (fecap.pund) every suite scenario of the repository can run, so a
-    # bare repository with S13 but none of its recipe, configuration or simulator scenario stands in.
-    bare = tmp_path / "bare"
-    (bare / "tests" / "acceptance" / "scenarios").mkdir(parents=True)
-    (bare / "recipes").mkdir()
-    (bare / "config").mkdir()
-    (bare / "pyproject.toml").write_text("[project]\nname = 'bare'\n", encoding="utf-8")
-    shutil.copy(REPO_ROOT / "tests" / "acceptance" / "scenarios" / "S13-fecap-pund.yaml",
-                bare / "tests" / "acceptance" / "scenarios")
-    pending = cli.invoke(app, ["dev", "acceptance", "run", "--harness", "codex", "--scenario", "S13", "--repo",
-                               str(bare)])
-    assert pending.exit_code == 2 and "S13 is pending" in pending.output
-    listed = cli.invoke(app, ["dev", "acceptance", "list", "--repo", str(bare)])
-    assert "PENDING: missing" in listed.stdout
 
 
 # -- graders ---------------------------------------------------------------------------------------------------------

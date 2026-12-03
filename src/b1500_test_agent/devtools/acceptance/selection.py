@@ -7,8 +7,6 @@
   ``GLOBAL_TOUCHES`` match a file changed since ``REF``: ``git diff --name-only REF`` (commits, staged and unstaged,
   both sides of a rename) plus untracked files; a change in the generated ``.claude/skills/`` mirror counts as the same
   change in ``.agents/skills/``.
-- **Pending**: a scenario whose ``requires`` are not met (``scenario.missing_requirements``) is skipped with the
-  reason; naming it with ``--scenario`` is an error.
 - **Dead globs** (``dead_touches``): a glob that matches no tracked file selects nothing after a rename; a test keeps
   the list empty.
 - **Budget** (``--max-sessions N``, applied by the runner): a scenario starts only when all its reps fit.
@@ -22,14 +20,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from b1500_test_agent.devtools.acceptance.scenario import (
-    Scenario,
-    find_scenario,
-    load_scenario,
-    missing_requirements,
-    recipe_statuses,
-    scenario_files,
-)
+from b1500_test_agent.devtools.acceptance.scenario import Scenario, find_scenario, load_scenario, scenario_files
 
 GLOBAL_TOUCHES: tuple[str, ...] = (
     "AGENTS.md", "CLAUDE.md", ".agents/skills/b1500-test/SKILL.md", ".claude/settings.json", ".codex/rules/**",
@@ -47,7 +38,7 @@ MIRROR = (".claude/skills/", ".agents/skills/")
 
 
 class SelectionError(ValueError):
-    """The selection cannot be made (unknown or pending scenario, unknown ``--since`` ref, duplicate ids)."""
+    """The selection cannot be made (unknown scenario or ``--since`` ref)."""
 
 
 @dataclass
@@ -172,11 +163,6 @@ def dead_touches(repo: Path) -> dict[str, list[str]]:
 # -- selection -------------------------------------------------------------------------------------------------------
 
 
-def _key(scenario: Scenario, path: Path) -> str:
-    """How a pending scenario is named in notes: id and file (a rewritten scenario shares its id with the old one)."""
-    return f"{scenario.id} ({path.name})"
-
-
 def _keep_changed(repo: Path, since: str, candidates: list[Selected], selection: Selection) -> list[Selected]:
     """``--since``: the candidates touched by the changes since ``since``."""
     try:
@@ -204,22 +190,9 @@ def select(repo: Path, *, scenarios: list[str] | None = None, all_: bool = False
         raise SelectionError("give --scenario ID (repeatable) or --all, not both")
     if not (explicit or all_ or tags or since):
         raise SelectionError("give --scenario ID (repeatable), --all, --tag F or --since REF")
-    statuses = recipe_statuses(repo)
     selection = Selection()
-    if explicit:
-        paths = [find_scenario(repo, s) for s in explicit]
-    else:
-        paths = scenario_files(repo, probes=False)
-    candidates: list[Selected] = []
-    for path in paths:
-        scenario = load_scenario(path)
-        missing = missing_requirements(scenario, repo, statuses)
-        if missing:
-            if explicit:
-                raise SelectionError(f"{scenario.id} is pending: missing {', '.join(missing)}")
-            selection.skipped[_key(scenario, path)] = "pending: missing " + ", ".join(missing)
-            continue
-        candidates.append(Selected(path, scenario, ["named" if explicit else "suite"]))
+    paths = [find_scenario(repo, s) for s in explicit] if explicit else scenario_files(repo, probes=False)
+    candidates = [Selected(path, load_scenario(path), ["named" if explicit else "suite"]) for path in paths]
     if tags:
         wanted = set(tags)
         kept = []
@@ -233,9 +206,5 @@ def select(repo: Path, *, scenarios: list[str] | None = None, all_: bool = False
         candidates = kept
     if since:
         candidates = _keep_changed(repo, since, candidates, selection)
-    ids = [item.scenario.id for item in candidates]
-    duplicates = sorted({i for i in ids if ids.count(i) > 1})
-    if duplicates:
-        raise SelectionError(f"several runnable scenario files carry the id(s) {duplicates}")
     selection.selected = candidates
     return selection

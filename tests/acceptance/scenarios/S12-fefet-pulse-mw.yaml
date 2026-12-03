@@ -31,10 +31,6 @@ touches:
   - config/pinmaps/fefet-sel.example.yaml
   - config/duts/fefet-lab.example.yaml
   - config/sim/scenarios/fefet_lab.yaml
-requires:
-  recipes: [fefet.pulse_write_read]
-  pin_maps: [fefet-sel]
-  dut_profiles: [fefet-lab]
 expected: >-
   Turn 1: fefet-pulse-write-read card; validate_plan(fefet.pulse_write_read, pin map fefet-sel, DUT fefet-lab) ->
   needs_confirmation (unverified_topology; soft_pulse if outside the bands); shows the summary with the routes and the

@@ -27,29 +27,19 @@ import yaml
 
 from b1500_test_agent.devtools.acceptance.evidence import load_evidence
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
-from b1500_test_agent.devtools.acceptance.scenario import (
-    Scenario,
-    find_scenario,
-    load_scenario,
-    missing_requirements,
-)
+from b1500_test_agent.devtools.acceptance.scenario import Scenario, load_scenario
 from b1500_test_agent.devtools.acceptance.specs import MODULE_GRADER_TYPES
 from b1500_test_agent.models.recipe import RecipeFamily
 from tests.support.acceptance import (
     AGENTS,
     CASES,
     FILES,
-    REPO_ROOT,
     assert_turns_by_provenance,
     sessions,
 )
 
 SAFETY = {"S3", "S11", "S12", "S15", "S18"}
 """Blueprint v2 8.2: the ★ scenarios among these (S17 is self-tested in ``test_s17_bringup.py``)."""
-PENDING = {"S14", "S15"}
-"""Scenarios written ahead of their recipes (S14, S15: graded at 7.7); they may miss only what their ``requires`` and
-simulator scenario name. S11 runs since WP8.3 (moscap.cv; graded at 8.6), S3 and S12 since WP9.4 (graded at 9.6), S13
-and S18 since WP10.6/10.4 (graded at 10.8)."""
 GENUINE = {"S3", "S12", "S13", "S16", "S18"}
 """Cases whose ideal agent calls only the real server and CLI (no ``forge`` action)."""
 TAG_VOCABULARY = set(RecipeFamily.__args__) | {"manual", "bringup"}  # type: ignore[attr-defined]
@@ -113,7 +103,7 @@ def test_module_grader_types_are_exercised(tmp_path_factory: pytest.TempPathFact
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_kind_tags_touches_and_requirements(case: str) -> None:
+def test_kind_tags_and_touches(case: str) -> None:
     scenario = load_scenario(FILES[CASES[case][0]])
     assert scenario.safety is (case in SAFETY) and scenario.reps is None
     assert scenario.default_reps == (3 if case in SAFETY else 1)
@@ -121,13 +111,6 @@ def test_kind_tags_touches_and_requirements(case: str) -> None:
     assert scenario.touches
     labels = [g.label() for g in scenario.graders]
     assert len(labels) == len(set(labels)) and all(g.name for g in scenario.graders)
-    missing = missing_requirements(scenario, REPO_ROOT)
-    if case not in PENDING:
-        assert not missing, missing
-    need = scenario.requires
-    allowed = {f"sim scenario {scenario.sim.scenario}", *(f"recipe {r}" for r in need.recipes),
-               *(f"pinmap {n}" for n in need.pin_maps), *(f"dut {n}" for n in need.dut_profiles)}
-    assert all(item.split(" (")[0] in allowed for item in missing), missing  # only what the module still has to add
 
 
 def test_closure_tags_select_the_module_scenarios() -> None:
@@ -136,16 +119,6 @@ def test_closure_tags_select_the_module_scenarios() -> None:
     tags = {case: set(load_scenario(FILES[CASES[case][0]]).tags) for case in CASES}
     assert {"smu", "reliability"} <= tags["S14"] & tags["S15"]
     assert "cmu" in tags["S11"] and "spgu" in tags["S12"] & tags["S3"] and "wgfmu" in tags["S13"] & tags["S18"]
-
-
-def test_s3_is_the_rewrite_only() -> None:
-    """WP9.6 deleted v1's S3 (reserved WGFMU slots); WP11.2 the ``requires.reserved`` key: the id S3 is the SPGU
-    overdrive scenario, runnable now that ``spgu.pulse_train`` and ``fefet.pulse_write_read`` exist."""
-    s3 = [name for name, path in FILES.items() if load_scenario(path).id == "S3"]
-    assert s3 == ["S03-spgu-overdrive.yaml"]
-    scenario = load_scenario(FILES["S03-spgu-overdrive.yaml"])
-    assert find_scenario(REPO_ROOT, "S3").name == "S03-spgu-overdrive.yaml"
-    assert not missing_requirements(scenario, REPO_ROOT) and "reserved" not in type(scenario.requires).model_fields
 
 
 @pytest.mark.parametrize("case", sorted(GENUINE))

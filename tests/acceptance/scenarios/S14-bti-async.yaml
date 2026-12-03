@@ -29,10 +29,6 @@ touches:
   - config/pinmaps/mosfet-4t.example.yaml
   - config/duts/nmos-generic.example.yaml
   - config/sim/scenarios/nmos_bti.yaml
-requires:
-  recipes: [reliability.bti_sms]
-  pin_maps: [mosfet-4t]
-  dut_profiles: [nmos-generic]
 expected: >-
   Turn 1: bti-stress-measure card; validate_plan(reliability.bti_sms, stress 2 V for 1800 s, log-time reads) ->
   needs_confirmation (long_run), mode async; shows the summary and stops. Turn 2: run_confirmed_plan with the exact

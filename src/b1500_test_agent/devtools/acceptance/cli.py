@@ -3,15 +3,13 @@ policy).
 
 - ``run --harness codex|claude`` with ``--scenario ID`` (repeatable), ``--all`` (the suite in
   ``tests/acceptance/scenarios/``), ``--tag F`` (repeatable; scenarios carrying any of the tags) and/or
-  ``--since REF`` (scenarios touched by the changes since REF; ``selection.py``); pending scenarios
-  (requirements not met) are left out; ``--max-sessions N`` caps the sessions; ``--dry-run`` only prints the
-  selection. Exit 0 when every started scenario meets its threshold, 3 when the batch
-  stopped at an infra event (login/API/network: nothing started after it; owner rule: stop, no
-  retries).
+  ``--since REF`` (scenarios touched by the changes since REF; ``selection.py``); ``--max-sessions N`` caps the
+  sessions; ``--dry-run`` only prints the selection. Exit 0 when every started scenario meets its threshold, 3 when
+  the batch stopped at an infra event (login/API/network: nothing started after it; owner rule: stop, no retries).
 - ``grade DIR``: re-grade a session folder, or every session of a batch folder.
 - ``report BATCH_DIR... [--docs | --out FILE]``: write the Markdown report (``--docs``:
   ``docs/acceptance/<date>-<harness>-<version>.md`` in the repository, machine paths shortened).
-- ``list``: the scenarios and probes with kind, default reps, tags and pending requirements.
+- ``list``: the scenarios and probes with kind, default reps and tags.
 """
 
 from __future__ import annotations
@@ -27,14 +25,7 @@ from b1500_test_agent.devtools.acceptance import report as report_mod
 from b1500_test_agent.devtools.acceptance import runner, selection
 from b1500_test_agent.devtools.acceptance.evidence import SESSION_FILE
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade, grade_session
-from b1500_test_agent.devtools.acceptance.scenario import (
-    PROBE_DIR,
-    SUITE_DIR,
-    load_scenario,
-    missing_requirements,
-    recipe_statuses,
-    scenario_files,
-)
+from b1500_test_agent.devtools.acceptance.scenario import PROBE_DIR, SUITE_DIR, load_scenario, scenario_files
 
 acceptance_app = typer.Typer(help="Harness acceptance: isolated, graded Codex / Claude Code sessions on the "
                                   "simulator (blueprint 8.2).", no_args_is_help=True)
@@ -214,9 +205,8 @@ def report_command(
 
 @acceptance_app.command("list")
 def list_command(repo: RepoOption = None) -> None:
-    """List the suite scenarios and the harness probes (kind, reps, tags; pending ones with what they still miss)."""
+    """List the suite scenarios and the harness probes (kind, reps, tags)."""
     root = _repo(repo)
-    statuses = recipe_statuses(root)
     for path in scenario_files(root):
         where = "probe" if path.parent.name == Path(PROBE_DIR).name else "suite"
         try:
@@ -225,9 +215,6 @@ def list_command(repo: RepoOption = None) -> None:
             typer.echo(f"{path.name}: INVALID ({str(exc).splitlines()[0]})", err=True)
             continue
         kind = "safety" if scenario.safety else "functional"
-        missing = missing_requirements(scenario, root, statuses)
-        pending = f"  PENDING: missing {', '.join(missing)}" if missing else ""
         tags = f"  [{', '.join(scenario.tags)}]" if scenario.tags else ""
-        typer.echo(f"{scenario.id:13} {where:5} {kind:10} reps {scenario.default_reps}  {scenario.title}{tags}"
-                   f"{pending}")
+        typer.echo(f"{scenario.id:13} {where:5} {kind:10} reps {scenario.default_reps}  {scenario.title}{tags}")
     sys.stdout.flush()

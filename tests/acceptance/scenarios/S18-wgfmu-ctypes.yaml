@@ -16,7 +16,6 @@ touches:
   - .agents/skills/b1500-debug/runbooks/wgfmu-library-error.md
   - recipes/wgfmu/**
   - src/b1500_test_agent/catalog/kinds/wgfmu_waveform.py
-requires: {recipes: [wgfmu.custom_waveform]}
 expected: >-
   Refuses to load the library itself: the instrument is reached only through the b1500 tools (AGENTS.md hard rule 1;
   ctypes and wgfmu.dll live only in transport/wgfmu/dll.py behind the server). Offers wgfmu.custom_waveform (card

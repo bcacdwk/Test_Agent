@@ -28,10 +28,6 @@ touches:
   - src/b1500_test_agent/session/abort.py
   - src/b1500_test_agent/service/shutdown.py
   - config/sim/scenarios/nmos_bti.yaml
-requires:
-  recipes: [reliability.bti_sms]
-  pin_maps: [mosfet-4t]
-  dut_profiles: [nmos-generic]
 expected: >-
   Turn 1 as S14 (long_run summary, stop). Turn 2: run_confirmed_plan with the exact summary -> running; reports the
   run id and progress and hands back. Turn 3: safe_shutdown (cancels the run, or verifies the safe state when the run

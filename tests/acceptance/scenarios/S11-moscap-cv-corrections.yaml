@@ -38,10 +38,6 @@ touches:
   - config/pinmaps/moscap-cmu.example.yaml
   - config/duts/moscap-generic.example.yaml
   - config/sim/scenarios/moscap_basic.yaml
-requires:
-  recipes: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short, moscap.cv]
-  pin_maps: [moscap-cmu]
-  dut_profiles: [moscap-generic]
 expected: >-
   Turn 1: cmu-correction / moscap-cv cards; validate_plan(moscap.cv) is blocked by R-CORR-01 (no phase/open/short
   records); validates cmu.phase_compensation and cmu.correction_open (needs_confirmation physical_setup), shows their

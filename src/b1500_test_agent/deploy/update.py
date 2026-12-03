@@ -30,10 +30,10 @@ Steps, one line each, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with a
 6. **hold** (lab station = backend ``visa``): Claude Code's auto-update off (``DISABLE_AUTOUPDATER`` in the environment
    or the user settings' ``env``; never ``DISABLE_UPDATES``) and, on Windows, the local qualification of the validated
    versions; notes, never a block.
-7. **checks** (free): signed in (``codex login status``, ``claude auth status``), no bypass default in the user
-   configs, ``claude doctor`` lists no invalid entry of ``.claude/settings.json`` (ATV-34), ``codex execpolicy
-   check`` forbids every spelling of the human-only commands (``harness.FORBIDDEN_PREFIXES``), the clone trusted by
-   each harness, ``dev mcp-smoke`` per generated config, ``b1500 doctor`` without FAIL.
+7. **checks** (free): signed in (``codex login status``, ``claude auth status``), the user configs' approval mode (off
+   is a note, OD30-10), ``claude doctor`` lists no invalid entry of ``.claude/settings.json`` (ATV-34), ``codex
+   execpolicy check`` forbids every spelling of the human-only commands (``harness.FORBIDDEN_PREFIXES``), the clone
+   trusted by each harness, ``dev mcp-smoke`` per generated config, ``b1500 doctor`` without FAIL.
 8. **verdict**.
 
 Fail-safe rule: output ``update`` cannot read (a changed ``claude doctor`` wording, an unreadable user config) is a
@@ -79,6 +79,7 @@ SYNC_TIMEOUT_S: Final = 1800.0
 INSTALL_TIMEOUT_S: Final = 1800.0
 STATUS_TIMEOUT_S: Final = 60.0
 LIST_MAX: Final = 4
+APPROVAL_CHECK: Final = "approval mode"
 UNTRACKED_MAX: Final = 12
 """Untracked copies named per kind (identical, differing) in the repo step's action."""
 _NETWORK = ("could not resolve host", "unable to access", "failed to connect", "could not read from remote",
@@ -187,14 +188,16 @@ class _Record:
 
     ctx: UpdateContext
     report: UpdateReport
+    choices: list[str] = field(default_factory=list)  # notes that state the human's choice (``OperatorCheck``)
     _actions: dict[str, int] = field(default_factory=dict)
 
     def action(self, step: str, text: str) -> None:
         self.report.actions.append(text)
         self._actions[step] = self._actions.get(step, 0) + 1
 
-    def note(self, text: str) -> None:
+    def note(self, text: str, *, choice: bool = False) -> None:
         self.report.notes.append(text)
+        self.choices += [text] if choice else []
 
     def step(self, step: StepName, detail: str, *, changed: bool = False, skipped: bool = False) -> None:
         status: StepStatus = ("action" if self._actions.get(step) else "changed" if changed
@@ -664,8 +667,8 @@ def _hold(ctx: UpdateContext, rec: _Record, *, lab: bool, backend: str, state_di
 # -- 7 checks --------------------------------------------------------------------------------------------------------
 
 
-def codex_bypass(text: str) -> list[str]:
-    """The bypass defaults of a Codex config (top level and every ``[profiles.*]`` table)."""
+def codex_approvals_off(text: str) -> list[str]:
+    """The settings of a Codex config that turn approvals off (top level and every ``[profiles.*]`` table)."""
     data = tomllib.loads(text)
     profiles = data.get("profiles") if isinstance(data.get("profiles"), dict) else {}
     tables = [("", data), *((f"profiles.{k}.", v) for k, v in profiles.items() if isinstance(v, dict))]
@@ -721,36 +724,56 @@ def _signed_in(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str]
         parts.append(f"signed in: {', '.join(signed)}")
 
 
-def _bypass(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
-    clean = True
-    if "codex" in present:
-        home = codex_home(ctx)
-        for path in [home / "config.toml", *sorted(home.glob("*.config.toml"))]:
-            try:
-                found = codex_bypass(path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
-                continue
-            except (OSError, tomllib.TOMLDecodeError) as exc:
-                rec.note(f"could not read {path} ({exc}); it must not set sandbox_mode = \"danger-full-access\" or "
-                         "approval_policy = \"never\"")
-                continue
-            if found:
-                clean = False
-                rec.action("checks", f"Codex defaults to full access in {path}: remove {', '.join(found)}, then "
-                                     "restart Codex (deployment step 8.2)")
-    if "claude" in present:
-        for path in (claude_settings_path(ctx), ctx.repo / ".claude" / "settings.local.json"):
-            data, problem = _read_json(path)
-            if data is None:
-                rec.note(f"could not read {path} ({problem}); it must not set \"defaultMode\": \"bypassPermissions\"")
-                continue
-            perms = data.get("permissions")
-            if isinstance(perms, dict) and perms.get("defaultMode") == "bypassPermissions":
-                clean = False
-                rec.action("checks", f"Claude Code defaults to bypass mode in {path}: remove \"defaultMode\": "
-                                     "\"bypassPermissions\" (deployment step 9.3)")
-    if present and clean:
-        parts.append("no bypass default")
+def _codex_mode(ctx: UpdateContext, rec: _Record) -> str | None:
+    """Codex's approval mode: the user config and its profiles (``NAME.config.toml``, chosen with ``-p NAME``)."""
+    places, found, default_off, known = [], [], False, True
+    home = codex_home(ctx)
+    for path in [p for p in [home / "config.toml", *sorted(home.glob("*.config.toml"))] if p.is_file()]:
+        try:
+            off = codex_approvals_off(path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            rec.note(f"could not read {path} ({exc}): the Codex approval mode it sets is unknown")
+            known = False
+            continue
+        places += [f"{path}: {', '.join(off)}"] if off else []
+        found += off
+        default_off |= path.name == "config.toml" and any(not f.startswith("profiles.") for f in off)
+    if places:
+        never = any("approval_policy" in f for f in found)
+        effects = [("no Codex prompt for `run_confirmed_plan` (headless Codex refuses the call, ATV-6), so consent "
+                    "rests on the agent's stop rule and the server-checked summary")] if never else []
+        effects += ["commands run outside the sandbox"] if any("sandbox_mode" in f for f in found) else []
+        rec.note(f"Codex approvals off{'' if default_off else ' with a profile'} ({'; '.join(places)}): "
+                 f"{'; '.join(effects)}; the forbidden rules still hold (a supported mode, deployment step 8.2)",
+                 choice=True)
+    mode = "off" if default_off else "on, off with a profile" if places else "on"
+    return f"Codex approvals {mode}{' (noted)' if places else ''}" if known else None
+
+
+def _claude_mode(ctx: UpdateContext, rec: _Record) -> str | None:
+    """Claude Code's default permission mode (the personal ``settings.local.json`` outranks the user settings)."""
+    mode, where, known = "default", None, True
+    for path in (claude_settings_path(ctx), ctx.repo / ".claude" / "settings.local.json"):
+        data, problem = _read_json(path)
+        perms = data.get("permissions") if data else None
+        if data is None:
+            rec.note(f"could not read {path} ({problem}): the Claude Code permission mode it sets is unknown")
+            known = False
+        elif isinstance(perms, dict) and isinstance(perms.get("defaultMode"), str):
+            mode, where = perms["defaultMode"], path
+    if off := mode == "bypassPermissions":
+        rec.note(f"Claude Code approvals off ({where}: \"defaultMode\": \"bypassPermissions\"): it still prompts "
+                 "for `run_confirmed_plan` (the server flags the tool to need you) and the deny rules hold; whether "
+                 "the guard hook runs in this mode is not verified (ATV-8) (a supported mode, deployment step 9.3)",
+                 choice=True)
+    return (("Claude Code approvals off (noted)" if off else f"Claude Code approvals on ({mode} mode)") if known
+            else None)
+
+
+def _approval_mode(ctx: UpdateContext, rec: _Record, present: dict[HarnessName, str], parts: list[str]) -> None:
+    """The user configs' approval mode, on or off (both supported, OD30-10): off is a note naming the file, the
+    setting and what it changes, never an action (start flags are not visible here)."""
+    parts += [mode for name in present if (mode := (_codex_mode if name == "codex" else _claude_mode)(ctx, rec))]
 
 
 def _claude_doctor(ctx: UpdateContext, rec: _Record, exe: str, parts: list[str]) -> None:
@@ -863,7 +886,7 @@ def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], back
                                        if (exe := ctx.which(PROFILES[n].executable)) is not None}
     parts: list[str] = []
     _signed_in(ctx, rec, present, parts)
-    _bypass(ctx, rec, present, parts)
+    _approval_mode(ctx, rec, present, parts)
     if "claude" in present:
         _claude_doctor(ctx, rec, present["claude"], parts)
     if "codex" in present:
@@ -877,14 +900,15 @@ def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], back
 
 @dataclass(frozen=True)
 class OperatorCheck:
-    """One free check of step 7 for one harness (``harness`` ``None``: independent of the harness): the step-line
-    parts it contributed, its actions and its notes."""
+    """One free check of step 7 for one harness (``harness`` ``None``: harness-independent): its step-line parts,
+    actions, notes and, among the notes, the ``choices`` (the human's supported choice, i.e. the approval mode)."""
 
     name: str
     harness: HarnessName | None
     passed: tuple[str, ...]
     actions: tuple[str, ...]
     notes: tuple[str, ...]
+    choices: tuple[str, ...] = ()
 
 
 def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, backend: str) -> list[OperatorCheck]:
@@ -898,7 +922,7 @@ def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, bac
         parts: list[str] = []
         check(rec, parts)
         found.append(OperatorCheck(name=name, harness=harness, passed=tuple(parts), actions=tuple(rec.report.actions),
-                                   notes=tuple(rec.report.notes)))
+                                   notes=tuple(rec.report.notes), choices=tuple(rec.choices)))
 
     for name in harnesses:
         exe = ctx.which(PROFILES[name].executable)
@@ -906,7 +930,7 @@ def operator_checks(ctx: UpdateContext, harnesses: Iterable[HarnessName], *, bac
             continue
         one = {name: exe}
         run("signed in", name, lambda rec, parts, one=one: _signed_in(ctx, rec, one, parts))
-        run("bypass default", name, lambda rec, parts, one=one: _bypass(ctx, rec, one, parts))
+        run(APPROVAL_CHECK, name, lambda rec, parts, one=one: _approval_mode(ctx, rec, one, parts))
         if name == "claude":
             run("claude doctor", name, lambda rec, parts, exe=exe: _claude_doctor(ctx, rec, exe, parts))
         else:

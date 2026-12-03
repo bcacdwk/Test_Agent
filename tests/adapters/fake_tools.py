@@ -11,9 +11,10 @@ own stdout would use the Windows code page (the CI failure of 06c2dbe).
 World keys (all optional): ``git`` {branch, default, dirty, head, new_head, pull: ok|uptodate|diverged|offline|
 error, lock_changed, behind}; ``uv`` {sync: ok|fail, check: ok|differs, continue_exit}; ``npm`` {install: ok|fail,
 latest}; ``codex`` {version, login: bool, execpolicy: forbid|allow|garbage, version_text, help_drop: [flags]};
-``claude`` {version, login: bool, doctor: clean|invalid|garbage, install: ok|fail|stays, repo, latest, help_drop}.
-``--help`` prints the flags the real CLIs document (codex-cli 0.170.0 ``exec`` / ``exec resume``, Claude Code
-2.1.328), minus ``help_drop`` (``dev harness qualify`` T0, ``tests/adapters/test_harness_qualify.py``).
+``claude`` {version, login: bool, doctor: clean|invalid|garbage, install: ok|fail|stays, repo, latest, help_drop,
+permission_modes: [modes]}. ``--help`` prints the flags the real CLIs document (codex-cli 0.170.0 ``exec`` / ``exec
+resume``, Claude Code 2.1.328; ``--permission-mode`` with the choices of 2.1.333, or ``permission_modes``), minus
+``help_drop`` (``dev harness qualify`` T0, ``tests/adapters/test_harness_qualify.py``).
 """
 
 from __future__ import annotations
@@ -44,14 +45,20 @@ CODEX_RESUME_HELP = ("-c, --config <key=value>", "--last", "--all", "-m, --model
 CLAUDE_HELP = ("-p, --print", "--output-format <format>", "--verbose", "--include-hook-events",
                "--forward-subagent-text", "--mcp-config <configs...>", "--strict-mcp-config",
                "--setting-sources <sources>", "--allowedTools, --allowed-tools <tools...>",
-               "-r, --resume [value]", "--permission-prompts <target>  (the SDK host or --permission-prompt-tool)")
+               "-r, --resume [value]", "--permission-mode <mode>  Permission mode to use for the session",
+               "--permission-prompts <target>  (the SDK host or --permission-prompt-tool)")
+CLAUDE_PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan")
+"""The ``--permission-mode`` choices Claude Code 2.1.333 lists (printed on the continuation line, as the real help)."""
 
 
-def _help(title: str, flags: tuple[str, ...], drop: list[str]) -> int:
+def _help(title: str, flags: tuple[str, ...], drop: list[str], choices: dict[str, list[str]] | None = None) -> int:
     _say(f"{title}\n\nOptions:")
     for line in flags:
         if not set(drop) & set(line.replace(",", " ").split()):
             _say(f"  {line}")
+            for flag, values in (choices or {}).items():
+                if line.startswith(flag + " "):
+                    _say("        (choices: " + ", ".join(f'"{v}"' for v in values) + ")")
     return 0
 
 
@@ -188,7 +195,9 @@ def claude(world: dict[str, Any], args: list[str]) -> int:
         _say(f"Claude Code successfully installed! Version: {state.get('version', version)}")
         return 0
     if args == ["--help"]:
-        return _help("Usage: claude [options] [command] [prompt]", CLAUDE_HELP, state.get("help_drop", []))
+        modes = state.get("permission_modes", list(CLAUDE_PERMISSION_MODES))
+        return _help("Usage: claude [options] [command] [prompt]", CLAUDE_HELP, state.get("help_drop", []),
+                     {"--permission-mode": modes})
     if args[:2] == ["auth", "status"]:
         return 0 if state.get("login", True) else 1
     if args == ["doctor"]:

@@ -10,11 +10,14 @@ is passed on every turn because ``exec resume`` has no ``-s`` and a user config 
 
 **Claude Code** (``claude -p``): ``claude -p --output-format stream-json --verbose --include-hook-events
 --forward-subagent-text --mcp-config <turn>.json --strict-mcp-config --setting-sources user,project
---permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools mcp__b1500__run_confirmed_plan]
-[--resume <session_id>]``. The project's ``ask`` rule outranks ``--allowedTools`` (ATV-5), so the
-runner's permission-prompt server (``approver.py``) answers prompts: it allows ``run_confirmed_plan`` on
-auto-approving turns and denies everything else. ``--setting-sources user,project`` leaves out the personal
+--permission-mode manual --permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools
+mcp__b1500__run_confirmed_plan] [--resume <session_id>]``. The project's ``ask`` rule outranks ``--allowedTools``
+(ATV-5), so the runner's permission-prompt server (``approver.py``) answers prompts: it allows ``run_confirmed_plan``
+on auto-approving turns and denies everything else. ``--setting-sources user,project`` leaves out the personal
 ``.claude/settings.local.json``; ``CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`` keeps the user's auto-memory out.
+``--permission-mode`` pins the mode the runner was validated with (``CLAUDE_PERMISSION_MODE``), so a user's own
+``defaultMode`` (approvals on or off: both are the human's supported choice) gives the same runner turn; the harness
+contract still fails a turn whose ``init`` event reports another mode.
 
 **The prompt goes on standard input** (v2.1 plan ATV-33): ``codex exec -`` and ``exec resume <id> -`` read it from
 stdin, ``claude -p`` without a prompt argument too. No free text is on the command line, so the npm ``codex.cmd``
@@ -54,6 +57,13 @@ ENV_KEEP = frozenset({"CLAUDE_CONFIG_DIR"})
 CLAUDE_CONFIRM = f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"
 CLAUDE_PROMPT_TOOL = f"mcp__{approver.SERVER_NAME}__{approver.TOOL_NAME}"
 APPROVER_MODULE = "b1500_test_agent.devtools.acceptance.approver"
+CLAUDE_PERMISSION_MODE = "manual"
+"""The permission mode of every Claude Code runner turn: Claude Code 2.1.333 lists ``manual`` among the
+``--permission-mode`` choices and runs it as its internal ``default`` mode, the name the ``init`` event reports:
+the mode the runner's sessions ran in before it was pinned and the one the harness contract expects."""
+PINNED_VALUES: dict[HarnessName, dict[str, str]] = {"claude": {"--permission-mode": CLAUDE_PERMISSION_MODE}}
+"""Values the runner pins from a closed set of choices of the harness CLI; ``dev harness qualify`` T0 finds each in
+the ``--help`` entry of its flag."""
 FORBIDDEN_ARGS = ("--yolo", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions",
                   "--allow-dangerously-skip-permissions", "bypassPermissions", "danger-full-access", "--ignore-rules",
                   "--approve-for-me", "--dangerously-bypass-hook-trust", "--full-auto")
@@ -234,7 +244,8 @@ def claude_argv(launch: TurnLaunch, mcp_config: Path, exe: str = "claude") -> li
     check_extra_args(launch.extra_args)
     argv = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--forward-subagent-text", "--mcp-config", str(mcp_config), "--strict-mcp-config",
-            "--setting-sources", "user,project", "--permission-prompt-tool", CLAUDE_PROMPT_TOOL]
+            "--setting-sources", "user,project", "--permission-mode", CLAUDE_PERMISSION_MODE,
+            "--permission-prompt-tool", CLAUDE_PROMPT_TOOL]
     if launch.approve_confirm_tool:
         argv += ["--allowedTools", CLAUDE_CONFIRM]
     if launch.resume_id is not None:

@@ -1,6 +1,6 @@
 """``b1500 update`` (v2.1 plan §2.2, WP21.1 AC): fake ``git``/``uv``/``npm``/``claude``/``codex`` executables on
 ``PATH`` cover every row of the step table (clean pull, dirty tree, other branch, diverged, offline, wheelhouse +
-``uv.lock``, drift repaired, install yes/no, foreign install method, not signed in, bypass default, execpolicy
+``uv.lock``, drift repaired, install yes/no, foreign install method, not signed in, approval mode, execpolicy
 allows, unreadable output -> note), the guard, ``--check`` and ``--continue``; Windows paths and the PowerShell
 environment by platform injection.
 
@@ -53,7 +53,8 @@ def test_everything_current_is_ready_and_installs_nothing(station: Station) -> N
     assert not station.ran("uv", "run")  # nothing pulled: no hand-over
     assert "Codex 0.170.0 = validated; Claude Code 2.1.328 = validated" in step(report, "versions").detail
     checks = step(report, "checks").detail
-    for part in ("signed in: Codex, Claude Code", "no bypass default", "claude doctor: project settings valid",
+    for part in ("signed in: Codex, Claude Code", "Codex approvals on", "Claude Code approvals on (default mode)",
+                 "claude doctor: project settings valid",
                  f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only command spellings",
                  "trusted by Codex, Claude Code", "server starts",
                  "doctor without FAIL"):
@@ -357,7 +358,37 @@ def test_not_signed_in_is_one_action_per_harness(station: Station) -> None:
                               "Claude Code is not signed in: run `claude auth login`"]
 
 
-def test_bypass_defaults_in_the_user_configs_are_actions(station: Station) -> None:
+def test_approvals_off_in_the_user_configs_is_a_note_and_ready(station: Station) -> None:
+    """Owner decision OD30-10: approvals on and off are both supported. A fully open user default is one note per
+    harness naming the file, the setting and what it changes; the verdict stays ``Ready.``."""
+    config = station.home / ".codex" / "config.toml"
+    config.write_text('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n'
+                      + config.read_text(encoding="utf-8"), encoding="utf-8")
+    (station.home / ".claude" / "settings.json").write_text('{"permissions": {"defaultMode": "bypassPermissions"}}',
+                                                            encoding="utf-8")
+    for check in (False, True):
+        report = station.run(check=check)
+        assert report.ready and report.actions == [], report.actions
+        assert update.format_verdict(report).endswith("Ready.")
+        detail = step(report, "checks").detail
+        assert "Codex approvals off (noted)" in detail and "Claude Code approvals off (noted)" in detail
+        codex = [n for n in report.notes if n.startswith("Codex approvals off (")]
+        claude = [n for n in report.notes if n.startswith("Claude Code approvals off (")]
+        assert len(codex) == 1 and len(claude) == 1
+        assert str(config) in codex[0] and 'approval_policy = "never"' in codex[0]
+        assert 'sandbox_mode = "danger-full-access"' in codex[0]
+        assert "no Codex prompt for `run_confirmed_plan`" in codex[0] and "outside the sandbox" in codex[0]
+        assert "forbidden rules still hold" in codex[0] and "deployment step 8.2" in codex[0]
+        assert str(station.home / ".claude" / "settings.json") in claude[0] and "bypassPermissions" in claude[0]
+        assert "still prompts for `run_confirmed_plan`" in claude[0] and "deny rules hold" in claude[0]
+        assert "not verified (ATV-8)" in claude[0] and "deployment step 9.3" in claude[0]
+        assert not any(word in " ".join(report.notes).lower() for word in ("remove", "must not"))
+
+
+def test_a_profile_and_the_personal_settings_name_their_own_mode(station: Station) -> None:
+    """A Codex profile (``[profiles.*]`` or ``NAME.config.toml``) that turns approvals off is noted without changing
+    the default; Claude Code's personal ``settings.local.json`` outranks the user settings; any other mode is
+    approvals on, named."""
     config = station.home / ".codex" / "config.toml"
     config.write_text(config.read_text(encoding="utf-8") + '\n[profiles.fast]\napproval_policy = "never"\n',
                       encoding="utf-8")
@@ -365,12 +396,23 @@ def test_bypass_defaults_in_the_user_configs_are_actions(station: Station) -> No
                                                                encoding="utf-8")
     (station.home / ".claude" / "settings.json").write_text('{"permissions": {"defaultMode": "bypassPermissions"}}',
                                                             encoding="utf-8")
+    local = station.repo / ".claude" / "settings.local.json"
+    local.write_text('{"permissions": {"defaultMode": "acceptEdits"}}', encoding="utf-8")
     report = station.run()
-    text = actions(report)
-    assert 'remove profiles.fast.approval_policy = "never"' in text
-    assert 'yolo.config.toml: remove sandbox_mode = "danger-full-access"' in text
-    assert 'Claude Code defaults to bypass mode in' in text and "deployment step 9.3" in text
-    assert "no bypass default" not in step(report, "checks").detail
+    assert report.ready and report.actions == []
+    detail = step(report, "checks").detail
+    assert "Codex approvals on, off with a profile (noted)" in detail
+    assert "Claude Code approvals on (acceptEdits mode)" in detail
+    (codex,) = [n for n in report.notes if n.startswith("Codex approvals off with a profile (")]
+    assert 'profiles.fast.approval_policy = "never"' in codex
+    assert 'yolo.config.toml: sandbox_mode = "danger-full-access"' in codex
+    assert not any(n.startswith("Claude Code approvals off") for n in report.notes)
+    local.write_text('{"permissions": {"defaultMode": "bypassPermissions"}}', encoding="utf-8")
+    (station.home / ".claude" / "settings.json").write_text('{"permissions": {"defaultMode": "plan"}}',
+                                                            encoding="utf-8")
+    report = station.run()
+    assert report.ready and "Claude Code approvals off (noted)" in step(report, "checks").detail
+    assert any(n.startswith("Claude Code approvals off (") and str(local) in n for n in report.notes)
 
 
 def test_execpolicy_that_allows_a_human_only_command_is_an_action(station: Station) -> None:
@@ -398,8 +440,10 @@ def test_unreadable_output_is_a_note_never_a_block(station: Station) -> None:
     assert report.ready, report.actions
     joined = "\n".join(report.notes)
     for needle in ("could not read `claude doctor`", "could not read `codex execpolicy check`",
-                   "settings.json (", "config.toml (", "whether Codex trusts this clone"):
+                   "settings.json (", "config.toml (", "whether Codex trusts this clone",
+                   "the Codex approval mode it sets is unknown", "the Claude Code permission mode it sets is unknown"):
         assert needle in joined, needle
+    assert "approvals" not in step(report, "checks").detail  # an unknown mode is not named
 
 
 def test_an_unreadable_version_is_a_note(station: Station) -> None:

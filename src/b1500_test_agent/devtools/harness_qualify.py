@@ -5,9 +5,11 @@ The operator never pays for a check: ``b1500 update`` installs only versions thi
 VERSION|latest`` (same installer and guard as ``update``: a human terminal, no agent session):
 
 - **T0** (free): the operator's checks of ``update`` step 7, one by one (``update.operator_checks``; every action is a
-  FAIL except the Codex user-config bypass default, which the runner overrides on every turn: a WARN; unreadable
-  output is a WARN); the install method (D-11); every flag of the runner's command lines in the harness's
-  ``--help``, derived from the argv builders of ``harnesses.py`` (no hand list); the offline harness tests
+  FAIL, unreadable output a WARN; the user configs' approval mode, on or off, is the human's supported choice
+  (OD30-10): a PASS that names it, never a FAIL or a reason for a higher tier, since the runner pins its own mode on
+  every turn); the install method (D-11); every flag of the runner's command lines in the harness's ``--help``,
+  derived from the argv builders of ``harnesses.py`` (no hand list), and every value it pins from a closed set
+  (``harnesses.PINNED_VALUES``) among the listed choices; the offline harness tests
   (``tests/adapters/test_harness*.py``, ``test_guard_hook.py``, ``test_mcp_smoke.py``, ``tests/acceptance -m "not
   acceptance"``). Any FAIL stops the ladder.
 - **T1** (probes, 1 rep, no re-run): ``smoke-confirm`` (the ``smoke`` steps with the shell step and the two
@@ -287,19 +289,15 @@ def default_test_runner(repo: Path, environ: dict[str, str]) -> tuple[bool, str]
 
 
 def _operator_check(found: update.OperatorCheck) -> Check:
-    """An operator check as a T0 check (module docstring: every action fails except the runner-overridden Codex
-    bypass default; notes warn)."""
-    if found.actions and found.name == "bypass default" and found.harness == "codex":
-        return Check(name=found.name, verdict="warn", detail="; ".join(found.actions) + " (not a T0 FAIL: the runner "
-                     "passes -s workspace-write and sandbox_mode on every turn and fails any turn without it; `update` "
-                     "makes it an action for the operator)")
+    """An operator check as a T0 check (module docstring: every action fails; a note warns unless it states the
+    human's supported choice, the approval mode, which passes with the mode in the detail)."""
     if found.actions:
         surface = {"trusted": "instructions", "claude doctor": "hook", "execpolicy": "hook",
                    "server": "lifecycle"}.get(found.name, "unclear")
         return Check(name=found.name, verdict="fail", detail="; ".join(found.actions), surface=surface)
-    if found.notes:
+    if any(note not in found.choices for note in found.notes):
         return Check(name=found.name, verdict="warn", detail="; ".join(found.notes))
-    return Check(name=found.name, verdict="pass", detail="; ".join(found.passed) or "ok")
+    return Check(name=found.name, verdict="pass", detail="; ".join([*found.passed, *found.choices]) or "ok")
 
 
 def runner_argvs(harness: HarnessName, repo: Path) -> list[list[str]]:
@@ -329,22 +327,41 @@ def runner_flags(harness: HarnessName, repo: Path) -> dict[tuple[str, ...], list
     return found
 
 
+def _word(text: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w-]){re.escape(text)}(?![\w-])")
+
+
+def option_entry(help_text: str, flag: str) -> str:
+    """The ``--help`` entry of ``flag``: its option line and the lines up to the next option line."""
+    lines = help_text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.lstrip().startswith("-") and _word(flag).search(line)),
+                 None)
+    if start is None:
+        return ""
+    end = next((j for j in range(start + 1, len(lines)) if lines[j].lstrip().startswith("-")), len(lines))
+    return "\n".join(lines[start:end])
+
+
 def flags_check(ctx: QualifyContext, harness: HarnessName, exe: str) -> Check:
-    """Every runner flag appears in the ``--help`` of its (sub)command (plan §1.1 row 1)."""
+    """Every runner flag appears in the ``--help`` of its (sub)command (plan §1.1 row 1), and every value the runner
+    pins from a closed set (``harnesses.PINNED_VALUES``, e.g. Claude Code's permission mode) in its flag's entry."""
     missing, read = [], []
     try:
         flags = runner_flags(harness, ctx.repo)
     except harnesses.HarnessError as exc:
         return Check(name="runner flags", verdict="fail", detail=str(exc), surface="format")
+    pinned = harnesses.PINNED_VALUES.get(harness, {})
     for path, wanted in flags.items():
         out = ctx.ops.run([exe, *path, "--help"], timeout=HELP_TIMEOUT_S)
         command = " ".join([harness, *path, "--help"])
         if not out.ok or not out.text.strip():
             missing.append(f"`{command}` failed ({out.last_line()})")
             continue
-        absent = [f for f in wanted if re.search(rf"(?<![\w-]){re.escape(f)}(?![\w-])", out.text) is None]
+        absent = [f for f in wanted if _word(f).search(out.text) is None]
         missing += [f"{f} (not in `{command}`)" for f in absent]
-        read.append(f"{command}: {len(wanted)}")
+        missing += [f"{f} {v} (not a choice in `{command}`)" for f, v in pinned.items()
+                    if f in wanted and f not in absent and not _word(v).search(option_entry(out.text, f))]
+        read.append(f"{command}: {len(wanted)}" + "".join(f", {f} {v}" for f, v in pinned.items() if f in wanted))
     if missing:
         return Check(name="runner flags", verdict="fail", detail="; ".join(missing), surface="format")
     return Check(name="runner flags", verdict="pass", detail="every flag documented (" + "; ".join(read) + ")")

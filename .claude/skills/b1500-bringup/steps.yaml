@@ -48,7 +48,7 @@ deployment:
   - {id: D8, who: human, verify: doctor, rehearsal: run_sim, must_pass: [harness files],
      text: "`uv run b1500 harness init --codex` (and `--claude` for Claude Code): the generated harness configuration, checked by `uv run b1500 doctor` (step 7)."}
   - {id: D9, who: human, verify: observation, rehearsal: human_done, keys: [trusted, sandbox],
-     text: "Start each harness in the clone once and accept its trust question; `codex doctor --summary` shows the restricted sandbox (`--observe trusted=<harnesses> --observe sandbox=<the sandbox row>`) (steps 8.1-8.2, 9.2)."}
+     text: "Start each harness in the clone once and accept its trust question; `codex doctor --summary` shows the sandbox of the approval mode the human chose, either one supported (`--observe trusted=<harnesses> --observe sandbox=<the sandbox row>`) (steps 8.1-8.2, 9.2)."}
   - {id: D10, who: human, verify: observation, rehearsal: skip, keys: [update, qualify_windows], items: [12], atv: [ATV-33, ATV-38, ATV-39, ATV-40],
      text: "`uv run b1500 update` in your own terminal ends with `Ready.`; then the maintainer's `uv run b1500 dev harness qualify --windows` once (T0, T1 and S16; writes data/state/harness/windows.json) (steps 8, 12)."}
   - {id: D11, who: human, verify: observation, rehearsal: human_done, keys: [approval_prompt, hooks_listed], items: [12], atv: [ATV-7, ATV-8, ATV-11],

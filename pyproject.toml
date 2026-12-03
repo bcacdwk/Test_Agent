@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "b1500-test-agent"
-version = "3.0.0"
+version = "3.0.1"
 description = "Safety-gated Keysight B1500A measurement kernel with a 10-tool MCP server, CLI and agent skills."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

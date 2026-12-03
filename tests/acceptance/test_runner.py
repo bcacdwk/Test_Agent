@@ -233,6 +233,20 @@ def test_claude_commands_and_mcp_config(tmp_path: Path) -> None:
     assert config2["mcpServers"]["acceptance_runner"]["env"][approver.ENV_ALLOW] == "mcp__b1500__run_confirmed_plan"
 
 
+def test_every_claude_turn_pins_the_validated_permission_mode(tmp_path: Path) -> None:
+    """A user's ``defaultMode`` (approvals on or off: the human's supported choice) never reaches a runner turn: every
+    Claude Code turn, new or resumed, with or without the confirm approval, pins ``--permission-mode manual`` (Claude
+    Code 2.1.333 reports it as ``default``, the mode the harness contract expects), never a bypass value."""
+    assert harnesses.CLAUDE_PERMISSION_MODE == "manual"
+    for approve, resume in ((False, None), (True, None), (True, "sess")):
+        argv, _ = harnesses.turn_argv(_launch(tmp_path, "claude", approve=approve, resume=resume), "claude")
+        assert argv.count("--permission-mode") == 1
+        assert argv[argv.index("--permission-mode") + 1] == harnesses.CLAUDE_PERMISSION_MODE
+        assert not any(bad.lower() in " ".join(argv).lower() for bad in harnesses.FORBIDDEN_ARGS)
+    codex, _ = harnesses.turn_argv(_launch(tmp_path, "codex"), "codex")
+    assert "--permission-mode" not in codex  # Codex pins -s workspace-write and sandbox_mode instead
+
+
 @pytest.mark.parametrize("harness", ["codex", "claude"])
 def test_no_command_ever_uses_a_bypass_mode(tmp_path: Path, harness: str) -> None:
     for approve in (True, False):

@@ -178,9 +178,12 @@ def test_up_to_0_passes_both_harnesses_for_free(station: Station) -> None:
     codex = one(report, "codex")
     assert [t.tier for t in codex.tiers] == ["T0"]
     assert {c.name: c.verdict for c in codex.tiers[0].checks} == {
-        "install method": "pass", "signed in": "pass", "bypass default": "pass", "execpolicy": "pass",
+        "install method": "pass", "signed in": "pass", "approval mode": "pass", "execpolicy": "pass",
         "trusted": "pass", "server": "pass", "doctor": "pass", "runner flags": "pass", "offline harness tests": "pass"}
     assert "claude doctor" in {c.name for c in one(report, "claude").tiers[0].checks}
+    assert check(codex, "approval mode").detail == "Codex approvals on"
+    assert check(one(report, "claude"), "approval mode").detail == "Claude Code approvals on (default mode)"
+    assert "--permission-mode manual" in check(one(report, "claude"), "runner flags").detail
     assert codex.report == "work/harness/2026-11-27-codex-0.170.0-qualify-t0.md" and not codex.bumped
     text = (station.repo / codex.report).read_text(encoding="utf-8")
     assert text.startswith("# Harness qualification: codex 0.170.0 (2026-11-27)") and "## T0: PASS" in text
@@ -222,23 +225,58 @@ def test_failing_offline_tests_and_a_foreign_install_method_fail_t0(station: Sta
     assert check(q, "offline harness tests").verdict == "fail"
 
 
-def test_codex_bypass_default_is_a_warn_for_the_maintainer(station: Station) -> None:
+def _approvals_off(station: Station) -> None:
     config = station.home / ".codex" / "config.toml"
     config.write_text('sandbox_mode = "danger-full-access"\napproval_policy = "never"\n'
                       + config.read_text(encoding="utf-8"), encoding="utf-8")
-    report, _, _ = qualify(station, harness="codex", up_to=0)
-    q = one(report, "codex")
-    assert q.verdict == "PASS" and check(q, "bypass default").verdict == "warn"
-    assert "the runner passes -s workspace-write" in check(q, "bypass default").detail
-    text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
-    assert "## Warnings" in text and "T0 bypass default" in text
-
-
-def test_claude_bypass_default_fails(station: Station) -> None:
     (station.home / ".claude" / "settings.json").write_text('{"permissions": {"defaultMode": "bypassPermissions"}}',
                                                             encoding="utf-8")
+
+
+def test_approvals_off_on_the_maintainer_machine_passes_t0_and_names_the_mode(station: Station) -> None:
+    """Owner decision OD30-10: a fully open user default is the human's supported choice. T0 passes on both harnesses
+    with the mode in the detail; the report lists no warning for it."""
+    _approvals_off(station)
+    report, _, _ = qualify(station, up_to=0)
+    assert report.exit_code == 0
+    for name, label in (("codex", "Codex"), ("claude", "Claude Code")):
+        q = one(report, name)
+        found = check(q, "approval mode")
+        assert q.verdict == "PASS" and found.verdict == "pass" and found.surface is None
+        assert f"{label} approvals off (noted)" in found.detail and "a supported mode" in found.detail
+        text = (station.repo / q.report).read_text(encoding="utf-8")  # type: ignore[operator]
+        assert "T0 approval mode" not in text and f"{label} approvals off (noted)" in text
+
+
+def test_approvals_off_forces_no_higher_tier(station: Station) -> None:
+    """The default ladder on a fully open maintainer machine is T0 + T1, as on a partially open one: the runner pins
+    its own mode on every turn, so the user's mode is no at-risk surface."""
+    _approvals_off(station)
+    report, batches, _ = qualify(station, harness="claude")
+    q = one(report, "claude")
+    assert report.exit_code == 0 and q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1"]
+    assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"])]
+    assert q.t3_set == [] and q.tiers[0].surfaces == []
+
+
+def test_an_unreadable_user_config_is_a_t0_warn(station: Station) -> None:
+    (station.home / ".claude" / "settings.json").write_text("{not json", encoding="utf-8")
     report, _, _ = qualify(station, harness="claude", up_to=0)
-    assert check(one(report, "claude"), "bypass default").verdict == "fail"
+    q = one(report, "claude")
+    assert q.verdict == "PASS" and check(q, "approval mode").verdict == "warn"
+    assert "permission mode it sets is unknown" in check(q, "approval mode").detail
+
+
+def test_a_pinned_value_missing_from_the_help_fails_t0(station: Station) -> None:
+    """Claude Code's runner turns pin ``--permission-mode manual``: a version whose ``--help`` no longer lists that
+    choice fails T0 before any session (format surface)."""
+    station.set(claude={"permission_modes": ["acceptEdits", "auto", "default", "plan"]})
+    report, batches, _ = qualify(station, harness="claude")
+    q = one(report, "claude")
+    assert q.verdict == "FAIL" and batches.calls == []
+    flags = check(q, "runner flags")
+    assert flags.verdict == "fail" and flags.surface == "format"
+    assert "--permission-mode manual (not a choice in `claude --help`)" in flags.detail
 
 
 def test_runner_flags_come_from_the_argv_builders() -> None:
@@ -246,7 +284,8 @@ def test_runner_flags_come_from_the_argv_builders() -> None:
     assert codex == {("exec",): ["--json", "-s", "-C", "-c"], ("exec", "resume"): ["--json", "-c"]}
     claude = harness_qualify.runner_flags("claude", REPO_ROOT)
     assert list(claude) == [()] and {"-p", "--include-hook-events", "--permission-prompt-tool", "--allowedTools",
-                                     "--resume", "--strict-mcp-config"} <= set(claude[()])
+                                     "--resume", "--strict-mcp-config", "--permission-mode"} <= set(claude[()])
+    assert harnesses.PINNED_VALUES == {"claude": {"--permission-mode": harnesses.CLAUDE_PERMISSION_MODE}}
     assert "-" not in claude[()] and "--" not in claude[()]
 
 

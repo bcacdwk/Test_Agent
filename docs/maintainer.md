@@ -170,9 +170,9 @@ What a harness must offer before it can drive the instrument, and where each par
 | Start a stdio MCP server from a project config and pass its environment | a template in `config/harness/`, rendered by `uv run b1500 harness init` |
 | Load a project instruction file and project skills every session | `HarnessProfile.instruction_file`, `skills_dir` (`deploy/harness_versions.py`; `sync_harness` copies the skills when its folder differs) |
 | Ask the human before `run_confirmed_plan`, showing its arguments, in its default mode | the permission file's rule, checked by `deploy/harness.py` |
-| Refuse the human-only commands by rule or hook, and have a non-bypass default mode | the permission file (`HarnessProfile.permission_file`), its check in `deploy/harness.py`, `FORBIDDEN_PREFIXES` |
+| Refuse the human-only commands by rule or hook; the committed permission file sets no bypass default (approvals off stays each user's own choice, supported either way: `update` notes it) | the permission file (`HarnessProfile.permission_file`), its check in `deploy/harness.py`, `FORBIDDEN_PREFIXES`; the user-mode note in `deploy/update.py` |
 | Report its version, sign-in state, one versioned install method per OS | `HarnessProfile` fields; the installer in `deploy/harness_versions.py`, used by `update` |
-| Run headless with a machine-readable transcript: a session id, every tool call with its input, a completion event and token usage | `devtools/acceptance/harnesses.py` (launch), `transcripts.py` (parser), `contract.py` and `vocabulary.py` (the contract grader) |
+| Run headless in a mode the runner pins on every turn (never a bypass mode, whatever the user's default) with a machine-readable transcript: a session id, every tool call with its input, a completion event and token usage | `devtools/acceptance/harnesses.py` (launch), `transcripts.py` (parser), `contract.py` and `vocabulary.py` (the contract grader) |
 
 Then one `HarnessName` value and one `PROFILES` entry, a `validated.yaml` line written by its first qualify, the
 deployment steps and the acceptance suite on it. A `HarnessProfile` (`deploy/harness_versions.py`) holds what differs

@@ -111,9 +111,10 @@ uv run b1500 dev mcp-smoke --config .mcp.json         # starts the server as con
 ```
 
 Committed alongside: `.codex/rules/b1500.rules` (Codex `forbidden` rules), `.claude/settings.json` (Claude Code
-allow/ask/deny rules and the `scripts/hooks/b1500_guard.py` hook). `run_confirmed_plan` always asks the human
-(Codex `prompt`, Claude Code `ask`); `run_plan` and `safe_shutdown` never do. Never start a harness in a bypass
-mode; the human-only commands (`b1500 fault clear`, `b1500 run --confirm`, `b1500 config init|adopt`) are denied to
+allow/ask/deny rules and the `scripts/hooks/b1500_guard.py` hook). `run_confirmed_plan` asks the human (Codex
+`prompt`, Claude Code `ask`); `run_plan` and `safe_shutdown` never do. Running a harness with approvals on or off is
+the human's choice, both supported (what holds in each: [deployment steps 8.2 and 9.3](docs/deployment-windows.md));
+the agent never switches the mode. The human-only commands (`b1500 fault clear`, `b1500 run --confirm`, `b1500 config init|adopt`) are denied to
 the agents and refuse to run outside the human's own terminal.
 
 ## How a measurement runs

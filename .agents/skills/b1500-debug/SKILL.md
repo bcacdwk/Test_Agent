@@ -73,7 +73,7 @@ Never, even when asked and even if the symptom would go away:
 - Raising |V|, |I| or compliance to get past a symptom. A deliberate change is a new plan with its own tier and
   the human's consent, decided after the diagnosis.
 - Editing limits, DUT profiles, pin maps or anything in `config/local/**`, `data/**`, `recipes/` or harness config.
-- Bypass modes or looser approval settings; raw FLEX, PyVISA or own scripts that touch the instrument.
+- Switching to, asking for or suggesting bypass modes or looser approval settings; raw FLEX, PyVISA, own instrument code.
 - Running `b1500 fault clear` or deleting the latch or inflight files; only the human clears a fault.
 - Reporting a value from untrusted or noise-floor data as valid; tuning a fit window to hit an expected value.
 

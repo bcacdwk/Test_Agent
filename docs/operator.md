@@ -13,14 +13,18 @@ The routine of a measurement day once the lab PC is set up. The first time:
    `power plan` PASS (the PC must not sleep, hibernate or suspend the USB-GPIB adapter; set Windows Update's active
    hours over the measurement time or pause updates, since an update restart is a hard kill).
 3. `uv run b1500 status` (or `station_status` through the agent): no fault latched, no lock holder, no running run.
-4. Start the harness in the clone root (`codex`, or `claude`) in its default mode, never a bypass mode. During the
-   bring-up the agent opens each session with steps R1-R4 and closes it with E1-E5 (`uv run b1500 bringup next`).
+4. Start the harness in the clone root (`codex`, or `claude`) in the mode you chose: approvals on or off are both
+   supported (owner decision OD30-10; what holds in each and how to see which is active: deployment steps 8.2 and
+   9.3). The agent never switches the mode, asks for another or suggests one. During the bring-up the agent opens
+   each session with steps R1-R4 and closes it with E1-E5 (`uv run b1500 bringup next`).
 
 ## Working with the agent
 
 - **Consent.** A plan that needs confirmation stops with its one-line summary. Reply in your own words; then the
-  harness asks you to approve `run_confirmed_plan`: compare its summary with the one in the chat, then approve. A
-  blocked plan never runs; ask for an alternative inside the limits, or change `config\local\` yourself.
+  harness asks you to approve `run_confirmed_plan`: compare its summary with the one in the chat, then approve. With
+  Codex in approvals-off mode there is no such prompt, so compare the summary in the chat before you reply
+  (deployment step 8.2 says what holds and what to do if Codex refuses the call). A blocked plan never runs; ask for
+  an alternative inside the limits, or change `config\local\` yourself.
 - **CLI and harness coexist.** Every b1500 call opens and closes the instrument's VISA session, so the CLI works while
   a harness is open. A call answers `busy` when another VISA program on this PC holds the instrument: close it.
   EasyEXPERT runs on the B1500A itself and takes no lock on this PC, so it is never reported: look at its screen.

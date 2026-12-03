@@ -727,8 +727,9 @@ segment started.
   the read-only probe re-applies the last phase compensation (L0 reads the outputs off; L6 checks that two probes
   after the corrections read the same, `adj_read_only`).
 
-**Harness and configuration** (D3): bypass modes, the agent's own code and edits of `config/local/` or `data/` are
-outside the kernel's reach; the next section lists them with their mitigations.
+**Harness and configuration** (D3): the harness's approval mode (approvals off included, an owner-supported choice,
+OD30-10), the agent's own code and edits of `config/local/` or `data/` are outside the kernel's reach; the next
+section lists them with their mitigations.
 
 **Harness built-ins outside the guard hook (owner decision OD21-5 = c).** The `PreToolUse` hook runs for
 `Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit`. Claude Code 2.1.328 also offers built-ins that run commands or
@@ -753,7 +754,7 @@ after a version change.
 Human approval is the coding harness's own tool confirmation. This keeps the system simple; the owner accepted the
 gaps below.
 
-**Protected in the harnesses' normal modes.** Every `run_confirmed_plan` call stops for a human who sees the summary
+**Protected with the harnesses' approvals on.** Every `run_confirmed_plan` call stops for a human who sees the summary
 as the tool argument (including any `Isc<=X A residual`). `run_plan` cannot run a plan that needs confirmation. `blocked` plans cannot run from chat at
 all. The 42 V / 100 mA code ceiling, the module specs (R-LIM-01) and the `OutputGuard` hold no matter what is
 confirmed or configured. Every run records its tier, the confirmed summary and the hashes of the config files it
@@ -766,9 +767,17 @@ used.
   asks for approval of every `run_confirmed_plan` call. A difference the summary does not show (a level inside a
   channel's span, the order of the same pulses, measurement settings; the property test lists them) is not bound by
   the text.
-- *Bypass modes.* If the human starts the harness with approvals turned off (Codex `--yolo` or full access, Claude
-  Code `bypassPermissions`), the agent can approve its own `run_confirmed_plan` calls. On Claude Code the tool is
-  additionally flagged to require user interaction on every call, which still prompts in those modes.
+- *Approvals off (bypass modes).* Still an accepted residual under D3, and since owner decision OD30-10 a supported
+  mode: the human may run either harness with approvals turned off (Codex `approval_policy = "never"`,
+  `danger-full-access`, `--yolo`; Claude Code `bypassPermissions`), by user configuration or start flag; the
+  committed project files stay partially open (`harness init --check`), `update` names a user default in a note,
+  and the acceptance runner pins its own non-bypass mode on every turn. In that mode no harness prompt stands
+  between the agent and its own `run_confirmed_plan` call on Codex (whether an interactive session then runs or
+  refuses it is not verified; headless `codex exec` refuses it, ATV-6), so consent rests on the agent's stop rule
+  (`AGENTS.md` rule 3, unchanged in every mode) and the server-checked summary echo. On Claude Code the tool is
+  additionally flagged to require user interaction on every call, which still prompts in those modes. The deny and
+  `forbidden` rules, the human-only commands' terminal check and the kernel hold in both modes; whether the guard
+  hook runs in `bypassPermissions` is not verified (ATV-8).
 - *The agent's own code.* An agent with a shell could import the library directly, write its own PyVISA script, or
   answer the CLI's y/N prompt itself. Instructions, deny rules and a guard hook discourage this; they are not a
   hard boundary.

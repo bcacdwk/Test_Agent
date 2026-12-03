@@ -128,10 +128,12 @@ server's `tool_call` events, `state/plans/`, `state/sim/*.state.json` with the c
   passed on every turn: `exec resume` has no `-s`, and a user config may default to full access.
 - **Claude Code** (`claude -p`): `--output-format stream-json --verbose --include-hook-events
   --forward-subagent-text --mcp-config <turn>.json --strict-mcp-config --setting-sources user,project
-  --permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools
+  --permission-mode manual --permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools
   mcp__b1500__run_confirmed_plan] [--resume <id>]`, the prompt on standard input, env
-  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The
-  project's `ask` rule outranks `--allowedTools`, so the runner answers permission prompts itself
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. `--permission-mode manual` pins the mode the runner was validated with (Claude
+  Code 2.1.333 lists `manual` among its choices and reports it as `default` in the `init` event), so a user's own
+  `defaultMode`, `bypassPermissions` included (owner decision OD30-10: both approval modes are supported), gives the
+  same runner turn. The project's `ask` rule outranks `--allowedTools`, so the runner answers permission prompts itself
   (`approver.py`): it allows `run_confirmed_plan` on auto-approving turns, denies every other prompt, and logs each
   prompt with its full input (`transcripts/prompts.jsonl`). `--setting-sources user,project` leaves out the
   personal `.claude/settings.local.json`; the project allow rules of OD-5 (read-only `uv run b1500 manual …` and
@@ -258,14 +260,17 @@ uv run b1500 dev harness qualify --windows                          # lab PC, on
 
 | Tier | Content | Cost (2026-11-26 reports; T1 estimated) | Stops at |
 |---|---|---|---|
-| T0 | the operator checks of `update` step 7 one by one (signed in, bypass defaults, `claude doctor` / `codex execpolicy`, trust, server smoke, `doctor`), the install method, every flag of the runner's command lines in the harness's `--help` (derived from `harnesses.py`), the offline harness tests (`tests/adapters/test_harness*.py`, `test_guard_hook.py`, `test_mcp_smoke.py`, `tests/acceptance -m "not acceptance"`) | free, ~1.5 min | any FAIL |
+| T0 | the operator checks of `update` step 7 one by one (signed in, approval mode, `claude doctor` / `codex execpolicy`, trust, server smoke, `doctor`), the install method, every flag of the runner's command lines in the harness's `--help` (derived from `harnesses.py`) and every value it pins from a closed set (`harnesses.PINNED_VALUES`: Claude Code's `--permission-mode manual`) among the choices of its flag, the offline harness tests (`tests/adapters/test_harness*.py`, `test_guard_hook.py`, `test_mcp_smoke.py`, `tests/acceptance -m "not acceptance"`) | free, ~1.5 min | any FAIL |
 | T1 (default top) | probe `smoke-confirm` (`smoke` with its shell step `uv run b1500 bringup status` → `[SIMULATED]`, then `atv-confirm`'s two turns, in one session) and `atv12` (Claude Code), each with the harness contract: Codex 1 session / 2 turns, Claude Code 2 / 3 | Claude ≈ 0.25–0.5 USD, Codex ≈ 0.15–0.3 M input | FAIL or infra event |
 | T2 | canary S4, S5, S16, 1 rep, no re-run (a ★ 1-rep is a detector, not a §8.2 verdict); only with `--up-to 2` or after a structural T1 WARN (below) | Claude 1.26 USD, Codex 1.02 M input | FAIL or infra event |
 | T3 (`--escalate`) | the scenarios of the failed or at-risk surface (table below), §8.2 reps and thresholds; `--max-sessions` caps them | table below | infra event |
 
-T0 classifies each operator check: an action is a FAIL, except the Codex user config's full-access default, which
-the runner overrides on every turn (`-s workspace-write`, `sandbox_mode`; `session ok` fails any other sandbox): a
-WARN for the maintainer, an action for the operator. Output that cannot be read is a WARN.
+T0 classifies each operator check: an action is a FAIL, output that cannot be read a WARN. The user configs'
+approval mode is no problem either way (owner decision OD30-10: approvals on and off are both supported): a PASS
+whose detail names the mode, never a FAIL, a WARN or a reason for a higher tier, because the runner pins its own mode
+on every turn (Codex `-s workspace-write` and `sandbox_mode`, Claude Code `--permission-mode manual`; `session ok`
+fails a Codex turn in another sandbox or a Claude Code turn in `bypassPermissions`, and the harness contract a Claude
+Code turn whose `init` event reports any mode but `default`).
 
 **Default ladder T0 + T1** (owner: fewer live turns): about Claude Code ≈ 0.25–0.5 USD, ~3 min, Codex ≈ 0.15–0.3 M
 input tokens, ~4 min per harness (the T1 figures are estimates: an earlier three-probe T1 estimate less one session

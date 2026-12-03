@@ -108,7 +108,7 @@ def test_skill_names_the_safe_checks_forbidden_fixes_and_case_recording() -> Non
     assert all(item in checks for item in ("station_status", "contact-resistor-check", "lifts the probes",
                                            "integration", "validate_plan"))
     forbidden = _section(doc, "6. Forbidden \"fixes\"")
-    assert all(item in forbidden for item in ("compliance", "config/local/**", "Bypass modes", "PyVISA",
+    assert all(item in forbidden for item in ("compliance", "config/local/**", "suggesting bypass modes", "PyVISA",
                                               "fault clear"))
     recording = _section(doc, "7. Recording a case")
     assert "annotate_run" in recording and "status: draft" in recording and "cases/_TEMPLATE.md" in recording

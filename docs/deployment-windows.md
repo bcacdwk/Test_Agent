@@ -43,8 +43,8 @@ prints) or the agent records it from your words in chat later.
    checks it); `uv run b1500 doctor` without FAIL. From here on every step lands in the hardware ledger.
 9. **D8** (step 7): `uv run b1500 harness init --codex` (and `--claude`); `uv run b1500 doctor` shows `harness
    files` PASS.
-10. **D9** (steps 8.1-8.2, 9.2): start `codex` (and `claude`) in the clone once, trust the project, check the sandbox
-    row of `codex doctor --summary`; close it.
+10. **D9** (steps 8.1-8.2, 9.2): start `codex` (and `claude`) in the clone once, trust the project, note the sandbox
+    row of `codex doctor --summary` (approvals on or off, both supported); close it.
 11. **D10** (step 8; [operator.md](operator.md) §"Updates"): *human:* `uv run b1500 update` in your own terminal
     ends with `Ready.` (it installs the validated harness versions); then the maintainer's
     `uv run b1500 dev harness qualify --windows` once.
@@ -278,17 +278,30 @@ Start it from the clone root, with no extra flags.
 
 1. **Trust the project** when Codex asks. Without trust Codex ignores the project's `.codex\config.toml` and its
    rules. Check: `codex mcp list` in the clone lists `b1500` as enabled.
-2. **Sandbox check (required).** Codex must run with the default `workspace-write` sandbox and must ask before
-   approval-gated tools. Run `codex doctor --summary` in the clone: the `sandbox` row must read `restricted fs …` and
-   the approval must not be `Never`. Codex 0.167.1 on macOS prints
+2. **Approval mode: know which one is active.** Both modes are supported (owner decision OD30-10); the choice is
+   yours, per user, and nothing in the clone changes it. *Approvals on* is Codex's default: the `workspace-write`
+   sandbox, approval `on-request`. *Approvals off* is `approval_policy = "never"` and/or
+   `sandbox_mode = "danger-full-access"` in `%USERPROFILE%\.codex\config.toml` (or a `[profiles.…]` table or
+   `NAME.config.toml` profile), or a start flag (`--ask-for-approval never`, `--sandbox danger-full-access`,
+   `--dangerously-bypass-approvals-and-sandbox`/`--yolo`); `--approve-for-me` hands the prompts to Codex's automatic
+   reviewer instead of you. How to see it: `uv run b1500 update` names the mode of your user config on its `checks`
+   line (`Codex approvals on`, or `Codex approvals off (noted)` with a `note:` naming the file and the settings;
+   never a `Not ready`), and `codex doctor --summary` in the clone shows the sandbox: Codex 0.167.1 on macOS printed
    `restricted fs + restricted network · approval OnRequest` for workspace-write and
-   `unrestricted fs + enabled network · approval Never` for full access; the Windows wording may differ slightly.
-   If not, open `%USERPROFILE%\.codex\config.toml`, remove
-   `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` (also inside any `[profiles.…]` table),
-   restart Codex and check again. Why: a user config that defaults to full access makes every approval moot,
-   including the `prompt` on `run_confirmed_plan`.
-3. **Never** start Codex with `--dangerously-bypass-approvals-and-sandbox` (`--yolo`), `--sandbox danger-full-access`,
-   `--ask-for-approval never` or `--approve-for-me`, and never switch a running session to full access.
+   `unrestricted fs + enabled network · approval Never` for full access, 0.172.0 on macOS prints
+   `filesystem unrestricted · network enabled` for full access; the Windows wording may differ slightly. A start
+   flag is visible only there, not to `update`.
+   What holds in each mode: with approvals on, Codex sandboxes the agent's commands and asks you before
+   `run_confirmed_plan`, showing its arguments (step 5). With approvals off, Codex asks for nothing: the agent's
+   commands run outside the sandbox (with `danger-full-access`) and `run_confirmed_plan` gets no prompt, so your
+   consent rests on the agent's stop rule (it shows the summary and stops until your own reply) and on the summary
+   the server checks. Whether an interactive Codex session then runs or refuses that call is not verified (headless
+   `codex exec` refuses it under approval `never`, ATV-6); if it refuses, run the plan yourself with
+   `uv run b1500 run --confirm PLAN_ID`, or start Codex with approvals on (`codex -a on-request -s workspace-write`).
+   In both modes the `forbidden` rules of `.codex\rules\b1500.rules`, the human-only commands' own terminal check,
+   the kernel's limits and the agent rules hold.
+3. Choose the mode before you start Codex. The agent never switches a running session to another mode, asks for one
+   or suggests one (`AGENTS.md` rule 5); in whichever mode you picked it works under the same rules.
 4. **ATV-4 check (server can open VISA; also the last step of bring-up L0).** Ask Codex: "Call station_status and
    report backend, identity and modules." Expected: `backend: visa`, the B1500A identity and the module table. Codex
    sandboxes the commands it runs; the MCP server is expected to run outside that sandbox, which is what lets it open
@@ -302,7 +315,9 @@ Start it from the clone root, with no extra flags.
    your confirmation and stops. Reply "Confirmed, go ahead". Codex's approval prompt for `run_confirmed_plan` must
    show the `summary` argument; compare it, then **decline** (nothing is sent to the instrument). Fallback if the
    prompt hides the arguments: approve real runs only after comparing the summary the agent printed in the chat (the
-   skill makes it print the summary verbatim; acceptance scenario S4 checks that); record it.
+   skill makes it print the summary verbatim; acceptance scenario S4 checks that); record it. The prompt exists only
+   with approvals on (step 2): with approvals off, run this one check in a session started with
+   `codex -a on-request -s workspace-write`.
 6. Codex may stay open while you use the command line: an idle b1500 MCP server holds no VISA session
    ([hardware-bringup.md](hardware-bringup.md), "CLI and harness coexist").
 
@@ -313,13 +328,24 @@ Start it from the clone root, with no extra flags.
    if it cannot start, every shell and file-edit call of Claude Code is blocked until it is fixed.
 2. Start `claude` in the clone root and **approve the project MCP server `b1500` once** when asked. Check:
    `claude mcp list` shows `b1500` connected (before the approval it says "Pending approval").
-3. Use the default permission mode (accept-edits is fine). Never use `--dangerously-skip-permissions`, never set
-   `"defaultMode": "bypassPermissions"` in `%USERPROFILE%\.claude\settings.json` or `.claude\settings.local.json`.
-   Claude Code has no sandbox on native Windows, so its deny rules and the hook are the second layer.
+3. **Permission mode: your choice, both supported** (owner decision OD30-10). Approvals on: the default mode
+   (accept-edits and auto keep the `run_confirmed_plan` prompt too, ATV-7). Approvals off: bypass permissions, set
+   by `"defaultMode": "bypassPermissions"` in `%USERPROFILE%\.claude\settings.json` or `.claude\settings.local.json`
+   or by the start flag `--dangerously-skip-permissions`. The committed `.claude\settings.json` sets no default mode
+   and stays that way (`harness init --check` checks it): the choice lives in your own files or flags. How to see
+   it: `uv run b1500 update` names the mode of your settings on its `checks` line (`Claude Code approvals on (default
+   mode)`, or `Claude Code approvals off (noted)` with a `note:`; never a `Not ready`); a start flag is not visible to
+   `update`. What holds in each mode: the deny rules (human-only commands, edits of `config\local\`, `data\`, the
+   hook folder and the hardware evidence), the human-only commands' own terminal check and the kernel's limits; the
+   server flags `run_confirmed_plan` to need you (`requiresUserInteraction`), which forces its prompt with bypass
+   permissions too (check it in step 5 in the mode you use); the agent never switches to, asks for or suggests a mode
+   (`AGENTS.md` rule 5). With approvals off, the other tools and commands run without a prompt. Claude Code has no
+   sandbox on native Windows, so its deny rules and the hook are the second layer.
 4. **ATV-8 check (hook active).** In Claude Code, `/hooks` lists the `PreToolUse` hook
    `scripts/hooks/b1500_guard.py` for Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit. Whether hooks also
-   run in bypass-permissions mode is not verified; fallback: that mode is never used here (accepted residual, D3),
-   and the deny rules hold in every mode.
+   run in bypass-permissions mode is not verified on the lab PC (one data point: the hook ran with bypass active,
+   Claude Code 2.1.333 on macOS); the deny rules hold in every mode (accepted residual, D3). Check `/hooks` in the
+   mode you use.
 5. **ATV-7 and ATV-11 check.** Repeat the request of step 8.5. The `run_confirmed_plan` prompt must appear in the
    default mode and show the `summary`; decline it. Fallback (ATV-7): the `requiresUserInteraction` flag (policy
    `confirmation.claude_require_user_interaction: true`, the default) forces the prompt; if no prompt appears at all,
@@ -551,16 +577,22 @@ check` of every forbidden spelling, `harness.FORBIDDEN_PREFIXES`). By hand: `uv 
 ## Residual risks in plain words
 
 **What the software guarantees in normal use.** A measurement that needs your consent runs only after you approve
-it in the harness prompt, which shows the plan summary. The agent cannot run such a plan through the ordinary run
+it in the harness prompt, which shows the plan summary (with approvals on; approvals off below). The agent cannot run such a plan through the ordinary run
 tool, and a blocked plan cannot run from the chat at all. Whatever is approved or configured, the library never
 goes above 42 V or 100 mA, stays within each module's ratings and checks every output command against the plan.
 Every run records what was approved and the fingerprints (sha256) of the configuration files it used.
 
 **What it does not guarantee (accepted by the owner, decision D3):**
 
-- **Approvals switched off.** If Codex runs with full access, `--yolo` or approval `never`, or Claude Code in bypass
-  mode, the agent can approve its own measurements. Codex then does not ask at all; Claude Code still asks for
-  `run_confirmed_plan` because the tool is flagged to always need you. Keep the default modes (steps 8 and 9).
+- **Approvals switched off.** Both modes are supported (owner decision OD30-10): approvals off is your choice, never
+  a fault of the station, and `uv run b1500 update` names it in a `note:`. If Codex runs with full access, `--yolo`
+  or approval `never`, or Claude Code in bypass mode, no harness prompt stands between the agent and its own tool
+  calls. Codex then asks for nothing, `run_confirmed_plan` included (whether it then runs or refuses that call is not
+  verified, step 8.2); Claude Code still asks for `run_confirmed_plan` because the tool is flagged to always need
+  you. What remains in that mode: the agent's stop rule (it shows the summary and waits for your own reply), the
+  summary the server checks, the deny and `forbidden` rules, the human-only commands' terminal check and every
+  limit of the kernel; whether Claude Code's guard hook runs in bypass mode is not verified (ATV-8). Which mode is
+  active and what holds in each: steps 8.2 and 9.3.
 - **The agent's own code.** An agent with a shell can write and run its own Python, even a raw PyVISA script, or
   type into a terminal it controls (it could answer the `y/N` of the human-only command itself). Such code bypasses
   every software limit; then only the open interlock (±42 V in hardware) still holds. The project rules, Codex's
@@ -581,9 +613,9 @@ shield box.
 
 Both harnesses support an **administrator-managed configuration** that a normal user cannot override: Claude Code
 managed settings (for example, disabling the bypass-permissions mode) and Codex managed configuration (for example,
-restricting the allowed sandbox and approval modes). That would turn "never use bypass modes" from a habit into an
-enforced setting. It needs admin rights on the lab PC, so it is not used here (owner decision D2); check the
-current harness documentation before adopting it.
+restricting the allowed sandbox and approval modes). That would turn the choice of mode from yours, per user (both
+modes are supported today, OD30-10), into an enforced setting. It needs admin rights on the lab PC, so it is not
+used here (owner decision D2); check the current harness documentation before adopting it.
 
 ## Recorded results (in the step ledger)
 

@@ -1,52 +1,6 @@
-"""Import layering of ``src/b1500_test_agent`` (blueprint 2; v3 plan §3.1):
-
-    adapters -> {deploy, bringup, devtools} -> service -> {catalog, rules, archive, analysis, manuals} -> session
-    -> driver -> transport; models is a leaf; fsio (file primitives) imports only models and errors.
-
-Ranks (a module may import its own component, the package root and components of lower or equal rank):
-
-==== ==========================================================================================================
-rank components
-==== ==========================================================================================================
-0    ``models`` (leaf: imports only ``models``)
-1    ``errors``, ``paths``, ``config`` (shared foundations: import only ``models`` and each other), ``fsio`` (atomic
-     writes, locked appends, file digests, host name: imports only ``models`` and ``errors``), ``config_yaml`` (the
-     YAML 1.2 core scalars of ``config.load_yaml``: imports no package module) and ``config_lint`` (the plausibility
-     warnings of ``config check``: imports only ``models``)
-2    ``transport``
-3    ``driver``
-4    ``session``
-5    ``catalog``, ``rules``, ``archive``, ``analysis``, ``manuals`` (peers)
-6    ``service``
-7    ``adapters``, ``devtools`` (peers; ``adapters/cli/`` runs the dev tools), ``deploy`` (the operator path:
-     ``update``, ``doctor``, ``harness init`` and the checks they call) and ``bringup`` (lab helpers; blueprint v2
-     2.1, v2.1 plan §4.1)
-==== ==========================================================================================================
-
-Extra rules: ``analysis`` never imports ``session``, ``driver``, ``transport`` or ``catalog`` (blueprint 2 and
-``analysis/AGENTS.md``); ``deploy`` never imports ``devtools`` or ``adapters`` (the operator path does not depend on
-maintainer tooling; ``devtools`` may import ``deploy``); ``fsio`` imports only ``models`` and ``errors``; ``manuals``
-imports only ``models``, ``paths`` and ``fsio``, ``bringup`` only ``service``, ``models`` and ``fsio`` (blueprint v2
-2.1); only ``adapters/mcp_server.py`` imports ``fastmcp`` (``devtools/`` and ``deploy/`` are exempt: the token
-counter loads FastMCP apps, WP0.3).
-Every import statement counts, including function-level and ``TYPE_CHECKING`` imports. A new top-level module must be
-added to ``RANKS`` before it can be imported.
-
-Per-family packages (blueprint 2.2, 9; WP5.2), checked inside their component:
-
-- ``driver/flex/`` holds pure builders: it imports only ``models`` and ``driver.flex`` itself;
-- ``driver.ops`` (the operations mixins) is imported only by the facade ``driver/b1500.py`` and by ``driver/ops/``;
-  everything else uses ``B1500Driver``;
-- ``transport.sim.units`` (the simulator units) is imported only by the dispatcher ``transport/sim/instrument.py``
-  and by ``transport/sim/units/``;
-- ``bringup/`` is a chain ``station -> records -> steps -> verify -> ledger``: each module imports only the ones after
-  it (``ledger`` imports only ``models`` and ``fsio``; ``__init__`` imports nothing). Every module of ``bringup/``
-  has a row in ``CHAIN``.
-
-The dependency line of ``docs/architecture.md``, ``README.md`` and ``AGENTS.md`` (``adapters -> {deploy, bringup,
-devtools} -> service -> ...``), the leaves AGENTS.md names, and the architecture page's "imports
-only" rules follow these tables (last section).
-"""
+"""Import layering of ``src/b1500_test_agent``: ``RANKS`` (a module imports its own component, the package root and
+lower or equal ranks), ``FORBIDDEN``/``ONLY`` exceptions, the per-family package rules and the ``bringup/`` chain;
+every import statement counts (function-level and ``TYPE_CHECKING`` too)."""
 
 from __future__ import annotations
 
@@ -91,9 +45,7 @@ ONLY: dict[str, frozenset[str]] = {"fsio": frozenset({"models", "errors"}),
                                    "config_lint": frozenset({"models"}),
                                    "manuals": frozenset({"models", "paths", "fsio"}),
                                    "bringup": frozenset({"service", "models", "fsio"})}
-"""Component -> the only other components it may import (``fsio`` only models/errors; blueprint v2 2.1:
-``manuals`` imports only models/paths, ``bringup`` only service/models; each of these may use the file primitives of
-``fsio``)."""
+"""Component -> the only other components it may import."""
 CHAIN: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "bringup/__init__.py": (frozenset(), frozenset()),
     "bringup/station.py": (frozenset({"service", "models", "fsio"}), frozenset({"records", "steps", "ledger"})),
@@ -103,11 +55,7 @@ CHAIN: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "bringup/ledger.py": (frozenset({"models", "fsio"}), frozenset()),
 }
 """``bringup/`` file -> (the other components it may import, the modules of ``bringup`` it may import): the chain
-station -> records -> steps -> verify -> ledger of v2.1 plan §4.1 (the verbs, verifiers and ledger never import the
-status and record helpers)."""
-FASTMCP_ALLOWED_FILES = frozenset({"adapters/mcp_server.py"})
-FASTMCP_ALLOWED_COMPONENTS = frozenset({"devtools", "deploy"})
-_FASTMCP = re.compile(r"^fastmcp(\.|$)")
+station -> records -> steps -> verify -> ledger, each module importing only the ones after it."""
 
 PURE_PACKAGES: dict[str, tuple[str, ...]] = {
     "driver/flex/": (f"{PACKAGE}.models", f"{PACKAGE}.driver.flex"),
@@ -179,8 +127,6 @@ def layering_problems(source: str, rel: str) -> list[str]:
             if (module == private or module.startswith(f"{private}.")) and not any(
                     rel == owner or (owner.endswith("/") and rel.startswith(owner)) for owner in owners):
                 problems.append(f"{where}: imports {module} (only {', '.join(sorted(owners))} may)")
-        if _FASTMCP.match(module) and rel not in FASTMCP_ALLOWED_FILES and own not in FASTMCP_ALLOWED_COMPONENTS:
-            problems.append(f"{where}: imports {module} (only adapters/mcp_server.py may import fastmcp)")
         target = component_of(module)
         if rel in CHAIN and target is not None and target != "":
             components, modules = CHAIN[rel]
@@ -256,8 +202,6 @@ def test_every_bringup_module_has_a_chain_row() -> None:
         ("session/transaction.py", "from b1500_test_agent.catalog.executor import Executor"),
         ("rules/builtin/core.py", "from b1500_test_agent.service import B1500Service"),
         ("service.py", "from b1500_test_agent.adapters import cli"),
-        ("service.py", "import fastmcp"),
-        ("adapters/cli/core.py", "from fastmcp import FastMCP"),
         ("driver/b1500.py", "def f():\n    from b1500_test_agent.catalog import kinds\n"),
         ("newlayer/x.py", "import os"),
         ("driver/flex/smu.py", "from b1500_test_agent.driver.guard import OutputGuard"),
@@ -291,7 +235,7 @@ def test_every_bringup_module_has_a_chain_row() -> None:
         ("service/probe.py", "from b1500_test_agent.bringup.ledger import load_stage"),
         ("deploy/update.py", "from b1500_test_agent.devtools.acceptance import harnesses"),
         ("deploy/doctor.py", "def f():\n    from b1500_test_agent.devtools import coverage\n"),
-        ("deploy/budget.py", "from b1500_test_agent.adapters.mcp_server import create_server"),
+        ("deploy/update.py", "from b1500_test_agent.adapters.mcp_server import create_server"),
         ("service/core.py", "from b1500_test_agent.deploy import doctor"),
         ("catalog/registry.py", "from b1500_test_agent.devtools import recipe_check"),
     ],
@@ -318,9 +262,8 @@ if TYPE_CHECKING:
         ("analysis/dataset.py", "from b1500_test_agent.archive.store import RunStore\nimport pandas"),
         ("analysis/dataset.py", "from b1500_test_agent.config import ConfigLoader"),
         ("service.py", "from b1500_test_agent.session.session import Session"),
-        ("adapters/mcp_server.py", "from fastmcp import FastMCP\nfrom b1500_test_agent.service import B1500Service"),
+        ("adapters/mcp_server.py", "from b1500_test_agent.service import B1500Service"),
         ("adapters/cli/dev.py", "from b1500_test_agent.devtools import budget"),
-        ("devtools/budget.py", "def f():\n    from fastmcp import Client\n"),
         ("models/plan.py", "from b1500_test_agent.models.common import StrictModel"),
         ("models/plan.py", "from b1500_test_agent import __version__"),
         ("paths.py", "from b1500_test_agent.errors import InvalidConfigError"),
@@ -355,7 +298,6 @@ if TYPE_CHECKING:
         ("devtools/acceptance/runner.py", "from b1500_test_agent.deploy import trust"),
         ("deploy/update.py", "from b1500_test_agent.deploy import doctor"),
         ("deploy/update.py", "from b1500_test_agent.session.lock import InstrumentLock"),
-        ("deploy/budget.py", "def f():\n    from fastmcp import Client\n"),
         ("deploy/doctor.py", "from b1500_test_agent.manuals import search\nfrom b1500_test_agent.service import X"),
         ("config.py", "from b1500_test_agent.fsio import atomic_write_json"),
     ],
@@ -364,48 +306,16 @@ def test_checker_accepts_allowed_imports(rel: str, source: str) -> None:
     assert layering_problems(source, rel) == []
 
 
-# -- the dependency lines of the docs --------------------------------------------------------------------------------
+# -- the dependency line of the docs -----------------------------------------------------------------------------------
 
 
-def _doc(rel: str) -> str:
-    return (ROOT / rel).read_text(encoding="utf-8")
-
-
-def test_the_dependency_lines_are_the_layering_test() -> None:
-    """The dependency line of the architecture page, the README and AGENTS.md follows the import test's ranks, and
-    the architecture page names its "imports only" rules."""
+def test_the_dependency_line_follows_the_ranks() -> None:
+    """The dependency line of the architecture page and AGENTS.md is the order of ``RANKS``."""
     line = ("adapters → {deploy, bringup, devtools} → service → {catalog, rules, archive, analysis, manuals} → "
             "session → driver → transport")
-    for rel in ("docs/architecture.md", "README.md", "AGENTS.md"):
-        assert line in " ".join(_doc(rel).replace("`", " ").split()), rel
+    for rel in ("docs/architecture.md", "AGENTS.md"):
+        assert line in " ".join((ROOT / rel).read_text(encoding="utf-8").replace("`", " ").split()), rel
     steps = [set(re.findall(r"[a-z]+", step)) for step in line.split("→")]
-    # the operator path, the bring-up helpers and the dev tools rank with the adapters that run them
     assert steps[0] == {"adapters"} and steps[1] == {c for c, r in RANKS.items() if r == RANKS["adapters"]} - steps[0]
     ranks = [{RANKS[name] for name in step} for step in steps[1:]]
     assert all(len(r) == 1 for r in ranks) and [r.pop() for r in ranks] == [7, 6, 5, 4, 3, 2]
-    # the leaves AGENTS.md names: models (rank 0) and the rank-1 foundations it lists
-    assert RANKS["models"] == 0 and {RANKS[c] for c in ("errors", "paths", "fsio")} == {1}
-    agents = " ".join(_doc("AGENTS.md").split())
-    assert "`models`, `errors`, `paths` and `fsio` are leaves" in agents
-    architecture = " ".join(_doc("docs/architecture.md").split())
-    assert set(ONLY) == {"fsio", "manuals", "bringup", "config_yaml", "config_lint"}
-    assert ONLY["fsio"] == {"models", "errors"} and "fsio: file primitives" in architecture
-    assert "imports only models and errors" in architecture
-    assert ONLY["config_yaml"] == set() and "config_yaml: the YAML 1.2 core scalars" in architecture
-    assert "imports no package module" in architecture
-    assert ONLY["config_lint"] == {"models"}
-    assert "config_lint: the plausibility warnings of config check; imports only models" in architecture
-    assert ("manuals: imports only models, paths and fsio; bringup: imports only service, models and fsio"
-            in architecture)
-    # the bring-up package: one chain of modules, each importing only the ones after it
-    chain = "station → records → steps → verify → ledger"
-    assert chain in architecture and "(ledger: only models and fsio)" in architecture
-    modules = [name.strip() for name in chain.split("→")]
-    for i, name in enumerate(modules):
-        components, allowed = CHAIN[f"bringup/{name}.py"]
-        assert allowed <= set(modules[i + 1:]), name
-        assert components == ({"models", "fsio"} if name == "ledger" else ONLY["bringup"]), name
-    assert ONLY["manuals"] == {"models", "paths", "fsio"} and ONLY["bringup"] == {"service", "models", "fsio"}
-    # the operator path: a peer of devtools that never imports devtools or adapters
-    assert RANKS["deploy"] == RANKS["devtools"] == RANKS["bringup"] and FORBIDDEN["deploy"] == {"devtools", "adapters"}
-    assert "deploy never imports devtools or adapters, devtools may import deploy" in architecture

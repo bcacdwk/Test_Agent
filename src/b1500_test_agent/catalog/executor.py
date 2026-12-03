@@ -491,7 +491,7 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
                     run.control.check_abort()  # a stop asked for while the run started: cancelled, nothing sourced
                     if plan.mode == "async":
                         tx.suspend_auto_calibration(auto)
-                        run.control.begin(total=_checkpoint_total(kind, plan))
+                        run.control.begin(total=plan.estimate.checkpoints)
                     if on_started is not None:
                         on_started()
                     state.measuring = True
@@ -534,11 +534,3 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
 def _is_plan_id(value: str | None) -> bool:
     return isinstance(value, str) and _PLAN_ID.match(value) is not None
 
-
-def _checkpoint_total(kind: Any, plan: PlanRecord) -> int:
-    """The number of checkpoints the kind will report for ``plan`` (``kind.checkpoint_total(plan)``; 0 = unknown)."""
-    counter = getattr(kind, "checkpoint_total", None)
-    try:
-        return int(counter(plan)) if callable(counter) else 0
-    except (TypeError, ValueError):
-        return 0

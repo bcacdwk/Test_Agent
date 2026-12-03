@@ -269,6 +269,8 @@ class Estimate(StrictModel):
     points: int = Field(ge=0)
     duration_s: float = Field(ge=0)
     max_segment_s: float | None = Field(default=None, ge=0)
+    checkpoints: int = Field(default=0, ge=0)
+    """Checkpoints the kind reports during the run (the progress total; 0 = unknown)."""
 
 
 class ParamFile(StrictModel):

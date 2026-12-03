@@ -1,41 +1,13 @@
-"""Bring-up ledger and evidence: what a step's evidence must show, the sessions' end steps, the order after a break,
-stages signed by reviewed records, probe records and who recorded a step.
-
-- **Probe before adoption** (visa loop): the configuration starts from the committed example station, the instrument
-  holds other modules (``B1511A`` in slots 5 and 6): the probe steps before the station's adoption (L0.A2, L0.A3) pass
-  with that ``inventory`` FAIL named as expected; L0.A5, the inventory check after the adoption, fails until the
-  human adopted the proposal, then passes.
-- **One run, one step**: a default ``system.zero_check`` run that is L1.A4's evidence is refused for L1.A5 (another
-  step's evidence) and for L1.A6; a run of another ``params`` fails L1.A5 (``integration``, ``samples``); a completed
-  run fails the shutdown drill L1.A6, which needs a cancelled or aborted run; a step that declares ``reuse`` takes it.
-- **Landings**: a run step's runs start after its landing (the human's adoption or reconfirmed physical step before
-  it) was recorded: a run made before it fails, without the landing recorded the step is refused, and a batch never
-  holds a run step with its landing.
-- **Owed end steps**: a session that ends with a break (12 h without an entry) owes the end steps it lacks: ``next``
-  names them first and lists them, ``bringup status`` and ``check`` show them (a gap) until they are recorded or the
-  human waives them; recorded once the next session has started they also end that session.
-- **Reconfirm first**: after a break no stage step after a step to confirm again is recorded until it is confirmed.
-- **Signed by records** (visa loop): a stage whose records are reviewed in ``validation/hw/`` stays signed when the
-  ledger is lost: after the deployment and the start steps are recorded again, ``next`` names the next stage.
-- **Definition digest** (visa loop): a run stores its recipe's definition digest; a status-only edit of the recipe
-  file afterwards still drafts its record. Records keep the instrument's serial number only as a sha256.
-- **Probe records**: only a record ``doctor --probe`` wrote and registered counts (``latest`` included); a copied,
-  edited or hand-written file is refused.
-- **Who**: ``human`` only from an interactive terminal without a harness marker (``env -u CLAUDECODE`` without a
-  terminal is not the human).
-- **Dispositions and waivers**: evidence the human removed in review is recorded with their words and leaves no gap;
-  only an end step an earlier session owes is waived.
-- **Lint**: a stage step's text comes from its stage file item or, until the item exists, its own ``text``; ``params``
-  name parameters of the step's recipes; the step specs refuse checks a kind cannot hold.
-"""
+"""What a bring-up step's evidence must show (probe before adoption, one run per step, params, pin map, drills), owed
+end steps and reconfirm after a break, stages signed by reviewed records, the definition digest and serial of records,
+probe records, who recorded a step, the step specs and the steps lint."""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -46,21 +18,20 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import core as cli_core
-from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup import verify as bringup_verify
-from b1500_test_agent.bringup.ledger import BREAK, append_entry, ledger_path, make_entry, read_ledger
-from b1500_test_agent.bringup.steps import conflicts, plan_batch
-from b1500_test_agent.bringup.verify import Refused, StepArgs
+from b1500_test_agent.bringup.ledger import BREAK, ledger_path
+from b1500_test_agent.bringup.verify import StepArgs
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.common import Lint
 from b1500_test_agent.devtools.skills.stages import check_bringup, check_steps
 from b1500_test_agent.models.sim import IdnOverride
-from b1500_test_agent.models.validation import STAGE_FILES_DIR, STEPS_FILE, EvidenceItem, StepDone, StepSpec
+from b1500_test_agent.models.validation import STEPS_FILE, StepDone, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
+from tests.support.ledger import with_bringup_files
 from tests.support.rehearsal import VisaRehearsal, abort_at_checkpoint
 from tests.support.step_walk import STEPS, args_for, record, rehearsable, walk_deployment_and_start, walk_l0, walk_s0
 from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
@@ -73,21 +44,16 @@ LAB_B1511A = ("lab_station_b1511a", lambda data: data.update(slots=[
 """The lab inventory with B1511A MPSMUs where the committed example station says B1511B."""
 
 
-def _with_steps(root: Path) -> None:
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), root.joinpath(*STAGE_FILES_DIR))
-    shutil.copy2(REPO_ROOT.joinpath(*STEPS_FILE), root.joinpath(*STEPS_FILE))
-
-
 @pytest.fixture
 def steps_world(world: World) -> World:
-    _with_steps(world.root)
+    with_bringup_files(world.root)
     return world
 
 
 @pytest.fixture
 def lab(tmp_path: Path) -> Iterator[VisaWorld]:
     visa = make_visa_world(tmp_path / "visa")
-    _with_steps(visa.root)
+    with_bringup_files(visa.root)
     yield visa
     visa.close()
 
@@ -129,19 +95,19 @@ def test_an_inventory_fail_is_expected_before_the_adoption_and_fails_the_check_a
     admin = B1500Admin(service)
     first = admin.probe(wgfmu_session=True)
     assert [c.name for c in first.checks if c.status == "FAIL"] == ["inventory"], first.message
-    a2 = walker.done(["L0.A2"], walker.args(STEPS.get("L0.A2"), probe="latest"))  # type: ignore[arg-type]
+    a2 = walker.done("L0.A2", walker.args(STEPS.get("L0.A2"), probe="latest"))  # type: ignore[arg-type]
     assert a2.entry is not None and a2.entry.verdict == "pass"
     assert ("inventory FAIL expected before the station is adopted (L0.A4 proposes it, L0.P2 adopts it, L0.A5 "
             "checks the inventory)") in a2.entry.reason
     assert not admin.probe().ok
-    a3 = walker.done(["L0.A3"], walker.args(STEPS.get("L0.A3"), probe="latest"))  # type: ignore[arg-type]
+    a3 = walker.done("L0.A3", walker.args(STEPS.get("L0.A3"), probe="latest"))  # type: ignore[arg-type]
     assert a3.entry is not None and a3.entry.verdict == "pass"
     early = bringup_steps.done(service, "L0.A5", StepArgs(probe="latest"))  # the inventory check before the adoption
     assert early.entry is not None and early.entry.verdict == "fail" and "FAIL lines inventory" in early.entry.reason
     proposal = bringup_station.propose_station(service)
     assert proposal.ok and proposal.path is not None and not proposal.matches_local
-    walker.done(["L0.A4"], walker.args(STEPS.get("L0.A4"), drafts=(proposal.path,)))  # type: ignore[arg-type]
-    walker.done(["L0.P2"], walker.args(STEPS.get("L0.P2"), **walker.do_config(STEPS.get("L0.P2"))))  # type: ignore[arg-type]
+    walker.done("L0.A4", walker.args(STEPS.get("L0.A4"), drafts=(proposal.path,)))  # type: ignore[arg-type]
+    walker.done("L0.P2", walker.args(STEPS.get("L0.P2"), **walker.do_config(STEPS.get("L0.P2"))))  # type: ignore[arg-type]
     assert admin.probe().ok  # the adopted station matches the instrument
     after = bringup_steps.done(service, "L0.A5", StepArgs(probe="latest"))
     assert after.entry is not None and after.entry.verdict == "pass" and "no FAIL" in after.entry.reason
@@ -204,95 +170,6 @@ def test_params_and_pin_map_are_checked_on_every_run_of_the_step(steps_world: Wo
     moved = step.model_copy(update={"params": {}, "pin_map": "mosfet-4t"})
     assert bringup_verify.run_problems(facts, moved, "sim") == [
         f"run {run} ran on pin map open-smus; L1.A5 runs on mosfet-4t"]
-
-
-# -- runs start after their landing ------------------------------------------------------------------------------------
-
-
-def test_the_runs_of_a_step_start_after_its_landing_is_recorded(steps_world: World) -> None:
-    service = steps_world.service()
-    walk_deployment_and_start(service)
-    walk_s0(service)
-    walk_l0(service)
-    for step_id in ("L1.A1", "L1.A2", "L1.P1"):
-        record(service, step_id)
-    early = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    unlanded = done(service, "L1.A4", runs=(early,))
-    assert unlanded.status == "refused" and not unlanded.recorded
-    assert "record L1.P2 first (the human's step before L1.A4): the runs of L1.A4 start after it" in unlanded.message
-    shown = bringup_steps.next_step(service)
-    assert shown.step is not None and shown.step.id == "L1.P2" and shown.step.batch == []  # L1.A3 measures it
-    steps_world.clock.offset += timedelta(seconds=5)
-    entries = read_ledger(ledger_path(service.config.get())).entries
-    record(service, "L1.P2")
-    before = done(service, "L1.A4", runs=(early,))
-    assert before.entry is not None and before.entry.verdict == "fail"
-    assert f"run {early} started" in before.entry.reason and "before L1.P2 was recorded" in before.entry.reason
-    after = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    assert done(service, "L1.A4", runs=(after,)).ok
-    pair = [(STEPS.get("L1.P2"), "confirm"), (STEPS.get("L1.A3"), "run")]
-    assert conflicts(pair, STEPS, "sim") == [  # type: ignore[arg-type]
-        "L1.A3 measures the landing L1.P2: its runs start after L1.P2 is recorded (record it first)"]
-    drill = [(STEPS.get("L1.P3"), "confirm"), (STEPS.get("L1.A6"), "run")]  # a drill acts on the runs: no landing
-    assert conflicts(drill, STEPS, "sim") == []  # type: ignore[arg-type]
-    with pytest.raises(Refused, match="L1.A3 measures the landing L1.P2"):
-        plan_batch(STEPS, "sim", entries, steps_world.clock(), pair, StepArgs(runs=(after,), **HUMAN),  # type: ignore[arg-type]
-                   "agent")
-
-
-def test_the_run_archive_not_the_clock_orders_runs_after_their_landing(steps_world: World) -> None:
-    """The landing's entry keeps the run archive's mark, so the archive's order decides whether a run started after
-    the landing, not the wall-clock stamps of two processes: a run started after L1.P2 passes L1.A4 although the
-    clock stepped back ten minutes in between, and a run started before L1.P2 still fails although a step forward
-    stamped it an hour after L1.P2. With the index no longer as marked the clock decides again (fail-closed)."""
-    service = steps_world.service()
-    walk_deployment_and_start(service)
-    walk_s0(service)
-    walk_l0(service)
-    for step_id in ("L1.A1", "L1.A2", "L1.P1"):
-        record(service, step_id)
-    steps_world.clock.offset += timedelta(hours=1)  # the clock steps forward an hour, then back
-    early = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    steps_world.clock.offset -= timedelta(hours=1)
-    record(service, "L1.P2")
-    bundle = service.config.get()
-    landing = read_ledger(ledger_path(bundle)).entries[-1]
-    assert landing.step == "L1.P2" and landing.evidence.archive is not None
-    assert evidence_reader.run_facts(bundle, early).manifest.started_at > landing.ts
-    before = done(service, "L1.A4", runs=(early,))
-    assert before.entry is not None and before.entry.verdict == "fail"
-    assert (f"run {early} started before L1.P2 was recorded ({landing.ts.isoformat(timespec='seconds')}; the run "
-            "archive held it then)") in before.entry.reason
-    steps_world.clock.offset -= timedelta(minutes=10)  # the clock steps back after the landing
-    after = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    assert evidence_reader.run_facts(bundle, after).manifest.started_at < landing.ts
-    passed = done(service, "L1.A4", runs=(after,))
-    assert passed.ok and passed.entry is not None and passed.entry.evidence.archive is None, passed.message
-    index = steps_world.runs_dir / "index.jsonl"
-    index.write_text("".join(index.read_text(encoding="utf-8").splitlines(keepends=True)[1:]), encoding="utf-8")
-    stale = done(service, "L1.A4", runs=(after,))
-    assert stale.entry is not None and stale.entry.verdict == "fail"
-    assert f"run {after} started " in stale.entry.reason and ", before L1.P2 was recorded" in stale.entry.reason
-
-
-def test_an_archive_mark_holds_the_runs_started_before_it(steps_world: World) -> None:
-    """``archive_mark``: the index entries and the run folders without one (running or not finalized) at that
-    moment; ``started_before``: exactly those runs, and ``None`` once the index no longer begins as marked."""
-    service = steps_world.service()
-    bundle = service.config.get()
-    empty = evidence_reader.archive_mark(bundle)
-    assert (empty.indexed, empty.unindexed) == (0, [])
-    first = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    pending = RunStore(steps_world.runs_dir).create("sim", now=steps_world.clock()).run_id  # started, not finalized
-    mark = evidence_reader.archive_mark(bundle)
-    assert (mark.indexed, mark.unindexed) == (1, [pending])
-    second = finished_run(service, "system.zero_check", "open-smus", "open-circuit")
-    assert evidence_reader.started_before(bundle, empty) == frozenset()
-    assert evidence_reader.started_before(bundle, mark) == {first, pending} and second not in {first, pending}
-    index = steps_world.runs_dir / "index.jsonl"
-    lines = index.read_text(encoding="utf-8").splitlines(keepends=True)
-    index.write_text("".join(reversed(lines)), encoding="utf-8")  # rewritten: another run first
-    assert evidence_reader.started_before(bundle, mark) is None
 
 
 # -- the end steps a session owes after a break ------------------------------------------------------------------------
@@ -369,8 +246,8 @@ def test_a_lost_ledger_keeps_the_stages_its_reviewed_records_sign(lab: VisaWorld
     walker.walk(until="L0.P1")  # S0 reviewed into validation/hw/stage-s0.yaml
     assert (lab.root / "validation" / "hw" / "stage-s0.yaml").is_file()
     ledger_path(walker.service.config.get()).unlink()  # a disk failure, a re-cloned PC
-    walker.record([s.id for s in STEPS.deployment])
-    walker.record([s.id for s in STEPS.session_start])
+    for spec in [*STEPS.deployment, *STEPS.session_start]:
+        walker.step(spec.id)
     shown = bringup_steps.next_step(walker.service)
     assert shown.step is not None and shown.step.id == "L0.P1", shown.message
     assert shown.progress["S0"] == "15/15"
@@ -421,28 +298,22 @@ def test_records_keep_the_serial_only_as_its_sha256(lab: VisaWorld) -> None:
 # -- probe records -----------------------------------------------------------------------------------------------------
 
 
-def test_only_registered_probe_records_count(steps_world: World) -> None:
+def test_latest_is_the_newest_probe_record_under_work_bringup(steps_world: World) -> None:
     service = steps_world.service()
     report = B1500Admin(service).probe()
     assert report.ok and report.record is not None
-    registry = steps_world.state_dir / "bringup" / "probes.jsonl"
-    assert [json.loads(line)["path"] for line in registry.read_text(encoding="utf-8").splitlines()] == [report.record]
     bundle = service.config.get()
-    folder = steps_world.root / "work" / "bringup"
-    forged = folder / "probe-29991231T235959Z.json"  # an agent-named file that sorts last
-    forged.write_bytes((steps_world.root / report.record).read_bytes())
     assert evidence_reader.probe_facts(bundle, "latest").path == report.record
-    with pytest.raises(Exception, match="b1500 doctor --probe did not write it"):
-        evidence_reader.probe_facts(bundle, forged.name)
+    folder = steps_world.root / "work" / "bringup"
+    stem = Path(report.record).stem
+    second = folder / f"{stem}-2.json"  # a second record of the same millisecond
+    second.write_bytes((steps_world.root / report.record).read_bytes())
+    (folder / "probe-notes.json").write_text("{}", encoding="utf-8")  # not a probe record name
+    assert evidence_reader.probe_facts(bundle, "latest").path.endswith(second.name)
     outside = steps_world.root / "probe.json"
-    outside.write_bytes(forged.read_bytes())
+    outside.write_bytes(second.read_bytes())
     with pytest.raises(Exception, match="a probe record lies under work/bringup/"):
         evidence_reader.probe_facts(bundle, "probe.json")
-    stored = json.loads((steps_world.root / report.record).read_text(encoding="utf-8"))
-    stored["checks"] = [c for c in stored["checks"] if c["status"] != "WARN"]
-    (steps_world.root / report.record).write_text(json.dumps(stored), encoding="utf-8")
-    with pytest.raises(Exception, match="its bytes changed since the probe wrote it"):
-        evidence_reader.probe_facts(bundle, "latest")
 
 
 # -- who recorded it ---------------------------------------------------------------------------------------------------
@@ -468,46 +339,6 @@ def test_an_unset_marker_without_a_terminal_is_not_the_human(steps_world: World,
     assert actor("D4") == "human"
     monkeypatch.setenv("CLAUDECODE", "1")
     assert actor("D6") == "human_via_agent"
-
-
-# -- dispositions of reviewed evidence ---------------------------------------------------------------------------------
-
-
-def test_evidence_removed_in_review_is_a_disposition_not_a_gap(lab: VisaWorld) -> None:
-    service = lab.service(lab.bus(CONTACT["scenario"]))
-    runs = [run_case(service, CONTACT).run_id for _ in range(2)]
-    assert all(r is not None for r in runs)
-    captured = bringup_records.capture(service, runs)  # type: ignore[arg-type]
-    assert captured.ok and captured.folder is not None
-    folders = [f"{captured.folder}/{run}" for run in runs]
-    bundle = service.config.get()
-    facts = [evidence_reader.run_facts(bundle, run) for run in runs]  # type: ignore[arg-type]
-    path = ledger_path(bundle)
-    fixtures = [EvidenceItem(ref=f, sha256=bringup_verify._folder_sha(lab.root / f)) for f in folders]
-    append_entry(path, lambda seq, prev: make_entry(
-        seq, prev, step="L2.A10", ts=datetime.now(UTC), backend="visa", actor="agent", verify="capture",
-        verdict="pass", reason="test capture", evidence={
-            "runs": [EvidenceItem(ref=f.manifest.run_id, sha256=f.manifest_sha256) for f in facts],
-            "fixtures": fixtures}))
-    assert bringup_steps.check(service).ok
-    shutil.rmtree(lab.root / folders[1])  # the reviewer rejected the second run's fixtures
-    gap = bringup_steps.check(service)
-    assert not gap.ok and [g.reason for g in gap.gaps] == [f"{folders[1]} missing"]
-    unknown = bringup_steps.done(service, "L2.A10", StepArgs(dispose=("work/bringup/fixtures/nothing",), **HUMAN))
-    assert unknown.status == "refused" and "is no file or fixture folder of its last entry" in unknown.message
-    with_runs = bringup_steps.done(service, "L2.A10", StepArgs(dispose=(folders[1],), runs=(runs[0],), **HUMAN))
-    assert with_runs.status == "refused" and "takes only the human's words" in with_runs.message
-    disposed = bringup_steps.done(service, "L2.A10", StepArgs(
-        dispose=(folders[1],), human="rejected the second capture: the probe slipped", by="Reviewer"))
-    assert disposed.ok and disposed.entry is not None and disposed.entry.verify == "capture", disposed.message
-    assert [d.ref for d in disposed.entry.evidence.disposed] == [folders[1]]
-    assert [f.ref for f in disposed.entry.evidence.fixtures] == [folders[0]]
-    assert disposed.entry.reason.startswith(f"disposition by Reviewer: {folders[1]} removed in review")
-    clean = bringup_steps.check(service)
-    assert clean.ok, clean.gaps
-    assert f"L2.A10: {folders[1]} removed in review (Reviewer: \"rejected the second capture" in " ".join(clean.notes)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    assert '"disposed"' not in lines[0] and '"disposed"' in lines[1]  # stored only where it holds something
 
 
 # -- the step specs and the lint ---------------------------------------------------------------------------------------

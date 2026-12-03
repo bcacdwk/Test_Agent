@@ -1,43 +1,13 @@
-"""The read-only bring-up probe and the inventory reading of the service facade (blueprint v2 7.1, 7.4 stage L0).
+"""The read-only bring-up probe (``b1500 doctor --probe [--wgfmu-session]``) and the inventory reading.
 
-``probe`` is ``b1500 doctor --probe [--wgfmu-session]``. It never sends ``CN`` or any setting command: every FLEX
-command goes through ``Session.read_only``, whose ``ReadOnlyTransport`` refuses anything but single queries, a device
-clear and a serial poll; the WGFMU library is only located, read as a file, and (with ``--wgfmu-session``) asked for
-its channel ids and status. Lines, in order:
-
-1. ``visa library`` / ``visa resources`` (backend visa): the configured VISA library loads and ``list_resources()``
-   lists the configured resource (``INFO`` on the simulator, which needs no VISA library);
-2. ``bus``: open + exclusive lock (``visa.exclusive_lock``) under the instrument lock; ``busy`` when another
-   process holds the instrument lock or another VISA client on this PC holds the bus, then nothing is sent
-   (EasyEXPERT on the B1500A itself takes neither lock: the human ends it there, PG p23 (1-3); what a FLEX client
-   sees while it runs is TODO(verify)[L0.A8]);
-3. ``identity`` (``*IDN?`` names the B1500A; firmware recorded), ``inventory`` (``UNT?`` against the active station
-   profile, normally ``config/local/station.yaml``), ``error queue`` (``ERRX?`` drained; ``0,`` and ``+0,`` both mean
-   empty), ``status byte`` (``*STB?``: WARN when bit 3, the refused-high-voltage event of PG p76 (1-56), or the
-   error bit is set), ``outputs`` (``LOP?``: every slot off), ``settings`` (``*LRN? 31``: the
-   auto-calibration switch, raw answer recorded; then the settings that outlive a transaction, ``*LRN?`` of
-   ``flex.PERSISTENT_LRN_TYPES``, answers kept raw: what EasyEXPERT or a lab script left, TODO(verify)[L0.A7]),
-   ``selectors`` (``ERMOD?``, then ``ERSSP?`` per declared 16440A
-   output when the selector control mode is on), ``spgu`` (``SPST?``, only with an SPGU installed) and one ``cmu
-   <alias>`` line per installed MFCMU (``CORRST?`` open/short/load, ``ADJ? ch,0`` = last phase compensation result
-   without measuring);
-4. ``release``: the bus was unlocked and closed;
-5. ``wgfmu library`` (WP10.2): backend visa, a WGFMU installed: the DLL probe of the configured or default
-   ``wgfmu.dll`` (path, x64, file version, exports; ``WgfmuDll.probe``, never a load): PASS when this Python can load
-   it, FAIL for a 32-bit or incomplete DLL ("install library >= A.03.00") or a missing one, WARN off Windows; INFO on
-   the simulator and without a WGFMU;
-6. ``wgfmu session`` (``--wgfmu-session`` only; blueprint v2 7.1, ATV-16): with the FLEX link closed, the library's own
-   session ``open_session`` -> ``channel_ids`` -> ``status`` -> ``close_session`` under the instrument lock: PASS when
-   the channel ids cover the station's WGFMU channels and no sequencer runs;
-7. ``fault latch``: no fault is latched.
-
-A transport failure stops the remaining queries (their lines say "not run"); a parse failure fails only its line.
-Every exchange is kept raw; ``work/bringup/probe-<UTC>.json`` (no ``:`` in the name) holds the whole report, is
-registered (path and sha256) in ``<data>/state/bringup/probes.jsonl`` (``evidence.register_probe``: the bring-up
-steps accept only registered records) and an audit event ``probe`` records the verdicts. ``ok`` is false exactly when
-a line FAILs (CLI exit 1).
-
-``read_inventory`` reads ``*IDN?`` and ``UNT?`` the same read-only way (``b1500 bringup propose-station``).
+Every FLEX command goes through ``Session.read_only`` (single queries, a device clear and a serial poll; never ``CN``
+or a setting). Lines in order: ``visa library``/``visa resources``, ``bus`` (open and exclusive lock; EasyEXPERT on
+the B1500A takes neither lock, PG p23 (1-3); what a FLEX client sees while it runs is TODO(verify)[L0.A8]),
+``identity``, ``inventory``, ``error queue``, ``status byte`` (bit 3 is an event, PG p76 (1-56)), ``outputs``,
+``settings`` (the settings that outlive a transaction, kept raw: TODO(verify)[L0.A7]), ``selectors``, ``spgu``, one
+``cmu <alias>`` per MFCMU, ``release``, ``wgfmu library``, ``wgfmu session`` (the library's own session, FLEX link
+closed) and ``fault latch``. A transport failure stops the remaining queries, a parse failure fails its line. The
+report is written to ``work/bringup/probe-<UTC>.json``; ``ok`` is false exactly when a line FAILs.
 """
 
 from __future__ import annotations
@@ -60,7 +30,6 @@ from b1500_test_agent.models.common import ErrorCode, ResultStatus
 from b1500_test_agent.models.routing import SwitchState
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, CmuCorrectionLive, DllProbe, ModuleInventory
 from b1500_test_agent.service.common import clip
-from b1500_test_agent.service.evidence import register_probe
 from b1500_test_agent.session import InstrumentBusy, Session
 from b1500_test_agent.session.transaction import read_persistent_settings
 from b1500_test_agent.session.wgfmu_live import SessionCheck
@@ -227,7 +196,7 @@ class _Probe:
         flags = status_flags(status)
         detail = f"value {status.value} ({', '.join(flags) if flags else 'no bit set'})"
         warnings = []
-        if status.interlock_open:  # an event, not the circuit state (PG p76 (1-56); ATV-10)
+        if status.interlock_open:  # an event, not the circuit state (PG p76 (1-56))
             warnings.append("bit 3 is set: since the last serial poll, *RST or device clear something requested an "
                             "output or compliance above 42 V with the interlock open and was refused (no plan of "
                             "this kernel does; ask the human which program did, e.g. EasyEXPERT)")
@@ -272,7 +241,7 @@ class _Probe:
         mode = driver.selector_control_mode()
         if not mode & ERMOD_SELECTOR:
             self.add("selectors", "INFO", f"digital I/O control mode {mode}: 16440A selector control off (power-on "
-                                          "and reset state, ATV-18); the outputs are not read because that needs "
+                                          "and reset state); the outputs are not read because that needs "
                                           "the control mode set, a setting the probe never sends; the first route "
                                           "sets it")
             return
@@ -316,7 +285,7 @@ class _Probe:
         else:
             self.add(f"cmu {alias}", "INFO", detail + "; corrections are measured at bring-up L6")
 
-    # -- WGFMU library (WP10.2) -------------------------------------------------------------------------------------
+    # -- WGFMU library ------------------------------------------------------------------------------------------------
 
     def wgfmu_slots(self) -> list[int]:
         """Slots with a WGFMU: from the inventory when it was read, else from the station profile."""
@@ -325,7 +294,8 @@ class _Probe:
         return sorted(m.slot for m in self.bundle.station.modules if m.type == WGFMU_TYPE)
 
     def library_check(self, session: Session) -> None:
-        """The ``wgfmu library`` line (module docstring, line 5)."""
+        """The ``wgfmu library`` line: the DLL probe (path, x64, file version, exports; never a load) on backend visa
+        with a WGFMU; INFO on the simulator and without a WGFMU."""
         name = "wgfmu library"
         wanted = bool(self.wgfmu_slots())
         if self.bundle.backend != "visa":
@@ -347,7 +317,8 @@ class _Probe:
             self.add(name, status, library.message, step=None if status == "PASS" else INSTALL_LIBRARY)
 
     def session_check(self, svc: B1500Service, session: Session, flex_ok: bool) -> None:
-        """The ``wgfmu session`` line (module docstring, line 6)."""
+        """The ``wgfmu session`` line: open, channel ids, status, close under the instrument lock; PASS when the
+        channels cover the station's WGFMU channels and no sequencer runs."""
         name = "wgfmu session"
         slots = self.wgfmu_slots()
         if not slots:
@@ -437,8 +408,7 @@ def _visa_lines(probe: _Probe, session: Session) -> list[str] | None:
 
 
 def probe(svc: B1500Service, bundle: ConfigBundle, *, wgfmu_session: bool = False) -> ProbeReport:
-    """The read-only probe (see the module docstring); ``wgfmu_session`` adds the library session check; never
-    raises for a failing line."""
+    """The read-only probe; ``wgfmu_session`` adds the library session check; never raises for a failing line."""
     session = svc.executor.session(bundle)
     backend = bundle.backend
     transport = session.transport
@@ -547,7 +517,6 @@ def _write_record(bundle: ConfigBundle, report: ProbeReport, taken_at: datetime)
         payload = report.model_copy(update={"record": record}).model_dump(mode="json")
         with path.open("w", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
-        register_probe(bundle, path)
     except OSError:
         return None
     return record

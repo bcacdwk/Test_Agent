@@ -1,54 +1,22 @@
-"""Record checks of the hardware suite (blueprint v2 7.1 rows ``bringup record``, ``validation/hw/``,
-``tests/hardware/``; 7.2 recipe promotion; 7.4 stages).
+"""Record checks of the hardware suite: an independent second reader of the hardware evidence.
 
-Hardware validation records are YAML files, one record each, in two places:
-
-- ``validation/hw/*.yaml``: reviewed records. The human reviewer filled ``reviewer``, moved the draft there and
-  commits it (OD-7); ``b1500 dev recipe-check`` promotes recipes to ``hw_validated`` only on such records (7.2).
-  "Committed" below means a file in this folder.
-- ``<work_dir>/bringup/records/*.yaml``: drafts of ``b1500 bringup record STAGE --run H...`` (``reviewer: ""``).
-
-Files whose name starts with ``_`` are templates, not records. Besides ``README.md``, ``validation/hw/`` holds only
-``*.yaml`` records (``stray_files``).
-
-Checks of one record (``record_problems``), all read-only:
-
-1. it parses (YAML, unique keys) and validates against the WP6.3 record schema (``RecordSchema``);
-2. every run is a hardware run: id ``H...``, a valid manifest of that id in ``<data_root>/runs``, backend ``visa``
-   (not simulated), a run of the record's recipe (recipe records); the files the manifest lists still have their
-   sha256 (the archive is the evidence); the recipe file digest a record copied per run (``evidence``) equals the
-   manifest's;
-3. a recipe record's ``recipe_sha256`` equals the definition digest of the current recipe file (the schema's
-   digest function over the registry entry's parsed mapping), so the record still describes the recipe as it is;
-4. a record that claims ``pass``: every run's cleanup was verified with ``LOP?`` and latched no fault, and every
-   ``LOP?`` positive control taken (manifest ``cleanup.positive_control``, WP6.2) passed. Stage L1's stage record
-   (the zero check) also needs a run with a passing positive control, and each of its runs that measured values
-   carries one;
-5. a record that names a probe record (stage L0): a draft's probe file must exist; an existing probe file must be a
-   passing probe on backend ``visa``;
-6. a reviewed record (``validation/hw/``): ``reviewer`` is filled and the schema's review rules hold (passing result,
-   file named after the record);
-7. a stage record of schema version 2 (v2.1, with the step ledger's entries) that claims ``pass`` lists every
-   required step of its stage (``steps.yaml``; the steps that come with or after the draft left out: record and
-   review steps, ``after_record``) with verdict ``pass`` (``required_steps``). Version 1 records (v2, without steps)
-   and recipe records carry no such duty.
-
-Schema binding (the small interface to WP6.3, which defines the record schema): ``RecordSchema`` wraps
-``b1500_test_agent.models.validation`` (``ValidationRecord``, ``recipe_definition_sha256``,
-``reviewed_record_problems``) and turns a validated record into a ``RecordView``, the schema-independent facts the
-checks read. ``load_schema`` is ``None`` while that module is not installed; the hardware record tests then fail as
-soon as they meet a record.
+Records live in ``validation/hw/*.yaml`` (reviewed; besides ``README.md`` nothing else, ``stray_files``) and in
+``<work_dir>/bringup/records/*.yaml`` (drafts); files named ``_*`` are templates. ``record_problems`` checks one
+record read-only: (1) it parses and validates as a ``ValidationRecord``; (2) every run is an archived ``H...`` run on
+backend visa of the record's recipe with its files' sha256 intact and the recipe file digest the record copied; (3) a
+recipe record pins the current definition digest; (4) a passing record's cleanups were verified with ``LOP?`` without
+a fault and every positive control passed (L1's stage record needs one); (5) a named probe record is a passing visa
+probe; (6) a reviewed record is filled in and named as the review rules say; (7) a passing stage record lists every
+required step of its stage as passed.
 """
 
 from __future__ import annotations
 
 import hashlib
-import importlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
 from typing import Any, Literal
 
 import yaml
@@ -60,11 +28,7 @@ from b1500_test_agent.config import load_yaml
 from b1500_test_agent.errors import B1500Error
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.run import RunManifest
-
-SCHEMA_MODULE = "b1500_test_agent.models.validation"
-"""WP6.3's record schema module."""
-SCHEMA_NAMES = ("ValidationRecord", "recipe_definition_sha256", "reviewed_record_problems")
-"""What the checks use from it."""
+from b1500_test_agent.models.validation import ValidationRecord, recipe_definition_sha256, reviewed_record_problems
 
 VALIDATION_DIR = ("validation", "hw")
 """Reviewed records, relative to the repository root."""
@@ -73,14 +37,13 @@ DRAFTS_DIR = ("bringup", "records")
 VALIDATION_README = "README.md"
 
 ZERO_CHECK_STAGE = "L1"
-PROBE_STAGE = "L0"
 VERIFIED_BY_LOP = "lop"
 
 Location = Literal["validation", "draft"]
 
 
 class RecordInvalid(ValueError):
-    """A record that does not parse or does not validate against the schema."""
+    """A record that does not parse or does not validate."""
 
 
 # -- files -------------------------------------------------------------------------------------------------------------
@@ -150,15 +113,14 @@ def stage_of(path: Path) -> str | None:
     return stage if isinstance(stage, str) and stage else None
 
 
-# -- the schema interface ----------------------------------------------------------------------------------------------
+# -- the record as the checks read it ---------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class RecordView:
-    """What the checks read from one validated record (independent of the schema's class layout).
-
-    ``evidence``: run id -> recipe file sha256 the record copied from that run's manifest. ``review_problems``: the
-    schema's verdict for a reviewed record (empty for a draft)."""
+    """What the checks read from one validated record. ``evidence``: run id -> recipe file sha256 the record copied
+    from that run's manifest; ``review_problems``: the review rules' verdict on a reviewed record (empty for a
+    draft); ``steps``: step id -> verdict of the ledger entries the record embeds."""
 
     stage: str
     recipe_id: str | None
@@ -169,63 +131,36 @@ class RecordView:
     evidence: Mapping[str, str] = field(default_factory=dict)
     probe: str | None = None
     review_problems: tuple[str, ...] = ()
-    schema_version: int = 1
     steps: Mapping[str, str] = field(default_factory=dict)
-    """Step id -> verdict of the ledger entries the record embeds (schema version 2)."""
 
     @property
     def claims_pass(self) -> bool:
         return self.result == "pass"
 
 
-class RecordSchema:
-    """The WP6.3 record schema as the checks use it (see the module docstring)."""
-
-    def __init__(self, module: ModuleType) -> None:
-        missing = [name for name in SCHEMA_NAMES if not hasattr(module, name)]
-        if missing:
-            raise ImportError(f"{module.__name__} lacks {', '.join(missing)}: the record checks need "
-                              f"{', '.join(SCHEMA_NAMES)}")
-        self.module = module
-
-    def view(self, data: Any, file: RecordFile) -> RecordView:
-        """Validate ``data`` (the parsed record of ``file``) and return its view; raises ``RecordInvalid``."""
-        try:
-            record = self.module.ValidationRecord.model_validate(data)
-        except ValidationError as exc:
-            lines = [f"{'.'.join(str(p) for p in e['loc']) or 'record'}: {e['msg']}" for e in exc.errors()]
-            raise RecordInvalid("does not validate against the record schema: " + "; ".join(lines)) from exc
-        review: tuple[str, ...] = ()
-        if file.committed:
-            review = tuple(self.module.reviewed_record_problems(record, file.path.name))
-        evidence = {item.run_id: item.recipe_file_sha256 for item in getattr(record, "evidence", None) or []}
-        steps = {item.step: item.verdict for item in getattr(record, "steps", None) or []}
-        return RecordView(stage=record.stage, recipe_id=record.recipe_id, recipe_sha256=record.recipe_sha256,
-                          runs=tuple(record.runs), result=record.result, reviewer=record.reviewer,
-                          evidence=evidence, probe=getattr(record, "probe", None), review_problems=review,
-                          schema_version=getattr(record, "schema_version", 1), steps=steps)
-
-    def recipe_sha256(self, entry: RecipeEntry) -> str:
-        """The digest a recipe record's ``recipe_sha256`` must equal: the schema's definition digest of the recipe
-        file's parsed mapping (``RecipeEntry.definition``)."""
-        return str(self.module.recipe_definition_sha256(entry.definition))
-
-
-def load_schema() -> RecordSchema | None:
-    """The WP6.3 schema, or ``None`` while ``SCHEMA_MODULE`` is not installed."""
+def view_of(data: Any, file: RecordFile) -> RecordView:
+    """Validate ``data`` (the parsed record of ``file``) and return its view; raises ``RecordInvalid``."""
     try:
-        module = importlib.import_module(SCHEMA_MODULE)
-    except ModuleNotFoundError as exc:
-        if exc.name == SCHEMA_MODULE:
-            return None
-        raise
-    return RecordSchema(module)
+        record = ValidationRecord.model_validate(data)
+    except ValidationError as exc:
+        lines = [f"{'.'.join(str(p) for p in e['loc']) or 'record'}: {e['msg']}" for e in exc.errors()]
+        raise RecordInvalid("does not validate against the record schema: " + "; ".join(lines)) from exc
+    review = tuple(reviewed_record_problems(record, file.path.name)) if file.committed else ()
+    return RecordView(stage=record.stage, recipe_id=record.recipe_id, recipe_sha256=record.recipe_sha256,
+                      runs=tuple(record.runs), result=record.result, reviewer=record.reviewer,
+                      evidence={item.run_id: item.recipe_file_sha256 for item in record.evidence},
+                      probe=record.probe, review_problems=review,
+                      steps={item.step: item.verdict for item in record.steps})
+
+
+def recipe_digest(entry: RecipeEntry) -> str:
+    """The digest a recipe record's ``recipe_sha256`` must equal (of the recipe file's parsed mapping)."""
+    return recipe_definition_sha256(entry.definition)
 
 
 def required_steps(repo_root: Path) -> dict[str, tuple[str, ...]]:
-    """Stage -> the step ids a passing schema-2 stage record lists (check 7): every step of the stage in
-    ``steps.yaml`` on hardware, the steps that come with or after the draft left out. Empty without a readable
-    ``steps.yaml``."""
+    """Stage -> the step ids a passing stage record lists (check 7): every step of the stage, those that come with or
+    after the draft left out. Empty without a readable ``steps.yaml``."""
     from b1500_test_agent.bringup.ledger import load_steps
 
     try:
@@ -332,7 +267,7 @@ def _cleanup_problems(run_id: str, manifest: RunManifest) -> list[str]:
 
 
 def _zero_check_problems(view: RecordView, archive: RunArchive) -> list[str]:
-    """Stage L1's stage record: the positive control is the evidence that ``LOP?`` sees the outputs (v1 ATV-1)."""
+    """Stage L1's stage record: the positive control is the evidence that ``LOP?`` sees the outputs."""
     manifests = [m for m in (archive.get(r).manifest for r in view.runs) if m is not None]
     problems = []
     controlled = [m for m in manifests if m.cleanup is not None and m.cleanup.positive_control is not None
@@ -371,14 +306,14 @@ def _probe_problems(view: RecordView, file: RecordFile, repo_root: Path) -> list
 
 
 def _step_problems(view: RecordView, stage_steps: Mapping[str, Sequence[str]]) -> list[str]:
-    """Check 7: a passing schema-2 stage record lists every required step of its stage as passed."""
+    """Check 7: a passing stage record lists every required step of its stage as passed."""
     required = stage_steps.get(view.stage)
-    if view.schema_version < 2 or view.recipe_id is not None or not view.claims_pass or required is None:
+    if view.recipe_id is not None or not view.claims_pass or required is None:
         return []
     missing = [step for step in required if view.steps.get(step) != "pass"]
     if not missing:
         return []
-    return [(f"a schema-2 stage record that claims pass lists every step of stage {view.stage} as passed; "
+    return [(f"a stage record that claims pass lists every step of stage {view.stage} as passed; "
             f"{len(missing)} not: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''} (record them with "
             "`uv run b1500 bringup done`, then draft the stage record again)")]
 
@@ -386,7 +321,7 @@ def _step_problems(view: RecordView, stage_steps: Mapping[str, Sequence[str]]) -
 def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, recipes: Mapping[str, RecipeEntry],
                     digest: Callable[[RecipeEntry], str], repo_root: Path,
                     stage_steps: Mapping[str, Sequence[str]] | None = None) -> list[str]:
-    """Checks 2-7 of the module docstring for one validated record; empty when it holds."""
+    """Checks 2-7 for one validated record; empty when it holds."""
     problems: list[str] = []
     if view.recipe_id is not None:
         if not view.runs:
@@ -414,18 +349,14 @@ def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, 
     return problems
 
 
-def check_file(file: RecordFile, schema: RecordSchema | None, *, archive: RunArchive,
-               recipes: Mapping[str, RecipeEntry], repo_root: Path,
+def check_file(file: RecordFile, *, archive: RunArchive, recipes: Mapping[str, RecipeEntry], repo_root: Path,
                stage_steps: Mapping[str, Sequence[str]] | None = None) -> list[str]:
     """All checks of one record file, each problem prefixed with the file (``stage_steps``: ``required_steps`` of
     the repository, for check 7)."""
     try:
-        data = read_record(file.path)
-        if schema is None:
-            raise RecordInvalid(f"the record schema ({SCHEMA_MODULE}, WP6.3) is not installed: update the clone")
-        view = schema.view(data, file)
+        view = view_of(read_record(file.path), file)
     except RecordInvalid as exc:
         return [f"{file.shown}: {exc}"]
-    found = record_problems(view, file, archive=archive, recipes=recipes, digest=schema.recipe_sha256,
+    found = record_problems(view, file, archive=archive, recipes=recipes, digest=recipe_digest,
                             repo_root=repo_root, stage_steps=stage_steps)
     return [f"{file.shown}: {problem}" for problem in found]

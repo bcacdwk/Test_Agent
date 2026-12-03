@@ -1,13 +1,6 @@
-"""The hardware suite's contract, checked in CI (blueprint v2 10.2 row 6.4 AC; 7.1 ``tests/hardware/``, 7.4, 8.1).
-
-- AC: ``uv run pytest -m hardware --collect-only`` lists the probe and record tests (each with ``hardware`` and one
-  stage marker), and without ``B1500_HW=1`` every one of them is skipped with a reason that says why; with
-  ``B1500_HW=1`` on a simulator configuration they skip too (backend not visa);
-- the gate (``support.hardware_gate``), the stage-marker rule and the marker registration in ``pyproject.toml``;
-- the ``hardware`` marker is used only in ``tests/hardware/`` (the gate lives in its ``conftest.py``);
-- the probe tests' second paths (an error queue an earlier client left, selector outputs read back) on the
-  visa-loop, called directly with an in-process probe.
-"""
+"""The hardware suite's contract in CI: collection lists the probe and record tests with their markers, the gate skips
+them (with the reason) unless ``B1500_HW=1`` and backend visa, the marker rules hold, and the probe's second paths
+work on the visa-loop."""
 
 from __future__ import annotations
 

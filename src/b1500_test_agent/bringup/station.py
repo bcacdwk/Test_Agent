@@ -1,43 +1,13 @@
-"""Lab bring-up helpers (blueprint v2 2.1, 7.1, 7.2, 7.4), all agent ok: ``propose_station`` (``b1500 bringup
-propose-station``) and ``bringup_status`` (``status``); ``capture`` and ``record`` are in ``records.py``.
+"""``b1500 bringup propose-station`` and ``status``.
 
-Imports only ``service``, ``models`` and the modules after it in the package's chain, ``records`` (the work folder of
-the drafts), ``steps`` and ``ledger`` (layering test; they never import this module): the instrument is read through
-the service's read-only inventory reading (``B1500Admin.read_inventory``: ``*IDN?`` and ``UNT?``, queries only), the
-configuration through ``B1500Service.config``. Nothing here writes ``config/local/`` or ``validation/hw/``: proposals
-go to ``work/bringup/``; only the human adopts a proposal (``b1500 config adopt FILE --as station``, human-only,
-blocked for agents) and only a human reviewer moves a draft record to ``validation/hw/``.
-
-**Status** (``bringup_status``): for every stage in order (``models.validation.STAGES``) the records that sign it
-off (``StageFrontmatter.record_keys``: one per recipe with checks, plus the stage record) looked up among the
-reviewed records in ``validation/hw/`` and the drafts in ``work/bringup/records/``, and its steps (v2.1 plan §4.1):
-``steps a/b`` = the required steps of the stage (``steps.yaml``) that passed, in the step ledger of this station or in
-the step lists of the stage's reviewed records (schema version 2; a step that follows the drafting, kind ``record``
-or ``review`` or ``after_record``, also counts once every record of the stage is reviewed: those records stand for
-it). A stage is ``signed`` only when every
-record is reviewed and every step passed; on the simulator a stage whose rehearsable steps all passed is
-``rehearsed`` (never signed). The next stage is the first one neither signed nor rehearsed (every stage S0, L0-L10 has
-a committed stage file since WP10.8; a missing or unreadable one is not ready); ``next_step`` is the ledger's next
-step (``b1500 bringup next``) and ``owed`` the end steps an earlier session that ended with a break lacks. Records of
-schema version 1 (v2, without steps) still load and count as records.
-
-**The proposal** = the active station profile (``config/local/station.yaml``; the committed example while there is
-none) fitted to the live inventory:
-
-- ``modules`` = every installed module ``UNT?`` lists (slot, model, type, channels per PG Table 4-1); the alias of
-  the base module in the same slot with the same type is kept, otherwise ``SMU<slot>``, ``CMU<slot>``,
-  ``SPGU<slot>`` or ``WGFMU<slot>``; a model this kernel does not know is left out with a note;
-- ``mainframe.model`` from ``*IDN?`` (anything but a B1500A is refused);
-- switches are copied from the base: wiring the base does not know stays ``null`` (the example's selector inputs),
-  an input whose module is no longer installed becomes ``null``, a switch whose own module (RSU WGFMU channel,
-  SCUU/ASU SMU) is missing is dropped, and every changed switch is ``certainty: unverified``; when the base is the
-  committed example every switch is ``unverified``;
-- cables and correction standards of aliases that no longer exist are dropped (noted);
-- one provenance note (``*IDN?``, time, backend) replaces the previous one.
-
-The result is validated as a ``StationProfile`` and written to ``work/bringup/station.proposed.yaml``; the unified
-diff against the active local station file (both normalised by the same YAML dump, comments and the provenance note
-dropped) is returned.
+Imports only ``service``, ``models``, ``records``, ``steps`` and ``ledger``. The instrument is read only through
+``B1500Admin.read_inventory`` (``*IDN?`` and ``UNT?``). ``propose_station`` fits the active station profile (the
+committed example while ``config/local/station.yaml`` is missing) to the live inventory: installed modules with their
+aliases kept where the type matches, switch inputs of missing modules set to ``null`` and changed switches
+``unverified``, cables and corrections of vanished aliases dropped. It writes ``work/bringup/station.proposed.yaml``
+and returns the diff against the local file; only the human adopts it. ``bringup_status`` shows each stage's records
+(reviewed in ``validation/hw/``, drafts in ``work/bringup/records/``) and steps: ``signed`` when every record is
+reviewed and every step passed, ``rehearsed`` on the simulator (never signed).
 """
 
 from __future__ import annotations
@@ -90,7 +60,7 @@ ALIAS_PREFIX = {"MFCMU": "CMU", "HVSPGU": "SPGU", "WGFMU": "WGFMU"}
 """Default alias prefix per module type (SMU types: ``SMU``), followed by the slot number as in the lab code."""
 
 HEADER = """\
-# Station profile PROPOSED by `b1500 bringup propose-station` (blueprint v2 7.1); schema: StationProfile.
+# Station profile PROPOSED by `b1500 bringup propose-station`; schema: StationProfile.
 # Generated from the live *IDN? / UNT? answers and the base profile named below; not used until a human reviews it
 # and adopts it into config/local/station.yaml (human only). Switch wiring stays null / unverified until a human
 # records it (bring-up L7).
@@ -104,7 +74,7 @@ def _default_alias(module_type: str, slot: int) -> str:
 
 
 def _modules(inventory: ModuleInventory, base: StationProfile, notes: list[str]) -> list[ModuleSlot]:
-    """The installed modules as station entries (see the module docstring)."""
+    """The installed modules as station entries (alias kept where slot and type match, else ``<TYPE><slot>``)."""
     by_slot = {m.slot: m for m in base.modules}
     taken = {s.id for s in base.switches}
     modules: list[ModuleSlot] = []
@@ -137,7 +107,7 @@ def _modules(inventory: ModuleInventory, base: StationProfile, notes: list[str])
 
 def _fit_switch(switch: SwitchSpec, modules: list[ModuleSlot], *, force_unverified: bool,
                 notes: list[str]) -> dict[str, Any] | None:
-    """The switch as a station entry fitted to ``modules`` (``None`` = dropped; see the module docstring)."""
+    """The switch as a station entry fitted to ``modules`` (``None``: its own module is missing, dropped)."""
 
     def module_of(channel: int) -> ModuleSlot | None:
         normalized = channel * 100 + 1 if channel <= 10 else channel
@@ -186,7 +156,7 @@ def _failure(message: str, code: ErrorCode, backend: Backend = "sim") -> Station
 
 
 def propose_station(service: B1500Service, *, now: datetime | None = None) -> StationProposal:
-    """Read ``*IDN?``/``UNT?`` read-only and write ``work/bringup/station.proposed.yaml`` (module docstring)."""
+    """Read ``*IDN?``/``UNT?`` read-only and write ``work/bringup/station.proposed.yaml``."""
     report = service.config.check()
     if not report.ok:
         problems = "; ".join(f"{p.file or 'config'}: {p.message}" for p in report.problems[:3])
@@ -277,8 +247,7 @@ def propose_station(service: B1500Service, *, now: datetime | None = None) -> St
 
 
 def bringup_status(service: B1500Service) -> BringupStatus:
-    """Stages done and next, from ``validation/hw/``, ``work/bringup/records/`` and the step ledger (module
-    docstring)."""
+    """Stages done and next, from ``validation/hw/``, ``work/bringup/records/`` and the step ledger."""
     return B1500Admin(service).call("bringup_status", {}, BringupStatus, lambda bundle: _status(service, bundle))
 
 
@@ -313,20 +282,18 @@ def _draft_records(bundle: Any, notes: list[str]) -> dict[tuple[str, str | None]
 
 
 def _stage_steps(stage: str, items: list[StageRecordItem], found: bringup_steps.Progress,
-                 signed_steps: set[str]) -> tuple[int | None, int | None]:
-    """``(passed, required)`` steps of ``stage`` (module docstring); ``(None, None)`` without its steps."""
-    specs = found.required.get(stage)
-    if specs is None:
-        return None, None
+                 signed_steps: set[str]) -> tuple[int, int]:
+    """``(passed, required)`` steps of ``stage``: passed in the ledger or in the stage's reviewed records; the steps
+    after the drafting also count once every record of the stage is reviewed."""
+    specs = found.required.get(stage, [])
     reviewed = bool(items) and all(item.state == "reviewed" for item in items)
     done = sum(s.id in found.passed or s.id in signed_steps or (reviewed and s.after_drafting) for s in specs)
     return done, len(specs)
 
 
-def _stage_state(items: list[StageRecordItem], done: int | None, total: int | None, backend: Backend
-                 ) -> StageStateName:
+def _stage_state(items: list[StageRecordItem], done: int, total: int, backend: Backend) -> StageStateName:
     states = {item.state for item in items}
-    complete = total is not None and done == total
+    complete = done == total
     if states == {"reviewed"} and complete:
         return "signed"
     if backend == "sim" and complete:
@@ -337,12 +304,15 @@ def _stage_state(items: list[StageRecordItem], done: int | None, total: int | No
 
 
 def _status(service: B1500Service, bundle: Any) -> BringupStatus:
-    notes: list[str] = []
+    backend: Backend = bundle.backend
+    try:
+        found = bringup_steps.progress(service, bundle)
+    except ValueError as exc:
+        return BringupStatus(ok=False, status="refused", error_code="invalid_input", backend=backend,
+                             simulated=backend == "sim", message=f"no step sequence: {exc}")
+    notes: list[str] = list(found.problems)
     reviewed = _reviewed_records(bundle, notes)
     drafts = _draft_records(bundle, notes)
-    found = bringup_steps.progress(service, bundle)
-    notes += found.problems
-    backend: Backend = bundle.backend
     signed_steps: dict[str, set[str]] = {}
     for (stage, _recipe), (_path, record) in reviewed.items():
         signed_steps.setdefault(stage, set()).update(s.step for s in record.steps if s.verdict == "pass")
@@ -368,14 +338,14 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
     flag = "SIMULATED " if backend == "sim" else ""
     if current is None:
         final = "rehearsed (a rehearsal signs nothing)" if any(s.state == "rehearsed" for s in stages) else "signed"
-        message, steps = f"{flag}every bring-up stage is {final}", ["L10: hand the reviewed records over (OD-7)"]
+        message, steps = f"{flag}every bring-up stage is {final}", ["L10: hand the reviewed records over"]
     elif current.state == "no_stage_file":
         message = f"{flag}next stage {current.stage} ({current.title}) has no stage file: not ready"
         steps = [(f"stop here: the stage file of {current.stage} is missing or unreadable (it is committed with "
                   "the repository: restore it with git, or ask the developer)")]
     else:
-        counted = f", steps {current.steps_done}/{current.steps_total}" if current.steps_total is not None else ""
-        message = f"{flag}next stage {current.stage}: {current.title} ({current.state}{counted})"
+        message = (f"{flag}next stage {current.stage}: {current.title} ({current.state}, steps "
+                   f"{current.steps_done}/{current.steps_total})")
         steps = [f"read {current.file} and work it from its preconditions"]
         if current.state == "review":
             steps = [f"the human reviews the drafts of {current.stage} and moves them to validation/hw/ (human only)"]

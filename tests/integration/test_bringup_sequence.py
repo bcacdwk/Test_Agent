@@ -1,52 +1,30 @@
-"""The bring-up rehearsal as a test (v2.1 plan §4.4; WP21.7): the whole step sequence of ``steps.yaml`` walked on the
-simulator with a scripted human (``tests/support/rehearsal.py``), then the failure routing, the resume after a
-break and a tampered ledger. The visa-loop walk of S0-L2 is ``tests/visa_loop/test_bringup_sequence_visa.py``.
-Marker ``rehearsal`` (CI runs these alone, serially).
-
-- **Whole walk**: every step ``b1500 bringup next`` names, in its order, from D1 through L10 (the deployment and the
-  session start included, lab-only and review steps never named), every one recorded ``pass`` on the simulator
-  ledger, each batch ``next`` shows in one ``done`` call (182 steps in 105 calls, one entry per step: a run step never
-  shares a call with its landing, whose entry its runs follow); real ``S...`` runs of every run step's recipes on the
-  stage's devices (the drills end ``cancelled`` and ``aborted`` where the step asks for it: L1's shutdown drill, L9's
-  BTI, SPGU and WGFMU drills), the refusals of every record and capture step seen before the step is recorded as
-  rehearsed; then the end steps (E1 and E3 in one call); ``bringup check --all`` without a gap, ``bringup status`` says
-  ``rehearsed`` for every stage and never ``signed``; nothing drafted, captured or reviewed.
-- **Failure routing**: a zero check whose cleanup DZ/CL writes time out (fault latched) records L1.A4 ``fail``;
-  ``next`` stays on it and names runbook ``cleanup-failed-fault``; after the human's verified ``fault clear`` the
-  retry passes.
-- **Resume**: a new process a day later: the session before ended with a break, so it owes its end steps (E1, E3 on
-  the simulator), which ``next`` names first and ``check`` reports as gaps until recorded; then the new session (R1-R4
-  first, L1.A4 refused until then), then the human confirms L1.P1 again before L1.A4.
-- **Tamper**: a hand-edited ledger line makes ``b1500 bringup check`` exit 1 and stops ``next`` and ``done``.
-"""
+"""The bring-up rehearsal on the simulator (``tests/support/rehearsal.py``, marker ``rehearsal``): the whole step
+sequence D1 through L10 recorded ``pass`` with real ``S...`` runs and the refusals of every record and capture step,
+the failure routing of a latched fault, and the resume a day later (owed end steps, start steps, reconfirm)."""
 
 from __future__ import annotations
 
-import shutil
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
-from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup.ledger import effective_kind, ledger_path, read_ledger
 from b1500_test_agent.bringup.verify import StepArgs
-from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, STEPS_FILE
+from b1500_test_agent.models.validation import STAGES
 from b1500_test_agent.service import B1500Admin
-from tests.support.rehearsal import HUMAN, OWNER, STEPS, SimRehearsal, _stuck_cleanup
-from tests.support.world import REPO_ROOT, World
+from tests.support.ledger import with_bringup_files
+from tests.support.rehearsal import OWNER, STEPS, SimRehearsal, _stuck_cleanup
+from tests.support.world import World
 
 pytestmark = pytest.mark.rehearsal
 
 
 @pytest.fixture
 def rehearsal(world: World) -> SimRehearsal:
-    """The world with the committed stage files and ``steps.yaml`` (the step modules read them from the root)."""
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
-    shutil.copy2(REPO_ROOT.joinpath(*STEPS_FILE), world.root.joinpath(*STEPS_FILE))
+    with_bringup_files(world.root)
     return SimRehearsal(world)
 
 
@@ -67,18 +45,11 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     stages = [s for specs in STEPS.stages.values() for s in rehearsable(specs)]
     assert walked == [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start), *stages]
     assert len(walked) == 182 and len(stages) == 171
-    # WP21.14: each batch `next` showed went into one `done` call: 182 steps in 105 calls, one entry per step all the
-    # same, a run step last in its call (so at most one: each evidence option goes to one step) and never in the call
-    # of its landing (its runs start after the landing's entry)
-    calls = [[e.step for e in result.entries] for result in rehearsal.recorded]
-    assert len(calls) == 105 and [step for call in calls for step in call] == walked
-    assert calls[:3] == [rehearsable(STEPS.deployment), rehearsable(STEPS.session_start),
-                         rehearsable(STEPS.stages["S0"])]
-    assert all(effective_kind(STEPS.get(s), "sim") != "run" for call in calls for s in call[:-1])  # type: ignore[arg-type]
-    # the session ends: E1 (safe_shutdown, station clean) and E3 (the ledger re-verified); then a new session
+    assert [r.entry.step for r in rehearsal.recorded if r.entry is not None] == walked  # one `done` call per step
+    # the session ends: E1 (safe_shutdown, station clean) and E3 (no ledger gap); E2, E4, E5 are lab only
     assert rehearsal.walk() == []  # nothing left but the end steps (no review awaits on the simulator)
-    ended = rehearsal.record(["E1", "E3"])  # E2, E4, E5 are lab only; one call ends the session
-    assert [e.verify for e in ended.entries] == ["station", "ledger"]
+    ended = [rehearsal.step(step) for step in ("E1", "E3")]
+    assert [r.entry.verify for r in ended if r.entry is not None] == ["station", "ledger"]
     fresh = bringup_steps.next_step(rehearsal.service)
     assert fresh.step is not None and fresh.step.id == "R1"
 
@@ -103,7 +74,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
 
     checked = bringup_steps.check(rehearsal.service, all_stages=True)
     assert checked.ok and checked.scope == "all" and checked.gaps == [], [g.reason for g in checked.gaps]
-    assert checked.verified == len(entries)
+    assert checked.entries == len(entries)
     status = bringup_station.bringup_status(rehearsal.service)
     assert {s.stage: s.state for s in status.stages} == dict.fromkeys(STAGES, "rehearsed")
     assert all(s.steps_done == s.steps_total for s in status.stages)
@@ -160,7 +131,7 @@ def test_a_new_process_a_day_later_starts_a_session_and_asks_to_confirm_again(re
     service = rehearsal.service
     shown = bringup_steps.next_step(service)
     assert shown.step is not None and (shown.step.id, shown.step.state) == ("E1", "owed")
-    assert shown.owed == ["E1", "E3"] and [b.id for b in shown.step.batch] == ["E3"]
+    assert shown.owed == ["E1", "E3"]
     assert any("a new session: the end steps the last session owes, then the start steps" in n for n in shown.notes)
     owed = bringup_steps.check(service)
     assert not owed.ok and [(g.step, g.owed) for g in owed.gaps] == [("E1", True), ("E3", True)]
@@ -179,28 +150,3 @@ def test_a_new_process_a_day_later_starts_a_session_and_asks_to_confirm_again(re
     assert [e.step for e in entries[-8:]] == ["E1", "E3", "R1", "R2", "R3", "R4", "L1.P1", "L1.A4"]
     assert entries[-8].ts - entries[-9].ts > timedelta(hours=23)
 
-
-# -- tamper ------------------------------------------------------------------------------------------------------------
-
-
-def test_a_tampered_ledger_fails_the_check_and_stops_the_walk(rehearsal: SimRehearsal, world: World) -> None:
-    rehearsal.walk(until="S0.A3")
-    env = world.env()
-    runner = CliRunner()
-    clean = runner.invoke(app, ["bringup", "check"], env=env)
-    assert clean.exit_code == 0, clean.output
-    assert "SIMULATED ledger" in clean.output and "no gap" in clean.output
-    path = ledger_path(rehearsal.service.config.get())
-    lines = path.read_text(encoding="utf-8").splitlines()
-    index = next(i for i, line in enumerate(lines) if '"step":"S0.P4"' in line)
-    quote = '"quote":"' + HUMAN["human"] + '"'
-    assert quote in lines[index]
-    lines[index] = lines[index].replace(quote, '"quote":"done, and the shield box was open"')
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    tampered = runner.invoke(app, ["bringup", "check"], env=env)
-    assert tampered.exit_code == 1, tampered.output
-    assert f"gap: -: hash chain: line {index + 1} (S0.P4): its content does not match its sha256" in tampered.output
-    shown = bringup_steps.next_step(rehearsal.service)
-    assert not shown.ok and shown.status == "error" and "is damaged" in shown.message
-    refused = bringup_steps.done(rehearsal.service, "S0.A3", rehearsal.args(STEPS.get("S0.A3")))  # type: ignore[arg-type]
-    assert refused.status == "refused" and not refused.recorded and "is damaged" in refused.message

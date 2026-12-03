@@ -49,7 +49,7 @@ from b1500_test_agent.archive.store import RunFolder, RunStore
 from b1500_test_agent.fsio import is_temp_name, sha256_file
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunManifest
-from b1500_test_agent.service.evidence import audit_exchanges
+from b1500_test_agent.service.evidence import audit_facts
 from b1500_test_agent.session.session import DailyAuditSink
 from tests.support.world import IDVG, World
 
@@ -305,7 +305,7 @@ def test_undecodable_and_unicode_boundary_lines_in_run_files_are_read_line_by_li
     events = read_audit(folder)
     assert ANSWER in [e.resp for e in events if e.cmd == "*IDN?"]  # before: cut at U+0085 and U+2028, event lost
     assert events[-1].ev == "checkpoint"
-    assert ANSWER in [x.response for x in audit_exchanges(folder) if x.command == "*IDN?"]
+    assert ANSWER in [x.response for x in audit_facts(folder)[0] if x.command == "*IDN?"]
     detail = service.get_run(run_id, include=["summary", "audit", "notes"])
     assert detail.ok and detail.errors == [], detail.message  # before: internal UnicodeDecodeError
     assert [n.text for n in detail.notes or []] == ["first note", "after the torn note"]

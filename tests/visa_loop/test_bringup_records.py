@@ -1,12 +1,6 @@
-"""``b1500 bringup status | capture | record`` on backend visa (blueprint v2 7.1, 7.2, 7.4; WP6.3).
-
-The runs are real ``VisaTransport`` runs over the visa-loop resource manager (run ids ``H…``, backend visa), so the
-record and capture paths see exactly what the lab PC will see; the drafts go to the temporary world's
-``work/bringup/``. Reviewed records are simulated by copying a draft into the temporary world's ``validation/hw/``
-(never the repository's). The AC "``bringup record`` refuses ``S…`` runs" is
-``test_record_refuses_simulator_runs_before_reading_anything`` (plus the CLI test on backend sim in
-``tests/adapters/test_cli_bringup.py``).
-"""
+"""``b1500 bringup status | capture | record`` on backend visa: real visa-loop runs (``H…``) draft records and capture
+fixtures into the temporary world's ``work/bringup/``; reviewed records are copies in its ``validation/hw/``; simulator
+runs are refused before anything is read."""
 
 from __future__ import annotations
 
@@ -26,11 +20,12 @@ from b1500_test_agent.models.sim import WgfmuErrorFault
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.support.flex_fixtures import load_fixture
+from tests.support.ledger import with_bringup_files
 from tests.support.visa_world import CORRECTION_CASES, MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case, scuu_station
 
 CONTACT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "basic.contact_resistor")
-MULTI = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "generic.smu_multi_sweep")  # L2 too (WP7.2)
-SPOT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "generic.smu_spot")  # L2 too (WP7.1)
+MULTI = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "generic.smu_multi_sweep")  # L2 too
+SPOT = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "generic.smu_spot")  # L2 too
 ZERO = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "system.zero_check")
 SIM_RUN = "S20261118T092102Z-2de7"
 QSCV = {"recipe_id": "moscap.qscv", "scenario": "moscap_dit",
@@ -38,13 +33,12 @@ QSCV = {"recipe_id": "moscap.qscv", "scenario": "moscap_dit",
 """Stage L6 agent step 6 on the SCUU landing (the card example, as ``tests/visa_loop/test_qscv_visa.CASE``)."""
 DC_SPOT = {"recipe_id": "wgfmu.dc_spot", "scenario": "resistor_100k",
            "request": {"params": {}, "pin_map": "resistor-wgfmu", "dut_profile": "resistor-generic"}}
-"""Stage L8 agent step 3 (the card params; as ``tests/visa_loop/test_bringup_l8_records.L8_CASES``)."""
+"""Stage L8 agent step 3 (the card params; as ``tests/visa_loop/test_bringup_module_records.CASES``)."""
 
 
 @pytest.fixture
 def stages(world: VisaWorld) -> VisaWorld:
-    """The world with the committed stage files (bring-up reads them from the repository root)."""
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
+    with_bringup_files(world.root)
     return world
 
 
@@ -97,12 +91,12 @@ def test_status_follows_drafts_and_reviewed_records(stages: VisaWorld) -> None:
     status = bringup_station.bringup_status(service)
     assert status.ok and not status.simulated and status.next_stage == "S0"
     states = {s.stage: s.state for s in status.stages}
-    assert set(states.values()) == {"open"} and len(states) == 12  # every stage has its file (L8: WP10.8)
+    assert set(states.values()) == {"open"} and len(states) == 12  # every stage has its file
     run_id = _hardware_run(world, service)
     draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={_resistance(world, run_id)}"])
     assert draft.ok and draft.record is not None
     l2 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L2")
-    # L2 signs off four recipe records: contact check, multi-channel sweep (WP7.2), spot and four-wire (WP7.1)
+    # L2 signs off four recipe records: contact check, multi-channel sweep, spot and four-wire
     assert [r.recipe_id for r in l2.records] == ["basic.contact_resistor", "generic.smu_multi_sweep",
                                                  "generic.smu_spot", "resistor.kelvin_4w"]
     assert l2.state == "in_progress" and l2.records[0].state == "draft" and l2.records[0].path == draft.path
@@ -193,7 +187,7 @@ def test_record_rules_for_recipe_and_stage_records(stages: VisaWorld) -> None:
     assert "no check(s) ['vth']" in bringup_records.record(service, "L2", [run_id], references=["vth=0.4"]).message
     assert "not CHECK=VALUE" in bringup_records.record(service, "L2", [run_id], references=["r_dmm"]).message
     assert "unknown stage" in bringup_records.record(service, "L11", [run_id]).message
-    world.root.joinpath(*STAGE_FILES_DIR, "l8-wgfmu.md").unlink()  # a missing stage file (all exist since WP10.8)
+    world.root.joinpath(*STAGE_FILES_DIR, "l8-wgfmu.md").unlink()  # a missing stage file
     assert "has no stage file" in bringup_records.record(service, "L8", [run_id]).message
     l8 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L8")
     assert l8.state == "no_stage_file" and l8.records == []
@@ -202,7 +196,7 @@ def test_record_rules_for_recipe_and_stage_records(stages: VisaWorld) -> None:
 
 
 def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) -> None:
-    """WP7.1: L1 runs ``system.zero_check``; its hardware run drafts the stage record (cleanup, one floor per SMU)
+    """L1 runs ``system.zero_check``; its hardware run drafts the stage record (cleanup, one floor per SMU)
     and, asked for, the recipe record of ``system.zero_check``."""
     world = stages
     zero = world.service(world.bus(ZERO["scenario"]))
@@ -217,7 +211,7 @@ def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) ->
     assert all(m.value is not None and m.method.startswith("zero_floor") for m in floors.values())
     assert floors[3].value < 1e-12 and floors[5].value < 1e-10  # HRSMU / MPSMU sanity bounds of the stage
     assert checks["shutdown_drill"].observed == "not measured in the given runs"
-    # v2.1 (WP21.6): facts that lived only in the audit or the manifest are record fields now
+    # facts that live only in the audit or the manifest are record fields
     assert checks["idle_lop"].observed and all(code.split(": ")[1] == "00"
                                                for code in checks["idle_lop"].observed.split(", "))
     assert checks["bus_overhead"].value is not None and checks["bus_overhead"].unit == "s"
@@ -243,7 +237,7 @@ def test_probe_record_and_capture_on_hardware(stages: VisaWorld) -> None:
     assert capture.ok and capture.folder == "work/bringup/fixtures", capture.message
     kinds = {item.kind for item in capture.written}
     assert {"idn", "unt", "errx", "stb", "lop", "lrn", "ermod", "spst", "corrst", "adj"} <= kinds
-    assert {"lrn90", "wgfmu_version"} <= kinds  # v2.1: the phase compensation mode, the wgfmu.dll file version
+    assert {"lrn90", "wgfmu_version"} <= kinds  # the phase compensation mode, the wgfmu.dll file version
     for item in capture.written:
         fixture = load_fixture(world.root / item.path)  # the tests/fixtures/flex convention holds
         assert "hardware capture of probe record" in fixture.source and item.parsed
@@ -273,7 +267,7 @@ def test_capture_of_a_hardware_run_writes_data_and_query_fixtures(stages: VisaWo
     assert not refused.ok and refused.status == "refused" and "simulator" in refused.message
 
 
-# -- v2.1 (WP21.6): the fixture kinds of plan §4.6 from visa-loop runs ----------------------------------------------
+# -- the switch, correction and library fixture kinds from visa-loop runs ----------------------------------------
 
 CORRECTION_OPEN = next(c for c in CORRECTION_CASES if c["recipe_id"] == "cmu.correction_open")
 

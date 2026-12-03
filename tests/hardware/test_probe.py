@@ -1,17 +1,6 @@
-"""Stage L0 on the real B1500A: the read-only probe (blueprint v2 7.1 ``doctor --probe``, 7.4 L0; WP6.4).
-
-The checks reuse WP6.1's probe (``B1500Admin.probe``, the machinery of ``b1500 doctor --probe``): it opens the bus,
-takes the exclusive VISA lock, sends single queries through ``ReadOnlyTransport`` (which refuses anything else),
-unlocks and closes, and writes ``work/bringup/probe-<UTC>.json``. Nothing here sets, sources or resets anything;
-``test_readonly.py`` runs this module against the visa-loop and proves that only queries reach the instrument.
-
-Pass criteria (7.4 L0): identity names a B1500A, ``UNT?`` equals ``config/local/station.yaml`` (R-INV-01), the error
-queue drains to empty, ``LOP?`` reports every output off, declared selector outputs are at rest, ``SPST?`` = 0,
-the MFCMU correction state is readable, the WGFMU library is the loadable x64 DLL and its own session lists the
-installed WGFMU channels (``--wgfmu-session``; ATV-15, ATV-16), no fault is latched and no probe line fails.
-
-Run on the lab PC (owner present): ``$env:B1500_HW = "1"; uv run pytest -m "hardware and hw_l0" -rs``.
-"""
+"""Stage L0 on the real B1500A: the read-only probe of ``b1500 doctor --probe --wgfmu-session`` passes (identity,
+inventory, empty error queue, outputs off, selectors at rest, SPGU idle, MFCMU state, the WGFMU library and session,
+no fault). Lab PC only: ``$env:B1500_HW = "1"; uv run pytest -m "hardware and hw_l0" -rs``."""
 
 from __future__ import annotations
 
@@ -141,7 +130,7 @@ def test_cmu_correction_state_is_readable(probe_report: ProbeReport) -> None:
 
 
 def test_wgfmu_library_is_the_loadable_x64_dll(probe_report: ProbeReport) -> None:
-    """ATV-15: library >= A.03.00, its x64 ``wgfmu.dll`` (System32 or ``wgfmu.library``) loadable by this Python."""
+    """The WGFMU library >= A.03.00: its x64 ``wgfmu.dll`` (System32 or ``wgfmu.library``) loadable by this Python."""
     check = line(probe_report, "wgfmu library")
     if not installed_slots(probe_report, "WGFMU"):
         assert check.status == "INFO", check
@@ -153,7 +142,7 @@ def test_wgfmu_library_is_the_loadable_x64_dll(probe_report: ProbeReport) -> Non
 
 
 def test_wgfmu_session_lists_the_installed_channels(probe_report: ProbeReport) -> None:
-    """ATV-16: the library's own session (FLEX link closed) opens, lists the channels ``UNT?`` shows, reports no
+    """The library's own session (FLEX link closed) opens, lists the channels ``UNT?`` shows, reports no
     running sequencer and closes; the probe's other lines show nothing changed."""
     check = line(probe_report, "wgfmu session")
     slots = installed_slots(probe_report, "WGFMU")

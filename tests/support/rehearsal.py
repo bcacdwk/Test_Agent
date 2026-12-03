@@ -1,30 +1,12 @@
-"""The scripted bring-up rehearsal (v2.1 plan §4.4; WP21.7): a walker that takes each step ``b1500 bringup next``
-names, does it as the agent and the scripted human would, and records it with ``b1500 bringup done``
-(``bringup_steps``, in-process, as the CLI calls them). Since WP21.14 it records the batch ``next`` shows (the step and
-the steps after it that one ``done`` call can take) in one call: it does every step of the batch, then records them
-together with their merged evidence options; every step still gets its own verified entry.
+"""The scripted bring-up rehearsal: a walker that takes each step ``b1500 bringup next`` names, does it as the agent
+and the scripted human would, and records it with ``bringup_steps.done`` (in-process, as the CLI calls it).
 
-- **The human** answers every human step with their own words (``HUMAN``), adopts configuration (``config.adopt``,
-  the function behind the human-only CLI command) and reviews drafts into ``validation/hw/`` (visa-loop). A physical
-  landing is the simulator scenario the next run needs (the simulator world's ``settings.sim.scenario``, the
-  visa-loop's bus), set right before that run, or a test-local copy of it: the two-wire landing of L2.P5 (Sense
-  lifted), the kill drill's fault profile.
-- **The agent** runs each run step's recipes with the request of the recipe's visa-loop case
-  (``tests/support/visa_cases.py``: every recipe has one, with its scenario and the local files it needs), adjusted
-  where the stage file asks for something else (``OVERRIDES``: the long zero check, the drills, the two-wire reading,
-  the log sampling, the short timer chain, L1's open-terminal pin map); the MFCMU corrections a C-V plan needs
-  (R-CORR-01) run first on the same landing; a plan of tier ``needs_confirmation`` runs with ``run_confirmed_plan``
-  and its own summary (the scripted human consents); asynchronous runs are followed to the end; the cancel drill is
-  the abort file another process's ``safe_shutdown`` writes (at a checkpoint, deterministic), the kill drill a run
-  interrupted mid-way (the BTI's by the simulator's ``run_interrupt`` fault, the SPGU and WGFMU drills of L9 by an
-  interrupt at a checkpoint: ``DRILLS``, the extra runs a step's ``outcomes_required`` asks for). Probes, proposals,
-  doctor lines (injected, as in the integration tests), observations and the session's station checks complete the
-  agent's part.
-- **Backends**: ``SimRehearsal`` (the simulator ledger: records and captures are refused by design and the steps
-  recorded as rehearsed after the walker saw the refusal) and ``tests/visa_loop/test_bringup_sequence_visa.py``
-  (``H...`` runs, drafts, fixtures, adopted configuration and reviews in the test's temporary folders).
-
-``VisaRehearsal`` walks the same steps on the visa-loop.
+The human answers every human step with their own words (``HUMAN``), adopts configuration (``config.adopt``) and
+reviews drafts into ``validation/hw/`` (visa-loop); a landing is the simulator scenario the next run needs. The agent
+runs each run step's recipes with the request of the recipe's visa-loop case (``tests/support/visa_cases.py``),
+adjusted where the stage file asks for something else (``OVERRIDES``); C-V plans get their corrections first; drills
+cancel at a checkpoint or interrupt the process. ``SimRehearsal`` walks the simulator ledger (records and captures
+refused by design), ``VisaRehearsal`` the visa-loop.
 """
 
 from __future__ import annotations
@@ -211,7 +193,7 @@ class Rehearsal(ABC):
         self.facts: dict[str, tuple[str, str]] = {}
         """Run id -> (recipe, outcome)."""
         self.recorded: list[StepDone] = []
-        """Every ``done`` call's result (one per call; a batch call holds several entries)."""
+        """Every ``done`` call's result."""
         self.landed: str | None = None
 
     # -- backend hooks -----------------------------------------------------------------------------------------------
@@ -248,12 +230,11 @@ class Rehearsal(ABC):
         values.update(extra)
         return StepArgs(**values)
 
-    def done(self, ids: list[str], args: StepArgs) -> StepDone:
-        """One ``done`` call for ``ids`` (one step, or a batch); every step must be recorded ``pass``."""
-        result = bringup_steps.done(self.service, ids if len(ids) > 1 else ids[0], args, doctor=lambda: DOCTOR)
-        assert result.recorded and [e.step for e in result.entries] == ids, f"{ids} not recorded: {result.message}"
-        failed = [f"{e.step}: {e.reason}" for e in result.entries if e.verdict != "pass"]
-        assert not failed, failed
+    def done(self, step_id: str, args: StepArgs) -> StepDone:
+        """One ``done`` call; the step must be recorded ``pass``."""
+        result = bringup_steps.done(self.service, step_id, args, doctor=lambda: DOCTOR)
+        assert result.recorded and result.entry is not None, f"{step_id} not recorded: {result.message}"
+        assert result.entry.step == step_id and result.entry.verdict == "pass", (step_id, result.entry.reason)
         self.recorded.append(result)
         return result
 
@@ -261,8 +242,7 @@ class Rehearsal(ABC):
 
     def walk(self, *, until: str | None = None, limit: int = 400) -> list[str]:
         """Do and record every step ``next`` names (up to, not including, ``until``), the review steps it lists as
-        awaiting first (the human reviews a finished stage before going on), each batch ``next`` shows in one call;
-        the step ids in order."""
+        awaiting first (the human reviews a finished stage before going on); the step ids in order."""
         walked: list[str] = []
         for _ in range(limit):
             shown = bringup_steps.next_step(self.service)
@@ -273,35 +253,17 @@ class Rehearsal(ABC):
             view = shown.step
             if view is None or view.id == until:
                 return walked
-            ids = [view.id, *(b.id for b in view.batch)]
-            ids = ids[:ids.index(until)] if until in ids else ids
-            self.record(ids)
-            walked += ids
+            self.step(view.id)
+            walked.append(view.id)
         raise AssertionError(f"the walk did not end within {limit} calls: {walked[-5:]}")
 
     def step(self, step_id: str) -> StepDone:
-        """Do step ``step_id`` its kind's way and record it (one call)."""
-        return self.record([step_id])
-
-    def record(self, ids: list[str]) -> StepDone:
-        """Do each step of ``ids`` its kind's way, in order, then record them in one ``done`` call (the evidence
-        options merged: a batch takes each option for one of its steps)."""
-        repeatable = ("runs", "drafts", "fixtures", "observe")
-        merged: dict[str, Any] = dict.fromkeys(repeatable, ())
-        for step_id in ids:
-            spec = STEPS.get(step_id)
-            assert spec is not None
-            handler = getattr(self, f"do_{self.kind(spec)}", None)
-            assert handler is not None, f"no rehearsal handler for verify {self.kind(spec)} ({step_id})"
-            args = self.args(spec, **handler(spec))
-            for key in repeatable:
-                merged[key] += getattr(args, key)
-            if args.probe is not None:
-                assert merged.get("probe") is None, f"{ids}: two probes in one call"
-                merged["probe"] = args.probe
-            if args.human is not None:
-                merged.update(human=args.human, by=args.by)
-        return self.done(ids, StepArgs(**merged))
+        """Do step ``step_id`` its kind's way and record it."""
+        spec = STEPS.get(step_id)
+        assert spec is not None
+        handler = getattr(self, f"do_{self.kind(spec)}", None)
+        assert handler is not None, f"no rehearsal handler for verify {self.kind(spec)} ({step_id})"
+        return self.done(step_id, self.args(spec, **handler(spec)))
 
     def do_confirm(self, spec: StepSpec) -> dict[str, Any]:
         return {}

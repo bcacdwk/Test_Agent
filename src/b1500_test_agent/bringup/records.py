@@ -1,37 +1,13 @@
-"""Lab bring-up helpers (blueprint v2 2.1, 7.2, 7.4), all agent ok: ``capture`` (``b1500 bringup capture
-RUN_ID…|probe``) and ``record`` (``record STAGE --run H…``); ``propose_station`` and ``bringup_status`` are in
-``station.py``.
+"""``b1500 bringup capture`` and ``record``: golden fixtures and draft validation records from hardware runs only.
 
-Imports only ``service``, ``models`` and the modules after it in the package's chain, ``steps`` and ``ledger``
-(layering test; they never import this module): archived runs and probe records are read through
-``service/evidence.py``. Nothing here writes ``config/local/`` or ``validation/hw/``: fixtures and draft records go to
-``work/bringup/``; only a human reviewer moves a draft record to ``validation/hw/``.
-
-**Capture** (``capture``): the instrument answers of hardware runs (``H…``, backend visa, run files unchanged since
-the run) or of a hardware probe record become anonymized golden fixtures in the ``tests/fixtures/flex/`` format
-(``tests/support/flex_fixtures.py``) under ``work/bringup/fixtures/<run id or probe stem>/<kind>_<nn>.txt``: one file
-per distinct answer, the ``*IDN?`` serial replaced by ``0``, ``expect`` from the driver's parsers, ``source`` naming the
-capture and the manual page of the format (``FORMAT_PAGES``: the Programming Guide, the WGFMU guide for the library
-strings); answers the parser rejects go to ``unparsed/`` with the parser's message; a multi-line or empty answer
-(``*LRN? 62`` without an ASU) is listed in ``skipped`` with its command (the run's audit keeps it). The kinds are
-those of ``service/evidence.py`` (v2.1: also the ASU/SCUU/phase-compensation ``*LRN?`` types,
-``CORRL?``/``DCORR?``/``CORRDT?`` and the WGFMU library's error strings, warning summaries and file version).
-Simulator runs and simulated probes are refused (fixtures never come from the simulator).
-
-**Record** (``record``): a draft ``ValidationRecord`` in ``work/bringup/records/<stage>-<recipe id|stage>-<UTC>.yaml``
-from hardware runs only. Refused, before anything is read, for simulator run ids (``S…``) and on a station whose
-backend is not visa; refused for runs whose manifest says another backend, whose files changed since the run, or
-whose recipe definition changed since: the record pins the recipe's definition digest, compared with the digest each
-run stored when it started (a status, provenance, card or comment edit leaves it; a run archived before the manifest
-stored it is compared by its recipe file digest). The station's ``*IDN?`` serial number is kept only as its sha256
-(``RecordStation.serial_sha256``; records are committed), model and firmware in clear. A recipe record when the runs are
-of one recipe that has checks in the stage (or ``recipe_id`` names it), else the stage record. Measured values are
-copied from the runs (analysis results, quality noise per column, ``kind_result``, cleanup verification and the
-``LOP?`` codes after it, the audit timings of ``service/evidence.py``, probe lines), never edited; each stage check
-(``StageFrontmatter.checks``) is matched with them and judged against its tolerance when a reference was given
-(``references``: check id, optionally ``@RUN_ID``, to value) or not needed. ``reviewer`` stays empty. The draft is
-schema version 2 and embeds the step ledger's entries of the stage (``ValidationRecord.steps``): the reviewer signs
-the step list and it travels with the record; a stage record whose steps are incomplete gets a note naming them.
+Imports only ``service``, ``models``, ``steps`` and ``ledger``; runs and probe records are read through
+``service/evidence.py``. Simulator runs (``S…``), simulated probes and (for ``record``) a station on backend sim are
+refused. ``capture`` writes one anonymized fixture per distinct answer (``*IDN?`` serial -> ``0``) to
+``work/bringup/fixtures/<run id or probe stem>/``. ``record`` drafts a ``ValidationRecord`` to
+``work/bringup/records/``: values copied from the runs (never edited), each stage check judged against its tolerance
+when a reference was given, the stage's ledger steps embedded, the recipe's definition digest pinned (runs of a
+changed definition are refused), the serial kept only as its sha256 and ``reviewer`` empty. Only a human moves a
+draft to ``validation/hw/``.
 """
 
 from __future__ import annotations
@@ -54,7 +30,6 @@ from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
     DRAFTS_DIR,
     FIXTURES_DIR,
-    RECORD_SCHEMA_VERSION,
     STAGE_ORDER,
     STAGES,
     CapturedExchange,
@@ -141,7 +116,7 @@ ANONYMIZED_SERIAL = "0"
 
 
 def capture(service: B1500Service, sources: Sequence[str]) -> CaptureReport:
-    """Write anonymized golden fixtures of hardware runs and probe records (module docstring)."""
+    """Write anonymized golden fixtures of hardware runs and probe records."""
     runs = [s for s in sources if RUN_ID.match(s)]
     args = {"sources": list(sources), "run_id": runs[0] if runs else None}
     return B1500Admin(service).call("bringup_capture", args, CaptureReport,
@@ -257,8 +232,7 @@ def _capture(bundle: Any, sources: list[str]) -> CaptureReport:
     message = f"{len(written)} fixture file(s) from {len(found)} source(s) written to {folder}"
     if unparsed:
         message += f"; {unparsed} answer(s) the parser rejected are in unparsed/ (a parser finding)"
-    steps = [("the human reviews the files and moves them to tests/fixtures/hw/ (OD-7); a developer adds the parser "
-             "tests")]
+    steps = ["the human reviews the files and moves them to tests/fixtures/hw/; a developer adds the parser tests"]
     return CaptureReport(ok=True, status="ok", backend=backend, simulated=backend == "sim", message=message,
                          next_steps=steps, written=written, skipped=skipped, folder=folder)
 
@@ -269,7 +243,7 @@ def _capture(bundle: Any, sources: list[str]) -> CaptureReport:
 def record(service: B1500Service, stage: str, run_ids: Sequence[str] = (), *, recipe_id: str | None = None,
            probe: str | None = None, references: Sequence[str] = (), operator: str = "",
            dut_instance: str | None = None, notes: Sequence[str] = (), now: datetime | None = None) -> RecordDraft:
-    """Draft a validation record of ``stage`` from hardware runs (module docstring)."""
+    """Draft a validation record of ``stage`` from hardware runs."""
     args = {"stage": stage, "run_id": run_ids[0] if run_ids else None, "run_ids": list(run_ids),
             "recipe_id": recipe_id, "probe": probe}
     return B1500Admin(service).call(
@@ -318,7 +292,7 @@ def _candidates(facts: list[RunFacts], probe: ProbeFacts | None) -> list[RecordM
             name = re.sub(r"[^A-Za-z0-9_]", "_", f"noise_{column}")
             found.append(RecordMeasurement(quantity=name, value=noise, unit=_unit_of(column), run_id=run_id,
                                            method="quality_report noise (robust estimate)"))
-        control = getattr(item.manifest.cleanup, "positive_control", None)  # LOP? right after CN (WP6.2)
+        control = getattr(item.manifest.cleanup, "positive_control", None)  # LOP? right after CN
         if control is not None:
             shown = control.model_dump_json() if hasattr(control, "model_dump_json") else json.dumps(control)
             found.append(RecordMeasurement(quantity="positive_control", observed=shown[:300], run_id=run_id,
@@ -328,7 +302,7 @@ def _candidates(facts: list[RunFacts], probe: ProbeFacts | None) -> list[RecordM
             codes = ", ".join(f"{slot}: {code}" for slot, code in sorted(after.items()))
             found.append(RecordMeasurement(quantity="outputs_after", run_id=run_id, observed=codes,
                                            method="run manifest cleanup.outputs_after"))
-        for name, seconds in sorted(item.timings.items()):  # v2.1: facts that otherwise live only in the audit
+        for name, seconds in sorted(item.timings.items()):  # facts that otherwise live only in the audit
             found.append(RecordMeasurement(quantity=name, value=seconds, unit="s", run_id=run_id,
                                            method="run audit dur_ms (slowest call; readback: per value)"))
         for key, value in item.manifest.kind_result.items():
@@ -354,7 +328,8 @@ def _cleanup_measurement(check: StageCheck, facts: list[RunFacts]) -> RecordMeas
 
 def _measurements(checks: list[StageCheck], facts: list[RunFacts], probe: ProbeFacts | None,
                   references: Mapping[tuple[str, str | None], float]) -> list[RecordMeasurement]:
-    """Each check matched with the candidates (module docstring), then the unmatched candidates."""
+    """Each check matched with the candidates (a reference per check id, optionally ``@RUN_ID``), then the
+    unmatched candidates."""
     candidates = _candidates(facts, probe)
     used: set[int] = set()
     out: list[RecordMeasurement] = []
@@ -486,8 +461,7 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
             f"{len(facts)} hardware run(s){' and ' + probe_facts.path if probe_facts else ''}; values copied from "
             "the run archive, never edited")]
     draft = ValidationRecord(
-        schema_version=RECORD_SCHEMA_VERSION, stage=stage, recipe_id=key, recipe_version=version,
-        recipe_sha256=digest,
+        stage=stage, recipe_id=key, recipe_version=version, recipe_sha256=digest,
         station=record_station(bundle.station.name, identity),
         dut=RecordDut(profile=(first.plan.request.dut_profile or "") if first else "",
                       instance=dut_instance or (first.dut_instance or "" if first else "")),

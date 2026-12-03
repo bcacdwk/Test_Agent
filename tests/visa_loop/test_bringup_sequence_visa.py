@@ -1,22 +1,9 @@
-"""The bring-up rehearsal of S0-L2 on the visa-loop (v2.1 plan §4.4; WP21.7): the walker of
-``tests/support/rehearsal.py`` on backend visa, so every step is verified as on the lab PC.
-
-The deployment, the session start, S0, L0, L1 and L2 in the order ``b1500 bringup next`` names them, each batch it
-shows recorded in one ``done`` call (78 steps in 34 calls, one verified entry per step; a run step after its landing's
-call): real
-``VisaTransport`` runs (``H...``, cleanup verified with ``LOP?`` behind the positive control), the probes of the
-visa-loop, the station proposal adopted by the scripted human (``config.adopt``, the function behind the human-only
-CLI command), the pin map and DUT proposals and adoptions, draft records (``bringup record``) and fixtures
-(``bringup capture``) checked by ``bringup done``, the human's review of each finished stage into ``validation/hw/``,
-the drills (the abort file at a checkpoint, as ``b1500 shutdown`` in a second window writes it). Then ``bringup check``
-of each stage has no gap, ``bringup status`` says ``signed`` for S0-L2, and everything was written inside the test's
-temporary folders: the repository's ``work/``, ``validation/``, ``tests/fixtures/hw/``, ``config/local/`` and ``data/``
-are untouched. Marker ``rehearsal``.
-"""
+"""The bring-up rehearsal of S0-L2 on the visa-loop (marker ``rehearsal``): every step verified as on the lab PC
+(``H...`` runs, adopted configuration, drafts, fixtures, the human's reviews), every stage ``signed``, and nothing
+written outside the test's temporary folders."""
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
@@ -24,7 +11,7 @@ import pytest
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup.ledger import ledger_path, load_stage, read_ledger
-from b1500_test_agent.models.validation import STAGE_FILES_DIR, STEPS_FILE
+from tests.support.ledger import with_bringup_files
 from tests.support.rehearsal import STEPS, VisaRehearsal
 from tests.support.visa_world import REPO_ROOT, VisaWorld
 
@@ -47,9 +34,7 @@ def snapshot(root: Path) -> dict[str, int]:
 
 @pytest.fixture
 def lab(world: VisaWorld) -> VisaWorld:
-    """The visa world with the committed stage files and ``steps.yaml``."""
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
-    shutil.copy2(REPO_ROOT.joinpath(*STEPS_FILE), world.root.joinpath(*STEPS_FILE))
+    with_bringup_files(world.root)
     return world
 
 
@@ -63,16 +48,10 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
     for stage in stages:  # the review step of a finished stage comes before the next stage's first step
         expected += [s.id for s in STEPS.stages[stage] if not s.is_review] + [f"{stage}.R"]
     assert walked == expected and len(walked) == 12 + 4 + 15 + 14 + 13 + 20
-    calls = [[e.step for e in result.entries] for result in rehearsal.recorded]  # WP21.14: the batches of `next`
-    assert len(calls) == 34 and [step for call in calls for step in call] == walked  # 78 steps in 34 `done` calls
-    assert ["L1.P2"] in calls and ["L1.A3"] in calls  # a run step never shares the call of its landing
+    assert [r.entry.step for r in rehearsal.recorded if r.entry is not None] == walked  # one `done` call per step
     s0 = [s.id for s in STEPS.stages["S0"] if not s.is_review]
-    assert calls[:5] == [[s.id for s in STEPS.deployment], [s.id for s in STEPS.session_start], s0[:12],
-                         ["S0.A5", "S0.A6"], ["S0.R"]]  # a record step starts its batch: drafted after the rest
-    stage_draft = rehearsal.drafts[("S0", None)].record
+    stage_draft = rehearsal.drafts[("S0", None)].record  # drafted at S0.A5: it lists the steps before it
     assert stage_draft is not None and [s.step for s in stage_draft.steps] == s0[:12]
-    kinds = {s.id: s.verify for s in STEPS.all()}
-    assert all(kinds[s] != "run" for call in calls for s in call[:-1])  # a run step ends its batch
 
     service = rehearsal.service
     path = ledger_path(service.config.get())
@@ -90,8 +69,6 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
     for stage in stages:
         checked = bringup_steps.check(service, stage)
         assert checked.ok and checked.scope == stage, [g.reason for g in checked.gaps]
-    moved = [n.split(":")[0] for n in bringup_steps.check(service).notes if "moved to validation/hw/" in n]
-    assert moved == ["S0.A5"] + ["L2.A11"] * 4  # the drafts of the record steps, reviewed and moved by the human
     status = bringup_station.bringup_status(service)
     states = {s.stage: s.state for s in status.stages}
     assert [states[s] for s in stages] == ["signed"] * 4 and states["L3"] != "signed"

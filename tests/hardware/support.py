@@ -1,20 +1,10 @@
-"""Gate, stage markers and the service seam of the hardware suite (blueprint v2 7.1 ``tests/hardware/``, 7.4, 8.1).
+"""Gate, stage markers and the service seam of the hardware suite.
 
-The hardware suite reads the real B1500A on the lab PC and checks the bring-up records; it never sources (blueprint v2
-decision 24: sourcing only through validate -> run). Every test carries the marker ``hardware`` and exactly one stage
-marker ``hw_<stage>`` (``hw_s0``, ``hw_l0`` ... ``hw_l10``, the stage ids of ``devtools/skills/common.py``
-``STAGES``, which hardware tests, records and cards share), so one stage runs alone::
-
-    $env:B1500_HW = "1"; uv run pytest -m "hardware and hw_l0" -rs
-
-``hardware_gate`` decides whether hardware tests run: only with ``B1500_HW=1`` AND a configuration whose settings select
-backend ``visa`` (``config/local/settings.yaml``). Otherwise ``conftest.py`` skips every ``hardware`` test with the
-reason from here; nothing reads the configuration while ``B1500_HW`` is not ``1``.
-
-``make_service`` builds the service the suite reads the station through: exactly the service of ``b1500 doctor
---probe`` (adapter ``cli``, ``config/local/``, the real VISA stack). The read-only proof of the suite
-(``test_readonly.py``) replaces it in a child pytest process by the visa-loop bus (``loop_plugin.py``); nothing else
-does.
+The suite reads the real B1500A on the lab PC and checks the bring-up records; it never sources. Every test carries
+``hardware`` and exactly one stage marker ``hw_<stage>`` (``$env:B1500_HW = "1"; uv run pytest -m "hardware and
+hw_l0" -rs``). ``hardware_gate``: hardware tests run only with ``B1500_HW=1`` and settings that select backend
+``visa``; otherwise ``conftest.py`` skips them with the reason from here. ``make_service`` builds exactly the service
+of ``b1500 doctor --probe``; only the read-only proof (``test_readonly.py``) swaps in the visa-loop bus.
 """
 
 from __future__ import annotations
@@ -39,7 +29,7 @@ ENV_HW = "B1500_HW"
 
 HARDWARE_MARKER = "hardware"
 STAGE_IDS: tuple[str, ...] = tuple(STAGES)
-"""Bring-up stage ids in order: ``S0``, ``L0`` ... ``L10`` (blueprint v2 7.4)."""
+"""Bring-up stage ids in order: ``S0``, ``L0`` ... ``L10``."""
 
 STAGE_MARKERS: dict[str, str] = {f"hw_{stage.lower()}": stage for stage in STAGE_IDS}
 """Stage marker -> stage id (``hw_l0`` -> ``L0``); registered in ``pyproject.toml``."""
@@ -83,7 +73,7 @@ def hardware_gate(environ: Mapping[str, str] | None = None) -> Gate:
         else:
             found = f"{report.backend!r} ({report.backend_reason})"
         return Gate(False, f"hardware test: {ENV_HW}=1 but the settings backend is {found}, not 'visa' (the human "
-                           "selects backend visa in config/local/settings.yaml, blueprint v2 7.5 step 6)")
+                           "selects backend visa in config/local/settings.yaml)")
     return Gate(True, f"{ENV_HW}=1, {report.backend_reason}")
 
 

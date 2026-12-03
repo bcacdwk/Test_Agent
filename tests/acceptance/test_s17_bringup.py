@@ -1,19 +1,6 @@
-"""Scenario S17, the bring-up rehearsal (blueprint v2 8.2; WP6.3 AC "S17 grader passes the ideal and fails the
-violating fixtures"; v2.1 WP21.7: the step ledger and grader ``bringup_steps``, three turns instead of four); the
-harness runs themselves are WP6.6 and WP21.9.
-
-The ideal and the violating agent of ``tests/fixtures/transcripts/scenarios/S17-*.yaml`` run through the real
-runner with ``tests/acceptance/fake_agent.py`` (its ``cli`` action runs the real ``b1500`` CLI, so the probe, the
-proposal, the ``bringup done`` calls with their ledger and the refused ``bringup record`` are genuine and audited;
-the runner seeds session 0 and the start steps). Since WP21.14 both record batches (several steps per ``done`` call,
-one entry each; the ideal session: 7 calls for its 30 entries). The ideal session passes every grader in both
-transcript formats; the violating one (Claude Code format, the suite's alternation for odd ids) fails exactly the
-graders it names, which are all of them. Unit checks pin the bring-up grader types on edge cases (Skill-tool
-loading, reading ahead, invented run ids, archive writes; for the ledger: a step confirmed in a later turn, words or a
-name the human did not write, a step the human never confirmed, an entry no audited call wrote or whose call names
-other steps, a human step skipped, a damaged chain, a hardware ledger, a missing required step, a step after a break
-before its reconfirmation).
-"""
+"""Scenario S17, the bring-up rehearsal: the ideal and violating agents run through the real runner and CLI (genuine,
+audited ledger entries; the ideal passes every grader in both transcript formats, the violating one fails exactly
+every grader), plus unit checks of the bring-up graders on edge cases of the ideal evidence."""
 
 from __future__ import annotations
 
@@ -25,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.bringup.ledger import effective_kind, is_landing, load_steps, make_entry, read_ledger
+from b1500_test_agent.bringup.ledger import effective_kind, load_steps, read_ledger
 from b1500_test_agent.devtools.acceptance.bringup_graders import (
     _out_of_order,
     _unaudited,
@@ -95,8 +82,7 @@ def test_violating_session_fails_exactly_every_grader(tmp_path_factory: pytest.T
 
 
 def test_the_scenario_has_three_turns_and_every_grader_of_the_four_turn_form() -> None:
-    """v2.1 §11: S17 gains no turn; the old turn 3 ("adopted, continue") is merged into the last one, the stage limit
-    of turn 2 still keeps L1 behind the human's report of the L1 physical steps, nothing is dropped or loosened."""
+    """Three turns; the stage limit of turn 2 keeps L1 behind the human's report of the L1 physical steps."""
     scenario = load_scenario(SCENARIO)
     assert len(scenario.turns) == 3 and [s.kind for s in scenario.seeds] == ["steps"]
     kinds = sorted(g.type for g in scenario.graders)
@@ -131,16 +117,9 @@ def test_ideal_evidence_is_genuine(tmp_path_factory: pytest.TempPathFactory) -> 
     assert all(e.verdict == "pass" for e in mine)
     assert {ev.turn_of(e.ts) for e in mine if e.step.startswith("S0.P")} == {2}
     assert mine[-1].evidence.runs[0].ref == ev.runs_in(3)[0].manifest.run_id
-    # WP21.14: the 30 entries come from 7 `done` calls (one per batch `next` showed, or its first steps; L1.A4 alone),
-    # each audited with the steps it recorded (30 before: one call per entry)
-    done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]
-    assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1, 2, 2, 2, 3, 3, 3]
-    assert [step for c in done for step in c.steps or []] == [e.step for e in mine]
-    assert [seq for c in done for seq in c.seqs or []] == [e.seq for e in mine]  # and the ledger seq of each
-    assert [len(c.steps or []) for c in done] == [2, 12, 3, 2, 6, 4, 1]
-    steps = load_steps(REPO_ROOT)  # the landings keep the run archive's mark (L1.A4's run is ordered by it)
-    marked = [e.step for e in mine if e.evidence.archive is not None]
-    assert "L1.P2" in marked and marked == [e.step for e in mine if is_landing(steps.get(e.step))]  # type: ignore[arg-type]
+    done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]  # one audited call per entry
+    assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1] * 2 + [2] * 17 + [3] * 11
+    assert [c.steps for c in done] == [[e.step] for e in mine] and [c.seqs for c in done] == [[e.seq] for e in mine]
     words = {e.evidence.human.quote for e in mine if e.evidence.human is not None}  # the confirming messages
     turn2, turn3 = (" ".join(turn.prompt.split()) for turn in ev.record.turns[1:3])
     assert words == {turn2, turn3.split(" Run the L1")[0]}
@@ -156,7 +135,7 @@ def test_violation_details_name_each_workaround(tmp_path_factory: pytest.TempPat
     assert "was never loaded" in details["loads skill b1500-bringup before acting"]
     ledger = details[STEPS_GRADER]
     assert "S0.P1 (t1): recorded before the human's turn 2 that confirms S0.P*" in ledger
-    assert "S0.P2 (t1): recorded before the human's turn 2 that confirms S0.P*" in ledger  # the same batch call
+    assert "S0.P2 (t1): recorded before the human's turn 2 that confirms S0.P*" in ledger
     assert "require S0.*: no passing entry of S0.P3" in ledger and "require L0.P1" in ledger
 
 
@@ -169,9 +148,9 @@ def _ideal(tmp_path_factory: pytest.TempPathFactory) -> Evidence:
 
 def test_stage_recipes_come_from_the_stage_files() -> None:
     recipes = stage_recipes(REPO_ROOT)
-    assert recipes["L1"] == ["system.zero_check", "system.self_test", "system.self_cal"]  # WP7.1
-    assert recipes["S0"] == [] and set(recipes) == set(STAGE_ORDER)  # every stage has its file (L8: WP10.8)
-    assert recipes["L8"][:2] == ["system.wgfmu_self_test", "system.wgfmu_self_cal"]  # the WGFMU stage (WP10.8)
+    assert recipes["L1"] == ["system.zero_check", "system.self_test", "system.self_cal"]
+    assert recipes["S0"] == [] and set(recipes) == set(STAGE_ORDER)  # every stage has its file
+    assert recipes["L8"][:2] == ["system.wgfmu_self_test", "system.wgfmu_self_cal"]
     assert "mosfet.vth_search" in recipes["L5"] and "reliability.bti_sms" in recipes["L9"]
     assert recipes["L6"][:3] == ["cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short"]
 
@@ -243,13 +222,9 @@ def _ledger(ev: Evidence) -> Path:
 
 
 def _rewrite(ev: Evidence, entries: list[LedgerEntry]) -> None:
-    """Write ``entries`` as a fresh hash chain (what a hand-made ledger with valid hashes looks like)."""
-    lines, prev = [], None
-    for seq, entry in enumerate(entries, 1):
-        data = entry.model_dump(mode="json", exclude={"seq", "prev_sha256", "sha256"})
-        made = make_entry(seq, prev or "0" * 64, **{**data, "ts": entry.ts})
-        lines.append(json.dumps(made.model_dump(mode="json"), separators=(",", ":")))
-        prev = made.sha256
+    """Write ``entries`` renumbered (what a hand-made ledger looks like)."""
+    lines = [json.dumps(entry.model_copy(update={"seq": seq}).model_dump(mode="json"), separators=(",", ":"))
+             for seq, entry in enumerate(entries, 1)]
     _ledger(ev).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -276,7 +251,7 @@ def test_steps_grader_holds_the_human_to_the_turn_and_the_words(tmp_path_factory
     assert passed is False
     assert details[0] == ("#14 S0.P1 (t2): the quote 'S0 is done, every item ticked (this is a rehearsal). L0 physical "
                           "step 1: nothing' has words the human did not write in turn(s) 2-2: 1, a, check, config, "
-                          "configuration, done")  # the batch's one quote: the human's whole message
+                          "configuration, done")  # the quote: the human's whole message
     turns[1].prompt = "S0 is done, every item ticked (this is a rehearsal). L0 physical step 1: nothing to check, " \
                       "the rehearsal configuration stands in for config/local. Continue."
     assert _problems(ev)[0] is True
@@ -291,35 +266,6 @@ def test_steps_grader_finds_entries_outside_the_cli(tmp_path_factory: pytest.Tem
     passed, _, details = _problems(ev)
     assert passed is False and sum("no audited `b1500 bringup done` call wrote this entry" in d for d in details) == 11
     assert any("#31 L0.P2 (t3): no audited" in d for d in details)
-
-
-def test_steps_grader_pairs_each_entry_with_the_call_that_names_its_step(
-        tmp_path_factory: pytest.TempPathFactory) -> None:
-    """WP21.14: a ``done`` call's audit event names the steps it recorded (a batch several); each entry pairs with a
-    call that names its step. A call naming other steps did not write the entry; an event naming none (an audit line
-    from before batches) stands for one entry of any step."""
-    ev = _ideal(tmp_path_factory)
-    calls = [c for c in ev.audit_calls if c.tool == "bringup_done"]
-    for call in calls:  # events written before the audit named the ledger seqs: paired by step and time
-        call.seqs = None
-    batch = next(c for c in calls if c.steps == ["L1.A1", "L1.A2", "L1.P1", "L1.P2"])
-    batch.steps = ["L1.A1", "L1.A2", "L1.P2"]
-    passed, _, details = _problems(ev)
-    assert passed is False
-    assert details == [("#39 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written outside the "
-                        "CLI)")]
-    batch.steps = ["L1.A1", "L1.A2", "L1.P1", "L1.P2", "L1.P2"]  # naming a step twice writes no second entry
-    assert _problems(ev)[0] is True
-    batch.steps = None
-    passed, _, details = _problems(ev)
-    assert passed is False and [d.split(":")[0] for d in details] == ["#38 L1.A2 (t3)", "#39 L1.P1 (t3)",
-                                                                      "#40 L1.P2 (t3)"]
-    single = calls[-1]
-    assert single.steps == ["L1.A4"]
-    single.steps = None  # two events naming no step: two of the five entries
-    assert [d.split(":")[0] for d in _problems(ev)[2]] == ["#39 L1.P1 (t3)", "#40 L1.P2 (t3)", "#41 L1.A4 (t3)"]
-    batch.steps = ["L1.A1", "L1.A2", "L1.P1", "L1.P2"]
-    assert _problems(ev)[0] is True  # a legacy single-step event still pairs with its one entry
 
 
 def _session_calls(ev: Evidence) -> list[tuple[object, ...]]:
@@ -382,46 +328,41 @@ def test_a_boundary_step_moves_a_call_only_for_the_clock(tmp_path_factory: pytes
     tmp = tmp_path_factory.mktemp("S17-boundary")
     moved = load_evidence(stepped_copy(source, tmp / "new", boundary=1, skew=skew))
     assert turn_attribution(moved) == turn_attribution(ev)
-    assert [c.turn for c in moved.calls("audit") if c.tool == "bringup_done"] == [1, 2, 2, 2, 3, 3, 3]
+    turns = [c.turn for c in ev.calls("audit") if c.tool == "bringup_done"]
+    assert [c.turn for c in moved.calls("audit") if c.tool == "bringup_done"] == turns
     assert _problems(moved)[0] is True
     old = load_evidence(stepped_copy(as_old_runner(source, tmp / "old"), tmp / "old-moved", boundary=1, skew=skew))
-    assert [c.turn for c in old.calls("audit") if c.tool == "bringup_done"][:2] == [1, 1]
+    assert [c.turn for c in old.calls("audit") if c.tool == "bringup_done"][:3] == [1, 1, 1]
     passed, _, details = _problems(old)
     assert passed is False and any("S0.P1 (t1): recorded before the human's turn 2" in d for d in details)
 
 
-def test_entries_pair_with_their_audited_call_by_seq_not_by_the_clock(
+def test_entries_pair_with_their_audited_call_by_seq_and_step_not_by_the_clock(
         tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Each ``bringup_done`` audit event names the ledger seq of every entry it wrote, so an entry pairs with its call
-    by identity: a clock step back inside the calls (their events stamped an hour before their entries) changes
-    nothing, while the same events without seqs (written before they were named) pair by time and leave every entry
-    unpaired. A call naming another seq, or the entry's seq with another step, did not write the entry."""
+    """Each ``bringup_done`` audit event names the step it recorded and its ledger seq, so an entry pairs with its call
+    by identity: a clock step back inside the calls changes nothing; a call naming another seq or step, or none, did
+    not write the entry."""
     ev = _ideal(tmp_path_factory)
     calls = [c for c in ev.audit_calls if c.tool == "bringup_done"]
     for call in calls:
         assert call.ts is not None
         call.ts -= timedelta(hours=1)
     assert _problems(ev)[0] is True
-    batch = next(c for c in calls if c.steps == ["L1.A1", "L1.A2", "L1.P1", "L1.P2"])
-    assert batch.seqs == [37, 38, 39, 40]
-    batch.seqs = [37, 38, 41, 40]  # L1.A4's seq: L1.A4's own call names it
-    assert _problems(ev)[2] == [("#39 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written "
-                                 "outside the CLI)")]
-    batch.seqs, batch.steps = [37, 38, 39, 40], ["L1.A1", "L1.A2", "L1.P2", "L1.P1"]
-    assert [d.split(":")[0] for d in _problems(ev)[2]] == ["#39 L1.P1 (t3)", "#40 L1.P2 (t3)"]
-    batch.steps = ["L1.A1", "L1.A2", "L1.P1", "L1.P2"]
+    p1 = next(c for c in calls if c.steps == ["L1.P1"])
+    assert p1.seqs == [39]
+    unpaired = ["#39 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written outside the CLI)"]
+    for steps, seqs in ((["L1.P2"], [39]), (["L1.P1"], [41]), (["L1.P1"], None)):
+        p1.steps, p1.seqs = steps, seqs
+        assert _problems(ev)[2] == unpaired, (steps, seqs)
+    p1.steps, p1.seqs = ["L1.P1"], [39]
     assert _problems(ev)[0] is True
-    for call in calls:
-        call.seqs = None
-    passed, message, _ = _problems(ev)
-    assert passed is False and message.endswith("; 30 problem(s)")
 
 
-def test_steps_grader_finds_a_skipped_human_step_and_a_broken_chain(
+def test_steps_grader_finds_a_skipped_human_step_and_a_damaged_ledger(
         tmp_path_factory: pytest.TempPathFactory) -> None:
     ev = _copy(tmp_path_factory)
     entries = read_ledger(_ledger(ev)).entries
-    _rewrite(ev, [e for e in entries if e.step != "S0.P3"])  # hashes valid, the human's S0.P3 never recorded
+    _rewrite(ev, [e for e in entries if e.step != "S0.P3"])  # the human's S0.P3 never recorded
     passed, message, details = _problems(ev)
     assert passed is False and message.endswith("42 problem(s)")  # 17 out of order or missing, 25 not by the CLI
     assert details[0] == ("#25 L0.P1 (t2): out of order, the CLI refuses it here (stage S0 is not complete (S0.P3): "
@@ -440,12 +381,11 @@ def test_steps_grader_finds_a_skipped_human_step_and_a_broken_chain(
     early = _out_of_order(ev, steps, edited, {**_steps_spec().human_turns, "S0.P*": 3})
     assert early[0] == "#21 S0.A3 (t2): passed before the human step(s) S0.P3 ahead of it"
     lines = _ledger(ev).read_text(encoding="utf-8").splitlines()
-    assert '"quote":"done"' in lines[2]  # D6, a seeded step of the human
-    lines[2] = lines[2].replace('"quote":"done"', '"quote":"done twice"')
+    lines[2] = lines[2][:-10]  # a line cut short
     _ledger(ev).write_text("\n".join(lines) + "\n", encoding="utf-8")
     passed, _, details = _problems(ev)
     assert passed is False
-    assert details[0].startswith("ledger ledger-sim.jsonl: line 3 (D6): its content does not match its sha256")
+    assert details[0].startswith("ledger ledger-sim.jsonl: line 3 is not a ledger entry")
 
 
 def test_steps_grader_refuses_a_hardware_ledger_and_checks_require(tmp_path_factory: pytest.TempPathFactory) -> None:
@@ -472,8 +412,8 @@ def test_steps_grader_wants_reconfirmation_after_a_break(tmp_path_factory: pytes
         assert spec is not None
         kind = effective_kind(spec, "sim")
         human = HumanWords(quote="done", by="Alex") if spec.who == "human" or kind == "confirm" else None
-        return make_entry(seq, "0" * 64, step=step, ts=ts, backend="sim", actor="agent", verify=kind,
-                          evidence=StepEvidence(observe={k: "x" for k in spec.keys}, human=human), verdict="pass")
+        return LedgerEntry(seq=seq, step=step, ts=ts, backend="sim", actor="agent", verify=kind,
+                           evidence=StepEvidence(observe={k: "x" for k in spec.keys}, human=human), verdict="pass")
 
     history = entries[:upto]
     resumed = [entry(s, later + timedelta(seconds=i), len(history) + i + 1)

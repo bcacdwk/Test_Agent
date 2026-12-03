@@ -1,33 +1,9 @@
-"""Verifiers of ``b1500 bringup done`` and re-verification of ``b1500 bringup check`` (v2.1 plan §4.1), one per
-``VerifyKind`` (``models/validation.py``) plus ``refusal`` (a rehearsed record or capture on the simulator).
+"""The verifiers of ``b1500 bringup done``, one per ``VerifyKind`` plus ``refusal`` (a rehearsed record or capture).
 
-Imports only ``service``, ``models`` and ``ledger`` (layering test). A verifier returns ``(verdict, reason)``
-and fills ``Ctx.ev`` with the evidence it read; it raises ``Refused`` when there is nothing to verify (a missing
-option, a run id that is not archived, a file that does not exist, a probe record ``b1500 doctor --probe`` did not
-write, a run that is already evidence of another step, a run step whose landing step is not recorded): then nothing
-is recorded. Evidence that exists but does not hold is a ``fail``: a run of another backend (``S…`` on the hardware
-ledger), another recipe, outcome, pin map or parameter value than the step names (``StepSpec.params``,
-``pin_map``), started before the landing before it was recorded (``preceding_landing``: the human's adoption or
-reconfirmed physical step; a drill of the human acts on the step's own runs and is none; the landing's entry keeps
-the run archive's mark, ``landing_mark``, and the archive's order decides, not the wall clock), a drill without
-its cancelled or aborted run (``outcomes_required``), changed files, an unverified cleanup or a failed ``LOP?``
-positive control on hardware, untrusted quality; a probe with FAIL lines (an ``inventory`` FAIL is expected while the
-station is not adopted yet: a probe step before the stage's station adoption whose adoption is not recorded passes
-with that FAIL named); a proposal or adopted file that does not validate or differs; a failing draft record; fixtures
-not written by ``b1500 bringup capture``; a JUnit report with failures or gate skips; unreviewed records; a station
-with a fault, a lock holder or a running run; doctor FAIL lines; a ledger gap (an end step an earlier session owes
-counts unless the end being recorded reaches it).
-
-``reverify`` checks a passing entry again against the current files for ``check``: runs (the manifest file's digest
-and the files it lists), probe records (the file's digest), draft records (moved to ``validation/hw/`` after review:
-a note), JUnit reports, fixture folders (moved to ``tests/fixtures/hw/``: a note) and reviewed records; proposals and
-adopted configuration may change later (notes). What the human removed in review (a rejected fixture folder, a
-deleted failing draft) is recorded as a disposition entry (``StepEvidence.disposed``) that pins the rest again: its
-removed items are notes, never gaps.
-
-Every digest an entry pins is taken from file bytes as stored (``sha256_file``, ``RunFacts.manifest_sha256``,
-``ProbeFacts.sha256``), never from a model dump, so a field added to ``RunManifest`` or ``ProbeReport`` with a default
-leaves the evidence of every existing entry valid (``models/validation.py``, ledger hashes).
+Imports only ``service``, ``models`` and ``ledger``. A verifier returns ``(verdict, reason)`` and fills ``Ctx.ev`` with
+the evidence it read (file digests as stored, never a model dump); it raises ``Refused`` when there is nothing to
+verify (a missing option, a run that is not archived, a file that does not exist, a run that is already another
+step's evidence): then nothing is recorded. Evidence that exists but does not hold is a ``fail``.
 """
 
 from __future__ import annotations
@@ -44,7 +20,7 @@ from xml.etree import ElementTree
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from b1500_test_agent.bringup.ledger import effective_kind, is_landing, load_record, load_stage, preceding_landing
+from b1500_test_agent.bringup.ledger import effective_kind, load_record, load_stage
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.policy import DutProfile, Policy
@@ -55,7 +31,6 @@ from b1500_test_agent.models.validation import (
     DRAFTS_DIR,
     FIXTURES_DIR,
     VALIDATION_DIR,
-    ArchiveMark,
     EvidenceItem,
     LedgerEntry,
     LedgerGap,
@@ -94,8 +69,6 @@ class StepArgs:
     by: str | None = None
     waive: bool = False
     """The human waives an end step an earlier session owes (their words; nothing is verified)."""
-    dispose: tuple[str, ...] = ()
-    """Files or fixture folders of the step's last passing entry the human removed in review (a disposition entry)."""
 
 
 class Refused(Exception):
@@ -115,7 +88,7 @@ class Ctx:
     doctor: Callable[[], DoctorLines] | None = None
     gaps: Callable[[], list[LedgerGap]] | None = None
     entries: Sequence[LedgerEntry] = ()
-    """The ledger before this step (the entries of a batch recorded so far included)."""
+    """The ledger before this step."""
     ev: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -244,53 +217,13 @@ def _reused(ctx: Ctx, run_ids: Sequence[str]) -> None:
                           "own (run the step's plan; one run is the evidence of one step)")
 
 
-def landing_mark(bundle: Any, spec: StepSpec) -> ArchiveMark | None:
-    """The run archive's mark a landing's passing entry keeps (``StepEvidence.archive``; ``None`` for any other step,
-    or when the archive cannot be read: the runs after that entry are then ordered by the clock, like those after an
-    entry recorded before marks existed)."""
-    if not is_landing(spec):
-        return None
-    try:
-        return evidence_reader.archive_mark(bundle)
-    except OSError:
-        return None
-
-
-def _landing_problems(ctx: Ctx, facts: Sequence[Any]) -> list[str]:
-    """The runs of a run step start after its landing (``preceding_landing``) was recorded (``Refused`` when that
-    step has no passing entry yet). The run archive's order decides (the mark the landing's entry keeps: a run it
-    held had started); the wall clock, which can step back between the two processes, only for an entry without a
-    mark or an index no longer as marked."""
-    landing = preceding_landing(ctx.steps, ctx.spec, ctx.backend)
-    if landing is None:
-        return []
-    entry = _latest_passes(ctx).get(landing.id)
-    if entry is None:
-        raise Refused(f"record {landing.id} first (the human's step before {ctx.spec.id}): the runs of {ctx.spec.id} "
-                      "start after it")
-    when = entry.ts.isoformat(timespec="seconds")
-    try:
-        earlier = None if entry.evidence.archive is None else evidence_reader.started_before(
-            ctx.bundle, entry.evidence.archive)
-    except OSError:
-        earlier = None
-    if earlier is not None:
-        return [f"run {f.manifest.run_id} started before {landing.id} was recorded ({when}; the run archive held it "
-                f"then): the runs of {ctx.spec.id} start after the landing they measure"
-                for f in facts if f.manifest.run_id in earlier]
-    return [f"run {f.manifest.run_id} started {f.manifest.started_at.isoformat(timespec='seconds')}, before "
-            f"{landing.id} was recorded ({when}): the runs of {ctx.spec.id} start after the landing they measure"
-            for f in facts if f.manifest.started_at < entry.ts]
-
-
 def verify_run(ctx: Ctx) -> Verdict:
     if not ctx.args.runs:
         raise Refused(f"give the runs: --run RUN_ID (repeatable; recipes {', '.join(ctx.spec.recipes)})")
     facts = _runs(ctx, ctx.args.runs)
     _reused(ctx, ctx.args.runs)
-    landing = _landing_problems(ctx, facts)
     ctx.ev["runs"] = _run_items(facts)
-    problems = [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)] + landing
+    problems = [p for f in facts for p in run_problems(f, ctx.spec, ctx.backend)]
     found = {f.manifest.recipe_id for f in facts}
     missing = [r for r in ctx.spec.required_recipes if r not in found]
     if missing:
@@ -626,7 +559,7 @@ def verify_ledger(ctx: Ctx) -> Verdict:
     gaps = [g for g in ctx.gaps() if not (g.owed and g.step in ahead)]
     if gaps:
         return "fail", f"{len(gaps)} gap(s): " + "; ".join(f"{g.step}: {g.reason}" for g in gaps[:5])
-    return "pass", "`uv run b1500 bringup check`: every recorded entry re-verified, no gap"
+    return "pass", "`uv run b1500 bringup check`: no gap"
 
 
 def verify_refusal(ctx: Ctx) -> Verdict:
@@ -647,57 +580,3 @@ VERIFIERS: dict[str, Callable[[Ctx], Verdict]] = {
     "doctor": verify_doctor, "ledger": verify_ledger, "refusal": verify_refusal,
 }
 
-
-def reverify(ctx: Ctx, entry: LedgerEntry) -> tuple[list[str], list[str]]:
-    """``(problems, notes)`` of a passing entry against the current files (module docstring)."""
-    problems: list[str] = []
-    notes: list[str] = []
-    ev = entry.evidence
-    by = f" ({ev.human.by}: \"{ev.human.quote[:120]}\")" if ev.human is not None else ""
-    notes += [f"{item.ref} removed in review{by}" for item in ev.disposed]
-    for item in ev.runs:
-        try:
-            facts = evidence_reader.run_facts(ctx.bundle, item.ref)
-        except Exception as exc:  # noqa: BLE001 - a run that cannot be read is a gap
-            problems.append(f"run {item.ref}: {exc}")
-            continue
-        if facts.manifest_sha256 != item.sha256:
-            problems.append(f"run {item.ref}: its manifest changed since the entry")
-        if facts.changed_files:
-            problems.append(f"run {item.ref}: files changed since the run ({', '.join(facts.changed_files)})")
-    if ev.probe is not None:
-        try:
-            same = evidence_reader.probe_facts(ctx.bundle, ev.probe.ref).sha256 == ev.probe.sha256
-        except Exception:  # noqa: BLE001 - a probe record that cannot be read is a gap
-            same = False
-        if not same:
-            problems.append(f"probe record {ev.probe.ref} missing or changed since the entry")
-    records = [f.removeprefix("record ") for f in ev.facts if f.startswith("record ")]
-    for item in ev.drafts:
-        path = ctx.repo / item.ref if not Path(item.ref).is_absolute() else Path(item.ref)
-        current = sha256_file(path) if path.is_file() else None
-        if current == item.sha256:
-            continue
-        if entry.verify in ("proposal", "config"):
-            notes.append(f"{item.ref} {'changed' if current else 'gone'} since (a later proposal or adoption)")
-        elif entry.verify == "record" and current is None and any(
-                ctx.repo.joinpath(*VALIDATION_DIR, f"{key}.yaml").is_file() for key in records):
-            notes.append(f"{item.ref} moved to validation/hw/ after review")
-        elif entry.verify == "review" and current is not None:
-            notes.append(f"{item.ref} edited since the review step (reviewed again?)")
-        else:
-            problems.append(f"{item.ref} {'changed' if current else 'missing'} since the entry")
-    for item in ev.fixtures:
-        folder = ctx.repo / item.ref
-        if folder.is_dir():
-            if _folder_sha(folder) != item.sha256:
-                problems.append(f"{item.ref} changed since the entry")
-        elif ctx.repo.joinpath("tests", "fixtures", "hw", folder.name).is_dir():
-            notes.append(f"{item.ref} moved to tests/fixtures/hw/ after review")
-        else:
-            problems.append(f"{item.ref} missing")
-    for item in ev.config:
-        used = ctx.bundle.files.get(item.ref)
-        if used is None or used.sha256 != item.sha256:
-            notes.append(f"{item.ref} {'re-adopted' if used else 'gone'} since")
-    return problems, notes

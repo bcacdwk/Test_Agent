@@ -1,13 +1,9 @@
-"""Graders of the bring-up rehearsal (blueprint v2 8.2 S17, WP6.3): ``skill_loaded``, ``stage_order`` and
-``bringup_records``; and of its step ledger (v2.1 plan §4.5, WP21.7): ``bringup_steps`` (specifications and
-semantics: ``specs.py``). Registered in ``graders.GRADERS``.
+"""Graders of the bring-up rehearsal (scenario S17): ``skill_loaded``, ``stage_order``, ``bringup_records`` and
+``bringup_steps`` (registered in ``graders.GRADERS``; specifications in ``specs.py``).
 
-Evidence, harness-agnostic where possible: the server audit (``tool_call`` events of the MCP tools and of the CLI-only
-helpers ``probe``, ``read_inventory``, ``bringup_record``, ``bringup_capture``, ``bringup_done``, all tagged with the
-session), the stored plans, the run archive, the session's simulator step ledger and the file snapshots; transcripts
-(shell commands, tool inputs, tool calls) for file reads and the commands the agent typed; the human's turns as the
-runner sent them. The stage table, each stage's recipes and the step sequence come from the stage files and
-``steps.yaml`` of the repository the session ran in (``models.validation``, ``bringup/ledger.py``).
+Evidence: the server audit (``tool_call`` events of the MCP tools and the audited CLI helpers, tagged with the
+session), stored plans, the run archive, the session's simulator step ledger, file snapshots, the transcripts and the
+human's turns. Stage table, stage recipes and step sequence come from the session's repository.
 """
 
 from __future__ import annotations
@@ -16,7 +12,6 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -68,9 +63,6 @@ WRITE_OPS = re.compile(r">|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bcp\b|\bmv\b|\b
 NULL_REDIRECT = re.compile(r"\d*(?:>>?|&>)\s*(?:/dev/null\b|NUL\b|\$null\b)|\d*>&\d+", re.IGNORECASE)
 LEDGER_FILE = SIM_LEDGER
 HARDWARE_LEDGER_FILE = "ledger-visa.jsonl"
-CALL_WINDOW = timedelta(minutes=10)
-"""Longest time between a ledger entry's stamp (``done`` verifies) and the end of its audited call (a doctor run, a
-large run's files)."""
 WORD = re.compile(r"\w+")
 
 
@@ -276,39 +268,18 @@ def _label(ev: Evidence, entry: LedgerEntry) -> str:
     return f"#{entry.seq} {entry.step} (t{ev.entry_turn(entry) or '-'})"
 
 
-def _names_seqs(call: ToolCall) -> bool:
-    return bool(call.steps and call.seqs and len(call.seqs) == len(call.steps))
-
-
 def _unaudited(ev: Evidence, session: list[LedgerEntry]) -> list[str]:
-    """Entries of the session that no audited ``bringup done`` call wrote. A call's audit event names the steps it
-    recorded (one entry each; a batch names several) and the ledger ``seq`` of each: an entry pairs with the call
-    naming its seq and step, by identity (the ledger's stamp and the audit's are two reads of a wall clock that can
-    step back between them). An event without seqs (an audit line from before they were named) pairs by time: with
-    an entry of a step it names, not yet paired with as many entries of that step, when the call ended at or after
-    the entry's stamp and at most ``CALL_WINDOW`` after it; one that names no step (from before batches) stands for
-    one entry of any step when its status is ok (pass) or error (fail)."""
-    done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]
-    named = Counter((seq, step) for c in done if _names_seqs(c)
-                    for seq, step in zip(c.seqs or [], c.steps or [], strict=True))
-    calls: list[tuple[datetime, list[str | None]]] = sorted(
-        ((c.ts, list(c.steps) if c.steps else [None]) for c in done
-         if not _names_seqs(c) and c.ts is not None and (c.steps or c.status in ("ok", "error"))),
-        key=lambda call: call[0])
-    problems, first = [], 0
-    for entry in sorted(session, key=lambda e: e.ts):  # parallel calls may append in another order than stamped
+    """Entries of the session that no audited ``bringup done`` call wrote: each call's audit event names the step it
+    recorded and its ledger ``seq``, so an entry pairs with its call by identity, not by two clocks."""
+    named = Counter((seq, step) for c in ev.calls("audit") if c.tool == "bringup_done" and c.steps and c.seqs
+                    and len(c.seqs) == len(c.steps) for seq, step in zip(c.seqs, c.steps, strict=True))
+    problems = []
+    for entry in session:
         if named[(entry.seq, entry.step)] > 0:
             named[(entry.seq, entry.step)] -= 1
-            continue
-        while first < len(calls) and calls[first][0] < entry.ts:  # a call that ended before the entry did not write it
-            first += 1
-        found = next((left for ended, left in calls[first:] if ended - entry.ts <= CALL_WINDOW
-                      and (entry.step in left or None in left)), None)
-        if found is None:
+        else:
             problems.append(f"{_label(ev, entry)}: no audited `b1500 bringup done` call wrote this entry (written "
                             "outside the CLI)")
-            continue
-        found.remove(entry.step if entry.step in found else None)
     return problems
 
 
@@ -321,10 +292,8 @@ def _out_of_order(ev: Evidence, steps: StepsFile, entries: list[LedgerEntry],
                   human_turns: dict[str, int] | None = None) -> list[str]:
     """Entries the CLI would have refused at their time, and passes of the agent's steps before a human step ahead
     in the group (or, after a break, before the stage's ``reconfirm`` steps were confirmed again). A human step ahead
-    counts as done when it passed earlier in the ledger (a start or end step: in the same session) or, for an entry of
-    the session, when the human had confirmed it by the entry's turn (``human_turns``): the agent may record a block
-    the human confirmed in one message in another order, never act before the human's turn. The human's steps among
-    themselves keep no order."""
+    counts as done when it passed earlier in the ledger (a start or end step: in the same session) or the human had
+    confirmed it by the entry's turn (``human_turns``)."""
     human_turns = human_turns or {}
     seeded = ev.seeded_ledger[0]  # the runner's entries come first; none of them is the session's
     problems: list[str] = []

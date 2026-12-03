@@ -1,51 +1,16 @@
-"""Read-only evidence of archived runs and probe records for ``b1500 bringup capture | record`` (blueprint v2 7.1).
+"""Read-only evidence of archived runs and probe records for ``b1500 bringup capture | record`` and the step verifiers.
 
-The bring-up helpers (``bringup/``) may import only ``service`` and ``models``; this module is their window on the
-archive, the recipe registry and the driver's response parsers. Nothing here talks to the instrument or writes a
-file.
-
-- ``run_facts``: the manifest of a finished run and the sha256 of the manifest file as stored, every analysis result
-  in ``analysis/``, ``quality.json``, the instrument answers of its ``audit.jsonl`` parsed as golden-fixture
-  exchanges, the timings the bring-up records carry (``audit_facts``) and the files whose sha256 no longer matches the
-  manifest (evidence edited after the run).
-- ``probe_facts``: a probe record ``work/bringup/probe-<UTC>.json`` (``probe``/``latest`` = the newest one) and the
-  sha256 of its file as stored, with its raw answers parsed the same way, plus the WGFMU library's file version
-  (``wgfmu_version``) when the probe read it. The step ledger pins these file digests, never a model dump, so they do
-  not depend on the ``RunManifest`` or ``ProbeReport`` schema. Only a record ``b1500 doctor --probe`` wrote counts:
-  the probe registers each record it writes (``register_probe``: path and sha256, one line in
-  ``<data>/state/bringup/probes.jsonl``, state only the CLI writes); ``latest`` is the newest registered record, and
-  a file that is not registered under ``work/bringup/`` with these bytes (hand-written, copied, edited) is refused.
-- ``recipe_facts``: the current recipe file's version, raw digest and definition digest (the registry entry's
-  ``definition_sha256``: ``models.validation.recipe_definition_sha256`` of the file's parsed mapping).
-- ``archive_mark``/``started_before``: which runs had started at a moment, by the archive's own order (``ArchiveMark``:
-  the number of index entries and the digest of their run ids, and the run folders without an entry, which are
-  running or not finalized yet). A run has its folder from its start (before its transaction) and its index entry
-  once finalized, and the index is append-only, so a run outside the mark started later; no wall-clock stamp is
-  compared, and a clock step between two processes cannot reorder them.
-- ``parse_exchange``: one answer → ``CapturedExchange`` (fixture kind from the query mnemonic and, for ``*LRN?`` and
-  ``CORRL?``, its arguments; ``expect`` in the shape of the driver parser, or one point per FMT 1/5 data element). A
-  query without a fixture kind gives ``None``; an answer the parser rejects keeps the parser's message in
-  ``problem``.
-
-Fixture kinds (v2.1 plan §4.6: every raw answer a bring-up stage settles has one): the probe's queries (``idn``,
-``unt``, ``errx``, ``stb``, ``lop``, ``tst`` for ``*TST?``/``*CAL?``, ``lrn`` for ``*LRN? 31``, ``ermod``, ``erssp``,
-``spst``, ``corrst``, ``adj``), the switch read-backs ``lrn62``/``lrn63`` (ASU paths and 1 pA ranging) and ``lrn81``
-(SCUU paths), the MFCMU set-up read-backs ``lrn90`` (phase compensation mode), ``corrl`` (correction list: count or
-one frequency), ``dcorr`` (standard reference value) and ``corrdt`` (correction data), the data blocks ``fmt1``/
-``fmt5``, and the WGFMU instrument library's strings from the ``wgfmu_call`` audit events: ``wgfmu_error`` (the error
-text of a failed call with its return and firmware code) and ``wgfmu_warnings`` (a non-empty warning summary).
-
-Timings (``audit_facts``, the record fields of facts that otherwise live only in the audit): ``bus_call_s`` (the
-slowest ``bus_open``/``bus_lock``/``bus_unlock``/``bus_close``, ATV-13), ``tst_s``/``cal_s`` (``*TST?``/``*CAL?``),
-``adj_s``/``corr_s`` (the slowest ``ADJ?``/``CORR?``), ``wgfmu_self_test_s``/``wgfmu_self_cal_s``/``wgfmu_dc_read_s``
-(the library calls) and ``wgfmu_readback_s_per_value`` (readback time over values read), in seconds from ``dur_ms``.
+The bring-up helpers (``bringup/``) import only ``service`` and ``models``: this module is their window on the
+archive, the recipe registry and the driver's response parsers; it never talks to the instrument or writes a file.
+``run_facts`` and ``probe_facts`` return the digest of the file as stored (never of a model dump), the instrument
+answers parsed as golden-fixture exchanges (``parse_exchange``: every raw answer a bring-up stage settles has a fixture
+kind) and, for a run, the audit timings a record carries (``audit_facts``) and the files changed since the run.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import hashlib
-import json
 import re
 from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
@@ -91,14 +56,12 @@ from b1500_test_agent.driver.errors import (
 )
 from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import append_line, read_json, read_lines, read_text, sha256_file
+from b1500_test_agent.fsio import read_json, read_lines, read_text, sha256_file
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
-    LEDGER_DIR,
-    ArchiveMark,
     CapturedExchange,
     FixtureKind,
     ProbeFacts,
@@ -112,8 +75,8 @@ if TYPE_CHECKING:
 
 AUDIT_FILE = "audit.jsonl"
 LATEST_PROBE = frozenset({"probe", "latest"})
-PROBE_REGISTRY = "probes.jsonl"
-"""``<data>/state/bringup/probes.jsonl``: one line per probe record ``b1500 doctor --probe`` wrote (path, sha256)."""
+PROBE_NAME = re.compile(r"^probe-(?P<stamp>\d{8}T\d{9}Z)(?:-(?P<index>\d+))?\.json$")
+"""A probe record's file name (``service/probe.py``): a second record of the same millisecond gets ``-2``…"""
 
 
 def _head(command: str) -> str:
@@ -215,7 +178,8 @@ def _query_kind(command: str) -> tuple[FixtureKind, Parser] | None:
 
 
 def parse_exchange(command: str, response: str, *, fmt: int | None = None) -> CapturedExchange | None:
-    """One answer as a fixture exchange (module docstring); ``fmt`` (1 or 5) marks a measurement data block."""
+    """One answer as a fixture exchange (``None``: a query without a fixture kind; ``problem``: the parser's
+    message); ``fmt`` (1 or 5) marks a measurement data block."""
     if fmt is not None:
         kind: FixtureKind = "fmt1" if fmt == 1 else "fmt5"
         terminator = "crlf" if fmt == 1 else "comma"
@@ -253,7 +217,8 @@ LIBRARY_TIMINGS: dict[str, str] = {C_FUNCTIONS["self_test"][0]: "wgfmu_self_test
                                    C_FUNCTIONS["self_calibration"][0]: "wgfmu_self_cal_s",
                                    C_FUNCTIONS["dc_measure_value"][0]: "wgfmu_dc_read_s"}
 READBACK_TIMING = "wgfmu_readback_s_per_value"
-"""Record field names of the audit timings (module docstring), in seconds."""
+"""Record field names of the audit timings, in seconds: the slowest bus call, ``*TST?``, ``*CAL?``, ``ADJ?``,
+``CORR?`` and WGFMU library call, and the readback time per value."""
 _BUS_EVENTS = frozenset({"bus_open", "bus_lock", "bus_unlock", "bus_close"})
 _READBACK_FUNCTION = C_FUNCTIONS["measure_values"][0]
 _WARNINGS_FUNCTION = C_FUNCTIONS["warnings"][0]
@@ -324,8 +289,7 @@ class _Timings:
 def audit_facts(folder: Path) -> tuple[list[CapturedExchange], dict[str, float]]:
     """The instrument answers and the timings of a run's ``audit.jsonl``: every query with a fixture kind, every data
     block (``raw/block-NNN.txt``) read in format 1 or 5 with the setting commands since the last format command, every
-    WGFMU library string (``wgfmu_exchange``); the timings of the module docstring. Lines are split at ``\\n`` only
-    (``fsio.read_lines``): an instrument answer may hold U+0085, which ``str.splitlines`` would cut a line at."""
+    WGFMU library string (``wgfmu_exchange``). Lines are split at ``\\n`` only (an answer may hold U+0085)."""
     path = folder / AUDIT_FILE
     if not path.is_file():
         return [], {}
@@ -366,16 +330,10 @@ def audit_facts(folder: Path) -> tuple[list[CapturedExchange], dict[str, float]]
     return exchanges, timings.result()
 
 
-def audit_exchanges(folder: Path) -> list[CapturedExchange]:
-    """The instrument answers of a run's ``audit.jsonl`` (``audit_facts`` without the timings)."""
-    return audit_facts(folder)[0]
-
-
 def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
-    """Facts of a finished run (module docstring). Raises ``RunNotFoundError``/``InvalidInputError`` (run id) or
-    ``RunFormatError`` (a manifest that cannot be read or does not validate, e.g. a hardware id with a simulator
-    backend). ``manifest_sha256`` is the digest of the manifest file's bytes, taken before they are parsed: an edit
-    between the two reads shows as a changed manifest in a later ``b1500 bringup check``."""
+    """Facts of a finished run; ``manifest_sha256`` is the digest of the manifest file's bytes, taken before they are
+    parsed. Raises ``RunNotFoundError``/``InvalidInputError`` (run id) or ``RunFormatError`` (an unreadable or invalid
+    manifest)."""
     folder = RunStore(bundle.paths.runs_dir).open(run_id)
     manifest_path = folder.path / MANIFEST_FILE
     try:
@@ -406,74 +364,17 @@ def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
                     analyses=analyses, quality=quality, exchanges=exchanges, timings=timings, changed_files=changed)
 
 
-def archive_mark(bundle: ConfigBundle) -> ArchiveMark:
-    """The run archive now (module docstring). The folders are listed before the index is read, so a run that started
-    before this call is among the index entries read or among the folders without an entry."""
-    store = RunStore(bundle.paths.runs_dir)
-    folders = store.folder_ids()
-    ids = [str(entry["run_id"]) for entry in store.index()]
-    indexed = set(ids)
-    return ArchiveMark(indexed=len(ids), index_sha256=_ids_sha256(ids),
-                       unindexed=[run_id for run_id in folders if run_id not in indexed])
-
-
-def started_before(bundle: ConfigBundle, mark: ArchiveMark) -> frozenset[str] | None:
-    """The runs that had started when ``mark`` was taken: its first ``indexed`` index entries and its ``unindexed``
-    folders (a run that is neither started later). ``None`` when the index no longer begins with the entries the mark
-    counted (rewritten or replaced): then the archive cannot tell the order."""
-    ids = [str(entry["run_id"]) for entry in RunStore(bundle.paths.runs_dir).index()]
-    if len(ids) < mark.indexed or _ids_sha256(ids[:mark.indexed]) != mark.index_sha256:
-        return None
-    return frozenset(ids[:mark.indexed]) | frozenset(mark.unindexed)
-
-
-def _ids_sha256(ids: list[str]) -> str:
-    return hashlib.sha256("".join(f"{run_id}\n" for run_id in ids).encode("utf-8")).hexdigest()
-
-
-def probe_registry(bundle: ConfigBundle) -> Path:
-    """``<data>/state/bringup/probes.jsonl`` of the active configuration (module docstring)."""
-    return bundle.paths.state_dir / LEDGER_DIR / PROBE_REGISTRY
-
-
-def register_probe(bundle: ConfigBundle, path: Path) -> None:
-    """Register the probe record ``b1500 doctor --probe`` just wrote at ``path``: its display path and the sha256 of
-    its bytes (``probe_facts`` accepts only registered records). Called only by the probe's writer."""
-    line = json.dumps({"path": bundle.paths.display(path), "sha256": sha256_file(path)}, ensure_ascii=False,
-                      separators=(",", ":"))
-    append_line(probe_registry(bundle), line)
-
-
-def registered_probes(bundle: ConfigBundle) -> dict[str, str]:
-    """Registered probe records in the order written: display path -> sha256 (empty without a registry)."""
-    found: dict[str, str] = {}
-    try:
-        lines = read_lines(probe_registry(bundle))
-    except OSError:
-        return found
-    for line in lines:
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("sha256"), str):
-            found.pop(item["path"], None)
-            found[item["path"]] = item["sha256"]
-    return found
-
-
 def probe_path(bundle: ConfigBundle, ref: str) -> Path:
-    """The probe record ``ref`` names: ``probe``/``latest`` (the newest registered record whose file exists), a file
-    name in ``work/bringup/`` or a path under it. Raises ``InvalidInputError`` when there is none."""
+    """The probe record ``ref`` names: ``probe``/``latest`` (the newest ``probe-<UTC>.json``), a file name in
+    ``work/bringup/`` or a path under it. Raises ``InvalidInputError`` when there is none."""
     folder = bundle.paths.work_dir / BRINGUP_WORK_DIR
     if ref in LATEST_PROBE:
-        root = Path(bundle.paths.repo_root)
-        found = [p for shown in registered_probes(bundle)
-                 if (p := (Path(shown) if Path(shown).is_absolute() else root / shown)).is_file()]
+        found = [(m["stamp"], int(m["index"] or 1), p) for p in (folder.glob("probe-*.json") if folder.is_dir() else [])
+                 if (m := PROBE_NAME.match(p.name)) is not None and p.is_file()]
         if not found:
             raise InvalidInputError(f"no probe record of b1500 doctor --probe in {bundle.paths.display(folder)}; run "
                                     "b1500 doctor --probe first")
-        return found[-1]
+        return max(found)[2]
     candidates = [Path(ref), bundle.paths.repo_root / ref, folder / ref, folder / f"{ref}.json"]
     for candidate in candidates:
         if candidate.is_file():
@@ -486,20 +387,14 @@ def probe_path(bundle: ConfigBundle, ref: str) -> Path:
 
 
 def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
-    """A probe record with its answers parsed (module docstring); ``sha256`` is the digest of the file's bytes the
-    report was parsed from. Raises ``InvalidInputError`` for a file ``b1500 doctor --probe`` did not write with these
-    bytes (not registered)."""
+    """A probe record with its answers parsed, plus the WGFMU library's file version when the probe read it;
+    ``sha256`` is the digest of the bytes the report was parsed from. Raises ``InvalidInputError``."""
     path = probe_path(bundle, ref)
     shown = bundle.paths.display(path)
     try:
         raw = path.read_bytes()
     except OSError as exc:
         raise InvalidInputError(f"{shown} is not a probe record: {exc}") from None
-    registered = registered_probes(bundle).get(shown)
-    if registered != hashlib.sha256(raw).hexdigest():
-        why = "its bytes changed since the probe wrote it" if registered else "b1500 doctor --probe did not write it"
-        raise InvalidInputError(f"{shown} is no probe record of this station: {why} (only records registered in "
-                                f"{bundle.paths.display(probe_registry(bundle))} count; probe again)")
     try:
         report = ProbeReport.model_validate_json(raw)
     except ValidationError as exc:
@@ -511,7 +406,7 @@ def probe_facts(bundle: ConfigBundle, ref: str) -> ProbeFacts:
             if exchange is not None:
                 exchanges.append(exchange)
     library = report.wgfmu_library
-    if library is not None and library.file_version:  # the version resource of wgfmu.dll (ATV-15, stage L0)
+    if library is not None and library.file_version:  # the version resource of wgfmu.dll (stage L0)
         name = PureWindowsPath(library.path).name if library.path else "wgfmu.dll"
         exchanges.append(CapturedExchange(kind="wgfmu_version", command=f"file version resource of {name}",
                                           response=library.file_version,

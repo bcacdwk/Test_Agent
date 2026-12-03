@@ -1,21 +1,11 @@
-"""Bring-up steps, the step ledger and ``next | done | check`` on the simulator (v2.1 plan §4.1; WP21.5).
-
-The world is a hermetic copy (``world.make_world``) with the committed stage files and ``steps.yaml``; the ledger is
-the simulator ledger ``<data>/state/bringup/ledger-sim.jsonl``. The doctor is injected (the CLI runs the real one).
-Covered: the committed sequence (every numbered stage item exactly once), ``next`` on an empty ledger (D1), refusals
-that write nothing (unknown step, missing human words, out of order, not rehearsed, missing evidence), the walk through
-the deployment, a session start, S0, L0 and the first runs of L1 with real simulator runs, probe and proposal files,
-a failure that ``next`` stays on, a break that asks the start steps and the steps to confirm again, the end of a
-session, ``check`` scopes and re-verification of a changed run file, a tampered ledger, ``bringup status`` steps and
-the ``rehearsed`` state, and every verifier's pass and fail on simulator evidence.
-"""
+"""Bring-up steps, the step ledger and ``next | done | check`` on the simulator: the committed sequence, refusals that
+write nothing, the walk through deployment, session start, S0, L0 and L1's first runs, failures, a damaged ledger,
+``check`` scopes, ``bringup status`` and every verifier on simulator evidence."""
 
 from __future__ import annotations
 
-import itertools
-import json
 import shutil
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,36 +14,20 @@ import pytest
 from b1500_test_agent.bringup import ledger as bringup_ledger
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import (
-    BREAK,
-    effective_kind,
-    ledger_path,
-    make_entry,
-    read_ledger,
-    stage_items,
-)
+from b1500_test_agent.bringup.ledger import effective_kind, read_ledger, stage_items
 from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs, run_problems
 from b1500_test_agent.models.run import FaultRecord
-from b1500_test_agent.models.validation import (
-    GENESIS_SHA256,
-    STAGE_FILES_DIR,
-    STAGES,
-    STEPS_FILE,
-    EvidenceItem,
-    StepSpec,
-    ledger_entry_sha256,
-)
+from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
+from tests.support.ledger import with_bringup_files
 from tests.support.step_walk import STEPS, done, record, rehearsable, walk_deployment_and_start, walk_l0, walk_s0
 from tests.support.world import REPO_ROOT, World
 
 
 @pytest.fixture
 def steps_world(world: World) -> World:
-    """The world with the committed stage files and ``steps.yaml`` (the step modules read them from the root)."""
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
-    shutil.copy2(REPO_ROOT.joinpath(*STEPS_FILE), world.root.joinpath(*STEPS_FILE))
+    with_bringup_files(world.root)
     return world
 
 
@@ -99,12 +73,6 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
             assert number == 1 + max(int(i[1:]) for i in numbered if i[0] == kind), spec.id
         pending += [s.id for s in own]
         assert specs[-1].id == f"{stage}.R" and specs[-1].verify == "review"
-    # v2.1 plan §1.3: 148 = 58 physical + 90 agent; WP21.6 adds the §4.6 gap steps: 7 physical (L2.P5, L7.P7, L7.P8,
-    # L8.P5, L9.P8, L9.P9, L10.P1) and 16 agent items (captures, the two-wire R, log sampling, the read window, the
-    # negative control and its probe, ATV-17, the timer over hours, the correction drift, the session end); the
-    # hardware checks of the v3 review add 1 physical and 3 agent items (L0.P5, L0.A8, L2.A12, L8.A12), the landings
-    # of the review's T36 2 physical and 2 agent items (L2.P6 before the opposite-polarity run, L2.A13 the 1 MOhm
-    # run after L2.P3, L4.A8 the body effect after the bulk move L4.P5, L7.P9 the gate moved back before L7.A8)
     physical = sum(s.id.split(".")[1].startswith("P") for specs in STEPS.stages.values() for s in specs)
     assert items == 179 and physical == 68 and pending == []
     assert sum(len(v) for v in STEPS.stages.values()) == 191
@@ -162,10 +130,10 @@ def test_refusals_write_nothing(steps_world: World) -> None:
     assert len(calls) == len(cases) + 1 and all(c["status"] == "refused" for c in calls)
 
 
-def test_the_walk_records_a_hash_chain_and_moves_through_the_sequence(steps_world: World) -> None:
+def test_the_walk_moves_through_the_sequence(steps_world: World) -> None:
     service = steps_world.service()
     first = record(service, "D1")
-    assert first.entry is not None and first.entry.seq == 1 and first.entry.prev_sha256 == GENESIS_SHA256
+    assert first.entry is not None and first.entry.seq == 1
     assert first.entry.actor == "agent" and first.entry.verify == "confirm" and first.entry.backend == "sim"
     assert first.entry.evidence.human is not None and first.entry.evidence.human.quote == "done"
     assert first.next is not None and first.next.id == "D4"  # D2, D3 are lab only (skip on the simulator)
@@ -184,10 +152,6 @@ def test_the_walk_records_a_hash_chain_and_moves_through_the_sequence(steps_worl
     assert "--observe next_stage=<VALUE>" in following.step.done
     entries = read_ledger(ledger_file(steps_world)).entries
     assert [e.seq for e in entries] == list(range(1, len(entries) + 1))
-    for before, after in itertools.pairwise(entries):
-        assert after.prev_sha256 == before.sha256
-    stored = [json.loads(line) for line in ledger_file(steps_world).read_text(encoding="utf-8").splitlines()]
-    assert [ledger_entry_sha256(line) for line in stored] == [e.sha256 for e in entries]  # each line as written
 
 
 def test_a_failure_is_recorded_and_next_stays_on_it(steps_world: World) -> None:
@@ -240,7 +204,7 @@ def test_s0_and_l0_rehearsed_with_probe_and_proposal_files(steps_world: World) -
     assert l0.state == "rehearsed" and l0.records[0].state == "missing"
 
 
-def test_runs_of_l1_and_a_break_with_reconfirm(steps_world: World) -> None:
+def test_runs_of_l1(steps_world: World) -> None:
     service = steps_world.service()
     walk_deployment_and_start(service)
     walk_s0(service)
@@ -255,61 +219,23 @@ def test_runs_of_l1_and_a_break_with_reconfirm(steps_world: World) -> None:
     passed = record(service, "L1.A3", runs=(self_test, self_cal))
     assert passed.entry is not None and [r.ref for r in passed.entry.evidence.runs] == [self_test, self_cal]
     assert passed.next is not None and passed.next.id == "L1.A4"
-    later = steps_world.clock() + BREAK + timedelta(hours=1)
-    resumed = bringup_steps.next_step(service, now=later)  # the session before ended with a break: it owes E1, E3
-    assert resumed.step is not None and (resumed.step.id, resumed.step.state) == ("E1", "owed")
-    assert resumed.owed == ["E1", "E3"] and any("a new session" in note for note in resumed.notes)
-    assert done(service, "L1.A4", now=later).status == "refused"
-    for step_id in rehearsable(STEPS.session_start):
-        record(service, step_id, now=later)
-    again = bringup_steps.next_step(service, now=later)
-    assert again.step is not None and again.step.id == "L1.P1" and again.step.state == "reconfirm"
-    assert again.reconfirm == ["L1.P1"] and again.message.startswith("SIMULATED confirm again after the break L1.P1")
-    record(service, "L1.P1", now=later)
-    following = bringup_steps.next_step(service, now=later)
-    assert following.step is not None and following.step.id == "L1.A4" and following.reconfirm == []
 
 
-def test_the_end_steps_end_the_session(steps_world: World) -> None:
+def test_a_damaged_ledger_line_stops_check_next_and_done(steps_world: World) -> None:
     service = steps_world.service()
-    walk_deployment_and_start(service)
-    record(service, "E1")
-    ending = bringup_steps.next_step(service)
-    assert ending.step is not None and ending.step.id == "E3"  # E2, E4, E5 are lab only
-    record(service, "E3")
-    fresh = bringup_steps.next_step(service)
-    assert fresh.step is not None and fresh.step.id == "R1"
-
-
-def test_check_reverifies_runs_and_a_tampered_ledger_stops_everything(steps_world: World) -> None:
-    service = steps_world.service()
-    run_id = contact_run(service)
     record(service, "D1")
-    path = ledger_file(steps_world)
-    entries = read_ledger(path).entries
-    facts = evidence_reader.run_facts(service.config.get(), run_id)
-    extra = make_entry(len(entries) + 1, entries[-1].sha256, step="D4", ts=steps_world.clock(), backend="sim",
-                       actor="agent", verify="run", verdict="pass", reason="test entry",
-                       evidence={"runs": [EvidenceItem(ref=run_id, sha256=facts.manifest_sha256)]})
-    with path.open("a", encoding="utf-8", newline="\n") as handle:
-        handle.write(json.dumps(extra.model_dump(mode="json")) + "\n")
+    record(service, "D4")
     assert bringup_steps.check(service).ok
-    run_dir = next(p for p in steps_world.runs_dir.rglob(run_id) if p.is_dir())
-    (run_dir / "data.csv").write_text("step\n0\n", encoding="utf-8")
-    changed = bringup_steps.check(service)
-    assert not changed.ok and any(g.step == "D4" and "files changed since the run" in g.reason for g in changed.gaps)
+    path = ledger_file(steps_world)
     lines = path.read_text(encoding="utf-8").splitlines()
-    lines[0] = lines[0].replace('"quote":"done"', '"quote":"done by me"')
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    tampered = bringup_steps.check(service)
-    assert not tampered.ok and tampered.gaps[0].step == "-"
-    assert "line 1 (D1): its content does not match its sha256" in tampered.gaps[0].reason
+    path.write_text(lines[0][:-5] + "\n" + lines[1] + "\n", encoding="utf-8")  # the first line cut short
+    damaged = bringup_steps.check(service)
+    assert not damaged.ok and damaged.gaps[0].step == "-"
+    assert damaged.gaps[0].reason.startswith("damaged: line 1 is not a ledger entry (JSONDecodeError)")
     blocked = done(service, "D6")
-    assert blocked.status == "refused" and "is damaged" in blocked.message
+    assert blocked.status == "refused" and "is damaged" in blocked.message and not blocked.recorded
     shown = bringup_steps.next_step(service)
     assert not shown.ok and shown.status == "error" and "is damaged" in shown.message
-    path.write_text("\n".join(lines[1:]) + "\n", encoding="utf-8")  # a removed line breaks the chain too
-    assert "the hash chain breaks here" in read_ledger(path).problems[0]
 
 
 def test_a_latched_fault_fails_the_station_step(steps_world: World) -> None:
@@ -439,10 +365,7 @@ def test_status_and_record_steps_without_a_ledger(steps_world: World) -> None:
     assert steps == [] and missing[:2] == ["L1.A1", "L1.A2"] and "L1.A8" in missing and "L1.R" not in missing
 
 
-def test_status_without_steps_yaml_keeps_the_v2_states(world: World) -> None:
+def test_status_without_steps_yaml_is_refused(world: World) -> None:
     shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
     status = bringup_station.bringup_status(world.service())
-    assert status.ok and status.next_stage == "S0" and status.next_step is None
-    assert all(s.steps_total is None and s.state == "open" for s in status.stages)
-    assert any("steps.yaml is missing" in note for note in status.notes)
-    assert ledger_path(world.service().config.get()).name == "ledger-sim.jsonl"
+    assert status.status == "refused" and "steps.yaml is missing" in status.message

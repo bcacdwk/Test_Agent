@@ -1,7 +1,6 @@
-"""``b1500 doctor --probe --wgfmu-session`` and ``b1500 doctor``'s WGFMU line on the simulator (blueprint v2 7.1, 7.4
-L0 rehearsal; WP10.2). On backend sim the library is the simulator's: the ``wgfmu library`` line is INFO (no DLL is
-read), the session check opens the simulated library's session with the FLEX link closed and reads the channel ids
-and the status; nothing changes on the instrument. The visa path is ``tests/visa_loop/test_wgfmu_visa.py``."""
+"""``b1500 doctor --probe --wgfmu-session`` and ``b1500 doctor``'s WGFMU line on the simulator: the ``wgfmu library``
+line is INFO (no DLL is read), the session check opens the simulated library's session with the FLEX link closed and
+changes nothing on the instrument."""
 
 from __future__ import annotations
 

@@ -1,23 +1,6 @@
-"""The hardware suite is read-only (blueprint v2 7.1 ``tests/hardware/`` "never sources", 8.1 ``visa_loop/`` "probe
-sends only queries (audit spy)", decision 24, guardrail 10.0.1; WP6.4). An ordinary CI test, not a hardware test.
-
-A child pytest runs the hardware tests exactly as the owner runs them on the lab PC (``B1500_HW=1``, backend visa
-from ``config/local/`` of a temporary repository, the real ``VisaTransport``), over the visa-loop
-(``loop_plugin.py`` injects only the VISA resource manager). Afterwards four spies look at what happened:
-
-1. audit: every instrument I/O event the suite caused (``AuditingTransport`` -> ``data/state/audit/``) is a single
-   query, and every bus session was opened, locked, unlocked and closed;
-2. wire: every command the simulated instrument received (its command log, shared with the child through the
-   bus state file) is a single query; no device clear, nothing that sets an output level;
-3. lab: none of the setting commands the lab's own scripts send (``tests/fixtures/lab/lwp_*.txt``, the anonymized
-   lwp transcripts of WP6.2) reached the instrument, and the probe saw the lab's firmware (``idvg_real.csv``);
-4. files: nothing under ``config/``, ``recipes/``, ``validation/`` or ``data/runs/`` changed or appeared; the suite
-   left only its probe records in ``work/bringup/`` and audit/state files in ``data/state/``.
-
-Two stations: the lab station at rest (the probe tests pass, the record tests find no record and skip) and one with
-an SMU output left on and an earlier client's error in the queue (the suite reports the output, drains the error,
-re-probes, and still only reads: the output is still on afterwards).
-"""
+"""The hardware suite is read-only (a CI test): a child pytest runs it as on the lab PC over the visa-loop, then the
+audit, the instrument's command log, the lab scripts' setting commands and the file tree show that only single queries
+reached the instrument and only probe records and state files were written."""
 
 from __future__ import annotations
 

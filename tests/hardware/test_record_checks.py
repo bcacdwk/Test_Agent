@@ -1,19 +1,12 @@
-"""The record checks of the hardware suite on hardware-shaped runs (CI; blueprint v2 7.1, 7.2, 7.4; WP6.4).
-
-The runs are real ``VisaTransport`` runs over the visa-loop: run ids ``H...``, backend visa, cleanups verified with
-``LOP?`` behind WP6.2's positive control, so the checks read what they read on the lab PC. The check logic is
-exercised with ``RecordView`` objects built here (independent of the schema's class layout). The WP6.3 binding
-(``RecordSchema``) and the hardware record tests themselves (a child pytest run over the visa-loop on records that
-``b1500 bringup record`` drafted and a temporary ``validation/hw/`` holds as reviewed) need WP6.3's schema and record
-writer; they skip with that reason in a clone without them.
-"""
+"""The record checks of the hardware suite on visa-loop runs (``H...``, cleanups verified with ``LOP?`` behind the
+positive control): the check logic on ``RecordView`` objects built here, records ``b1500 bringup record`` drafted, and
+the hardware record tests themselves in a child pytest run."""
 
 from __future__ import annotations
 
 import datetime as dt
 import json
 import shutil
-import types
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -22,25 +15,25 @@ import pytest
 import yaml
 
 from b1500_test_agent.analysis.dataset import find_run
+from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.catalog.registry import RecipeEntry, RecipeRegistry
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.hardware.records import (
-    SCHEMA_MODULE,
     RecordFile,
     RecordInvalid,
-    RecordSchema,
     RecordView,
     RunArchive,
     check_file,
-    load_schema,
     read_record,
+    recipe_digest,
     record_files,
     record_problems,
     required_steps,
     stage_of,
     stray_files,
+    view_of,
 )
 from tests.hardware.rehearsal import REPO_ROOT, run_on_loop
 from tests.hardware.support import STAGE_IDS
@@ -64,7 +57,7 @@ def recipes() -> dict[str, RecipeEntry]:
 
 
 def digest(entry: RecipeEntry) -> str:
-    """Stand-in for the schema's digest function: the check compares whatever digest the schema defines."""
+    """Stand-in digest function: the check compares whatever digest it is given."""
     return entry.recipe.sha256
 
 
@@ -223,26 +216,24 @@ def test_the_l1_stage_record_rests_on_a_passing_positive_control(station: Statio
     assert found[1:] == [f"run {station.idvg}: measured values but took no LOP? positive control"]
 
 
-def test_a_schema_2_stage_record_that_claims_pass_lists_every_step(station: Station) -> None:
-    """Check 7 (v2.1 plan §4.1, WP21.5): the step list embedded in a passing schema-2 stage record covers every step
-    of the stage (``required_steps`` of the committed ``steps.yaml``: record, review and after-record steps left
-    out); schema-1 records and recipe records carry no such duty."""
+def test_a_stage_record_that_claims_pass_lists_every_step(station: Station) -> None:
+    """Check 7: the step list embedded in a passing stage record covers every step of the stage (record, review and
+    after-record steps left out); recipe records carry no such duty."""
     required = required_steps(REPO_ROOT)
     assert required["S0"][:3] == ("S0.A1", "S0.A2", "S0.P1") and "S0.A5" not in required["S0"]
     assert "S0.A6" not in required["S0"] and "S0.R" not in required["S0"] and len(required["S0"]) == 12
     assert "L10.P6" not in required["L10"] and "L10.A5" not in required["L10"] and "L10.P5" in required["L10"]
     file = draft("S0-stage.yaml")
-    complete = replace(stage_record("S0"), schema_version=2, steps=dict.fromkeys(required["S0"], "pass"))
+    complete = replace(stage_record("S0"), steps=dict.fromkeys(required["S0"], "pass"))
     assert record_problems(complete, file, archive=station.archive, recipes=recipes(), digest=digest,
                            repo_root=REPO_ROOT, stage_steps=required) == []
     gaps = dict(complete.steps, **{"S0.P5": "fail"})
     del gaps["S0.A4"]
     found = record_problems(replace(complete, steps=gaps), file, archive=station.archive, recipes=recipes(),
                             digest=digest, repo_root=REPO_ROOT, stage_steps=required)
-    assert len(found) == 1 and found[0].startswith("a schema-2 stage record that claims pass lists every step of "
-                                                   "stage S0 as passed; 2 not: S0.P5, S0.A4")
-    for exempt in (replace(complete, steps=gaps, schema_version=1), replace(complete, steps=gaps, result=""),
-                   replace(recipe_record(station), schema_version=2, steps={})):
+    assert len(found) == 1 and found[0].startswith("a stage record that claims pass lists every step of stage S0 "
+                                                   "as passed; 2 not: S0.P5, S0.A4")
+    for exempt in (replace(complete, steps=gaps, result=""), replace(recipe_record(station), steps={})):
         assert record_problems(exempt, file, archive=station.archive, recipes=recipes(), digest=digest,
                                repo_root=REPO_ROOT, stage_steps=required) == []
 
@@ -307,29 +298,7 @@ def test_record_files_parse_strictly(tmp_path: Path) -> None:
     assert stage_of(write(tmp_path / "nostage.yaml", "recipe_id: x\n")) is None
 
 
-def test_without_the_schema_every_record_fails_with_the_reason(tmp_path: Path) -> None:
-    file = RecordFile(write(tmp_path / "L1.yaml", "stage: L1\n"), "draft", "work/bringup/records/L1.yaml")
-    assert check_file(file, None, archive=RunArchive(tmp_path), recipes={}, repo_root=tmp_path) == [
-        f"work/bringup/records/L1.yaml: the record schema ({SCHEMA_MODULE}, WP6.3) is not installed: update the clone"]
-
-
-def test_the_schema_binding_needs_the_three_names() -> None:
-    with pytest.raises(ImportError, match="lacks ValidationRecord, recipe_definition_sha256, reviewed_record_problems"):
-        RecordSchema(types.ModuleType("empty"))
-
-
-# -- with WP6.3's schema and record writer -----------------------------------------------------------------------------
-
-
-@pytest.fixture
-def wp63() -> types.ModuleType:
-    """WP6.3's schema module; skips in a clone without it."""
-    module = pytest.importorskip(SCHEMA_MODULE, reason="WP6.3's record schema is not installed in this clone")
-    from b1500_test_agent.bringup import records as bringup_records
-
-    if not hasattr(bringup_records, "record"):
-        pytest.skip("WP6.3's b1500 bringup record is not installed in this clone")
-    return module
+# -- records drafted by b1500 bringup record ---------------------------------------------------------------------------
 
 
 def with_stage_files(world: VisaWorld) -> VisaWorld:
@@ -342,8 +311,6 @@ def with_stage_files(world: VisaWorld) -> VisaWorld:
 def drafted_l2(world: VisaWorld, service: B1500Service) -> tuple[str, Path]:
     """A ``basic.contact_resistor`` run and its stage L2 draft (``b1500 bringup record L2 --run H... --reference
     r_dmm@H...=<DMM value>``, the DMM 0.5 % off): the run id and the draft's path."""
-    from b1500_test_agent.bringup import records as bringup_records
-
     run_id = run_case(service, CONTACT).run_id
     assert run_id is not None
     payload = json.loads(next((world.run_dir(run_id) / "analysis").glob("resistance-*.json")).read_text("utf-8"))
@@ -362,43 +329,40 @@ def review(draft_path: Path, folder: Path) -> Path:
     return write(folder / f"{key}.yaml", yaml.safe_dump(data, sort_keys=False))
 
 
-def test_the_binding_reads_wp63_records(wp63: types.ModuleType, tmp_path: Path) -> None:
-    schema = load_schema()
-    assert isinstance(schema, RecordSchema) and tuple(wp63.STAGE_ORDER) == STAGE_IDS
+def test_drafted_records_read_and_pass_the_checks(tmp_path: Path) -> None:
     entry = recipes()["basic.contact_resistor"]
     recipe = entry.recipe
-    assert schema.recipe_sha256(entry) == wp63.recipe_definition_sha256(entry.definition) == entry.definition_sha256
-    assert schema.recipe_sha256(entry) != recipe.sha256
+    assert recipe_digest(entry) == entry.definition_sha256 != recipe.sha256
     world = with_stage_files(make_visa_world(tmp_path / "w"))
     try:
         service = world.service(world.bus(CONTACT["scenario"]))
         run_id, path = drafted_l2(world, service)
         shown = path.relative_to(world.root).as_posix()
         file = RecordFile(path, "draft", shown)
-        view = schema.view(read_record(path), file)
+        view = view_of(read_record(path), file)
         assert (view.stage, view.recipe_id, view.runs, view.reviewer, view.result) == (
             "L2", "basic.contact_resistor", (run_id,), "", "pass")
-        assert view.recipe_sha256 == schema.recipe_sha256(entry) and view.evidence == {run_id: recipe.sha256}
-        assert view.schema_version == 2 and view.steps == {}  # v2.1 drafts: schema 2 (no ledger in this world)
+        assert view.recipe_sha256 == recipe_digest(entry) and view.evidence == {run_id: recipe.sha256}
+        assert view.steps == {}  # no ledger in this world
         archive = RunArchive(world.data)
-        assert check_file(file, schema, archive=archive, recipes=recipes(), repo_root=world.root) == []
+        assert check_file(file, archive=archive, recipes=recipes(), repo_root=world.root) == []
         reviewed = review(path, world.root / "validation" / "hw")
         file = RecordFile(reviewed, "validation", "validation/hw/basic.contact_resistor.yaml")
-        assert check_file(file, schema, archive=archive, recipes=recipes(), repo_root=world.root) == []
+        assert check_file(file, archive=archive, recipes=recipes(), repo_root=world.root) == []
         misnamed = RecordFile(reviewed.rename(reviewed.with_name("contact.yaml")), "validation",
                               "validation/hw/contact.yaml")
-        assert check_file(misnamed, schema, archive=archive, recipes=recipes(), repo_root=world.root) == [
+        assert check_file(misnamed, archive=archive, recipes=recipes(), repo_root=world.root) == [
             ("validation/hw/contact.yaml: a recipe record of basic.contact_resistor is named "
             "basic.contact_resistor.yaml, not contact.yaml")]
         data = read_record(misnamed.path)
         data["runs"] = [SIM_RUN]
         with pytest.raises(RecordInvalid, match="simulator runs are never recorded"):
-            schema.view(data, misnamed)
+            view_of(data, misnamed)
     finally:
         world.close()
 
 
-def test_the_hardware_record_tests_pass_and_fail_on_the_visa_loop(wp63: types.ModuleType, tmp_path: Path) -> None:
+def test_the_hardware_record_tests_pass_and_fail_on_the_visa_loop(tmp_path: Path) -> None:
     """The hardware record tests in a child pytest run, as on the lab PC, on records ``b1500 bringup record`` drafted
     from visa-loop runs and a temporary ``validation/hw/`` holds as reviewed."""
     world = with_stage_files(make_visa_world(tmp_path / "w"))

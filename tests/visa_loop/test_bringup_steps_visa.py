@@ -1,16 +1,6 @@
-"""Step verifiers and the step ledger on backend visa (v2.1 plan §4.1; WP21.5).
-
-The runs are real ``VisaTransport`` runs over the visa-loop (run ids ``H…``, backend visa, cleanups verified with
-``LOP?`` behind the positive control), so the verifiers read what they read on the lab PC: ``run`` (pass; a simulator
-run ``S…`` copied into the hardware archive, a changed run file, an unverified cleanup and a failed positive control
-fail), ``probe`` (a visa-loop probe passes, a simulator probe fails), ``config`` (the adopted local files equal to the
-file adopted; a differing or missing one fails; a missing ``--draft`` is refused), ``record`` (drafts of
-``bringup record``; another stage's or a failing one fails), ``capture`` (fixtures of ``bringup capture``; a stray file
-fails), ``review`` and ``station``; ``check`` notes drafts and fixtures that moved after review; ``bringup record``
-embeds the ledger's steps (schema version 2) and names the steps a stage record still lacks; ``bringup status`` signs a
-stage from its reviewed records and the ledger or the records' embedded steps, never from schema-1 records alone.
-Everything stays in the test's temporary world.
-"""
+"""Step verifiers and the step ledger on backend visa: real visa-loop runs (``H…``, cleanups verified with ``LOP?``)
+through the ``run``, ``probe``, ``station``, ``config``, ``record``, ``capture`` and ``review`` verifiers; records
+embed the ledger's steps; ``bringup status`` signs a stage from its reviewed records and steps."""
 
 from __future__ import annotations
 
@@ -26,18 +16,11 @@ import yaml
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import append_entry, ledger_path, load_steps, make_entry
-from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs, reverify
-from b1500_test_agent.models.validation import (
-    STAGE_FILES_DIR,
-    STEPS_FILE,
-    EvidenceItem,
-    LedgerEntry,
-    StepSpec,
-    ValidationRecord,
-)
+from b1500_test_agent.bringup.ledger import append_entry, ledger_path, load_steps
+from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs
+from b1500_test_agent.models.validation import EvidenceItem, LedgerEntry, StepSpec, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
-from b1500_test_agent.service import evidence as evidence_reader
+from tests.support.ledger import with_bringup_files
 from tests.support.visa_world import MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
 from tests.support.world import make_world
 
@@ -47,9 +30,7 @@ STEPS = load_steps(REPO_ROOT)
 
 @pytest.fixture
 def lab(world: VisaWorld) -> VisaWorld:
-    """The visa world with the committed stage files and ``steps.yaml``."""
-    shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
-    shutil.copy2(REPO_ROOT.joinpath(*STEPS_FILE), world.root.joinpath(*STEPS_FILE))
+    with_bringup_files(world.root)
     return world
 
 
@@ -83,19 +64,16 @@ def seed(service: B1500Service, step_ids: list[str], **fields: Any) -> list[Ledg
     for step_id in step_ids:
         step = STEPS.get(step_id)
         assert step is not None
-        out.append(append_entry(ledger_path(bundle), lambda seq, prev, s=step: make_entry(
-            seq, prev, step=s.id, ts=datetime.now(UTC), backend=bundle.backend, actor="agent", verify=s.verify,
+        out.append(append_entry(ledger_path(bundle), lambda seq, s=step: LedgerEntry(
+            seq=seq, step=s.id, ts=datetime.now(UTC), backend=bundle.backend, actor="agent", verify=s.verify,
             verdict="pass", reason="seeded", **fields)))
     return out
 
 
-def review_into(world: VisaWorld, draft: ValidationRecord, *, steps: bool = True) -> Path:
-    """The human's review: reviewer, date, result pass, moved to ``validation/hw/`` (optionally as schema 1)."""
+def review_into(world: VisaWorld, draft: ValidationRecord) -> Path:
+    """The human's review: reviewer, date, result pass, moved to ``validation/hw/``."""
     data = draft.model_copy(update={"reviewer": "A. Reviewer", "reviewed_on": date(2026, 12, 2),
                                     "result": "pass"}).model_dump(mode="json")
-    if not steps:
-        data.pop("steps")
-        data.pop("schema_version")
     target = world.root / "validation" / "hw" / draft.file_name()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
@@ -150,16 +128,12 @@ def test_probe_and_station_verifiers_on_hardware(lab: VisaWorld, tmp_path: Path)
     sim_service = sim.service()
     assert B1500Admin(sim_service).probe().ok
     sim_probe = next((sim.root / "work" / "bringup").glob("probe-*.json"))
-    target = lab.root / "work" / "bringup" / "probe-29991231T235959Z.json"
-    shutil.copy2(sim_probe, target)
+    shutil.copy2(sim_probe, lab.root / "work" / "bringup" / "probe-29991231T235959999Z.json")  # now the newest
     sim_service.close()
-    verdict, reason = verify(service, probe, StepArgs(probe="latest"))  # a copied file never becomes the latest
-    assert verdict == "pass" and report.record is not None and report.record in reason
-    with pytest.raises(Refused, match="b1500 doctor --probe did not write it"):
-        verify(service, probe, StepArgs(probe=target.name))
-    evidence_reader.register_probe(service.config.get(), target)  # as if this data folder had probed the simulator
     verdict, reason = verify(service, probe, StepArgs(probe="latest"))
     assert verdict == "fail" and "is a probe on backend sim, not visa" in reason
+    with pytest.raises(Refused, match="no probe record 'nothing'"):
+        verify(service, probe, StepArgs(probe="nothing"))
     station = spec(id="L1.A1", verify="station", recipes=[])
     verdict, reason = verify(service, station, StepArgs())
     assert verdict == "pass" and reason == "station_status clean"
@@ -228,9 +202,8 @@ def test_record_capture_and_review_verifiers(lab: VisaWorld) -> None:
 
 
 def test_a_capture_step_takes_one_fixture_folder_per_captured_run(lab: VisaWorld) -> None:
-    """v2.1 (WP21.6): a capture step of several runs (L2.A10 sweep and spot, L5.A9, L6.A8, ...) names one
-    ``--fixtures`` folder per run; every folder must belong to a given run, every given run needs its folder, every
-    required recipe of the step needs a captured run, and ``check`` re-verifies each folder."""
+    """A capture step of several runs names one ``--fixtures`` folder per run; every folder must belong to a given
+    run, every given run needs its folder, every required recipe of the step needs a captured run."""
     service = lab.service(lab.bus(CONTACT["scenario"]))
     first, second = hardware_run(service), hardware_run(service)
     captured = bringup_records.capture(service, [first, second])
@@ -251,46 +224,11 @@ def test_a_capture_step_takes_one_fixture_folder_per_captured_run(lab: VisaWorld
     bundle = service.config.get()
     ctx = Ctx(service, bundle, STEPS, step, "capture", StepArgs(runs=(first, second), fixtures=folders))
     assert VERIFIERS["capture"](ctx)[0] == "pass"
-    entry = make_entry(1, "0" * 64, step=step.id, ts=datetime.now(UTC), backend="visa", actor="agent",
-                       verify="capture", verdict="pass", reason="test",
-                       evidence={k: v for k, v in ctx.ev.items() if k in ("runs", "fixtures")})
+    entry = LedgerEntry(seq=1, step=step.id, ts=datetime.now(UTC), backend="visa", actor="agent", verify="capture",
+                        verdict="pass", reason="test",
+                        evidence={k: v for k, v in ctx.ev.items() if k in ("runs", "fixtures")})
     assert [item.ref for item in entry.evidence.fixtures] == list(folders)
     assert f"fixtures {folders[0]}, {folders[1]}" in entry.evidence.summary()
-    (lab.root / folders[1] / "idn_01.txt").write_text("# source: hardware capture edited\n", encoding="utf-8")
-    problems, _notes = reverify(Ctx(service, bundle, STEPS, step, "capture", StepArgs()), entry)
-    assert problems == [f"{folders[1]} changed since the entry"]
-
-
-def test_check_notes_drafts_and_fixtures_moved_after_review(lab: VisaWorld) -> None:
-    service = lab.service(lab.bus(CONTACT["scenario"]))
-    run_id = hardware_run(service)
-    draft = bringup_records.record(service, "L2", [run_id], references=[f"r_dmm={resistance(lab, run_id)}"])
-    captured = bringup_records.capture(service, [run_id])
-    assert draft.path is not None and draft.record is not None and captured.folder is not None
-    bundle = service.config.get()
-    records = STEPS.get("L2.A11")
-    capture = STEPS.get("L1.A8")
-    assert records is not None and capture is not None
-    for step, args in ((records, StepArgs(drafts=(draft.path,))),
-                       (capture.model_copy(update={"recipes": ["basic.contact_resistor"], "params": {},
-                                                   "pin_map": None}),
-                        StepArgs(runs=(run_id,), fixtures=(f"{captured.folder}/{run_id}",)))):
-        ctx = Ctx(service, bundle, STEPS, step, step.verify, args)
-        assert VERIFIERS[step.verify](ctx)[0] == "pass"
-        entry = make_entry(1, "0" * 64, step=step.id, ts=datetime.now(UTC), backend="visa", actor="agent",
-                           verify=step.verify, verdict="pass", reason="test",
-                           evidence={k: v for k, v in ctx.ev.items() if k in ("runs", "drafts", "fixtures", "facts")})
-        assert reverify(Ctx(service, bundle, STEPS, step, step.verify, StepArgs()), entry) == ([], [])
-        if step.verify == "record":
-            review_into(lab, draft.record)
-            (lab.root / draft.path).unlink()
-            problems, notes = reverify(Ctx(service, bundle, STEPS, step, step.verify, StepArgs()), entry)
-            assert problems == [] and notes == [f"{draft.path} moved to validation/hw/ after review"]
-        else:
-            source = lab.root / captured.folder / run_id
-            shutil.move(source, lab.root / "tests" / "fixtures" / "hw" / run_id)
-            problems, notes = reverify(Ctx(service, bundle, STEPS, step, step.verify, StepArgs()), entry)
-            assert problems == [] and notes == [f"{captured.folder}/{run_id} moved to tests/fixtures/hw/ after review"]
 
 
 # -- records embed the steps; status signs from records and steps ----------------------------------------------------
@@ -319,7 +257,7 @@ def test_status_signs_a_stage_only_with_its_steps(lab: VisaWorld) -> None:
     s0 = [s.id for s in STEPS.stages["S0"]]
     draft = bringup_records.record(service, "S0", operator="owner")
     assert draft.record is not None
-    review_into(lab, draft.record, steps=False)  # a v2 (schema 1) record: loads and counts as a record
+    review_into(lab, draft.record)  # drafted before any step: it counts as a record, its steps are missing
     status = bringup_station.bringup_status(service)
     first = next(s for s in status.stages if s.stage == "S0")
     assert first.records[0].state == "reviewed" and first.state == "review"

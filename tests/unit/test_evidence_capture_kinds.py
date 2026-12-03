@@ -1,13 +1,6 @@
-"""The fixture kinds and record fields v2.1 adds to ``service/evidence.py`` (plan §4.6, WP21.6).
-
-Every raw answer a bring-up stage settles has a fixture kind: the ASU/SCUU/phase-compensation ``*LRN?`` types
-(``lrn62``, ``lrn63``, ``lrn81``, ``lrn90``), the MFCMU correction read-backs (``corrl``, ``dcorr``, ``corrdt``) and
-the WGFMU instrument library's strings (``wgfmu_error``, ``wgfmu_warnings``; ``wgfmu_version`` from a probe record).
-Each parses with the driver's own parser into ``expect``, a rejected answer keeps the parser's message, and the
-capture's fixture text loads in the ``tests/fixtures/flex`` convention. The audit timings (``audit_facts``) become
-record fields (``bringup._candidates``). The visa-loop capture of real ``H…`` runs is in
-``tests/visa_loop/test_bringup_records.py``.
-"""
+"""Every raw answer a bring-up stage settles has a fixture kind (the ``*LRN?`` switch and phase types, the MFCMU
+correction read-backs, the WGFMU library's strings): each parses into ``expect`` or keeps the parser's message, its
+fixture text loads, and the audit timings become record fields."""
 
 from __future__ import annotations
 

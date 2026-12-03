@@ -1,5 +1,5 @@
-"""Bring-up stage and validation-record models (``models/validation.py``, WP6.3): tolerances, stage frontmatter,
-record invariants (hardware runs only, reviewed records dated), the definition digest and the template keys."""
+"""Bring-up stage and validation-record models: tolerances, stage frontmatter, record invariants (hardware runs only,
+reviewed records dated), the definition digest and the template keys."""
 
 from __future__ import annotations
 

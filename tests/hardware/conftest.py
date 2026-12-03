@@ -1,15 +1,7 @@
-"""Gate and fixtures of the hardware suite (blueprint v2 7.1 ``tests/hardware/``; ``support.py`` explains both).
-
-- Every test marked ``hardware`` is skipped, with the gate's reason, unless ``B1500_HW=1`` and the settings select
-  backend ``visa``; every ``hardware`` test carries exactly one stage marker (``hw_s0`` ... ``hw_l10``), otherwise
-  the run stops with a usage error. The terminal summary says plainly when the suite checked nothing.
-- Fixtures (session-wide, built only when a hardware test runs): the service of ``b1500 doctor --probe``
-  (``hw_service``), its configuration (``hw_config``; a configuration that does not load fails the tests), one
-  read-only probe (``probe_report``), the recipes, the run archive and the WP6.3 record schema.
-
-Tests in this folder without the ``hardware`` marker (``test_suite.py``, ``test_readonly.py``,
-``test_record_checks.py``) are ordinary simulator and visa-loop tests that run in CI.
-"""
+"""Gate and fixtures of the hardware suite (``support.py`` explains the gate): ``hardware`` tests skip, with the
+reason, unless ``B1500_HW=1`` and backend visa, and each carries exactly one stage marker; the session fixtures (the
+probe's service and configuration, one read-only probe, the recipes, the run archive) are built only when a hardware
+test runs. The other tests here run in CI on the simulator and the visa-loop."""
 
 from __future__ import annotations
 
@@ -22,7 +14,7 @@ from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.hardware import support
-from tests.hardware.records import RecordSchema, RunArchive, load_schema
+from tests.hardware.records import RunArchive
 
 _GATE = pytest.StashKey[support.Gate]()
 _SELECTED = pytest.StashKey[int]()
@@ -94,14 +86,9 @@ def hw_config(hw_service: B1500Service) -> ConfigBundle:
 
 @pytest.fixture(scope="session")
 def probe_report(hw_service: B1500Service, hw_config: ConfigBundle) -> ProbeReport:
-    """One read-only probe of the station (``b1500 doctor --probe --wgfmu-session``, blueprint v2 7.5 step 6;
-    queries only, the WGFMU library's own session with the FLEX link closed; record in ``work/bringup/``)."""
+    """One read-only probe of the station (``b1500 doctor --probe --wgfmu-session``: queries only, the WGFMU
+    library's own session with the FLEX link closed; record in ``work/bringup/``)."""
     return B1500Admin(hw_service).probe(wgfmu_session=True)
-
-
-@pytest.fixture(scope="session")
-def record_schema() -> RecordSchema | None:
-    return load_schema()
 
 
 @pytest.fixture(scope="session")

@@ -1,16 +1,10 @@
-"""pytest plugin of the hardware suite's read-only proof: the suite against the visa-loop instead of a B1500A.
+"""pytest plugin of the read-only proof: the hardware suite against the visa-loop instead of a B1500A.
 
-``test_readonly.py`` starts a child ``python -m pytest tests/hardware -m hardware -p tests.hardware.loop_plugin`` with
-``B1500_HW=1``, ``B1500_HOME`` = a temporary repository whose ``config/local/`` selects backend visa, and the
-visa-loop bus named by the environment (``tests/support/fake_visa.py`` ``ENV_DIR``/``ENV_SCENARIO``/``ENV_CHUNK``). The
-only change to the suite is the service factory: the real ``make_bus`` with the visa-loop resource manager injected
-and the temporary repository given as the repository itself (``loop_paths``, as ``tests/visa_loop/serve.py`` does for
-the CLI; backend visa refuses a ``$B1500_HOME`` naming another clone), so the gate, the fixtures,
-``B1500Admin.probe``, the session, ``ReadOnlyTransport``, ``AuditingTransport`` and ``VisaTransport`` all run
-unchanged.
-
-Never load this plugin on the lab PC: the suite would then read the simulator, not the instrument. It refuses to load
-without the visa-loop environment, and the terminal summary names the simulated bus.
+``test_readonly.py`` loads it in a child ``python -m pytest tests/hardware -m hardware`` with ``B1500_HW=1``, a
+temporary repository whose ``config/local/`` selects backend visa and the visa-loop bus named by the environment. It
+changes only the service factory (the real ``make_bus`` with the visa-loop resource manager and the temporary
+repository as the repository), so the gate, the probe and every transport run unchanged. Never load it on the lab PC;
+it refuses to load without the visa-loop environment.
 """
 
 from __future__ import annotations

@@ -1,14 +1,7 @@
-"""Child pytest runs of the hardware suite for the CI tests of this folder (``test_suite.py``, ``test_readonly.py``,
-``test_record_checks.py``).
-
-``run_suite`` starts ``python -m pytest tests/hardware ...`` from the repository root in a fresh process with a clean
-environment (no ``B1500_*``/``PYTEST_*`` variables of this process) plus the variables given, writes a JUnit XML
-report and returns every test's outcome. With a ``VisaWorld`` and its ``LoopBus`` it runs the suite as on the lab
-PC (``B1500_HW=1``, backend visa from the world's ``config/local/``) over the visa-loop (``loop_plugin.py``).
-
-``snapshot`` records the sha256 of every file under a folder, so a test can show which files a run created or
-changed.
-"""
+"""Child pytest runs of the hardware suite for the CI tests of this folder: ``run_suite`` starts ``python -m pytest
+tests/hardware ...`` in a fresh process with a clean environment plus the variables given and returns every test's
+outcome (from its JUnit XML); with a ``VisaWorld`` it runs the suite as on the lab PC over the visa-loop
+(``loop_plugin.py``). ``snapshot`` records the sha256 of every file under a folder."""
 
 from __future__ import annotations
 

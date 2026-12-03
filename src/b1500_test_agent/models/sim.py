@@ -444,12 +444,11 @@ class DirtyMainframe(StrictModel):
 
 
 LIBRARY_FUNCTIONS: tuple[str, ...] = (
-    "open_session", "close_session", "initialize", "clear", "set_timeout", "channel_ids", "set_operation_mode",
+    "open_session", "close_session", "initialize", "clear", "channel_ids", "set_operation_mode",
     "set_force_voltage_range", "set_measure_mode", "set_measure_current_range", "set_measure_voltage_range",
     "set_measure_enabled", "create_pattern", "add_vectors", "set_measure_event", "set_range_event", "add_sequence",
-    "update", "connect", "disconnect", "execute", "wait_until_completed", "abort", "status", "channel_status",
-    "measure_value_size", "measure_values", "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration",
-    "errors", "set_warning_level", "warning_level", "treat_warnings_as_errors", "warnings",
+    "update", "connect", "disconnect", "execute", "abort", "status", "measure_value_size", "measure_values",
+    "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration", "warnings",
 )  # fmt: skip
 """The methods of the WGFMU instrument-library protocol (``transport.wgfmu.api.WgfmuApi``) that the WGFMU faults can
 target (a test keeps it equal to the protocol's methods)."""
@@ -483,8 +482,8 @@ class WgfmuErrorFault(StrictModel):
 
 class WgfmuHang(StrictModel):
     """The ``nth`` call of library function ``fn`` never completes: it blocks for the session timeout
-    (``set_timeout``, default 100 s, virtual time) and then fails with a communication error; on ``execute`` or
-    ``wait_until_completed`` the sequencer also stays running until ``abort`` or ``initialize``. One-shot."""
+    (100 s, virtual time) and then fails with a communication error; on ``execute`` the sequencer also stays
+    running until ``abort`` or ``initialize``. One-shot."""
 
     kind: Literal["wgfmu_hang"] = "wgfmu_hang"
     fn: LibraryFunction

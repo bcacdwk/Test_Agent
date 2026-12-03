@@ -1,7 +1,5 @@
-"""``validate_plan``'s ``resolved`` block lists the switch routes per phase (blueprint v2 2.9; WP9.4 closes the gap
-WP9.3 reported): an additive field, empty without switches, present over MCP and in the CLI text, and the responses of
-the routed plans (the pulse_read card example, the selector check with one phase per step, a 10-cycle program/read
-plan) stay within the 2k response budget (tiktoken ``o200k_base`` on the JSON a client receives)."""
+"""``validate_plan``'s ``resolved`` block lists the switch routes per phase (empty without switches), over MCP and in
+the CLI text, and a routed plan's response stays within the 2k token budget."""
 
 from __future__ import annotations
 
@@ -12,6 +10,7 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.adapters.cli.core import plan_lines
+from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.deploy import budget
 from b1500_test_agent.service import RESPONSE_TOKEN_BUDGET, approx_tokens
 from tests.support.mcp_client import call_tool, mcp_server
@@ -74,6 +73,6 @@ def test_resolved_routes_follow_routes_by_phase(recipe_id: str, world: World) ->
     world.use_scenario("fefet_lab")
     service = world.service()
     validation = service.validate_plan(**WRITE_READ, params={"sequence": "program_erase"})
-    plan = world.executor().load_plan(validation.plan_id or "")
+    plan = PlanStore(world.paths.state_dir).load(validation.plan_id or "")
     assert validation.resolved is not None
     assert validation.resolved.routes == {p: [str(r) for r in items] for p, items in plan.routes_by_phase.items()}

@@ -14,7 +14,9 @@ Schema: `ValidationRecord` in `src/b1500_test_agent/models/validation.py`; annot
 the step ledger's entries of the stage when the draft was made (step, how it was verified, verdict, time, who, the
 evidence in one line, the entry's sha256). The ledger itself (`data/state/bringup/ledger-visa.jsonl`, written only by
 `uv run b1500 bringup done`) stays on the lab PC; the step list travels with the record. Records without the key
-(v2) are version 1 and still load.
+(v2) are version 1 and still load. The station block keeps the instrument's serial number only as `serial_sha256`
+(sha256 of the `*IDN?` serial field); `idn` has the serial replaced by 0, model and firmware stay in clear
+(records are committed and pushed).
 
 An entry's sha256 is computed from its ledger line as written (the canonical JSON of the line's object without the
 `sha256` key) and covers the previous entry's sha256, and the evidence an entry pins is pinned by file bytes: each
@@ -48,8 +50,10 @@ value, a removed or added key, or a changed evidence file still breaks the chain
    ledger of the lab PC, or in the step lists of the stage's reviewed records on another machine); a simulator
    rehearsal ends `rehearsed`, never `signed`. Fixtures from `uv run b1500 bringup capture` go to
    `tests/fixtures/hw/` after the same review.
-5. Transfer (owner decision OD-7): commit `validation/hw/` and `tests/fixtures/hw/` on the lab PC to a branch
-   `lab/bringup-<date>` and push it, or copy the folders to the shared OneDrive folder.
+5. Transfer (owner decision OD30-9): the lab PC never commits. Copy `validation/hw/` and `tests/fixtures/hw/` to
+   the shared folder; the maintainer commits them on the Mac and pushes. Before the next `uv run b1500 update` on
+   the lab PC, delete the copies there: `update` names untracked files that an incoming commit adds and says
+   whether their bytes are identical.
 6. Promotion is a later developer change on the Mac: `status: hw_validated` in the recipe file (and the run ids in
    `provenance.validation_runs`) and its reviewed record here; the generated files follow (`uv run b1500 dev gen-index`,
    `uv run b1500 dev coverage --write`, `uv run b1500 dev sync-harness`). No test pins a recipe's status (the commit

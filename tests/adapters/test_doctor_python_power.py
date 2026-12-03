@@ -1,80 +1,19 @@
-"""Two ``b1500 doctor`` checks (``deploy/doctor.py``):
-
-- ``python``: the interpreter against ``requires-python`` of the clone's ``pyproject.toml`` (the one place the bounds
-  are written, D30-21), 64-bit; bounds that cannot be read are a WARN, never a guess;
-- ``power plan`` (Windows, review-v3 T41): a read-only ``powercfg /query`` of the active plan's AC settings; WARN
-  while the PC sleeps or hibernates after an idle time or may suspend an idle USB device, PASS when all three are
-  off, a setting that cannot be read is named. The answers below are illustrative layouts (English and translated
-  labels): the parser reads only the hexadecimal values, the last two of which are the AC and the DC index.
-"""
+"""``b1500 doctor``'s ``python`` (64-bit) and ``power plan`` checks; the ``powercfg`` answers are illustrative English
+and translated layouts (the parser reads only the hexadecimal values, the last two being the AC and DC index)."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from b1500_test_agent.deploy import doctor
 
-ROOT = Path(__file__).resolve().parents[2]
-
-# -- python ----------------------------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(("spec", "version", "allowed"), [
-    (">=3.11,<3.14", (3, 12, 7), True),
-    (">=3.11,<3.14", (3, 11, 0), True),
-    (">=3.11,<3.14", (3, 14, 0), False),
-    (">=3.11,<3.14", (3, 10, 14), False),
-    (" >= 3.11 , < 3.14 ", (3, 13, 9), True),
-    ("<3.14,>=3.11", (3, 12, 0), True),
-    (">3.11", (3, 11, 0), False),
-    ("<=3.12", (3, 12, 0), True),
-    ("==3.12.*", (3, 12, 9), True),
-    ("==3.12.*", (3, 13, 0), False),
-    ("==3.12", (3, 12, 1), False),
-    ("!=3.12.*", (3, 12, 4), False),
-    ("!=3.12.*", (3, 11, 4), True),
-    ("~=3.11", (3, 13, 2), True),
-    ("~=3.11", (4, 0, 0), False),
-    ("~=3.11.2", (3, 11, 9), True),
-    ("~=3.11.2", (3, 12, 0), False),
-    ("===3.12", (3, 12, 0), None),
-    (">=3.11.*", (3, 12, 0), None),
-    ("3.12", (3, 12, 0), None),
-])
-def test_requires_python_specifiers(spec: str, version: tuple[int, ...], allowed: bool | None) -> None:
-    assert doctor.python_allowed(spec, version) is allowed
-
-
-def test_the_bounds_are_read_from_the_clones_pyproject(tmp_path: Path) -> None:
-    spec, why = doctor.requires_python(ROOT)
-    assert spec == ">=3.11,<3.14" and why == ""
-    check = doctor.check_python(ROOT)
-    assert check.status == "PASS" and check.detail.endswith("(requires >=3.11,<3.14)")
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nrequires-python = ">=3.99"\n', encoding="utf-8")
-    too_old = doctor.check_python(tmp_path)
-    assert too_old.status == "FAIL" and "pyproject.toml requires >=3.99" in too_old.detail
-
-
-@pytest.mark.parametrize(("text", "says"), [
-    (None, "pyproject.toml cannot be read"),
-    ('[project]\nname = "x"\n', "pyproject.toml names no requires-python"),
-    ("[project\n", "pyproject.toml cannot be read"),
-    ('[project]\nrequires-python = "===3.12"\n', "cannot read requires-python '===3.12'"),
-])
-def test_unreadable_bounds_are_a_warning_that_says_why(tmp_path: Path, text: str | None, says: str) -> None:
-    if text is not None:
-        (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
-    check = doctor.check_python(tmp_path)
-    assert check.status == "WARN" and says in check.detail
-    assert doctor.check_python(None).status == "WARN" and "no repository found" in doctor.check_python(None).detail
-
 
 def test_a_32_bit_interpreter_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert doctor.check_python().status == "PASS"
     monkeypatch.setattr(doctor, "struct", SimpleNamespace(calcsize=lambda _fmt: 4))
-    check = doctor.check_python(ROOT)
+    check = doctor.check_python()
     assert check.status == "FAIL" and "64-bit interpreter is required" in check.detail
 
 

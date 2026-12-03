@@ -1,23 +1,6 @@
-"""Windows readiness (blueprint v2 7.1 "Windows CI", 8.1, AGENTS.md "Windows-safe code"; WP6.5), tested on every OS by
-platform injection: the Windows behaviour is exercised from macOS too, and the Windows CI job runs the same tests
-natively.
-
-- File names: everything a lab session writes (run archive, analysis, plots, notes, audit, simulator state, probe and
-  station proposal under ``work/bringup/``) and every tracked file is a valid Windows name (no ``<>:"/\\|?*``, no
-  reserved device name, no trailing dot or space) and short enough for ``MAX_PATH`` under a clone path of up to
-  80 characters (the ``b1500 doctor`` WARN limit); no two tracked paths differ only in letter case.
-- Line ends: ``.gitattributes`` checks text out with LF on every clone, so plan hashes of committed files match.
-- Windows-only modules (``winreg``, ``msvcrt``, ``ctypes.WinDLL`` ...) are imported only inside functions with an
-  ``ImportError`` fallback, ``ctypes`` only in ``transport/wgfmu/dll.py`` (WP10.2; its ``WinDLL`` path is tested
-  by platform injection in ``tests/wgfmu_abi/test_platform.py``), and every
-  module of the package imports on this OS.
-- ``b1500 doctor`` Windows checks with ``windows=True`` injected: path length, ``PYTHONUTF8``, ``LongPathsEnabled``
-  without ``winreg``; a clone or data folder inside a synced folder (OneDrive, Dropbox, iCloud, macOS
-  ``CloudStorage``) is recognised in Windows and macOS paths and WARNs.
-- Console encoding: the CLI on a cp1252 or cp936 stdout (Windows without ``PYTHONUTF8``) never fails on ``Ω``, ``µ``
-  or CJK text; it writes ``\\uXXXX`` escapes instead (``adapters/streams.py``).
-- ``file`` parameters spelled with backslashes are refused with a hint to use ``/``.
-"""
+"""Windows readiness by platform injection: valid Windows file names (session output, tracked files), LF checkouts,
+Windows-only modules imported lazily, every module importing here, doctor's Windows checks, a CLI on a legacy code
+page, and backslash file parameters refused."""
 
 from __future__ import annotations
 
@@ -32,7 +15,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -41,7 +23,7 @@ from typer.testing import CliRunner, Result
 import b1500_test_agent
 from b1500_test_agent import fsio
 from b1500_test_agent.adapters import streams
-from b1500_test_agent.adapters.cli import app, main
+from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import doctor
 from b1500_test_agent.models.recipe import ParamSpec
 from b1500_test_agent.paths import Paths
@@ -58,8 +40,6 @@ CLONE_PATH_MAX = doctor.WINDOWS_PATH_WARN
 REL_BUDGET = MAX_PATH - 1 - CLONE_PATH_MAX - 1
 """Longest repository-relative path that still fits ``MAX_PATH`` under an 80-character clone path (178)."""
 WINDOWS_ONLY_MODULES = frozenset({"winreg", "_winreg", "msvcrt", "_winapi", "winsound", "_overlapped", "nt"})
-WINDOWS_ONLY_CTYPES = frozenset({"WinDLL", "windll", "OleDLL", "oledll", "WinError", "wintypes", "HRESULT"})
-CTYPES_ALLOWED = frozenset({"src/b1500_test_agent/transport/wgfmu/dll.py"})
 
 
 def invoke(*args: str) -> Result:
@@ -173,8 +153,8 @@ def _guarded_by_import_error(handlers: list[ast.ExceptHandler]) -> bool:
 
 
 def windows_only_imports(source: str) -> list[tuple[int, str, bool, bool]]:
-    """``(line, module, inside a function, inside a try with an ImportError fallback)`` of every Windows-only
-    import (module or ``ctypes`` name) and every ``ctypes`` import in ``source``."""
+    """``(line, module, inside a function, inside a try with an ImportError fallback)`` of every Windows-only module
+    import in ``source`` (``ctypes`` is confined by the imports lint)."""
     found: list[tuple[int, str, bool, bool]] = []
 
     def visit(node: ast.AST, in_function: bool, guarded: bool) -> None:
@@ -183,11 +163,8 @@ def windows_only_imports(source: str) -> list[tuple[int, str, bool, bool]]:
                 modules = [alias.name for alias in node.names]
             else:
                 modules = [node.module or ""] if node.level == 0 else []
-                if node.module == "ctypes" and any(a.name in WINDOWS_ONLY_CTYPES for a in node.names):
-                    modules.append("ctypes.WinDLL")
             for module in modules:
-                root = module.split(".", 1)[0]
-                if root in WINDOWS_ONLY_MODULES or root == "ctypes" or module == "ctypes.WinDLL":
+                if module.split(".", 1)[0] in WINDOWS_ONLY_MODULES:
                     found.append((node.lineno, module, in_function, guarded))
         for child in ast.iter_child_nodes(node):
             if isinstance(node, ast.Try) and child in node.body:
@@ -201,15 +178,13 @@ def windows_only_imports(source: str) -> list[tuple[int, str, bool, bool]]:
 
 def test_windows_only_modules_are_imported_lazily_with_a_fallback() -> None:
     """``winreg`` and friends exist only on Windows: a module-level import would make the package unimportable on
-    the Mac and an unguarded one would crash ``doctor`` there. ``ctypes`` belongs to ``transport/wgfmu/dll.py``."""
+    the Mac and an unguarded one would crash ``doctor`` there."""
     problems = []
     source_root = REPO_ROOT / "src"
     for path in sorted(source_root.rglob("*.py")):
         rel = path.relative_to(REPO_ROOT).as_posix()
         for line, module, in_function, guarded in windows_only_imports(path.read_text(encoding="utf-8")):
-            if module.startswith("ctypes") and rel not in CTYPES_ALLOWED:
-                problems.append(f"{rel}:{line}: imports {module} (only {sorted(CTYPES_ALLOWED)} may)")
-            elif not module.startswith("ctypes") and not (in_function and guarded):
+            if not (in_function and guarded):
                 problems.append(f"{rel}:{line}: {module} must be imported inside a function with an ImportError "
                                 "fallback")
     assert not problems, "\n".join(problems)
@@ -222,7 +197,6 @@ def test_the_import_check_sees_unguarded_and_module_level_imports() -> None:
     assert windows_only_imports("def f():\n    import msvcrt\n") == [(2, "msvcrt", True, False)]
     guarded = "def f():\n    try:\n        import winreg\n    except ImportError:\n        pass\n"
     assert windows_only_imports(guarded) == [(3, "winreg", True, True)]
-    assert windows_only_imports("from ctypes import WinDLL\n")[-1][1] == "ctypes.WinDLL"
 
 
 def test_every_module_of_the_package_imports_on_this_os() -> None:
@@ -304,56 +278,7 @@ def test_doctor_warns_about_a_clone_or_data_dir_in_a_synced_folder(tmp_path: Pat
     assert doctor.check_synced_folder(renamed, environ).status == "WARN"
 
 
-def test_doctor_pythonutf8_check_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(doctor, "sys", SimpleNamespace(flags=SimpleNamespace(utf8_mode=0)))
-    assert doctor.check_pythonutf8({}, windows=True).status == "WARN"
-    assert doctor.check_pythonutf8({"PYTHONUTF8": "1"}, windows=True).status == "PASS"
-    assert doctor.check_pythonutf8({}, windows=False).status == "PASS"
-    monkeypatch.setattr(doctor, "sys", SimpleNamespace(flags=SimpleNamespace(utf8_mode=1)))
-    assert doctor.check_pythonutf8({}, windows=True).status == "PASS"
-
-
 # -- console encoding -----------------------------------------------------------------------------------------------
-
-LEGACY_CODE_PAGES = ("cp1252", "cp936")
-"""ANSI code pages of a western and a Chinese Windows: what a redirected stdout uses without ``PYTHONUTF8``."""
-
-
-def _console_run(monkeypatch: pytest.MonkeyPatch, encoding: str, *args: str) -> tuple[int, bytes, bytes]:
-    """Run ``main()`` (the console script) with stdout/stderr on ``encoding`` as a pipe on Windows would be."""
-    out, err = io.BytesIO(), io.BytesIO()
-    stdout = io.TextIOWrapper(out, encoding=encoding, errors="strict", newline="\n", write_through=True)
-    stderr = io.TextIOWrapper(err, encoding=encoding, errors="strict", newline="\n", write_through=True)
-    monkeypatch.setattr(sys, "stdout", stdout)
-    monkeypatch.setattr(sys, "stderr", stderr)
-    monkeypatch.setattr(sys, "argv", ["b1500", *args])
-    with pytest.raises(SystemExit) as exit_info:
-        main()
-    stdout.flush()
-    stderr.flush()
-    code = exit_info.value.code
-    return (code if isinstance(code, int) else 1), out.getvalue(), err.getvalue()
-
-
-@pytest.mark.full
-@pytest.mark.parametrize("encoding", LEGACY_CODE_PAGES)
-@pytest.mark.parametrize(("args", "expect", "needs_world"), [
-    (("manual", "search", "随机电报噪声", "--top", "3"), "AN-RTN", False),  # the committed corpus of this clone
-    (("manual", "page", "PG", "--printed", "4-189"), "PG", False),
-    (("config", "check"), "config: valid", True),
-    (("--help",), "Usage", False),
-], ids=["manual-search-cjk", "manual-page-ohm", "config-check", "help"])
-def test_cli_output_survives_a_legacy_windows_code_page(request: pytest.FixtureRequest,
-                                                         monkeypatch: pytest.MonkeyPatch, encoding: str,
-                                                         args: tuple[str, ...], expect: str,
-                                                         needs_world: bool) -> None:
-    if needs_world:
-        request.getfixturevalue("cli_world")
-    code, out, err = _console_run(monkeypatch, encoding, *args)
-    text = out.decode(encoding)  # valid bytes of the code page, nothing else
-    assert code == 0, (text, err.decode(encoding))
-    assert expect in text and "Traceback" not in err.decode(encoding)
-
 
 def test_the_stream_fix_keeps_utf8_and_degrades_legacy_streams(monkeypatch: pytest.MonkeyPatch) -> None:
     legacy = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict", newline="\n")

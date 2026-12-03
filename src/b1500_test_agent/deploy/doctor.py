@@ -1,42 +1,11 @@
-"""``b1500 doctor``: installation and station-readiness checks without instrument I/O (blueprint 7).
+"""``b1500 doctor``: installation and station-readiness checks without instrument I/O.
 
-Each check is PASS, INFO, WARN or FAIL; the command exits non-zero when any check FAILs. Checks: Python version (within
-``requires-python`` of the clone's ``pyproject.toml``, the one place the bounds are written) and architecture;
-``uv.lock`` in sync with ``pyproject.toml`` (``uv lock --check --offline``); imports of the runtime
-dependencies (``pyvisa`` only located, never imported outside ``transport/visa.py``); configuration (rule R-CFG-01:
-schemas, active files example vs local, why the backend was chosen); ``config/local`` completeness (``local config``,
-blueprint v2 7.1: switch wiring and presence the human has not recorded on a switch a pin map routes through, pulse
-and AC envelopes of the DUT terminals sources without compliance and the MFCMU can reach, local pin maps and DUT
-profiles on backend visa, the load standard when the policy requires it; ``check_local_config``); ``data/`` writable
-and free space (WARN on backend visa when ``settings.paths.data_root`` is not the clone's ``data/``: every process
-must use that settings file, or the fault latch, in-flight markers, lock and abort files split); clone path
-length (WARN above 80 characters on Windows); clone or data folder inside a synced folder (WARN: OneDrive, Dropbox,
-iCloud, macOS ``CloudStorage``; their handles can outlast the Windows write retry of ``fsio``); latched fault and
-every in-flight marker of the state folder (one per resource, a legacy ``inflight.json``; WARN while one is stale);
-skills mirror
-(``.claude/skills/`` = the generated copy of ``.agents/skills/``: FAIL on drift, WARN when there is no skill); clone
-files (``git status``: a changed tracked file or an untracked one that git does not ignore, outside ``work/``,
-``data/`` and ``config/local/``; WARN on backend visa, where nothing under git is edited or added, INFO elsewhere: a
-planted file or an edited recipe, rule or hook shows here); harness
-files (the committed ``.claude/settings.json``, Codex rules and examples wired as blueprint 5.4 says, the guard hook
-equal to the committed one and alone in ``scripts/hooks/``; each generated ``.codex/config.toml`` / ``.mcp.json`` free
-of drift, both on the same ``b1500-mcp`` entry point, ``run_confirmed_plan`` = ``prompt`` / ``ask``; WARN when none is
-generated yet);
-harness versions (v2.1 plan §2.2: each installed ``codex``/``claude`` CLI against ``config/harness/validated.yaml``,
-version and install method; WARN "run ``uv run b1500 update``", INFO when no harness CLI is on ``PATH``);
-the manual corpus (blueprint 5.2: PASS
-when the committed corpus is current, WARN when stale or missing) and the manual PDFs (optional: PASS when all are
-found, INFO when some or all are absent, WARN on an edition mismatch); the WGFMU instrument library (WP10.2: the
-configured or default ``System32\\wgfmu.dll`` located and its PE header read without loading it: path, x64, file
-version, exports; PASS when this Python can load it, FAIL for a 32-bit or incomplete DLL ("install library >=
-A.03.00") and for a missing one when backend visa has a WGFMU, WARN off Windows); ``PYTHONUTF8`` and
-``LongPathsEnabled`` (Windows); the power plan (Windows, read-only ``powercfg /query`` of the active plan: WARN while
-the PC may sleep or hibernate on AC power or suspend an idle USB device, which would stop a long run or drop a
-USB-GPIB adapter).
-
-The read-only instrument probe (``b1500 doctor --probe``: VISA library and resources, identity, inventory, error
-queue, status byte, outputs, selectors, SPGU, MFCMU corrections; never ``CN`` or a setting command) is a service
-operation (``service/probe.py``, ``B1500Admin.probe``), not one of these installation checks.
+Each check is PASS, INFO (an optional item absent, nothing to fix), WARN or FAIL; the command exits 1 when any check
+FAILs. Checks: the interpreter (64-bit), ``uv.lock``, the runtime imports, the configuration and the facts only the
+human records in ``config/local``, the data folder, the Windows path length, synced folders, the state folder (fault
+latch, in-flight markers), changed clone files, the harness files and versions, the manual corpus and PDFs, the WGFMU
+library, ``LongPathsEnabled`` and the Windows power plan. The read-only instrument probe (``doctor --probe``) is a
+service operation (``service/probe.py``).
 """
 
 from __future__ import annotations
@@ -50,7 +19,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import tomllib
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -60,7 +28,7 @@ from typing import Final, Literal
 from pydantic import BaseModel
 
 from b1500_test_agent.config import ConfigBundle, ConfigLoader
-from b1500_test_agent.deploy import harness, harness_versions, sync_harness
+from b1500_test_agent.deploy import harness, harness_versions
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, VALIDATED_FILE
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.fsio import RETRY_BUDGET_S
@@ -111,66 +79,13 @@ def _check(name: str, status: CheckStatus, detail: str) -> DoctorCheck:
     return DoctorCheck(name=name, status=status, detail=detail)
 
 
-_SPECIFIER: Final = re.compile(r"(~=|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?")
-
-
-def requires_python(repo_root: Path) -> tuple[str | None, str]:
-    """``(specifier, "")``: ``project.requires-python`` of the clone's ``pyproject.toml``; ``(None, why)`` when it
-    cannot be read."""
-    path = repo_root / "pyproject.toml"
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        return None, f"pyproject.toml cannot be read ({exc})"
-    spec = data.get("project", {}).get("requires-python")
-    if not isinstance(spec, str) or not spec.strip():
-        return None, "pyproject.toml names no requires-python"
-    return spec.strip(), ""
-
-
-def python_allowed(spec: str, version: tuple[int, ...]) -> bool | None:
-    """Whether ``version`` satisfies the ``requires-python`` specifier ``spec``: comma-separated PEP 440 clauses on
-    release numbers (``>=``, ``>``, ``<=``, ``<``, ``==``/``!=`` with an optional ``.*``, ``~=``); ``None`` when a
-    clause is outside that subset."""
-    for clause in spec.split(","):
-        found = _SPECIFIER.fullmatch(clause.strip())
-        if found is None:
-            return None
-        op, text, wildcard = found.groups()
-        bound = tuple(int(part) for part in text.split("."))
-        if wildcard and op not in ("==", "!="):
-            return None
-        width = max(len(bound), len(version))
-        here, there = version + (0,) * (width - len(version)), bound + (0,) * (width - len(bound))
-        if wildcard or op == "~=":
-            prefix = bound if wildcard else bound[:-1]
-            same = version[:len(prefix)] == prefix
-            ok = (same and here >= there) if op == "~=" else same if op == "==" else not same
-        else:
-            ok = {">=": here >= there, ">": here > there, "<=": here <= there, "<": here < there,
-                  "==": here == there, "!=": here != there}[op]
-        if not ok:
-            return False
-    return True
-
-
-def check_python(repo_root: Path | None) -> DoctorCheck:
-    """This interpreter within ``requires-python`` of the clone's ``pyproject.toml`` (WARN when the bounds cannot be
-    read) and 64-bit."""
+def check_python() -> DoctorCheck:
+    """This interpreter, 64-bit (``uv run`` itself enforces ``requires-python``)."""
     bits = struct.calcsize("P") * 8
     detail = f"{platform.python_implementation()} {platform.python_version()} {platform.machine()} ({bits}-bit)"
     if bits != 64:
         return _check("python", "FAIL", detail + "; a 64-bit interpreter is required")
-    spec, why = requires_python(repo_root) if repo_root is not None else (None, "no repository found")
-    if spec is None:
-        return _check("python", "WARN", detail + f"; supported versions unknown: {why}")
-    allowed = python_allowed(spec, tuple(sys.version_info[:3]))
-    if allowed is None:
-        return _check("python", "WARN", detail + f"; cannot read requires-python {spec!r} of pyproject.toml")
-    if not allowed:
-        return _check("python", "FAIL", detail + f"; pyproject.toml requires {spec} (`uv sync --frozen` sets up the "
-                                                 "Python of .python-version; run b1500 through `uv run`)")
-    return _check("python", "PASS", detail + f" (requires {spec})")
+    return _check("python", "PASS", detail)
 
 
 def check_uv_lock(repo_root: Path) -> DoctorCheck:
@@ -302,8 +217,8 @@ def _listed(items: list[str]) -> str:
 
 
 def check_local_config(bundle: ConfigBundle | None) -> DoctorCheck:
-    """``config/local`` completeness (blueprint v2 7.1): the facts only the human can record, which the plans that
-    need them are blocked without. Read from the active configuration (``config/local/`` on the lab PC, the
+    """``config/local`` completeness: the facts only the human can record, which the plans that need them are
+    blocked without. Read from the active configuration (``config/local/`` on the lab PC, the
     committed examples on the simulator), never from the instrument.
 
     - **Switch wiring**: a ``null`` input or ``present: null`` on a switch a pin map routes through blocks those
@@ -469,8 +384,7 @@ def check_synced_folder(paths: Paths, environ: Mapping[str, str]) -> DoctorCheck
 def check_state(bundle: ConfigBundle | None, paths: Paths) -> DoctorCheck:
     """The fault latch (FAIL while set) and every in-flight marker of the state folder, each named with its
     resource, run and state: ``running`` while its resource's lock is held, else ``stale`` (WARN): the next
-    transaction on that resource recovers it (or ``b1500 shutdown`` with that resource configured); a legacy
-    ``inflight.json`` that names no resource is recovered by none, a human checks the instrument and removes it."""
+    transaction on that resource recovers it (or ``b1500 shutdown`` with that resource configured)."""
     state_dir = bundle.paths.state_dir if bundle is not None else paths.state_dir
     fault = FaultLatch(state_dir, audit=NullAuditSink(), backend=bundle.backend if bundle else "sim").get()
     markers = marker_files(state_dir)
@@ -484,29 +398,8 @@ def check_state(bundle: ConfigBundle | None, paths: Paths) -> DoctorCheck:
     stale = [m for m in markers if not m.running(state_dir)]
     if not stale:
         return _check("state", "PASS", f"a transaction is running: {listed}")
-    advice = [("the next transaction on its resource recovers a stale marker (or b1500 shutdown with that resource "
-               "configured)")]
-    if any(m.owner is None for m in stale):
-        advice.append("one that names no resource is recovered by none: check the instrument it came from, then "
-                      "delete that file")
-    return _check("state", "WARN", f"in-flight markers: {listed} ({'; '.join(advice)})")
-
-
-def check_skills_mirror(repo_root: Path) -> DoctorCheck:
-    """``.claude/skills/`` (Claude Code) is the up-to-date generated copy of ``.agents/skills/`` (blueprint 6.6)."""
-    report = sync_harness.check(repo_root)
-    fix = "run uv run b1500 dev sync-harness"
-    if report.problems:
-        return _check("skills mirror", "FAIL", "; ".join(report.problems[:3]))
-    if report.drift:
-        listed = ", ".join(f"{item.kind} {item.path}" for item in report.drift[:3])
-        more = f" (+{len(report.drift) - 3} more)" if len(report.drift) > 3 else ""
-        return _check("skills mirror", "FAIL", f"{sync_harness.MIRROR_DIR} drifted from {sync_harness.SOURCE_DIR}: "
-                                               f"{listed}{more}; {fix}")
-    if not report.skills:
-        return _check("skills mirror", "WARN", f"no skill under {sync_harness.SOURCE_DIR} (git pull)")
-    return _check("skills mirror", "PASS", f"{sync_harness.MIRROR_DIR} in sync ({report.files} files; "
-                                           f"{', '.join(report.skills)})")
+    return _check("state", "WARN", f"in-flight markers: {listed} (the next transaction on its resource recovers a "
+                                   "stale marker, or b1500 shutdown with that resource configured)")
 
 
 def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
@@ -540,10 +433,9 @@ def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
 
 
 def check_clone_files(repo_root: Path, *, lab: bool) -> DoctorCheck:
-    """``clone files``: nothing under git changed or added outside ``work/``, ``data/`` and ``config/local/`` (module
-    docstring). On the lab station (backend visa) every finding is a WARN: tracked files are never edited there and
-    no file is added (a planted ``scripts/hooks/json.py``, an edited recipe status), so a human asks the maintainer;
-    on a developer's clone the same list is INFO."""
+    """``clone files``: nothing under git changed or added outside ``work/``, ``data/`` and ``config/local/``. A WARN
+    on the lab station (backend visa), where nothing under git is edited or added (a planted file, an edited recipe);
+    INFO on a developer's clone."""
     found, why = changed_clone_files(repo_root)
     level: CheckStatus = "WARN" if lab else "INFO"
     if found is None:
@@ -580,7 +472,7 @@ def check_harness_files(repo_root: Path) -> DoctorCheck:
 def check_harness_versions(repo_root: Path, environ: Mapping[str, str], *, lab: bool,
                            which: harness_versions.Which | None = None,
                            run: harness_versions.Runner | None = None) -> DoctorCheck:
-    """``harness versions`` (v2.1 plan §2.2): each installed harness CLI against ``config/harness/validated.yaml``.
+    """``harness versions``: each installed harness CLI against ``config/harness/validated.yaml``.
 
     PASS when every installed CLI is the validated version, installed the validated way (Codex npm, Claude Code
     native); WARN "run ``uv run b1500 update``" otherwise, and when a newer version runs on a machine that is not the
@@ -672,17 +564,8 @@ def check_wgfmu_library(bundle: ConfigBundle | None, environ: Mapping[str, str],
     status = library_status(probe, required=required, windows=windows)
     detail = probe.message
     if status != "PASS" and wgfmu:
-        detail += "; WGFMU recipes on backend visa need it (blueprint 7.5 step 2)"
+        detail += "; WGFMU recipes on backend visa need it"
     return _check("wgfmu library", status, detail)
-
-
-def check_pythonutf8(environ: Mapping[str, str], *, windows: bool) -> DoctorCheck:
-    value = environ.get("PYTHONUTF8")
-    if value == "1" or sys.flags.utf8_mode:
-        return _check("PYTHONUTF8", "PASS", "UTF-8 mode on")
-    if windows:
-        return _check("PYTHONUTF8", "WARN", "PYTHONUTF8 is not 1 here; the generated harness MCP configs set it")
-    return _check("PYTHONUTF8", "PASS", "not set (needed on Windows only; harness MCP configs set it)")
 
 
 def check_long_paths(*, windows: bool) -> DoctorCheck:
@@ -788,8 +671,8 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
     try:
         paths = Paths.from_env(env)
     except InvalidConfigError as exc:
-        return DoctorReport(ok=False, checks=[check_python(None), _check("repository", "FAIL", str(exc))])
-    checks = [check_python(paths.repo_root)]
+        return DoctorReport(ok=False, checks=[check_python(), _check("repository", "FAIL", str(exc))])
+    checks = [check_python()]
     config_check, bundle = check_config(loader)
     if bundle is not None:
         paths = bundle.paths
@@ -802,14 +685,12 @@ def run_doctor(*, environ: Mapping[str, str] | None = None, windows: bool | None
         check_path_length(paths, windows=on_windows),
         check_synced_folder(paths, env),
         check_state(bundle, paths),
-        check_skills_mirror(paths.repo_root),
         check_clone_files(paths.repo_root, lab=station_backend(bundle, loader) == "visa"),
         check_harness_files(paths.repo_root),
         harness_check() if harness_check is not None else check_harness_versions(
             paths.repo_root, env, lab=bundle is not None and bundle.backend == "visa"),
         *check_manuals(paths.repo_root, (bundle.settings if bundle is not None else Settings()).manuals_dir, env),
         check_wgfmu_library(bundle, env, windows=on_windows),
-        check_pythonutf8(env, windows=on_windows),
         check_long_paths(windows=on_windows),
         check_power_plan(windows=on_windows),
     ]

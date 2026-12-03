@@ -15,7 +15,6 @@ import pytest
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
-from b1500_test_agent.deploy import doctor
 from b1500_test_agent.deploy.sync_harness import GENERATED_LINE, check, render_markdown, sync
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -163,16 +162,3 @@ def test_non_utf8_markdown_is_refused(tree: Path) -> None:
     _source(tree, "b1500-test/cards/bad.md", b"\xff\xfe broken")
     report = check(tree)
     assert not report.ok and "cards/bad.md: not UTF-8" in report.problems[0]
-
-
-def test_doctor_skills_mirror_check(tree: Path, tmp_path: Path) -> None:
-    assert doctor.check_skills_mirror(ROOT).status == "PASS"
-    drift = doctor.check_skills_mirror(tree)
-    assert drift.status == "FAIL" and "missing .claude/skills/b1500-debug/SKILL.md" in drift.detail
-    assert "dev sync-harness" in drift.detail
-    sync(tree)
-    passed = doctor.check_skills_mirror(tree)
-    assert passed.status == "PASS" and "b1500-debug, b1500-test" in passed.detail
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert doctor.check_skills_mirror(empty).status == "WARN"

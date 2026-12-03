@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSource
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport
@@ -112,3 +113,13 @@ def two_level(peak: float = 4.0, *, load: float = 1e6, count: int | None = 1000,
     source = SpguSource(width_s=1e-6, base_v=0.0, peak_v=peak)
     return SpguPulseProgram(period_s=1e-4, count=count, duration_s=duration,
                             channels={101: SpguChannel(load_ohm=load, sources={1: source})})
+
+
+def configure_with_load(driver: B1500Driver, ch: int, load_ohm: float) -> None:
+    """A buggy body: ``configure_spgu`` of the configured program with ``SER`` ``load_ohm`` on ``ch`` (a lower load
+    raises the open-load level; the guard refuses before any write)."""
+    program = driver._spgu_program
+    assert program is not None and ch in program.channels
+    channels = dict(program.channels)
+    channels[ch] = channels[ch].model_copy(update={"load_ohm": load_ohm})
+    driver.configure_spgu(type(program).model_validate({**program.model_dump(), "channels": channels}))

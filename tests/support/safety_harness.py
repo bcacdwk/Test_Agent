@@ -193,7 +193,7 @@ def acquire(tx: Transaction, hook: HookTransport) -> RawBlock:
     driver.enable([GATE, DRAIN])
     driver.force_v(DRAIN, 0.1, icomp=1e-3)
     hook.fire("configure")
-    driver.staircase_v(SWEEP)
+    driver.staircase(SWEEP)
     tx.mark("configured")
     block = driver.execute_and_read(expected_points=SWEEP.points * WIDTH, timeout_s=5.0)
     tx.mark("read")

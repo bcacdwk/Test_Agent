@@ -36,7 +36,7 @@ from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.support.spgu import fefet_on_spgu
+from tests.support.spgu import configure_with_load, fefet_on_spgu
 
 pytestmark = pytest.mark.spgu
 
@@ -80,7 +80,7 @@ def body(tx: Transaction, h: Harness, *, leave_running: bool = False) -> None:
     """The SPGU body (module docstring); ``leave_running`` starts the 10 s train and returns without waiting."""
     driver = tx.driver
     driver.enable([PGU])
-    driver.configure_pulse(LONG if leave_running else program())
+    driver.configure_spgu(LONG if leave_running else program())
     h.hook.fire("configure")
     driver.apply_pulse_setup()
     driver.start_pulses()
@@ -111,7 +111,7 @@ def interrupt(_h: Harness) -> None:
 def smaller_load(h: Harness) -> None:
     """A buggy body lowers SER to 50 Ohm: the open-load level doubles beyond the envelope."""
     assert h.tx is not None
-    h.tx.driver.set_pulse_load(PGU, 50.0)
+    configure_with_load(h.tx.driver, PGU, 50.0)
 
 
 POSITIONS = ("configure", "after_start", "during_wait", "during_cleanup")

@@ -46,6 +46,7 @@ from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order
 from tests.support.selector_wiring import selector_states
+from tests.support.spgu import configure_with_load
 from tests.support.spgu_pulse import ALWG, CHARGE_PUMPING, PULSE_TRAIN, compile_plan, pulse_harness
 
 pytestmark = pytest.mark.spgu
@@ -116,7 +117,7 @@ def interrupt(_h: Harness) -> None:
 def smaller_load(h: Harness) -> None:
     """A buggy body lowers SER to 50 Ohm: the open-load level doubles beyond the envelope."""
     assert h.tx is not None
-    h.tx.driver.set_pulse_load(PGU, 50.0)
+    configure_with_load(h.tx.driver, PGU, 50.0)
 
 
 C, S, W, X = "configure", "after_start", "during_wait", "cleanup"

@@ -102,7 +102,7 @@ def program_read(tx: Transaction, h: Harness, *, leave_switched: bool = False) -
     h.hook.fire("configure")
     tx.apply_routes([TO_PGU], phase="program")
     driver.enable([PGU])
-    driver.configure_pulse(TRAIN)
+    driver.configure_spgu(TRAIN)
     driver.apply_pulse_setup()
     driver.start_pulses()
     driver.wait_pulses_stopped(timeout_s=0.1, poll_s=0.001, check=tx.check_abort)

@@ -105,6 +105,7 @@ from tests.support.pulse_read import recipes_with_fixture
 from tests.support.safety_harness import PLAN_ID, MemoryRun, assert_cleanup_order, assert_within_envelope
 from tests.support.scenarios import REPO_ROOT, load_scenario, noiseless
 from tests.support.selector_wiring import recorded_station, selector_states
+from tests.support.spgu import configure_with_load
 from tests.support.spgu_pulse import repo_bundle
 from tests.support.wgfmu_harness import assert_lock_windows, relocked_after_library
 
@@ -596,9 +597,9 @@ def buggy_level(h: GlobalHarness) -> None:
         assert limit is not None
         driver.set_cmu_ac(cmus[0], limit.max_vrms * 2 + 0.01)
     elif pgus:
-        program = driver.spgu_program
+        program = driver._spgu_program
         if program is not None and pgus[0] in program.channels:
-            driver.set_pulse_load(pgus[0], 1.0)
+            configure_with_load(driver, pgus[0], 1.0)
         else:
             h.tx.apply_routes([Route(switch="SEL1", output="OUT2", state="pgu")], phase="buggy")
     elif smus:

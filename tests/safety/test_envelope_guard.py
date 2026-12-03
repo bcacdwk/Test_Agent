@@ -33,7 +33,7 @@ def test_buggy_sweep_beyond_the_envelope_is_refused_before_any_write(tmp_path: P
     h = make_harness(tmp_path)
     with pytest.raises(EnvelopeViolation), h.transaction() as tx:
         tx.driver.enable([GATE, DRAIN])
-        tx.driver.staircase_v(StaircaseSetup(channel=GATE, start=0.0, stop=50.0, points=11, icomp=1e-6,
+        tx.driver.staircase(StaircaseSetup(channel=GATE, start=0.0, stop=50.0, points=11, icomp=1e-6,
                                              measure=(DRAIN,)))
     assert_global_invariant(h)
     assert not any(r.mnemonic in {"MM", "WV", "WT", "WM"} for r in h.log)

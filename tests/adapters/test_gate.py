@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import harness, sync_harness
+from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.devtools import gate
 from b1500_test_agent.devtools.skills import index as card_index
 
@@ -368,7 +369,7 @@ def test_regen_rewrites_every_stale_generated_file_and_a_second_run_writes_nothi
                                                                                     tmp_path: Path) -> None:
     root = _clone(pristine, tmp_path)
     stale = [card_index.INDEX_REL, card_index.QUESTIONS_REL,
-             f"{sync_harness.MIRROR_DIR}/b1500-test/SKILL.md", *(t.example for t in harness.TARGETS.values())]
+             f"{sync_harness.MIRROR_DIR}/b1500-test/SKILL.md", *(p.example_config for p in PROFILES.values())]
     for rel in stale:
         path = root / rel
         path.write_text(path.read_text(encoding="utf-8") + "\nhand edit\n", encoding="utf-8")
@@ -381,17 +382,17 @@ def test_regen_rewrites_every_stale_generated_file_and_a_second_run_writes_nothi
     third = gate.regen(root)  # nothing left to write: every repair holds
     assert third.ok and third.changed == [] and gate.format_regen(third).endswith("every generated file up to date")
     assert not planted.exists()
-    for target in harness.TARGETS.values():
-        template = (root / target.template).read_text(encoding="utf-8")
-        assert (root / target.example).read_text(encoding="utf-8") == harness.render(target, template, None)
-        assert not (root / target.output).exists()  # the machine-specific configs are never written
+    for profile in PROFILES.values():
+        template = (root / profile.config_template).read_text(encoding="utf-8")
+        assert (root / profile.example_config).read_text(encoding="utf-8") == harness.render(profile, template, None)
+        assert not (root / profile.generated_config).exists()  # the machine-specific configs are never written
 
 
 def test_the_regen_cli_reports_and_exits_1_on_a_problem(pristine: Path, tmp_path: Path) -> None:
     root = _clone(pristine, tmp_path)
     ok = runner.invoke(app, ["dev", "regen", "--root", str(root)])
     assert ok.exit_code == 0 and ok.output.strip().endswith("regen: every generated file up to date")
-    (root / harness.TARGETS["codex"].template).unlink()
+    (root / PROFILES["codex"].config_template).unlink()
     broken = runner.invoke(app, ["dev", "regen", "--root", str(root)])
     assert broken.exit_code == 1 and "regen harness examples: PROBLEM: config/harness/codex.config.toml: missing" in \
         broken.output

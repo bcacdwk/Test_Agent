@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import harness, sync_harness
-from b1500_test_agent.devtools import coverage, gate
+from b1500_test_agent.devtools import gate
 from b1500_test_agent.devtools.skills import index as card_index
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,8 +103,8 @@ def test_the_checks_run_together_and_print_in_step_order_then_the_tests_one_by_o
     for step in gate.CHECKS:
         header = said.index(f"--- {step.name}: {step.command}")
         assert said[header + 1] == f"output of {step.name}" and said[header + 2].startswith(f"PASS  {step.name}")
-    assert said[0].startswith(f"gate --tier full: {len(FULL)} steps in ") and "8 checks together, then 3 test" in \
-        said[0]
+    assert said[0].startswith(f"gate --tier full: {len(FULL)} steps in ")
+    assert f"{len(gate.CHECKS)} checks together, then 3 test" in said[0]
 
 
 def test_the_core_tier_is_the_quick_checks_and_the_listed_tests() -> None:
@@ -339,25 +339,19 @@ def test_regen_runs_every_generator_in_order_also_after_a_problem(tmp_path: Path
     text = gate.format_regen(report)
     assert "regen a: wrote a.md" in text and "regen b: PROBLEM: ValueError: broken card" in text
     assert "regen c: unchanged (c.md)" in text and text.endswith("regen: PROBLEMS (1 file(s) changed)")
-    assert [name for name, _ in gate.GENERATORS] == ["gen-index", "coverage", "sync-harness", "harness examples"]
+    assert [name for name, _ in gate.GENERATORS] == ["gen-index", "sync-harness", "harness examples"]
 
 
 @pytest.fixture(scope="module")
 def pristine(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The committed files the generators read and write, copied once (no git, no ``config/local/``; of ``tests/``
-    only the test modules, whose test names ``docs/coverage.md`` cites, without ``tests/fixtures/``)."""
+    """The committed files the generators read and write, copied once (no git, no ``config/local/``)."""
     root = tmp_path_factory.mktemp("regen") / "clone"
 
     def ignore(folder: str, names: list[str]) -> set[str]:
         return {n for n in names if n in ("__pycache__", "local") or n.endswith((".pyc", ".lock"))}
 
-    def python_only(folder: str, names: list[str]) -> set[str]:
-        return {n for n in names if n in ("__pycache__", "fixtures") or ((Path(folder) / n).is_file()
-                                                                         and not n.endswith(".py"))}
-
     for rel in (".agents", ".claude", "recipes", "config", "validation", "src/b1500_test_agent", "docs"):
         shutil.copytree(ROOT / rel, root / rel, ignore=ignore)
-    shutil.copytree(ROOT / "tests", root / "tests", ignore=python_only)
     for rel in ("README.md", "AGENTS.md", "CLAUDE.md", ".codex/config.example.toml", ".mcp.example.json"):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
@@ -373,7 +367,7 @@ def _clone(pristine: Path, tmp_path: Path) -> Path:
 def test_regen_rewrites_every_stale_generated_file_and_a_second_run_writes_nothing(pristine: Path,
                                                                                     tmp_path: Path) -> None:
     root = _clone(pristine, tmp_path)
-    stale = [card_index.INDEX_REL, card_index.QUESTIONS_REL, coverage.COVERAGE_REL,
+    stale = [card_index.INDEX_REL, card_index.QUESTIONS_REL,
              f"{sync_harness.MIRROR_DIR}/b1500-test/SKILL.md", *(t.example for t in harness.TARGETS.values())]
     for rel in stale:
         path = root / rel

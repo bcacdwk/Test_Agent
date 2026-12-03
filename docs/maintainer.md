@@ -22,7 +22,8 @@ only when every step passed. On GitHub a gate over its budget (core 75 s, full 4
 never a failure; a newer push to the same branch cancels the older push run (never a tag or manual run).
 
 - **Core**: `ruff check`, recipe-check and the `--check` of gen-index, coverage and sync-harness, then the tests that
-  `tests/core.txt` lists, in parallel.
+  `tests/core.txt` lists for this OS, in parallel: Windows runs the part above the list's `[macos]` line, macOS (any
+  OS but Windows) both parts.
 - **Full**: those checks plus lint-skills, tool-budget, `manual status` and `doctor`, then every simulator, visa-loop
   and fake-ABI test in parallel (without the `wall_clock` and `rehearsal` tests), the `wall_clock` tests alone and the
   bring-up rehearsal serially. Nothing narrows it: a test not listed in `tests/core.txt` still runs here.
@@ -34,6 +35,21 @@ file) only when it reveals more breakage per second than what is there: a safety
 end-to-end path, a check of a platform difference; keep each core test under about 1 s (a named smoke under about
 3 s) and the listed tests at most about 100 s summed (the slowest ten print with every core run). Mark a slow test of
 a file listed whole `@pytest.mark.full`. Drop or move a line when the budget warning shows, rather than adding margin.
+
+**Which OS runs a core test.** Windows, the lab OS, comes first, macOS second (owner, 2026-12-03:
+"没事,优先跑Windows,次要跑macOS.所以,如果哪里跑得快而且一样可以用快的,win跑必要的."). A Windows runner is about 4-5x
+slower per test than macOS, so a test whose result is the same on both OS runs where it is fast, and Windows runs
+what is necessary there. **Windows core = OS-dependent tests + a thin cross-platform smoke**: the lines above
+`[macos]` in `tests/core.txt` hold what the OS can break (file writes and reads with the Windows sharing-violation
+retry, locks, markers and abort files, paths, file names and the state folder, processes, subprocess and console
+encoding, every module importing on this OS, the WGFMU binding over the fake DLL, the guard hook and the harness
+wiring on this OS's paths and git, the visa-loop transports, the CLI) plus one end-to-end simulator run, one consent
+run and the rules core; keep that part at most about 40 s summed locally. Below `[macos]` go the tests that cannot
+differ by OS (the rule and limit tables in full, summaries, planning and catalog, driver and parser, analysis math,
+text and layering checks, the matrices' clean rows): only the macOS core runs them, the full tier runs them on both.
+Every core file that branches on the OS stays above `[macos]` (`tests/adapters/test_ci_workflow.py` checks it). A
+test that waits the real Windows retry budget (`fsio.RETRY_BUDGET_S`, 2 s per read) patches the clock
+(`tests/support/clock.py`) instead, keeping every assertion.
 
 **When to run which.** Iterate with the test files you touch (`uv run pytest -q tests/unit/test_fsio.py`; a path runs
 all its tests, full-marked ones too), then `uv run b1500 dev gate` once before a push. When a change reaches into

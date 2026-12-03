@@ -4,7 +4,8 @@ request and full on a release tag or a manual run; a newer push cancels only a s
 The step lists of both tiers are pinned here (they live once, in ``devtools/gate.py``; every step runs even after an
 earlier one failed: ``tests/adapters/test_gate.py``), with the guards that keep a test from dropping out of both tiers:
 ``tests/core.txt`` names existing files once, the ``full`` marker sits only in files it lists whole, and the serial
-steps collect exactly the files that carry their marker."""
+steps collect exactly the files that carry their marker; the Windows core is the list's every-OS part, which holds every
+listed file that branches on the OS (owner, 2026-12-03: Windows, the lab OS, first)."""
 
 from __future__ import annotations
 
@@ -24,11 +25,14 @@ CHECKS_CORE = [
     "uv run b1500 dev coverage --check",  # docs/coverage.md current, no coverage gap
     "uv run b1500 dev sync-harness --check",
 ]
-GATE_CORE = [
-    *CHECKS_CORE,
-    ('uv run pytest -q -n auto -m "not hardware and not acceptance and not full" --durations=10 <tests/core.txt: '
-     f"{len(gate.core_entries(ROOT))} entries>"),
-]
+
+
+def gate_core(system: gate.CoreSystem) -> list[str]:
+    """The core tier's step commands on ``system``: the same checks, the tests of that OS's part of the list."""
+    return [*CHECKS_CORE, ('uv run pytest -q -n auto -m "not hardware and not acceptance and not full" --durations=10 '
+                           f"<tests/core.txt, {system}: {len(gate.core_entries(ROOT, system))} entries>")]
+
+
 GATE_FULL = [
     *CHECKS_CORE,
     "uv run b1500 dev lint-skills",
@@ -61,12 +65,14 @@ def _test_texts() -> dict[str, str]:
 def test_each_tier_runs_exactly_its_steps_in_order() -> None:
     """Core: the five quick checks, then the listed tests; full: every check first (a failing check shows within
     seconds), then the three test steps."""
-    core, full = (gate.steps(tier, ROOT) for tier in ("core", "full"))
-    assert [step.command for step in core] == GATE_CORE
+    full = gate.steps("full", ROOT)
     assert [step.command for step in full] == GATE_FULL
+    for system in gate.CORE_SYSTEMS:
+        core = gate.steps("core", ROOT, system)
+        assert [step.command for step in core] == gate_core(system)
+        assert core[-1].argv[-core[-1].listed:] == gate.core_entries(ROOT, system)  # the entries go to pytest
     for steps in (core, full):
         assert len({step.name for step in steps}) == len(steps)
-    assert core[-1].argv[-core[-1].listed:] == gate.core_entries(ROOT)  # the entries go to pytest, not the label
     assert gate.CHECKS[:len(gate.CORE_CHECKS)] == gate.CORE_CHECKS
 
 
@@ -152,7 +158,7 @@ def test_the_core_list_names_existing_tests_once_and_the_full_marker_only_listed
     exits 4), no node id sits in a file that is also listed whole; every file whose tests carry the ``full`` marker is
     listed whole (the marker only narrows the core, so elsewhere it would mean nothing). The core marker selection is
     the gate's selection minus ``full``, and the full tier never filters on ``full``."""
-    entries = gate.core_entries(ROOT)
+    entries = gate.core_entries(ROOT, "macos")  # both parts
     assert len(entries) == len(set(entries)) and entries
     files = [entry.split("::")[0] for entry in entries]
     for path in files:
@@ -175,3 +181,26 @@ def test_xdist_is_in_the_dev_group() -> None:
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert "pytest-xdist" in pyproject["dependency-groups"]["dev"]
     assert 'name = "pytest-xdist"' in (ROOT / "uv.lock").read_text(encoding="utf-8")
+
+
+def test_the_windows_core_is_the_every_os_part_and_holds_every_os_dependent_core_file() -> None:
+    """The Windows core runs the entries above ``[macos]``; the macOS core runs those and the rest. A listed test file
+    that branches on the OS never sits in the macOS-only part, and the OS-dependent groups the owner's rule names keep
+    their files in the Windows core (files and retries, processes and console, the WGFMU binding, the hook, the
+    instrument transports, the CLI). The needles are built so this file does not match them."""
+    every, macos_only = gate.core_parts(ROOT)
+    assert gate.core_entries(ROOT, "windows") == every and gate.core_entries(ROOT, "macos") == every + macos_only
+    assert every and macos_only and not set(every) & set(macos_only)
+    branches = re.compile("|".join(re.escape(n) for n in ("sys." + "platform", "os." + "name", "_WIN" + "DOWS",
+                                                         '"win' + '32"')))
+    for entry in macos_only:
+        path = ROOT / entry.split("::")[0]
+        for file in sorted(path.rglob("test_*.py")) if path.is_dir() else [path]:
+            text = file.read_text(encoding="utf-8")
+            assert not branches.search(text), f"{entry} branches on the OS: list it above [macos]"
+    for essential in ("tests/unit/test_fsio.py", "tests/unit/test_windows_shared_reads.py", "tests/unit/test_paths.py",
+                      "tests/adapters/test_subprocess_utf8.py", "tests/adapters/test_windows_readiness.py",
+                      "tests/wgfmu_abi", "tests/adapters/test_guard_hook.py", "tests/visa_loop/test_transport.py",
+                      "tests/safety/test_fail_closed_exit.py"):
+        assert essential in every, essential
+    assert any(entry.startswith("tests/adapters/test_cli_commands.py::") for entry in every)

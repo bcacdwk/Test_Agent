@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 import yaml
 
+from b1500_test_agent import fsio
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import CleanupReport, CleanupStep, FaultRecord
 from b1500_test_agent.models.sim import IgnoreDz
@@ -46,6 +47,7 @@ from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.base import TransportError, state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
+from tests.support.clock import FakeClock
 from tests.support.safety_harness import (
     DRAIN,
     GATE,
@@ -78,6 +80,17 @@ def fault_json_unwritable(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[
     """``fault.json`` cannot be published (``block_publishing``: every ``os.replace``/``os.rename``/``os.link`` onto
     that name raises ``PermissionError``). Call the returned function with ``False`` to make the disk work again."""
     yield block_publishing(monkeypatch)
+
+
+@pytest.fixture
+def retry_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Virtual time for ``fsio``'s Windows retry. Opening a folder for reading raises ``PermissionError`` on Windows,
+    which ``fsio`` retries for ``RETRY_BUDGET_S`` (2 s of real waiting per read, 6-8 s per test on CI 47113832539);
+    with this clock every attempt still opens the folder, but the pauses between them take no time. POSIX raises
+    ``IsADirectoryError`` at once and never waits."""
+    clock = FakeClock()
+    monkeypatch.setattr(fsio, "time", clock)
+    return clock
 
 
 def sources(state_dir: Path) -> int:
@@ -396,7 +409,8 @@ def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_
 
 
 @pytest.mark.parametrize("content", [b'{"id": "\xff"}', None], ids=["not-utf8", "unreadable"])
-def test_an_abort_file_that_cannot_be_read_is_one_request_for_one_run(tmp_path: Path, content: bytes | None) -> None:
+def test_an_abort_file_that_cannot_be_read_is_one_request_for_one_run(tmp_path: Path, content: bytes | None,
+                                                                      retry_clock: FakeClock) -> None:
     file = AbortFile(tmp_path, "SIM::nmos_basic")
     running = AbortWatch(file, run_id="S20261127T000000Z-0001")  # started before the file was written
     if content is None:
@@ -409,7 +423,7 @@ def test_an_abort_file_that_cannot_be_read_is_one_request_for_one_run(tmp_path: 
     assert running.pending() is not None and later.pending() is None  # a later run ignores it
 
 
-def test_unreadable_fault_json_and_marker_fail_closed(tmp_path: Path) -> None:
+def test_unreadable_fault_json_and_marker_fail_closed(tmp_path: Path, retry_clock: FakeClock) -> None:
     h = make_harness(tmp_path)
     (tmp_path / "fault.json").mkdir()
     record = h.session.fault_latch.get()

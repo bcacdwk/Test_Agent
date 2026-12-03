@@ -1,14 +1,76 @@
 # Core tier: what CI runs on every push and pull request (`uv run b1500 dev gate`, devtools/gate.py), on macOS and
-# Windows. Budget (owner decision OD30-11): the whole CI job about 100 s or less per OS, so the tests here sum to at
-# most ~100 s locally and none takes more than ~3 s. Core = the fastest, most important and most revealing tests that
-# fit; nothing is here because it must be. A test not listed runs only in the full tier (release tag, manual CI run,
-# `uv run b1500 dev gate --tier full`); `@pytest.mark.full` keeps a slow test of a file listed whole out of the core.
+# Windows. Budget (owner decision OD30-11): the whole CI job about 100 s or less per OS. Core = the fastest, most
+# important and most revealing tests that fit; nothing is here because it must be. A test not listed runs only in the
+# full tier (release tag, manual CI run, `uv run b1500 dev gate --tier full`); `@pytest.mark.full` keeps a slow test
+# of a file listed whole out of the core.
+#
+# Two parts, one list (owner, 2026-12-03: Windows, the lab OS, first; "如果哪里跑得快而且一样可以用快的,win跑必要的"):
+# - the lines above `[macos]` run on every OS: what the OS can break (files and their Windows retries, locks and
+#   markers, paths and the state folder, processes and console encoding, the WGFMU binding, the guard hook and the
+#   harness wiring on this OS's paths, the instrument transports, the CLI) plus a thin cross-platform smoke. This is
+#   the whole Windows core: keep it at most ~40 s summed locally (a Windows runner is ~4-5x slower per test).
+# - the lines below `[macos]` run only in the macOS core (any OS but Windows): tests whose result cannot differ by OS
+#   (rule and limit tables, summaries, planning, driver and parser, analysis, text and layering checks), run where
+#   they are fast. Both parts together sum to at most ~100 s locally, no test above ~3 s.
+# A file split across the parts names its tests one by one (a file listed whole has no node-id line).
 # One path or pytest node id per line, run as `pytest -n auto -m "not hardware and not acceptance and not full" <these>`.
 
+# == Every OS (the Windows core) ==
+# Files: atomic writes, Windows sharing-violation retries, paths and the state folder, run folders, append locks
+tests/unit/test_fsio.py
+tests/unit/test_windows_shared_reads.py
+tests/unit/test_paths.py
+tests/unit/test_state_location.py
+tests/unit/test_archive_store.py
+tests/unit/test_archive_runfiles.py
+tests/integration/test_archive_robustness.py::test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line
+tests/integration/test_archive_robustness.py::test_the_index_duplicate_check_runs_under_the_append_lock
+# Locks, the fault latch, in-flight markers and abort files, across threads and processes
+tests/safety/test_fault_latch.py
+tests/unit/test_session.py
+tests/unit/test_session_async.py
+tests/unit/test_abort_identity.py
+tests/safety/test_fail_closed_exit.py
+tests/safety/test_recovery_and_lock.py::test_recovery_marker_in_process
+tests/safety/test_recovery_and_lock.py::test_two_processes_contend_for_the_lock
+tests/safety/test_recovery_and_lock.py::test_lock_of_a_dead_process_is_released_by_the_os
+tests/safety/test_inflight_per_resource.py::test_marker_path_follows_the_lock_slug
+tests/safety/test_inflight_per_resource.py::test_names_resource_and_the_crashed_chain
+tests/safety/test_inflight_per_resource.py::test_an_unverified_recovery_puts_the_whole_chain_back
+tests/safety/test_inflight_per_resource.py::test_own_and_legacy_markers_of_one_resource_are_recovered_together
+tests/safety/test_inflight_per_resource.py::test_r3_another_resource_never_recovers_finalizes_or_removes_a_live_marker
+tests/adapters/test_update_idle.py::test_a_held_lock_stops_the_update
+# Processes, console code pages, every module imported on this OS, the WGFMU binding (ctypes over the fake DLL)
+tests/adapters/test_subprocess_utf8.py
+tests/adapters/test_windows_readiness.py
+tests/wgfmu_abi
+# The guard hook (one process per call), its integrity against git (line ends, isolation), the harness wiring
+tests/adapters/test_guard_hook.py
+tests/adapters/test_hook_integrity.py::test_a_committed_clone_passes
+tests/adapters/test_hook_integrity.py::test_line_ends_alone_are_no_change
+tests/adapters/test_hook_integrity.py::test_the_settings_run_the_hook_isolated_so_a_shadow_module_cannot_open_it
+tests/adapters/test_hook_integrity.py::test_doctor_lists_changed_and_untracked_clone_files
+tests/adapters/test_harness.py::test_init_renders_both_configs_and_check_passes
+tests/adapters/test_harness.py::test_cli_harness_init_and_check
+tests/adapters/test_harness.py::test_doctor_harness_check
+# Instrument transports (visa-loop: the real VisaTransport and WgfmuDll, cleanup verified) and the CLI
+tests/visa_loop/test_transport.py
+tests/visa_loop/test_faults_visa.py
+tests/visa_loop/test_recipes.py::test_v1_recipe_completes_on_backend_visa_with_cleanup_verified[mosfet.idvg]
+tests/visa_loop/test_wgfmu_waveform_visa.py::test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified[wgfmu.dc_spot]
+tests/adapters/test_cli_commands.py::test_status
+tests/adapters/test_cli_commands.py::test_help_lists_every_command
+tests/adapters/test_cli_commands.py::test_shutdown_fault_clear_and_lock_status
+# Thin cross-platform smoke: one end-to-end simulator run, one consent run, the rules core
+tests/adapters/test_cli_commands.py::test_run_ok_plan
+tests/integration/test_consent_binding.py::test_plan_b_never_runs_on_the_summary_of_plan_a
+tests/unit/test_rules_engine.py
+
+[macos]
+# == macOS only: results that cannot differ by OS ==
 # Safety: rules and tiers (every rule row, both rule tables)
 tests/unit/test_rules_builtin.py
 tests/unit/test_rules_v2.py
-tests/unit/test_rules_engine.py
 tests/unit/test_rules_route_alias.py
 tests/unit/test_tiers.py
 tests/unit/test_tiers_v2.py
@@ -28,31 +90,17 @@ tests/unit/test_plan_summary.py
 tests/unit/test_plan_summary_v2.py
 tests/unit/test_summary_flags.py
 tests/unit/test_stress_summary.py
-tests/integration/test_consent_binding.py::test_plan_b_never_runs_on_the_summary_of_plan_a
 tests/integration/test_executor_refusals.py::test_blocked_plan_is_refused_with_or_without_summary
 tests/integration/test_executor_refusals.py::test_needs_confirmation_via_run_plan_is_refused_without_io
 tests/integration/test_executor_refusals.py::test_ok_plan_accepts_the_right_echo_and_refuses_a_wrong_one
 tests/integration/test_executor_refusals.py::test_latched_fault_blocks_validation_and_runs
 tests/integration/test_admission_checks.py::test_a_plan_validated_on_the_simulator_never_runs_on_hardware
-# Safety: cleanup, fault latch, abort, recovery, locks
-tests/safety/test_fault_latch.py
+# Safety: cleanup, fault latch, abort, recovery
 tests/unit/test_cleanup_cmu.py
 tests/unit/test_cleanup_spgu.py
 tests/unit/test_cmu_zero_always.py
-tests/unit/test_session.py
-tests/unit/test_session_async.py
 tests/unit/test_positive_control.py
-tests/unit/test_abort_identity.py
-tests/safety/test_fail_closed_exit.py
 tests/safety/test_bus_locked.py::test_another_client_taking_the_bus_mid_transaction_refuses_only_the_next_one
-tests/safety/test_recovery_and_lock.py::test_recovery_marker_in_process
-tests/safety/test_recovery_and_lock.py::test_two_processes_contend_for_the_lock
-tests/safety/test_recovery_and_lock.py::test_lock_of_a_dead_process_is_released_by_the_os
-tests/safety/test_inflight_per_resource.py::test_marker_path_follows_the_lock_slug
-tests/safety/test_inflight_per_resource.py::test_names_resource_and_the_crashed_chain
-tests/safety/test_inflight_per_resource.py::test_an_unverified_recovery_puts_the_whole_chain_back
-tests/safety/test_inflight_per_resource.py::test_own_and_legacy_markers_of_one_resource_are_recovered_together
-tests/safety/test_inflight_per_resource.py::test_r3_another_resource_never_recovers_finalizes_or_removes_a_live_marker
 tests/integration/test_shutdown_paths.py::test_a_clear_whose_shutdown_ran_no_cleanup_is_refused
 tests/integration/test_shutdown_paths.py::test_a_latch_set_between_the_shutdown_and_the_clear_survives
 tests/integration/test_async_cancel.py::test_safe_shutdown_cancels_the_running_run_then_runs_the_full_cleanup
@@ -65,11 +113,26 @@ tests/safety/test_global_matrix.py::test_global_invariant_v2[staircase-errx-exec
 tests/safety/test_global_matrix.py::test_global_invariant_v2[cmu_measure-keyboard_interrupt-execute]
 tests/safety/test_global_matrix.py::test_global_invariant_v2[stress_wgfmu-cleanup_failure-cleanup]
 tests/safety/test_global_matrix.py::test_global_invariant_v2[stress_wgfmu-abort_request-execute]
-# Safety: hook, human-only commands, permission files, the ten tools
-tests/adapters/test_guard_hook.py
-tests/adapters/test_hook_integrity.py
+# Safety: hook integrity and harness permission checks, human-only commands, the ten tools
+tests/adapters/test_hook_integrity.py::test_a_planted_file_beside_the_hook_fails_the_check
+tests/adapters/test_hook_integrity.py::test_a_bytecode_folder_beside_the_hook_fails_the_check
+tests/adapters/test_hook_integrity.py::test_a_changed_hook_fails_the_check
+tests/adapters/test_hook_integrity.py::test_without_a_commit_the_hook_cannot_be_verified
+tests/adapters/test_hook_integrity.py::test_doctor_without_git_history_warns_on_the_lab_station
 tests/adapters/test_harness_permissions.py
-tests/adapters/test_harness.py
+tests/adapters/test_harness.py::test_committed_harness_files_are_wired_and_examples_match_templates
+tests/adapters/test_harness.py::test_examples_carry_the_placeholder_not_a_local_path
+tests/adapters/test_harness.py::test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules
+tests/adapters/test_harness.py::test_settings_check_detects_weakening
+tests/adapters/test_harness.py::test_rules_check_detects_a_missing_or_weakened_rule
+tests/adapters/test_harness.py::test_rule_patterns_expand_their_alternatives
+tests/adapters/test_harness.py::test_codex_parses_and_applies_the_rules
+tests/adapters/test_harness.py::test_rendered_paths_survive_toml_and_json
+tests/adapters/test_harness.py::test_rendered_codex_config_has_the_per_tool_approval_modes
+tests/adapters/test_harness.py::test_check_fails_on_drift_and_on_missing_generated_configs
+tests/adapters/test_harness.py::test_check_fails_when_a_template_changes_without_the_example
+tests/adapters/test_harness.py::test_init_keeps_a_foreign_config_unless_forced
+tests/adapters/test_harness.py::test_example_rewrite_only_on_request
 tests/adapters/test_mcp_server.py::test_exactly_the_ten_tools_and_no_raw_flex
 tests/adapters/test_mcp_server.py::test_schema_valid_outputs_for_every_tool
 tests/adapters/test_mcp_server.py::test_requires_user_interaction_follows_the_policy
@@ -85,41 +148,20 @@ tests/skills/test_agent_instructions.py
 tests/acceptance/test_runner.py::test_no_command_ever_uses_a_bypass_mode
 tests/acceptance/test_runner.py::test_every_claude_turn_pins_the_validated_permission_mode
 tests/acceptance/test_runner.py::test_environment_is_cleaned
-# Windows and platform
-tests/unit/test_fsio.py
-tests/unit/test_windows_shared_reads.py
-tests/unit/test_paths.py
-tests/unit/test_state_location.py
-tests/adapters/test_subprocess_utf8.py
-tests/adapters/test_windows_readiness.py
-tests/wgfmu_abi
-tests/integration/test_archive_robustness.py::test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line
-tests/integration/test_archive_robustness.py::test_the_index_duplicate_check_runs_under_the_append_lock
-tests/visa_loop/test_transport.py
 # One smoke per end-to-end path (sim kinds: the global matrix's clean runs above)
-tests/visa_loop/test_faults_visa.py
 tests/visa_loop/test_positive_control.py::test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault
 tests/visa_loop/test_rsu_from_smu_visa.py::test_the_guard_stops_a_body_beyond_the_input_over_visa
-tests/visa_loop/test_recipes.py::test_v1_recipe_completes_on_backend_visa_with_cleanup_verified[mosfet.idvg]
-tests/visa_loop/test_wgfmu_waveform_visa.py::test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified[wgfmu.dc_spot]
 tests/visa_loop/test_cmu_visa.py
 tests/visa_loop/test_cmu_correction_visa.py::test_correction_recipe_runs_confirmed_on_backend_visa[cmu.correction_load]
 tests/visa_loop/test_spgu_visa.py
 tests/visa_loop/test_spgu_pulse_visa.py::test_pulse_recipe_runs_confirmed_on_backend_visa[spgu.pulse_train]
-tests/adapters/test_cli_commands.py::test_status
-tests/adapters/test_cli_commands.py::test_help_lists_every_command
-tests/adapters/test_cli_commands.py::test_run_ok_plan
-tests/adapters/test_cli_commands.py::test_shutdown_fault_clear_and_lock_status
 tests/adapters/test_cli_bringup.py::test_next_prints_d1_on_the_simulator
 tests/adapters/test_cli_bringup.py::test_record_refuses_a_simulator_station_even_without_runs
 tests/adapters/test_cli_bringup.py::test_usage_errors
 tests/adapters/test_cli_bringup.py::test_bringup_commands_stay_cli_only
 tests/adapters/test_update_idle.py::test_the_guard_comes_first
-tests/adapters/test_update_idle.py::test_a_held_lock_stops_the_update
 tests/adapters/test_update_idle.py::test_a_latched_fault_stops_the_update
 tests/adapters/test_update_idle.py::test_an_inflight_marker_stops_the_update
-tests/unit/test_archive_store.py
-tests/unit/test_archive_runfiles.py
 tests/unit/test_analysis_transfer.py
 tests/unit/test_analysis_quality.py
 tests/sim/test_scenarios.py

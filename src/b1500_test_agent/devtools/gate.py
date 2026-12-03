@@ -7,10 +7,13 @@ refresh of every generated file.
 core job about 100 s or less per OS, the full job under 60 min).
 
 - **core** (the default): ``ruff check``, ``dev recipe-check``, ``dev gen-index --check``, ``dev coverage --check``
-  and ``dev sync-harness --check`` (``CORE_CHECKS``), then the tests that ``tests/core.txt`` lists, in parallel
-  (``-n auto``), without the ``full``-marked ones (``CORE_SELECTION``). The list is opt-in: the fastest, most
+  and ``dev sync-harness --check`` (``CORE_CHECKS``), then the tests that ``tests/core.txt`` lists for this OS, in
+  parallel (``-n auto``), without the ``full``-marked ones (``CORE_SELECTION``). The list is opt-in: the fastest, most
   important and most revealing tests within the budget, nothing in it because it must be; a test not listed runs in
-  the full tier only, and ``@pytest.mark.full`` keeps a slow test of a listed file out of the core.
+  the full tier only, and ``@pytest.mark.full`` keeps a slow test of a listed file out of the core. The list has two
+  parts (``core_parts``; owner, 2026-12-03: Windows, the lab OS, first): the entries above its ``[macos]`` line run on
+  every OS (what the OS can break, and a thin cross-platform smoke: the whole Windows core), the entries below it only
+  in the macOS core (``CoreSystem`` "macos": any OS but Windows), because their result cannot differ by OS.
 - **full**: every check (``CHECKS``: the core checks, ``dev lint-skills``, ``dev tool-budget``, ``manual status``
   (``manual build --check`` needs the PDFs) and ``doctor``), then every simulator, visa-loop and fake-ABI test in
   parallel without the ``wall_clock`` and ``rehearsal`` tests, the ``wall_clock`` tests alone (they assert wall-clock
@@ -41,6 +44,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -63,7 +67,14 @@ PARALLEL_SELECTION: Final = f"{GATE_SELECTION} and not wall_clock and not rehear
 CORE_SELECTION: Final = f"{GATE_SELECTION} and not full"
 """The core test step: the listed tests without the slow ones of a listed file (``@pytest.mark.full``)."""
 CORE_LIST: Final = "tests/core.txt"
-"""The core tier's tests: one path or pytest node id per line, ``#`` comments (``core_entries``)."""
+"""The core tier's tests: one path or pytest node id per line, ``#`` comments, one ``MACOS_PART`` line
+(``core_parts``)."""
+CoreSystem = Literal["windows", "macos"]
+"""Whose core a gate runs: ``windows`` (the every-OS part of the list) or ``macos`` (any other OS: both parts)."""
+CORE_SYSTEMS: Final[tuple[CoreSystem, ...]] = ("windows", "macos")
+MACOS_PART: Final = "[macos]"
+"""The line of ``tests/core.txt`` after which the entries run only in the macOS core: tests whose result cannot
+differ by OS, run where they are fast (the Windows runner is ~4-5x slower per test)."""
 WALL_CLOCK_FILES: Final = (
     "tests/adapters/test_async_mcp.py", "tests/integration/test_async_runs.py",
     "tests/integration/test_recipes_nvm_schedules.py", "tests/integration/test_recipes_pund.py",
@@ -95,13 +106,15 @@ class Step:
     name: str
     argv: tuple[str, ...]
     listed: int = 0
+    system: str = ""
+    """The OS whose part of ``tests/core.txt`` the listed entries are (``CoreSystem``)."""
 
     @property
     def command(self) -> str:
         """The command as typed in a shell (a word with a space in double quotes), the list entries named by count."""
         shown = self.argv[:len(self.argv) - self.listed]
         text = " ".join(f'"{word}"' if " " in word else word for word in shown)
-        return f"{text} <{CORE_LIST}: {self.listed} entries>" if self.listed else text
+        return f"{text} <{CORE_LIST}, {self.system}: {self.listed} entries>" if self.listed else text
 
 
 def _uv_run(*words: str) -> tuple[str, ...]:
@@ -136,30 +149,58 @@ class GateRefused(RuntimeError):
     """The gate cannot start (``uv`` is not on ``PATH``, ``tests/core.txt`` cannot be read)."""
 
 
-def core_entries(root: Path) -> tuple[str, ...]:
-    """The entries of ``tests/core.txt`` in ``root``: every line that is neither blank nor a ``#`` comment (an empty
-    list is refused: pytest without paths would run the whole tree)."""
+def this_system(platform: str = sys.platform) -> CoreSystem:
+    """The core this OS runs: ``windows`` on Windows, ``macos`` on every other OS."""
+    return "windows" if platform == "win32" else "macos"
+
+
+def core_parts(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The two parts of ``tests/core.txt`` in ``root``: the entries above its ``[macos]`` line (every OS runs them)
+    and those below it (only the macOS core); an entry is a line that is neither blank nor a ``#`` comment. Refused:
+    another ``[...]`` line or a second ``[macos]`` (a typo would move tests silently), and no entry above
+    ``[macos]`` (pytest without paths would run the whole tree)."""
     try:
         text = (root / CORE_LIST).read_text(encoding="utf-8")
     except OSError as exc:
         raise GateRefused(f"{CORE_LIST} cannot be read ({exc}): it lists the tests of the core tier") from exc
-    entries = tuple(line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
-    if not entries:
-        raise GateRefused(f"{CORE_LIST} lists no test: the core tier would run the whole tree")
-    return entries
+    every: list[str] = []
+    macos: list[str] = []
+    part = every
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            if line != MACOS_PART or part is macos:
+                raise GateRefused(f"{CORE_LIST}: unexpected line {line!r}, the list has one {MACOS_PART} line")
+            part = macos
+            continue
+        part.append(line)
+    if not every:
+        raise GateRefused(f"{CORE_LIST} lists no test above {MACOS_PART}: the Windows core would run the whole tree")
+    return tuple(every), tuple(macos)
 
 
-def core_test_step(root: Path) -> Step:
-    """The core tier's test step over the entries of ``tests/core.txt``."""
-    entries = core_entries(root)
+def core_entries(root: Path, system: CoreSystem | None = None) -> tuple[str, ...]:
+    """The entries of ``tests/core.txt`` that ``system`` (default: this OS) runs: Windows the every-OS part, macOS
+    both parts."""
+    every, macos = core_parts(root)
+    return every if (system or this_system()) == "windows" else (*every, *macos)
+
+
+def core_test_step(root: Path, system: CoreSystem | None = None) -> Step:
+    """The core tier's test step over the entries of ``tests/core.txt`` that ``system`` (default: this OS) runs."""
+    system = system or this_system()
+    entries = core_entries(root, system)
     return Step("core tests", _uv_run("pytest", "-q", "-n", "auto", "-m", CORE_SELECTION, "--durations=10", *entries),
-                listed=len(entries))
+                listed=len(entries), system=system)
 
 
-def steps(tier: Tier, root: Path) -> tuple[Step, ...]:
-    """The steps of ``tier`` in order: its checks (run together), then its test steps (one after another)."""
+def steps(tier: Tier, root: Path, system: CoreSystem | None = None) -> tuple[Step, ...]:
+    """The steps of ``tier`` in order: its checks (run together), then its test steps (one after another); the core
+    tests are those of ``system`` (default: this OS)."""
     if tier == "core":
-        return (*CORE_CHECKS, core_test_step(root))
+        return (*CORE_CHECKS, core_test_step(root, system))
     if tier == "full":
         return (*CHECKS, *FULL_TESTS)
     raise ValueError(f"unknown gate tier {tier!r}: one of {', '.join(TIERS)}")
@@ -313,12 +354,13 @@ def _run_together(checks: Sequence[Step], run: StepRunner, root: Path,
 
 
 def run_gate(repo_root: Path, run: StepRunner, say: Callable[[str], None], *, tier: Tier = "core",
-             environ: Mapping[str, str] | None = None, clock: Callable[[], float] = time.monotonic) -> GateReport:
-    """Run every step of ``steps(tier)`` in ``repo_root``: the checks together, then each test step after the last
-    one whatever its result; ``say`` prints this command's own lines (``GateRefused`` when ``tests/core.txt`` cannot
-    be read)."""
+             environ: Mapping[str, str] | None = None, clock: Callable[[], float] = time.monotonic,
+             system: CoreSystem | None = None) -> GateReport:
+    """Run every step of ``steps(tier, system)`` in ``repo_root`` (``system`` default: this OS): the checks together,
+    then each test step after the last one whatever its result; ``say`` prints this command's own lines
+    (``GateRefused`` when ``tests/core.txt`` cannot be read)."""
     github = (environ or {}).get(GITHUB_ENV) == "true"
-    plan = steps(tier, repo_root)
+    plan = steps(tier, repo_root, system)
     checks = [step for step in plan if step in CHECKS]
     tests = [step for step in plan if step not in CHECKS]
     report = GateReport(tier=tier, ok=True, seconds=0.0, total=len(plan))

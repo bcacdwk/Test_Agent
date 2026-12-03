@@ -88,7 +88,8 @@ uv run b1500 analyze RUN_ID vth_linear_extrapolation                    # Vth, d
 
 The developer gate is one command in two tiers, and CI runs the same command on macOS and Windows, one PASS/FAIL
 line per step. `uv run b1500 dev gate` (core, what CI runs on every push, about 100 s per CI job): ruff, the recipe
-check, the checks of the generated files and the most revealing tests, listed in `tests/core.txt`.
+check, the checks of the generated files and the most revealing tests, listed in `tests/core.txt` (Windows runs its
+OS-dependent part and a thin smoke, macOS all of it).
 `uv run b1500 dev gate --tier full` (what CI runs on a release tag or a manual run): every simulator, visa-loop and
 fake-ABI test, the skill lint, the tool budget, the manual corpus and `doctor` as well. `uv run b1500 dev regen`
 refreshes every generated file.

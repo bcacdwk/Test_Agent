@@ -1,5 +1,6 @@
 # The gate on the development OS (macOS) and the lab OS (Windows), in two tiers (owner decision OD30-11):
-# - core on every branch push and pull request: the quick checks and the tests of tests/core.txt (job ~100 s per OS);
+# - core on every branch push and pull request: the quick checks and the tests of tests/core.txt (job ~100 s per OS;
+#   Windows runs the list's every-OS part, what the OS can break and a thin smoke, macOS the whole list);
 # - full on a release tag (v*) and a manual run (Run workflow): every check and every test (job < 60 min per OS).
 # Simulator, visa-loop and fake-ABI only: hardware and harness-acceptance tests never run here. The steps of each
 # tier are written once, in src/b1500_test_agent/devtools/gate.py: `uv run b1500 dev gate --tier <tier>` runs every

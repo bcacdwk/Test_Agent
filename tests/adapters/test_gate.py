@@ -6,7 +6,8 @@ decision OD30-11).
   Actions each step is a log group, a failed step an error annotation and a gate over its tier's budget a warning;
   Ctrl-C stops the running children and the remaining steps (exit 130), a step that cannot start fails, the command
   refuses without ``uv`` or ``tests/core.txt`` (exit 2); the default tier is core, ``--tier full`` the whole gate;
-- the core test step runs the entries of ``tests/core.txt`` (comments and blank lines skipped);
+- the core test step runs the entries of ``tests/core.txt`` (comments and blank lines skipped) that this OS runs:
+  Windows the part above the ``[macos]`` line, every other OS both parts (a stray section line is refused);
 - regen runs every generator in dependency order, each also after another failed; on a copy of the clone it
   rewrites each stale generated file and a second run writes nothing.
 """
@@ -126,7 +127,8 @@ def test_the_core_tier_is_the_quick_checks_and_the_listed_tests() -> None:
     assert tests.argv[:-tests.listed] == ("uv", "run", "pytest", "-q", "-n", "auto", "-m", gate.CORE_SELECTION,
                                           "--durations=10")
     assert tests.argv[-tests.listed:] == gate.core_entries(ROOT)
-    assert tests.command.endswith(f"<tests/core.txt: {tests.listed} entries>") and "tests/unit" not in tests.command
+    assert tests.command.endswith(f"<tests/core.txt, {gate.this_system()}: {tests.listed} entries>")
+    assert "tests/unit" not in tests.command
     assert said[-1].splitlines()[-1].startswith(f"gate: PASS ({len(CORE)} passed, 0 failed;")
     assert gate.exit_code(report) == 0
 
@@ -135,9 +137,10 @@ def test_the_core_list_skips_comments_and_blank_lines_and_must_exist(tmp_path: P
     (tmp_path / "tests").mkdir()
     (tmp_path / gate.CORE_LIST).write_text("# a comment\n\ntests/unit/test_a.py\n  # indented comment\n"
                                            "tests/unit/test_b.py::test_c[x y]  \n", encoding="utf-8")
-    assert gate.core_entries(tmp_path) == ("tests/unit/test_a.py", "tests/unit/test_b.py::test_c[x y]")
-    step = gate.core_test_step(tmp_path)
-    assert step.listed == 2 and step.command.endswith("--durations=10 <tests/core.txt: 2 entries>")
+    for system in gate.CORE_SYSTEMS:  # no [macos] line: every entry runs on every OS
+        assert gate.core_entries(tmp_path, system) == ("tests/unit/test_a.py", "tests/unit/test_b.py::test_c[x y]")
+    step = gate.core_test_step(tmp_path, "windows")
+    assert step.listed == 2 and step.command.endswith("--durations=10 <tests/core.txt, windows: 2 entries>")
     (tmp_path / gate.CORE_LIST).write_text("# only a comment\n\n", encoding="utf-8")
     with pytest.raises(gate.GateRefused, match="lists no test"):
         gate.core_entries(tmp_path)
@@ -147,6 +150,31 @@ def test_the_core_list_skips_comments_and_blank_lines_and_must_exist(tmp_path: P
     assert _names(gate.steps("full", tmp_path)) == _names(FULL)  # the full tier does not read the list
     with pytest.raises(ValueError, match="unknown gate tier"):
         gate.steps("quick", tmp_path)  # type: ignore[arg-type]
+
+
+def test_windows_runs_the_part_above_the_macos_line_and_every_other_os_both(tmp_path: Path) -> None:
+    """Owner, 2026-12-03 (Windows, the lab OS, first): what the OS can break runs everywhere, a result that cannot
+    differ by OS only in the macOS core, where it is fast."""
+    (tmp_path / "tests").mkdir()
+    core = tmp_path / gate.CORE_LIST
+    core.write_text("tests/unit/test_fsio.py\n# a comment\n\n[macos]\n# pure logic\ntests/unit/test_rules.py\n"
+                    "tests/unit/test_parser.py::test_x\n", encoding="utf-8")
+    every, macos = ("tests/unit/test_fsio.py",), ("tests/unit/test_rules.py", "tests/unit/test_parser.py::test_x")
+    assert gate.core_parts(tmp_path) == (every, macos)
+    assert gate.core_entries(tmp_path, "windows") == every and gate.core_entries(tmp_path, "macos") == every + macos
+    for system, entries in (("windows", every), ("macos", every + macos)):
+        tests = gate.steps("core", tmp_path, system)[-1]
+        assert tests.argv[-tests.listed:] == entries and tests.system == system
+        assert tests.command.endswith(f"--durations=10 <tests/core.txt, {system}: {len(entries)} entries>")
+    assert (gate.this_system("win32"), gate.this_system("darwin"), gate.this_system("linux")) == (
+        "windows", "macos", "macos")
+    assert gate.core_entries(tmp_path) == gate.core_entries(tmp_path, gate.this_system())  # default: this OS
+    for text, why in (("tests/a.py\n[macos]\ntests/b.py\n[macos]\ntests/c.py\n", "unexpected line '\\[macos\\]'"),
+                      ("tests/a.py\n[windows]\ntests/b.py\n", "unexpected line '\\[windows\\]'"),
+                      ("[macos]\ntests/b.py\n", "lists no test above \\[macos\\]")):
+        core.write_text(text, encoding="utf-8")
+        with pytest.raises(gate.GateRefused, match=why):
+            gate.core_parts(tmp_path)
 
 
 def test_on_github_actions_each_step_is_a_log_group_and_a_failure_an_annotation() -> None:

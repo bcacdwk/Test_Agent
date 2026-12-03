@@ -34,7 +34,8 @@ your shell reaches a test, `unit/test_clean_env.py`; hardware tests keep theirs)
 | `smu`, `cmu`, `spgu`, `wgfmu`, `manuals` | one family: `uv run pytest -q -m wgfmu` |
 
 **Gate selections** (`src/b1500_test_agent/devtools/gate.py`, what CI runs). Core (every push): the entries of
-`core.txt` with `-m "not hardware and not acceptance and not full" -n auto`, after ruff and four `dev` checks. Full (a
+`core.txt` with `-m "not hardware and not acceptance and not full" -n auto`, after ruff and four `dev` checks; Windows
+runs the entries above its `[macos]` line (what the OS can break and a thin smoke), macOS all of them. Full (a
 `v*` tag, a manual run): `-m "not hardware and not acceptance and not wall_clock and not rehearsal" -n auto` over the
 whole tree; `-m "wall_clock and not hardware and not acceptance"` over the files with that marker; `-m "rehearsal and
 not hardware and not acceptance"` over the rehearsal's two files; ruff and every `dev` check first. A new test is full

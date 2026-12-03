@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.catalog import waveforms as wf
-from b1500_test_agent.catalog.files import FileRoots, ParamFileChanged, ParamFiles, resolve_param_file
+from b1500_test_agent.catalog.files import FileRoots, ParamFiles, resolve_param_files
 from b1500_test_agent.catalog.kinds.wgfmu_waveform import (
     CHECKPOINT_S,
     WaveformAcquisition,
@@ -73,8 +73,7 @@ def library_files(tmp_path: Path | None = None, **override: bytes) -> tuple[Para
         values[name] = f"work/waveforms/{name}.csv"
     rec = REGISTRY.get("wgfmu.custom_waveform")
     params = resolve_params(rec, values)[0]
-    records = {n: resolve_param_file(str(params[n].value), roots) for n in ("gate_wave", "drain_wave", "events")}
-    return ParamFiles(records, roots), values
+    return resolve_param_files(rec, params, roots), values
 
 
 # -- compile ---------------------------------------------------------------------------------------------------------
@@ -189,14 +188,13 @@ def test_the_table_builder_reads_its_files_through_param_files() -> None:
         compile_recipe("wgfmu.custom_waveform")
 
 
-def test_a_file_changed_after_hashing_is_refused(tmp_path: Path) -> None:
+def test_the_compile_uses_the_bytes_the_plan_hashed(tmp_path: Path) -> None:
     files, values = library_files(tmp_path, events=b"0,10,1e-6,0,0,0\n")
-    compile_recipe("wgfmu.custom_waveform", files=files, **values)
+    first = compile_recipe("wgfmu.custom_waveform", files=files, **values)
     (tmp_path / "work/waveforms/events.csv").write_bytes(b"0,20,1e-6,0,0,0\n")
-    with pytest.raises(ParamFileChanged, match="changed since the plan was validated"):
-        compile_recipe("wgfmu.custom_waveform", files=files, **values)
+    assert compile_recipe("wgfmu.custom_waveform", files=files, **values).program == first.program
     assert files.records["events"].sha256 == hashlib.sha256(b"0,10,1e-6,0,0,0\n").hexdigest()
-    with pytest.raises(ParamFileChanged, match="no file parameter"):
+    with pytest.raises(CompileError, match="no usable file parameter"):
         files.read("nope")
 
 

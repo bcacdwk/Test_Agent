@@ -14,7 +14,7 @@ Steps of ``Planner.plan`` (no instrument I/O):
    16440A selector inputs take the scenario's cabling).
 3. **Compile** through the recipe's kind (pure): envelope (incl. allowed routes), estimate, FLEX preview, program
    and the routes per phase. A kind that builds its program from CSV content (``reads_files``) also gets the plan's
-   ``file`` parameters (``ParamFiles``: bytes re-verified against the digests just recorded). When parameters have
+   ``file`` parameters (``ParamFiles``: the bytes whose digests were just recorded). When parameters have
    the wrong type compilation is skipped (empty envelope); a kind's ``CompileError`` is reported as ``invalid_input``
    unless R-PARAM-01 already blocks the plan (then the blocked plan explains it). The execution ``mode`` follows the
    estimate (blueprint v2 2.6, R-RUN-02): ``async`` above ``policy.run_limits.max_sync_run_s``, else ``sync``;
@@ -48,7 +48,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import ValidationError
 
-from b1500_test_agent.catalog.files import FileRoots, ParamFiles, resolve_param_files
+from b1500_test_agent.catalog.files import FileRoots, resolve_param_files
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError
 from b1500_test_agent.config import ConfigBundle
@@ -379,7 +379,8 @@ class Planner:
         now = now or self._clock()
         params, mistyped = resolve_params(recipe, dict(req.params))
         roots = FileRoots.of(self.registry.root, bundle.paths.work_dir)
-        files = resolve_param_files(recipe, params, roots)
+        param_files = resolve_param_files(recipe, params, roots)
+        files = dict(param_files.records)
         mistyped = sorted({*mistyped, *(name for name, f in files.items() if f.problem is not None)})
         pin_map, _ = lookup(bundle, req)
         station = planning_station(bundle)
@@ -389,7 +390,7 @@ class Planner:
         error: CompileError | None = None
         if kind is not None and not mistyped:
             try:
-                extra = {"files": ParamFiles(files, roots)} if getattr(kind, "reads_files", False) else {}
+                extra = {"files": param_files} if getattr(kind, "reads_files", False) else {}
                 compiled = kind.compile(recipe, params, binding, station, **extra)
             except CompileError as exc:
                 error = exc

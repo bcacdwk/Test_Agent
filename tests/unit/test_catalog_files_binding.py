@@ -8,31 +8,22 @@ Windows would store CRLF, i.e. another file (WP6.5). Committed library CSVs keep
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.executor import Executor
-from b1500_test_agent.catalog.files import (
-    FileRoots,
-    ParamFileChanged,
-    changed_param_files,
-    read_param_file,
-    resolve_param_file,
-)
-from b1500_test_agent.catalog.planner import Planner, PlanStaleError, bind_roles
+from b1500_test_agent.catalog.files import FileRoots, resolve_param_file
+from b1500_test_agent.catalog.planner import Planner, bind_roles
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompiledKindPlan
-from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.plan import ChannelBinding, CompiledEnvelope, Estimate, PlanRecord, PlanRequest
 from b1500_test_agent.models.recipe import FILE_PARAM_MAX_BYTES, Recipe
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.station import StationProfile
-from b1500_test_agent.paths import ENV_DATA_DIR, Paths
+from b1500_test_agent.paths import Paths
 from tests.support.plans import CMU, IDVG, T0, bundle, dut, engine, example_station, pin_map, recipe, station
 from tests.support.repo import REPO_ROOT
 
@@ -137,7 +128,6 @@ def test_line_ends_are_part_of_the_bound_bytes(world: dict[str, Path]) -> None:
     assert lf.problem is None and crlf.problem is None
     assert lf.sha256 == sha("time,level\n0,0\n") and crlf.sha256 != lf.sha256
     assert crlf.size_bytes == (lf.size_bytes or 0) + 2
-    assert changed_param_files({"wave": lf}, roots) == ["wave"]
 
 
 def test_work_file_needs_confirmation_as_adhoc(world: dict[str, Path]) -> None:
@@ -183,38 +173,6 @@ def test_a_link_out_of_the_folder_is_refused(world: dict[str, Path]) -> None:
         pytest.skip("symbolic links are not available here (Windows without developer mode)")
     record = plan(world, wave="work/waveforms/link.csv")
     assert record.tier == "blocked" and "resolves outside" in (record.files["wave"].problem or "")
-
-
-def test_changed_files_are_detected_and_reads_reverify(world: dict[str, Path]) -> None:
-    roots = FileRoots.of(world["recipes"], world["work"])
-    csv = world["work"] / "waveforms" / "adhoc.csv"
-    csv.write_text("a\n", encoding="utf-8", newline="\n")
-    record = resolve_param_file(WORK_CSV, roots)
-    assert read_param_file(record, roots) == b"a\n"
-    assert changed_param_files({"wave": record}, roots) == []
-    csv.write_text("b\n", encoding="utf-8", newline="\n")
-    assert changed_param_files({"wave": record}, roots) == ["wave"]
-    with pytest.raises(ParamFileChanged):
-        read_param_file(record, roots)
-    os.remove(csv)
-    assert changed_param_files({"wave": record}, roots) == ["wave"]
-    with pytest.raises(ParamFileChanged):
-        read_param_file(resolve_param_file(WORK_CSV, roots), roots)  # a record with a problem is never readable
-
-
-def test_executor_refuses_a_plan_whose_file_changed(world: dict[str, Path], repo: Path, tmp_path: Path) -> None:
-    """Steps 1-3 of a run re-check the CSV digest: an edited file makes the stored plan ``plan_stale``."""
-    paths = Paths.from_env({ENV_DATA_DIR: str(tmp_path / "data")}, repo_root=repo)
-    (paths.work_dir / "waveforms").mkdir(parents=True)
-    csv = paths.work_dir / "waveforms" / "adhoc.csv"
-    csv.write_text("time,level\n0,0\n", encoding="utf-8", newline="\n")
-    reg = RecipeRegistry.load(world["recipes"], kinds={"test_table": TableKind()}, repo_root=world["root"])
-    executor = Executor(ConfigLoader(paths), registry=reg, clock=lambda: T0)
-    stored = executor.plan(PlanRequest(recipe_id="test.table", pin_map="mosfet-4t", params={"wave": WORK_CSV}))
-    assert executor.revalidate(stored.plan_id).plan_id == stored.plan_id
-    csv.write_text("time,level\n0,40\n", encoding="utf-8", newline="\n")
-    with pytest.raises(PlanStaleError, match=r"file parameter\(s\) wave \(work/waveforms/adhoc.csv\) changed"):
-        executor.revalidate(stored.plan_id)
 
 
 def test_registry_checks_file_defaults(world: dict[str, Path]) -> None:

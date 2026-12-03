@@ -1,7 +1,7 @@
 """WGFMU waveform builders (blueprint v2 2.7.1; WP10.4): pure, deterministic functions that turn the inputs of a
 recipe (levels, times, CSV tables) into the typed ``WaveformProgram`` of ``models/sources.py`` that rule R-WG-02
 checks, the ``OutputGuard`` admits vector by vector and the WGFMU driver loads. No I/O: a ``file`` parameter's bytes
-are read by the kind through ``catalog.files.read_param_file`` (sha256 re-verified) and handed in.
+are the bytes the planner hashed (``catalog.files.ParamFiles``), handed in by the kind.
 
 Time: every vector time, event time, interval and average lies on the WGFMU's 10 ns grid (WG p125 (4-55)); the
 builders round to it (the library would round too, WG p126 (4-56)) and refuse a time that rounds to zero. Channels run

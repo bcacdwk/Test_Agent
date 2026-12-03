@@ -15,7 +15,7 @@ backend the registry reports its recipes as not runnable (``RecipeRegistry.runna
 plans and the executor refuses them with zero I/O.
 
 A kind that builds its program from the content of ``file`` parameters sets ``reads_files = True``; the planner then
-calls ``compile(..., files=ParamFiles)`` (``catalog/files.py``: the verified bytes of the plan's files; WP10.4).
+calls ``compile(..., files=ParamFiles)`` (``catalog/files.py``: the bytes the plan hashed).
 """
 
 from __future__ import annotations

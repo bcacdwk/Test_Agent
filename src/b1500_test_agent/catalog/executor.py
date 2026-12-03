@@ -5,7 +5,7 @@
 blueprint 2.6 docstring:
 
 1. load the plan (unknown, or content not hashing to its id → ``unknown_plan``; past its TTL → ``plan_expired``;
-   recipe, config hashes, a ``file`` parameter's CSV or backend changed → ``plan_stale``);
+   recipe, config hashes or backend changed → ``plan_stale``);
 2. (merged into 3 since WP11.2: a recipe whose kind has no code path on the backend is blocked by R-REC-01);
 3. re-run the plan-phase rules, never trusting the stored tier: ``blocked`` → ``blocked_by_rules``;
    ``needs_confirmation`` without a summary → ``confirmation_required``; a summary that differs from the fresh

@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from b1500_test_agent.catalog.files import FileRoots, changed_param_files
 from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.planner import (
     PlanError,
@@ -103,11 +102,6 @@ class RunAdmission:
             changed = sorted(k for k in set(current) | set(plan.hashes) if current.get(k) != plan.hashes.get(k))
             raise PlanStaleError(f"config changed since plan {plan_id} was validated ({', '.join(changed)}); "
                                  "validate again")
-        files = changed_param_files(plan.files, FileRoots.of(registry.root, bundle.paths.work_dir))
-        if files:
-            names = ", ".join(f"{name} ({plan.files[name].path})" for name in files)
-            raise PlanStaleError(f"file parameter(s) {names} changed since plan {plan_id} was validated; validate "
-                                 "again")
         return plan, recipe, registry.kinds.get(recipe.kind)
 
     def _fresh(self, plan: PlanRecord, bundle: ConfigBundle,

@@ -369,19 +369,6 @@ def test_custom_waveform_lab_shaped_504000_point_run_is_archived_as_npz(world: W
     service.close()
 
 
-def test_custom_waveform_file_changed_after_validation_makes_the_run_stale(world: World) -> None:
-    world.use_scenario("nmos_rtn")
-    params = lab_shaped(world.paths.work_dir)
-    service = world.service()
-    validation = validate(service, "wgfmu.custom_waveform", MOSFET, **params)
-    events = world.paths.work_dir / "waveforms" / "lab_events.csv"
-    events.write_text("0,1000,1e-07,1e-07,0,3\n", encoding="utf-8")
-    result = service.run_confirmed_plan(validation.plan_id or "", summary=validation.summary or "")
-    assert not result.ok and result.error_code == "plan_stale" and "events" in result.message
-    assert world.run_dirs() == []
-    service.close()
-
-
 def test_custom_waveform_beyond_the_pattern_limit_is_blocked(world: World) -> None:
     world.use_scenario("nmos_rtn")
     folder = world.paths.work_dir / "waveforms"

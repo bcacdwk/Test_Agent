@@ -272,7 +272,7 @@ class Estimate(StrictModel):
 
 
 class ParamFile(StrictModel):
-    """A ``file`` parameter's CSV as the planner found it (hashed into the plan; re-checked before every run).
+    """A ``file`` parameter's CSV as the planner found it (hashed into the plan).
 
     ``path`` is the parameter value (``recipes/waveforms/...`` or ``work/waveforms/...``), ``origin`` the folder
     kind (``work`` = ad-hoc, confirmed as ``adhoc_recipe``). ``sha256`` and ``size_bytes`` describe the file content;

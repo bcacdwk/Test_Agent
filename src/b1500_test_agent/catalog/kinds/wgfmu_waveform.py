@@ -18,7 +18,7 @@ parameters read by name, never from a step language:
   interval), ``edge`` and ``settle`` (s at the bias before the sampling starts; WP10.5);
 - ``table``: each WGFMU role's setting ``wave`` references a ``file`` parameter (its waveform CSV); the ``file``
   parameter ``events`` holds the measurement rows (lab layout, ``catalog/waveforms.py``). The kind reads the bytes
-  through the planner's ``ParamFiles`` (``read_param_file``: sha256 re-verified; ``reads_files``).
+  through the planner's ``ParamFiles`` (the bytes the plan hashed; ``reads_files``).
 - ``fast_bti`` (WP10.7): the whole fast-BTI schedule of kind ``stress_measure``'s WGFMU path (settings ``stress``,
   ``recovery``, the swept role's ``start``/``stop``/``points``, ``v``; the schedule and sense-timing parameters;
   ``stress_wgfmu.build``) in ONE execution: a raw view (``event`` = ``sense``/``monitor``) without that kind's

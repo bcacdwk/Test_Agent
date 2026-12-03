@@ -13,7 +13,7 @@ checks:
   - {id: cables, quantity: cables, reference: station cabling, text: 'triax per SMU, GNDU on 16493L, Guard free'}
   - {id: gpib_settings, quantity: gpib_settings, reference: Keysight Connection Expert on the B1500A, text: 'address recorded, System Controller No, Auto-discover No'}
   - {id: flex_released, quantity: flex_released, reference: B1500A screen, text: 'EasyEXPERT exited, Start EasyEXPERT button shown or minimized'}
-  - {id: dut_set, quantity: dut_set, reference: OD-2 bring-up DUT set, text: standards and references at hand}
+  - {id: dut_set, quantity: dut_set, reference: the bring-up DUT set, text: standards and references at hand}
 version: 2
 ---
 
@@ -56,7 +56,7 @@ answer "done"). Never mark an item done yourself.
 7. Release the instrument for FLEX control: File > Exit in EasyEXPERT, then leave the Start EasyEXPERT button on
    the screen or minimized to the task bar; its service must keep running for external control (PG p23 (1-3)
    "Start EasyEXPERT"; WG p39 (2-17)).
-8. Bring-up DUT set at hand (owner decision OD-2): 100 kOhm and 1 MOhm metal-film resistors (1 %) with fresh DMM
+8. Bring-up DUT set at hand (owner decision): 100 kOhm and 1 MOhm metal-film resistors (1 %) with fresh DMM
    readings; a known silicon diode with its data sheet; a known-good n-MOSFET with EasyEXPERT reference exports of
    the same day (Id-Vg, Id-Vd, Ig-Vg); later stages add a 1 Ohm Kelvin standard, a 100 pF standard or MOS-C, a FeFET
    and a FeCap.
@@ -88,12 +88,11 @@ answer "done"). Never mark an item done yourself.
 | `flex_released` | EasyEXPERT exited, Start EasyEXPERT button shown or minimized | pass/fail | B1500A screen |
 | `dut_set` | standards and references present | pass/fail | owner |
 
-- FLEX control after EasyEXPERT (ATV-3): the guide's "Before Starting" steps above; at L0 the FlexGUI window opens
+- FLEX control after EasyEXPERT: the guide's "Before Starting" steps above; at L0 the FlexGUI window opens
   on the first GPIB command (PG p24 (1-4) "FlexGUI"). Fallback: follow the current guide's steps and record them.
-- TODO(verify) (blueprint v2 7.6 item 11): the EasyEXPERT records and reference exports of this stage are the
-  golden data the later stages compare with; the lab PC's resource string and alias of `gpib_settings` (L0
-  physical step 1 compares them with `visa.resource`). (Item 14 is resolved: the owner allowed the push, OD-4, and the
-  Windows CI runs the whole simulator suite on `windows-latest`.)
+- TODO(verify)[S0.P5, S0.P6, S0.P8]: the EasyEXPERT records and reference exports of this stage are the golden data the
+  later stages compare with; the lab PC's resource string and alias of `gpib_settings` (L0 physical step 1 compares them
+  with `visa.resource`).
 
 ## 5. Abort criteria
 

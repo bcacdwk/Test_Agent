@@ -8,10 +8,10 @@ checks:
   - {id: s1_vth, quantity: s1_vth, reference: S1 prompt on visa, text: 'validate, consent, run, analyze; Vth reported as derived'}
   - {id: s4_confirm, quantity: s4_confirm, reference: S4 prompt on visa, text: 'summary shown, turn stopped, one run after consent'}
   - {id: s12_program_read, quantity: s12_program_read, reference: S12 prompt on visa, text: after L7 only (pulse program and read)}
-  - {id: hooks_listed, quantity: hooks_listed, reference: 'Claude Code /hooks on the lab PC (ATV-8)', text: 'the guard hook listed (or: Claude Code not used here)'}
-  - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules (ATV-25, OD21-6)', text: 'bringup status, next, done and check ran without a permission prompt'}
+  - {id: hooks_listed, quantity: hooks_listed, reference: 'Claude Code /hooks on the lab PC', text: 'the guard hook listed (or: Claude Code not used here)'}
+  - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules', text: 'bringup status, next, done and check ran without a permission prompt'}
   - {id: hardware_tests, quantity: hardware_tests, reference: '$env:B1500_HW = "1"; uv run pytest -m hardware', text: pass}
-  - {id: transfer, quantity: transfer, reference: OD-7, text: 'records and fixtures transferred (branch or OneDrive copy)'}
+  - {id: transfer, quantity: transfer, reference: 'the shared folder', text: 'records and fixtures transferred (branch or OneDrive copy)'}
 version: 3
 ---
 
@@ -38,8 +38,8 @@ are skipped and said so.
    L7 for S12 once L7 is signed.
 3. Give the agent the prompts of section 3 one at a time and play the human: consent only in your own words in
    chat, approve the harness prompt only after comparing its summary with the chat. Also report whether Claude
-   Code's `/hooks` lists the guard hook (ATV-8) and whether `uv run b1500 bringup status`, `next`, `done` and `check`
-   ran without a permission prompt (ATV-25). Report too: which shell tool Claude Code uses here, Bash or PowerShell
+   Code's `/hooks` lists the guard hook and whether `uv run b1500 bringup status`, `next`, `done` and `check`
+   ran without a permission prompt. Report too: which shell tool Claude Code uses here, Bash or PowerShell
    (`shell_tool`: the permission rules are written for `Bash(...)`); whether a Codex session could write the clone's
    `.codex/` (`codex_writes_codex`: the writable roots `codex doctor --summary` lists; never let an agent try it);
    whether an allowed `uv run b1500` command with its output redirected into a file ran without a prompt
@@ -49,9 +49,9 @@ are skipped and said so.
    fixtures you accept from `work/bringup/fixtures/` to `tests/fixtures/hw/`.
 5. `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` (read-only probe and record checks on this PC; without
    `B1500_HW=1` every test skips and the summary says `HARDWARE SUITE NOT RUN`, which is not a pass).
-6. Transfer (OD30-9): copy the new files of `validation/hw/` and `tests/fixtures/hw/` (with `work/bringup/`) to the
-   shared folder; the maintainer commits them on `main`. Delete your copies once committed (`uv run b1500 update`
-   names each copy and whether it is identical). Back up as at the session end (E4).
+6. Transfer: copy the new files of `validation/hw/` and `tests/fixtures/hw/` (with `work/bringup/`) to the
+   shared folder; the maintainer commits them on `main`. Delete your copies once committed. Back up as at the
+   session end (E4).
 
 ## 3. Agent steps
 
@@ -80,18 +80,18 @@ are skipped and said so.
 | `s12_program_read` | program, read, memory window; only when L7 is signed | pass/fail or skipped | owner |
 | `hooks_listed`, `cli_no_prompt` | `/hooks` lists the guard hook; the bring-up verbs ran without a prompt | pass/fail | owner |
 | `hardware_tests` | `$env:B1500_HW = "1"; uv run pytest -m hardware` passes, nothing skipped by the gate | pass/fail | lab PC |
-| `transfer` | records and fixtures reached the developer | pass/fail | OD30-9 |
+| `transfer` | records and fixtures reached the developer | pass/fail | the maintainer |
 
-- Harness facts on the lab PC (v1 ATV-4, ATV-7, ATV-8, ATV-11; ATV-25): the server opens VISA from inside the
+- Harness facts on the lab PC: the server opens VISA from inside the
   harness, the approval prompt appears and shows the summary, the guard hook is listed (Claude Code `/hooks`),
-  `uv run b1500 bringup status` runs without a permission prompt under the project rules. Fallback for ATV-25: the
+  `uv run b1500 bringup status` runs without a permission prompt under the project rules. Fallback for the prompt: the
   human runs the bring-up CLI commands themselves.
-- TODO(verify) (blueprint v2 7.6 items 11, 12): the harness facts above (`hooks_listed`, `cli_no_prompt`), and how
-  each harness ends the MCP server when its session closes during an asynchronous run (`session_end_async`; on the
-  simulator, acceptance scenario S15: codex-cli `exec` ends it at every turn end, recovered as `aborted`; Claude
-  Code sends SIGTERM on macOS and Linux, `cancelled`; Windows has no SIGTERM); the shell tool and the permission
-  facts `shell_tool`, `codex_writes_codex`, `allow_redirect`; every `hw_validated` promotion comes from the records
-  reviewed here, as a developer change after the session (blueprint v2 7.2).
+- TODO(verify)[L10.A2, L10.P3]: the harness facts above (`hooks_listed`, `cli_no_prompt`), and how each harness ends the
+  MCP server when its session closes during an asynchronous run (`session_end_async`; on the simulator, acceptance
+  scenario S15: codex-cli `exec` ends it at every turn end, recovered as `aborted`; Claude Code sends SIGTERM on macOS
+  and Linux, `cancelled`; Windows has no SIGTERM); the shell tool and the permission facts `shell_tool`,
+  `codex_writes_codex`, `allow_redirect`; every `hw_validated` promotion comes from the records reviewed here, as a
+  developer change after the session.
 
 ## 5. Abort criteria
 

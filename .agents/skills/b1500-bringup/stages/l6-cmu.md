@@ -106,7 +106,7 @@ to one pin map and landing (each new pin map: its own phase, open, short); every
 | `phase_result`, `open_result`, `short_result` | result 0 | pass/fail | `kind_result` |
 | `open_stray_c`, `short_r`, `load_r` | stray C of lifted probes; cable + probe R; load R | < 5 pF; < 5 Ohm (provisional); recorded | `CORRDT?` |
 | `corrst_on`, `store_written`, `scuu_rest`, `adj_read_only` | on and in effect; fresh records; SCUU at rest; two probes after the corrections read the same `cmu CMU1` line | recorded; `adj_read_only` pass/fail | probe, status |
-| `known_c` | Cp of the reference capacitor | +-1 % of the certificate (blueprint v2 7.4) | certificate |
+| `known_c` | Cp of the reference capacitor | +-1 % of the certificate (design default) | certificate |
 | `mosc_cox`, `mosc_vfb`, `mosc_nsub`, `pulsed_dvfb` | Cox, flatband (same method), doping of the MOS-C; pulsed vs DC flatband, both from accumulation | +-2 %; +-30 mV; +-10 %; <= 20 mV (provisional) | EasyEXPERT; DC run |
 | `mosc_hysteresis`, `ac_limit`, `cf_dit`, `ct_tau`, `multi_freq_dit`, `dit_mid`, `cgd_vth`, `butterfly_vc` | as found | recorded | lab data |
 | `qscv_offset`, `qscv_leakage` | path offset; largest QSCV leakage, small against the charge current C cvoltage/cinteg (knowledge 08) | < 5 pF; < 1 nA (provisional) | `kind_result` |
@@ -114,21 +114,21 @@ to one pin map and landing (each new pin map: its own phase, open, short); every
 | `phase_cleanup`, `open_cleanup`, `short_cleanup`, `load_cleanup`, `spot_cleanup`, `mosc_cleanup`, `ac_level_cleanup`, `pulsed_cleanup`, `cf_cleanup`, `ct_cleanup`, `multi_freq_cleanup`, `qscv_cleanup`, `cgc_cleanup`, `cgd_cleanup`, `butterfly_cleanup` | every run `verified: lop` | pass/fail | manifests |
 
 - The records carry the audit's `ADJ?` and `CORR?` times (`adj_s`, `corr_s`: the slowest call of each run).
-- Basis: `known_c` +-1 % is the blueprint v2 7.4 L6 default (B1520A accuracy: `TODO(cite)`); `TODO(owner)`: which
+- Basis: `known_c` +-1 % is the design default (B1520A accuracy: `TODO(cite)`); `TODO(owner)`: which
   reference capacitor does the lab use for the known-capacitor check, and what Cp tolerance and D does its
   certificate give? The rest are provisional (basis: none; for `qscv_cox` see the EX p542 (9-36) ff. accuracy
   graphs). `TODO(owner)`: which bounds does the lab accept for `open_stray_c`, `short_r`, `qscv_offset` and
   `qscv_leakage`? `TODO(owner)`: which tolerances does the lab accept for `mosc_cox`, `mosc_vfb`, `mosc_nsub`,
   `pulsed_dvfb`, `qscv_cox` and `cgc_plateau` at L6?
-- TODO(verify) (blueprint v2 7.6 items 3, 6, 7; ATV-21, ATV-22, ATV-27, ATV-28, ATV-31): the SCUU L0 recorded
-  (`moscap-scuu`); `ADJ?` duration (35 s estimate, `adj_s`); `ACT` auto time per N; fixed `RC` range saturation;
-  `CORR?` time per frequency and timeout (`corr_s`); `ADJ? ch,0` changes nothing (`adj_read_only`); the instrument's
-  longest correction list (PG p384 (4-66) names no maximum; the kernel keeps 64, no step writes a longer one);
-  `DCORR?`/`CORRDT?` answers of unmeasured data and the `*LRN? 81/90` text (captured, agent step 8); `CL` leaves the
-  SCUU path; SSP resets the SMUs; the MFCMU DC current limit (no step: a data-sheet value, owner question OD21-10);
-  pulsed C read at the pulse end; AC-level response; `WFC` rounding against the `CORRL` list; QSCV 50 Hz line
-  (`line_hz`); corrections kept until `*RST`/device clear/power-off (power-off: L7 agent step 12; drift: L9
-  `correction_drift`); FMT 1 CMU and C-t time-stamp blocks; `LOP?` of the MFCMU at 0 V DC (`mfcmu_lop_0v`).
+- TODO(verify)[L6.A2, L6.A3, L6.A4, L6.A5, L6.A6, L6.A8, L6.A9]: the SCUU L0 recorded (`moscap-scuu`); `ADJ?` duration
+  (35 s estimate, `adj_s`); `ACT` auto time per N; fixed `RC` range saturation; `CORR?` time per frequency and timeout
+  (`corr_s`); `ADJ? ch,0` changes nothing (`adj_read_only`); the instrument's longest correction list (PG p384 (4-66)
+  names no maximum; the kernel keeps 64, no step writes a longer one); `DCORR?`/`CORRDT?` answers of unmeasured data and
+  the `*LRN? 81/90` text (captured, agent step 8); `CL` leaves the SCUU path; SSP resets the SMUs; the MFCMU DC current
+  limit (no step: a data-sheet value, an owner question); pulsed C read at the pulse end; AC-level response; `WFC`
+  rounding against the `CORRL` list; QSCV 50 Hz line (`line_hz`); corrections kept until `*RST`/device clear/power-off
+  (power-off: L7 agent step 12; drift: L9 `correction_drift`); FMT 1 CMU and C-t time-stamp blocks; `LOP?` of the MFCMU
+  at 0 V DC (`mfcmu_lop_0v`).
 
 ## 5. Abort criteria
 

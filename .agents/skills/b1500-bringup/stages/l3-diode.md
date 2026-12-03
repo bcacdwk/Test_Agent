@@ -34,7 +34,7 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
 2. Adopt the pin map `diode-l3` (copy of `diode-2t`: `anode` = the HRSMU slot, `cathode: GNDU`) and the DUT
    profile `diode-l3` (copy of `diode-generic` with the data sheet's maximum reverse voltage and forward current;
    it must allow 5 V reverse and 10 mA) with `uv run b1500 config adopt FILE --as pinmap` and `--as dut`.
-3. Switching between EasyEXPERT and the agent (ATV-3): before EasyEXPERT, `uv run b1500 lock status` shows the
+3. Switching between EasyEXPERT and the agent: before EasyEXPERT, `uv run b1500 lock status` shows the
    lock free and no run active; on the FlexGUI window choose Tools > Go to Local & Close (PG p24 (1-4)
    "Go to Local & Close"), then start EasyEXPERT; afterwards File > Exit and leave the Start EasyEXPERT button.
 
@@ -79,9 +79,9 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
   EasyEXPERT (`leakage`, `vf_1ma`, `n_force_i`, the forward currents)?
 - Run `completed`, or `completed_with_flags` when the forward end reaches compliance; compliance flags (`C`)
   exactly where the current reaches 10 mA.
-- TODO(verify) (blueprint v2 7.6 item 3): the status letters of real FMT 1 blocks at compliance (`C`) and under
-  current forcing (one run of each recipe captured, agent step 6); the source element's letter of the dummies after
-  an automatic abort (`abort_source_status`).
+- TODO(verify)[L3.A2, L3.A5, L3.A6]: the status letters of real FMT 1 blocks at compliance (`C`) and under current
+  forcing (one run of each recipe captured, agent step 6); the source element's letter of the dummies after an automatic
+  abort (`abort_source_status`).
 
 ## 5. Abort criteria
 

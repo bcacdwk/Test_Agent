@@ -4,11 +4,11 @@ title: WGFMU and RSU - library session, self-test and self-calibration, DC into 
 recipes: [system.wgfmu_self_test, system.wgfmu_self_cal, wgfmu.dc_spot, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train, wgfmu.custom_waveform, wgfmu.rtn, wgfmu.lfn, fecap.pund, fefet.fast_program_read]
 checks:
   - {id: session_probe, quantity: wgfmu_session, reference: 'doctor --probe --wgfmu-session at the start of L8', text: 'PASS: the library lists 201 and 202, idle, session closed again'}
-  - {id: lock_cycle, quantity: lock_cycle, reference: 'audit of every L8 run (checkpoints wgfmu_phase, wgfmu_phase_end; ATV-14)', text: 'FLEX lock released before and taken back after every WGFMU phase; no BusLocked'}
+  - {id: lock_cycle, quantity: lock_cycle, reference: 'audit of every L8 run (checkpoints wgfmu_phase, wgfmu_phase_end)', text: 'FLEX lock released before and taken back after every WGFMU phase; no BusLocked'}
   - {id: rsu_vmonitor, quantity: rsu_vmonitor, reference: 'oscilloscope (high impedance) on the RSU201 V Monitor (WG p20 (1-8))', text: 'the waveform during a run, 0 V after it (RSU back on its SMU path)'}
   - {id: pg_level, quantity: pg_level, unit: V, reference: 'oscilloscope on the RSU201 V Monitor during wgfmu.pulse_train with gate_mode pg (WG p20 (1-8))', text: 'level recorded against vg_peak on the insulated gate'}
   - {id: no_fw_errors, quantity: library_errors, reference: 'wgfmu_call errors in the audit of every L8 run; kind_result.wgfmu_warnings', text: 'no 30xx/33xx firmware code (module, RSU, memory, setup); every library warning explained'}
-  - {id: smu_bias_held, quantity: smu_bias_held, reference: 'wgfmu.pulsed_iv on mosfet-wgfmu-body at vb 0 and at a body bias of the L4 body_effect run (ATV-17)', text: 'the shift between the two curves as the L4 body_effect predicts: the SMU bias held through initialize'}
+  - {id: smu_bias_held, quantity: smu_bias_held, reference: 'wgfmu.pulsed_iv on mosfet-wgfmu-body at vb 0 and at a body bias of the L4 body_effect run', text: 'the shift between the two curves as the L4 body_effect predicts: the SMU bias held through initialize'}
   - {id: pund_rate, quantity: pund_rate, reference: 'Vc of fecap.pund at its default and two other rise values (knowledge 04: faster ramps raise the apparent Ec)', text: 'Vc per rise recorded'}
   - {id: wgfmu_self_test_result, recipe: system.wgfmu_self_test, quantity: result, method: kind_result, reference: 'library self-test result (0 = pass)', tolerance: {max_abs: 0.5}, text: 'result 0, no failed unit'}
   - {id: wgfmu_self_test_cleanup, recipe: system.wgfmu_self_test, quantity: cleanup, reference: run manifests, text: 'verified: lop; session closed, FLEX relocked'}
@@ -78,13 +78,13 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
    run; report `kind_result` (result, failed units).
 3. `wgfmu.dc_spot` on `resistor-wgfmu`, DUT `resistor-generic` (card params): `resistance` against the DMM.
 4. DC reference: `mosfet.idvg` on `mosfet-4t` (DUT `nmos-wgfmu`; vd 1 V, vg 0 to 2 V in 21 points, as the pulsed
-   plan; ATV-32), then `wgfmu.pulsed_iv` on `mosfet-wgfmu` (card example) and `analyze_run(run, "pulsed_vs_dc",
+   plan), then `wgfmu.pulsed_iv` on `mosfet-wgfmu` (card example) and `analyze_run(run, "pulsed_vs_dc",
    {reference_run: <DC run>})`; explain any difference (knowledge 10). Then `wgfmu.fast_iv` (`gm_max`) and `wgfmu.pulse_train`
    (`pulse_plateau`; card example), once more with `gate_mode: pg` while the human reads the V Monitor (`pg_level`).
 5. `wgfmu.custom_waveform`: the human's CSV files from `work/waveforms/` (`adhoc_recipe`) or the committed sample;
    compare `kind_result.values` and the shapes with the lab's own run of the same files, if the owner has one.
 6. `wgfmu.rtn`, then `wgfmu.lfn` (card examples; a short `points` first): `rtn_levels`, `psd_welch`.
-7. ATV-17 (physical step 5): `wgfmu.pulsed_iv` on `mosfet-wgfmu-body` twice, `vb` 0 and a body bias of the L4
+7. SMU bias through initialize (physical step 5): `wgfmu.pulsed_iv` on `mosfet-wgfmu-body` twice, `vb` 0 and a body bias of the L4
    `mosfet.body_effect` run (new consent each). The bulk SMU is set before the WGFMU phase, whose entry runs
    `initialize`: a shift between the curves as L4's `body_effect` predicts shows the SMU bias held (`smu_bias_held`).
 8. FeCap (physical step 6): `fecap.pund` on `fecap-wgfmu` (card example): `pund_polarization` (Pr, Ps, Ec, Vc); then
@@ -104,12 +104,12 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
 
 | check | expected | tolerance | source |
 |---|---|---|---|
-| `session_probe` | library lists 201, 202; idle; closed again | PASS | `doctor --probe` (ATV-16) |
+| `session_probe` | library lists 201, 202; idle; closed again | PASS | `doctor --probe` |
 | `lock_cycle`, `no_fw_errors` | lock released and retaken around each phase; no 30xx/33xx code; warnings explained | pass/fail | audit, `kind_result` |
 | `rsu_vmonitor`, `pg_level` | waveform at the V Monitor during a run, 0 V after it; the PG level against `vg_peak` | pass/fail; recorded | oscilloscope |
-| `smu_bias_held` | the body-biased pulsed curve shifted as L4's `body_effect` predicts (ATV-17) | pass/fail | agent step 7 |
+| `smu_bias_held` | the body-biased pulsed curve shifted as L4's `body_effect` predicts | pass/fail | agent step 7 |
 | `wgfmu_self_test_result`, `wgfmu_self_cal_result` | `kind_result.result` 0 through the library | 0 | WG p92 (4-22) "WGFMU_doSelfTest" |
-| `r_wgfmu` | 100 kOhm standard through the RSU, 10 uA range | +-3 % of the DMM (blueprint v2 7.4; WG5 p24 (1-14): +-(0.1 % + 0.2 % of range) averaged) | `resistance` |
+| `r_wgfmu` | 100 kOhm standard through the RSU, 10 uA range | +-3 % of the DMM (design default; WG5 p24 (1-14): +-(0.1 % + 0.2 % of range) averaged) | `resistance` |
 | `pulsed_vs_dc` | pulsed/DC Id at 1 % duty (no self-heating, few traps) | recorded, explained | `pulsed_vs_dc` |
 | `fast_iv_gm`, `train_plateau` | fast ramp gm; plateau current over the train | recorded | `gm_max`, `pulse_plateau` |
 | `lwp_values` | every event value read back (committed sample: 2 x 55,200; its drain and events are synthetic) | as the events define | `kind_result` |
@@ -120,16 +120,16 @@ compliance: the guard checks every vector before the library sees it (R-WG-02). 
 
 - The records carry the library call times of the run audits: `wgfmu_self_test_s`, `wgfmu_self_cal_s`,
   `wgfmu_dc_read_s` and `wgfmu_readback_s_per_value` (the readback time of the long RTN/LFN records per value).
-- TODO(verify) (blueprint v2 7.6 items 1, 5, 8, 9, 10, 13): releasing the FLEX lock is enough for the library
-  session and the relock is clean (ATV-14; else `settings.wgfmu.flex_during_phase: close`); `initialize` leaves an
-  SMU bias alone (ATV-17, `smu_bias_held`); the RSU SMU path reaches the DUT (ATV-32); a `disconnect` the library
-  accepts means the RSU relay opened; the library's error-string and warning-summary formats (captured, agent step
-  11); 3307 vs 3304 above 2,048 vectors; readback time of 504,000 points; DC spot and self-test/cal durations (the
-  record fields above); noise floors and bandwidth with the real cables; `gate_mode: pg` puts the set level on the
-  open gate (`pg_level`); fast-IV timing; the RTN statistics behind the `wgfmu.rtn` defaults; the ramp-rate
-  dependence of the film's apparent Ec (`pund_rate`); an over-range reading (`wgfmu_overrange`); `done` before
-  `completed` (`done_status`); library output on the server's stdio (`stdio_clean`). The WGFMU
-  state after a FLEX device clear is not observable: the phase exit always initializes and disconnects.
+- TODO(verify)[L8.A2, L8.A3, L8.A4, L8.A5, L8.A6, L8.A7, L8.A8, L8.A10, L8.A11, L8.A12]: releasing the FLEX lock is
+  enough for the library session and the relock is clean (else `settings.wgfmu.flex_during_phase: close`); `initialize`
+  leaves an SMU bias alone (`smu_bias_held`); the RSU SMU path reaches the DUT; a `disconnect` the library accepts means
+  the RSU relay opened; the library's error-string and warning-summary formats (captured, agent step 11); 3307 vs 3304
+  above 2,048 vectors; readback time of 504,000 points; DC spot and self-test/cal durations (the record fields above);
+  noise floors and bandwidth with the real cables; `gate_mode: pg` puts the set level on the open gate (`pg_level`);
+  fast-IV timing; the RTN statistics behind the `wgfmu.rtn` defaults; the ramp-rate dependence of the film's apparent Ec
+  (`pund_rate`); an over-range reading (`wgfmu_overrange`); `done` before `completed` (`done_status`); library output on
+  the server's stdio (`stdio_clean`). The WGFMU state after a FLEX device clear is not observable: the phase exit always
+  initializes and disconnects.
 
 ## 5. Abort criteria
 

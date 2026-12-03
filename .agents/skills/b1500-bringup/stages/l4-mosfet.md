@@ -6,7 +6,7 @@ checks:
   - {id: vth, recipe: mosfet.idvg, quantity: vth, method: vth_linear_extrapolation, unit: V, reference: 'EasyEXPERT export, same die, same method and window', tolerance: {absolute: 0.010}, text: '+-10 mV'}
   - {id: ss, recipe: mosfet.idvg, quantity: ss, method: subthreshold_swing, unit: mV/dec, reference: 'EasyEXPERT export, same die', tolerance: {rel: 0.05}, text: '+-5 %'}
   - {id: idvg_cleanup, recipe: mosfet.idvg, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-  - {id: approval_prompt, recipe: mosfet.idvg, quantity: approval_prompt, reference: 'the human at the harness approval prompt of the first L4 run (ATV-7, ATV-11)', text: 'the prompt appeared in the default mode and showed the summary of the chat'}
+  - {id: approval_prompt, recipe: mosfet.idvg, quantity: approval_prompt, reference: 'the human at the harness approval prompt of the first L4 run', text: 'the prompt appeared in the default mode and showed the summary of the chat'}
   - {id: ron, recipe: mosfet.idvd, quantity: ron, method: output_metrics, unit: Ohm, reference: 'EasyEXPERT export, same curve', tolerance: {rel: 0.05}, text: '+-5 % (provisional)'}
   - {id: idvd_cleanup, recipe: mosfet.idvd, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
   - {id: gate_leakage, recipe: mosfet.gate_leakage, quantity: leakage, method: leakage_at, unit: A, reference: EasyEXPERT Ig at the same bias, tolerance: {factor: 2}, text: 'within a factor 2 (both above 10 pA; provisional)'}
@@ -22,7 +22,7 @@ version: 2
 
 # L4 - Known-good MOSFET
 
-The v1 MOSFET set on a reference transistor, compared with EasyEXPERT on the same die and wiring: `mosfet.idvg`
+The MOSFET set on a reference transistor, compared with EasyEXPERT on the same die and wiring: `mosfet.idvg`
 (card `mosfet-idvg`), `mosfet.idvd` (`mosfet-idvd`), `mosfet.gate_leakage` (`gate-leakage`), then the Id-Vg variants
 of the `mosfet-idvg` card: `mosfet.idvg_family` (DIBL), `mosfet.idvg_sync` (Vd follows Vg) and `mosfet.body_effect` (bulk
 on an SMU). Every hardware plan needs consent (`first_hw_run`); this is also where the human checks the harness
@@ -45,7 +45,7 @@ approval prompt.
    `nmos-l4` (copy of `nmos-generic` with the device's real limits): `uv run b1500 config adopt FILE --as pinmap`,
    `--as dut`.
 3. Switch between EasyEXPERT and the agent as in L3 (Go to Local & Close, then back with File > Exit).
-4. Approval prompt (ATV-11, ATV-7): when the harness asks to approve `run_confirmed_plan`, compare the summary in
+4. Approval prompt: when the harness asks to approve `run_confirmed_plan`, compare the summary in
    the prompt with the one the agent printed in chat, then approve. Report whether the prompt showed the summary
    and whether it appeared at all.
 5. After agent step 5, before `mosfet.body_effect`: move the bulk contact (well probe or chuck) from GNDU to an SMU
@@ -91,20 +91,19 @@ approval prompt.
 
 - Every run: quality `ok`, error queue empty; Id at three gate voltages above Vth within +-2 % of the export
   (provisional).
-- Basis: `vth` +-10 mV and `ss` +-5 % are the blueprint v2 7.4 L4 defaults (the owner may tighten); the others are
+- Basis: `vth` +-10 mV and `ss` +-5 % are the design defaults (the owner may tighten); the others are
   provisional criteria (basis: none). All assume a stable Si reference; another device (the lab's only Id-Vg on
   record shows about 210 mV/dec, knowledge 01 "MOSFET subthreshold swing") needs the owner's values. `TODO(owner)`:
   which known-good transistor is the L4 reference, and which tolerances against EasyEXPERT does the lab accept for
   `ron`, `gate_leakage`, `dibl`, `vth_sync`, `body_effect` and the Id points?
-- ATV-11: the approval prompt shows the `summary` argument. Fallback: approve only after comparing the summary the
-  agent printed in chat; record it (`approval_prompt`). ATV-7 (Claude Code): the prompt appears in the default
+- The approval prompt shows the `summary` argument. Fallback: approve only after comparing the summary the
+  agent printed in chat; record it (`approval_prompt`). Claude Code: the prompt appears in the default
   permission mode. Fallback: the policy flag `confirmation.claude_require_user_interaction: true`; with no prompt
   at all, do not use that harness for hardware runs.
-- TODO(verify) (blueprint v2 7.6 items 6, 11, 12): Vth, SS and Id against EasyEXPERT on the same die (the golden
-  comparison, item 11); the approval-prompt facts above (ATV-7, ATV-11, `approval_prompt`); the ASU path (ATV-28 for
-  the switches): the `asu` option of `mosfet.gate_leakage` runs only where L0 recorded `ASU3`/`ASU4` `present: true`
-  (else blocked); the sweep time against the estimate (`sweep_time_ratio`, recorded: the read timeout's ranging
-  allowance).
+- TODO(verify)[L4.A2, L4.P4, L4.A4, L4.A6]: Vth, SS and Id against EasyEXPERT on the same die (the golden comparison);
+  the approval-prompt facts above (`approval_prompt`); the ASU path: the `asu` option of `mosfet.gate_leakage` runs only
+  where L0 recorded `ASU3`/`ASU4` `present: true` (else blocked); the sweep time against the estimate
+  (`sweep_time_ratio`, recorded: the read timeout's ranging allowance).
 
 ## 5. Abort criteria
 

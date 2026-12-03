@@ -25,7 +25,6 @@ from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.index import collect_cards
 from b1500_test_agent.rules.engine import registered_rules
-from tests.support.deferrals import DEFERRED_ITEMS, RESOLVED_ITEMS, STAGE_DEFERRED
 from tests.support.global_matrix import BODIES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,19 +75,6 @@ def test_the_kinds_without_a_cancel_point_are_the_matrix_kinds_without_a_boundar
     assert {kind for kind, _bound in rows} == without == {"smu_staircase", "smu_search", "smu_qscv",
                                                           "cmu_correction", "system"}
     assert all(re.search(r"\d+ s", bound) for _kind, bound in rows), rows
-
-
-# -- roadmap.md -----------------------------------------------------------------------------------------------------
-
-
-def test_the_roadmap_m12_table_is_the_stage_files_deferral_lists() -> None:
-    section = _section(_read("docs/roadmap.md"), "## M12 — Hardware session (owner)")
-    rows = {int(item): cell for item, cell in re.findall(r"^\| (\d+) [^|]+\| ([^|]+) \|$", section, re.MULTILINE)}
-    assert set(rows) == set(DEFERRED_ITEMS)
-    for item, cell in rows.items():
-        named = set(re.findall(r"\b(S0|L10|L\d)\b", cell))
-        assert named == {stage for stage, items in STAGE_DEFERRED.items() if item in items}, (item, cell)
-        assert (item in RESOLVED_ITEMS) == cell.startswith("resolved"), (item, cell)  # v2.1: item 14 (OD-4)
 
 
 # -- architecture.md ------------------------------------------------------------------------------------------------

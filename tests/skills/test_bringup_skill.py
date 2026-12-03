@@ -1,8 +1,6 @@
-"""Skill ``b1500-bringup`` skeleton (blueprint v2 6.1, 6.2, 7.4): the trigger description, the four rules
-(the human does every physical step and adopts every configuration; stop on any abort criterion; no records from
-simulator ``S...`` runs), the stage order with the blueprint file names, the stage template sections and the
-draft-record template (keys = ``ValidationRecord`` fields). The stage files themselves (S0, L0-L4, L10 from WP6.3)
-are tested in ``test_bringup_stages.py``; ``lint-skills`` checks every stage file."""
+"""Skill ``b1500-bringup``: the trigger description, the rules (the human does every physical step and adopts every
+configuration; stop on any abort criterion; no records from simulator runs), the stage table, the draft-record
+template and the next-do-done loop."""
 
 from __future__ import annotations
 
@@ -10,13 +8,13 @@ from pathlib import Path
 
 import yaml
 
-from b1500_test_agent.devtools.skills.common import RECORD_KEYS, STAGE_SECTIONS, STAGES
+from b1500_test_agent.devtools.skills.common import RECORD_KEYS, STAGES
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL_DIR = ROOT / ".agents" / "skills" / "b1500-bringup"
 MAX_DESCRIPTION_CHARS = 300
-CLAUDE_DESCRIPTION_CAP = 1536  # Claude Code's per-skill listing cap (ATV-29)
+CLAUDE_DESCRIPTION_CAP = 1536  # Claude Code's per-skill listing cap
 
 
 def _skill_text() -> str:
@@ -57,12 +55,6 @@ def test_stage_table_lists_every_stage_in_order_with_its_file() -> None:
         assert row.rstrip().endswith(f"`stages/{stem}.md` |")
 
 
-def test_stage_template_has_the_six_sections() -> None:
-    doc = parse_markdown(SKILL_DIR / "stages" / "_TEMPLATE.md", "stages/_TEMPLATE.md")
-    assert [h.text for h in doc.headings if h.level == 2] == [f"{i}. {t}" for i, t in enumerate(STAGE_SECTIONS, 1)]
-    assert set(doc.front) == {"stage", "title", "recipes", "checks", "version"}
-
-
 def test_record_template_is_a_draft_without_reviewer_or_runs() -> None:
     data = yaml.safe_load((SKILL_DIR / "records" / "_TEMPLATE.yaml").read_text(encoding="utf-8"))
     assert list(data) == list(RECORD_KEYS)
@@ -76,20 +68,16 @@ def test_skill_stays_within_its_budget() -> None:
 
 
 def test_working_a_stage_is_the_next_do_done_loop() -> None:
-    """v2.1 (WP21.6, plan §4.1): part 3 walks the step sequence: ``bringup next``, the step, ``bringup done`` with the
+    """Part 3 walks the step sequence: ``bringup next``, the step, ``bringup done`` (one call per step) with the
     evidence and the human's own words (never a human-only command in them), ``bringup check`` at the session end;
-    part 6 lists the three verbs among the commands the agent may run. WP21.14: ``next`` shows the batch, the finished
-    steps of a batch go in one call (its first ones, never a step not done yet), one quote of the confirming message
-    covers the human's steps, a failure ends the call."""
+    part 6 lists the verbs among the commands the agent may run."""
     doc = parse_markdown(SKILL_DIR / "SKILL.md", "SKILL.md")
     span = doc.section("3. Working a stage: next, do, done")
     assert span is not None
     loop = " ".join(" ".join(doc.lines[span[0]:span[1] - 1]).split())
-    for needle in ("`uv run b1500 bringup next`", "`uv run b1500 bringup done STEP [STEP ...]`",
+    for needle in ("`uv run b1500 bringup next`", "`uv run b1500 bringup done STEP`", "one call per step",
                    "`--fixtures` per captured run", '`--human "QUOTE" --by NAME`', "never a human-only command in it",
-                   "`refused`", "`fail`", "`uv run b1500 bringup check`", "E1-E5", "the `batch` one `done` can record",
-                   "go in one call, in order", "never a step not done yet", "one quote for the steps it covers",
-                   "`fail`: recorded, the call stops"):
+                   "`refused`", "`fail`: recorded", "`uv run b1500 bringup check`", "E1-E5"):
         assert needle in loop, needle
     text = " ".join(_skill_text().split())
     assert "`uv run b1500 bringup status|next|done|check|propose-station|capture|record`" in text

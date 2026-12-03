@@ -1,23 +1,9 @@
-"""A ctypes-shaped stand-in for ``wgfmu.dll`` (blueprint v2 7.1 "WGFMU fake-ABI", 8.1 ``wgfmu_abi/``).
+"""A ctypes-shaped stand-in for ``wgfmu.dll`` over a ``WgfmuApi`` backend (normally ``SimWgfmu``).
 
-``FakeWgfmuLibrary`` looks to ``WgfmuDll`` like the object ``ctypes.WinDLL(path)`` returns: one attribute per
-exported C function (``AttributeError`` for any other name, as ctypes raises for a missing export), each with
-settable ``argtypes``/``restype``. A call is checked the way ctypes marshals it: the binding must have set
-``argtypes`` and ``restype`` first, the argument count must match, and every argument must pass its argtype's
-``from_param`` (a ``str`` for a ``c_char_p``, a float for a ``c_int``, a ``double*`` where an ``int*`` belongs all
-fail as they would in ctypes). Outputs are written through the pointers, ``byref`` objects and string buffers the
-binding passed, with C semantics: return code, out-parameters, an error-string queue read with
-``WGFMU_getErrorSize``/``WGFMU_getError``, the warning summary (one string, the backend's warning lines joined by
-newlines) read with ``WGFMU_getWarningSummarySize``/``WGFMU_getWarningSummary`` (a size below its length stores a
-part, WG p119 (4-49)), the warning level and threshold as Table 4-4 codes (WP10.8).
-
-Behaviour comes from a ``WgfmuApi`` backend, normally a ``SimWgfmu`` (so the WG examples, the faults and the
-simulated instrument stay what WP10.1 built): integer codes are decoded back to the protocol's literals, a
-``WgfmuError`` of the backend becomes its return code and its text stays in the backend's error queue, which the
-error functions read. ``fail(name, rc, text)`` forces failures; ``crash(name, exc)`` makes a call raise like an access
-violation. Nothing here imports ``ctypes`` (lint ``tests/unit/test_lint_ctypes.py``): the ctypes objects arrive from
-the binding and are used through their own methods.
-"""
+One attribute per exported C function (``AttributeError`` otherwise, as ctypes raises), each checked the way ctypes
+marshals (argtypes and restype set, argument count, ``from_param``); outputs go through the caller's pointers and
+buffers with C semantics. A backend ``WgfmuError`` becomes its return code and its text joins the error-string queue
+``WGFMU_getErrorSize``/``WGFMU_getError`` read; ``fail``/``crash`` force failures. No ``ctypes`` import (lint)."""
 
 from __future__ import annotations
 
@@ -45,7 +31,6 @@ CURRENT_RANGES = _reverse(api.MEASURE_CURRENT_RANGES)
 VOLTAGE_RANGES = _reverse(api.MEASURE_VOLTAGE_RANGES)
 ENABLED = _reverse(api.MEASURE_ENABLED)
 EVENT_DATA = _reverse(api.MEASURE_EVENT_DATA)
-WARNING_LEVELS = _reverse(api.WARNING_LEVELS)
 
 
 class Unknown(Exception):
@@ -198,7 +183,8 @@ class FakeWgfmuLibrary:
             return rc
         try:
             self._impl[name](*args)
-        except WgfmuError as exc:  # the backend queued its text
+        except WgfmuError as exc:
+            self._queue(exc.text)
             return exc.rc
         except Unknown as exc:
             self._queue(f"{name}: {api.error_text(api.PARAMETER_OUT_OF_RANGE, str(exc))}")
@@ -206,13 +192,8 @@ class FakeWgfmuLibrary:
         return api.NO_ERROR
 
     def _queue(self, text: str) -> None:
-        self._fill()
         if text:
             self.pending.append(text)
-
-    def _fill(self) -> None:
-        if not self.pending:
-            self.pending.extend(self.backend.errors())
 
     # -- the C functions -----------------------------------------------------------------------------------------------
 
@@ -227,9 +208,6 @@ class FakeWgfmuLibrary:
 
     def _clear(self) -> None:
         self.backend.clear()
-
-    def _setTimeout(self, timeout: float) -> None:
-        self.backend.set_timeout(timeout)
 
     def _getChannelIdSize(self, size: Any) -> None:
         self._ids = self.backend.channel_ids()
@@ -290,20 +268,11 @@ class FakeWgfmuLibrary:
     def _execute(self) -> None:
         self.backend.execute()
 
-    def _waitUntilCompleted(self) -> None:
-        self.backend.wait_until_completed()
-
     def _abort(self) -> None:
         self.backend.abort()
 
     def _getStatus(self, status: Any, elapsed: Any, total: Any) -> None:
         code, t_elapsed, t_total = self.backend.status()
-        store(status, code)
-        store(elapsed, t_elapsed)
-        store(total, t_total)
-
-    def _getChannelStatus(self, ch: int, status: Any, elapsed: Any, total: Any) -> None:
-        code, t_elapsed, t_total = self.backend.channel_status(ch)
         store(status, code)
         store(elapsed, t_elapsed)
         store(total, t_total)
@@ -339,25 +308,14 @@ class FakeWgfmuLibrary:
         self._maintenance(self.backend.self_calibration, result, detail, size)
 
     def _getErrorSize(self, size: Any) -> None:
-        self._fill()
         store(size, len(self.pending[0]) if self.pending else 0)
 
     def _getError(self, result: Any, size: Any) -> None:
         wanted = int(load(size))
         if wanted <= 0:
             raise WgfmuError(api.PARAMETER_OUT_OF_RANGE, "getError: size must be positive", function="errors")
-        self._fill()
         text = self.pending.popleft() if self.pending else ""
         store(size, write_string(result, text, wanted))
-
-    def _setWarningLevel(self, level: int) -> None:
-        self.backend.set_warning_level(_decode(WARNING_LEVELS, level, "warning level"))
-
-    def _getWarningLevel(self, level: Any) -> None:
-        store(level, api.WARNING_LEVELS[self.backend.warning_level()])
-
-    def _treatWarningsAsErrors(self, level: int) -> None:
-        self.backend.treat_warnings_as_errors(_decode(WARNING_LEVELS, level, "warning level"))
 
     def _summary(self) -> str:
         return "\n".join(self.backend.warnings())

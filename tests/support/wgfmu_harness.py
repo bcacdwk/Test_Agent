@@ -36,6 +36,7 @@ from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
 from b1500_test_agent.transport.base import Bus, state_hooks
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
+from b1500_test_agent.transport.sim.wgfmu_engine import TICK_S
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from tests.support.plans import RSU201, RSU202, lab_station, wave, wg_limits
@@ -76,6 +77,86 @@ def program(**changes: Any) -> WaveformProgram:
     """The two-channel program of ``plans.wave`` (201: 3 V triangle pair, voltage measured; 202: 0 V,
     current measured; 400 points per pattern, 10 sequences: 40 us, 4,000 values per channel)."""
     return WaveformProgram.model_validate(wave(**changes))
+
+
+# -- a bare simulated station: both links on one instrument, no session -------------------------------------------
+
+ADDRESS = "GPIB0::17::INSTR"
+STATION_SLOTS = [{"slot": 1, "model": "B1530A"}, {"slot": 2, "model": "B1517A"}]
+"""WGFMU in slot 1 (channels 101/102), HRSMU in slot 2 (FLEX channel 201)."""
+
+
+def scenario(models: dict[str, Any] | None = None, wiring: dict[str, Any] | None = None, *,
+             noise: dict[str, Any] | None = None, slots: list[dict[str, Any]] | None = None,
+             **extra: Any) -> SimScenario:
+    """``STATION_SLOTS`` with the given DUT (noiseless by default)."""
+    return SimScenario.model_validate({
+        "name": "wgfmu_station", "idn": "Keysight Technologies,B1500A,0,A.06.02.2023.0401",
+        "slots": slots or STATION_SLOTS, "wiring": wiring or {}, "models": models or {},
+        "noise": noise or {"floor_a": {}, "rel": 0.0, "seed": 11}, **extra,
+    })
+
+
+def resistor(r_ohm: float, a: int | str, b: int | str) -> SimScenario:
+    return scenario({"r": {"model": "resistor", "params": {"r_ohm": r_ohm}}}, {"r": {"a": a, "b": b}})
+
+
+@dataclass
+class Station:
+    """An opened simulated B1500A: the FLEX link and the audited library on the same instrument."""
+
+    flex: SimTransport
+    sim: SimWgfmu
+    wg: AuditingWgfmu
+    sink: MemoryAuditSink = field(default_factory=MemoryAuditSink)
+
+    def flex_run(self, *lines: str) -> None:
+        for line in lines:
+            self.flex.write(line)
+
+
+def station(sc: SimScenario | None = None, *, state_file: Path | None = None) -> Station:
+    flex = SimTransport(sc or scenario(), state_file=state_file)
+    flex.open()
+    sim = SimWgfmu(flex.instrument)
+    sink = MemoryAuditSink()
+    return Station(flex, sim, AuditingWgfmu(sim, sink, backend="sim"), sink)
+
+
+def wait_done(wg: Any) -> None:
+    """Poll ``status`` until no sequencer runs, as the kernel waits (at most 10,000 polls)."""
+    for _ in range(10_000):
+        if wg.status()[0] != api.STATUS_RUNNING:
+            return
+    raise AssertionError("the run did not end within 10,000 status polls")
+
+
+def channel_state(sim: SimWgfmu | AuditingWgfmu, ch: int) -> tuple[int, float, float]:
+    """``(status, elapsed_s, total_s)`` of one channel now (simulator truth)."""
+    return getattr(sim, "inner", sim)._channel_state(ch)
+
+
+def force_levels(sim: SimWgfmu, ch: int, t_s: Sequence[float]) -> np.ndarray:
+    """The output of ``ch`` at run times ``t_s`` (s; simulator truth)."""
+    run = sim._run
+    if run is None or ch not in run.programs:
+        return np.full(len(t_s), sim._hw(ch).voltage)
+    return run.programs[ch].levels_at(np.asarray(t_s, dtype=float) / TICK_S)
+
+
+def measure_times(sim: SimWgfmu, ch: int) -> np.ndarray:
+    """The report time (s) of every point of ``ch`` (simulator truth)."""
+    run = sim._run
+    if run is None or ch not in run.programs:
+        return np.zeros(0)
+    block = run.programs[ch].points(0, run.programs[ch].total_points)
+    return (block.start + block.avg / 2.0) * TICK_S
+
+
+def rsu_path(sim: SimWgfmu, ch: int) -> str:
+    """Where the RSU of ``ch`` connects the DUT: ``wgfmu`` or ``smu`` (WG p19 (1-7))."""
+    hw = sim._hw(ch)
+    return "wgfmu" if hw.connected and hw.mode != "smu" else "smu"
 
 
 class SpyWgfmu:

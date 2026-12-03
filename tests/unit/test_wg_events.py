@@ -35,8 +35,7 @@ from b1500_test_agent.rules import RulesEngine
 from tests.support import plans as v2
 from tests.support.plans import T0, engine, lab_station
 from tests.support.spgu_pulse import REGISTRY, repo_bundle
-from tests.support.wgfmu_examples import ADDRESS, station
-from tests.support.wgfmu_harness import BOTTOM, R_WG_OHM, TOP, WIDE_ENVELOPE, wg_scenario
+from tests.support.wgfmu_harness import ADDRESS, BOTTOM, R_WG_OHM, TOP, WIDE_ENVELOPE, station, wg_scenario
 from tests.support.world import World, make_world
 
 pytestmark = pytest.mark.wgfmu

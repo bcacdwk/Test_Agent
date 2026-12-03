@@ -46,7 +46,7 @@ def test_every_kind_has_a_schema_and_parses_from_yaml_data() -> None:
         "breakdown_at": {"t_s": 600.0, "device": "dut"},
         "cmu_correction_lost": {"after_cmd": "XE"}, "cmu_overload": {"at_step": 0, "condition": "unbalance"},
         "spgu_no_stop": {"spp_ignored": 1}, "spgu_load_mismatch": {"channel": 101, "load_ohm": 50.0},
-        "wgfmu_error": {"fn": "execute", "code": 3050}, "wgfmu_hang": {"fn": "wait_until_completed"},
+        "wgfmu_error": {"fn": "execute", "code": 3050}, "wgfmu_hang": {"fn": "execute"},
         "wgfmu_disconnect_fails": {"channels": [201]}, "wgfmu_dll_missing": {},
         "selector_stuck": {"port": 2, "state": "pgu_open"},
         "dirty_mainframe": {"fmt": 21, "time_stamp": True, "series_resistor": True},

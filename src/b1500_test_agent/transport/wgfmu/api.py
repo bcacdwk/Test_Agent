@@ -1,39 +1,12 @@
-"""``WgfmuApi``: the Pythonic protocol of the Keysight B1530A WGFMU instrument library (blueprint v2 2.4, decision 6).
+"""``WgfmuApi``: the B1530A WGFMU instrument library (``wgfmu.dll``) as the Python protocol the kernel calls.
 
-The library (``wgfmu.dll``) is the second instrument link next to FLEX: the waveform generator/fast measurement unit is
-programmed only through it (WG p43 (3-3) "Programming Overview"). ``WgfmuApi`` is a 1:1 subset of its C functions
-with Python types: string literals instead of the ``wgfmu.h`` constants, sequences and numpy arrays instead of
-pointers, ``None``/values instead of output parameters, and an exception instead of a negative return code. Two
-implementations: ``transport.sim.wgfmu.SimWgfmu`` (simulator, WP10.1) and ``transport.wgfmu.dll.WgfmuDll`` (ctypes,
-WP10.2); ``transport.wgfmu.audit.AuditingWgfmu`` wraps either and audits every call (``ev: wgfmu_call``).
-
-Warnings (WP10.8; blueprint v2 1.2 "error/warning queues"): the library also reports conditions that do not fail a
-call (WG p138 (4-68) Table 4-4: severe - an event overwrites an overlapping one, a measurement call on a channel that
-is not in Fast IV/PG mode; normal - a measurement call without such a channel, a size too small for the data, an
-``offset + size`` beyond the data, the instrument error queue not empty at session open/close; information - a value
-is rounded). ``warnings()`` reads the warning summary (WG p119 (4-49); kept until ``clear``), ``set_warning_level``
-chooses what it reports and ``treat_warnings_as_errors`` makes warnings at or above a level fail their call (WG p133
-(4-63)); the kernel keeps the library defaults (report ``normal`` and ``severe``, never turn a warning into an error)
-and reads the summary after every run (``WgfmuDriver.run``), so a warning is reported, never blocking.
-
-Error model (WG p148 (4-78) "Return Codes"): every C function returns ``WGFMU_NO_ERROR`` (0) or a negative library
-error code (``LIBRARY_ERRORS``, WG p150-151 (4-80, 4-81)); errors the firmware reports (``OPERATION_ERRORS``, WG
-p152-155 (4-82 to 4-85): 3000 module missing, 3001 RSU, 3050 memory overflow, 3301-3327 setup limits ...) reach the
-caller as ``WGFMU_FW_ERROR``. A failing call raises ``WgfmuError``: ``wgfmu_code`` is the most specific code (the
-firmware code for firmware errors, else the library code), ``rc`` the library return code, ``text`` the library's
-error string (``WGFMU_getError``). Parameters are checked twice (WG p147 (4-77) "WGFMU Setup Functions"): against
-their lowest limits when a setup function is called (out of range: ``-1``, nothing is added) and against their
-highest limits by ``update``, ``execute`` (and ``exportAscii``), which then fail with the firmware code.
-
-Constants: ``LIBRARY_CONSTANTS`` holds the ``wgfmu.h`` names and values of WG Tables 4-4 to 4-18 (p138-151); the
-Pythonic maps (``OPERATION_MODES`` ...) derive from it, and ``tests/unit/test_wgfmu_api.py`` checks both against the
-manual extract ``references/manuals/structured/b1530a-wgfmu-api-reference.yaml`` and the error-code extract.
-``C_FUNCTIONS`` names the C functions behind every protocol method (the DLL binding binds exactly these; its
-prototypes are generated from the API extract, ``scripts/gen_wgfmu_signatures.py``). ``LIMITS`` are the ALWG and
-measurement limits the simulator enforces (WG p16 (1-4), p79-89 (4-9 to 4-19), p125-129 (4-55 to 4-59); WG5 p24
-(1-14) Table 1-6: 2,048 vectors per pattern, 512 sequences per channel).
-
-Channel ids: ``slot * 100 + channel`` (WG p137 (4-67) Table 4-3: ``101`` = slot 1 Ch 1 ... ``1002``).
+The WGFMU is programmed only through this library (WG p43 (3-3)). Python types replace the C ones: literals for the
+``wgfmu.h`` constants (``LIBRARY_CONSTANTS``, WG Tables 4-4 to 4-18), sequences and numpy arrays for pointers, return
+values for output parameters, ``WgfmuError`` for a negative return code (``wgfmu_code``: the firmware code 3000-3999
+of a ``WGFMU_FW_ERROR``, else the library code; WG p148-155 (4-78 to 4-85)). Implementations: ``SimWgfmu`` and
+``WgfmuDll``; ``AuditingWgfmu`` wraps either. The kernel keeps the library's warning defaults and reads the warning
+summary after every run (WG p119 (4-49), p138 (4-68)). ``LIMITS``: what the simulator enforces. Channel ids:
+``slot * 100 + channel`` (WG p137 (4-67)).
 """
 
 from __future__ import annotations
@@ -58,10 +31,6 @@ from b1500_test_agent.transport.base import TransportError
 WgfmuMeasureMode = Literal["voltage", "current"]
 """Measurement mode of a channel (``WGFMU_setMeasureMode``)."""
 
-WgfmuWarningLevel = Literal["off", "severe", "normal", "information"]
-"""Warning level of the library (WG p138 (4-68) Table 4-4): which warnings the summary reports
-(``WGFMU_setWarningLevel``, default ``normal``) or which turn into errors (``WGFMU_treatWarningsAsErrors``, default
-``off``)."""
 
 # -- wgfmu.h constants (WG Tables 4-4 to 4-18) -----------------------------------------------------------------------
 
@@ -176,12 +145,6 @@ STATUS_NAMES: Final[dict[int, str]] = {
 }  # fmt: skip
 """Status code -> short name (Table 4-17). Data cannot be read in ``running_illegal`` or ``idle``."""
 
-WARNING_LEVELS: Final[dict[str, int]] = {
-    "off": _C["WGFMU_WARNING_LEVEL_OFF"], "severe": _C["WGFMU_WARNING_LEVEL_SEVERE"],
-    "normal": _C["WGFMU_WARNING_LEVEL_NORMAL"], "information": _C["WGFMU_WARNING_LEVEL_INFORMATION"],
-}  # fmt: skip
-"""Warning level -> code (Table 4-4); ``normal`` is the default reporting level, ``off`` the default for treating
-warnings as errors."""
 
 # -- Pythonic parameter maps -----------------------------------------------------------------------------------------
 
@@ -263,8 +226,7 @@ LIMITS: Final[dict[str, float]] = {
     "sequence_gap_hold_s": 1e-8,
     "averaging_event_spacing_s": 1e-7,            # adjacent events changing averaging (WG p126 (4-56) NOTE)
     "range_event_spacing_s": 2e-6,                # three or more continuous range changes (WG p128 (4-58) NOTE)
-    "timeout_default_s": 100.0,                   # WGFMU_setTimeout (WG p129 (4-59))
-    "timeout_min_s": 1.0,
+    "timeout_default_s": 100.0,                   # the library's session timeout (WG p129 (4-59))
     "self_test_timeout_s": 600.0,
 }  # fmt: skip
 """ALWG, measurement and session limits of the WGFMU and its library."""
@@ -359,7 +321,7 @@ def error_text(code: int, detail: str = "") -> str:
 
 
 class WgfmuError(TransportError):
-    """A WGFMU instrument-library call failed (``rc < 0``; blueprint v2 2.4).
+    """A WGFMU instrument-library call failed (``rc < 0``).
 
     ``wgfmu_code``: the most specific code (firmware code such as 3050, else the library code such as -10);
     ``rc``: the library return code (``FW_ERROR`` for firmware errors); ``text``: the library's error string;
@@ -384,8 +346,8 @@ class WgfmuError(TransportError):
 
 @runtime_checkable
 class WgfmuApi(Protocol):
-    """Pythonic 1:1 subset of the WGFMU instrument library (blueprint v2 2.4); every method raises ``WgfmuError``
-    when the library returns an error code. ``C_FUNCTIONS`` names the C functions behind each method."""
+    """The library calls the kernel makes; every method raises ``WgfmuError`` when the library returns an error
+    code. ``C_FUNCTIONS`` names the C functions behind each method."""
 
     def open_session(self, address: str) -> None:
         """Open the library's communication session with the B1500A at VISA ``address`` (WG p122 (4-52))."""
@@ -401,10 +363,6 @@ class WgfmuApi(Protocol):
 
     def clear(self) -> None:
         """Clear the software setup: patterns, sequences, errors, warnings; hardware unchanged (WG p84 (4-14))."""
-        ...
-
-    def set_timeout(self, s: float) -> None:
-        """Session timeout in seconds, >= 1 (default 100; WG p129 (4-59))."""
         ...
 
     def channel_ids(self) -> list[int]:
@@ -473,20 +431,12 @@ class WgfmuApi(Protocol):
         """Run the sequencers of every enabled Fast IV/PG channel (WG p93 (4-23))."""
         ...
 
-    def wait_until_completed(self) -> None:
-        """Block until every connected Fast IV/PG channel is ready to read (WG p135 (4-65))."""
-        ...
-
     def abort(self) -> None:
         """Stop every sequencer; the channels keep the voltage of that moment (WG p79 (4-9))."""
         ...
 
     def status(self) -> tuple[int, float, float]:
         """``(status, elapsed_s, total_s)`` over the active channels (WG p117 (4-47), Table 4-17)."""
-        ...
-
-    def channel_status(self, ch: int) -> tuple[int, float, float]:
-        """``(status, elapsed_s, total_s)`` of one channel (WG p95-96 (4-25, 4-26))."""
         ...
 
     def measure_value_size(self, ch: int) -> tuple[int, int]:
@@ -513,22 +463,6 @@ class WgfmuApi(Protocol):
         """Self-calibration: 0 pass, else the slot bitmask (WG p91 (4-21))."""
         ...
 
-    def errors(self) -> list[str]:
-        """Read and remove every queued error string, oldest first (WG p97 (4-27))."""
-        ...
-
-    def set_warning_level(self, level: WgfmuWarningLevel) -> None:
-        """Choose which warnings the warning summary reports (WG p133 (4-63); Table 4-4; default ``normal``)."""
-        ...
-
-    def warning_level(self) -> WgfmuWarningLevel:
-        """The warning reporting level now in effect (WG p118 (4-48))."""
-        ...
-
-    def treat_warnings_as_errors(self, level: WgfmuWarningLevel) -> None:
-        """Make warnings at or above ``level`` fail their call as errors (WG p133 (4-63); default ``off``: none)."""
-        ...
-
     def warnings(self) -> list[str]:
         """The warning summary, one warning per line, oldest first; reading leaves it (``clear`` empties it; WG p119
         (4-49))."""
@@ -536,22 +470,19 @@ class WgfmuApi(Protocol):
 
 
 API_METHODS: Final[tuple[str, ...]] = (
-    "open_session", "close_session", "initialize", "clear", "set_timeout", "channel_ids", "set_operation_mode",
+    "open_session", "close_session", "initialize", "clear", "channel_ids", "set_operation_mode",
     "set_force_voltage_range", "set_measure_mode", "set_measure_current_range", "set_measure_voltage_range",
     "set_measure_enabled", "create_pattern", "add_vectors", "set_measure_event", "set_range_event", "add_sequence",
-    "update", "connect", "disconnect", "execute", "wait_until_completed", "abort", "status", "channel_status",
-    "measure_value_size", "measure_values", "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration",
-    "errors", "set_warning_level", "warning_level", "treat_warnings_as_errors", "warnings",
+    "update", "connect", "disconnect", "execute", "abort", "status", "measure_value_size", "measure_values",
+    "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration", "warnings",
 )  # fmt: skip
-"""The protocol's methods: blueprint v2 2.4's in its order, then the warning queue of blueprint v2 1.2 (WP10.8; test:
-equal to ``WgfmuApi``'s and ``models.sim.LIBRARY_FUNCTIONS``)."""
+"""The protocol's methods (test: equal to ``WgfmuApi``'s and ``models.sim.LIBRARY_FUNCTIONS``)."""
 
 C_FUNCTIONS: Final[dict[str, tuple[str, ...]]] = {
     "open_session": ("WGFMU_openSession",),
     "close_session": ("WGFMU_closeSession",),
     "initialize": ("WGFMU_initialize",),
     "clear": ("WGFMU_clear",),
-    "set_timeout": ("WGFMU_setTimeout",),
     "channel_ids": ("WGFMU_getChannelIds", "WGFMU_getChannelIdSize"),
     "set_operation_mode": ("WGFMU_setOperationMode",),
     "set_force_voltage_range": ("WGFMU_setForceVoltageRange",),
@@ -568,24 +499,18 @@ C_FUNCTIONS: Final[dict[str, tuple[str, ...]]] = {
     "connect": ("WGFMU_connect",),
     "disconnect": ("WGFMU_disconnect",),
     "execute": ("WGFMU_execute",),
-    "wait_until_completed": ("WGFMU_waitUntilCompleted",),
     "abort": ("WGFMU_abort",),
     "status": ("WGFMU_getStatus",),
-    "channel_status": ("WGFMU_getChannelStatus",),
     "measure_value_size": ("WGFMU_getMeasureValueSize",),
     "measure_values": ("WGFMU_getMeasureValues",),
     "dc_force_voltage": ("WGFMU_dcforceVoltage",),
     "dc_measure_value": ("WGFMU_dcmeasureValue",),
     "self_test": ("WGFMU_doSelfTest",),
     "self_calibration": ("WGFMU_doSelfCalibration",),
-    "errors": ("WGFMU_getError", "WGFMU_getErrorSize"),
-    "set_warning_level": ("WGFMU_setWarningLevel",),
-    "warning_level": ("WGFMU_getWarningLevel",),
-    "treat_warnings_as_errors": ("WGFMU_treatWarningsAsErrors",),
     "warnings": ("WGFMU_getWarningSummary", "WGFMU_getWarningSummarySize"),
 }
-"""Protocol method -> the C functions it calls, the audited one first (the DLL binding's ``argtypes`` table covers
-exactly these; test: every name is in the API extract)."""
+"""Protocol method -> the C functions it calls, the audited one first."""
+
 
 READBACK_CHUNK: Final = 100_000
-"""Data values per ``measure_values`` call in chunked readback (the lab's practice, blueprint v2 1.1)."""
+"""Data values per ``WGFMU_getMeasureValues`` call in chunked readback (the lab's practice)."""

@@ -52,8 +52,8 @@ def test_the_binding_reads_done_and_aborted_codes_and_the_lagging_count(bind) ->
     for ch in (TOP, BOTTOM):
         wg.connect(ch)
     binding.dll.execute()
-    binding.dll.wait_until_completed()
-    assert binding.dll.channel_status(TOP)[0] == api.STATUS_DONE
+    binding.st.flex.instrument.advance(1e-3)  # the sequencers have ended (no poll yet)
+    assert binding.dll.status()[0] == api.STATUS_DONE
     assert binding.dll.measure_value_size(TOP) == (3998, 4000)
     assert binding.dll.status()[0] == api.STATUS_COMPLETED
     assert binding.dll.measure_value_size(TOP) == (4000, 4000)

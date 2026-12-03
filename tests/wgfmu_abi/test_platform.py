@@ -15,7 +15,7 @@ import pytest
 from b1500_test_agent.transport.wgfmu import api, dll
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
-from tests.support import wgfmu_examples as wx
+from tests.support import wgfmu_harness as wx
 from tests.support.fake_wgfmu import FakeWgfmuLibrary
 from tests.support.pe_builder import X86, write_dll
 

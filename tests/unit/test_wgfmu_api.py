@@ -1,5 +1,5 @@
-"""``transport.wgfmu.api`` (blueprint v2 2.4): the protocol is exactly the blueprint's, its constants and error texts
-match the manual extracts, and the simulator and the audit wrapper implement it with the same signatures."""
+"""``transport.wgfmu.api``: the protocol is the kernel's calls, its constants and error texts match the manual
+extracts, and the simulator and the audit wrapper implement it with the same signatures."""
 
 from __future__ import annotations
 
@@ -26,39 +26,35 @@ STRUCTURED = ROOT / "references" / "manuals" / "structured"
 API_YAML = yaml.safe_load((STRUCTURED / "b1530a-wgfmu-api-reference.yaml").read_text(encoding="utf-8"))
 ERRORS_YAML = yaml.safe_load((STRUCTURED / "b1530a-wgfmu-error-codes.yaml").read_text(encoding="utf-8"))
 
-BLUEPRINT_METHODS = [
-    "open_session", "close_session", "initialize", "clear", "set_timeout", "channel_ids", "set_operation_mode",
+METHODS = [
+    "open_session", "close_session", "initialize", "clear", "channel_ids", "set_operation_mode",
     "set_force_voltage_range", "set_measure_mode", "set_measure_current_range", "set_measure_voltage_range",
     "set_measure_enabled", "create_pattern", "add_vectors", "set_measure_event", "set_range_event", "add_sequence",
-    "update", "connect", "disconnect", "execute", "wait_until_completed", "abort", "status", "channel_status",
-    "measure_value_size", "measure_values", "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration",
-    "errors",
+    "update", "connect", "disconnect", "execute", "abort", "status", "measure_value_size", "measure_values",
+    "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration", "warnings",
 ]
-"""The methods of ``WgfmuApi`` in blueprint v2 2.4, in its order."""
-WARNING_METHODS = ["set_warning_level", "warning_level", "treat_warnings_as_errors", "warnings"]
-"""The warning queue of blueprint v2 1.2 ("error/warning queues"), added after them (WP10.8; orchestrator decision)."""
+"""The library calls the kernel makes, in protocol order."""
 
 
 def _protocol_methods() -> list[str]:
     return [name for name, value in vars(WgfmuApi).items() if inspect.isfunction(value) and not name.startswith("_")]
 
 
-def test_protocol_is_exactly_the_blueprint_one() -> None:
-    methods = BLUEPRINT_METHODS + WARNING_METHODS
-    assert _protocol_methods() == methods == list(api.API_METHODS) == list(LIBRARY_FUNCTIONS)
-    assert list(api.C_FUNCTIONS) == methods
+def test_protocol_is_exactly_the_kernels_calls() -> None:
+    assert _protocol_methods() == METHODS == list(api.API_METHODS) == list(LIBRARY_FUNCTIONS)
+    assert list(api.C_FUNCTIONS) == METHODS
 
 
 @pytest.mark.parametrize("impl", [SimWgfmu, AuditingWgfmu])
 def test_implementations_have_the_protocol_signatures(impl: type) -> None:
-    for name in BLUEPRINT_METHODS + WARNING_METHODS:
+    for name in METHODS:
         expected = list(inspect.signature(getattr(WgfmuApi, name)).parameters)
         assert list(inspect.signature(getattr(impl, name)).parameters) == expected, name
 
 
 def test_simulator_and_wrapper_are_runtime_instances(tmp_path: Path) -> None:
     from b1500_test_agent.transport.audit import MemoryAuditSink
-    from tests.support.wgfmu_examples import station
+    from tests.support.wgfmu_harness import station
 
     st = station()
     assert isinstance(st.sim, WgfmuApi) and isinstance(AuditingWgfmu(st.sim, MemoryAuditSink(), backend="sim"),

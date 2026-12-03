@@ -28,7 +28,7 @@ from b1500_test_agent.driver.wgfmu import WgfmuDriver
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.models.sources import WaveformProgram
 from b1500_test_agent.transport.sim.devices import Circuit
-from tests.support import wgfmu_examples as ex
+from tests.support import wgfmu_harness as ex
 from tests.support.plans import example_station, pin_map_exact
 from tests.support.repo import REPO_ROOT
 from tests.support.scenarios import load_scenario, noiseless
@@ -80,13 +80,13 @@ def test_layout_levels_and_currents_match_the_simulated_library(recipe_id: str) 
     layout = wf.point_layout(waveform, 202)
     assert len(trace) == len(layout) == waveform.points(202)
     np.testing.assert_allclose(trace.time_s, layout.start_s + layout.average_s / 2, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(station.sim.measure_times(202), trace.time_s, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(ex.measure_times(station.sim, 202), trace.time_s, rtol=0, atol=1e-12)
     for ch in (201, 202):
         np.testing.assert_allclose(wf.program_levels(waveform, ch, trace.time_s),
-                                   station.sim.force_levels(ch, trace.time_s), rtol=0, atol=1e-12)
+                                   ex.force_levels(station.sim, ch, trace.time_s), rtol=0, atol=1e-12)
     probes = np.linspace(0.0, waveform.total_time_s() * 1.01, 4001)
     for ch in (201, 202):  # also inside the 50 ns gaps between entries and after the end
-        np.testing.assert_allclose(wf.program_levels(waveform, ch, probes), station.sim.force_levels(ch, probes),
+        np.testing.assert_allclose(wf.program_levels(waveform, ch, probes), ex.force_levels(station.sim, ch, probes),
                                    rtol=0, atol=1e-12)
     program, _, _ = stored(plan)
     table = waveform_table(program, waveform, block.traces)
@@ -127,7 +127,7 @@ def test_the_rsu_routes_go_through_the_guard() -> None:
     assert out.envelope.routes == frozenset(out.routes_by_phase["waveform"])
     assert [r.state for r in out.routes_by_phase["rest"]] == ["open", "open"]
     station, _, _ = run_on_sim(out)
-    assert station.sim.rsu_path(201) == "wgfmu"  # connected for the run (until the phase's safe state)
+    assert ex.rsu_path(station.sim, 201) == "wgfmu"  # connected for the run (until the phase's safe state)
 
 
 def test_an_smu_reaches_the_dut_through_the_rsu_before_any_library_session() -> None:

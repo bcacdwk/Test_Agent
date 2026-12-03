@@ -35,8 +35,19 @@ from b1500_test_agent.transport.wgfmu.api import (
     STATUS_RUNNING,
 )
 from tests.support.plans import lab_station
-from tests.support.wgfmu_examples import ADDRESS, Station, station
-from tests.support.wgfmu_harness import BOTTOM, TOP, assert_wgfmu_invariant, body, make_wg_harness, program, wg_scenario
+from tests.support.wgfmu_harness import (
+    ADDRESS,
+    BOTTOM,
+    TOP,
+    Station,
+    assert_wgfmu_invariant,
+    body,
+    make_wg_harness,
+    program,
+    station,
+    wait_done,
+    wg_scenario,
+)
 
 pytestmark = pytest.mark.wgfmu
 
@@ -183,15 +194,15 @@ def started(st: Station, fault: WgfmuStatusFault) -> None:
 
 def test_the_simulator_reports_done_with_a_lagging_count_then_completed(st: Station) -> None:
     started(st, WgfmuStatusFault(status="done", polls=2, late_values=3))
-    st.sim.wait_until_completed()  # the sequencers have ended
-    assert st.sim.channel_status(TOP)[0] == STATUS_DONE
+    st.flex.instrument.advance(1e-3)  # the sequencers have ended (no poll yet)
+    assert st.sim.status()[0] == STATUS_DONE
     assert st.sim.measure_value_size(TOP) == (VALUES - 3, VALUES)
     assert st.sim.status()[0] == STATUS_DONE
     assert st.sim.measure_value_size(BOTTOM) == (VALUES - 3, VALUES)
     assert st.sim.status()[0] == STATUS_COMPLETED  # the polls are used up: completed, every value counted
     assert st.sim.measure_value_size(TOP) == st.sim.measure_value_size(BOTTOM) == (VALUES, VALUES)
     st.sim.execute()  # one-shot: the next run goes straight to completed
-    st.sim.wait_until_completed()
+    wait_done(st.sim)
     assert st.sim.status()[0] == STATUS_COMPLETED
 
 

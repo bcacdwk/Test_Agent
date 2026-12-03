@@ -17,7 +17,7 @@ from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from b1500_test_agent.transport.wgfmu.dll import C_SIGNATURES, WgfmuDll
-from tests.support import wgfmu_examples as wx
+from tests.support import wgfmu_harness as wx
 from tests.support.fake_wgfmu import FakeWgfmuLibrary
 from tests.support.pe_builder import X86, write_dll
 from tests.wgfmu_abi.conftest import Binding
@@ -43,8 +43,6 @@ def test_a_library_error_matches_the_simulator_exactly(binding: Binding) -> None
     names = [c.name for c in binding.lib.calls]
     # the failure drains the queue (the last string belongs to this call): size, string, size = 0
     assert names[-4:] == ["WGFMU_createPattern", "WGFMU_getErrorSize", "WGFMU_getError", "WGFMU_getErrorSize"]
-    # the string was read for the exception and is still reported by errors(), as on the simulator
-    assert binding.dll.errors() == [via.text] and binding.dll.errors() == []
 
 
 def test_firmware_errors_carry_the_firmware_code(bind) -> None:
@@ -85,29 +83,13 @@ def test_return_codes_become_wgfmu_errors(binding: Binding, rc: int, text: str, 
     assert str(err).startswith("execute: ")
 
 
-def test_older_queued_strings_are_kept_and_the_last_one_explains_the_failure(binding: Binding) -> None:
+def test_the_last_queued_string_explains_the_failure_and_the_queue_is_drained(binding: Binding) -> None:
     binding.dll.clear()
     binding.lib.pending.extend(["older 1", "older 2"])
     binding.lib.fail("WGFMU_update", api.UNIDENTIFIED_ERROR, "update: the latest")
-    with pytest.raises(WgfmuError, match="the latest"):
+    with pytest.raises(WgfmuError) as caught:
         binding.dll.update()
-    assert binding.dll.errors() == ["older 1", "older 2", "update: the latest"]
-
-
-def test_clear_also_empties_the_strings_read_for_exceptions(binding: Binding) -> None:
-    _duplicate_pattern(binding.dll)
-    binding.dll.clear()
-    assert binding.dll.errors() == []
-
-
-def test_errors_drains_the_queue_oldest_first(binding: Binding) -> None:
-    dll = binding.dll
-    dll.clear()
-    binding.lib.pending.extend(["first", "second"])
-    assert dll.errors() == ["first", "second"] and dll.errors() == []
-    names = [c.name for c in binding.lib.calls[1:]]
-    assert names == ["WGFMU_getErrorSize", "WGFMU_getError", "WGFMU_getErrorSize", "WGFMU_getError",
-                     "WGFMU_getErrorSize", "WGFMU_getErrorSize"]
+    assert caught.value.text == "update: the latest" and not binding.lib.pending
 
 
 def test_a_crash_in_the_library_is_a_library_error(binding: Binding) -> None:
@@ -184,11 +166,11 @@ def test_simulator_faults_reach_the_caller_through_the_binding(bind) -> None:
     assert isinstance(lib, FakeWgfmuLibrary) and lib.names()[0] == "WGFMU_openSession"
 
 
-def test_a_refused_argument_is_queued_like_a_library_error(binding: Binding) -> None:
+def test_a_refused_argument_fails_like_a_library_error(binding: Binding) -> None:
     with pytest.raises(WgfmuError) as caught:
         binding.dll.set_operation_mode(101, "current")  # type: ignore[arg-type]
     err = caught.value
     assert type(err).__name__ == "ArgumentRefused" and isinstance(err, WgfmuError)
     assert err.text == ("set_operation_mode: -1 WGFMU_PARAMETER_OUT_OF_RANGE_ERROR: Invalid parameter value was found. "
                         "It will be out of the range. mode 'current' (allowed: dc, fastiv, pg, smu)")
-    assert binding.dll.errors() == [err.text]  # as SimWgfmu reports the same call
+    assert not binding.dll.loaded  # refused before the library

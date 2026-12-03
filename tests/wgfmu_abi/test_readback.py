@@ -10,6 +10,7 @@ import pytest
 
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import READBACK_CHUNK, WgfmuError
+from tests.support.wgfmu_harness import wait_done
 from tests.wgfmu_abi.conftest import Binding
 
 pytestmark = pytest.mark.wgfmu
@@ -32,7 +33,7 @@ def sampled_run(binding: Binding, points: int, interval: float = 1e-7) -> None:
     wg.set_measure_mode(101, "voltage")
     wg.connect(101)
     wg.execute()
-    wg.wait_until_completed()
+    wait_done(wg)
 
 
 def chunk_calls(binding: Binding) -> list[tuple[int, int]]:
@@ -66,7 +67,6 @@ def test_asking_for_more_than_there_is_stops_at_the_short_chunk(binding: Binding
     times, _ = binding.dll.measure_values(101, 0, 600_000)
     assert len(times) == 150_000
     assert [length for _, length in chunk_calls(binding)] == [100_000, 100_000]  # the second came back short
-    assert binding.dll.errors() == []
 
 
 def test_data_ending_on_a_chunk_boundary_is_not_an_error(binding: Binding) -> None:
@@ -74,14 +74,13 @@ def test_data_ending_on_a_chunk_boundary_is_not_an_error(binding: Binding) -> No
     times, values = binding.dll.measure_values(101, 0, 300_000)
     assert len(times) == len(values) == 200_000
     assert chunk_calls(binding) == [(0, 100_000), (100_000, 100_000), (200_000, 100_000)]
-    assert binding.dll.errors() == []  # the third chunk's "offset at the end" string is not a failure of the read
 
 
 def test_values_not_measured_yet_end_the_read(binding: Binding) -> None:
     sampled_run(binding, 250_000)
     binding.lib.fail("WGFMU_getMeasureValues", api.RESULT_NOT_READY, "measure_values: -14 not measured yet", nth=2)
     times, _ = binding.dll.measure_values(101, 0, 250_000)
-    assert len(times) == 100_000 and binding.dll.errors() == []
+    assert len(times) == 100_000
 
 
 def test_a_failing_first_chunk_raises(binding: Binding) -> None:
@@ -98,7 +97,7 @@ def test_any_other_failure_of_a_later_chunk_raises(binding: Binding) -> None:
     with pytest.raises(WgfmuError) as caught:
         binding.dll.measure_values(101, 0, 250_000)
     assert (caught.value.wgfmu_code, caught.value.rc) == (3015, api.FW_ERROR)
-    assert binding.dll.errors() == ["measure_values: firmware error 3015"]
+    assert caught.value.text == "measure_values: firmware error 3015"
 
 
 def test_a_memory_overflow_of_the_simulator_reaches_the_caller(binding: Binding) -> None:
@@ -116,9 +115,8 @@ def test_a_memory_overflow_of_the_simulator_reaches_the_caller(binding: Binding)
     wg.connect(101)
     wg.execute()
     with pytest.raises(WgfmuError) as caught:  # the next call that observes the run reports it
-        wg.wait_until_completed()
-    assert (caught.value.wgfmu_code, caught.value.rc, caught.value.function) == (3050, api.FW_ERROR,
-                                                                                 "wait_until_completed")
+        wait_done(wg)
+    assert (caught.value.wgfmu_code, caught.value.rc, caught.value.function) == (3050, api.FW_ERROR, "status")
     with pytest.raises(WgfmuError) as lost:
         binding.dll.measure_values(101, 4_100_000, 100_000)
     assert lost.value.wgfmu_code == 3050 and "lost" in lost.value.text

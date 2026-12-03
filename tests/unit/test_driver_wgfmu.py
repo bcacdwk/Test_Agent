@@ -254,7 +254,6 @@ def test_run_reports_the_library_warnings_and_never_fails_on_them() -> None:
     block = wg.run()
     assert block.status == "completed" and len(block.warnings) == 1
     assert block.warnings[0].startswith("warning summary not read: ") and "hung" in block.warnings[0]
-    assert all(name != "set_warning_level" and name != "treat_warnings_as_errors" for name in fake.names())
 
 
 def test_warning_facts_count_and_text() -> None:

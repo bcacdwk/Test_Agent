@@ -33,8 +33,7 @@ from b1500_test_agent.transport.sim.wgfmu_checks import FIRMWARE_CODES
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
 from tests.support import plans as v2
 from tests.support.plans import engine, lab_station, wave
-from tests.support.wgfmu_examples import ADDRESS, station
-from tests.support.wgfmu_harness import BOTTOM, WIDE_ENVELOPE, WIDEST_ENVELOPE, wg_scenario
+from tests.support.wgfmu_harness import ADDRESS, BOTTOM, WIDE_ENVELOPE, WIDEST_ENVELOPE, station, wg_scenario
 
 pytestmark = pytest.mark.wgfmu
 

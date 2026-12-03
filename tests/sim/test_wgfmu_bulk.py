@@ -17,7 +17,7 @@ from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.fast_bti import SenseTiming
 from b1500_test_agent.transport.sim import wgfmu_bulk
 from b1500_test_agent.transport.sim.wgfmu_engine import ChannelProgram, Entry, PatternSpec, layout
-from tests.support import wgfmu_examples as ex
+from tests.support import wgfmu_harness as ex
 
 pytestmark = pytest.mark.wgfmu
 
@@ -52,7 +52,7 @@ def cycle_and_pund(st: ex.Station, count: int, *, measure: bool = True) -> tuple
     s.add_sequence(101, "cyc", float(count))
     s.add_sequence(101, "pund", 1.0)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     if not measure:
         return np.zeros(0), np.zeros(0)
     size, _ = s.measure_value_size(101)
@@ -149,7 +149,7 @@ def load(st: ex.Station, built: wf.BuiltWaveform) -> None:
             s.add_sequence(ch, name, count)
         s.connect(ch)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
 
 
 def test_pund_builder_runs_with_the_programmed_layout() -> None:

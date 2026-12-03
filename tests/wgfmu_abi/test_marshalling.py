@@ -20,8 +20,7 @@ pytestmark = pytest.mark.wgfmu
 ADDRESS = "GPIB0::17::INSTR"
 
 SEQUENCE: list[tuple[str, tuple]] = [
-    ("open_session", (ADDRESS,)), ("set_timeout", (100.0,)), ("initialize", ()), ("clear", ()), ("channel_ids", ()),
-    ("set_warning_level", ("information",)), ("warning_level", ()), ("treat_warnings_as_errors", ("off",)),
+    ("open_session", (ADDRESS,)), ("initialize", ()), ("clear", ()), ("channel_ids", ()),
     ("set_operation_mode", (101, "fastiv")), ("set_force_voltage_range", (101, "5v")),
     ("set_measure_mode", (101, "current")), ("set_measure_current_range", (101, "1ma")),
     ("set_measure_enabled", (101, True)), ("set_operation_mode", (102, "fastiv")),
@@ -30,12 +29,12 @@ SEQUENCE: list[tuple[str, tuple]] = [
     ("set_measure_event", ("p", "m", 0.0, 10, 1e-7, 0.0, False)), ("set_range_event", ("p", "r", 1.5e-6, "10ma")),
     ("create_pattern", ("q", 0.0)), ("add_vectors", ("q", [2e-6], [0.5])),
     ("add_sequence", (101, "p", 1.0)), ("add_sequence", (102, "q", 1.0)), ("update", ()), ("connect", (101,)),
-    ("execute", ()), ("wait_until_completed", ()), ("status", ()), ("channel_status", (101,)),
+    ("execute", ()), ("status", ()),
     ("measure_value_size", (101,)), ("measure_values", (101, 0, 10)),
     ("measure_values", (101, 5, 10)), ("warnings", ()),  # offset + size beyond the data: a normal warning
     ("abort", ()), ("disconnect", (101,)),
     ("set_operation_mode", (102, "dc")), ("dc_force_voltage", (102, 0.5)), ("dc_measure_value", (102,)),
-    ("self_test", ()), ("self_calibration", ()), ("errors", ()), ("close_session", ()),
+    ("self_test", ()), ("self_calibration", ()), ("close_session", ()),
 ]
 """Every protocol method once (and a few twice), in an order the library accepts."""
 
@@ -66,15 +65,13 @@ def test_every_method_calls_exactly_its_c_functions(binding: Binding) -> None:
         expected = list(C_FUNCTIONS[method])
         if method == "channel_ids":
             assert names == ["WGFMU_getChannelIdSize", "WGFMU_getChannelIds"]
-        elif method == "errors":
-            assert names == ["WGFMU_getErrorSize"]  # nothing queued: one size query ends the drain
         elif method == "warnings":  # the size first, then the summary (WG p119 (4-49))
             assert names == ["WGFMU_getWarningSummarySize", "WGFMU_getWarningSummary"]
         else:
             assert names == expected[:1], (method, names)
         seen.add(method)
     assert seen == set(api.API_METHODS)
-    assert {c.name for c in binding.lib.calls} == set(C_SIGNATURES) - {"WGFMU_getError"}
+    assert {c.name for c in binding.lib.calls} == set(C_SIGNATURES) - {"WGFMU_getError", "WGFMU_getErrorSize"}
 
 
 def test_strings_go_in_as_ascii_bytes(binding: Binding) -> None:
@@ -142,7 +139,7 @@ def test_flags_and_the_raw_data_mode(binding: Binding) -> None:
 
 @pytest.mark.parametrize(("method", "args"), [
     ("connect", (True,)), ("connect", ("101",)), ("connect", (101.0,)), ("connect", (2 ** 31,)),
-    ("set_timeout", (float("nan"),)), ("set_timeout", ("100",)), ("dc_force_voltage", (101, float("inf"))),
+    ("create_pattern", ("p", float("nan"))), ("create_pattern", ("p", "0")), ("dc_force_voltage", (101, float("inf"))),
     ("set_measure_event", ("p", "e", 0.0, 1.5, 1e-7, 0.0, False)), ("measure_values", (101, 0, 0)),
 ])
 def test_numbers_must_be_real_c_values(binding: Binding, method: str, args: tuple) -> None:
@@ -156,10 +153,11 @@ def test_numpy_scalars_are_plain_c_values(binding: Binding) -> None:
     dll = binding.dll
     dll.open_session(ADDRESS)
     dll.connect(np.int64(101))  # type: ignore[arg-type]
-    dll.set_timeout(np.float32(50.0))  # type: ignore[arg-type]
-    connect, timeout = binding.lib.calls[-2:]
+    dll.set_operation_mode(101, "dc")
+    dll.dc_force_voltage(np.int64(101), np.float32(0.5))  # type: ignore[arg-type]
+    connect, _mode, force = binding.lib.calls[-3:]
     assert connect.args == (101,) and type(connect.args[0]) is int
-    assert timeout.args == (50.0,) and type(timeout.args[0]) is float
+    assert force.args == (101, 0.5) and [type(a) for a in force.args] == [int, float]
 
 
 def test_vectors_go_in_as_contiguous_float64_buffers(binding: Binding) -> None:
@@ -193,7 +191,6 @@ def test_out_parameters_are_read_back(binding: Binding) -> None:
     assert load(ids_call.args[1]) == 2 and ctype_name(type(ids_call.args[0])) == "LP_c_int"
     status = dll.status()
     assert status == (api.STATUS_IDLE, 0.0, 0.0) and [type(x) for x in status] == [int, float, float]
-    assert dll.channel_status(101) == (api.STATUS_IDLE, 0.0, 0.0)
     assert dll.measure_value_size(101) == (0, 0)
     dll.set_operation_mode(101, "dc")
     dll.dc_force_voltage(101, 0.75)

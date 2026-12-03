@@ -1,18 +1,9 @@
-"""``AuditingWgfmu``: every WGFMU instrument-library call becomes one audit event (blueprint v2 2.4).
+"""``AuditingWgfmu``: every WGFMU library call becomes one ``wgfmu_call`` audit event in the FLEX link's sink.
 
-The wrapper implements ``WgfmuApi`` over any implementation (``SimWgfmu``, the ctypes ``WgfmuDll``) and records one
-``AuditEvent`` with ``ev: wgfmu_call`` per call, in the same sink as the FLEX link's events:
-
-- ``cmd``: the C function behind the method (``C_FUNCTIONS``, e.g. ``WGFMU_addVectors``);
-- ``data``: ``fn`` (the Python method), every scalar argument by name (``ch``, ``pattern``, ``t``, ``points`` ...),
-  the length of every vector argument (``n_dt``, ``n_v``) instead of its values, and the return code ``rc`` (0, or
-  the library code of a failure; firmware failures also carry ``code``, e.g. 3050);
-- ``resp``: a short rendering of the result (a status tuple, a measured value, ``n=100000`` for a readback, the
-  warning summary's lines: the audit keeps every warning the kernel reads);
-- ``error``: the exception text of a failed call (the exception is re-raised unchanged), ``dur_ms`` the duration.
-
-``bind(run=, tx=, intent=)`` stamps the run, transaction and intent on the events inside the block, as
-``AuditingTransport.bind`` does for the FLEX link (the transaction's WGFMU phase binds both, WP10.3).
+``cmd`` is the C function (``C_FUNCTIONS``), ``data`` the method name, the scalar arguments by name, vector lengths
+(``n_dt``, ``n_v``) and the return code ``rc`` (firmware failures add ``code``), ``resp`` a short rendering of the
+result (the warning summary in full), ``error`` the text of a failure (re-raised unchanged). ``bind(run=, tx=,
+intent=)`` stamps the events inside the block, as ``AuditingTransport.bind`` does.
 """
 
 from __future__ import annotations
@@ -35,7 +26,6 @@ from b1500_test_agent.transport.wgfmu.api import (
     WgfmuApi,
     WgfmuError,
     WgfmuMeasureMode,
-    WgfmuWarningLevel,
 )
 
 T = TypeVar("T")
@@ -113,9 +103,6 @@ class AuditingWgfmu:
     def clear(self) -> None:
         self._call("clear", {}, self.inner.clear)
 
-    def set_timeout(self, s: float) -> None:
-        self._call("set_timeout", {"s": s}, lambda: self.inner.set_timeout(s))
-
     def channel_ids(self) -> list[int]:
         return self._call("channel_ids", {}, self.inner.channel_ids, lambda ids: ",".join(str(c) for c in ids))
 
@@ -179,17 +166,11 @@ class AuditingWgfmu:
     def execute(self) -> None:
         self._call("execute", {}, self.inner.execute)
 
-    def wait_until_completed(self) -> None:
-        self._call("wait_until_completed", {}, self.inner.wait_until_completed)
-
     def abort(self) -> None:
         self._call("abort", {}, self.inner.abort)
 
     def status(self) -> tuple[int, float, float]:
         return self._call("status", {}, self.inner.status, _render_status)
-
-    def channel_status(self, ch: int) -> tuple[int, float, float]:
-        return self._call("channel_status", {"ch": ch}, lambda: self.inner.channel_status(ch), _render_status)
 
     def measure_value_size(self, ch: int) -> tuple[int, int]:
         return self._call("measure_value_size", {"ch": ch}, lambda: self.inner.measure_value_size(ch),
@@ -212,18 +193,6 @@ class AuditingWgfmu:
 
     def self_calibration(self) -> int:
         return self._call("self_calibration", {}, self.inner.self_calibration, str)
-
-    def errors(self) -> list[str]:
-        return self._call("errors", {}, self.inner.errors, lambda found: f"{len(found)} error(s)")
-
-    def set_warning_level(self, level: WgfmuWarningLevel) -> None:
-        self._call("set_warning_level", {"level": level}, lambda: self.inner.set_warning_level(level))
-
-    def warning_level(self) -> WgfmuWarningLevel:
-        return self._call("warning_level", {}, self.inner.warning_level, str)
-
-    def treat_warnings_as_errors(self, level: WgfmuWarningLevel) -> None:
-        self._call("treat_warnings_as_errors", {"level": level}, lambda: self.inner.treat_warnings_as_errors(level))
 
     def warnings(self) -> list[str]:
         return self._call("warnings", {}, self.inner.warnings, _render_warnings)

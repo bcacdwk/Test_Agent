@@ -1,76 +1,20 @@
-"""``SimWgfmu``: the WGFMU instrument library on the simulated B1500A (blueprint v2 2.4, 4.1, 4.2; WP10.1).
+"""``SimWgfmu``: the WGFMU instrument library on the simulated B1500A (``WgfmuApi``).
 
-``SimWgfmu(instrument)`` implements ``transport.wgfmu.api.WgfmuApi`` on the same ``SimInstrument`` the FLEX link
-drives: one virtual clock, one circuit, one persistent state. SMU bias set over FLEX and WGFMU waveforms therefore act
-on one simulated DUT (WG Ex. 10/11), the SMU sees what the WGFMU channels drive through their RSUs, and the WGFMU
-hardware state (applied modes and ranges, RSU connection, output level, a running sequencer) is saved and loaded with
-the rest of the instrument state, so another process sees it (``SimPersistentState.wgfmu``).
-
-What lives where, as in the real library (WG p43 (3-3) "Programming Overview"):
-
-- **Software setup** (this object, per process): patterns of ``(dt, v)`` vectors on the 10 ns grid, measurement and
-  range events, per-channel sequences, the pending channel settings, the error queue and summary, warnings, the
-  session and its timeout. ``clear`` empties it; ``initialize`` resets only the hardware (and the pending settings).
-- **Hardware** (``instrument.state.wgfmu``): settings are applied by ``update``, ``execute`` and the DC functions
-  (WG p134 (4-64)); ``connect`` puts the RSU on the WGFMU path (unless the mode is ``smu``); ``execute`` runs the
-  sequencers of the connected Fast IV/PG channels (WG p93 (4-23)); after the run the channels keep the last voltage,
-  after ``abort`` the voltage of that moment (WG p79 (4-9)).
-
-Checks (WG p147 (4-77)): lowest limits when a setup function is called (``-1`` and nothing added: dt below 10 ns,
-interval below 10 ns, negative average, count below 1, |V| above 10 V ...); highest limits when the setup is applied
-(``update``/``execute``), reported as firmware errors (WG p152-155 (4-82 to 4-85)): 3302 10 V range in PG mode, 3303
-current measurement in PG mode, 3201 connected ALWG channel without a sequence, 3304 more than 2,048 vectors in a
-pattern, 3305 more than 512 sequences on a channel, 3306 a sequenced pattern without vectors, 3309 count above 2^40,
-3310 a level outside the force range, 3311 dt above 10995.11627775 s, 3312 interval above 1.34217728 s, 3313 a
-measurement event ending after its pattern, 3314 a range event outside Fast IV current measurement, after its pattern
-or inside an averaging window, 3315 average above 20.971512 ms, 3316 average above interval. Run-time errors are
-raised by the next call that observes the run: 3050 when more than ``LIMITS["memory_points"]`` values are stored but
-not yet read (values after that are lost), 3051 when adjacent events with different averaging start less than 100 ns
-apart, 3052 when three or more range changes follow at 2 us or less. 3307 and 3308 cannot arise through this API (the
-library's own checks come first); they, and any other code, come from the ``wgfmu_error`` fault. The mapping of each
-condition to its firmware code is the simulator's reading of the manual's messages (same fact as
-``transport/sim/wgfmu_checks.py``).
-
-Time: library calls take no virtual time except ``wait_until_completed`` (to the end of the run), polls (``status``,
-``channel_status``, ``measure_value_size``: one poll quantum each, ``POLL_QUANTUM_S``), DC measurements
-(``DC_MEASURE_S``) and a hung call (the session timeout). ``timing: scaled(f)`` sleeps ``f`` real seconds per
-virtual second waited, as the FLEX link does. During a run the FLEX side drives the DUT with its DC solution at
-``execute`` (compliance-limited SMU levels, output-on SPGU channels, MFCMU sides). Status codes (WG p149 (4-79)):
-``idle`` before a run and after ``initialize``, ``running``, ``completed`` (data ready at once), ``abort_completed``,
-``running_illegal`` after ``update``/``disconnect`` during a run (its data can no longer be read); ``done`` with a
-lagging value count, or ``aborted`` at once, only under the ``wgfmu_status`` fault (taken at ``execute``).
-
-Faults (``models.sim``): ``wgfmu_error`` (a call fails with a code, no effect), ``wgfmu_hang`` (a call blocks for the
-timeout, then a communication error; on ``execute``/``wait_until_completed`` the sequencer never completes),
-``wgfmu_disconnect_fails`` (stuck RSU relay), ``wgfmu_dll_missing`` (``open_session`` fails; ``make_bus`` leaves
-``Bus.wgfmu`` empty when the fault is active from the start), ``wgfmu_status`` (``done``/``aborted`` polls). Online
-calls fail with a communication error while ``flex_locked`` says the FLEX link blocks the library's session (its
-exclusive bus lock; a visa-loop mode also an open link): the transaction's WGFMU phase must release it first
-(blueprint v2 2.6, ATV-14).
-
-Warnings (WG p138 (4-68) Table 4-4; protocol since WP10.8): severe - an event overwrites an overlapping event of the
-same type (``set_measure_event``, ``set_range_event``), a channel-specific measurement call on a channel not in Fast
-IV/PG mode (``measure_value_size``/``measure_values``); normal - a measurement call with no such channel connected
-(``execute``), ``offset + size`` beyond the stored values (``measure_values``), the instrument error queue not empty
-at ``open_session``/``close_session``; information - a value is rounded (a time off the 10 ns grid, a non-integer
-sequence count). ``set_warning_level`` chooses what the summary keeps (default ``normal``),
-``treat_warnings_as_errors`` makes warnings at or above a level fail their call (default ``off``); ``clear`` empties
-the summary and restores both defaults (WG p84 (4-14): ``WGFMU_clear`` clears the warning level and the level for
-``WGFMU_treatWarningsAsErrors``; WG p138 (4-68) Table 4-4: their defaults are normal and off). ``warnings()`` returns
-one ``[<level>] <function>: <text>`` line per warning (the real summary's line format: same fact as
-``transport/wgfmu/dll.py`` "Warnings").
-
-Extras beyond the protocol (simulator only, for the WG example fixtures and tests): ``session_open``,
-``poll_quantum_s`` and the mixin ``transport/sim/wgfmu_extras.py`` (``warning_records``, ``error_summary``,
-``completed_measure_event_size``, ``measure_event_completed``, ``measure_times``, ``force_levels``, ``rsu_path``).
-Setup checks: ``wgfmu_checks.py``; waveform and measurement arithmetic: ``wgfmu_engine.py``.
+It shares the FLEX link's ``SimInstrument`` (one clock, one circuit, one persistent state), so FLEX bias and WGFMU
+waveforms act on one DUT and another process sees the WGFMU hardware state (``SimPersistentState.wgfmu``). The
+software setup (patterns, events, sequences, pending settings, warnings, the session) lives here per process (``clear``
+empties it); ``update``, ``execute`` and the DC calls apply it to the hardware (WG p134 (4-64)). Setup calls check the
+lowest limits (``-1``), ``update``/``execute`` the highest as firmware errors 3302-3316 (``wgfmu_checks.py``); a run
+reports 3050-3052 to the next call that observes it. Time is virtual: only status polls (``POLL_QUANTUM_S``), DC
+measurements and a hung call take time. Warnings: the library's default level (severe, normal; WG p138 (4-68)).
+Faults: the ``wgfmu_*`` kinds of ``models.sim``.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from collections import Counter, deque
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -101,7 +45,6 @@ from b1500_test_agent.transport.sim.wgfmu_engine import (
     compile_program,
     to_ticks,
 )
-from b1500_test_agent.transport.sim.wgfmu_extras import WgfmuExtras
 from b1500_test_agent.transport.wgfmu.api import (
     ALWG_MODES,
     CHANNEL_NOT_FOUND,
@@ -123,7 +66,6 @@ from b1500_test_agent.transport.wgfmu.api import (
     PATTERN_NOT_FOUND,
     RESULT_NOT_READY,
     RESULT_OUT_OF_DATE,
-    SEQUENCER_NOT_RUNNING,
     STATUS_ABORT_COMPLETED,
     STATUS_COMPLETED,
     STATUS_IDLE,
@@ -131,10 +73,8 @@ from b1500_test_agent.transport.wgfmu.api import (
     STATUS_RUNNING_ILLEGAL,
     UNIDENTIFIED_ERROR,
     VOLTAGE_RANGE_V,
-    WARNING_LEVELS,
     WgfmuError,
     WgfmuMeasureMode,
-    WgfmuWarningLevel,
     channel_ids_of,
     error_text,
     is_channel_id,
@@ -153,8 +93,6 @@ DC_MEASURE_S = 1e-3
 
 _MEMORY = int(LIMITS["memory_points"])
 _GRID = LIMITS["grid_s"]
-ROUNDING_TOLERANCE = 1e-6
-"""A value within this fraction of a step from a whole multiple counts as on the grid (no rounding warning)."""
 
 
 @dataclass
@@ -186,7 +124,7 @@ class _Run:
         return float(self.end_tick)
 
 
-class SimWgfmu(WgfmuExtras):
+class SimWgfmu:
     """``WgfmuApi`` on a ``SimInstrument`` (see the module docstring). ``flex_locked`` reports whether the FLEX
     link blocks the library's session now; ``time_scale`` defaults to the scenario's ``timing``."""
 
@@ -198,12 +136,7 @@ class SimWgfmu(WgfmuExtras):
         self._patterns: dict[str, PatternSpec] = {}
         self._sequences: dict[int, list[tuple[str, int]]] = {}
         self._pending: dict[int, dict[str, object]] = {}
-        self._errors: deque[str] = deque()
-        self._summary: list[str] = []
         self._warnings: list[tuple[str, str]] = []
-        self._level = "normal"
-        """Warning reporting level (``set_warning_level``)."""
-        self.treat_level = "off"
         self.timeout_s = LIMITS["timeout_default_s"]
         self.session: str | None = None
         self._run: _Run | None = None
@@ -217,20 +150,11 @@ class SimWgfmu(WgfmuExtras):
     # -- helpers: errors, warnings, faults -----------------------------------------------------------------------------
 
     def _fail(self, fn: str, code: int, detail: str = "", *, rc: int | None = None) -> WgfmuError:
-        text = f"{fn}: {error_text(code, detail)}"
-        if len(self._errors) < 1000:
-            self._errors.append(text)
-        self._summary.append(text)
-        return WgfmuError(code, text, rc=rc, function=fn)
+        return WgfmuError(code, f"{fn}: {error_text(code, detail)}", rc=rc, function=fn)
 
     def _warn(self, fn: str, level: str, detail: str) -> None:
-        """Record a warning of ``level`` (severe/normal/information; WG p138 (4-68) Table 4-4); a level the
-        ``treat_warnings_as_errors`` threshold covers fails the call instead (WG p133 (4-63))."""
-        rank = WARNING_LEVELS[level]
-        if self.treat_level != "off" and rank <= WARNING_LEVELS[self.treat_level]:
-            raise self._fail(fn, UNIDENTIFIED_ERROR, f"warning treated as error: {detail}")
-        if self._level != "off" and rank <= WARNING_LEVELS[self._level]:
-            self._warnings.append((level, f"{fn}: {detail}"))
+        """Record a ``severe`` or ``normal`` warning (the library's default reporting level; WG p138 (4-68))."""
+        self._warnings.append((level, f"{fn}: {detail}"))
 
     def _gate(self, fn: str) -> None:
         """Count one call of ``fn`` and apply the ``wgfmu_error``/``wgfmu_hang`` faults."""
@@ -241,9 +165,6 @@ class SimWgfmu(WgfmuExtras):
                 self._start_run(fn)
                 if self._run is not None:
                     self._run.hung_tick = 0.0
-            elif fn == "wait_until_completed" and self._run is not None and self._run.hung_tick is None:
-                self._sync()
-                self._run.hung_tick = self._tick()
             self._wait(self.timeout_s)
             raise self._fail(fn, COMMUNICATION_ERROR, f"no answer within the {self.timeout_s:g} s timeout "
                              "(simulated wgfmu_hang)")
@@ -347,20 +268,9 @@ class SimWgfmu(WgfmuExtras):
         self._gate(fn)
         self._patterns.clear()
         self._sequences.clear()
-        self._errors.clear()
-        self._summary.clear()
         self._warnings.clear()
-        self._level, self.treat_level = "normal", "off"
         if self._run is not None:
             self._run.out_of_date = True
-
-    def set_timeout(self, s: float) -> None:
-        fn = "set_timeout"
-        self._gate(fn)
-        self._online(fn)
-        if not isinstance(s, int | float) or not math.isfinite(s) or s < LIMITS["timeout_min_s"]:
-            raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"timeout {s!r} s is below 1 s")
-        self.timeout_s = float(s)
 
     def channel_ids(self) -> list[int]:
         fn = "channel_ids"
@@ -443,7 +353,6 @@ class SimWgfmu(WgfmuExtras):
         if np.any(np.abs(volts) > LIMITS["max_abs_v"]):
             k = int(np.argmax(np.abs(volts) > LIMITS["max_abs_v"]))
             raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"v[{k}] = {volts[k]:g} V")
-        self._rounded(fn, "dt", dts, _GRID)
         spec.dts.extend(int(t) for t in ticks)
         spec.volts.extend(float(x) for x in volts)
 
@@ -461,8 +370,6 @@ class SimWgfmu(WgfmuExtras):
                 raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"{label} {value!r} s")
         if to_ticks(interval) < 1:
             raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"interval {interval:g} s is below 10 ns")
-        for label, value in (("time", t), ("interval", interval), ("average", average)):
-            self._rounded(fn, label, [value], _GRID)
         new = MeasureSpec(event, to_ticks(t), int(points), to_ticks(interval), to_ticks(average), bool(raw))
         kept = [e for e in spec.measures if not e.overlaps(new)]
         if len(kept) != len(spec.measures):
@@ -480,7 +387,6 @@ class SimWgfmu(WgfmuExtras):
             raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"range {rng!r}")
         if not _finite(t) or t < 0:
             raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"time {t!r} s")
-        self._rounded(fn, "time", [t], _GRID)
         tick = to_ticks(t)
         kept = [r for r in spec.ranges if r.t != tick]
         if len(kept) != len(spec.ranges):
@@ -498,7 +404,6 @@ class SimWgfmu(WgfmuExtras):
         rounded = math.floor(float(count) + 0.5)
         if rounded < LIMITS["count_min"]:
             raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"count {count!r} is below 1")
-        self._rounded(fn, "count", [count], 1.0)
         self._sequences.setdefault(int(ch), []).append((pattern, rounded))
 
     # -- applying the setup --------------------------------------------------------------------------------------------
@@ -608,23 +513,6 @@ class SimWgfmu(WgfmuExtras):
         run.script = self._inst.faults.wgfmu_status()  # aborted: an abort the host did not send stops it at once
         if run.script is not None and run.script.status == "aborted":
             self._finish_run(abort_at=0.0)
-
-    def wait_until_completed(self) -> None:
-        fn = "wait_until_completed"
-        self._gate(fn)
-        self._online(fn)
-        self._sync()
-        run = self._run
-        if run is None or not any(self._hw(ch).connected for ch in run.programs):
-            raise self._fail(fn, SEQUENCER_NOT_RUNNING, "no sequencer has run on a connected Fast IV/PG channel")
-        if run.hung_tick is not None and run.aborted_tick is None:
-            self._wait(self.timeout_s)
-            raise self._fail(fn, COMMUNICATION_ERROR, f"no answer within the {self.timeout_s:g} s timeout (the "
-                             "sequencer does not complete)")
-        remaining = run.t0 + run.stop_tick() * TICK_S - self._inst.clock
-        self._wait(max(0.0, remaining))
-        self._sync()
-        self._raise_runtime(fn)
 
     def abort(self) -> None:
         fn = "abort"
@@ -772,17 +660,6 @@ class SimWgfmu(WgfmuExtras):
             return STATUS_IDLE, 0.0, 0.0
         return max(s[0] for s in states), max(s[1] for s in states), max(s[2] for s in states)
 
-    def channel_status(self, ch: int) -> tuple[int, float, float]:
-        fn = "channel_status"
-        self._gate(fn)
-        self._online(fn)
-        ch = self._channel(fn, ch)
-        self._alwg_only(fn, ch)
-        self._poll()
-        self._sync()
-        self._raise_runtime(fn)
-        return self._states([ch])[0]
-
     def _alwg_only(self, fn: str, ch: int) -> None:
         if self._hw(ch).mode not in ALWG_MODES:
             self._warn(fn, "severe", f"channel {ch} is not in Fast IV or PG mode")
@@ -900,43 +777,9 @@ class SimWgfmu(WgfmuExtras):
     def self_calibration(self) -> int:
         return self._maintenance("self_calibration")
 
-    def errors(self) -> list[str]:
-        self._gate("errors")
-        found = list(self._errors)
-        self._errors.clear()
-        return found
-
-    def set_warning_level(self, level: WgfmuWarningLevel) -> None:
-        fn = "set_warning_level"
-        self._gate(fn)
-        if level not in WARNING_LEVELS:
-            raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"level {level!r}")
-        self._level = level
-
-    def warning_level(self) -> WgfmuWarningLevel:  # type: ignore[override]
-        self._gate("warning_level")
-        return self._level  # type: ignore[return-value]
-
-    def treat_warnings_as_errors(self, level: WgfmuWarningLevel) -> None:
-        fn = "treat_warnings_as_errors"
-        self._gate(fn)
-        if level not in WARNING_LEVELS:
-            raise self._fail(fn, PARAMETER_OUT_OF_RANGE, f"level {level!r}")
-        self.treat_level = level
-
     def warnings(self) -> list[str]:
         self._gate("warnings")
         return [f"[{level}] {text}" for level, text in self._warnings]
-
-    def _rounded(self, fn: str, what: str, values: Sequence[float] | np.ndarray, step: float) -> None:
-        """Information warning when a value is not a whole multiple of ``step`` (the library rounds it; WG p138
-        (4-68) Table 4-4 "A value is rounded"; WG p82 (4-12): times on the 10 ns grid)."""
-        scaled = np.asarray(values, dtype=float) / step
-        off = np.abs(scaled - np.floor(scaled + 0.5)) > ROUNDING_TOLERANCE
-        if np.any(off):
-            k = int(np.argmax(off))
-            self._warn(fn, "information", f"{what} {float(np.asarray(values, dtype=float).ravel()[k]):g} rounded to "
-                       f"{math.floor(scaled.ravel()[k] + 0.5) * step:g}")
 
     # -- circuit coupling ----------------------------------------------------------------------------------------------
 

@@ -21,7 +21,7 @@ from b1500_test_agent.transport.sim import wgfmu as sim_wgfmu
 from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.sim.wgfmu_engine import MeasureSpec
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.support import wgfmu_examples as ex
+from tests.support import wgfmu_harness as ex
 from tests.support.scenarios import values
 
 pytestmark = pytest.mark.wgfmu
@@ -120,7 +120,7 @@ def test_setup_limits_are_firmware_errors_at_execute_and_update(code: int) -> No
         s.execute()
     err = info.value
     assert err.wgfmu_code == code and err.rc == -6 and err.code == "instrument_error" and err.function == "execute"
-    assert f"firmware error {code}:" in err.text and s.errors() == [err.text]
+    assert f"firmware error {code}:" in err.text
     assert code_of(s.update) == code
     assert s.status()[0] == 10006  # no run started
     s.initialize()
@@ -142,7 +142,7 @@ def test_any_code_comes_from_the_wgfmu_error_fault(code: int) -> None:
     assert "simulated wgfmu_error" in info.value.text
     assert s.status()[0] == 10006
     s.execute()  # one-shot
-    s.wait_until_completed()
+    ex.wait_done(s)
     assert s.status()[0] == 10000
 
 
@@ -154,7 +154,7 @@ def test_memory_overflow_3050_at_four_million_values() -> None:
     s.set_measure_event("p", "fits", 0.0, 800_000, 6e-8, 2e-8, True)  # RAW: 5 values a point -> 4,000,000
     s.add_sequence(101, "p", 1)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     assert s.measure_value_size(101) == (4_000_000, 4_000_000)
     flat(s, "q", 0.5, 0.05)
     s.set_measure_event("q", "over", 0.0, 800_001, 6e-8, 2e-8, True)
@@ -163,7 +163,7 @@ def test_memory_overflow_3050_at_four_million_values() -> None:
     s.connect(102)
     s.execute()
     with pytest.raises(WgfmuError) as info:
-        s.wait_until_completed()
+        ex.wait_done(s)
     assert info.value.wgfmu_code == 3050 and "values from index 4000000 are lost" in info.value.text
     assert s.measure_value_size(102) == (4_000_000, 4_000_005)
     assert code_of(lambda: s.measure_values(102, 4_000_000, 5)) == 3050
@@ -191,7 +191,7 @@ def test_reading_during_the_run_frees_memory(monkeypatch: pytest.MonkeyPatch) ->
     s.poll_quantum_s = None
     s.execute()  # the same run without reading: overflow
     with pytest.raises(WgfmuError) as info:
-        s.wait_until_completed()
+        ex.wait_done(s)
     assert info.value.wgfmu_code == 3050
 
 
@@ -205,7 +205,7 @@ def test_runtime_errors_3051_and_3052_stop_the_stored_data() -> None:
     s.add_sequence(101, "p", 1)
     s.execute()
     with pytest.raises(WgfmuError) as info:
-        s.wait_until_completed()
+        ex.wait_done(s)
     assert info.value.wgfmu_code == 3051
     assert s.measure_value_size(101) == (1, 11)
     s.clear()
@@ -214,7 +214,7 @@ def test_runtime_errors_3051_and_3052_stop_the_stored_data() -> None:
         s.set_range_event("q", f"r{k}", 1e-5 + k * 1e-6, rng)
     s.add_sequence(101, "q", 1)
     s.execute()
-    assert code_of(s.wait_until_completed) == 3052
+    assert code_of(lambda: ex.wait_done(s)) == 3052
 
 
 # -- lowest-limit and context errors ---------------------------------------------------------------------------------
@@ -242,21 +242,18 @@ def test_lowest_limits_fail_at_the_call_and_add_nothing() -> None:
     assert code_of(lambda: s.add_sequence(101, "p", 0.4)) == -1
     s.add_sequence(101, "p", 7.2)
     assert s._sequences[101] == [("p", 7)]
-    assert all(e.startswith(("create_pattern", "add_vectors", "set_", "add_sequence")) for e in s.errors())
 
 
 def test_context_errors_online_functions_and_channels() -> None:
     s = ex.station().sim
-    for call in (s.initialize, s.execute, s.update, lambda: s.connect(101), lambda: s.set_timeout(10.0),
+    for call in (s.initialize, s.execute, s.update, lambda: s.connect(101),
                  lambda: s.set_operation_mode(101, "fastiv"), s.channel_ids, s.status):
         assert code_of(call) == -3  # no session
     s.open_session(ADDR)
     assert code_of(lambda: s.open_session("GPIB0::18::INSTR")) == -3
-    assert code_of(lambda: s.set_timeout(0.5)) == -1
     assert s.channel_ids() == [101, 102]
     assert code_of(lambda: s.connect(201)) == -9  # slot 2 holds an SMU
     assert code_of(lambda: s.set_operation_mode(101, "current")) == -1  # Example 3 line 18
-    assert code_of(s.wait_until_completed) == -13
     assert code_of(lambda: s.measure_values(101, 0, 1)) == -3
     s.set_operation_mode(101, "dc")
     assert code_of(lambda: s.set_measure_enabled(101, False)) == -4
@@ -307,7 +304,7 @@ def test_raw_vs_averaged_sizes_and_times(average: float, raw: bool, per_point: i
     s.set_measure_event("ramp", "e", 1e-6, 10, 2e-7, average, raw)
     s.add_sequence(101, "ramp", 2)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     total = 2 * 10 * per_point
     assert s.measure_value_size(101) == (total, total)
     model = MeasureEvent(pattern="ramp", event="e", t=1e-6, points=10, interval=2e-7, average=average, raw=raw)
@@ -333,9 +330,9 @@ def test_sequences_in_series_have_the_50ns_gap() -> None:
     s.add_sequence(101, "a", 2)
     s.add_sequence(101, "b", 1)
     s.execute()
-    s.wait_until_completed()
-    assert s.channel_status(101)[2] == pytest.approx(3e-6 + 5e-8, abs=1e-15)
-    levels = s.force_levels(101, [1e-6, 1.5e-6, 2e-6 + 5e-9, 2e-6 + 2e-8, 2e-6 + 5e-8, 3.05e-6, 4e-6])
+    ex.wait_done(s)
+    assert ex.channel_state(s, 101)[2] == pytest.approx(3e-6 + 5e-8, abs=1e-15)
+    levels = ex.force_levels(s, 101, [1e-6, 1.5e-6, 2e-6 + 5e-9, 2e-6 + 2e-8, 2e-6 + 5e-8, 3.05e-6, 4e-6])
     assert levels == pytest.approx([0.0, 0.5, 1.0, -1.0, -1.0, -1.0, -1.0])
     assert st_level(s, 101) == -1.0  # the channel keeps the last voltage
 
@@ -353,7 +350,7 @@ def test_range_events_change_the_saturation_of_current_readings() -> None:
     s.set_measure_event("p", "after", 1e-5, 5, 1e-6, 0.0, False)
     s.add_sequence(101, "p", 2)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     _, v = s.measure_values(101, 0, 20)
     assert np.allclose(v[:5], 5e-4) and np.allclose(v[5:], 1e-4)  # the range stays 100 uA in the second repeat
     s.set_range_event("p", "inside", 1.5e-6, "1ma")
@@ -369,7 +366,7 @@ def test_pg_mode_divides_the_output_by_50_ohm_and_the_load() -> None:
     s.add_sequence(101, "p", 1)
     s.add_sequence(102, "p", 1)  # channel 102 drives an open load
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     assert np.allclose(s.measure_values(101, 0, 3)[1], 1.0, atol=1e-9)
     assert np.allclose(s.measure_values(102, 0, 3)[1], 2.0)
 
@@ -384,7 +381,7 @@ def test_averaging_noise_falls_as_one_over_sqrt_n() -> None:
     s.set_measure_event("p", "n128", 0.03, 20_000, 1e-6, 6.4e-7, False)   # 128 samples
     s.add_sequence(101, "p", 1)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     _, v = s.measure_values(101, 0, 40_000)
     ratio = np.std(v[:20_000]) / np.std(v[20_000:])
     assert ratio == pytest.approx(8.0, rel=0.10)
@@ -419,10 +416,10 @@ def test_update_during_a_run_is_illegal_and_after_a_run_deletes_the_data() -> No
     s.poll_quantum_s = 0.5
     s.execute()
     s.update()
-    assert s.channel_status(101)[0] == 10005
+    assert ex.channel_state(s, 101)[0] == 10005
     assert code_of(lambda: s.measure_values(101, 0, 1)) == -15
     s.execute()  # restarts
-    s.wait_until_completed()
+    ex.wait_done(s)
     assert len(s.measure_values(101, 0, 10)[0]) == 10
     s.update()
     assert code_of(lambda: s.measure_values(101, 0, 1)) == -15
@@ -441,7 +438,7 @@ def test_dynamic_device_ferroelectric_switching_current() -> None:
     s.add_sequence(101, "pu", 1)
     s.set_measure_current_range(101, "10ma")
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     _, i = s.measure_values(101, 0, 600)
     q_p, q_u = i[:100].sum() * 1e-8, i[300:400].sum() * 1e-8
     pr_a = 20e-6 * 1e4 * 1e-8  # Pr (uC/cm2) x area (cm2), C
@@ -472,12 +469,12 @@ def test_lwp_shaped_table_run_with_504000_points() -> None:
     s.connect(101)
     s.connect(102)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     chunks = [s.measure_values(102, off, 100_000) for off in range(0, 504_000, 100_000)]
     t = np.concatenate([c[0] for c in chunks])
     v = np.concatenate([c[1] for c in chunks])
     assert len(v) == 504_000 and t[-1] == pytest.approx(1e-6 + 503_999e-7)
-    expected = -s.force_levels(101, t) / 1e4
+    expected = -ex.force_levels(s, 101, t) / 1e4
     assert np.allclose(v, expected, atol=1e-15)
     s.initialize()
     s.close_session()
@@ -500,7 +497,7 @@ def test_smu_and_wgfmu_share_the_clock_and_the_dut() -> None:
     s.status()  # the host waited half a second
     st.flex_run("MM 1,201", "XE")
     assert values(st.flex.read()) == pytest.approx([-0.5e-3], rel=1e-6)  # the SMU sinks the WGFMU's 0.5 V
-    s.wait_until_completed()
+    ex.wait_done(s)
     st.flex_run("XE")
     assert values(st.flex.read()) == pytest.approx([-1e-3], rel=1e-6)  # the channel keeps its last 1 V
     s.initialize()
@@ -513,12 +510,12 @@ def test_rsu_smu_path_passes_the_cabled_smu() -> None:
                      rsu_smu={101: 201})
     st = ex.station(sc)
     s = st.sim
-    assert s.rsu_path(101) == "smu"
+    assert ex.rsu_path(s, 101) == "smu"
     st.flex_run("CN 201", "DV 201,0,2,1E-2", "MM 1,201", "XE")
     assert values(st.flex.read()) == pytest.approx([2e-3], rel=1e-6)  # through the RSU's "From SMU" input
     online(s, 101, mode="dc")
     s.dc_force_voltage(101, 0.5)
-    assert s.rsu_path(101) == "wgfmu"
+    assert ex.rsu_path(s, 101) == "wgfmu"
     st.flex_run("XE")
     assert values(st.flex.read()) == pytest.approx([0.0], abs=1e-15)  # the RSU switched to the WGFMU
     s.set_measure_mode(101, "current")
@@ -552,7 +549,7 @@ def test_hardware_state_persists_across_processes(tmp_path: Path) -> None:
     assert values(second.read()) == pytest.approx([-1e-3], rel=1e-6)  # the persisted WGFMU level drives the DUT
     lib = SimWgfmu(second.instrument)
     lib.open_session(ADDR)
-    assert lib.channel_status(102)[0] == 10002  # a sequencer another process started
+    assert ex.channel_state(lib, 102)[0] == 10002  # a sequencer another process started
     lib.abort()
     lib.initialize()
     lib.close_session()
@@ -592,29 +589,6 @@ def test_online_calls_need_the_flex_exclusive_lock_released() -> None:
 
 
 # -- faults ----------------------------------------------------------------------------------------------------------
-
-
-def test_wgfmu_hang_on_wait_blocks_for_the_timeout_and_the_run_never_completes() -> None:
-    st = ex.station(ex.scenario())
-    st.flex.inject(WgfmuHang(fn="wait_until_completed"))
-    s = st.sim
-    online(s, 101)
-    s.set_timeout(5.0)
-    flat(s, "p", 0.4, 1e-3)
-    s.add_sequence(101, "p", 1)
-    s.execute()
-    t0 = st.flex.instrument.clock
-    with pytest.raises(WgfmuError) as info:
-        s.wait_until_completed()
-    assert info.value.rc == -5 and info.value.code == "transport_error"
-    assert st.flex.instrument.clock - t0 == pytest.approx(5.0)
-    assert s.status()[0] == 10002  # still running long after its 1 ms
-    assert code_of(s.wait_until_completed) == -5  # no answer again
-    s.abort()
-    assert s.status()[0] == 10003
-    s.initialize()
-    s.close_session()
-    st.flex.instrument.assert_safe()
 
 
 def test_wgfmu_hang_on_execute_starts_a_hung_sequencer() -> None:
@@ -680,55 +654,12 @@ def test_open_session_warns_about_a_non_empty_instrument_error_queue() -> None:
     st = ex.station()
     st.flex.write("XX")  # unknown command: error 100 queued
     st.sim.open_session(ADDR)
-    records = st.sim.warning_records()
-    assert records == [("normal", "open_session: the instrument error queue is not empty (1 error(s))")]
     assert st.sim.warnings() == ["[normal] open_session: the instrument error queue is not empty (1 error(s))"]
+    st.sim.clear()
+    assert st.sim.warnings() == []
 
 
 # -- the warning queue (WP10.8; WG p119 (4-49), p133 (4-63), p138 (4-68) Table 4-4) -----------------------------------
-
-
-def test_warning_levels_choose_what_the_summary_reports_and_clear_empties_it() -> None:
-    s = ex.station().sim
-    assert s.warning_level() == "normal" and s.warnings() == []  # the defaults (Table 4-4)
-    s.create_pattern("p", 0.0)
-    s.add_vectors("p", [1.005e-6], [1.0])  # rounded to the 10 ns grid: an information warning
-    s.set_measure_event("p", "m", 0.0, 10, 1e-7, 1e-7, False)
-    s.set_measure_event("p", "m2", 5e-7, 10, 1e-7, 1e-7, False)  # overlaps m: severe
-    severe = "[severe] set_measure_event: event 'm2' overwrites 1 overlapping measurement event(s) of pattern 'p'"
-    assert s.warnings() == [severe]
-    s.set_warning_level("information")
-    assert s.warning_level() == "information"
-    s.add_sequence(201, "p", 1.4)  # a count is a whole number: rounded
-    s.set_range_event("p", "r", 2.004e-7, "1ma")  # off the grid: rounded
-    lines = s.warnings()
-    assert lines[1].startswith("[information] add_sequence: count 1.4 rounded to 1")
-    assert lines[2].startswith("[information] set_range_event: time 2.004e-07 rounded to 2e-07")
-    assert s.warnings() == lines  # reading leaves the summary
-    s.set_warning_level("off")
-    s.set_range_event("p", "r", 2e-7, "10ua")  # overwrites r: severe, but nothing is reported at level off
-    assert len(s.warnings()) == 3
-    s.clear()
-    assert s.warnings() == [] and s.warning_level() == "normal"
-    with pytest.raises(WgfmuError) as caught:
-        s.set_warning_level("loud")  # type: ignore[arg-type]
-    assert caught.value.wgfmu_code == sim_wgfmu.PARAMETER_OUT_OF_RANGE
-
-
-def test_warnings_at_or_above_the_threshold_fail_their_call() -> None:
-    """WG p133 (4-63): ``treat_warnings_as_errors(severe)`` turns a severe warning into an error; a normal one stays a
-    warning; ``off`` (the default) never fails a call."""
-    s = ex.station().sim
-    s.create_pattern("p", 0.0)
-    s.add_vectors("p", [1e-6], [1.0])
-    s.set_measure_event("p", "m", 0.0, 10, 1e-7, 1e-7, False)
-    s.treat_warnings_as_errors("severe")
-    with pytest.raises(WgfmuError) as caught:
-        s.set_measure_event("p", "m2", 5e-7, 10, 1e-7, 1e-7, False)
-    assert "warning treated as error" in caught.value.text and s.warnings() == []
-    s.treat_warnings_as_errors("off")
-    s.set_measure_event("p", "m2", 5e-7, 10, 1e-7, 1e-7, False)
-    assert len(s.warnings()) == 1
 
 
 def test_a_waveform_program_loads_with_the_models_counts_and_times() -> None:
@@ -774,10 +705,10 @@ def test_a_waveform_program_loads_with_the_models_counts_and_times() -> None:
             s.add_sequence(ch, name, count)
         s.connect(ch)
     s.execute()
-    s.wait_until_completed()
+    ex.wait_done(s)
     for ch in program.channels:
         assert s.measure_value_size(ch)[1] == program.points(ch)
-        assert s.channel_status(ch)[2] == pytest.approx(program.sequence_time_s(ch), abs=1e-15)
+        assert ex.channel_state(s, ch)[2] == pytest.approx(program.sequence_time_s(ch), abs=1e-15)
     assert program.points(202) == 5 * (8 + 3 * 5)
     s.initialize()
     s.close_session()

@@ -15,7 +15,7 @@ from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from b1500_test_agent.transport.wgfmu.dll import WgfmuDll
-from tests.support import wgfmu_examples as wx
+from tests.support import wgfmu_harness as wx
 from tests.support.fake_wgfmu import FakeWgfmuLibrary
 from tests.support.pe_builder import write_dll
 

@@ -6,8 +6,9 @@ data correction; the ``cmu_correction`` kind) and discards the records of correc
 (``discard``; ``clear`` after a device clear, which initializes the instrument like ``*RST``; WP8.2,
 ``catalog/corrections.py``). Nobody edits these files by hand; a correction is renewed by running
 the correction recipe again. Writes are atomic (temporary file + ``os.replace``), so readers in other processes
-never see a half-written file; writers are serialized by the instrument lock (only a run writes records). Each kind
-keeps its newest ``MAX_RECORDS_PER_KIND`` records.
+never see a half-written file (they read with ``fsio.read_json``, which retries a Windows sharing violation);
+writers are serialized by the instrument lock (only a run writes records). Each kind keeps its newest
+``MAX_RECORDS_PER_KIND`` records.
 
 Queries:
 
@@ -29,7 +30,6 @@ records", so a broken store cannot hide a correction problem (R-CORR-01 then blo
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -38,7 +38,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from b1500_test_agent.analysis.dataset import default_paths
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import atomic_write_json, remove_file
+from b1500_test_agent.fsio import atomic_write_json, read_json, remove_file
 from b1500_test_agent.models.common import Alias
 from b1500_test_agent.models.policy import CorrectionPolicy
 from b1500_test_agent.models.station import (
@@ -97,7 +97,7 @@ class CorrectionStore:
         if not path.is_file():
             return []
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = read_json(path)
             records = _RECORDS.validate_python(data)
         except (OSError, ValueError) as exc:
             raise CorrectionStoreError(f"correction store {path.name} is unreadable ({exc}); run the correction "

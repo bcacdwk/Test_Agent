@@ -38,7 +38,8 @@ raw WGFMU blocks exist complete or not at all, and a write that fails publishes 
 atomic write (``fsio.is_temp_name``) that a killed process left in a run folder is not a run file and is not listed
 in the manifest. The JSONL readers split at ``\\n`` only and decode each line on its own (``fsio.read_lines``): a
 line that is not UTF-8 or not JSON is skipped, and U+2028 or U+0085 inside an old line (a label of an earlier
-release) does not cut it.
+release) does not cut it. Run files are read through ``fsio`` (``read_text``, ``open_read``, ``read_lines``,
+``sha256_file``): on Windows an open that meets a writer publishing the file (a sharing violation) is retried.
 """
 
 from __future__ import annotations
@@ -88,6 +89,7 @@ from b1500_test_agent.fsio import (
     atomic_write_json,
     is_temp_name,
     read_lines,
+    read_text,
     remove_file,
     sha256_file,
 )
@@ -384,7 +386,7 @@ class RunFolder:
         """The manifest this run has published, ``None`` before its finalize (``ValidationError`` for one that does
         not validate)."""
         try:
-            text = (self.path / MANIFEST_FILE).read_text(encoding="utf-8")
+            text = read_text(self.path / MANIFEST_FILE)
         except FileNotFoundError:
             return None
         return RunManifest.model_validate_json(text)

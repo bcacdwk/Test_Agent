@@ -54,7 +54,8 @@ table (``step``, ``segment``, ``V``/``I`` values, ``trust``) keeps its v1 bytes.
 **Writes are atomic** (``fsio.atomic_write``: a temporary file, then a replace): ``data.csv``, ``preview.csv`` and
 ``data.npz`` exist complete or not at all, so a write that fails half way (a full disk, an I/O error, a kill) never
 leaves a truncated table that a later finalize would hash. ``partial.csv`` is appended chunk by chunk instead
-(``archive/runfiles.py``).
+(``archive/runfiles.py``). Reads open the files through ``fsio`` (``open_read``, ``read_text``): on Windows an open
+that meets the writer publishing the file (a ``get_run`` of a run that is finishing) is retried.
 
 **data.npz** (``numpy.savez``, uncompressed: a 4 M-point table loads in well under a second; floats compress poorly):
 ``schema`` = JSON text ``{"format": "b1500-run-table", "version": 1, "rows": n, "columns": [...]}`` (canonical
@@ -81,7 +82,7 @@ from pydantic import ValidationError
 from b1500_test_agent.analysis.errors import RunFormatError, RunNotFoundError
 from b1500_test_agent.config import load_config
 from b1500_test_agent.errors import InvalidConfigError, InvalidInputError
-from b1500_test_agent.fsio import atomic_write, read_lines, sha256_file
+from b1500_test_agent.fsio import atomic_write, open_read, read_lines, read_text, sha256_file
 from b1500_test_agent.models.analysis import Quantity, TrustLevel, TrustPolicy, Unit
 from b1500_test_agent.models.run import RunManifest
 from b1500_test_agent.paths import Paths
@@ -389,7 +390,8 @@ def read_csv_table(path: Path) -> pd.DataFrame:
     """Read and validate a CSV run table (``data.csv``, ``preview.csv``, ``partial.csv``). Raises
     ``RunFormatError``."""
     try:
-        raw = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+        with open_read(path) as handle:
+            raw = pd.read_csv(handle, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     except (OSError, ValueError, pd.errors.ParserError) as exc:
         raise RunFormatError(f"Cannot read {path.name}: {exc}") from exc
     return validate_table(raw)
@@ -418,7 +420,7 @@ def _write_npz(tidy: pd.DataFrame, path: Path, *, exclusive: bool = False) -> Pa
 
 def _npz_columns(path: Path) -> tuple[int, list[str], dict[str, np.ndarray]]:
     try:
-        with np.load(path, allow_pickle=False) as archive:
+        with open_read(path) as handle, np.load(handle, allow_pickle=False) as archive:
             arrays = {name: archive[name] for name in archive.files}
         schema = json.loads(str(arrays.pop("schema")))
         rows, columns = int(schema["rows"]), [str(c) for c in schema["columns"]]
@@ -579,7 +581,7 @@ def load_manifest(run_dir: Path) -> RunManifest:
     """Read and validate ``<run_dir>/manifest.json``. Raises ``RunFormatError``."""
     path = run_dir / MANIFEST_FILE
     try:
-        return RunManifest.model_validate_json(path.read_text(encoding="utf-8"))
+        return RunManifest.model_validate_json(read_text(path))
     except (OSError, UnicodeDecodeError) as exc:
         raise RunFormatError(f"Cannot read {path.as_posix()}: {exc}") from exc
     except ValidationError as exc:

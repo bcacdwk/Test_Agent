@@ -31,7 +31,7 @@ import filelock
 from pydantic import ValidationError
 
 from b1500_test_agent.errors import B1500Error
-from b1500_test_agent.fsio import atomic_write_json, remove_file
+from b1500_test_agent.fsio import atomic_write_json, read_text, remove_file
 from b1500_test_agent.models.common import ErrorCode
 from b1500_test_agent.models.run import LockHolder
 
@@ -122,7 +122,7 @@ class InstrumentLock:
 
     def _read_sidecar(self) -> LockHolder | None:
         try:
-            return LockHolder.model_validate_json(self.sidecar.read_text(encoding="utf-8"))
+            return LockHolder.model_validate_json(read_text(self.sidecar))
         except (OSError, ValueError, ValidationError):
             return None
 

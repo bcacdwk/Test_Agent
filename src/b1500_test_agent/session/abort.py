@@ -18,7 +18,8 @@ one is recognised by its identity (its id; for an unreadable file, its modificat
 clock times, so a clock stepped back or forward (time synchronisation, a human setting the clock) never makes a run
 ignore a stop request. A reader never deletes a request it does not honour. A file that exists but cannot be read
 counts as a request (fail safe: somebody wanted the run to stop), unless it is that same unreadable file the run found
-at its start.
+at its start. On Windows an open that meets another process publishing or removing the file (a sharing violation) is
+retried first (``fsio.read_text``), so that moment is not read as a request.
 
 Writes are atomic (temporary file + ``os.replace``); the file is tiny JSON, so polling it costs one ``stat`` and, when
 it exists, one read.
@@ -37,7 +38,7 @@ from typing import ClassVar
 from pydantic import ValidationError
 
 from b1500_test_agent.errors import B1500Error
-from b1500_test_agent.fsio import atomic_write_json, host_name, remove_file
+from b1500_test_agent.fsio import atomic_write_json, host_name, read_text, remove_file
 from b1500_test_agent.models.common import ErrorCode
 from b1500_test_agent.models.run import AbortRequest, Adapter
 from b1500_test_agent.session.lock import resource_slug
@@ -89,7 +90,7 @@ class AbortFile:
         if not os.path.exists(self.path):
             return None
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = read_text(self.path)
         except FileNotFoundError:
             return None
         except OSError as exc:

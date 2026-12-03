@@ -72,7 +72,7 @@ from pydantic import BaseModel, Field, ValidationError
 from b1500_test_agent.config_lint import envelope_warnings, policy_warnings, visa_warnings
 from b1500_test_agent.config_yaml import INT_TAG, construct_int, core_resolvers, yaml_problem
 from b1500_test_agent.errors import InvalidConfigError
-from b1500_test_agent.fsio import atomic_write_text
+from b1500_test_agent.fsio import atomic_write_text, read_bytes
 from b1500_test_agent.models.bringup import ConfigAdoptReport, ConfigInitReport, ConfigKind
 from b1500_test_agent.models.common import (
     Backend,
@@ -183,7 +183,7 @@ def _suffix(source: ConfigSource, collection: str | None) -> str:
 
 
 def _read(key: str, name: str, path: Path, source: ConfigSource) -> _Found:
-    raw = path.read_bytes()
+    raw = read_bytes(path)  # on Windows a sharing violation (``config adopt`` publishing the file) is retried
     return _Found(key, name, path, source, raw, hashlib.sha256(raw).hexdigest())
 
 

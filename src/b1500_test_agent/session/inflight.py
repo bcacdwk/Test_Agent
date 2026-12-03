@@ -43,7 +43,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, Field, ValidationError
 
-from b1500_test_agent.fsio import atomic_write_json, remove_file
+from b1500_test_agent.fsio import atomic_write_json, read_text, remove_file
 from b1500_test_agent.models.analysis import RunId
 from b1500_test_agent.models.common import Backend, StrictModel
 from b1500_test_agent.models.run import Adapter, CleanupReport
@@ -108,9 +108,10 @@ def merge_markers(own: InflightMarker | None, legacy: InflightMarker | None) -> 
 
 def read_inflight(path: Path) -> InflightMarker | None:
     """The marker at ``path``, ``None`` when absent; an unreadable or corrupt marker (an I/O error, bytes that are not
-    UTF-8, JSON that is not a marker) still counts (recovery runs)."""
+    UTF-8, JSON that is not a marker) still counts (recovery runs). On Windows an open that meets a writer replacing or
+    removing the marker (a sharing violation) is retried first (``fsio.read_text``)."""
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = read_text(path)
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -272,7 +273,7 @@ def read_finalizing(path: Path) -> FinalizeRecord | None:
     if not _RUN_ID.match(run_id):
         return None
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = read_text(path)
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8

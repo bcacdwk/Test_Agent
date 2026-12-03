@@ -91,7 +91,7 @@ from b1500_test_agent.driver.errors import (
 )
 from b1500_test_agent.driver.parser import parse_data
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import append_line, read_lines, sha256_file
+from b1500_test_agent.fsio import append_line, read_json, read_lines, read_text, sha256_file
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import ProbeReport
@@ -386,14 +386,14 @@ def run_facts(bundle: ConfigBundle, run_id: str) -> RunFacts:
     analyses: list[ExtractionResult] = []
     for file in sorted((folder.path / ANALYSIS_DIR).glob("*.json")):
         try:
-            payload = json.loads(file.read_text(encoding="utf-8"))
+            payload = read_json(file)
             analyses += [ExtractionResult.model_validate(r) for r in payload.get("results") or []]
         except (OSError, ValueError, ValidationError, AttributeError):
             continue
     quality = None
     if (folder.path / QUALITY_FILE).is_file():
         try:
-            quality = QualityReport.model_validate_json((folder.path / QUALITY_FILE).read_text(encoding="utf-8"))
+            quality = QualityReport.model_validate_json(read_text(folder.path / QUALITY_FILE))
         except (OSError, ValidationError):
             quality = None
     changed = []

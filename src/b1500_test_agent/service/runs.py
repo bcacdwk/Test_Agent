@@ -71,7 +71,7 @@ from b1500_test_agent.archive.store import (
 from b1500_test_agent.catalog.running import ActiveRun
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.errors import B1500Error, InvalidInputError
-from b1500_test_agent.fsio import read_lines
+from b1500_test_agent.fsio import read_lines, read_text
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.results import (
@@ -328,7 +328,7 @@ def read_quality(folder: Path) -> QualityReport:
     """The run's ``quality.json`` (``RunFormatError`` when it cannot be read or does not validate)."""
     path = folder / QUALITY_FILE
     try:
-        return QualityReport.model_validate_json(path.read_text(encoding="utf-8"))
+        return QualityReport.model_validate_json(read_text(path))
     except (OSError, ValueError) as exc:
         raise RunFormatError(f"{QUALITY_FILE} of {folder.name} is unreadable: {first_line(exc)}") from exc
 

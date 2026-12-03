@@ -1,6 +1,6 @@
-"""File primitives shared by every layer: atomic file writes, file removal, locked line appends, line reads, file
-digests and the host name. A leaf of the package (it imports no other package module), so the session, the archive,
-the analysis, the catalog, the service and the maintainer tools use one implementation each.
+"""File primitives shared by every layer: atomic file writes, file reads, file removal, locked line appends, line
+reads, file digests and the host name. A leaf of the package (it imports no other package module), so the session,
+the archive, the analysis, the catalog, the service and the maintainer tools use one implementation each.
 
 - ``atomic_write`` (``atomic_write_json`` for JSON, ``atomic_write_text`` for UTF-8 text): the bytes go to a
   temporary file of its own in the target's
@@ -13,6 +13,11 @@ the analysis, the catalog, the service and the maintainer tools use one implemen
   ``os.rename`` on Windows; a crash before the publish leaves no target. The temporary file is removed on every path
   out, interrupts included; one left by a killed process is recognised by ``is_temp_name``. The content is either
   bytes or a callable that writes into the (binary) temporary file, so large files (run tables) stream.
+- ``read_bytes``, ``read_text``, ``read_json`` and ``open_read`` (a binary stream for ``numpy.load`` and
+  ``pandas.read_csv``): read a file that another thread or process may be publishing, replacing or removing at the
+  same moment (the Windows paragraph below). ``read_text`` behaves as ``Path.read_text`` (universal newlines); a
+  missing file raises ``FileNotFoundError`` and bytes that do not decode raise ``UnicodeDecodeError`` at once, as
+  with ``Path``, so a caller handles a missing or corrupt file as it would there.
 - ``remove_file``: delete a file if it exists.
 - ``append_line``: append one line (UTF-8, ``\\n``) under an inter-process file lock (``filelock``; the operating
   system releases it when the holder dies). The line may be computed under the lock (a callable), so a writer can
@@ -28,9 +33,12 @@ the analysis, the catalog, the service and the maintainer tools use one implemen
 - ``host_name``: this machine's host name.
 
 Windows: a sync client (OneDrive), the search indexer or an antivirus scanner may hold a file open for a moment, and
-``os.replace``, ``os.rename`` and ``unlink`` then fail with ``PermissionError`` (sharing violation). There these
-calls are retried with a growing pause for up to ``RETRY_BUDGET_S`` seconds. On POSIX a ``PermissionError`` is a
-real permission problem and is raised at once. ``_WINDOWS`` selects the branch (tests inject it).
+``os.replace``, ``os.rename`` and ``unlink`` then fail with ``PermissionError`` (sharing violation). The other way
+round, opening a file for reading fails the same way while another thread or process replaces, renames into place
+or deletes it (a ``get_run`` reading ``progress.json`` while the run publishes the next one). There these calls,
+and every open of the readers and of ``read_lines`` and ``sha256_file``, are retried with a growing pause for up to
+``RETRY_BUDGET_S`` seconds. On POSIX a ``PermissionError`` is a real permission problem and is raised at once.
+``_WINDOWS`` selects the branch (tests inject it).
 """
 
 from __future__ import annotations
@@ -53,7 +61,8 @@ TEMP_SUFFIX = ".tmp"
 LOCK_SUFFIX = ".lock"
 """Suffix of the default lock file of ``append_line`` (``<name>.lock`` beside the file)."""
 RETRY_BUDGET_S = 2.0
-"""Windows: how long a ``PermissionError`` of ``os.replace``/``os.rename``/``unlink`` is retried."""
+"""Windows: how long a ``PermissionError`` of ``os.replace``/``os.rename``/``unlink`` or of an open for reading is
+retried."""
 APPEND_LOCK_TIMEOUT_S = 10.0
 """How long ``append_line`` waits for its file lock (``filelock.Timeout``, an ``OSError``, after that)."""
 
@@ -150,6 +159,38 @@ def atomic_write_text(path: Path, text: str, *, exclusive: bool = False) -> None
     atomic_write(path, text.encode("utf-8"), exclusive=exclusive)
 
 
+def open_read(path: Path) -> BinaryIO:
+    """``path`` opened for reading in binary mode (the caller closes it); on Windows a ``PermissionError`` of the open
+    is retried (module docstring). Raises ``FileNotFoundError`` at once when the file does not exist."""
+    return _retrying(lambda: Path(path).open("rb"))
+
+
+def read_bytes(path: Path) -> bytes:
+    """The bytes of ``path`` (``Path.read_bytes``; on Windows a ``PermissionError`` of the open is retried)."""
+    with open_read(path) as handle:
+        return handle.read()
+
+
+def read_text(path: Path, encoding: str = "utf-8") -> str:
+    """The text of ``path`` (``Path.read_text``: decoded with ``encoding``, universal newlines; on Windows a
+    ``PermissionError`` of the open is retried).
+
+    Raises:
+        UnicodeDecodeError: The bytes are not ``encoding`` (a ``ValueError``; not retried).
+    """
+    with _retrying(lambda: Path(path).open(encoding=encoding)) as handle:
+        return handle.read()
+
+
+def read_json(path: Path) -> Any:
+    """The JSON value in the UTF-8 file ``path`` (``read_text``, then ``json.loads``).
+
+    Raises:
+        ValueError: The bytes are not UTF-8 (``UnicodeDecodeError``) or not JSON (``json.JSONDecodeError``).
+    """
+    return json.loads(read_text(path))
+
+
 def remove_file(path: Path) -> None:
     """Delete ``path`` if it exists (on Windows a ``PermissionError`` is retried, module docstring)."""
     _retrying(lambda: Path(path).unlink(missing_ok=True))
@@ -194,13 +235,14 @@ def append_line(path: Path, line: str | Callable[[], str | None], *, lock_path: 
 
 def read_lines(path: Path) -> list[str]:
     """The non-empty lines of the line file ``path`` (module docstring): split at ``\\n`` only, a trailing ``\\r``
-    removed, each line decoded as UTF-8 on its own; a line that is not UTF-8 is skipped.
+    removed, each line decoded as UTF-8 on its own; a line that is not UTF-8 is skipped (the file is read with
+    ``read_bytes``).
 
     Raises:
         OSError: The file cannot be read (``FileNotFoundError`` when it does not exist).
     """
     lines = []
-    for raw in Path(path).read_bytes().split(b"\n"):
+    for raw in read_bytes(path).split(b"\n"):
         try:
             text = raw.removesuffix(b"\r").decode("utf-8")
         except UnicodeDecodeError:
@@ -211,9 +253,9 @@ def read_lines(path: Path) -> list[str]:
 
 
 def sha256_file(path: Path) -> str:
-    """Streaming sha256 (hex) of the file ``path``."""
+    """Streaming sha256 (hex) of the file ``path`` (opened with ``open_read``)."""
     digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
+    with open_read(path) as handle:
         for chunk in iter(lambda: handle.read(_CHUNK), b""):
             digest.update(chunk)
     return digest.hexdigest()

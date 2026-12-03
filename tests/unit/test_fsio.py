@@ -1,10 +1,12 @@
 """File primitives (``fsio``): an atomic JSON write uses a temporary file of its own (two threads of one process once
 shared ``<name>.tmp-<pid>``, and the loser of each ``AbortFile.request`` pair got ``FileNotFoundError``), named so
 that no state glob matches it; Windows sharing violations are retried for ``RETRY_BUDGET_S`` and POSIX permission
-errors are not (the platform is injected); exclusive publication refuses an existing file on both branches and an
-interrupt before it leaves no file; a write that fails half way (a full disk) publishes nothing, also for content
-streamed by a callable; locked line appends, also one that decides under the lock to write nothing; line reads split
-at ``\\n`` only and skip a line that is not UTF-8; file digests; the host name."""
+errors are not (the platform is injected), for writes and for every open of a read (a poll of ``progress.json`` once
+died with ``PermissionError`` on Windows while the run replaced the file); a missing or undecodable file fails at
+once; exclusive publication refuses an existing file on both branches and an interrupt before it leaves no file; a
+write that fails half way (a full disk) publishes nothing, also for content streamed by a callable; locked line
+appends, also one that decides under the lock to write nothing; line reads split at ``\\n`` only and skip a line
+that is not UTF-8; file digests; the host name."""
 
 from __future__ import annotations
 
@@ -64,6 +66,21 @@ def denied_while(condition: Callable[[], bool], real: Callable[..., Any], calls:
         return real(*args, **kwargs)
 
     return call
+
+
+def denied_open(target: Path, busy: Callable[[], bool], calls: list[str]) -> Callable[..., Any]:
+    """A replacement for ``Path.open`` that raises ``PermissionError`` for ``target`` while ``busy()`` holds (a sharing
+    violation: another thread or process is replacing, publishing or removing the file); other files open as usual."""
+    real = Path.open
+
+    def open_(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == target:
+            calls.append(str(self))
+            if busy():
+                raise PermissionError(errno.EACCES, "The process cannot access the file (sharing violation)", str(self))
+        return real(self, *args, **kwargs)
+
+    return open_
 
 
 def windows_rename(real_replace: Callable[..., Any]) -> Callable[..., Any]:
@@ -357,6 +374,108 @@ def test_remove_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: Fak
     with pytest.raises(PermissionError):
         fsio.remove_file(target)
     assert target.exists() and len(calls) == 1
+
+
+# -- reads (read_bytes, read_text, read_json, open_read; read_lines and sha256_file open the same way) ----------------
+
+
+DOCUMENT = '{"v": "\u00b5", "n": [1, 2]}\n'.encode()
+
+
+def read_stream(path: Path) -> bytes:
+    with fsio.open_read(path) as handle:
+        return handle.read()
+
+
+READERS: dict[str, tuple[Callable[[Path], Any], Any]] = {
+    "read_bytes": (fsio.read_bytes, DOCUMENT),
+    "read_text": (fsio.read_text, DOCUMENT.decode()),
+    "read_json": (fsio.read_json, {"v": "\u00b5", "n": [1, 2]}),
+    "open_read": (read_stream, DOCUMENT),
+    "read_lines": (fsio.read_lines, [DOCUMENT.decode().rstrip("\n")]),
+    "sha256_file": (fsio.sha256_file, hashlib.sha256(DOCUMENT).hexdigest()),
+}
+
+
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_windows_read_retries_a_sharing_violation_for_part_of_the_budget(tmp_path: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch,
+                                                                         clock: FakeClock, reader: str) -> None:
+    """The file refuses opens for 1.5 s of the 2 s budget (another thread or process replaces it); the read is
+    retried with the growing pause and returns the file."""
+    read, expected = READERS[reader]
+    windows(monkeypatch)
+    target = tmp_path / "progress.json"
+    target.write_bytes(DOCUMENT)
+    start = clock.now
+    calls: list[str] = []
+    monkeypatch.setattr(Path, "open", denied_open(target, lambda: clock.now - start < 1.5, calls))
+    assert read(target) == expected
+    assert 1.5 <= clock.now - start < fsio.RETRY_BUDGET_S
+    assert len(calls) == len(clock.sleeps) + 1 > 2
+
+
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_windows_read_gives_up_after_the_retry_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      clock: FakeClock, reader: str) -> None:
+    read, _ = READERS[reader]
+    windows(monkeypatch)
+    target = tmp_path / "progress.json"
+    target.write_bytes(DOCUMENT)
+    calls: list[str] = []
+    monkeypatch.setattr(Path, "open", denied_open(target, lambda: True, calls))
+    start = clock.now
+    with pytest.raises(PermissionError):
+        read(target)
+    assert clock.now - start == pytest.approx(fsio.RETRY_BUDGET_S)
+    assert clock.sleeps[0] == pytest.approx(0.01) and max(clock.sleeps) == pytest.approx(0.2)
+    assert len(calls) == len(clock.sleeps) + 1
+
+
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_posix_read_raises_a_permission_error_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      clock: FakeClock, reader: str) -> None:
+    read, _ = READERS[reader]
+    windows(monkeypatch, False)
+    target = tmp_path / "progress.json"
+    target.write_bytes(DOCUMENT)
+    calls: list[str] = []
+    monkeypatch.setattr(Path, "open", denied_open(target, lambda: True, calls))
+    with pytest.raises(PermissionError):
+        read(target)
+    assert len(calls) == 1 and clock.sleeps == []
+
+
+@pytest.mark.parametrize("platform", ["posix", "windows"])
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_a_missing_file_is_not_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: FakeClock,
+                                       reader: str, platform: str) -> None:
+    windows(monkeypatch, platform == "windows")
+    with pytest.raises(FileNotFoundError):
+        READERS[reader][0](tmp_path / "missing.json")
+    assert clock.sleeps == []
+
+
+@pytest.mark.parametrize("platform", ["posix", "windows"])
+def test_read_text_and_read_json_decode_as_path_does(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                     clock: FakeClock, platform: str) -> None:
+    """``read_text`` is ``Path.read_text`` (universal newlines, the encoding given); bytes that are not UTF-8 or not
+    JSON raise ``ValueError`` at once, so a caller's handling of a corrupt file stays the same."""
+    windows(monkeypatch, platform == "windows")
+    path = tmp_path / "state.json"
+    path.write_bytes("\ufeffa\r\nb\rc\n".encode())
+    assert fsio.read_text(path) == path.read_text(encoding="utf-8") == "\ufeffa\nb\nc\n"
+    assert fsio.read_text(path, "utf-8-sig") == path.read_text(encoding="utf-8-sig") == "a\nb\nc\n"
+    path.write_bytes(b'{"v": "\xe6\x99"}')  # a multi-byte character torn by a killed writer
+    with pytest.raises(UnicodeDecodeError):
+        fsio.read_text(path)
+    with pytest.raises(UnicodeDecodeError):
+        fsio.read_json(path)
+    path.write_bytes(b'{"v": ')
+    with pytest.raises(json.JSONDecodeError):
+        fsio.read_json(path)
+    assert fsio.read_bytes(path) == b'{"v": '
+    assert clock.sleeps == []
 
 
 # -- append_line -----------------------------------------------------------------------------------------------------

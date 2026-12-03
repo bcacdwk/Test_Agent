@@ -55,7 +55,7 @@ from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver
 from b1500_test_agent.errors import B1500Error, InvalidInputError
-from b1500_test_agent.fsio import atomic_write_json
+from b1500_test_agent.fsio import atomic_write_json, read_text
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import ErrorCode
 from b1500_test_agent.models.plan import (
@@ -175,7 +175,7 @@ class PlanStore:
             raise UnknownPlanError(f"{plan_id!r} is not a plan id (P- + 10 base32 characters)")
         path = self.path(plan_id)
         try:
-            text = path.read_text(encoding="utf-8")
+            text = read_text(path)
         except FileNotFoundError:
             raise UnknownPlanError(f"unknown plan {plan_id}: validate the request first") from None
         except OSError as exc:

@@ -20,7 +20,7 @@ active faults) belongs to one process and one transaction.
 
 Writes are atomic (``fsio.atomic_write_text``/``atomic_write_json``): a temporary file of its own in the same
 directory, then ``os.replace``, so threads and processes never share a temporary name and a reader sees the old or
-the new file, never a partial one.
+the new file, never a partial one. Reads use ``fsio.read_text`` (a Windows sharing violation is retried).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from b1500_test_agent.fsio import atomic_write_json, atomic_write_text
+from b1500_test_agent.fsio import atomic_write_json, atomic_write_text, read_text
 
 STATE_VERSION = 1
 MAINFRAME_VERSION = 1
@@ -246,7 +246,7 @@ def load_mainframe_file(path: Path) -> SimMainframe | None:
     """The stored mainframe settings, or ``None`` when the file does not exist. Raises ``ValueError`` for a corrupt
     file or another version."""
     try:
-        raw = Path(path).read_text(encoding="utf-8")
+        raw = read_text(path)
     except FileNotFoundError:
         return None
     try:
@@ -275,7 +275,7 @@ def sim_state_file(state_dir: Path, scenario: str) -> Path:
 def load_state_file(path: Path) -> SimPersistentState | None:
     """The stored state, or ``None`` when the file does not exist. Raises ``ValueError`` for a corrupt file."""
     try:
-        raw = Path(path).read_text(encoding="utf-8")
+        raw = read_text(path)
     except FileNotFoundError:
         return None
     try:

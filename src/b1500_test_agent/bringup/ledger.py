@@ -51,7 +51,7 @@ import filelock
 import yaml
 from pydantic import ValidationError
 
-from b1500_test_agent.fsio import atomic_write
+from b1500_test_agent.fsio import atomic_write, read_bytes
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.validation import (
     GENESIS_SHA256,
@@ -200,7 +200,7 @@ def read_ledger(path: Path) -> Ledger:
     if not path.is_file():
         return Ledger(path, entries, [])
     previous = GENESIS_SHA256
-    raw_lines = path.read_bytes().split(b"\n")
+    raw_lines = read_bytes(path).split(b"\n")  # on Windows a sharing violation (a repair publishing) is retried
     if raw_lines and raw_lines[-1] == b"":
         raw_lines.pop()
     for number, raw in enumerate(raw_lines, 1):

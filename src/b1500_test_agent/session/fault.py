@@ -9,7 +9,8 @@ refused clear that listed errors succeeds when repeated after the human has revi
 
 A ``fault.json`` that cannot be read (an I/O error, bytes that are not UTF-8, JSON that is not a fault record) counts
 as a latched fault (fail safe), stamped with the file's modification time (``set_at`` stays the same while the file
-does).
+does). On Windows an open that meets another process publishing or removing the file (a sharing violation) is retried
+first (``fsio.read_text``), so that moment is not read as a latch.
 
 A clear removes only the latch it was asked to clear (``clear(expected=...)``: the same ``set_at``), and the service
 runs it in the same hold of the instrument lock as the verified shutdown that allows it: no transaction of that
@@ -43,7 +44,7 @@ from typing import ClassVar
 from pydantic import ValidationError
 
 from b1500_test_agent.errors import B1500Error
-from b1500_test_agent.fsio import atomic_write_json, remove_file
+from b1500_test_agent.fsio import atomic_write_json, read_text, remove_file
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import Backend, ErrorCode
 from b1500_test_agent.models.run import AutoCalibrationRestore, CleanupReport, FaultRecord, PositiveControl
@@ -66,7 +67,7 @@ def read_restore(path: Path, resource: str) -> AutoCalibrationRestore | None:
     """The auto-calibration state waiting at ``path`` for ``resource``, ``None`` without one. A file that cannot be
     read or is not a record counts as state ``unknown`` (restoring it leaves auto-calibration off, the safe side)."""
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = read_text(path)
     except FileNotFoundError:
         return None
     except (OSError, ValueError):  # unreadable, or bytes that are not UTF-8
@@ -196,7 +197,7 @@ class FaultLatch:
         """The latched fault, or ``None``. An unreadable or corrupt ``fault.json`` is reported as a latched fault;
         without the file, the latch this process holds (``held``), if any."""
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = read_text(self.path)
         except FileNotFoundError:
             if self._held is None:
                 return None

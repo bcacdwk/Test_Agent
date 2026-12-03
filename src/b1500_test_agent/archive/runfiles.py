@@ -24,7 +24,8 @@ program) and the raw WGFMU blocks ``raw/wgfmu-<ch>-<n>.npz``. Writers are used b
   overwritten.
 
 Readers raise ``RunFormatError`` for a file that cannot be read, is not UTF-8 or does not validate, so a caller can
-show the rest of the run (``get_run`` degrades per section).
+show the rest of the run (``get_run`` degrades per section). They open the files with ``fsio``'s readers: on Windows
+an open that meets the writer publishing the file (a sharing violation) is retried.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ from b1500_test_agent.analysis.dataset import (
 )
 from b1500_test_agent.analysis.errors import RunFormatError
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import atomic_write, atomic_write_json
+from b1500_test_agent.fsio import atomic_write, atomic_write_json, open_read, read_text
 from b1500_test_agent.models.analysis import TrustPolicy
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import RunProgram, RunStart
@@ -90,7 +91,7 @@ def read_run_start(run_dir: Path) -> RunStart | None:
     when the file cannot be read or is not a start record."""
     path = Path(run_dir) / START_FILE
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_text(path)
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8
@@ -118,7 +119,7 @@ def read_progress(run_dir: Path) -> RunProgress | None:
     if not path.is_file():
         return None
     try:
-        return RunProgress.model_validate_json(path.read_text(encoding="utf-8"))
+        return RunProgress.model_validate_json(read_text(path))
     except (OSError, ValueError) as exc:  # ValueError: not UTF-8, or a ValidationError
         raise RunFormatError(f"{PROGRESS_FILE} of {Path(run_dir).name} is unreadable: {_first_line(exc)}") from exc
 
@@ -228,7 +229,7 @@ def read_program(run_dir: Path) -> RunProgram | None:
     if not path.is_file():
         return None
     try:
-        return RunProgram.model_validate_json(path.read_text(encoding="utf-8"))
+        return RunProgram.model_validate_json(read_text(path))
     except (OSError, ValueError) as exc:  # ValueError: not UTF-8, or a ValidationError
         raise RunFormatError(f"{PROGRAM_FILE} of {Path(run_dir).name} is unreadable: {_first_line(exc)}") from exc
 
@@ -312,7 +313,7 @@ def write_wgfmu_raw(run_dir: Path, channel: int, time_s: np.ndarray, value: np.n
 def read_wgfmu_raw(path: Path) -> WgfmuRaw:
     """Read one raw WGFMU block file. Raises ``RunFormatError``."""
     try:
-        with np.load(path, allow_pickle=False) as archive:
+        with open_read(path) as handle, np.load(handle, allow_pickle=False) as archive:
             if str(archive["format"]) != WGFMU_RAW_FORMAT:
                 raise RunFormatError(f"{Path(path).name} is not a {WGFMU_RAW_FORMAT} file.")
             quantity = str(archive["quantity"]) or None

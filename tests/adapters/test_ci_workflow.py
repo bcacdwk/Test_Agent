@@ -36,7 +36,6 @@ def gate_core(system: gate.CoreSystem) -> list[str]:
 GATE_FULL = [
     *CHECKS_CORE,
     "uv run b1500 dev lint-skills",
-    "uv run b1500 dev tool-budget",
     "uv run b1500 manual status",  # manual build --check needs the PDFs, which CI does not have
     "uv run b1500 doctor",  # installation + config/local checks on backend sim (exit 1 on any FAIL)
     'uv run pytest -q -n auto -m "not hardware and not acceptance and not wall_clock and not rehearsal" --durations=25',

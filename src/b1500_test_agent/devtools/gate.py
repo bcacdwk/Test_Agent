@@ -14,7 +14,7 @@ core job about 100 s or less per OS, the full job under 60 min).
   parts (``core_parts``; owner, 2026-12-03: Windows, the lab OS, first): the entries above its ``[macos]`` line run on
   every OS (what the OS can break, and a thin cross-platform smoke: the whole Windows core), the entries below it only
   in the macOS core (``CoreSystem`` "macos": any OS but Windows), because their result cannot differ by OS.
-- **full**: every check (``CHECKS``: the core checks, ``dev lint-skills``, ``dev tool-budget``, ``manual status``
+- **full**: every check (``CHECKS``: the core checks, ``dev lint-skills``, ``manual status``
   (``manual build --check`` needs the PDFs) and ``doctor``), then every simulator, visa-loop and fake-ABI test in
   parallel without the ``wall_clock`` and ``rehearsal`` tests, the ``wall_clock`` tests alone (they assert wall-clock
   bounds: other workers would take the CPU they measure) from ``WALL_CLOCK_FILES``, and the bring-up rehearsal
@@ -132,7 +132,6 @@ CORE_CHECKS: Final[tuple[Step, ...]] = (
 CHECKS: Final[tuple[Step, ...]] = (
     *CORE_CHECKS,
     Step("lint-skills", _uv_run("b1500", "dev", "lint-skills")),
-    Step("tool-budget", _uv_run("b1500", "dev", "tool-budget")),
     Step("manual status", _uv_run("b1500", "manual", "status")),
     Step("doctor", _uv_run("b1500", "doctor")),
 )

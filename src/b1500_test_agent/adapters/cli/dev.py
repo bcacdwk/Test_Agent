@@ -168,7 +168,7 @@ def gate_command(
     """Run the gate. Core (default, what CI runs on every push): ruff, recipe-check and the --check of gen-index,
     coverage and sync-harness together, then the tests listed in tests/core.txt in parallel (on Windows the part
     above its [macos] line: what the OS can break and a thin smoke; elsewhere both parts). Full (before a tag or a
-    live acceptance batch): those checks plus lint-skills, tool-budget, manual status and doctor, then every test in
+    live acceptance batch): those checks plus lint-skills, manual status and doctor, then every test in
     parallel without the wall-clock and rehearsal tests, the wall-clock tests alone and the bring-up rehearsal serially.
     Every step runs, also after a failure; one PASS/FAIL line each and a summary. Exit 0 when every step passed, 1
     otherwise, 2 without uv or tests/core.txt, 130 when interrupted."""

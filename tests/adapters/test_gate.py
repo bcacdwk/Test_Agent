@@ -113,7 +113,7 @@ def test_the_checks_run_together_and_print_in_step_order_then_the_tests_one_by_o
     for step in gate.CHECKS:
         header = said.index(f"--- {step.name}: {step.command}")
         assert said[header + 1] == f"output of {step.name}" and said[header + 2].startswith(f"PASS  {step.name}")
-    assert said[0].startswith(f"gate --tier full: {len(FULL)} steps in ") and "9 checks together, then 3 test" in \
+    assert said[0].startswith(f"gate --tier full: {len(FULL)} steps in ") and "8 checks together, then 3 test" in \
         said[0]
 
 

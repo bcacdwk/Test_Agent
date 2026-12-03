@@ -1,25 +1,12 @@
-"""``b1500 manual build [--src DIR] [--check]``: extract the page corpus from the catalog's PDFs (blueprint 5.2).
+"""``b1500 manual build [--src DIR] [--check]``: extract the page corpus from the catalog's PDFs.
 
-Output (committed, OD-1): ``corpus/pages.jsonl.gz`` with one JSON line per PDF page, ``{"doc", "p", "printed",
-"outline_path", "text"}``, documents in catalog order, and ``corpus/outline.json`` (``CorpusOutline``: the catalog's
-build digest and per document the source sha256, page count, kept characters and PDF outline). Both are
-deterministic: the same PDFs, catalog and ``pypdfium2`` version give the same bytes (gzip with mtime 0 and no file
-name; JSON with fixed key order). ``--check`` rebuilds in memory and compares byte for byte: both files when every
-PDF is present, per document otherwise; nothing is written. A PDF whose sha256 differs from the catalog's (an edition
-mismatch: another edition, or a modified file) stops a build, nothing written, unless the developer passes
-``--accept-edition``; the corpus then records that file's sha256, and ``manual status`` calls it stale until the
-catalog pins that edition (the corpus is what the agent cites as manual facts).
-
-Text extraction (``pypdfium2``, the PDFium text layer; no OCR) is normalised so that search and display work:
-line ends to ``\\n``; PDFium's hyphenation marker (U+0002) is removed, joining the word; private-use glyphs of the
-manuals' Symbol/Wingdings fonts become text via the catalog's symbol table (unlisted U+F020..U+F07E become the ASCII
-character they encode; any other unlisted private-use glyph is dropped and reported); other control characters
-become spaces; each line is stripped and runs of spaces collapse; table-of-contents leader dots become `` ... ``;
-blank-line runs collapse.
-
-Printed page labels come from the document's ``label_rule`` (first and last three non-empty lines of a page); an
-unlabelled page directly before label ``X-N`` (N >= 2) whose predecessor is unlabelled or ``X-(N-2)`` gets ``X-(N-1)``
-(chapter title pages). ``outline_path`` joins the titles of the outline entry in effect on a page and its ancestors.
+Writes ``corpus/pages.jsonl.gz`` (one ``CorpusPage`` JSON line per PDF page, catalog order) and ``corpus/outline.json``
+(``CorpusOutline``: catalog build digest; per document source sha256, pages, characters, outline), deterministic for
+the same PDFs, catalog and ``pypdfium2`` (gzip mtime 0, fixed key order). A build needs every PDF with the catalog's
+sha256: a missing PDF or an edition mismatch writes nothing. ``--check`` rebuilds in memory and compares. Text is the
+PDFium text layer (no OCR): hyphenation joined, private-use glyphs mapped by the catalog's symbol table (unlisted
+U+F020..U+F07E become ASCII, others are dropped and reported), spaces and leader dots collapsed. Printed labels come
+from ``label_rule``; an unlabelled chapter page before ``X-N`` gets ``X-(N-1)``.
 """
 
 from __future__ import annotations
@@ -73,8 +60,7 @@ _OUTLINE_DEPTH = 15
 
 @dataclass
 class Extracted:
-    """One document read from its PDF: pages with labels and outline paths, the outline, kept characters and the
-    number of dropped private-use glyphs."""
+    """One document read from its PDF: pages, outline, kept characters, dropped private-use glyphs."""
 
     doc: ManualDoc
     sha256: str
@@ -98,7 +84,7 @@ def symbol_table(symbols: Mapping[str, str]) -> dict[int, str]:
 
 
 def normalize_text(raw: str, table: Mapping[int, str], unmapped: Counter[str] | None = None) -> str:
-    """Clean one page of PDFium text (see the module docstring); counts dropped private-use glyphs in ``unmapped``."""
+    """Clean one page of PDFium text; counts dropped private-use glyphs in ``unmapped``."""
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace(HYPHEN_MARK + "\n", "").replace(HYPHEN_MARK, "")
     out: list[str] = []
@@ -156,9 +142,8 @@ def page_label(text: str, rule: re.Pattern[str]) -> str:
 
 
 def infer_labels(labels: list[str]) -> list[str]:
-    """Fill unlabelled pages that the numbering implies: the page before ``X-N`` (N >= 2) becomes ``X-(N-1)`` unless
-    its own predecessor already claims that number (``X-(N-1)`` or a later one of the same prefix). Works
-    backwards, so a run of chapter-start pages resolves in one pass; front matter before ``X-1`` stays unlabelled."""
+    """Fill unlabelled pages: the page before ``X-N`` (N >= 2) becomes ``X-(N-1)`` unless its predecessor already
+    claims that number or a later one; front matter before ``X-1`` stays unlabelled."""
     out = list(labels)
     for index in range(len(out) - 2, -1, -1):
         if out[index]:
@@ -175,11 +160,8 @@ def infer_labels(labels: list[str]) -> list[str]:
 
 
 def outline_paths(outline: list[OutlineEntry], pages: int) -> list[str]:
-    """For each page 1..``pages`` the `` > ``-joined titles of the outline entry shown for it and its ancestors.
-
-    A page where entries start shows the first of them, descending into children that start on the same page
-    (``4 Command Reference > ... > ERSSP``); any other page shows the entry in effect (the last one, in document
-    order, that started before it); ``""`` before the first entry."""
+    """Per page 1..``pages`` the `` > ``-joined titles of its outline entry and ancestors: where entries start, the
+    first one and its children starting there; elsewhere the entry in effect; ``""`` before the first entry."""
     stack: list[str] = []
     paths: list[str] = []
     for entry in outline:
@@ -377,26 +359,19 @@ def _extract_all(paths: ManualPaths, catalog: ManualCatalog) -> _Run:
 
 
 def build_corpus(paths: ManualPaths, *, check: bool = False, catalog: ManualCatalog | None = None,
-                 clock: Callable[[], float] = time.perf_counter, accept_edition: bool = False) -> ManualBuildReport:
+                 clock: Callable[[], float] = time.perf_counter) -> ManualBuildReport:
     """Build (or with ``check`` verify) the corpus under ``paths.corpus_dir`` from the PDFs in ``paths.manuals_dir``.
 
-    A build needs every catalog PDF (a missing one is a problem and nothing is written); an edition mismatch is a
-    problem too unless ``accept_edition`` (then a warning, and the found file is used). A check compares whatever PDFs
-    are present (see the module docstring; a mismatch is a warning there, the comparison decides). Raises
-    ``ManualError`` when the catalog is missing or invalid."""
+    A build refuses a missing PDF or an edition mismatch and writes nothing; a check compares the PDFs present, per
+    document when some are missing (a mismatch is a warning there). ``ManualError`` when the catalog is invalid."""
     started = clock()
     catalog = catalog or load_catalog(paths.catalog)
     run = _extract_all(paths, catalog)
     mismatched = [doc_id for doc_id, result in run.results.items() if result.pdf == "mismatch"]
     if mismatched and not check:
-        if accept_edition:
-            run.warnings.append(f"--accept-edition: built {', '.join(mismatched)} from the file found; update "
-                                "catalog.yaml (sha256, size, pages, edition) and re-check citations (manual status "
-                                "calls the corpus stale until then)")
-        else:
-            run.problems.append(f"edition mismatch: {', '.join(mismatched)} (another edition or a modified file); "
-                                "nothing written: put the edition the catalog pins in place, or build from these "
-                                "files with --accept-edition and update catalog.yaml")
+        run.problems.append(f"edition mismatch: {', '.join(mismatched)} (another edition or a modified file); "
+                            "nothing written: put the edition the catalog pins in place, or update catalog.yaml "
+                            "(sha256, size, pages, edition) to this one and rebuild")
     lines = [page_line(page) for item in run.extracted.values() for page in item.pages]
     outline = CorpusOutline(catalog=build_digest(catalog),
                             docs={doc_id: item.outline_record() for doc_id, item in run.extracted.items()})
@@ -414,7 +389,7 @@ def build_corpus(paths: ManualPaths, *, check: bool = False, catalog: ManualCata
         _write_atomic(paths.outline, new_outline)
         size = len(new_pages) + len(new_outline)
         if size > CORPUS_BUDGET_BYTES:
-            run.warnings.append(f"corpus is {_kb(size)}, above the {_kb(CORPUS_BUDGET_BYTES)} budget (OD-1)")
+            run.warnings.append(f"corpus is {_kb(size)}, above the {_kb(CORPUS_BUDGET_BYTES)} budget")
         report = run.report("build", f"built {len(run.extracted)} docs, {run.page_count} pages -> "
                                      f"{paths.display(paths.corpus_dir)}/ ({_kb(len(new_pages))} pages + "
                                      f"{_kb(len(new_outline))} outline)", size=size)

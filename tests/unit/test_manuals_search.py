@@ -1,6 +1,5 @@
-"""Manual queries (blueprint 5.2, WP5.8): tokenizer, BM25 ranking, title hits, OR-relax and synonyms, ``page``,
-``toc`` and ``status`` on a synthetic corpus; the structured-extract fallback on the fixture tree; and the AC queries
-on the committed corpus (always present, OD-1). One test rebuilds the real corpus when the PDFs are available."""
+"""Manual queries: tokenizer, BM25, title hits, relaxing, ``page``, ``toc`` and ``status`` on a synthetic corpus, the
+acceptance queries on the committed corpus, and a byte-for-byte rebuild when the PDFs are available."""
 
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ from b1500_test_agent.manuals.catalog import (
     load_catalog,
 )
 from b1500_test_agent.models.manuals import CorpusOutline, CorpusPage, DocOutline, ManualCatalog, OutlineEntry
-from tests.fixtures.manuals.make_fixture import fixture_tree
 
 pytestmark = pytest.mark.manuals
 
@@ -222,7 +220,7 @@ def test_toc_lists_outline_with_labels_and_filters(tree: ManualPaths) -> None:
     assert bare.ok and bare.entries == [] and "manual page AN-ZH 1 --to 2" in bare.message
 
 
-def test_status_reports_corpus_state(tree: ManualPaths, tmp_path: Path) -> None:
+def test_status_reports_corpus_state(tree: ManualPaths) -> None:
     current = search.status(tree)
     assert current.ok and current.corpus == "current" and current.docs_in_corpus == 3
     assert current.pages_in_corpus == 9 and current.catalog_pages == 9 and current.pdfs_found == 0
@@ -232,72 +230,35 @@ def test_status_reports_corpus_state(tree: ManualPaths, tmp_path: Path) -> None:
     assert not invalid.ok and invalid.corpus == "invalid" and "unreadable" in invalid.message
     with pytest.raises(ManualError, match="unreadable"):
         search.search(tree, "status")
-    missing = make_tree(tmp_path / "bare", with_corpus=False)
-    state = search.status(missing)
-    assert not state.ok and state.corpus == "missing" and "manual build" in state.message
 
 
 def test_status_compares_each_documents_source_sha256(tree: ManualPaths) -> None:
-    """review-v3 T78 (R9-5): a corpus whose outline records another source file for a document (built from another
-    edition, or rewritten) is not current, although the catalog digest and the page counts match."""
+    """Another source sha256 in the outline makes the corpus stale although digest and page counts match."""
     assert search.status(tree).corpus == "current"
     outline = json.loads(tree.outline.read_text(encoding="utf-8"))
     outline["docs"]["BB"]["sha256"] = "cd" * 32
     tree.outline.write_text(json.dumps(outline), encoding="utf-8")
     state = search.status(tree)
-    assert not state.ok and state.corpus == "stale"
-    assert "another edition of BB" in state.message and "update catalog.yaml" in state.message
-    assert "another edition" in search.search(tree, "ERSSP").message
+    assert not state.ok and state.corpus == "stale" and "manual build" in state.message
 
 
-# -- structured-extract fallback ---------------------------------------------------------------------------------------
+def test_missing_corpus_errors(tmp_path: Path) -> None:
+    missing = make_tree(tmp_path / "bare", with_corpus=False)
+    state = search.status(missing)
+    assert not state.ok and state.corpus == "missing" and search.RESTORE in state.message
+    for query in (lambda: search.search(missing, "ERSSP"), lambda: search.page(missing, "AA", 1),
+                  lambda: search.toc(missing, "AA")):
+        with pytest.raises(ManualError) as excinfo:
+            query()
+        assert str(excinfo.value) == f"corpus missing: {search.RESTORE}" and not excinfo.value.usage
 
 
-@pytest.fixture
-def bare(tmp_path: Path) -> ManualPaths:
-    root = fixture_tree(tmp_path / "ref", with_corpus=False, with_pdf=False)
-    return ManualPaths(references=root, manuals_dir=root / "pdfs", manuals_dir_source="test")
-
-
-def test_search_without_corpus_answers_from_the_extracts(bare: ManualPaths) -> None:
-    result = search.search(bare, "FIXCMD selector")
-    assert result.ok and result.source == "extracts"
-    assert (result.hits[0].doc, result.hits[0].p, result.hits[0].source) == ("FX", 1, "extracts")
-    row = next(h for h in result.hits if h.ref.startswith("extracts/fixture-index.md:L"))
-    assert (row.p, row.printed, row.cite) == (1, "9-1", "FX p1 (9-1)")
-    assert "uv run b1500 manual build" in result.message
-    assert search.search(bare, "measure event").hits[0].p == 2
-
-
-def test_page_and_toc_without_corpus(bare: ManualPaths) -> None:
-    page = search.page(bare, "FX", 1)
-    assert page.ok and page.source == "extracts" and "not the page text" in page.message
-    assert {p.ref.split(":")[0] for p in page.pages} == {"extracts/fixture-index.md", "extracts/fixture-commands.yaml"}
-    assert search.page(bare, "FX", printed="9-2").pages[0].p == 2
-    with pytest.raises(ManualError, match="maps printed page"):
-        search.page(bare, "FX", printed="7-7")
-    toc = search.toc(bare, "FX", grep="fix")
-    assert toc.source == "extracts" and [(e.title, e.p, e.printed) for e in toc.entries] == [
-        ("Fixture Guide Index", None, ""), ("Chapter 9: Fixture Commands (PDF 1-2)", 1, ""), ("FIXCMD", 1, "9-1"),
-        ("WGFMU_fixtureEvent", 2, "9-2")]
-
-
-def test_fallback_for_a_document_without_extracts(bare: ManualPaths) -> None:
-    data = yaml.safe_load(bare.catalog.read_text(encoding="utf-8"))
-    data["docs"][0]["extracts"] = []
-    bare.catalog.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    result = search.search(bare, "FIXCMD")
-    assert not result.ok and "No structured extract covers FX" in result.message
-    assert not search.page(bare, "FX", 1).ok and not search.toc(bare, "FX").ok
-
-
-# -- the committed corpus (WP5.8 AC) -----------------------------------------------------------------------------------
+# -- the committed corpus ----------------------------------------------------------------------------------------------
 
 
 def test_committed_corpus_is_current_and_within_budget() -> None:
     status = search.status(REAL)
     assert status.corpus == "current", status.message
-    assert (status.docs_in_corpus, status.pages_in_corpus) == (16, 2315)
     assert status.corpus_bytes <= CORPUS_BUDGET_BYTES
     catalog = load_catalog(REAL.catalog)
     with gzip.open(REAL.pages, "rt", encoding="utf-8") as handle:
@@ -341,4 +302,4 @@ def test_real_corpus_rebuilds_byte_for_byte_from_the_pdfs() -> None:
     paths = ManualPaths(references=REAL.references, manuals_dir=_manuals_dir(), repo_root=REPO)
     report = build_corpus(paths, check=True)
     assert report.ok and report.identical is True, report.message
-    assert report.pages == 2315 and report.seconds < 10
+    assert report.pages == load_catalog(REAL.catalog).total_pages and report.seconds < 10

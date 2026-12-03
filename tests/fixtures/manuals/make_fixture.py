@@ -1,16 +1,11 @@
-"""The manual-corpus fixture (blueprint 8.1 ``fixtures/manuals/``): a hand-written two-page PDF, generated
-deterministically (no dates, no ids), plus the tiny corpus ``corpus/`` built from it with ``catalog.yaml``.
+"""The manual-corpus fixture: a hand-written, deterministic two-page PDF plus the tiny ``corpus/`` built from it.
 
 The PDF exercises what the real manuals need: a chapter title page without a printed label (inferred ``9-1``), a
-running header ``9-2 Fixture Guide, Edition 1``, a nested outline (``9 Fixture Commands`` > ``FIXCMD``,
-``WGFMU_fixtureEvent``), Simplified Chinese text (predefined CJK font STSong-Light, UniGB-UCS2-H), private-use
-glyphs (a font whose ToUnicode map sends W, m and 0xB1 to U+F057, U+F06D, U+F0B1, like the manuals' Symbol fonts), a
-word hyphenated across two lines (PDFium marks it with U+0002) and table-of-contents leader dots.
-
-Regenerate the committed corpus after changing this file or ``catalog.yaml`` (update the catalog's sha256 and size
-first; ``fixture_pdf()`` prints them):
-
-    uv run python -m tests.fixtures.manuals.make_fixture
+running header ``9-2 Fixture Guide, Edition 1``, a nested outline, Simplified Chinese text (STSong-Light,
+UniGB-UCS2-H), private-use glyphs (a ToUnicode map sending W, m and 0xB1 to U+F057, U+F06D, U+F0B1, like the manuals'
+Symbol fonts), a word hyphenated across two lines and table-of-contents leader dots. After changing this file or
+``catalog.yaml`` (sha256 and size first; ``fixture_pdf()`` prints them) regenerate the corpus:
+``uv run python -m tests.fixtures.manuals.make_fixture``.
 """
 
 from __future__ import annotations
@@ -105,12 +100,11 @@ def fixture_pdf() -> bytes:
 
 
 def fixture_tree(target: Path, *, with_corpus: bool = True, with_pdf: bool = True) -> Path:
-    """A ``references/manuals``-like folder at ``target`` (catalog, synonyms, extracts, optionally the committed
-    corpus) and, with ``with_pdf``, the PDF in ``target/pdfs/``. Returns ``target``."""
+    """A ``references/manuals``-like folder at ``target`` (catalog, synonyms, optionally the committed corpus) and,
+    with ``with_pdf``, the PDF in ``target/pdfs/``. Returns ``target``."""
     target.mkdir(parents=True, exist_ok=True)
     for name in ("catalog.yaml", "synonyms.yaml"):
         shutil.copy(FIXTURE_DIR / name, target / name)
-    shutil.copytree(FIXTURE_DIR / "extracts", target / "extracts", dirs_exist_ok=True)
     if with_corpus:
         shutil.copytree(FIXTURE_DIR / "corpus", target / "corpus", dirs_exist_ok=True)
     if with_pdf:

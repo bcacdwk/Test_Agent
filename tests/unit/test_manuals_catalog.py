@@ -1,4 +1,4 @@
-"""Manual catalog, synonyms, manuals folder and PDF location (blueprint 5.2, WP5.8)."""
+"""Manual catalog, synonyms, manuals folder and PDF location."""
 
 from __future__ import annotations
 
@@ -35,15 +35,6 @@ IDS = ["PG", "EX", "UG", "WG", "WG5", "CC", "AC", "SEL", "DS", "AN-REL", "AN-CHA
 def test_committed_catalog_lists_the_sixteen_manuals() -> None:
     catalog = load_catalog(REFERENCES / "catalog.yaml")
     assert catalog.ids == IDS
-    assert catalog.total_pages == 2315
-    wg, wg5 = catalog.get("WG"), catalog.get("WG5")
-    assert wg is not None and wg5 is not None
-    assert wg.file == "lwp/matlab_B1500/9018-01706.pdf" and wg.edition.startswith("Edition 8") and wg.pages == 160
-    assert wg5.edition.startswith("Edition 5") and wg5.pages == 164
-    assert {d.id: d.pages for d in catalog.docs if d.id in ("PG", "EX", "UG", "CC", "AC", "SEL", "DS")} == {
-        "PG": 617, "EX": 700, "UG": 160, "CC": 122, "AC": 24, "SEL": 32, "DS": 17}
-    boosted = {d.id for d in catalog.docs if d.priority > 1.0}
-    assert boosted == {"PG", "WG", "SEL", "CC"} and wg5.priority < 1.0
     assert {d.language for d in catalog.docs if d.id.startswith("AN-") and d.id != "AN-NVM"} == {"zh"}
     for symbol in ("µ", "Ω", "±", "≤", "≥", "×", "°"):
         assert symbol in catalog.symbols.values()

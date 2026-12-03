@@ -1,37 +1,23 @@
-"""Read-only manual queries (blueprint 5.2): ``search``, ``page``, ``toc`` and ``status`` over the committed corpus.
+"""Read-only manual queries over the committed corpus: ``search``, ``page``, ``toc`` and ``status``.
 
-Search is pure-Python BM25 (k1 1.2, b 0.75), built in memory per call (no index file). Text and query are folded
-(NFKC + casefold) and tokenised into ASCII words and mnemonics kept whole (``erssp``, ``b1500a``, ``4``), whole
-``WGFMU_*`` names, and CJK bigrams (a lone CJK character stays a unigram); a few English stop words are dropped. A
-page's own outline title counts ``TITLE_WEIGHT`` extra times; each document's ``priority`` multiplies its scores.
-Matching: every term first (AND); zero hits → any term (OR); still zero → the query plus synonyms from
-``synonyms.yaml`` (OR). Exact outline-title hits rank first (a query word equal to a command or function title such
-as ``ERSSP`` or ``WGFMU_setMeasureEvent``, or the whole query equal to any title), the more authoritative document
-first. Hits read ``PG p433 (4-115) · ERSSP · <snippet>`` with snippets of at most ``SNIPPET_CHARS`` characters.
-
-``page`` shows at most ``MAX_PAGES`` consecutive pages (``max_chars`` in total); ``--printed`` finds a page by its
-printed label. ``toc`` lists a PDF outline with printed labels. ``status`` reports the corpus (current, stale,
-missing) and which PDFs are present. The corpus is current only when it was built from this catalog (its build
-digest) and every document from the edition the catalog pins: the source sha256 each document's outline record
-stores must equal the catalog's (``other_editions``; a corpus built with ``manual build --accept-edition`` from
-another edition is stale until the catalog names that edition).
-
-Without a corpus every query answers from the structured extracts named in the catalog (``references/manuals/``:
-indexes and ``structured/`` files, chunked into table rows, paragraphs and YAML items) and says how to build the
-corpus. Nothing here writes a file.
+Search is in-memory BM25 (k1 1.2, b 0.75) over folded text (NFKC + casefold): ASCII words and mnemonics kept whole
+(``erssp``, ``b1500a``), whole ``WGFMU_*`` names and CJK bigrams, minus a few stop words. A page's outline title
+counts ``TITLE_WEIGHT`` extra times; each document's ``priority`` multiplies its scores. Matching tries all terms,
+then any term, then ``synonyms.yaml``; outline-title hits (a command or function name equal to a query word, or any
+title equal to the whole query) rank first. Hits cite ``PG p433 (4-115)``. ``status`` calls the corpus current only
+when it matches the catalog (build digest, page counts, each document's source sha256); the queries raise
+``ManualError`` without a corpus. Nothing here writes a file.
 """
 
 from __future__ import annotations
 
 import gzip
-import itertools
 import math
 import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
 
 from pydantic import ValidationError
 
@@ -69,6 +55,7 @@ SNIPPET_CHARS = 240
 MAX_PAGES = 3
 DEFAULT_MAX_CHARS = 6000
 MIN_MAX_CHARS = 200
+RESTORE = "`git checkout references/manuals/corpus` or `uv run b1500 manual build`"
 
 _CJK = "぀-ヿ㐀-䶿一-鿿豈-﫿"
 _TOKEN = re.compile(rf"wgfmu_[0-9a-z_]+|[{_CJK}]+|[^\W_{_CJK}]+")
@@ -228,8 +215,7 @@ class Corpus:
 
     @classmethod
     def load(cls, paths: ManualPaths) -> Corpus | None:
-        """The corpus under ``paths.corpus_dir``; ``None`` when either file is missing; ``ManualError`` when one is
-        unreadable."""
+        """The corpus; ``None`` when either file is missing, ``ManualError`` when one is unreadable."""
         if not (paths.pages.is_file() and paths.outline.is_file()):
             return None
         try:
@@ -251,17 +237,21 @@ class Corpus:
 
 @dataclass
 class Context:
-    """What every query needs: paths, catalog, synonyms and the corpus (``None`` = answer from the extracts)."""
+    """What every query needs: paths, catalog, synonyms and the corpus."""
 
     paths: ManualPaths
     catalog: ManualCatalog
-    corpus: Corpus | None
+    corpus: Corpus
     synonyms: dict[str, list[str]]
 
     @classmethod
     def load(cls, paths: ManualPaths) -> Context:
+        """Catalog, corpus and synonyms; ``ManualError`` when the corpus is missing."""
         catalog = load_catalog(paths.catalog)
-        return cls(paths, catalog, Corpus.load(paths), load_synonyms(paths.synonyms).synonyms)
+        corpus = Corpus.load(paths)
+        if corpus is None:
+            raise ManualError(f"corpus missing: {RESTORE}")
+        return cls(paths, catalog, corpus, load_synonyms(paths.synonyms).synonyms)
 
     def doc(self, doc_id: str) -> ManualDoc:
         doc = self.catalog.get(doc_id.upper()) or self.catalog.get(doc_id)
@@ -274,23 +264,14 @@ class Context:
 
     @property
     def stale_note(self) -> str:
-        if self.corpus is not None and self.corpus.outline.catalog != build_digest(self.catalog):
+        if self.corpus.outline.catalog != build_digest(self.catalog):
             return " (corpus is stale: the catalog changed since it was built; run uv run b1500 manual build)"
-        others = other_editions(self.corpus.outline, self.catalog) if self.corpus is not None else []
-        if others:
-            return (f" (corpus is stale: {', '.join(others)} built from another edition than the catalog pins; "
-                    "update catalog.yaml and rebuild)")
         return ""
-
-    def no_corpus_note(self) -> str:
-        return (f"No manual corpus at {self.paths.display(self.paths.pages)}: answered from the structured extracts "
-                f"(references/manuals/). Build it with `uv run b1500 manual build` (needs the PDFs in "
-                f"{self.paths.display(self.paths.manuals_dir)}; set B1500_MANUALS_DIR or settings.manuals_dir).")
 
 
 def search(paths: ManualPaths, query: str, *, docs: Sequence[str] | None = None, k: int = DEFAULT_K
            ) -> ManualSearchResult:
-    """Search the corpus (or, without one, the extracts); see the module docstring."""
+    """Search the corpus; see the module docstring."""
     if not 1 <= k <= MAX_K:
         raise ManualError(f"-k must be 1..{MAX_K}", usage=True)
     ctx = Context.load(paths)
@@ -298,8 +279,6 @@ def search(paths: ManualPaths, query: str, *, docs: Sequence[str] | None = None,
     terms = unique(tokenize(query))
     if not terms:
         raise ManualError("the query has no searchable words", usage=True)
-    if ctx.corpus is None:
-        return _extract_search(ctx, query, terms, selected, k)
     corpus = ctx.corpus
     priority = {doc.id: doc.priority for doc in selected}
     pages = [page for page in corpus.pages if page.doc in priority]
@@ -339,8 +318,8 @@ def search(paths: ManualPaths, query: str, *, docs: Sequence[str] | None = None,
 
 def _title_hits(corpus: Corpus, query: str, selected: list[ManualDoc], position: dict[tuple[str, int], int]
                 ) -> dict[int, str]:
-    """Pages whose outline entry title is a command or function name equal to a query word (any case), or any title
-    equal to the whole query; page index -> the matched title (first match)."""
+    """Page index -> matched title: a command or function title equal to a query word, or any title equal to the
+    whole query (any case, first match)."""
     whole = _title_key(query)
     words = set(_query_words(query))
     found: dict[int, str] = {}
@@ -372,8 +351,6 @@ def page(paths: ManualPaths, doc_id: str, p: int | None = None, *, to: int | Non
     doc = ctx.doc(doc_id)
     if (p is None) == (printed is None):
         raise ManualError("give a PDF page number or --printed LABEL (one of them)", usage=True)
-    if ctx.corpus is None:
-        return _extract_page(ctx, doc, p, printed, max_chars)
     pages = ctx.corpus.doc_pages(doc.id)
     if not pages:
         raise ManualError(f"{doc.id} is not in the corpus{ctx.stale_note or '; rebuild it'}")
@@ -425,8 +402,6 @@ def toc(paths: ManualPaths, doc_id: str, *, grep: str | None = None) -> ManualTo
     ctx = Context.load(paths)
     doc = ctx.doc(doc_id)
     pattern = _grep_pattern(grep)
-    if ctx.corpus is None:
-        return _extract_toc(ctx, doc, pattern)
     record = ctx.corpus.outline.docs.get(doc.id)
     if record is None:
         raise ManualError(f"{doc.id} is not in the corpus{ctx.stale_note or '; rebuild it'}")
@@ -451,13 +426,6 @@ def _grep_pattern(grep: str | None) -> re.Pattern[str] | None:
         return re.compile(re.escape(grep), re.IGNORECASE)
 
 
-def other_editions(outline: CorpusOutline, catalog: ManualCatalog) -> list[str]:
-    """The catalog documents whose corpus text was extracted from another file than the edition the catalog pins:
-    the source sha256 stored in ``outline.json`` differs from the catalog's (a document missing from the outline is
-    left to the page-count check)."""
-    return [doc.id for doc in catalog.docs if doc.id in outline.docs and outline.docs[doc.id].sha256 != doc.sha256]
-
-
 def status(paths: ManualPaths) -> ManualStatus:
     """Corpus state (current / stale / missing / invalid) and the PDFs found in the manuals folder."""
     catalog = load_catalog(paths.catalog)
@@ -469,12 +437,11 @@ def status(paths: ManualPaths) -> ManualStatus:
     except ManualError as exc:
         state, problem = "invalid", str(exc)
     counts: Counter[str] = Counter(page.doc for page in corpus.pages) if corpus else Counter()
-    others: list[str] = []
     if corpus is not None:
-        same_docs = list(corpus.outline.docs) == catalog.ids and all(
-            counts[doc.id] == doc.pages for doc in catalog.docs)
-        others = other_editions(corpus.outline, catalog)
-        state = "current" if corpus.outline.catalog == build_digest(catalog) and same_docs and not others else "stale"
+        records = corpus.outline.docs
+        same_docs = list(records) == catalog.ids and all(
+            counts[doc.id] == doc.pages and records[doc.id].sha256 == doc.sha256 for doc in catalog.docs)
+        state = "current" if corpus.outline.catalog == build_digest(catalog) and same_docs else "stale"
     located = locate_pdfs(catalog, paths.manuals_dir, skip=paths.repo_root)
     docs = []
     for doc in catalog.docs:
@@ -489,13 +456,9 @@ def status(paths: ManualPaths) -> ManualStatus:
     where_dir = f"{paths.display(paths.manuals_dir)} ({paths.manuals_dir_source})"
     corpus_text = {
         "current": f"corpus current: {len(counts)} docs, {sum(counts.values())} pages ({size / 1000:.0f} kB)",
-        "stale": (f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; built from another edition of "
-                  f"{', '.join(others)} than the catalog pins): update catalog.yaml (sha256, size, pages, edition) and "
-                  "run uv run b1500 manual build") if others else
-                 (f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; built from another catalog): run "
+        "stale": (f"corpus STALE ({len(counts)} docs, {sum(counts.values())} pages; does not match the catalog): run "
                   "uv run b1500 manual build"),
-        "missing": f"no corpus at {paths.display(paths.corpus_dir)}: queries answer from the structured extracts; "
-                   "build it with uv run b1500 manual build",
+        "missing": f"no corpus at {paths.display(paths.corpus_dir)}: {RESTORE}",
         "invalid": problem,
     }[state]
     pdf_text = (f"PDFs {found}/{len(docs)} in {where_dir}" + (
@@ -509,234 +472,3 @@ def status(paths: ManualPaths) -> ManualStatus:
                         catalog_docs=len(catalog.docs), catalog_pages=catalog.total_pages,
                         manuals_dir=paths.display(paths.manuals_dir), manuals_dir_source=paths.manuals_dir_source,
                         pdfs_found=found, docs=docs, message=f"{corpus_text}; {pdf_text}")
-
-
-# -- structured extracts (no corpus) ----------------------------------------------------------------------------------
-
-_PDF_REF = re.compile(r"\bPDF\s+(\d{1,4})(?:\s*[–-]\s*(\d{1,4}))?")
-_PDF_PAGES = re.compile(r"pdf_pages:\s*\[([0-9,\s]*)\]")
-_RANGE = re.compile(r"(\d{1,4})(?:\s*[–-]\s*(\d{1,4}))?")
-_HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
-_YAML_ITEM = re.compile(r"^(\s*)(?:- |[A-Za-z_][\w-]*:)")
-_CHUNK_LINES = 40
-
-
-@dataclass(frozen=True)
-class Chunk:
-    """A piece of a structured extract: its document, file (relative to references/manuals), first line, heading
-    or first line as title, text, PDF pages it names and printed labels from an index table."""
-
-    doc: str
-    file: str
-    line: int
-    title: str
-    text: str
-    pages: tuple[int, ...]
-    printed: tuple[str, ...] = ()
-    level: int = 0
-    kind: Literal["heading", "row", "text", "item"] = "text"
-
-    @property
-    def ref(self) -> str:
-        return f"{self.file}:L{self.line}"
-
-
-def _pages_in(text: str) -> list[int]:
-    pages: list[int] = []
-    for match in _PDF_REF.finditer(text):
-        first, last = int(match.group(1)), int(match.group(2) or match.group(1))
-        pages.extend(range(first, min(last, first + 50) + 1) if last >= first else [first])
-    for match in _PDF_PAGES.finditer(text):
-        pages.extend(int(n) for n in re.findall(r"\d+", match.group(1)))
-    return pages
-
-
-def _cell_pages(cell: str) -> list[int]:
-    pages: list[int] = []
-    for match in _RANGE.finditer(cell):
-        first, last = int(match.group(1)), int(match.group(2) or match.group(1))
-        pages.extend(range(first, min(last, first + 50) + 1) if last >= first else [first])
-    return pages
-
-
-def _cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
-
-
-def markdown_chunks(doc: str, rel: str, text: str) -> list[Chunk]:
-    """Headings, each table row (with the PDF/printed page columns of index tables) and each paragraph."""
-    chunks: list[Chunk] = []
-    heading, level = "", 0
-    header: list[str] = []
-    para: list[str] = []
-    para_start = 0
-
-    def flush() -> None:
-        if para:
-            body = "\n".join(para)
-            chunks.append(Chunk(doc, rel, para_start, heading, body, tuple(unique_ints(_pages_in(body))),
-                                level=level + 1))
-            para.clear()
-
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        found = _HEADING.match(stripped)
-        if found:
-            flush()
-            level, heading = len(found.group(1)), found.group(2).strip()
-            header = []
-            chunks.append(Chunk(doc, rel, number, heading, heading, tuple(unique_ints(_pages_in(heading))),
-                                level=level - 1, kind="heading"))
-        elif stripped.startswith("|"):
-            flush()
-            cells = _cells(stripped)
-            if set("".join(cells)) <= set("-: "):
-                continue
-            if not header:
-                header = cells
-                continue
-            pages = _pages_in(stripped)
-            printed: list[str] = []
-            for name, cell in zip(header, cells, strict=False):
-                lowered = name.lower()
-                if lowered.startswith("pdf page"):
-                    pages = _cell_pages(cell) + pages
-                elif lowered.startswith("printed"):
-                    printed += [c for c in re.findall(r"[0-9A-Z]{1,2}-\d{1,3}|\d{1,3}", cell)]
-            row = " | ".join(f"{h}: {c}" for h, c in zip(header, cells, strict=False) if c and c not in "—-")
-            chunks.append(Chunk(doc, rel, number, cells[0] or heading, row, tuple(unique_ints(pages)),
-                                tuple(printed), level=level, kind="row"))
-        elif not stripped:
-            flush()
-            header = []
-        else:
-            if not para:
-                para_start = number
-            para.append(stripped)
-            if len(para) >= _CHUNK_LINES:
-                flush()
-    flush()
-    return chunks
-
-
-def yaml_chunks(doc: str, rel: str, text: str) -> list[Chunk]:
-    """Items of a YAML extract: a new chunk at each top-level key and at each list item of the outermost list
-    indentation, at most ``_CHUNK_LINES`` lines each."""
-    lines = text.splitlines()
-    items = [len(m.group(1)) for line in lines if (m := _YAML_ITEM.match(line)) and line.lstrip().startswith("- ")]
-    outer = min(items, default=0)
-    starts = [i for i, line in enumerate(lines) if (m := _YAML_ITEM.match(line)) and (
-        not m.group(1) or (line.lstrip().startswith("- ") and len(m.group(1)) <= outer))]
-    if not starts or starts[0] != 0:
-        starts.insert(0, 0)
-    chunks: list[Chunk] = []
-    bounds = [*starts, len(lines)]
-    for first, end in itertools.pairwise(bounds):
-        for begin in range(first, end, _CHUNK_LINES):
-            block = lines[begin:min(end, begin + _CHUNK_LINES)]
-            body = "\n".join(line.rstrip() for line in block).strip()
-            if body:
-                chunks.append(Chunk(doc, rel, begin + 1, block[0].strip()[:120], body,
-                                    tuple(unique_ints(_pages_in(body))), kind="item"))
-    return chunks
-
-
-def unique_ints(items: Iterable[int]) -> list[int]:
-    return list(dict.fromkeys(items))
-
-
-def extract_chunks(ctx: Context, docs: Sequence[ManualDoc]) -> list[Chunk]:
-    """Chunks of the extracts the catalog lists for ``docs`` (missing files are skipped)."""
-    chunks: list[Chunk] = []
-    for doc in docs:
-        for rel in doc.extracts:
-            path = ctx.paths.references.joinpath(*rel.split("/"))
-            try:
-                text = path.read_text(encoding="utf-8-sig")
-            except OSError:
-                continue
-            reader = yaml_chunks if path.suffix.lower() in (".yaml", ".yml") else markdown_chunks
-            chunks += reader(doc.id, rel, text)
-    return chunks
-
-
-def _no_extracts(ctx: Context, docs: Sequence[ManualDoc]) -> str:
-    return (f"{ctx.no_corpus_note()} No structured extract covers {', '.join(d.id for d in docs)}"
-            + ("; WG5 (Edition 5) has extracts" if any(d.id == "WG" for d in docs) else "") + ".")
-
-
-def _extract_search(ctx: Context, query: str, terms: list[str], selected: list[ManualDoc], k: int
-                    ) -> ManualSearchResult:
-    chunks = [c for c in extract_chunks(ctx, selected) if c.kind != "heading"]
-    ids = [d.id for d in selected]
-    if not chunks:
-        return ManualSearchResult(ok=False, source="extracts", query=query, docs=ids, match="none", terms=terms,
-                                  hits=[], message=_no_extracts(ctx, selected))
-    priority = {doc.id: doc.priority for doc in selected}
-    bags = []
-    for chunk in chunks:
-        bag = Counter(tokenize(chunk.text))
-        for token in tokenize(chunk.title):
-            bag[token] += TITLE_WEIGHT
-        bags.append(bag)
-    index = Bm25(bags, [priority[c.doc] for c in chunks])
-    match, scores, used = _ranked(index, terms, query, ctx.synonyms)
-    ranked = sorted(scores, key=lambda i: (-scores[i], ids.index(chunks[i].doc), chunks[i].file, chunks[i].line))[:k]
-    focus = sorted(used, key=lambda t: -index.idf(t))
-    hits = []
-    for i in ranked:
-        chunk = chunks[i]
-        p = chunk.pages[0] if chunk.pages else None
-        printed = chunk.printed[0] if chunk.printed and p is not None else ""
-        hits.append(ManualHit(doc=chunk.doc, p=p, printed=printed, title=chunk.title[:120], score=round(scores[i], 3),
-                              cite=cite(chunk.doc, p, printed) if p is not None else f"references/manuals/{chunk.ref}",
-                              snippet=snippet(chunk.text, focus), source="extracts", ref=chunk.ref))
-    message = (f"{len(scores)} extract item(s) for {query!r}; showing {len(hits)}. " if hits else
-               f"no extract item matches {query!r}. ") + ctx.no_corpus_note()
-    return ManualSearchResult(ok=bool(hits), source="extracts", query=query, docs=ids, match=match, terms=used,
-                              hits=hits, message=message)
-
-
-def _extract_page(ctx: Context, doc: ManualDoc, p: int | None, printed: str | None, max_chars: int
-                  ) -> ManualPageResult:
-    chunks = [c for c in extract_chunks(ctx, [doc]) if c.kind != "heading"]
-    if printed is not None:
-        key = _label_key(printed)
-        with_label = [c for c in chunks if c.pages and any(_label_key(x) == key for x in c.printed)]
-        if not with_label:
-            raise ManualError(f"no corpus, and no extract of {doc.id} maps printed page {printed!r} to a PDF page. "
-                              f"{ctx.no_corpus_note()}")
-        p = with_label[0].pages[0]
-    assert p is not None
-    if not 1 <= p <= doc.pages:
-        raise ManualError(f"{doc.id} has PDF pages 1..{doc.pages}", usage=True)
-    about = [c for c in chunks if p in c.pages]
-    budget, shown = max_chars, []
-    for chunk in about:
-        if budget <= 0:
-            break
-        text = chunk.text if len(chunk.text) <= budget else chunk.text[:budget].rstrip() + " …"
-        budget -= len(text)
-        shown.append(PageText(doc=doc.id, p=p, printed=chunk.printed[0] if chunk.printed else "",
-                              outline_path=chunk.title, cite=cite(doc.id, p), text=text,
-                              truncated=len(text) < len(chunk.text), ref=chunk.ref))
-    head = (f"{len(about)} extract item(s) about {doc.id} p{p} (not the page text). " if about else
-            f"no extract mentions {doc.id} p{p}. ")
-    if not doc.extracts:
-        head = f"no extract mentions {doc.id} p{p}; {_no_extracts(ctx, [doc])} "
-    return ManualPageResult(ok=bool(shown), source="extracts", doc=doc.id, pages=shown,
-                            message=head + ctx.no_corpus_note())
-
-
-def _extract_toc(ctx: Context, doc: ManualDoc, pattern: re.Pattern[str] | None) -> ManualTocResult:
-    entries = []
-    for chunk in extract_chunks(ctx, [doc]):
-        if chunk.kind == "heading" or (chunk.kind == "row" and chunk.pages):
-            title = chunk.title.strip("`* ")
-            if pattern is None or pattern.search(title):
-                entries.append(TocEntry(level=chunk.level, title=title, p=chunk.pages[0] if chunk.pages else None,
-                                        printed=chunk.printed[0] if chunk.printed else ""))
-    message = (f"{doc.id}: {len(entries)} entries from the structured extracts (headings and index rows). "
-               if doc.extracts else _no_extracts(ctx, [doc]) + " ")
-    return ManualTocResult(ok=bool(entries), source="extracts", doc=doc.id, entries=entries,
-                           message=message + ctx.no_corpus_note())

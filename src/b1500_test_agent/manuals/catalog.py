@@ -1,18 +1,11 @@
-"""Catalog, paths and PDF location of the manual corpus (blueprint 5.2).
+"""Catalog, paths and PDF location of the manual corpus.
 
-Files (``references/manuals/`` of the clone, or any folder with the same layout for tests):
-
-- ``catalog.yaml`` (committed): every indexed PDF with id, file, edition, sha256, size, pages, label rule, priority
-  and the private-use glyph table (``ManualCatalog``); no manual text.
-- ``synonyms.yaml`` (committed, small): extra query terms used when a search finds nothing (``Synonyms``).
-- ``corpus/pages.jsonl.gz`` and ``corpus/outline.json`` (committed, OD-1): the page text and PDF outlines written by
-  ``b1500 manual build`` (``manuals.build``).
-
-The PDFs themselves are never committed. They live in the manuals folder: ``$B1500_MANUALS_DIR`` when set, else
-``Settings.manuals_dir`` (default ``..``, the clone's parent) resolved against the repository root. A PDF is found at
-its catalog path; a copy that was renamed or moved is found by size and sha256 in a bounded walk of that folder; a
-file at the catalog path with another sha256 is reported as an edition ``mismatch`` (a warning, never fatal). Extra
-files are ignored.
+``references/manuals/`` (or a folder with the same layout) holds ``catalog.yaml`` (every indexed PDF: id, file,
+edition, sha256, size, pages, label rule, priority, plus the private-use glyph table; no manual text),
+``synonyms.yaml`` and the committed ``corpus/`` written by ``b1500 manual build``. The PDFs are never committed: they
+live in ``$B1500_MANUALS_DIR``, else ``Settings.manuals_dir`` (default ``..``, the clone's parent). A PDF is found at
+its catalog path, or renamed or moved by size and sha256 in a bounded walk; a file at the catalog path with another
+sha256 is an edition ``mismatch``. Extra files are ignored.
 """
 
 from __future__ import annotations
@@ -40,7 +33,7 @@ CORPUS_DIR = "corpus"
 PAGES_FILE = "pages.jsonl.gz"
 OUTLINE_FILE = "outline.json"
 CORPUS_BUDGET_BYTES = 1_000_000
-"""OD-1: the committed corpus (both files) stays at or below 1 MB."""
+"""The committed corpus (both files) stays at or below 1 MB."""
 
 SCAN_DEPTH = 4
 """How deep the manuals folder is walked to find a renamed or moved PDF."""
@@ -73,8 +66,8 @@ def resolve_manuals_dir(setting: str, repo_root: Path, environ: Mapping[str, str
 
 @dataclass(frozen=True)
 class ManualPaths:
-    """Where the catalog, synonyms, extracts and corpus are (``references``) and where the PDFs are
-    (``manuals_dir``). ``repo_root`` only shortens paths for display."""
+    """Where the catalog, synonyms and corpus are (``references``) and where the PDFs are (``manuals_dir``).
+    ``repo_root`` only shortens paths for display."""
 
     references: Path
     manuals_dir: Path
@@ -192,8 +185,7 @@ def _variants(base: Path, rel: str) -> Iterator[Path]:
 
 
 def _walk_pdfs(root: Path, skip: Path | None) -> Iterator[Path]:
-    """PDF files under ``root`` up to ``SCAN_DEPTH`` folders deep, skipping hidden and tool folders and ``skip``
-    (the clone itself). Sorted, so the first match is deterministic."""
+    """PDFs under ``root`` up to ``SCAN_DEPTH`` deep, sorted, skipping hidden and tool folders and ``skip``."""
     stack = [(root, 0)]
     skip_resolved = skip.resolve() if skip is not None else None
     while stack:
@@ -218,9 +210,7 @@ def _walk_pdfs(root: Path, skip: Path | None) -> Iterator[Path]:
 
 
 def locate_pdfs(catalog: ManualCatalog, manuals_dir: Path, *, skip: Path | None = None) -> dict[str, Located]:
-    """Find every catalog PDF in ``manuals_dir`` (see the module docstring); keyed by document id, catalog order.
-
-    Never fails on extra files; a folder that does not exist simply finds nothing."""
+    """Every catalog PDF in ``manuals_dir`` by document id, catalog order; a missing folder finds nothing."""
     found: dict[str, Located] = {}
     for doc in catalog.docs:
         for candidate in _variants(manuals_dir, doc.file):

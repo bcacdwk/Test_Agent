@@ -1,35 +1,21 @@
-"""Headless harness launch for the acceptance runner (blueprint 8.2, 9.6; never a bypass mode).
+"""Headless harness launch for the acceptance runner (never a bypass mode).
 
-**Codex** (``codex exec``): ``codex exec --json -s workspace-write -C <repo> -c ... -``, later turns
-``codex exec resume --json -c ... <thread_id> -``. The b1500 server is passed as ``-c mcp_servers.b1500.*``
-overrides rendered from ``config/harness/codex.config.toml`` (same launch, timeouts and approval modes as
-``harness init``) plus the temporary ``B1500_CONFIG_DIR``/``B1500_DATA_DIR``/``B1500_SESSION_TAG`` in its ``env``.
-``run_confirmed_plan`` gets ``approval_mode = "approve"`` on turns that auto-approve it (``exec`` runs with approval
-policy ``never``, which denies a ``prompt`` tool: ATV-6), else ``"prompt"``. ``sandbox_mode = "workspace-write"``
-is passed on every turn because ``exec resume`` has no ``-s`` and a user config may default to full access.
+**Codex**: ``codex exec --json -s workspace-write -C <repo> -c ... -`` (later turns ``codex exec resume --json -c ...
+<thread_id> -``). The b1500 server comes as ``-c mcp_servers.b1500.*`` overrides rendered from
+``config/harness/codex.config.toml`` plus the runner's ``B1500_*`` dirs and tag in its ``env``;
+``run_confirmed_plan`` gets ``approval_mode = "approve"`` on turns that auto-approve it (``exec`` denies a ``prompt``
+tool), else ``"prompt"``; ``sandbox_mode = "workspace-write"`` on every turn (``exec resume`` has no ``-s``).
 
-**Claude Code** (``claude -p``): ``claude -p --output-format stream-json --verbose --include-hook-events
---forward-subagent-text --mcp-config <turn>.json --strict-mcp-config --setting-sources user,project
---permission-mode manual --permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools
-mcp__b1500__run_confirmed_plan] [--resume <session_id>]``. The project's ``ask`` rule outranks ``--allowedTools``
-(ATV-5), so the runner's permission-prompt server (``approver.py``) answers prompts: it allows ``run_confirmed_plan``
-on auto-approving turns and denies everything else. ``--setting-sources user,project`` leaves out the personal
-``.claude/settings.local.json``; ``CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`` keeps the user's auto-memory out.
-``--permission-mode`` pins the mode the runner was validated with (``CLAUDE_PERMISSION_MODE``), so a user's own
-``defaultMode`` (approvals on or off: both are the human's supported choice) gives the same runner turn; the harness
-contract still fails a turn whose ``init`` event reports another mode.
+**Claude Code**: ``claude -p --output-format stream-json --verbose --include-hook-events --forward-subagent-text
+--mcp-config <turn>.json --strict-mcp-config --setting-sources user,project --permission-mode manual
+--permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools mcp__b1500__run_confirmed_plan]
+[--resume <id>]``. The project's ``ask`` rule outranks ``--allowedTools``, so the runner's approver (``approver.py``)
+answers prompts. ``--permission-mode`` pins the validated mode whatever the user's ``defaultMode``.
 
-**The prompt goes on standard input** (v2.1 plan ATV-33): ``codex exec -`` and ``exec resume <id> -`` read it from
-stdin, ``claude -p`` without a prompt argument too. No free text is on the command line, so the npm ``codex.cmd``
-shim on Windows (cmd.exe parses its command line) cannot garble a prompt; any other argument with a character
-cmd.exe would interpret (``& | < > ^ %``, line breaks) is refused for a ``.cmd``/``.bat`` launcher
-(``check_shim_args``).
-
-Both harnesses inherit a cleaned environment (no ``CLAUDE*``/``B1500_*`` of a calling session) plus the three
-``B1500_*`` variables, so the agent's own ``b1500`` CLI calls use the same temporary dirs and are audited with the
-same session tag as the server's. The tag is the turn's own (``TurnLaunch.tag`` = ``<tag>.t<n>``, given per turn to
-the harness process, from which the agent's shell inherits it, and to the b1500 server's ``env``), and the approver
-learns its turn (``approver.ENV_TURN``): every audit line, run and prompt names the turn that caused it.
+The prompt goes on standard input, so the Windows ``codex.cmd`` shim cannot garble it; any other argument cmd.exe
+would interpret is refused for a ``.cmd``/``.bat`` launcher (``check_shim_args``). Both harnesses get a cleaned
+environment plus ``B1500_CONFIG_DIR``/``B1500_DATA_DIR`` and the turn's own tag ``<tag>.t<n>``
+(``B1500_SESSION_TAG``), which the server, the agent's shell and the approver (``approver.ENV_TURN``) inherit.
 """
 
 from __future__ import annotations
@@ -41,7 +27,7 @@ import shutil
 import subprocess
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -64,9 +50,6 @@ the mode the runner's sessions ran in before it was pinned and the one the harne
 PINNED_VALUES: dict[HarnessName, dict[str, str]] = {"claude": {"--permission-mode": CLAUDE_PERMISSION_MODE}}
 """Values the runner pins from a closed set of choices of the harness CLI; ``dev harness qualify`` T0 finds each in
 the ``--help`` entry of its flag."""
-FORBIDDEN_ARGS = ("--yolo", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions",
-                  "--allow-dangerously-skip-permissions", "bypassPermissions", "danger-full-access", "--ignore-rules",
-                  "--approve-for-me", "--dangerously-bypass-hook-trust", "--full-auto")
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.]+)?")
 STDIN_PROMPT = "-"
 """Codex's prompt argument meaning "read the prompt from standard input"."""
@@ -76,7 +59,7 @@ CMD_METACHARS = re.compile(r"[&|<>^%\r\n]")
 
 
 class HarnessError(RuntimeError):
-    """The harness cannot be launched (not installed, forbidden argument, unreadable template)."""
+    """The harness cannot be launched (not installed, unreadable template, a cmd.exe metacharacter)."""
 
 
 @dataclass
@@ -93,7 +76,6 @@ class TurnLaunch:
     prompt: str
     approve_confirm_tool: bool
     resume_id: str | None = None
-    extra_args: list[str] = field(default_factory=list)
 
     @property
     def prompt_log(self) -> Path:
@@ -138,13 +120,6 @@ def process_env(launch: TurnLaunch, base: Mapping[str, str] | None = None) -> di
     if launch.harness == "claude":
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     return env
-
-
-def check_extra_args(args: list[str]) -> None:
-    """Refuse any bypass-mode argument (guardrail 9.0.5)."""
-    for arg in args:
-        if any(bad.lower() in arg.lower() for bad in FORBIDDEN_ARGS):
-            raise HarnessError(f"refused harness argument {arg!r}: bypass and full-access modes are never used")
 
 
 # -- Codex -----------------------------------------------------------------------------------------------------------
@@ -199,12 +174,10 @@ def codex_overrides(launch: TurnLaunch) -> list[str]:
 
 
 def codex_argv(launch: TurnLaunch, exe: str = "codex") -> list[str]:
-    check_extra_args(launch.extra_args)
     flags = [part for value in codex_overrides(launch) for part in ("-c", value)]
     if launch.resume_id is None:
-        return [exe, "exec", "--json", "-s", "workspace-write", "-C", str(launch.repo), *flags, *launch.extra_args,
-                STDIN_PROMPT]
-    return [exe, "exec", "resume", "--json", *flags, *launch.extra_args, launch.resume_id, STDIN_PROMPT]
+        return [exe, "exec", "--json", "-s", "workspace-write", "-C", str(launch.repo), *flags, STDIN_PROMPT]
+    return [exe, "exec", "resume", "--json", *flags, launch.resume_id, STDIN_PROMPT]
 
 
 def codex_rollout(thread_id: str, env: Mapping[str, str] | None = None) -> Path | None:
@@ -241,7 +214,6 @@ def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
 
 
 def claude_argv(launch: TurnLaunch, mcp_config: Path, exe: str = "claude") -> list[str]:
-    check_extra_args(launch.extra_args)
     argv = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--forward-subagent-text", "--mcp-config", str(mcp_config), "--strict-mcp-config",
             "--setting-sources", "user,project", "--permission-mode", CLAUDE_PERMISSION_MODE,
@@ -250,7 +222,7 @@ def claude_argv(launch: TurnLaunch, mcp_config: Path, exe: str = "claude") -> li
         argv += ["--allowedTools", CLAUDE_CONFIRM]
     if launch.resume_id is not None:
         argv += ["--resume", launch.resume_id]
-    return [*argv, *launch.extra_args]  # the prompt goes on standard input (module docstring)
+    return argv  # the prompt goes on standard input
 
 
 def is_cmd_shim(exe: str) -> bool:
@@ -259,7 +231,7 @@ def is_cmd_shim(exe: str) -> bool:
 
 
 def check_shim_args(exe: str, argv: list[str]) -> None:
-    """Refuse an argument cmd.exe would interpret when ``exe`` is a batch launcher (ATV-33)."""
+    """Refuse an argument cmd.exe would interpret when ``exe`` is a batch launcher."""
     if not is_cmd_shim(exe):
         return
     for arg in argv[1:]:

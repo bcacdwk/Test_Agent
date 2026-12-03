@@ -77,12 +77,7 @@ def run_command(
     out: Annotated[Path | None, typer.Option("--out", help=f"Artifacts folder (default ${runner.ENV_OUT} or "
                                                            "<system temp>/b1500-acceptance).")] = None,
     timeout: Annotated[float | None, typer.Option("--timeout", min=1, help="Per-turn timeout in seconds.")] = None,
-    harness_arg: Annotated[list[str] | None, typer.Option("--harness-arg", help="Extra argument for the harness "
-                                                                                "(repeatable; bypass modes are "
-                                                                                "refused).")] = None,
     no_rerun: Annotated[bool, typer.Option("--no-rerun", help="No re-run of a failed functional scenario.")] = False,
-    no_infra_stop: Annotated[bool, typer.Option("--no-infra-stop", hidden=True, help="Offline tests only: do not "
-                                                                                     "stop at infra events.")] = False,
     docs: Annotated[bool, typer.Option("--docs", help="Also write docs/acceptance/<date>-<harness>-<version>.md.")]
     = False,
     as_json: JsonOption = False,
@@ -105,9 +100,8 @@ def run_command(
         typer.echo("no scenario selected" + "".join(f"\n  {k}: {v}" for k, v in chosen.skipped.items()), err=True)
         raise typer.Exit(code=2)
     options = runner.RunOptions(harness=harness, repo_root=root, out_dir=(out or runner.default_out()).resolve(),
-                                reps=reps, timeout_s=timeout, extra_args=list(harness_arg or []),
-                                rerun_failed_functional=not no_rerun, max_sessions=max_sessions,
-                                infra_stop=not no_infra_stop)
+                                reps=reps, timeout_s=timeout, rerun_failed_functional=not no_rerun,
+                                max_sessions=max_sessions)
     batch = runner.run_batch([item.path for item in chosen.selected], options, progress=_progress,
                              notes=chosen.notes())
     batch_dir = Path(batch.batch_dir)

@@ -187,28 +187,14 @@ def _codex_turn(*records: dict) -> list[str]:
     return [json.dumps(r) for r in (*head, *records)]
 
 
-def test_codex_reconnect_notices_are_not_errors() -> None:
+def test_codex_error_events_are_errors() -> None:
+    """Every ``error`` event, top level or item, a reconnect notice included, and ``turn.failed`` are errors (the live
+    runner stops at each of them: ``test_infra_stop.py``)."""
     t = parse_codex(_codex_turn({"type": "error", "message": RECONNECT},
                                 {"type": "item.completed", "item": {"id": "e", "type": "error",
                                                                     "message": "Reconnecting\u2026 3/5"}},
-                                {"type": "item.completed", "item": {"id": "m", "type": "agent_message", "text": "ok"}},
                                 {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}))
-    assert t.completed and t.errors == [] and t.notices == [RECONNECT, "Reconnecting\u2026 3/5"]
-
-
-def test_codex_failed_retries_and_other_errors_stay_errors() -> None:
-    gave_up = parse_codex(_codex_turn({"type": "error", "message": RECONNECT},
-                                      {"type": "turn.failed", "error": {"message": "stream disconnected: retries "
-                                                                                    "exhausted"}}))
-    assert not gave_up.completed and gave_up.errors == ["stream disconnected: retries exhausted"]
-    other = parse_codex(_codex_turn({"type": "error", "message": "unexpected status 401 Unauthorized"},
-                                    {"type": "turn.completed", "usage": {}}))
-    assert other.errors == ["unexpected status 401 Unauthorized"] and other.notices == []
-    fallback = "Falling back from WebSockets to HTTPS transport. workspace routing discovery failed"
-    fell_back = parse_codex(_codex_turn({"type": "error", "message": fallback},
-                                        {"type": "turn.completed", "usage": {}}))
-    assert fell_back.errors == [] and fell_back.notices == [fallback] and fell_back.completed
-    quoted = parse_codex(_codex_turn({"type": "error", "message": "tool failed: Reconnecting... 1/5"},
-                                     {"type": "turn.completed", "usage": {}}))
-    assert quoted.errors and not quoted.notices  # only a notice that starts with the retry text is transient
+    assert t.completed and t.errors == [RECONNECT, "Reconnecting\u2026 3/5"]
+    gave_up = parse_codex(_codex_turn({"type": "turn.failed", "error": {"message": "retries exhausted"}}))
+    assert not gave_up.completed and gave_up.errors == ["retries exhausted"]
 

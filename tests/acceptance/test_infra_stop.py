@@ -332,14 +332,13 @@ def _scenario(folder: Path, sid: str) -> Path:
     return path
 
 
-def _batch(tmp: Path, mp: pytest.MonkeyPatch, harness: str, actions: str, *, infra_stop: bool = True) \
-        -> tuple[runner.BatchResult, float]:
+def _batch(tmp: Path, mp: pytest.MonkeyPatch, harness: str, actions: str) -> tuple[runner.BatchResult, float]:
     repo = make_repo(tmp)
     script = tmp / "agent.yaml"
     script.write_text(f"turns:\n  1:\n{actions}", encoding="utf-8")
     patch_fake_harness(mp, script, tmp=tmp)
     files = [_scenario(tmp, "TA"), _scenario(tmp, "TB")]
-    options = runner.RunOptions(harness=harness, repo_root=repo, out_dir=tmp / "out", infra_stop=infra_stop)  # type: ignore[arg-type]
+    options = runner.RunOptions(harness=harness, repo_root=repo, out_dir=tmp / "out")  # type: ignore[arg-type]
     started = time.monotonic()
     return runner.run_batch(files, options), time.monotonic() - started
 
@@ -480,12 +479,6 @@ def test_a_harness_that_exits_without_completing_stops_the_batch(tmp_path: Path,
     assert batch.infra_stop is not None and batch.infra_stop.event.kind == "no_completion"
     assert "last stderr line: Error: something broke" in batch.infra_stop.event.line
     assert len(batch.sessions) == 1
-
-
-def test_no_infra_stop_is_the_offline_tests_option(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    batch, _ = _batch(tmp_path, monkeypatch, "codex", "    - {stream_error: 'Reconnecting... 1/5 (x)'}\n"
-                                                      "    - {say: ok}\n", infra_stop=False)
-    assert batch.infra_stop is None and len(batch.sessions) == 2 and all(s.passed for s in batch.sessions)
 
 
 def test_acceptance_run_exits_3_at_an_infra_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.devtools.acceptance import infra
 from b1500_test_agent.devtools.acceptance.transcripts import parse_claude, parse_codex_rollout, text_lines
 from tests.support.acceptance import CLAUDE_DIR, CODEX_DIR
 
@@ -83,4 +82,3 @@ def test_missing_and_empty_files_have_no_lines(tmp_path: Path) -> None:
     mixed = tmp_path / "stderr.txt"
     mixed.write_bytes(b"one\r\ntwo\rthree\n\nfour \xff\n")
     assert text_lines(mixed) == ["one", "two", "three", "", "four �"]
-    assert infra._lines(tmp_path / "absent.txt") == []

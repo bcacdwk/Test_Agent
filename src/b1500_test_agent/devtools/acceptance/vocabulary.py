@@ -20,7 +20,7 @@ CODEX_EVENTS: Final = frozenset({
 })
 CODEX_ITEMS: Final = frozenset({
     "agent_message", "command_execution", "mcp_tool_call", "web_search",  # 11.5 batch
-    "file_change", "error",  # handled by the parser (patches, transport notices)
+    "file_change", "error",  # handled by the parser (patches, errors)
 })
 CODEX_ROLLOUT_RECORDS: Final = frozenset({
     "session_meta", "turn_context", "response_item", "event_msg", "token_usage_record", "world_state",

@@ -33,7 +33,7 @@ may get one logged re-run when it fails.
 
 Infra stop (v2.1 plan §2.4, owner rule OD21-4 = a): the first login/API/network event of a turn kills the turn's
 process tree, marks the session ``infra_stopped`` and ends the batch: no further rep, scenario or re-run starts
-(``BatchResult.infra_stop``; ``acceptance run`` exits 3). ``RunOptions.infra_stop`` is off only in offline tests.
+(``BatchResult.infra_stop``; ``acceptance run`` exits 3).
 The known lines that are notes instead (``infra.NOTE_RULES``: Codex's start-up model-list refresh timeout, Claude
 Code's usage warning) go into ``TurnRecord.infra_notes`` and the turn runs on.
 
@@ -65,7 +65,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from b1500_test_agent.archive.store import software_version
-from b1500_test_agent.bringup.ledger import append_entry, effective_kind, load_steps, make_entry, read_ledger
+from b1500_test_agent.bringup.ledger import append_entry, effective_kind, load_steps, read_ledger
 from b1500_test_agent.config import ConfigLoader, load_yaml
 from b1500_test_agent.deploy import trust
 from b1500_test_agent.devtools.acceptance import harnesses, infra
@@ -101,7 +101,7 @@ from b1500_test_agent.devtools.acceptance.scenario import (
 )
 from b1500_test_agent.devtools.acceptance.transcripts import HarnessName, parse_codex_rollout, parse_turn, text_lines
 from b1500_test_agent.fsio import sha256_file
-from b1500_test_agent.models.validation import LEDGER_DIR, HumanWords, StepEvidence
+from b1500_test_agent.models.validation import LEDGER_DIR, HumanWords, LedgerEntry, StepEvidence
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, Paths
 from b1500_test_agent.service import ENV_SESSION_TAG, B1500Service
 from b1500_test_agent.transport.sim.state import load_state_file
@@ -143,12 +143,8 @@ class RunOptions(BaseModel):
     out_dir: Path
     reps: int | None = Field(default=None, ge=1)
     timeout_s: float | None = Field(default=None, gt=0)
-    extra_args: list[str] = Field(default_factory=list)
     rerun_failed_functional: bool = True
     max_sessions: int | None = Field(default=None, ge=1)
-    infra_stop: bool = True
-    """Stop the batch at the first infra event (v2.1 plan §2.4, D-10); ``--no-infra-stop`` exists for offline tests
-    only."""
 
 
 class BatchResult(BaseModel):
@@ -388,8 +384,8 @@ def seed_steps(item: SeedSteps, repo: Path, ledger: Path, now: datetime) -> dict
         human = HumanWords(quote=item.quote, by=item.by) if spec.who == "human" or kind == "confirm" else None
         evidence = StepEvidence(observe={key: "seeded" for key in (spec.keys if kind == spec.verify else [])},
                                 human=human)
-        append_entry(ledger, lambda seq, prev, s=spec, k=kind, e=evidence, ts=stamp: make_entry(
-            seq, prev, step=s.id, ts=ts, backend="sim", actor="human", verify=k, evidence=e, verdict="pass",
+        append_entry(ledger, lambda seq, s=spec, k=kind, e=evidence, ts=stamp: LedgerEntry(
+            seq=seq, step=s.id, ts=ts, backend="sim", actor="human", verify=k, evidence=e, verdict="pass",
             reason=SEED_STEP_REASON))
     return {"upto": item.upto, "entries": str(len(before))}
 
@@ -503,7 +499,7 @@ def _kill_tree(proc: subprocess.Popen[Any], windows: bool | None = None) -> None
         proc.kill()
 
 
-def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_stop: bool = True) -> TurnRecord:
+def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float) -> TurnRecord:
     """Launch one harness turn, the prompt on standard input, and wait for it while the infra watcher tails its
     output (module docstring, step 4). The turn ends by itself, at its timeout or at the first infra event."""
     argv, mcp_config = harnesses.turn_argv(launch, exe)
@@ -521,8 +517,7 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_
                                                                        for a in argv],
                         tag=launch.tag, started_at=_now(), transcript=transcript, stderr=stderr,
                         approve_confirm_tool=launch.approve_confirm_tool)
-    watcher = infra.InfraWatcher(launch.harness, session / transcript, session / stderr, turn=launch.turn) \
-        if infra_stop else None
+    watcher = infra.InfraWatcher(launch.harness, session / transcript, session / stderr, turn=launch.turn)
     with (session / transcript).open("w", encoding="utf-8", newline="\n") as out, \
             (session / stderr).open("w", encoding="utf-8", newline="\n") as err, prompt_file.open("rb") as stdin:
         proc = subprocess.Popen(argv, cwd=launch.repo, env=harnesses.process_env(launch), stdin=stdin,
@@ -534,7 +529,7 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_
                 break
             except subprocess.TimeoutExpired:
                 pass
-            if watcher is not None and watcher.poll() is not None:
+            if watcher.poll() is not None:
                 _kill_tree(proc)
                 proc.wait()
                 break
@@ -548,10 +543,9 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, *, infra_
     errors = text_lines(session / stderr)
     record.session_id = parse_turn(launch.harness, lines, turn=launch.turn).session_id
     record.infra_notes = infra.scan_notes(launch.harness, errors, stdout_lines=lines, turn=launch.turn)
-    if watcher is not None:
-        record.infra_event = watcher.poll(final=True)
-        if record.infra_event is None and not record.timed_out:
-            record.infra_event = infra.exit_event(launch.harness, lines, errors, record.exit_code, turn=launch.turn)
+    record.infra_event = watcher.poll(final=True)
+    if record.infra_event is None and not record.timed_out:
+        record.infra_event = infra.exit_event(launch.harness, lines, errors, record.exit_code, turn=launch.turn)
     return record
 
 
@@ -670,7 +664,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             launch = harnesses.TurnLaunch(
                 harness=options.harness, repo=repo, session_dir=session, config_dir=config_dir, data_dir=data_dir,
                 tag=turn_tag(tag, index), turn=index, prompt=prompt, approve_confirm_tool=turn.approve_confirm_tool,
-                resume_id=resume, extra_args=list(options.extra_args),
+                resume_id=resume,
             )  # fmt: skip
             timeout = turn.timeout_s or options.timeout_s or scenario.timeout_s
             say(f"  {name} turn {index}/{len(scenario.turns)} ({options.harness}, timeout {timeout:g} s)")
@@ -678,7 +672,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             if unread is not None:
                 record.warnings.append(f"turn {index}: the evidence streams did not read at its start ({unread}); "
                                        "the session's untagged evidence is attributed to turns by the clock")
-            turn_record = run_turn(launch, exe, timeout, infra_stop=options.infra_stop)
+            turn_record = run_turn(launch, exe, timeout)
             turn_record.marks = marks
             record.turns.append(turn_record)
             write_json(session / SESSION_FILE, record)

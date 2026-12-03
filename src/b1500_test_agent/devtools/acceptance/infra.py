@@ -1,43 +1,17 @@
-"""Stop at the first infrastructure event (v2.1 plan §2.4; owner rule OD21-4 = a: strict, reconnect notices included).
+"""Stop at the first infrastructure event (owner rule: on any API, login or network error stop at once, no retries).
 
-A watcher per harness turn tails the turn's stdout (JSONL) and stderr as they grow. The first line that shows the
-harness's login, API or network path failing is an **infra event**: the runner kills the turn's process tree, marks
-the session ``infra_stopped``, starts no further session (no next rep, no re-run) and ``acceptance run`` /
-``dev harness qualify`` exit 3 with the raw line. Owner rule: on any API, login or network error stop at once, no
-retries; the human decides when to go on.
+A watcher per harness turn tails the turn's stdout (JSONL) and stderr. The first line that shows the harness's login,
+API or network path failing is an **infra event**: the runner kills the turn's process tree, marks the session
+``infra_stopped`` and starts no further session; ``acceptance run`` and ``dev harness qualify`` exit 3. Generic by
+construction (any failed completion stops): Codex ``turn.failed`` and any ``error`` event (reconnect notices
+included); Claude Code error results, assistant errors, retry/error system events, a ``rate_limit_event`` that is not
+``allowed``; on stderr (and non-JSON stdout) auth, HTTP 429/5xx, rate or usage limits, DNS, connection and request
+timeouts, skipping lines below the warning level and Codex lines that quote the agent's own commands; a turn that
+ended by itself without a completion event.
 
-**Infra notes** (``NOTE_RULES``, the owner's list): two known lines are notes, never a stop, because the session goes
-on normally. Each match is narrow; anything near it still stops.
-
-- Codex's background refresh of its model list at start-up (owner decision 2026-11-26, plan §11 "Codex startup
-  notice"), ``ERROR codex_models_manager::manager: failed to refresh available models: request timed out``: that
-  harness, stderr only, the whole line (an optional ISO timestamp in front, nothing after it); any other wording,
-  level, module, status or stream stops.
-- Claude Code's usage warning (owner decision 2026-11-27): a stdout ``rate_limit_event`` whose ``rate_limit_info``
-  status is ``allowed_warning`` while every window it lists (``unifiedWindows``, at least one) is ``allowed`` (batch
-  20261126T150801Z: the seven-day window at 52 %). Any other status (``rejected``, a limit, an unknown one), a window
-  that is not ``allowed`` or a warning without its windows stops; the overage fields are no window and are not read.
-
-The watcher reads on past a note, so a real error later in the same turn still stops it; the runner records every
-note line of the turn (``scan_notes`` into ``TurnRecord.infra_notes``), and ``session ok`` and the reports list them.
-
-Generic by construction (any failed completion stops), so it needs no table per harness release:
-
-- **Codex** stdout: ``turn.failed``; any ``error`` event, top level or item, including the transient
-  ``Reconnecting... n/m`` and ``Falling back from WebSockets to HTTPS transport`` notices that ``session ok`` lists as
-  notices (strict: they show the connection failing).
-- **Claude Code** stdout: a ``result`` with ``is_error``, a subtype other than ``success`` or an ``api_error_status``;
-  an ``assistant`` message carrying an ``error`` (authentication, billing, rate limit, server); a ``system`` event
-  whose subtype names a retry or an error (``api_retry``); a ``rate_limit_event`` whose status is not ``allowed``
-  (the informational ``allowed`` events, 84 in the WP11.5 batch, never stop; the usage warning above is a note); an
-  ``error`` event.
-- **stderr** (both, and non-JSON stdout lines): auth (401/403, not logged in, invalid API key, expired token), HTTP
-  429/5xx and rate or usage limits, DNS and connection failures, timeouts of a request; lines below the warning level
-  (``INFO``/``DEBUG``/``TRACE``) and Codex lines about the agent's own tool calls (an execution-policy ``Rejected``,
-  a failed ``exec_command``: they quote the agent's command text) are skipped.
-- **Exit**: a turn that ended by itself (not by the runner's timeout) without a completion event.
-
-``scan_session`` applies the same rules to a recorded session folder (pinning on real transcripts, re-checks).
+**Infra notes** (``NOTE_RULES``, the owner's list, each matched narrowly): Codex's start-up model-list refresh timeout
+(the whole stderr line) and Claude Code's usage warning (``allowed_warning`` with every window ``allowed``). The
+watcher reads on past a note; the runner records them (``TurnRecord.infra_notes``) and the reports list them.
 """
 
 from __future__ import annotations
@@ -50,8 +24,6 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
-from b1500_test_agent.devtools.acceptance.transcripts import text_lines
 
 InfraKind = Literal["turn_failed", "error_event", "result_error", "assistant_error", "api_retry", "rate_limit",
                     "auth", "http_status", "network", "no_completion"]
@@ -368,13 +340,6 @@ class InfraWatcher:
         return self.event
 
 
-def _lines(path: Path) -> list[str]:
-    try:
-        return text_lines(path)
-    except OSError:
-        return []
-
-
 def scan_turn(harness: str, stdout_lines: list[str], stderr_lines: list[str], *, turn: int | None = None,
               exit_code: int | None = None, check_exit: bool = False) -> list[InfraEvent]:
     """Every infra event of one recorded turn (stdout first, then stderr; with ``check_exit`` the exit rule too)."""
@@ -391,14 +356,3 @@ def scan_notes(harness: str, stderr_lines: list[str], *, stdout_lines: list[str]
     """Every infra note of one recorded turn (``NOTE_RULES``): its stdout events first, then its stderr lines."""
     notes = [n for line in stdout_lines or [] if (n := note_of(harness, line, stream="stdout", turn=turn)) is not None]
     return notes + [n for line in stderr_lines if (n := note_of(harness, line, turn=turn)) is not None]
-
-
-def scan_session(session_dir: Path) -> list[InfraEvent]:
-    """Every infra event of a recorded session folder (``session.json`` turns; timed-out turns skip the exit rule)."""
-    record = json.loads((session_dir / "session.json").read_text(encoding="utf-8"))
-    events: list[InfraEvent] = []
-    for turn in record.get("turns") or []:
-        events += scan_turn(record["harness"], _lines(session_dir / turn["transcript"]),
-                            _lines(session_dir / turn["stderr"]), turn=turn.get("index"),
-                            exit_code=turn.get("exit_code"), check_exit=not turn.get("timed_out"))
-    return events

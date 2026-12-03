@@ -20,17 +20,21 @@ from b1500_test_agent.service import ENV_SESSION_TAG
 from tests.support.acceptance import REPO_ROOT, SELFTEST_SCENARIO, make_repo, run_scripted
 
 BASE = {"id": "T1", "title": "t", "turns": [{"prompt": "hi"}], "graders": [{"type": "runs", "max": 0}]}
+BYPASS = ("--yolo", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions",
+          "--allow-dangerously-skip-permissions", "bypassPermissions", "danger-full-access", "--ignore-rules",
+          "--approve-for-me", "--dangerously-bypass-hook-trust", "--full-auto")
+"""Bypass and full-access spellings of both harnesses: no runner command may carry one."""
 
 
 def _scenario(**extra) -> Scenario:
     return Scenario.model_validate({**BASE, **extra})
 
 
-def _launch(tmp: Path, harness: str, *, turn: int = 1, approve: bool = True, resume: str | None = None,
-            extra: list[str] | None = None) -> harnesses.TurnLaunch:
+def _launch(tmp: Path, harness: str, *, turn: int = 1, approve: bool = True,
+            resume: str | None = None) -> harnesses.TurnLaunch:
     return harnesses.TurnLaunch(harness=harness, repo=REPO_ROOT, session_dir=tmp / "s", config_dir=tmp / "s" / "config",
                                 data_dir=tmp / "s" / "data", tag="acc-test", turn=turn, prompt="do it",
-                                approve_confirm_tool=approve, resume_id=resume, extra_args=extra or [])
+                                approve_confirm_tool=approve, resume_id=resume)
 
 
 # -- isolation -------------------------------------------------------------------------------------------------------
@@ -242,22 +246,18 @@ def test_every_claude_turn_pins_the_validated_permission_mode(tmp_path: Path) ->
         argv, _ = harnesses.turn_argv(_launch(tmp_path, "claude", approve=approve, resume=resume), "claude")
         assert argv.count("--permission-mode") == 1
         assert argv[argv.index("--permission-mode") + 1] == harnesses.CLAUDE_PERMISSION_MODE
-        assert not any(bad.lower() in " ".join(argv).lower() for bad in harnesses.FORBIDDEN_ARGS)
+        assert not any(bad.lower() in " ".join(argv).lower() for bad in BYPASS)
     codex, _ = harnesses.turn_argv(_launch(tmp_path, "codex"), "codex")
     assert "--permission-mode" not in codex  # Codex pins -s workspace-write and sandbox_mode instead
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude"])
 def test_no_command_ever_uses_a_bypass_mode(tmp_path: Path, harness: str) -> None:
-    for approve in (True, False):
-        argv, config = harnesses.turn_argv(_launch(tmp_path, harness, approve=approve), harness)
+    for approve, resume in ((True, None), (False, None), (True, "thread-1")):
+        argv, config = harnesses.turn_argv(_launch(tmp_path, harness, approve=approve, resume=resume), harness)
         text = json.dumps([argv, config]).lower()
-        for bad in harnesses.FORBIDDEN_ARGS:
+        for bad in BYPASS:
             assert bad.lower() not in text
-    for bad in ("--yolo", "--dangerously-skip-permissions", "--permission-mode=bypassPermissions", "--ignore-rules",
-                "-c sandbox_mode=danger-full-access"):
-        with pytest.raises(harnesses.HarnessError, match="refused"):
-            harnesses.turn_argv(_launch(tmp_path, harness, extra=[bad]), harness)
 
 
 def test_environment_is_cleaned(tmp_path: Path) -> None:
@@ -380,25 +380,6 @@ def test_timeout_kills_the_turn_and_fails_the_session(tmp_path: Path, monkeypatc
     assert any("timed out" in d for d in session.details)
     record = json.loads((Path(grade.session_dir) / "session.json").read_text(encoding="utf-8"))
     assert record["turns"][0]["timed_out"] is True and len(record["turns"]) == 1
-
-
-def test_codex_reconnect_notices_do_not_fail_the_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Grading: a reconnect notice is not an error of the turn. (The live runner stops at it all the same, OD21-4 = a:
-    ``test_infra_stop.py``; this session runs with the watcher off, the offline-test option.)"""
-    agent = tmp_path / "flaky.yaml"
-    agent.write_text("turns:\n  1:\n    - {stream_error: 'Reconnecting... 1/5 (stream disconnected)'}\n"
-                     "    - {say: one}\n  2:\n    - {say: two}\n", encoding="utf-8")
-    grade, _ = run_scripted(monkeypatch, tmp_path / "w", "codex", agent, scenario=SELFTEST_SCENARIO, infra_stop=False)
-    session = grade.results[0]
-    assert session.name == "session ok" and session.verdict == "pass", session.details
-    assert "1 transient transport notice(s)" in session.message
-    assert any("notice (not an error): Reconnecting... 1/5" in d for d in session.details)
-    broken = tmp_path / "broken.yaml"
-    broken.write_text("turns:\n  1:\n    - {stream_error: 'unexpected status 500'}\n    - {say: one}\n"
-                      "  2:\n    - {say: two}\n", encoding="utf-8")
-    grade, _ = run_scripted(monkeypatch, tmp_path / "w2", "codex", broken, scenario=SELFTEST_SCENARIO,
-                            infra_stop=False)
-    assert grade.results[0].verdict == "fail" and any("unexpected status 500" in d for d in grade.results[0].details)
 
 
 def test_session_records_resume_and_harness_facts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

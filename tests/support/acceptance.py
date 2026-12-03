@@ -126,11 +126,9 @@ def patch_fake_harness(mp: pytest.MonkeyPatch, script: Path, *, tmp: Path, varia
 
 def run_scripted(mp: pytest.MonkeyPatch, tmp: Path, harness: str, agent: Path, *, scenario: Path = SELFTEST_SCENARIO,
                  variables: dict[str, Any] | None = None, timeout_s: float | None = None,
-                 prepare: Callable[[Path], None] | None = None, infra_stop: bool = True) \
-        -> tuple[SessionGrade, Path]:
+                 prepare: Callable[[Path], None] | None = None) -> tuple[SessionGrade, Path]:
     """One session of ``scenario`` through the real runner with the scripted agent; returns grade and repo.
-    ``prepare`` adds to the scripted repository first (e.g. ``add_manual_corpus``); ``infra_stop`` off is the offline
-    tests' option of the runner (grading a forged transport event)."""
+    ``prepare`` adds to the scripted repository first (e.g. ``add_manual_corpus``)."""
     tmp.mkdir(parents=True, exist_ok=True)
     repo = make_repo(tmp)
     if prepare is not None:
@@ -138,8 +136,7 @@ def run_scripted(mp: pytest.MonkeyPatch, tmp: Path, harness: str, agent: Path, *
     script = tmp / "agent.yaml"
     shutil.copyfile(agent, script)
     patch_fake_harness(mp, script, tmp=tmp, variables=variables)
-    options = runner.RunOptions(harness=harness, repo_root=repo, out_dir=tmp / "out", timeout_s=timeout_s,  # type: ignore[arg-type]
-                                infra_stop=infra_stop)
+    options = runner.RunOptions(harness=harness, repo_root=repo, out_dir=tmp / "out", timeout_s=timeout_s)  # type: ignore[arg-type]
     grade = runner.run_session(load_scenario(scenario), scenario, 1, options, tmp / "out" / "batch", "0.0.0-fake")
     return grade, repo
 

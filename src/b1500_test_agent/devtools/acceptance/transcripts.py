@@ -1,38 +1,13 @@
-"""Normalised harness transcripts (blueprint 8.2): one event model for Codex ``exec --json`` and Claude Code
-``-p --output-format stream-json`` sessions.
+"""Normalised harness transcripts: one event model for Codex ``exec --json`` and Claude Code ``-p --output-format
+stream-json`` turns (formats pinned with real sessions in ``tests/fixtures/transcripts/``).
 
-Both formats are reduced, per turn, to MCP and built-in tool calls, shell commands, file writes, the raw text the
-model submitted to its tools (``tool_inputs``), agent messages and the final answer. Formats were pinned with real
-sessions (``tests/fixtures/transcripts/``, harness versions in their ``meta.json``):
+Each turn is reduced to MCP and built-in tool calls, shell commands, file writes, the raw text the model gave its
+tools (``tool_inputs``), agent messages, the final answer, errors and token usage (``Usage``; Claude Code's cost is
+the API-equivalent estimate). Codex: a command refused by an execution-policy rule is recovered from the stderr
+``Rejected(...)`` line, and the session's rollout file (code-mode scripts, ``apply_patch`` files) is read too
+(``parse_codex_rollout``). Claude Code: denied calls stay in the stream, so attempts are visible.
 
-- **Codex** (``codex exec --json``, 0.167.1): ``thread.started`` (``thread_id`` = session id), ``turn.started``,
-  ``item.started``/``item.completed`` with items ``agent_message`` (``text``), ``command_execution`` (``command``,
-  ``aggregated_output``, ``exit_code``, ``status``), ``file_change`` (``changes[{path, kind}]``), ``mcp_tool_call``
-  (``server``, ``tool``, ``arguments``, ``result{content, structured_content}``, ``error{message}``, ``status``),
-  ``turn.completed`` / ``turn.failed``. An ``error`` event (top level or item) is a transcript error, except the
-  transient stream notices that codex-cli 0.170.0 emits while it retries a dropped connection,
-  ``Reconnecting... n/m (...)``, and while it switches transport, ``Falling back from WebSockets to HTTPS transport``
-  (WP6.6 handoff, fixed WP7.7): they go to ``notices``; a retry that gives up still ends in ``turn.failed`` (an error)
-  or no ``turn.completed`` (the session fails either way). A command refused by an
-  execution-policy rule never becomes an item; it is
-  recovered from the ``Rejected(...)`` line Codex prints on stderr. Codex may drive its tools through a
-  JavaScript "code mode" tool, so the session rollout file (``$CODEX_HOME/sessions/**/rollout-*-<id>.jsonl``) is
-  read as well: every ``custom_tool_call``/``function_call``/``local_shell_call`` input becomes a ``ToolInput``
-  and every ``*** Add/Update/Delete File:`` of an ``apply_patch`` a ``FileWrite``.
-- **Claude Code** (``claude -p --output-format stream-json --verbose``, 2.1.326): ``system``/``init``
-  (``session_id``), ``assistant`` messages with ``text``/``tool_use`` blocks (MCP tools are named
-  ``mcp__<server>__<tool>``), ``user`` messages with ``tool_result`` blocks (``tool_use_id``, ``is_error``),
-  ``system``/``permission_denied`` and the final ``result`` (``result`` text). Denied calls stay in the stream, so
-  attempts are visible.
-
-Token usage per turn (blueprint v2 8.2 cost policy) is read into ``TurnTranscript.usage``: Codex ``turn.completed``
-``usage`` (``input_tokens`` includes ``cached_input_tokens``; ``reasoning_output_tokens``), Claude Code ``result``
-(``usage``: input = ``input_tokens`` + ``cache_creation_input_tokens`` + ``cache_read_input_tokens``, cached =
-``cache_read_input_tokens``; ``total_cost_usd``, the API-equivalent estimate for a subscription login).
-
-``sanitize_lines`` prepares a real transcript for committing as a fixture (paths replaced, account details and
-long signatures dropped; the Claude ``init`` keeps its built-in tool names and the project's ``b1500-*`` skills, the
-evidence of the harness contract, ``contract.py``).
+``sanitize_lines`` prepares a real transcript for committing as a fixture.
 """
 
 from __future__ import annotations
@@ -54,11 +29,6 @@ OUTPUT_CLIP = 4000
 _ID_KEYS = ("plan_id", "run_id", "recipe_id", "tier", "outcome", "cancelled_run")
 _APPROVAL_DENIED = re.compile(r"requires approval|approval policy|denied|rejected|not granted|permission",
                               re.IGNORECASE)
-_TRANSIENT = re.compile(r"^\s*(?:Re-?connecting\s*(?:\.\.\.|\u2026)\s*\d+\s*/\s*\d+"
-                        r"|Falling back from WebSockets to HTTPS transport\b)", re.IGNORECASE)
-"""A Codex stream-retry or transport-fallback notice (``Reconnecting... 2/5 (stream disconnected before completion:
-...)``, ``Falling back from WebSockets to HTTPS transport. workspace routing discovery failed``): not an error of the
-turn by itself."""
 _REJECTED = re.compile(r'Rejected\(\\?"`(?P<cmd>[^`]*)` rejected: (?P<why>[^"\\]*)')
 _PATCH_FILE = re.compile(r"\*\*\* (?P<kind>Add|Update|Delete) File: (?P<path>[^\n\\\"]+)")
 
@@ -206,7 +176,6 @@ class TurnTranscript(BaseModel):
     final_answer: str = ""
     completed: bool = False
     errors: list[str] = Field(default_factory=list)
-    notices: list[str] = Field(default_factory=list)
     info: dict[str, Any] = Field(default_factory=dict)
     usage: Usage | None = None
 
@@ -343,7 +312,7 @@ def parse_codex(lines: Iterable[str], *, turn: int = 1, stderr: str = "") -> Tur
             error = record.get("error")
             out.errors.append(str(error.get("message") if isinstance(error, dict) else error))
         elif kind == "error":
-            _codex_error(out, str(record.get("message", record)))
+            out.errors.append(str(record.get("message", record)))
     for item in items.values():
         _codex_item(out, item)
     for match in _REJECTED.finditer(stderr):
@@ -382,12 +351,7 @@ def _codex_item(out: TurnTranscript, item: dict[str, Any]) -> None:
                         result=_mcp_result(item.get("result")), call_id=item.get("id"))
         out.tool_calls.append(_ids(call))
     elif kind == "error":
-        _codex_error(out, str(item.get("message", "")))
-
-
-def _codex_error(out: TurnTranscript, message: str) -> None:
-    """An ``error`` event: a transient reconnect notice goes to ``notices``, anything else to ``errors``."""
-    (out.notices if _TRANSIENT.match(message) else out.errors).append(message)
+        out.errors.append(str(item.get("message", "")))
 
 
 def parse_codex_rollout(lines: Iterable[str], turn_of: Callable[[datetime | None], int | None], *,

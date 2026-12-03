@@ -103,6 +103,7 @@ def _rel(path: Path) -> str:
 def test_the_command_scope_is_readme_agents_docs_skills_and_stages() -> None:
     scope = {_rel(p) for p in SCOPE}
     assert {"README.md", "AGENTS.md", "CLAUDE.md", "docs/acceptance/README.md"} <= scope
+    assert {"tests/README.md", "recipes/README.md", "config/README.md", "scripts/README.md"} <= scope  # signposts
     assert {_rel(p) for p in (REPO_ROOT / "docs").glob("*.md")} <= scope  # every doc (coverage.md included)
     assert {_rel(p) for p in (REPO_ROOT / ".agents" / "skills").rglob("*.md")} <= scope  # skills, cards, stages
     assert {_rel(p) for p in (REPO_ROOT / "src").rglob("*.md")} <= scope  # nested AGENTS.md
@@ -122,7 +123,9 @@ def test_the_instructions_and_docs_name_commands() -> None:
     """The top-level instructions and every lab doc name their commands in code (so the checks above see them)."""
     for rel, least in (("README.md", 8), ("AGENTS.md", 6), ("CLAUDE.md", 2), ("docs/deployment-windows.md", 30),
                        ("docs/hardware-bringup.md", 10), ("docs/architecture.md", 5), ("docs/manuals.md", 5),
-                       ("docs/safety-model.md", 5), ("docs/roadmap.md", 3)):
+                       ("docs/safety-model.md", 5), ("docs/roadmap.md", 3), ("docs/operator.md", 10),
+                       ("docs/maintainer.md", 20), ("tests/README.md", 3), ("recipes/README.md", 3),
+                       ("config/README.md", 4)):
         assert len(named_commands((REPO_ROOT / rel).read_text(encoding="utf-8"))) >= least, rel
 
 

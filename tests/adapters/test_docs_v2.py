@@ -55,12 +55,13 @@ def test_every_registered_rule_has_a_row_in_the_safety_model() -> None:
 
 
 def test_the_residual_risk_section_names_every_handed_over_residual() -> None:
-    residuals = " ".join(_section(_read("docs/safety-model.md"), "## Residual risks (v2)").split())
+    residuals = " ".join(_section(_read("docs/safety-model.md"), "## Residual risks").split())
     for needle in ("`ERSSP?` reports the commanded selector state", "Sources without compliance",
                    "SPGU `high_z` residual (OD-3)", "`Isc<=X A residual`", "WGFMU (no compliance)", "R-GNDU-01",
-                   "Cancel latency", "Codex headless turn end (WP7.7)", "`aborted`", "SIGTERM", "`cancelled`",
-                   "Locked bus", "latches the fault", "R-FAULT-01", "`busy`",
-                   "Harness built-ins outside the guard hook (owner decision OD21-5 = c, v2.1)", "`Monitor`",
+                   "Cancel latency", "Codex headless turn end", "`aborted`", "SIGTERM", "`cancelled`",
+                   "Session end on Windows", "hard kill", "Locked bus", "latches the fault", "R-FAULT-01", "`busy`",
+                   "EasyEXPERT", "Harness built-ins outside the guard hook (owner decision OD21-5 = c)", "`Monitor`",
+                   "pulse peaks", "the blocks are the stricter side",
                    "`harness contract` WARN", "Interactive-only facts"):
         assert needle in residuals, needle
 
@@ -70,7 +71,7 @@ def test_the_kinds_without_a_cancel_point_are_the_matrix_kinds_without_a_boundar
     request inside the body (WP11.3 handoff), each with a bound."""
     without = {b.kind for b in BODIES} - {b.kind for b in BODIES if "boundary" in b.features}
     assert {b.kind for b in BODIES} == set(default_kinds())
-    residuals = _section(_read("docs/safety-model.md"), "## Residual risks (v2)")
+    residuals = _section(_read("docs/safety-model.md"), "## Residual risks")
     rows = re.findall(r"^\| `([a-z_]+)` \| [^|]+ \| ([^|]+) \|$", residuals, re.MULTILINE)
     assert {kind for kind, _bound in rows} == without == {"smu_staircase", "smu_search", "smu_qscv",
                                                           "cmu_correction", "system"}

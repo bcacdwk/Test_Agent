@@ -1,16 +1,12 @@
-# Windows lab PC deployment (v2)
+# Windows lab PC deployment
 
-Status: **final for v2 (WP11.4), not yet run on the lab PC**; the owner executes it with the instrument at hand
-(M12). What could be checked without the lab PC is checked: the whole simulator gate runs on `windows-latest` in CI
-(`.github/workflows/ci.yml`: tests, lint, recipe check, skill lint, card index, coverage page, skill mirror, tool
-budget, manual corpus and `b1500 doctor` on backend sim), Windows paths, encodings and the Windows-only code paths
-(the WGFMU DLL probe, the registry, the console code page) are tested on every OS by platform injection
-(`tests/adapters/test_windows_readiness.py`, `tests/wgfmu_abi/`), and the offline wheelhouse below was built and
-installed on the Mac (WP6.5, re-run at the WP11.4 release commit).
-Plan of record: blueprint v2 §7 (7.1 kit, 7.4 stages, 7.5 first-session script, since v2.1 the deployment steps
-D1-D12 of §"First session" below), §12 owner decisions OD-4, OD-5, OD-7. After the installation the bring-up follows
-the stage files and the step sequence of skill `b1500-bringup`; [hardware-bringup.md](hardware-bringup.md) is their
-one-page overview.
+The one-time setup of the lab PC, which the owner executes with the instrument at hand. What can be checked without
+the lab PC is checked: CI runs the whole gate (`uv run b1500 dev gate`) on `windows-latest` for every push; Windows
+paths, encodings and the Windows-only code paths (the WGFMU DLL probe, the registry, the console code page, the power
+plan) are tested on every OS by platform injection (`tests/adapters/test_windows_readiness.py`, `tests/wgfmu_abi/`);
+the offline wheelhouse procedure below was built and installed on the Mac. After the installation the bring-up
+follows the stage files and the step sequence of skill `b1500-bringup` ([hardware-bringup.md](hardware-bringup.md) is
+their overview); daily use afterwards is [operator.md](operator.md).
 
 **The idea in one paragraph.** Everything lives in one folder, the `git clone` of this repository: the Python
 environment (`.venv\`), your local configuration (`config\local\`), the run archive and state (`data\`) and the
@@ -22,13 +18,14 @@ its summary in the chat and waits for your own words, then the harness asks you 
 ## First session
 
 Session 0 of the bring-up = the deployment steps D1-D12 of the step sequence
-(`.agents/skills/b1500-bringup/steps.yaml`, v2.1; they replace blueprint v2 §7.5's script), then the bring-up
-sessions. Each line points to the step of §"Procedure" that explains it; commands run in PowerShell in the clone
-folder from D6 on. Lines marked *human* are yours alone: the harness rules and the guard hook stop a coding agent
-from running them. Each D step goes into the step ledger once the clone exists: `uv run b1500 bringup next` names
-the next one, and you record it in your own terminal (`uv run b1500 bringup done D1 --human "WHAT YOU DID" --by
-NAME`; several at once with the `batch done` line `next` prints) or the agent records it from your words in chat
-later.
+(`.agents/skills/b1500-bringup/steps.yaml`), then the bring-up sessions. Each line points to the step of
+§"Procedure" that explains it; commands run in PowerShell in the clone folder from D6 on. Lines marked *human* are
+yours alone: the harness rules and the guard hook stop a coding agent from running them. Each D step goes into the
+step ledger, but record none before D7's `config init --visa`: until `config\local\` exists the clone runs on the
+simulator, and a `done` lands in the simulator's ledger (`ledger-sim.jsonl`), which never counts for the hardware and
+must be redone. From D7 on, `uv run b1500 bringup next` names the next step, and you record it in your own terminal
+(`uv run b1500 bringup done D1 --human "WHAT YOU DID" --by NAME`; several at once with the `batch done` line `next`
+prints) or the agent records it from your words in chat later.
 
 1. **Mac (developer):** push `main` (`git push`, owner decisions OD-4, OD21-11); optionally copy the `1500A`
    manuals folder (~75 MB of PDFs) to the lab PC for figures and `manual build`.
@@ -48,8 +45,9 @@ later.
    files` PASS.
 10. **D9** (steps 8.1-8.2, 9.2): start `codex` (and `claude`) in the clone once, trust the project, check the sandbox
     row of `codex doctor --summary`; close it.
-11. **D10** (steps 8, 12): *human:* `uv run b1500 update` in your own terminal ends with `Ready.` (it installs the
-    validated harness versions); then the maintainer's `uv run b1500 dev harness qualify --windows` once.
+11. **D10** (step 8; [operator.md](operator.md) §"Updates"): *human:* `uv run b1500 update` in your own terminal
+    ends with `Ready.` (it installs the validated harness versions); then the maintainer's
+    `uv run b1500 dev harness qualify --windows` once.
 12. **D11** (steps 8.5, 9.4-9.5): the interactive checks: the approval prompt shows the summary (or at bring-up L4,
     before the L1 files exist); Claude Code's `/hooks` lists the guard hook.
 13. **D12**: the results of §"Recorded results" (versions, WGFMU library, install route) into the ledger.
@@ -61,10 +59,10 @@ later.
     `uv run b1500 config adopt work\bringup\station.proposed.yaml --as station`; pin maps and DUT profiles adopted
     the same way; `uv run b1500 config check`; step 6), then L1-L10. Do the physical steps; consent in chat in your
     own words; approve the harness prompt after comparing its summary.
-15. End of each session (step 11; steps E1-E5): `$env:B1500_HW = "1"; uv run pytest -m hardware -rs`; back up
-    `data\runs\`; review `work\bringup\records\` into `validation\hw\` and `work\bringup\fixtures\` into
-    `tests\fixtures\hw\`; transfer them (OD-7: branch `lab/bringup-<date>` pushed, else a OneDrive copy of
-    `work\bringup\`).
+15. End of each session (step 11; steps E1-E5): `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` with the
+    session's stage markers; back up `data\runs\`, `config\local\`, `data\state\bringup\`, `data\state\audit\`
+    and `work\bringup\`; review `work\bringup\records\` into `validation\hw\` and `work\bringup\fixtures\` into
+    `tests\fixtures\hw\`; copy them to the shared folder for the maintainer, who commits them (OD30-9).
 16. **Mac (developer):** one developer work package per module: fixture tests, simulator recalibration,
     `hw_validated` promotions from the reviewed records.
 
@@ -84,11 +82,11 @@ Fill in the last column before step 1. Where a fact is unknown, the default appl
 | Harness choice and versions | Behaviour of approvals and rules depends on the version | `codex --version`, `claude --version`, `uv --version`, `git --version` | Codex only, at the version in `config/harness/validated.yaml` (`uv run b1500 update` installs it); Claude Code optional, same file | |
 | Node.js LTS | npm is the one install method of Codex | `node --version` | Node.js LTS from WinGet (`OpenJS.NodeJS.LTS`), per user | |
 | Manuals folder | Figures and `manual build` need the PDFs; search and page text come from the committed corpus | Copy of the developer's `1500A` folder | `C:\b1500\` (the clone's parent), or set `B1500_MANUALS_DIR` | |
-| Backup of `data\runs\` | Runs exist only in the clone | Ask the owner: target folder and rhythm | No automatic backup; copy `data\runs\` and `config\local\` at the end of each measurement day (step 11) | |
+| Backup of `data\runs\`, `data\state\bringup\` and `work\bringup\` | Runs, the step ledger, probe records and drafts exist only in the clone | Ask the owner: target folder and rhythm | No automatic backup; copy them and `config\local\` at the end of each measurement day (step 11) | |
 | Clone folder | Long or non-ASCII paths cause Windows path problems; `doctor` warns above 80 characters. Keep it outside OneDrive, Dropbox and iCloud folders: their sync and antivirus handles can hold the state files longer than the write retry (`doctor` warns inside one) | Choose | `C:\b1500\test_agent` | |
 | Windows account and admin rights | The VISA and WGFMU installers need admin rights once | Lab IT | Lab IT installs both; everything else installs per user without admin rights | |
 | Power-line frequency | Run-time estimates and integration assume 50 Hz (ATV-31) | EasyEXPERT Configuration window, Main Frame tab | 50 Hz | |
-| Git remote, branch and credentials | What `git clone` and `uv run b1500 update` fetch; pushing the bring-up records (OD-7) needs credentials | The developer | The developer's remote, its default branch `main`; no push credentials: OneDrive copy | |
+| Git remote and branch | What `git clone` and `uv run b1500 update` fetch; the lab PC only pulls (records travel as copies, OD30-9) | The developer | The developer's remote, its default branch `main`; no push credentials | |
 
 ## Procedure
 
@@ -111,8 +109,8 @@ process cannot load the vendor VISA DLL, the WGFMU library or see the USB/GPIB a
    where `settings.wgfmu.library: ""` looks; a different path goes into `wgfmu.library` (ATV-15 fallback). 64-bit
    Python cannot load a 32-bit DLL, and there is no 32-bit bridge. Admin rights, usually lab IT.
 6. **Coding harness, one install method each** (no admin rights). The exact versions come later from
-   `config/harness/validated.yaml`, which `uv run b1500 update` installs (step 12); harness versions change only
-   when the maintainer has qualified a new one and committed it there.
+   `config/harness/validated.yaml`, which `uv run b1500 update` installs ([operator.md](operator.md) §"Updates");
+   harness versions change only when the maintainer has qualified a new one and committed it there.
    - **Codex from npm:** install Node.js LTS (`winget install OpenJS.NodeJS.LTS`), open a new PowerShell window,
      run `npm install -g @openai/codex`, then `codex login`. Codex installed this way never updates itself;
      decline its "update available" offer.
@@ -126,6 +124,14 @@ process cannot load the vendor VISA DLL, the WGFMU library or see the USB/GPIB a
    units (`Ω`, `µ`) and run notes are UTF-8: without it Python writes redirected output in the ANSI code page
    (cp1252, or cp936 on a Chinese Windows). The `b1500` commands then print `\u03a9`-style escapes instead of
    failing, the generated harness configs set it for the server anyway, and `doctor` warns while it is missing.
+8. **Lab PC power** (asynchronous runs last hours): the PC must never sleep or hibernate on AC power, and Windows
+   must not suspend the USB-GPIB adapter. A sleeping PC stops a run mid-segment while the B1500A keeps sourcing; a
+   suspended adapter drops the bus (cleanup unverified, fault latched); an update restart is a hard kill. In
+   PowerShell `powercfg /change standby-timeout-ac 0` and `powercfg /change hibernate-timeout-ac 0`; USB selective
+   suspend off in Control Panel > Power Options > Change advanced power settings > USB settings; Windows Update's
+   active hours over the measurement time, or pause updates before an overnight run. `uv run b1500 doctor` reads the
+   active plan (line `power plan`, read-only) and WARNs while any of the three is on; bring-up step L9.P1 records it
+   (`power_plan`).
 
 pip instead of uv is possible for the command line only: §"Offline wheelhouse" builds the locked package list; on
 the lab PC (Python 3.12 x64 from python.org, per-user install) create `.venv` with `python -m venv .venv` and
@@ -142,7 +148,7 @@ git status
 ```
 
 `REMOTE_URL` comes from the facts table; the clone is on the default branch `main`, the one `uv run b1500 update`
-pulls (step 12). Line endings are handled by the committed `.gitattributes` (every text file LF on every clone, so
+pulls ([operator.md](operator.md)). Line endings are handled by the committed `.gitattributes` (every text file LF on every clone, so
 the plan hashes of committed files are the same as on the Mac). Keep the clone path short and ASCII: `doctor` warns
 above 80 characters, because a run folder path must still fit the classic 260-character Windows limit.
 
@@ -280,7 +286,7 @@ Start it from the clone root, with no extra flags.
    If not, open `%USERPROFILE%\.codex\config.toml`, remove
    `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` (also inside any `[profiles.…]` table),
    restart Codex and check again. Why: a user config that defaults to full access makes every approval moot,
-   including the `prompt` on `run_confirmed_plan` (found during M3, WP3.1).
+   including the `prompt` on `run_confirmed_plan`.
 3. **Never** start Codex with `--dangerously-bypass-approvals-and-sandbox` (`--yolo`), `--sandbox danger-full-access`,
    `--ask-for-approval never` or `--approve-for-me`, and never switch a running session to full access.
 4. **ATV-4 check (server can open VISA; also the last step of bring-up L0).** Ask Codex: "Call station_status and
@@ -322,7 +328,8 @@ Start it from the clone root, with no extra flags.
 ### Step 10 — Bring the instrument up with the agent
 
 First, with every harness closed, run `uv run b1500 update` in PowerShell: it must end with `Ready.` (otherwise do
-its numbered list; step 12). Then start the harness in the clone root and give it this prompt:
+its numbered list; [operator.md](operator.md) §"Updates"). Then start the harness in the clone root and give it this
+prompt:
 
 > Use skill b1500-bringup and continue the hardware bring-up from the current stage.
 
@@ -338,86 +345,27 @@ chat. The stages, the nine sessions and who does what: [hardware-bringup.md](har
 `get_run` and stops it with `safe_shutdown`. The server lives as long as the harness keeps it: in the interactive
 `codex` (and `claude`) session it stays up between turns. Headless `codex exec` (codex-cli 0.170.0) ends the server
 at every turn end without its shutdown hook, which kills a running run: the outputs stay on until the next call's
-`safe_shutdown` recovers it as `aborted` (WP7.7). Claude Code ends its server with SIGTERM, which cancels the run at
-its next checkpoint (`cancelled`, cleanup verified). So run long plans from the interactive harness, keep it open
-until the run has ended, and end every session with `safe_shutdown` (or `uv run b1500 shutdown --reason "end of
-session"` in your own window); bring-up L9 drills both a cancel and a kill per bus, and L10 records how the lab's
-harness versions end the server ([safety-model.md](safety-model.md), "Residual risks (v2)").
+`safe_shutdown` recovers it as `aborted`. Windows has no SIGTERM: a harness that ends its server there is expected to
+end it as Task Manager would, so until bring-up L10 records how each harness ends the server on this PC (L10.A2), treat
+closing a harness window or session during a run as the same hard kill (on macOS and Linux Claude Code's SIGTERM
+cancels the run at its next checkpoint). So run long plans from the interactive harness, keep it open until the run
+has ended, and end every session with `safe_shutdown` (or `uv run b1500 shutdown --reason "end of session"` in your
+own window); bring-up L9 drills both a cancel and a kill per bus ([safety-model.md](safety-model.md), "Residual
+risks").
 
 ### Step 11 — End of the measurement day
 
-```powershell
-$env:B1500_HW = "1"; uv run pytest -m hardware -rs
-uv run b1500 bringup status
-robocopy data\runs D:\b1500-backup\runs /E
-robocopy config\local D:\b1500-backup\config-local /E
-```
-
-1. **Hardware suite.** Without `B1500_HW=1` every hardware test only skips; with it the read-only probe checks and
-   the record checks run against the instrument (backend visa). `-rs` lists the skips with their reasons.
-2. **Backup** (target from the facts table) of the run archive and your configuration.
-3. **Review the drafts.** `bringup status` lists the stages and their records. Check every draft in
-   `work\bringup\records\` against its raw runs, fill `reviewer` and `reviewed_on`, and move it to the name in its
-   header under `validation\hw\`; move the fixtures you accept from `work\bringup\fixtures\` to
-   `tests\fixtures\hw\` ([validation/hw/README.md](../validation/hw/README.md)). Nothing in `validation\hw\` or
-   `tests\fixtures\hw\` ever comes from a simulator run.
-4. **Transfer (OD-7).** With git push credentials on the lab PC:
-
-   ```powershell
-   git switch -c lab/bringup-2026-12-01
-   git add validation/hw tests/fixtures/hw
-   git commit -m "Bring-up records of 2026-12-01"
-   git push -u origin lab/bringup-2026-12-01
-   ```
-
-   (today's date in the branch name). Without credentials copy `work\bringup\` and `validation\hw\` to the shared
-   OneDrive folder. The developer then promotes the recipes on the Mac (blueprint v2 §7.2).
+The end of every measurement day, also of each bring-up session (steps E1-E5): the hardware suite with
+`$env:B1500_HW = "1"` and the session's stage markers, the backup of `data\runs\`, `config\local\`,
+`data\state\bringup\` (the step ledger and the probe registry), `data\state\audit\` and `work\bringup\`, the
+review of the drafts into `validation\hw\` and `tests\fixtures\hw\`, and their transfer: this PC never commits;
+the records go to the maintainer as copies, and `uv run b1500 update` names any copy the maintainer has committed
+since (owner decision OD30-9). The commands and the details: [operator.md](operator.md) §"End of the measurement day".
 
 ### Step 12 — Daily use and updates
 
-- Each measurement day: the interlock test of bring-up Stage 0 (the User Guide asks for it daily, UG p142 (3-64)),
-  EasyEXPERT ended, then `uv run b1500 status` (an open harness does not block it), or `station_status` through the
-  agent.
-- **CLI and harness coexist:** every b1500 call opens and closes the instrument's VISA session, so the CLI works
-  while a harness is open; only EasyEXPERT or another VISA program that keeps the instrument makes calls answer
-  `busy` (details: [hardware-bringup.md](hardware-bringup.md), "CLI and harness coexist").
-- Human-only commands, typed by you, never by the agent: `uv run b1500 run --confirm PLAN_ID`,
-  `uv run b1500 fault clear --by NAME` (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`
-  and `uv run b1500 config adopt`. They run only in your own terminal: inside a Codex or Claude Code session, or
-  without a terminal, they refuse and change nothing.
-- **Update:** close every harness window, then type, yourself:
-
-  ```powershell
-  uv run b1500 update
-  ```
-
-  It pulls `main` (`git pull --ff-only`), runs `uv sync --frozen` and continues with the pulled code, re-renders a
-  drifted `.codex\config.toml` / `.mcp.json`, brings each installed harness to the version in
-  `config/harness/validated.yaml` (it asks first, then runs the one installer:
-  `npm install -g @openai/codex@<version>`, `claude install <version>`), checks the hold of the versions on this PC
-  (Claude Code's auto-update off), runs the free checks (signed in, no bypass default in your harness configs,
-  Claude Code accepts `.claude\settings.json`, Codex forbids every spelling of the human-only commands, both
-  harnesses trust the clone, the b1500 server starts with its ten tools, `uv run b1500 doctor` without FAIL) and ends
-  with `Ready.` or `Not ready. Do this:` and a numbered list. Lines starting with `note:` block nothing.
-  - It waits for an idle instrument: while a run or session holds the instrument lock, an in-flight marker exists or
-    a fault is latched it stops before the pull and says what it found (let the run end or `uv run b1500 shutdown`,
-    have a latched fault reviewed and cleared), because a pull and `uv sync` under a running server would swap the
-    code its cleanup loads.
-  - It changes nothing it cannot finish: a changed tracked file, another branch (for example `lab/bringup-…` after a
-    transfer: `git switch main`), local commits that diverged from origin, or no network stop it with one plain
-    message. `git pull` never touches `config\local\` or `data\` (both are ignored by git).
-  - `uv run b1500 update --check` shows the same verdict and changes nothing (no pull, sync or install).
-  - It refuses to run inside a Codex or Claude Code session or without a terminal: type it yourself.
-  - A new harness version reaches this PC only through `validated.yaml`, after the maintainer qualified it on the
-    Mac (`uv run b1500 dev harness qualify`, [acceptance/README.md](acceptance/README.md)); `uv run b1500 doctor`
-    warns at every session start while an installed harness differs ("run `uv run b1500 update`"). After a version
-    change repeat the interactive checks of steps 8.2, 8.5 and, for Claude Code, 9.4–9.5 (they cannot be checked
-    without you), and the maintainer runs `uv run b1500 dev harness qualify --windows` once on this PC (T0, the
-    probes and S16 on the simulator, about 0.45–0.7 USD and 0.35–0.5 M Codex tokens; `update` notes it until then).
-    On the Mac the maintainer's default qualify is T0 + the probes (T1); the S4, S5, S16 canary runs only with
-    `--up-to 2` or after a structural probe WARN.
-  - With a wheelhouse install (`UV_OFFLINE`), an update that changes `uv.lock` stops with "a new wheelhouse is
-    needed" (§"Offline wheelhouse").
+The routine of a measurement day (start of the day, consent, long runs, the human-only commands, `uv run b1500
+update`) is [operator.md](operator.md).
 
 ## Offline wheelhouse
 
@@ -445,13 +393,11 @@ UV_CACHE_DIR=empty-cache uv pip install --offline --no-index --find-links wheelh
 - The last command is the check: it installs the whole list for Windows x64 from the wheelhouse alone, with an empty
   cache and no network. Delete `wheelhouse-check\` afterwards; never commit wheels.
 
-Checked on the Mac (WP6.5; re-run at the WP11.4 release commit, `uv.lock` unchanged since WP9.6): 98 wheels (96
-packages + `setuptools` + `wheel`), 81 MB (85.1 million bytes), the largest `numpy` (12.6 MB), 21 `win_amd64` and 77
-pure-Python wheels; the check above installed all 96 packages for `x86_64-pc-windows-msvc`, and the clone itself
-built from the wheelhouse alone. The lab-PC sequence below was rehearsed on macOS with a macOS wheelhouse (WP11.4:
-96 wheels, 66 MB): after the two `uv pip install` commands, `uv sync --frozen` with `UV_OFFLINE=1` and an empty uv
-cache reported all 95 packages present and installed nothing, and `uv run` worked offline (`doctor` without FAIL,
-`manual status` current, `pytest`). Downloads of the re-run: 147 MB, no file above 13 MB.
+The check above installs every locked package for `x86_64-pc-windows-msvc`, and the clone itself builds from the
+wheelhouse alone. The lab-PC sequence below was rehearsed on macOS with a macOS wheelhouse: after the two
+`uv pip install` commands, `uv sync --frozen` with `UV_OFFLINE=1` and an empty uv cache installed nothing more, and
+`uv run` worked offline (`doctor` without FAIL, `manual status` current, `pytest`). Rebuild the wheelhouse whenever
+`uv.lock` changes: `uv run b1500 update` stops on an offline PC until it is replaced.
 
 **On the lab PC** (PowerShell; `wheelhouse\` and `requirements-win.txt` copied next to the clone, `uv.exe` from
 the uv release zip on `PATH`, Python 3.12 x64 from step 1 or the python.org installer):
@@ -470,20 +416,17 @@ uv run b1500 manual status
 
 ## Harness permissions
 
-Owner decision OD-5 (blueprint v2 §12, decided 2026-11-18): the configuration bootstrap is the human's, read-only
-manual and bring-up commands need no approval. Owner decision OD21-6 (v2.1 plan §9, decided 2026-11-26): the three
-step-ledger commands `bringup next|done|check` need no approval either. Owner decision of 2026-11-27 (WP21.9): the
-read-only `doctor` checks need no approval in Claude Code. Owner decision OD30-7 ([plan-v3](design/plan-v3.md) §8,
-decided 2026-12-02): the guard hook runs isolated, the hook's folder and the hardware evidence are edit-denied, the
-manual allow line is narrowed to the read-only queries, and Codex forbids the other spellings of the human-only
-commands. Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change
-set was applied once by the orchestrator, exactly as written here, with the shell (OD-5 at WP6.1, OD21-6 at WP21.5,
-the doctor lines at WP21.9, OD30-7 before WP30.25, which committed it); the applied diffs are logged in
-`docs/design/progress.md` (WP6.1, WP21.5 and WP21.9 rows) and `docs/design/progress-v3.md` (WP30.25 row).
-`b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check that the files carry these lines
-(`deploy/harness.py`), and
-`tests/adapters/test_harness_permissions.py` asserts the applied state. Nobody adds other lines without a new owner
-decision.
+Owner decision OD-5 (decided 2026-11-18): the configuration bootstrap is the human's, read-only manual and bring-up
+commands need no approval. Owner decision OD21-6 (decided 2026-11-26): the three step-ledger commands
+`bringup next|done|check` need no approval either. Owner decision of 2026-11-27: the read-only `doctor` checks need
+no approval in Claude Code. Owner decision OD30-7 (decided 2026-12-02): the guard hook runs isolated, the hook's
+folder and the hardware evidence are edit-denied, the manual allow line is narrowed to the read-only queries, the
+human repair of a torn ledger tail is denied, and Codex forbids the other spellings of the human-only commands.
+Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change set was
+applied once by the maintainer, exactly as written here (the applied diffs are in the logs of
+[design/](design/README.md)). `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check
+that the files carry these lines (`deploy/harness.py`), and `tests/adapters/test_harness_permissions.py` asserts the
+applied state. Nobody adds other lines without a new owner decision.
 
 The rules are the first line, matched against the text of a command: they stop the spellings written here, not every
 spelling a shell allows. The hard check is in the CLI itself: `b1500 fault clear`, `b1500 run --confirm`,
@@ -547,10 +490,13 @@ them):
 "Edit(tests/fixtures/hw/**)"
 ```
 
-and two lines for the human-only repair of a torn bring-up ledger tail, an option of the bring-up check that a later
-work package adds (written here as text, not as a command, until the CLI has it):
-"Bash(b1500 bringup check --repair-tail*)" and
-"Bash(uv run b1500 bringup check --repair-tail*)".
+and two lines for the human-only repair of a torn bring-up ledger tail (`bringup check --repair-tail`, which drops
+only an unparseable last line after showing it, in the human's own terminal):
+
+```json
+"Bash(b1500 bringup check --repair-tail*)",
+"Bash(uv run b1500 bringup check --repair-tail*)"
+```
 
 and the guard hook runs isolated (`-I`: the hook's own folder, the user site and `PYTHON*` variables are ignored, so
 a file placed beside the hook cannot replace a standard-library module; `-B`: no bytecode written; `-S`: the `site`
@@ -591,11 +537,10 @@ Codex runs `uv run b1500 manual …` and `uv run b1500 bringup …` in its defau
 rule (ATV-25).
 
 **Templates.** `config/harness/` holds only the MCP server launch templates (`codex.config.toml`, `mcp.json`); they
-carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` (tightened by
-WP6.1, no settings change needed) also blocks shell commands that run `b1500 config init` or `b1500 config adopt`,
-with or without `uv run`, for Claude Code in every permission mode the hook runs in; since WP30.25 it also blocks a
-file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record in `validation/hw/` that has or would get a
-reviewer. Its integrity is checked, not assumed: `harness init --check`, `doctor` and `update` compare the hook with
+carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` also blocks
+shell commands that run `b1500 config init` or `b1500 config adopt`, with or without `uv run`, for Claude Code in
+every permission mode the hook runs in, and a file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record
+in `validation/hw/` that has or would get a reviewer. Its integrity is checked, not assumed: `harness init --check`, `doctor` and `update` compare the hook with
 the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and flag any other file in `scripts/hooks/`.
 
 `uv run b1500 update` checks both after every pull (the wiring, the hook against the commit, and `codex execpolicy
@@ -632,7 +577,7 @@ Every run records what was approved and the fingerprints (sha256) of the configu
 ±42 V in hardware, UG p142 (3-64); PG p442 (4-124)), use per-channel compliance (every recipe sets it) and the closed
 shield box.
 
-## Optional future hardening (not part of v2)
+## Optional future hardening
 
 Both harnesses support an **administrator-managed configuration** that a normal user cannot override: Claude Code
 managed settings (for example, disabling the bypass-permissions mode) and Codex managed configuration (for example,
@@ -663,3 +608,4 @@ travel with the records (OD-7). Where each result lands:
 | One-process check (bring-up L0) | L0.P4 `one_process` |
 | `doctor` `local config` PASS (end of L8) | L8.A10 `local_config` |
 | How Codex / Claude Code end the server when a session closes during a long run (L10) | L10.A2 `outcomes` (check `session_end_async`) |
+| Power plan: no sleep or hibernate on AC power, USB selective suspend off (step 1.8) | L9.P1 `power_plan` |

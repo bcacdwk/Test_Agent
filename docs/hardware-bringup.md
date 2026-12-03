@@ -1,13 +1,12 @@
 # Hardware bring-up (overview)
 
-The staged first contact with the real B1500A on the lab PC (blueprint v2 7.4, 7.5; v2.1 plan §4), after
-[deployment-windows.md](deployment-windows.md). This page is the overview; the procedure itself lives in one place,
-the stage files of skill `b1500-bringup` (`.agents/skills/b1500-bringup/stages/`), which the agent follows with the
-owner and the owner can read directly, put in execution order by its step sequence `steps.yaml`.
+The staged first contact with the real B1500A on the lab PC, after [deployment-windows.md](deployment-windows.md); daily
+use: [operator.md](operator.md). This page is the overview; the procedure itself lives in one place, the stage files of
+skill `b1500-bringup`, which the agent follows with the owner in the order of its step sequence `steps.yaml`.
 
 ## Stages
 
-Strictly in order; a stage starts only after the previous one is signed off. Nothing has run on hardware yet.
+Strictly in order; a stage starts only after the previous one is signed off.
 
 | Stage | Goal | Stage file | Records |
 |---|---|---|---|
@@ -24,25 +23,25 @@ Strictly in order; a stage starts only after the previous one is signed off. Not
 | L9 | long runs: async runs, cancel and kill-recovery drills per bus, stress and breakdown recipes, FeFET endurance and retention, fast BTI, FeCap endurance, the timer over hours, the correction drift | [l9-long-runs](../.agents/skills/b1500-bringup/stages/l9-long-runs.md) | `stage-l9`, `reliability.bti_sms`, `igzo.bias_stress`, `reliability.hci`, `reliability.silc`, `reliability.tddb_cvs`, `dielectric.bdv`, `basic.breakdown_search`, `fefet.endurance`, `fefet.retention`, `wgfmu.fast_bti`, `fecap.endurance_pund` |
 | L10 | session end during an async run, acceptance prompts on hardware, records reviewed and transferred | [l10-harness-handoff](../.agents/skills/b1500-bringup/stages/l10-harness-handoff.md) | `stage-l10` |
 
-Six sections each: Preconditions, Physical steps (human), Agent steps, Expected values (checks, tolerances, the
-`TODO(verify) (blueprint v2 7.6 items …)` line = the [roadmap](roadmap.md)'s M12 table), Abort criteria, Record.
+Six sections each: Preconditions, Physical steps (human), Agent steps, Expected values (checks, tolerances, the line of
+what the stage settles on hardware = the [roadmap](roadmap.md)'s M12 table), Abort criteria, Record.
 
 ## Steps, ledger and sessions
 
 `steps.yaml` lists every numbered item of the stage files in execution order (who, how it is verified, the checks it
-feeds), plus the deployment steps D1-D12 and each session's start (R1-R4) and end (E1-E5). Three verbs walk it:
-`uv run b1500 bringup next` (read-only: the next step, its expected values, the exact `done` line, the abort route, the
-`batch` one call can record), `uv run b1500 bringup done STEP [STEP ...]` (verifies each step now and appends pass or
-fail, one entry per step, to the step ledger `data\state\bringup\` that only it writes; a failure ends the call; human
-steps carry the owner's own words) and `uv run b1500 bringup check --all` (re-verifies the ledger; exit 1 on a gap).
-Signed = every step passed and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). Nine
-sessions, each opened by R1-R4 and closed by E1-E5: 0 deployment (D1-D12); 1 S0, L0; 2 L1-L3; 3 L4, L5; 4 L6; 5 L7; 6
-L8; 7 L9 (a full day, the harness kept open); 8 L10 with the review and the transfer (real durations: the ledger).
-`uv run b1500 bringup capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the
-`*IDN?` serial replaced by 0; also the ASU/SCUU `*LRN?` answers, `CORRL?`/`DCORR?`/`CORRDT?` and the WGFMU library's
-strings); `uv run b1500 bringup record L2 --run H... --reference r_dmm=99870 --operator NAME` drafts a record (with the
-audit's timings and the stage's steps) from hardware runs only; the owner reviews both, and a promotion edits the recipe
-and adds its record ([validation/hw/README.md](../validation/hw/README.md); `uv run b1500 dev recipe-check`).
+feeds), plus the deployment steps D1-D12 and each session's start (R1-R4) and end (E1-E5). Three verbs walk it: `uv run
+b1500 bringup next` (read-only: the next step, its expected values, the exact `done` line, the abort route, the `batch`
+one call can record), `uv run b1500 bringup done STEP [STEP ...]` (verifies each step now and appends pass or fail, one
+entry per step, to the step ledger `data\state\bringup\` that only it writes; a failure ends the call; human steps carry
+the owner's own words) and `uv run b1500 bringup check --all` (re-verifies the ledger; exit 1 on a gap). Signed = every
+step passed and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). Nine sessions, each
+opened by R1-R4 and closed by E1-E5: 0 deployment (D1-D12); 1 S0, L0; 2 L1-L3; 3 L4, L5; 4 L6; 5 L7; 6 L8; 7 L9 (a full
+day, the harness kept open); 8 L10 with the review and the transfer (real durations: the ledger). `uv run b1500 bringup
+capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the `*IDN?` serial replaced by
+0; also the ASU/SCUU `*LRN?` answers, `CORRL?`/`DCORR?`/`CORRDT?` and the WGFMU library's strings); `uv run b1500
+bringup record L2 --run H... --reference r_dmm=99870 --operator NAME` drafts a record (with the audit's timings and the
+stage's steps) from hardware runs only; the owner reviews both, and a promotion edits the recipe and adds its record
+([validation/hw/README.md](../validation/hw/README.md); `uv run b1500 dev recipe-check`).
 
 ## Who does what
 
@@ -57,16 +56,17 @@ and adds its record ([validation/hw/README.md](../validation/hw/README.md); `uv 
 
 ## CLI and harness coexist
 
-Every `b1500` call opens the VISA session with its exclusive lock and closes it before it returns (blueprint v2 2.4),
-so an idle Codex or Claude Code session holds nothing and `uv run b1500 status` works in another window; a program that
-keeps the instrument (EasyEXPERT, another VISA tool) makes a call answer `busy`. L0 and L1 check this.
+Every `b1500` call opens the VISA session with its exclusive lock and closes it before it returns, so an idle harness
+holds nothing and `uv run b1500 status` works in another window; another VISA program on this PC that keeps the
+instrument makes a call answer `busy`. EasyEXPERT on the B1500A takes no lock here and is never reported: it is ended by
+hand (S0, R3; L0.A8 records what a probe sees while it runs).
 
 ## If cleanup fails
 
-A run reports cleanup `unverified` or `uv run b1500 status` a latched fault: check the front panel and the DUT, run
-`uv run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"`; after a verified cleanup and an empty error
-queue the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never delete files under `data\state\` by hand
-(a ledger line torn by a power cut: the owner's `bringup check --repair-tail`). Last resort: switch the instrument off.
+A run reports cleanup `unverified` or `uv run b1500 status` a latched fault: check the front panel and the DUT, run `uv
+run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"`; after a verified cleanup and an empty error queue
+the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never delete files under `data\state\` by hand (a
+ledger line torn by a power cut: the owner's `bringup check --repair-tail`). Last resort: switch the instrument off.
 
 ## Rehearsal on the simulator
 
@@ -75,6 +75,6 @@ The same steps run on the simulator (`lab_station`: acceptance scenario S17; the
 
 ## Hardware tests (end of each session, step E2)
 
-`tests/hardware/` only reads: the probe and every record (`H...` runs, unchanged files, digests, cleanups, reviewer,
-steps). `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` (one stage: `-m "hardware and hw_l1"`); without
-`B1500_HW=1` and backend visa every test skips and the summary says `HARDWARE SUITE NOT RUN`: not a pass.
+`tests/hardware/` only reads the probe and every record (`H...` runs, unchanged files, digests, cleanups, reviewer,
+steps). `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` (a session's stages: `-m "hardware and (hw_l1 or hw_l2 or
+hw_l3)"`); without `B1500_HW=1` and backend visa every test skips (`HARDWARE SUITE NOT RUN`: not a pass).

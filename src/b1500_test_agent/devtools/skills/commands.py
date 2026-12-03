@@ -15,7 +15,9 @@ per command and must exit 0.
 
 Scope: ``.agents/skills/**/*.md``, ``docs/**/*.md`` except ``docs/design/`` (the plan of record and the WP log name
 planned and retired commands) and the dated session reports ``docs/acceptance/<YYYY-MM-DD>-*.md`` (history),
-``README.md``, ``AGENTS.md``, ``CLAUDE.md`` and the nested ``src/b1500_test_agent/**/*.md``.
+``README.md``, ``AGENTS.md``, ``CLAUDE.md``, the signposts of the folders a maintainer opens (``SIGNPOSTS``:
+``tests/README.md``, ``recipes/README.md``, ``config/README.md``, ``scripts/README.md``) and the nested
+``src/b1500_test_agent/**/*.md``.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ OPTION_NAME = re.compile(r"^--?[A-Za-z0-9][A-Za-z0-9-]*")
 JSON line in a doc); what follows the name is no part of it."""
 STOP_TOKENS = frozenset({";", "&&", "||", "|", "b1500", "uv"})
 DESIGN_DOCS = "design"
+SIGNPOSTS = ("tests/README.md", "recipes/README.md", "config/README.md", "scripts/README.md")
 DATED_REPORT = re.compile(r"^acceptance/\d{4}-\d{2}-\d{2}-[^/]+\.md$")
 
 
@@ -234,6 +237,7 @@ def command_files(root: Path) -> list[Path]:
     if source.is_dir():
         files.update(source.rglob("*.md"))
     files.update(p for p in (root / "README.md", root / "AGENTS.md", root / "CLAUDE.md") if p.is_file())
+    files.update(p for p in (root / rel for rel in SIGNPOSTS) if p.is_file())
     return sorted(p for p in files if p.is_file() and not p.is_symlink())
 
 

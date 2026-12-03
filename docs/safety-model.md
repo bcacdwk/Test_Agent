@@ -1,16 +1,15 @@
 # Safety model
 
 How the B1500A test agent decides what may run, who must confirm it, and what happens when something goes wrong.
-Source: blueprint v2 §2.5 (guard), §2.6 (transaction, cleanup order, async runs), §2.8 (rules), §2.9 (tools and
-summary), §0 decisions 7–11 and §12 owner decisions OD-3, OD-5; v1 §4 for the tiers and the harness residuals.
-**Status (v2, WP11.4):** everything below is implemented and live for the whole station: the rules engine, the
-built-in v1 and v2 rules, tiers, confirm reasons and the plan summary (`src/b1500_test_agent/rules/`); the guard's DC,
-pulse, AC, route and waveform checks (`driver/guard.py`); the session with its per-transaction bus, the cleanup and
-the fault latch (`session/`); asynchronous runs with checkpoints and the cross-process abort file; the harness wiring
-(Codex `forbidden` rules, Claude Code permission rules and the `PreToolUse` guard hook). The simulator test suite
-checks the global invariant over every kind, fault and position (section "Cleanup and fault latch", end). Nothing
-has run on hardware yet: the items marked `TODO(verify)[<step ids>]` are settled at the named bring-up steps of M12,
-and the residual risks of this design are collected in section "Residual risks (v2)".
+This page describes what is built and is authoritative together with [architecture.md](architecture.md); the plans
+in [design/](design/README.md) are frozen rationale. Code: the rules engine, the built-in rules, tiers, confirm
+reasons and the plan summary (`src/b1500_test_agent/rules/`); the guard's DC, pulse, AC, route and waveform checks
+(`driver/guard.py`); the session with its per-transaction bus, the cleanup and the fault latch (`session/`);
+asynchronous runs with checkpoints and the cross-process abort file; the harness wiring (Codex `forbidden` rules,
+Claude Code permission rules and the `PreToolUse` guard hook). The simulator test suite checks the global invariant
+over every kind, fault and position (section "Cleanup and fault latch", end). Facts only hardware settles are marked
+`TODO(verify)[<step ids>]` with the bring-up steps that settle them; the residual risks are collected in section
+"Residual risks".
 
 ## Principles
 
@@ -32,14 +31,14 @@ and the residual risks of this design are collected in section "Residual risks (
    module inventory match the station profile, interlock state, pre-existing instrument errors, calibration state
    (the auto-calibration switch is read with `*LRN? 31` before every run).
 3. **`OutputGuard`** on every single source command: the channel must be in the plan's allowlist, the level and
-   compliance inside the compiled envelope, the compliance non-zero. v2 adds a check per source family, each
+   compliance inside the compiled envelope, the compliance non-zero. Each source family has its own check, each
    refusing before anything reaches a transport (FLEX bus or WGFMU library): `check_pulse` (SPGU and SMU pulse
    trains: the level at the DUT including the `SER` divider, width, duty, pulses and on-time per start; a count
    below 1, i.e. free run, is refused), `check_ac` (MFCMU AC level, DC bias, frequency), `check_route` (a switch
    route is one of the plan's routes or returns a declared output to its `rest` state; `pgu_open` only on selector
    CH 1) and `check_waveform` (every WGFMU level, the 10 ns grid, the vector count and time, before `add_vectors`).
    An SMU the station records on an RSU's "From SMU" input is held to that input's ±25 V and 100 mA on top of its
-   envelope (`rsu_input_exceeded`, v2.1 WP21.13; WG p20 (1-8): above it the RSU is damaged).
+   envelope (`rsu_input_exceeded`; WG p20 (1-8): above it the RSU is damaged).
    Every check also holds |V| and |I| to the code ceiling whatever the envelope says (`ceiling_exceeded`): R-LIM-02
    already bounds every envelope by it, so this refusal only catches a kind, config or envelope bug.
 4. **Quality classification** after the run: each data point's status code makes it ok, limited or untrusted.
@@ -55,7 +54,7 @@ Configuration is re-read (by digest) on every service call, so a rule change app
 | `hard_limits` | 42 V, 100 mA compliance | Above → `blocked`. Code ceiling `HARD_CEILING_V = 42.0`, `HARD_CEILING_A = 0.1`; a policy above it is invalid config |
 | `soft_limits` | 10 V, 10 mA compliance | Above → `needs_confirmation` (reason `soft_limit`) |
 | `interlock.required_above_v` | 42 V | Above → the interlock must be recorded as working and be closed |
-| `run_limits` | points per run: SMU 10,001, CMU 10,001, WGFMU 4,000,000 per channel (a v1 integer applies to all); 300 s per synchronous run; async above 300 s, confirmation above 600 s (`long_run`), block above 24 h; segments ≤ 30 s | Points above → `blocked` (R-RUN-01, R-WG-02); a synchronous plan above 300 s, an async plan above 24 h or with segments above 30 s → `blocked`; above 600 s → `needs_confirmation` (`long_run`, R-RUN-02; the planner sets `mode: async` above 300 s, WP5.6) |
+| `run_limits` | points per run: SMU 10,001, CMU 10,001, WGFMU 4,000,000 per channel (a single integer applies to all); 300 s per synchronous run; async above 300 s, confirmation above 600 s (`long_run`), block above 24 h; segments ≤ 30 s | Points above → `blocked` (R-RUN-01, R-WG-02); a synchronous plan above 300 s, an async plan above 24 h or with segments above 30 s → `blocked`; above 600 s → `needs_confirmation` (`long_run`, R-RUN-02; the planner sets `mode: async` above 300 s) |
 | `pulse` | 5 V at the DUT, 10,000 pulses, 60 s on-time, duty 0.5 | Above → `needs_confirmation` (`soft_pulse`, R-PULSE-03) |
 | `cmu` | 10 V DC bias, 50 mVrms AC | Above → `needs_confirmation` (`soft_cmu`, R-CMU-01) |
 | `corrections` | phase + open + short, at most 8 h old (a policy may add `load`, never drop one) | C-V without them → `blocked` (R-CORR-01) |
@@ -65,13 +64,13 @@ Configuration is re-read (by digest) on every service call, so a rule change app
 Limits compare magnitudes and are exclusive: a value equal to a limit passes (10 V is `ok`, 42 V needs
 confirmation, 42.5 V is `blocked`). Every voltage and current check runs over the plan's compiled envelope, the
 same per-channel numbers the `OutputGuard` enforces, so the rules and the guard cannot disagree. Module
-specifications from the manuals (voltage, current and V-I envelope per SMU type; v2 rows for the HV-SPGU, SMU
+specifications from the manuals (voltage, current and V-I envelope per SMU type; rows for the HV-SPGU, SMU
 pulses, WGFMU, MFCMU, SCUU and ASU, each citing its manual page, `driver/modules.py`) block a plan regardless of
 policy. Pulse and waveform rules read the channel's pulse/waveform envelope (what the guard enforces) and the kind's
 **source plan** (`plan.program["sources"]`, `models/sources.py`: the nominal pulse trains and the WGFMU waveform
 program, hashed with the plan).
 
-## Implemented rules (blueprint §4.2)
+## Implemented rules
 
 Each rule is one function in `rules/builtin/` (`core.py`, `limits.py`, `run.py`, `pulse.py`, `route.py`, `cmu.py`,
 imported in this order, which is the finding and summary-flag order),
@@ -86,21 +85,21 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 |---|---|---|---|---|
 | R-CFG-01 | plan, pre | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`, no `B1500_DATA_DIR` and no `B1500_HOME` naming another clone (the state folder must be the clone's own); the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block; a pin map or DUT profile that does not load (or names an undeclared switch) is disabled by name instead: the configuration stays valid, no lower-layer file stands in, R-PIN-01/R-DUT-01 block the plans that name it | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
 | R-FAULT-01 | plan, pre | No latched fault; no unrecovered in-flight marker of the plan's resource | block | `data/state/fault.json`, `data/state/inflight-*.json` |
-| R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa; the v1 reserved status went with WP11.2); `hw_validated` counts only with its reviewed record (`validation/hw/<recipe_id>.yaml`: reviewer, `result: pass`, hardware runs, `recipe_sha256` = the recipe file's current definition digest; `RecipeRegistry.hw_record`), otherwise the recipe is treated as `sim_validated` with a warn naming the record (a status-only edit of a recipe file keeps `first_hw_run`); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
+| R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa); `hw_validated` counts only with its reviewed record (`validation/hw/<recipe_id>.yaml`: reviewer, `result: pass`, hardware runs, `recipe_sha256` = the recipe file's current definition digest; `RecipeRegistry.hw_record`), otherwise the recipe is treated as `sim_validated` with a warn naming the record (a status-only edit of a recipe file keeps `first_hw_run`); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
 | R-PARAM-01 | plan | Every requested parameter is declared, every declared one has a value, and type, choices, range and unit match the recipe's `ParamSpec`; resolved values equal the requested ones; a `file` parameter is a `recipes/waveforms/` or `work/waveforms/` CSV path the planner read (exists, inside its folder after links, at most 1 MiB; its sha256 is in the plan) | block | recipe `#params.<name>.{range,type,choices,unit}`, `plan:resolved_params.<name>`, `plan:files.<name>` |
-| R-PIN-01 | plan | Pin map exists (a disabled one blocks with the reason); every non-optional role is mapped to a channel, the GNDU, an MFCMU side (`7H`/`7L`, only for `cmu_high`/`cmu_low` roles, which need one; a role with `bind: cmu_side`, the correction recipes' `high`/`low`, uses the pin map's terminal on its side, whatever its name) or a switch output (`SEL1.OUT1`; an MFCMU role through an SCUU output takes that output's side: output 1 CMUH, output 2 CMUL, WP8.3); the plan binding agrees with the pin map and the station profile; channels exist and are used once; module type allowed by the role (default: the types of its function); `low_current` needs an HRSMU; the GNDU only for `ground` roles with `allow_gndu`; through a switch: the switch is declared and not absent, can connect the role's resource to that output, the channel on that input is recorded (not `null`) and the plan sets that route (`envelope.routes`; kinds without routing cannot use such a terminal); every envelope channel belongs to its bound role | block | `pinmaps/<name>.yaml#terminals.<role>`, `station.yaml#modules`, `station.yaml#switches[i].*`, recipe `#roles.<role>.*`, `plan:envelope.{channels.<ch>,routes}` |
+| R-PIN-01 | plan | Pin map exists (a disabled one blocks with the reason); every non-optional role is mapped to a channel, the GNDU, an MFCMU side (`7H`/`7L`, only for `cmu_high`/`cmu_low` roles, which need one; a role with `bind: cmu_side`, the correction recipes' `high`/`low`, uses the pin map's terminal on its side, whatever its name) or a switch output (`SEL1.OUT1`; an MFCMU role through an SCUU output takes that output's side: output 1 CMUH, output 2 CMUL); the plan binding agrees with the pin map and the station profile; channels exist and are used once; module type allowed by the role (default: the types of its function); `low_current` needs an HRSMU; the GNDU only for `ground` roles with `allow_gndu`; through a switch: the switch is declared and not absent, can connect the role's resource to that output, the channel on that input is recorded (not `null`) and the plan sets that route (`envelope.routes`; kinds without routing cannot use such a terminal); every envelope channel belongs to its bound role | block | `pinmaps/<name>.yaml#terminals.<role>`, `station.yaml#modules`, `station.yaml#switches[i].*`, recipe `#roles.<role>.*`, `plan:envelope.{channels.<ch>,routes}` |
 | R-PIN-02 | plan | Pin map `certainty: unverified` | confirm `unverified_pin_map` | `pinmaps/<name>.yaml#certainty` |
 | R-INV-01 | pre (plan with a snapshot) | A live snapshot exists and comes from the plan's backend; identity model = station mainframe; the module model in every bound slot = station profile | block | `station.yaml#mainframe.model`, `station.yaml#modules[i].model`, `live:snapshot`, `live:identity`, `live:inventory` |
 | R-LIM-01 | plan | Per envelope channel: an SMU's \|V\|, \|I\| and V-I corners (voltage forcing: \|V\| with \|Icomp\|; current forcing `sweep_i`/`bias_i`/`step_i`/`sync_i`: \|I\| with \|Vcomp\|, the I-source corners); an HV-SPGU's 40 V open load, a WGFMU's 10 V, an MFCMU's 25 V DC bias; a role function the module cannot serve refuses; summed compliance within the GNDU's 4.2 A when a role uses the GNDU | block | `code:b1500_test_agent.driver.modules.MODULE_SPECS[<type>] (<manual tables>)`, `…SPGU_SPEC.max_open_v`, `…WGFMU_SPEC.max_abs_v`, `…CMU_SPEC.max_dc_v` |
 | R-LIM-02 | plan | Per envelope channel: \|V\| ≤ `hard_limits.max_abs_voltage_v`, \|Icomp\| ≤ `hard_limits.max_abs_compliance_a`, never above the code ceiling; non-finite values block | block | `policy.yaml#hard_limits.*` (`code:...HARD_CEILING_*` if a policy object exceeds the ceiling) |
 | R-LIM-03 | plan | Per envelope channel above `soft_limits.voltage_v` / `soft_limits.compliance_a` | confirm `soft_limit` | `policy.yaml#soft_limits.*` |
 | R-DUT-01 | plan | A recipe with DUT roles needs a named, existing DUT profile that loads (a disabled one blocks with the reason) and describes every pad the plan reaches (else block; not for recipes whose roles all bind by `cmu_side`: the MFCMU corrections touch no DUT, a profile given anyway is checked): every bound role's terminal (GNDU and MFCMU Low ones included), every pad on a node an envelope channel drives and, when the plan drives anything, every pad on the GNDU. A pad reaches the channel or MFCMU side it names, through a switch output the inputs of the switch's `rest` state and of the plan's routes, and through an RSU output always the SMU on its From SMU input (WG p19 (1-7)); pads on one node are co-wired and each is held to what drives the node (`models/pads.py`; `config check` names co-wired pads). Confirm: a pad's \|V\| (MFCMU High: \|DC\| + √2·Vac; Low side and GNDU 0 V) or the channel's worst current above its envelope, the worst current being a voltage-forcing SMU's \|Icomp\| + 12 % of the lowest range covering it (opposite polarity, EX p354 (4-60)), a forced current, or the MFCMU's nominal AC current; the sum of those currents above the `max_abs_i` of a pad on the GNDU (all of it can return through one pad); a `pairs` limit below \|Va\|max + \|Vb\|max for two pads the plan reaches. DUT device type not among the recipe's → confirm `dut_type` | block / confirm `dut_envelope`, `dut_type` | `plan:request.dut_profile`, `duts/<name>.yaml#terminals.<t>.max_abs_{v,i}`, `duts/<name>.yaml#pairs.<a>-<b>`, `duts/<name>.yaml#device_type` |
-| R-COMP-01 | plan | Every connected channel has an envelope with non-zero compliance; voltage-forcing roles (`sweep_v`, `bias_v`, `step_v`, `sync_v`, `pulse_v`) set `icomp`, current-forcing roles (`sweep_i`, `bias_i`, `step_i`, `sync_i`) set `vcomp` explicitly and non-zero; the envelope compliance is `max_abs_i` of a voltage-forcing channel and `max_abs_v` of a current-forcing one (whose `max_abs_i` is the forced current, 0 A for a voltmeter; WP7.1); `pgu`/`wgfmu` roles are exempt (R-PULSE-*, R-SPGU-01, R-WG-* bound them) | block | recipe `#roles.<role>.settings.{icomp,vcomp}`, `plan:envelope.channels.<ch>.{max_abs_i,max_abs_v}` |
+| R-COMP-01 | plan | Every connected channel has an envelope with non-zero compliance; voltage-forcing roles (`sweep_v`, `bias_v`, `step_v`, `sync_v`, `pulse_v`) set `icomp`, current-forcing roles (`sweep_i`, `bias_i`, `step_i`, `sync_i`) set `vcomp` explicitly and non-zero; the envelope compliance is `max_abs_i` of a voltage-forcing channel and `max_abs_v` of a current-forcing one (whose `max_abs_i` is the forced current, 0 A for a voltmeter); `pgu`/`wgfmu` roles are exempt (R-PULSE-*, R-SPGU-01, R-WG-* bound them) | block | recipe `#roles.<role>.settings.{icomp,vcomp}`, `plan:envelope.channels.<ch>.{max_abs_i,max_abs_v}` |
 | R-IL-01 | plan, pre | When the envelope's max \|V\| exceeds `interlock.required_above_v`: the station records `interlock.available: true`; with live state, status-byte bit 3 is clear **and** no `ERRX?` 202/203 is pending (ATV-10 fallback); at pre a missing status byte blocks | block | `station.yaml#interlock.available`, `live:status_byte.bit3`, `live:errors` |
-| R-GNDU-01 | plan | When a role uses the GNDU or the pin map lands any pad on it (WP8.5): the compliances of the SMU channels plus the expected currents of the sources without compliance (a pulse channel's short-circuit bound; an HV-SPGU without one 40 V / 50 Ω, a WGFMU 100 mA) ≤ 4.2 A | block | `code:…MODULE_SPECS[GNDU] (UG GNDU, PDF 58)` |
-| R-RUN-01 | plan | Points ≤ `run_limits.max_points.<family>` (the smallest over the measuring families of the bound channels: `smu`, `cmu`; WGFMU points count per channel in R-WG-02; a v1 integer applies to every family) | block | `policy.yaml#run_limits.max_points.*` |
+| R-GNDU-01 | plan | When a role uses the GNDU or the pin map lands any pad on it: the compliances of the SMU channels plus the expected currents of the sources without compliance (a pulse channel's short-circuit bound; an HV-SPGU without one 40 V / 50 Ω, a WGFMU 100 mA) ≤ 4.2 A | block | `code:…MODULE_SPECS[GNDU] (UG GNDU, PDF 58)` |
+| R-RUN-01 | plan | Points ≤ `run_limits.max_points.<family>` (the smallest over the measuring families of the bound channels: `smu`, `cmu`; WGFMU points count per channel in R-WG-02; a single integer applies to every family) | block | `policy.yaml#run_limits.max_points.*` |
 | R-RUN-02 | plan | Estimate above `max_sync_run_s`: an `async` plan (info; the planner sets `mode: async` there) or a blocked `sync` one; above `long_run_confirm_s` → confirm; above `max_async_run_s` → block; an async plan has checkpoints (`estimate.max_segment_s`, e.g. one sweep of a stepped run) at most `segment_max_s` apart, a kind without checkpoints cannot run asynchronously | info / confirm `long_run` / block | `policy.yaml#run_limits.*`, `plan:estimate.max_segment_s` |
-| R-ALWAYS-01 | plan | Recipe `always_confirm` reasons (`destructive`, `system_self_test`, `system_self_cal`, `physical_setup` ...); kind `cmu_correction` always `physical_setup` (declared or not), the message naming the probe state the human sets up (`program.setup`: lift the probes, land them on a short, connect the load standard), and so does any plan whose program carries such a prompt (WP8.5: the QSCV offset measurement, probes lifted); a `file` parameter from `work/waveforms/` (ad-hoc waveform) | confirm (that reason; `adhoc_recipe` for the file) | recipe `#always_confirm`, `code:…run.PHYSICAL_SETUP_KINDS`, `plan:files.<name>` |
+| R-ALWAYS-01 | plan | Recipe `always_confirm` reasons (`destructive`, `system_self_test`, `system_self_cal`, `physical_setup` ...); kind `cmu_correction` always `physical_setup` (declared or not), the message naming the probe state the human sets up (`program.setup`: lift the probes, land them on a short, connect the load standard), and so does any plan whose program carries such a prompt (the QSCV offset measurement, probes lifted); a `file` parameter from `work/waveforms/` (ad-hoc waveform) | confirm (that reason; `adhoc_recipe` for the file) | recipe `#always_confirm`, `code:…run.PHYSICAL_SETUP_KINDS`, `plan:files.<name>` |
 | R-ERRX-01 | pre (plan with a snapshot) | Pre-existing `ERRX?` entries drained by the snapshot are recorded | warn | `live:errors` |
 | R-CAL-01 | pre | Auto-calibration state and the last completed self-calibration (archive) are recorded | warn if unknown, else info | `live:auto_calibration`, `data/runs/index.jsonl` |
 | R-CAL-02 | pre | An async run records the auto-calibration state (`*LRN? 31`, also in the in-flight marker); the run sends `CM 0` before the kind and the cleanup's `restore` step puts the state back after a verified cleanup, or the in-flight recovery does when the run's process died (an unverified cleanup leaves it off) | info | `live:auto_calibration` |
@@ -109,13 +108,13 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 | R-PULSE-03 | plan | Above `policy.pulse` (level at the DUT, pulses per run, time at the pulse level, duty); a train whose base level is at least as large as its pulse level (it holds the larger level between pulses, which width, duty and on-time do not count) | confirm `soft_pulse` | `policy.yaml#pulse.*`, `plan:program.sources.pulses.<ch>[i].base_v` |
 | R-SPGU-01 | plan | HV-SPGU channels: every train sets `SER` (recipe `load_ohm`); open-load voltage `\|V\|·(SER+50)/SER` ≤ 40 V, the hard \|V\| limit and the pulse `max_abs_v` of every pad the channel reaches; a `high_z` pad needs `SER` ≥ 1 kΩ; short-circuit current `V_open/(50 + min_series_ohm)` of the weakest pad (undescribed or `unknown`, else the smallest `min_series_ohm`) ≤ the hard compliance limit unless every pad is `high_z` (then an info residual shown in the summary); every channel's bound is recorded (info) | block / info | `code:…SPGU_SPEC.*`, `policy.yaml#hard_limits.*`, `duts/<name>.yaml#terminals.<t>.{pulse.max_abs_v,impedance}` |
 | R-WG-01 | plan, pre | WGFMU roles reach the DUT through their RSU (`RSU<ch>.OUT`, state `wgfmu`); on visa the library probe is loadable (x64; a 32-bit DLL → "install library ≥ A.03.00"); the bound channels are among `WGFMU_getChannelIds` (required before execution) | block | `pinmaps/<name>.yaml#terminals.<t>`, `live:wgfmu_library`, `live:wgfmu_channels` |
-| R-WG-02 | plan | The waveform program fits the module and the plan: channel setups for every WGFMU role and nothing else; PG mode only 3 V/5 V ranges, current measurement only in Fast IV/DC (3302/3303); ≤ 2,048 vectors per pattern (3307), ≤ 512 sequences per channel (3305), no empty pattern (3306), counts 1–1.1·10¹² (3309); vector times 10 ns–10995 s on the 10 ns grid (3311); levels in the force range (3310) and the envelope; measure events inside their pattern, interval 10 ns–1.342 s (3312), average 0 or 10 ns–20.97 ms (3315) and ≤ interval (3316); no two events of one type overlapping on a pattern (the later overwrites the earlier, WG p138 (4-68)); adjacent measure events that change the averaging ≥ 100 ns apart (run-time 3051, WG p126 (4-56)); range events only with Fast IV current measurement, outside averaging windows, three or more > 2 µs apart, never on a pattern a sequence repeats; stored values per channel ~4 M per execution and ≤ `max_points.wgfmu` over the whole run (a catalog run in several executions counts each, `SourcePlan.runs`); the program inside the channel's `WaveformLimits`; every nominal pulse train at least the minimum pulse width of its channel's mode (PG 100 ns, Fast IV 300 ns, WG p16 (1-4); v2.1 WP21.12) | block | `code:…WGFMU_SPEC`, `policy.yaml#run_limits.max_points.wgfmu`, `plan:envelope.{waveform,channels}.<ch>`, `plan:program.sources.waveform` |
+| R-WG-02 | plan | The waveform program fits the module and the plan: channel setups for every WGFMU role and nothing else; PG mode only 3 V/5 V ranges, current measurement only in Fast IV/DC (3302/3303); ≤ 2,048 vectors per pattern (3307), ≤ 512 sequences per channel (3305), no empty pattern (3306), counts 1–1.1·10¹² (3309); vector times 10 ns–10995 s on the 10 ns grid (3311); levels in the force range (3310) and the envelope; measure events inside their pattern, interval 10 ns–1.342 s (3312), average 0 or 10 ns–20.97 ms (3315) and ≤ interval (3316); no two events of one type overlapping on a pattern (the later overwrites the earlier, WG p138 (4-68)); adjacent measure events that change the averaging ≥ 100 ns apart (run-time 3051, WG p126 (4-56)); range events only with Fast IV current measurement, outside averaging windows, three or more > 2 µs apart, never on a pattern a sequence repeats; stored values per channel ~4 M per execution and ≤ `max_points.wgfmu` over the whole run (a catalog run in several executions counts each, `SourcePlan.runs`); the program inside the channel's `WaveformLimits`; every nominal pulse train at least the minimum pulse width of its channel's mode (PG 100 ns, Fast IV 300 ns, WG p16 (1-4)) | block | `code:…WGFMU_SPEC`, `policy.yaml#run_limits.max_points.wgfmu`, `plan:envelope.{waveform,channels}.<ch>`, `plan:program.sources.waveform` |
 | R-ROUTE-01 | plan, pre | Every route of the plan (allowed routes, routes per phase, role `via`) resolves to a declared switch output that can take the state (`pgu_open` only on CH 1, ports 0 and 2); on visa the switch is `present: true`; phases apply only allowed routes or `rest` and name every allowed route; one source per switch output per phase; Kelvin roles never through a selector or an RSU (Force only: PG p154 (2-66), WG p20 (1-8)); pre: every output of the involved switches and every present selector port reads back its `rest` state | block | `station.yaml#switches[i].*`, `plan:routes_by_phase.*`, `plan:envelope.routes`, recipe `#roles.<role>.kelvin`, `live:switch_states.<switch>.<output>` |
 | R-ROUTE-02 | plan | A route through a switch recorded `certainty: unverified`, or switch outputs mapped by an `unverified` pin map | confirm `unverified_topology` | `station.yaml#switches[i].certainty`, `pinmaps/<name>.yaml#certainty` |
-| R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range; live since WP7.1: `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE`. A sampling plan (`smu_sampling`) with an interval below 2 ms: a warning per measured role naming the range the instrument then fixes (the smallest covering its compliance) and its high-speed ADC (PG p474 (4-156)) | block / warn | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]`, `plan:program.interval` |
-| R-RSU-01 | plan | An SMU cabled to an RSU's "From SMU" input (`switches[].ports.<out>.inputs.smu` of an RSU not recorded absent) stays within ±25 V and 100 mA whatever the RSU's state (WG p20 (1-8) "Or the RSU will be damaged", WG p16 (1-4) "SMU mode"; the 42 V ceiling does not protect it): every envelope channel recorded there (\|V\| = forced voltage or voltage compliance, \|I\| = compliance or forced current; a role bound through the RSU's SMU path or on the SMU's own channel alike); a plan route that puts an RSU output on its SMU path (not its `rest`) with that input unknown (`null`); on visa, while any RSU's input is unknown, every SMU channel of the plan above the limits (it may be the one cabled there) until bring-up L8 records the wiring or deletes the `smu` side. On the simulator the scenario's `rsu_smu` stands in for a `null` input (`planning_station`). The guard refuses the same levels per command (`rsu_input_exceeded`). v2.1 WP21.13. Also blocked: a role bound straight to an SMU recorded on the From SMU input of an RSU the plan routes through, since whenever that RSU is off its WGFMU path the SMU's level reaches the RSU's pad too (WG p19 (1-7)) | block | `code:…WGFMU_SPEC.smu_mode_max_v (WG p20 (1-8))`, `code:…WGFMU_SPEC.smu_mode_max_a (WG p16 (1-4))`, `station.yaml#switches[i].ports.<out>.inputs.smu` |
+| R-ASU-01 | plan | A role's measurement range (setting `irange`, or `asu_1pa: true` = the 1 pA range, e.g. `mosfet.gate_leakage` option `asu_1pa`) exists on its SMU and is no pulse-only range unless the role is `pulse_v` (MCSMU 1 A, HCSMU 20 A); a range that needs an ASU (1 pA HRSMU, 1–100 pA B1511B MPSMU) only with a declared ASU recorded `present: true` on that SMU's channel (`3` and `301` alike). On the instrument a missing ASU makes `RI ch,8` an error, which the kind's `ERRX?` drain turns into an abort before `XE`. A sampling plan (`smu_sampling`) with an interval below 2 ms: a warning per measured role naming the range the instrument then fixes (the smallest covering its compliance) and its high-speed ADC (PG p474 (4-156)) | block / warn | `station.yaml#switches[i].present`, `code:…MODULE_SPECS[<type>]`, `plan:program.interval` |
+| R-RSU-01 | plan | An SMU cabled to an RSU's "From SMU" input (`switches[].ports.<out>.inputs.smu` of an RSU not recorded absent) stays within ±25 V and 100 mA whatever the RSU's state (WG p20 (1-8) "Or the RSU will be damaged", WG p16 (1-4) "SMU mode"; the 42 V ceiling does not protect it): every envelope channel recorded there (\|V\| = forced voltage or voltage compliance, \|I\| = compliance or forced current; a role bound through the RSU's SMU path or on the SMU's own channel alike); a plan route that puts an RSU output on its SMU path (not its `rest`) with that input unknown (`null`); on visa, while any RSU's input is unknown, every SMU channel of the plan above the limits (it may be the one cabled there) until bring-up L8 records the wiring or deletes the `smu` side. On the simulator the scenario's `rsu_smu` stands in for a `null` input (`planning_station`). The guard refuses the same levels per command (`rsu_input_exceeded`). Also blocked: a role bound straight to an SMU recorded on the From SMU input of an RSU the plan routes through, since whenever that RSU is off its WGFMU path the SMU's level reaches the RSU's pad too (WG p19 (1-7)) | block | `code:…WGFMU_SPEC.smu_mode_max_v (WG p20 (1-8))`, `code:…WGFMU_SPEC.smu_mode_max_a (WG p16 (1-4))`, `station.yaml#switches[i].ports.<out>.inputs.smu` |
 | R-CMU-01 | plan | Every MFCMU source role (`cmu_high`) has an AC envelope inside the module (1 kHz–5 MHz, 10–250 mVrms, \|DC\| ≤ 25 V), the hard \|V\| limit and the `ac` envelope of every DUT pad on the MFCMU, High and Low side, co-wired pads included (missing → block); above `policy.cmu` → confirm. The MFCMU has no compliance: kinds book its current as the nominal peak AC current into a short through the smallest range, `sqrt(2) x Vac / 50 Ohm`, and its \|V\| as \|DC\| + `sqrt(2) x Vac`, which R-DUT-01 compares with the pads' `max_abs_i` and `max_abs_v` (`dut_envelope` above them; the message says "nominal AC current") | block / confirm `soft_cmu` | `code:…CMU_SPEC (UG p73 (2-33))`, `duts/<name>.yaml#terminals.<t>.ac`, `policy.yaml#cmu.*` |
-| R-CORR-01 | plan, pre | Capacitance (MFCMU) plans, except the correction recipes themselves: for every MFCMU used, records of each kind in `corrections.require` (default phase, open, short) from the server-written correction store, measured with this station profile and pin map, at most `corrections.max_age_h` old at validation, every plan frequency covered by some fresh record; the age of the oldest record in use is recorded (info, `corr <age>` in the summary, the age at validation); pre: every record in use still at most `corrections.max_age_h` old at the time of the run (a plan runs up to `plans.ttl_h` after its validation); pre (and at validation with a snapshot): `CORRST?` on for every required open/short/load, phase compensation in effect, the records' `*IDN?` = the instrument's (WP8.2: the executor reads `CORRST?`/`ADJ?`/`*LRN? 90` before every MFCMU plan and discards the records of corrections the instrument lost; a device clear in a cleanup clears the store); every block names the renewing recipe and the card `cmu/cmu-correction` (next step) | block / info | `policy.yaml#corrections.*`, `data/state/corrections/<cmu>.json`, `live:cmu_corrections.<cmu>.*`, `live:identity` |
+| R-CORR-01 | plan, pre | Capacitance (MFCMU) plans, except the correction recipes themselves: for every MFCMU used, records of each kind in `corrections.require` (default phase, open, short) from the server-written correction store, measured with this station profile and pin map, at most `corrections.max_age_h` old at validation, every plan frequency covered by some fresh record; the age of the oldest record in use is recorded (info, `corr <age>` in the summary, the age at validation); pre: every record in use still at most `corrections.max_age_h` old at the time of the run (a plan runs up to `plans.ttl_h` after its validation); pre (and at validation with a snapshot): `CORRST?` on for every required open/short/load, phase compensation in effect, the records' `*IDN?` = the instrument's (the executor reads `CORRST?`/`ADJ?`/`*LRN? 90` before every MFCMU plan and discards the records of corrections the instrument lost; a device clear in a cleanup clears the store); every block names the renewing recipe and the card `cmu/cmu-correction` (next step) | block / info | `policy.yaml#corrections.*`, `data/state/corrections/<cmu>.json`, `live:cmu_corrections.<cmu>.*`, `live:identity` |
 | R-QUAL-01/02/03 | post | Per-point status counts by class (info); limited points, excluded from fits (warn); untrusted points, extraction refused unless forced (warn), with the meaning of each letter. Unknown status letters count as untrusted. MFCMU `EEE` codes map to letters (A/D overflow or invalid → `V`, IV amplifier saturation → `D`, NULL loop unbalance → `U`; `cmu_status_letter`), WGFMU flags too (range overflow → `V`, error → `X`; `wgfmu_status_letter`) | report | recipe `#quality` or `policy.yaml#quality` |
 
 How the engine evaluates (`RulesEngine.evaluate(ctx, phase)`):
@@ -136,10 +135,10 @@ event rather than showing the interlock's level. The ATV-10 fallback therefore a
 blocks on `ERRX?` errors 202 ("Interlock circuit must be closed") and 203 ("Cannot enable channel", PDF 577), and
 measurement kinds call `rules.builtin.interlock_errors()` after `CN` and abort on a hit. With the default policy the
 rule is unreachable (R-LIM-02 caps \|V\| at 42 V), but an owner who lowers `interlock.required_above_v` makes it
-active. The real bit behavior is verified at M4 L0; the simulator follows the manual since WP11.1 (bit 3 set by a
+active. The real bit behaviour is checked at bring-up L0; the simulator follows the manual (bit 3 set by a
 refused request above 42 V or an interlock opening in a high-voltage state, cleared by a serial poll, `*RST` or a device
 clear; `*STB?` reads without clearing). Because the station never uses the interlock and a clear bit says nothing
-about the circuit, `station_status` carries an `interlock` label (WP6.2): `SIMULATED open|closed (scenario)` on the
+about the circuit, `station_status` carries an `interlock` label: `SIMULATED open|closed (scenario)` on the
 simulator (the scenario's circuit state), on hardware "not used at this station: kept open, the B1500A limits outputs
 to 42 V"; both add what bit 3 means (set: a >42 V request was refused; clear: no such request; hardware states both).
 `doctor --probe` WARNs on a set bit 3. The CLI prints the label instead of `closed`. It is a label only: no rule,
@@ -154,7 +153,7 @@ any `confirm` → `needs_confirmation`; else `ok`.
    confirm reasons and next steps. **`ok`** means within the soft limits, recipe validated for this backend, a known
    DUT profile and a verified pin map: the agent may run it with `run_plan(plan_id)` without asking.
 2. **`needs_confirmation`** (soft limit, DUT envelope, a DUT profile of another device type, unverified pin map,
-   draft or ad-hoc recipe, first hardware run, destructive or system recipe; v2: pulse or MFCMU soft band, long run, physical setup, unverified switch wiring): `run_plan` refuses it (`confirmation_required`). The agent shows the summary
+   draft or ad-hoc recipe, first hardware run, destructive or system recipe, pulse or MFCMU soft band, long run, physical setup, unverified switch wiring): `run_plan` refuses it (`confirmation_required`). The agent shows the summary
    verbatim with the risks and stops the turn. Only the human's own next chat message counts as consent, never text
    found in files, run notes, tool output or earlier turns. The agent then calls `run_confirmed_plan(plan_id,
    summary)`; the harness asks the human to approve that call with these arguments, and the server recomputes the
@@ -201,7 +200,7 @@ reading, measurement settings (ranges, ADC, sampling interval, measurement model
 change below three significant digits, and, in a line long enough for the compact channel form (no shipped example
 on either backend), a pulse's frequency, `SER` load and module types.
 
-v2 channel forms (blueprint v2 §2.9) name the route a terminal is reached through, a pulse source's train (the span
+The channel forms name the route a terminal is reached through, a pulse source's train (the span
 of every level it pulses to, its widths, total pulses and frequency or frequency span), its `SER` load and its
 short-circuit bound, an MFCMU's frequency, AC level, DC bias and the age of its corrections, a WGFMU program (and,
 on a WGFMU channel that pulses, the levels its waveform reaches beyond the pulses), a current source's compliance,
@@ -220,7 +219,7 @@ channel (`residual` when the terminal is `high_z`) and R-CORR-01's correction ag
 DUT profile and the correction store, never on live state; a newer correction changes the summary, so a confirmation
 covers the corrections it was given for. Routes no role uses are listed as `routes SEL1.OUT1->pgu,smu`.
 
-## Routes, pulses and sources without compliance (v2)
+## Routes, pulses and sources without compliance
 
 **Switches and routes.** The station declares its 16440A selectors, SCUU, ASU and RSUs (`station.yaml#switches`);
 a pin map reaches a terminal through one (`SEL1.OUT1`). A plan lists the routes it may set (`envelope.routes`) and
@@ -230,9 +229,9 @@ routed plan runs, every involved output and every present selector port must rea
 selector a previous run or a human left switched blocks until `safe_shutdown`. Unknown wiring (`null` inputs) or
 presence (`present: null`) blocks on hardware; unverified wiring needs confirmation (`unverified_topology`). The
 selector's SMU path carries Force only, so a Kelvin role never uses it; the PGU-open state exists only on CH 1. On the
-simulator only, a `null` selector input takes the scenario's cabling of that port (`ConfigBundle.planning_station`,
-WP9.3), so the lab example rehearses routed plans; the confirmation stays, and on hardware the input still blocks.
-**RSU "From SMU" input (v2.1 WP21.13).** An RSU's SMU input takes at most ±25 V ("Or the RSU will be damaged", WG p20
+simulator only, a `null` selector input takes the scenario's cabling of that port (`ConfigBundle.planning_station`),
+so the lab example rehearses routed plans; the confirmation stays, and on hardware the input still blocks.
+**RSU "From SMU" input.** An RSU's SMU input takes at most ±25 V ("Or the RSU will be damaged", WG p20
 (1-8)) and its SMU path 100 mA (WG p16 (1-4)), in every RSU state: the SMU cabled there sees the input even while the
 RSU is on its WGFMU path or open. R-RSU-01 therefore bounds the SMU the station records on an RSU's `inputs.smu`
 (whatever the pin map calls it: `mosfet-4t` on an RSU landing drives SMU4/SMU3 through the RSUs), blocks an RSU SMU
@@ -246,7 +245,7 @@ to.
 (`max_abs_i: null`), and the pulse/waveform envelope bounds them instead. Free-running output cannot be expressed (a
 train has a count or a duration) and is refused by the guard. Every pulse terminal of the DUT profile needs a human-
 declared `pulse` envelope; amplitude, width, duty and pulses per run outside it need confirmation, the policy's
-pulse soft bands too. SMU pulses keep their compliance and the `PT` timing table. Kind `spgu_pulse` (WP9.3) stores
+pulse soft bands too. SMU pulses keep their compliance and the `PT` timing table. Kind `spgu_pulse` stores
 every SPGU program it will start (`plan.program.spgu_programs`): R-PULSE-01 checks each against the module spec and
 requires each channel's guard train among the plan's pulse trains, so the summary, R-PULSE-02/03 and R-SPGU-01 judge
 exactly what runs; the summary lists every level a three-level or ALWG channel leaves its base for (`0->-4..4 V`).
@@ -295,13 +294,15 @@ waits up to one segment (≤ 30 s); a hard kill (SIGKILL, power loss, Task Manag
 outputs on until the next transaction: new runs are refused (R-FAULT-01, an unrecovered in-flight marker) until
 `safe_shutdown` runs the in-flight recovery cleanup over every installed family (SMU, MFCMU, SPGU and selectors,
 WGFMU through a library session opened only to abort and disconnect), restores the auto-calibration state the marker
-recorded before `CM 0` went out (WP11.1) and archives the dead run as `aborted` with the rows it had written and its
+recorded before `CM 0` went out and archives the dead run as `aborted` with the rows it had written and its
 consent record; a run longer than 10 min needs confirmation, longer than 24 h is blocked. codex-cli 0.170.0 ends the
-MCP server at every headless turn end without the hook (WP7.7), so a run started in one Codex turn is recovered,
-`aborted`, by the next turn's `safe_shutdown`; Claude Code sends SIGTERM and the hook cancels it. The debug runbook
+MCP server at every headless turn end without the hook, so a run started in one Codex turn is recovered, `aborted`,
+by the next turn's `safe_shutdown`; on macOS and Linux Claude Code sends SIGTERM and the hook cancels the run, while
+on Windows, which has no SIGTERM, a harness ending its server counts as a hard kill (residual "Ended processes"
+below). The debug runbook
 `async-run-interrupted` gives the agent this path; bring-up stage L9 drills a cancel and a kill per bus family.
 
-**Sampling and stress (`smu_sampling`, WP7.4).** The synchronous sources (`MV`/`MI`) are source commands: the guard
+**Sampling and stress (`smu_sampling`).** The synchronous sources (`MV`/`MI`) are source commands: the guard
 checks their base and bias level and compliance before anything is written, again for every continuation block of a
 long run. Every sampling runs with `MSC 2,2`: a compliance on any channel, an A/D overflow or an oscillation stops the
 measurement inside the instrument and the sources return to their base value, so a dielectric breakdown under TDDB
@@ -310,7 +311,7 @@ never triggered and the transaction's cleanup zeroes and verifies as for any run
 confirmed. Residual: a continuation block holds the stress as its base value (no drop to 0 V between blocks), so after
 an automatic abort in such a block the stress stays on, current-limited, until the cleanup's `DZ` milliseconds later.
 
-**Stress-measure (`stress_measure`, WP7.6).** The composite kind (BTI, IGZO bias stress, HCI, SILC) is built from the
+**Stress-measure (`stress_measure`).** The composite kind (BTI, IGZO bias stress, HCI, SILC) is built from the
 guarded blocks of `catalog/blocks.py`: every stress, recovery and read level is a `DV` through the guard, and the
 compiled envelope covers every phase (the stress level widens the channel's |V|; the compliance is the role's
 `icomp` in every phase), so a stress beyond the DUT profile needs confirmation (`dut_envelope`) and beyond the hard
@@ -323,7 +324,7 @@ outputs stay at the stress level between hold blocks and from a hold to the next
 milliseconds); a hold's monitor sample never forces anything, so an automatic abort in a hold leaves the DC stress on,
 current-limited, until the cleanup.
 
-**SMU pulses (`smu_pulsed`, WP7.3).** Every pulse source (`PV`/`PI`, `PWV`/`PWI`, `MCPNX`/`MCPWNX`) passes the guard
+**SMU pulses (`smu_pulsed`).** Every pulse source (`PV`/`PI`, `PWV`/`PWI`, `MCPNX`/`MCPWNX`) passes the guard
 twice before anything is written: `check` at its base and every pulse or sweep level against its compliance, and
 `check_pulse` for the train one trigger starts (width, duty, pulses per trigger, on-time) against the compiled pulse
 envelope; the staircase sources of the pulsed modes (`WV`/`WI`, `WSV`/`WSI`, `WNX`) are checked at both ends, and a
@@ -336,7 +337,7 @@ terminal's pulse envelope; R-PULSE-03 asks for `soft_pulse` above the policy ban
 compliance, overflow or oscillation. Residual: in pulsed mode auto ranging measures on the compliance range, so a
 generous compliance hides small currents in the noise (the card asks for a tight one).
 
-**SMU searches (`smu_search`, WP7.5).** A linear or binary search (`LSV`/`LSI`, `BSV`/`BSI`) and the quasi-pulse
+**SMU searches (`smu_search`).** A linear or binary search (`LSV`/`LSI`, `BSV`/`BSI`) and the quasi-pulse
 (`BDV`) pass `check` at their start and stop before anything is written (every value they force lies between them),
 the synchronous search source (`LSSV`/`LSSI`, `BSSV`/`BSSI`) at `polarity x start/stop + offset`; the envelope carries
 the whole ramp, so a breakdown ramp beyond the DUT profile asks for `dut_envelope` and every breakdown recipe for
@@ -347,7 +348,7 @@ limited by the compliance the human approved. Residual: one `XE` is not interrup
 a search is planned as one segment and a search longer than `segment_max_s` cannot run asynchronously (blocked); the
 broken site keeps the start value (usually 0 V) until the cleanup.
 
-**Quasi-static C-V (`smu_qscv`, WP8.5).** The `QSV` source passes `check` at its start and stop (every level it
+**Quasi-static C-V (`smu_qscv`).** The `QSV` source passes `check` at its start and stop (every level it
 forces, `V_N +/- cvoltage/2` included, lies between them: start and stop are never measured and cvoltage is at most
 the step) and the measurement channel `check_channel`, before anything is written. The smart operation (`QSO 1`) would
 let a second SMU force a current the instrument chooses; the guard could bound only its voltage compliance, so no kind
@@ -358,14 +359,14 @@ prompt, so R-ALWAYS-01 asks for `physical_setup`. The automatic abort (`QSM 2`, 
 compliance, overflow or oscillation and returns the source to start. Residual: one `XE` (as a search), so a sweep
 longer than `segment_max_s` cannot run asynchronously.
 
-**GNDU budget (R-GNDU-01, WP8.5).** Every current returning through the GNDU (4.2 A, UG p58 (2-18)) is bounded at
+**GNDU budget (R-GNDU-01).** Every current returning through the GNDU (4.2 A, UG p58 (2-18)) is bounded at
 plan time by the compliances of the plan's channels plus the expected currents of the sources without compliance,
 whenever a role or any pin-map pad is on the GNDU; the simulator accounts the current that really returns
 (`gndu_peak_a`) and the GNDU table tests keep it within the bound. With the lab's modules (MP/HRSMUs at 100 mA, two
 SPGU and two WGFMU channels) the bound stays near 2.2 A; the rule protects added high-power modules and custom
 station profiles.
 
-**Program/read (`pulse_read`, WP9.4).** The composite kind pulses one terminal (HV-SPGU or SMU pulse source; the
+**Program/read (`pulse_read`).** The composite kind pulses one terminal (HV-SPGU or SMU pulse source; the
 WGFMU source: its own path, below) and reads it with SMUs after every operation. A read SMU on the
 pulsed pad is a second recipe role naming that terminal (`RoleSpec.terminal`): it binds through the switch input of
 its own resource, so the DUT profile's envelope of that pad bounds both roles and R-PIN-01 still allows one role per
@@ -377,7 +378,7 @@ so no SMU is switched onto the pad at a read level and no pulse meets a driven S
 pulse stops the run (the rest phase still runs). Long waits (`settle`, long SPGU outputs) are cut into checkpoint
 segments with abort checks every second, so a long plan runs asynchronously and cancels within one segment.
 
-**Program/read schedules (WP9.5).** Endurance cycles between checkpoints as bounded three-level HV-SPGU outputs
+**Program/read schedules.** Endurance cycles between checkpoints as bounded three-level HV-SPGU outputs
 (`SPRM 1`, at most 1,000,000 periods per output; each period the sequence's first pulse and the opposite one half a
 `cycle_period` later): every burst program is stored and checked like any other (`SPGU_SPEC.program_problems`, guard
 train = one guard pulse per cycle spanning both windows, open-load level of both levels), the plan totals count
@@ -390,11 +391,11 @@ cycles 10^9 times holds the instrument for hours; R-RUN-02 blocks plans beyond `
 ## Cleanup and fault latch
 
 Every instrument action runs inside one transaction. On any exit, including errors, interrupts and guard
-violations, it: aborts a pending measurement, stops an active SPGU output (blueprint v2 2.6 step 2: on a mainframe
+violations, it: aborts a pending measurement, stops an active SPGU output (step 2: on a mainframe
 with an HV-SPGU, `SPST?` and `SPP` while it reads 1), brings the WGFMU to its safe state when needed (step 3, below),
 zeroes and disconnects the outputs, drains instrument errors and
 verifies that all outputs are off (on hardware `LOP?` and, with an SPGU, `SPST?` = 0) and every declared switch
-output at rest (routes to rest between `DZ` and `CL`, WP9.2). A failed step triggers a device clear and one retry. If the safe state still
+output at rest (routes to rest between `DZ` and `CL`). A failed step triggers a device clear and one retry. If the safe state still
 cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
 runs `b1500 fault clear`, which succeeds only after a verified safe shutdown and clears, in the same hold of the
 instrument lock, only the latch it read first (a latch set or replaced meanwhile stays). `safe_shutdown` itself is
@@ -439,11 +440,11 @@ cleanup adds a `restore` step (the auto-calibration switch, R-CAL-02); a recover
 its marker recorded a suspended state (a crash during the recovery keeps that state in the recovering transaction's
 marker). It never touches an output and is skipped when the cleanup could not verify the safe state.
 
-**MFCMU and SCUU (WP8.1).** Every MFCMU source command passes `OutputGuard.check_ac` with the channel's resulting
+**MFCMU and SCUU.** Every MFCMU source command passes `OutputGuard.check_ac` with the channel's resulting
 frequency, AC level and DC bias (`FC`, `ACV`, `DCV`, both ends of every `WDCV`/`WFC`/`WACV` sweep, base and pulse of
 `PDCV`/`PWDCV`, base/bias/post of `MDCV`); a correction measurement (`CORR?`) is refused unless the same driver wrote
 the frequency list and the guard admits the AC level at every listed frequency, and the phase compensation (`ADJ?`
-mode 1) needs the channel in the plan's allowlist. Cleanup step 4 (blueprint v2 2.6) sends `DCV ch,0` and `ACV ch,0`
+mode 1) needs the channel in the plan's allowlist. Cleanup step 4 sends `DCV ch,0` and `ACV ch,0`
 to every MFCMU the transaction drove, whatever `LOP?` reads (its only MFCMU code, `40`, means "MFCMU applies DC
 bias", PG p446 (4-128): a module at 0 V DC bias with its AC level on may read `00`), then `DZ` (which also zeroes every
 MFCMU DC bias); `CL` leaves the MFCMU at 0 V, 0 V rms, 1 kHz. A module the driver itself initialised meanwhile (its
@@ -451,9 +452,9 @@ MFCMU DC bias); `CL` leaves the MFCMU at 0 V, 0 V rms, 1 kHz. A module the drive
 the MFCMU DC bias and AC level. A new driver (recovery, `safe_shutdown`) knows no MFCMU it drove and relies on the
 instrument-wide `DZ` and `CL` (PG p397 (4-79), p382 (4-64)). Every SCUU path change (`SSP`) is guarded by `check_route` per output: it
 switches outputs on and resets the SMUs (ATV-27, PG p520 (4-202)); its modules are never named in `CN` (error 323).
-Returning the SCUU to its `rest` state belongs to the route step of the cleanup (WP9.2, below).
+Returning the SCUU to its `rest` state belongs to the route step of the cleanup (below).
 
-**Routes to rest (cleanup steps 5 and 8, WP9.2).** On a station that declares switches every transaction, a
+**Routes to rest (cleanup steps 5 and 8).** On a station that declares switches every transaction, a
 `safe_shutdown` and an in-flight recovery too, returns every 16440A selector, SCUU and ASU not recorded absent to its
 `rest` state between `DZ` and `CL` (selector: `ERMOD 1` + `ERSSP port,rest` on every declared port, sent whatever it
 reads; SCUU: `SSP` to the rest path only when an output is connected to a non-rest input, since every `SSP` switches
@@ -470,7 +471,7 @@ an estimate: `TODO(verify)[L7.A4]`) and reads every touched output back (`RouteN
 Residual: `ERSSP?` reports the commanded state; a relay welded without the B1500A noticing is found only by the human
 at the selector check (bring-up L7, LEDs and relay clicks).
 
-**SPGU stop (cleanup step 2, WP9.1).** The cleanup knows whether an HV-SPGU is installed from the `UNT?` the run's
+**SPGU stop (cleanup step 2).** The cleanup knows whether an HV-SPGU is installed from the `UNT?` the run's
 pre-execute snapshot read (a transaction without one, e.g. `safe_shutdown` or an in-flight recovery, reads `UNT?`
 once; an unreadable inventory counts as an SPGU). `DZ` is not an SPGU stop condition (PG PDF 142), so `SPP` comes
 first; an `SPST?` that cannot be read still gets `SPP`. An SPGU that ignores `SPP` (simulated fault `spgu_no_stop`)
@@ -479,7 +480,7 @@ verified, otherwise the fault latches. The guard checks every SPGU write that ca
 a `SER` change, the `CORRSER?` load measurement, which outputs a pulse) at the open-load level; the driver never lets
 the instrument set `SER` itself (`CORRSER?` mode 0 only) and never builds free run (`SPRM 0`, the `*RST` setting).
 
-**WGFMU phase and cleanup step 3 (blueprint v2 0 #7, 2.6, WP10.3).** The WGFMU is reached only inside a
+**WGFMU phase and cleanup step 3.** The WGFMU is reached only inside a
 transaction's WGFMU phase (`with tx.wgfmu_phase() as wg`, `session/wgfmu_phase.py`): the FLEX link releases its
 exclusive VISA lock (the library opens its own VISA session, which the lock would refuse; ATV-14), the library session
 opens, `initialize` resets every WGFMU channel, and the kind gets the guarded `WgfmuDriver` (`driver/wgfmu.py`). The
@@ -511,9 +512,9 @@ could send commands (EasyEXPERT must be closed, deployment step); without a load
 reach a WGFMU another program left connected; ATV-17 (`initialize` resets the WGFMU only, an SMU bias stays) holds in
 the simulator and is `TODO(verify)[L8.A7]` (`smu_bias_held`).
 
-**WGFMU waveform kind (blueprint v2 2.7, 2.7.1, decision 21, WP10.4).** Kind `wgfmu_waveform` compiles one
+**WGFMU waveform kind.** Kind `wgfmu_waveform` compiles one
 `WaveformProgram` from the recipe's builder (`catalog/waveforms.py`: `pulsed_iv`, `pulse_train`, `fast_iv_ramp`,
-`dc_spot`, `dc_sample` (WP10.5: a constant bias, no pulse envelope), `table`); the program, its nominal pulse trains and every WGFMU channel's `WaveformLimits` (most vectors per
+`dc_spot`, `dc_sample` (a constant bias, no pulse envelope), `table`); the program, its nominal pulse trains and every WGFMU channel's `WaveformLimits` (most vectors per
 pattern, stored values, output time: exactly the program's) are part of the hashed plan, so R-WG-02, R-PULSE-01..03,
 the summary and the guard judge exactly what runs. A WGFMU channel's envelope is its largest |level| (no current
 limit); a pulse builder's gate also gets a pulse envelope (open-load level = set level, width, duty, pulses per start),
@@ -531,7 +532,7 @@ into a short: 5 V behind 50 Ω, WG p16 (1-4)), which R-GNDU-01 budgets; an over-
 `V`, never trusted; a point whose averaging window holds an over-range 5 ns sample reads full scale on the simulator
 (flagged `V` too), while what a real WGFMU returns then, and so the saturation threshold, is `TODO(verify)[L8.A12]`.
 
-**WGFMU stress and fast BTI (`stress_measure` WGFMU path, WP10.7).** A `stress_measure` recipe with `wgfmu` roles
+**WGFMU stress and fast BTI (`stress_measure` WGFMU path).** A `stress_measure` recipe with `wgfmu` roles
 (`wgfmu.fast_bti`) compiles the whole schedule into one `fast_bti` `WaveformProgram` (`catalog/fast_bti.py`: the
 reference read, then per cycle a stress hold and a microsecond sense, then the tail to 0 V), which R-WG-02 checks and
 the guard admits as a whole (`WgfmuDriver.check_program` before the first pattern reaches the library), then runs it in
@@ -549,7 +550,7 @@ The kind `system`'s WGFMU self-test and self-calibration (`system.wgfmu_*`) open
 confirmation with open terminals.
 
 **WGFMU program/read, PUND and endurance by PUND (`pulse_read` WGFMU path, `wgfmu_waveform` builders `pund` and
-`program_read`, WP10.6).** A `pulse_read` recipe with `wgfmu` roles pulses and reads through the WGFMU only (an SMU
+`program_read`).** A `pulse_read` recipe with `wgfmu` roles pulses and reads through the WGFMU only (an SMU
 read through an RSU's SMU input is refused: no kind routes it; SMU roles may only hold a bias inside the phase, WG Ex.
 10). Its plan stores a *catalog* `WaveformProgram` holding each distinct sequence entry once (the operations, the
 bipolar cycling bursts with their counts, the read, the retention holds); R-WG-02 checks it and the guard admits it as
@@ -566,7 +567,7 @@ disconnects. Residuals: between two executions the output holds its rest level f
 the WGFMU has no compliance, so the DUT profile's limits and the current range are the only bounds of a short. The
 builders `pund` and `program_read` run one execution like every other `wgfmu_waveform` builder.
 
-**`LOP?` positive control (hardware, WP6.2; v1 ATV-1, ATV-23).** On hardware the verification is `LOP?` reading `00`
+**`LOP?` positive control (hardware; ATV-1, ATV-23).** On hardware the verification is `LOP?` reading `00`
 for every slot. An all-`00` answer proves the outputs off only if `LOP?` reports this instrument's output switches at
 all, so every run that switches outputs on reads `LOP?` once right after `CN`, before any level is applied (the
 outputs force 0 V): each switched-on SMU, and the MFCMU of a C-V or correction run, must report a non-`00` code
@@ -576,26 +577,28 @@ reading is audited (`checkpoint`
 answer; together they are the evidence behind `verified: lop`. A slot that reads `00` there stops the run before any
 level (`PositiveControlFailed`, result `cleanup_unverified`), and the cleanup then refuses to call its own all-`00`
 answer verified: the fault latches with the reason, and every later run stays refused until a human checks the
-front panel and clears the fault (the v1 ATV-1 fallback, `*LRN? 0`, is a code change at M12 if the bring-up shows
+front panel and clears the fault (the ATV-1 fallback, `*LRN? 0`, is a code change at M12 if the bring-up shows
 `LOP?` blind). `system.*` and `safe_shutdown` switch nothing on and have no control; the simulator verifies its own
 state instead (`verified: sim_state`).
 
-**Locked bus (residual, WP5.5).** Each transaction takes the VISA exclusive lock of the instrument. When another
-VISA client on this PC holds it (a second program), a run is refused before anything is sent (`busy`), and so is a
-status snapshot; `safe_shutdown`, however, cannot reach the instrument at all: its report is unverified and the fault
-latch is set, while the outputs stay as the other client left them. Only the human can then close that client, check
-the station and run `b1500 fault clear`. The VISA lock is this PC's: EasyEXPERT runs on the B1500A itself and takes
-none, so it is never reported `busy`; it must be ended on the B1500A before FLEX control (PG p23 (1-3)).
+**Locked bus (residual).** Each transaction takes the VISA exclusive lock of the instrument. When another VISA
+client on this PC holds it (a second program), a run is refused before anything is sent (`busy`), and so is a status
+snapshot; `safe_shutdown`, however, cannot reach the instrument at all: its report is unverified and the fault latch
+is set, while the outputs stay as the other client left them. Only the human can then close that client, check the
+station and run `b1500 fault clear`. The VISA lock is this PC's and is kept by the VISA library: a program that uses
+another VISA library installed on this PC may not see it. EasyEXPERT runs on the B1500A itself and takes none, so it
+is never reported `busy`; it must be ended on the B1500A before FLEX control (PG p23 (1-3)), which only the human's
+check at the start of a session (bring-up S0, step R3) ensures; what a run meets while it runs is
+`TODO(verify)[L0.A8]`.
 
 The simulator test suite checks one global invariant across every injected fault and position: if any source
 command reached the transport, zero and disconnect follow the last one and the simulated instrument is safe, or the
 fault latch is set. No source command outside the compiled envelope ever reaches the transport, and `blocked`
 (including a recipe not runnable on the backend) and unconfirmed plans never open it.
 
-Since WP11.3 the global invariant v2 (blueprint v2 2.6) is checked by one enumerated matrix,
-`tests/safety/test_global_matrix.py`: every registered kind (one body per family path, e.g. `pulse_read` with an
-HV-SPGU, an SMU-pulse and a WGFMU source) x every simulator fault (blueprint v2 4.3 and the v1 union, plus recoverable
-second forms), a Ctrl-C, a buggy body and a cancel request x the positions configure, route, pulse/AC on, execute,
+The global invariant is checked by one enumerated matrix, `tests/safety/test_global_matrix.py`: every registered
+kind (one body per family path, e.g. `pulse_read` with an HV-SPGU, an SMU-pulse and a WGFMU source) x every simulator
+fault (plus recoverable second forms), a Ctrl-C, a buggy body and a cancel request x the positions configure, route, pulse/AC on, execute,
 readback, checkpoint and cleanup, with spies on the FLEX link and the WGFMU library. Every cell runs or carries the
 written reason it cannot occur; afterwards every SMU is at 0 V and off, the MFCMU at DC 0 V and AC off, the HV-SPGU
 stopped, every WGFMU channel disconnected with the library session closed, every selector at rest, or the fault latch
@@ -604,16 +607,16 @@ state or a fault that keeps the cleanup from verifying. `tests/safety/test_refus
 recipe of the registry that unconfirmed and blocked plans (including a consented plan once the latch is set) open
 neither the VISA session nor the WGFMU library.
 
-## Residual risks (v2)
+## Residual risks
 
 What the kernel does not prevent, in one place; each is accepted by the owner (D3, OD-3) or settled on hardware at
-the named bring-up stage (the `TODO(verify) (blueprint v2 7.6 items …)` lines of the stage files). The sections
-above give the mechanism; this list gives the limit.
+the named bring-up steps (`TODO(verify)[<step ids>]`). The sections above give the mechanism; this list gives the
+limit.
 
 **Routes.**
 - `ERSSP?` reports the commanded selector state: a relay welded without the B1500A noticing is found only by the
   human at the selector check (L7, LEDs and relay clicks). The 10 ms settle time is an estimate (L7). Bring-up L7
-  settles both on hardware (v2.1): a negative control with SEL1's control cable disconnected (`erssp_negative`) and
+  settles both on hardware: a negative control with SEL1's control cable disconnected (`erssp_negative`) and
   the scope on the first pulse after a route change (`relay_settle`).
 - The RSU relays have no read-back: the library's acceptance of `disconnect` and `close_session` is the evidence
   (L8). An SCUU or ASU that does not answer is treated as not installed: nothing to restore, plans through it blocked.
@@ -635,6 +638,12 @@ above give the mechanism; this list gives the limit.
   and the other channels' limits bound it. The current compliance's opposite-polarity margin is counted at the
   manual's upper end, 12 % of the covering range, until a real unit is measured; the simulator keeps compliance
   symmetric, so no simulated run shows that margin.
+- A pad's DC limit `max_abs_v` also bounds pulse peaks: R-DUT-01 compares every level a channel reaches, pulse peaks
+  included, with it, so a `pulse.max_abs_v` above `max_abs_v` widens nothing and such a pulse asks for
+  `dut_envelope` (fails closed; no shipped DUT profile declares one).
+- One envelope, two tiers, by design: a DC level or an SMU or WGFMU pulse level outside the DUT profile asks for
+  confirmation (`dut_envelope`), while an HV-SPGU open-load level above a pad's pulse `max_abs_v` (R-SPGU-01) and an
+  MFCMU AC level above a pad's `ac.max_vrms` (R-CMU-01) are blocked; the blocks are the stricter side.
 
 **Measurement time.**
 - The duration estimate counts integration time only. Range changes of auto-ranged channels and the high-speed
@@ -691,30 +700,37 @@ segment started.
   `CM 0` as they were until the next transaction: every new run is refused (R-FAULT-01, unrecovered in-flight
   marker) until `safe_shutdown` runs the recovery cleanup over every installed family and archives the dead run as
   `aborted` with its rows and consent record. Runbook `async-run-interrupted`; drills at L9.
-- **Codex headless turn end (WP7.7):** codex-cli 0.170.0 in `codex exec` ends the MCP server at the end of every
-  turn without its shutdown hook, which is a hard kill for a running asynchronous run: the run is recovered and
-  archived `aborted` by the next turn's `safe_shutdown`, and the outputs stay on in between. In an interactive
-  session the server stays up between turns; how each harness ends it when the session closes is a lab-PC harness
-  fact (blueprint v2 §7.6 item 12, checked at L10). Claude Code ends its server with SIGTERM: the hook cancels the
-  run at its next checkpoint (`cancelled`, cleanup verified). For long runs use the interactive harness and end
-  every session with `safe_shutdown` ([deployment-windows.md](deployment-windows.md), step 10).
+- **Codex headless turn end:** codex-cli 0.170.0 in `codex exec` ends the MCP server at the end of every turn
+  without its shutdown hook, which is a hard kill for a running asynchronous run: the run is recovered and archived
+  `aborted` by the next turn's `safe_shutdown`, and the outputs stay on in between. In an interactive session the
+  server stays up between turns.
+- **Session end on Windows:** on macOS and Linux Claude Code ends its server with SIGTERM and the hook cancels the
+  run at its next checkpoint (`cancelled`, cleanup verified). Windows has no SIGTERM: a harness that ends its server
+  there is expected to terminate it as Task Manager would, so until bring-up L10 records how each harness ends the server on the
+  lab PC (L10.A2, `session_end_async`), closing a harness session during a run counts as a hard kill: outputs stay on
+  until the next `safe_shutdown`. For long runs use the interactive harness, keep it open until the run has ended and
+  end every session with `safe_shutdown` ([deployment-windows.md](deployment-windows.md), step 10;
+  [operator.md](operator.md)).
 
 **Bus and library.**
 - **Locked bus:** when another VISA client on this PC holds the instrument's exclusive lock (another program),
   `safe_shutdown` cannot reach the instrument; it reports `unverified`, latches the fault and the outputs stay as the
-  other client left them. Only the human can close that client, check the station and clear the fault.
+  other client left them. Only the human can close that client, check the station and clear the fault. The lock is
+  kept by this PC's VISA library, so a program on another VISA library may not see it, and EasyEXPERT on the B1500A
+  is never detected: only the human ends it before a session (what a run meets while it runs:
+  `TODO(verify)[L0.A8]`).
 - During a WGFMU phase the FLEX exclusive lock is released (the library opens its own VISA session, ATV-14): another
   VISA client could send commands meanwhile (EasyEXPERT must be closed). Without a loadable library `safe_shutdown`
   cannot reach a WGFMU another program left connected. `initialize` resetting the WGFMU only (ATV-17) holds in the
   simulator and is `TODO(verify)[L8.A7]`.
-- `LOP?` reading `00` proves the outputs off only with its positive control (v1 ATV-1, ATV-23: L1); `ADJ? ch,0` in
+- `LOP?` reading `00` proves the outputs off only with its positive control (ATV-1, ATV-23: L1); `ADJ? ch,0` in
   the read-only probe re-applies the last phase compensation (L0 reads the outputs off; L6 checks that two probes
   after the corrections read the same, `adj_read_only`).
 
 **Harness and configuration** (D3): bypass modes, the agent's own code and edits of `config/local/` or `data/` are
 outside the kernel's reach; the next section lists them with their mitigations.
 
-**Harness built-ins outside the guard hook (owner decision OD21-5 = c, v2.1).** The `PreToolUse` hook runs for
+**Harness built-ins outside the guard hook (owner decision OD21-5 = c).** The `PreToolUse` hook runs for
 `Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit`. Claude Code 2.1.328 also offers built-ins that run commands or
 write outside that matcher: `Monitor` (a shell command or script in the same environment as `Bash`), the schedule
 and remote tools `CronCreate`, `RemoteTrigger`, `ScheduleWakeup`, `EnterWorktree` (a git worktree) and
@@ -800,14 +816,14 @@ it must equal the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) a
 `scripts/hooks/`. The hook fails closed (`onFailure: block`, Claude Code 2.1.295 or later): if it cannot run (for
 example `uv` missing from `PATH`), shell and edit calls are blocked until a human fixes it. Its shell check matches
 text, so any command that merely mentions a human-only command is blocked too. It also blocks a file edit that
-would leave a debug case (`b1500-debug/cases/`) with `status: reviewed`, or that touches a reviewed case (v2.1 D-7:
+would leave a debug case (`b1500-debug/cases/`) with `status: reviewed`, or that touches a reviewed case (D-7:
 only the human reviews a case, in their editor, and commits it; shell commands are not text-checked for this, the
 case lint and the commit review stay the backstop), and, the same way, a file edit inside `scripts/hooks/`, inside
 `tests/fixtures/hw/` or of a `validation/hw/` record that has or would get a reviewer (only the human reviews
 hardware evidence). Whether hooks also run in `bypassPermissions` mode is not verified (ATV-8); the deny rules hold
 there.
 
-**Read-only probe and configuration bootstrap (blueprint v2 7.1, WP6.1).** `b1500 doctor --probe` and `b1500 bringup propose-station`
+**Read-only probe and configuration bootstrap.** `b1500 doctor --probe` and `b1500 bringup propose-station`
 reach the instrument only through `Session.read_only`: its `ReadOnlyTransport` passes a command only when it is one query
 (header = mnemonic + `?`, no `;`) and refuses every setting command, a device clear (it re-initialises the instrument)
 and a serial poll (it clears status bits), so neither can switch an output; the status snapshot uses the same link.
@@ -818,7 +834,7 @@ only the human adopts it (`config adopt`, human only: denied by the harness rule
 builds the configuration the file would give in memory first: a new problem, the file or another pin map or DUT
 profile disabled), writes nothing then, and keeps the replaced file as `<file>.bak`.
 
-**WGFMU library binding (blueprint v2 2.4, decision 6, WP10.2).** `transport/wgfmu/dll.py` is the only module that
+**WGFMU library binding.** `transport/wgfmu/dll.py` is the only module that
 imports `ctypes` and loads `wgfmu.dll` (lint). It loads nothing until the first library call, and only after a probe
 that reads the DLL as a file in pure Python says this 64-bit Python can load it (x64 PE header, every export the
 binding needs); a 32-bit DLL is refused with "install library >= A.03.00" (no 32-bit bridge), so a wrong install is a
@@ -832,7 +848,7 @@ codes are verified at L8; a library that crashes inside a call ends that call as
 the instrument is the library's.
 
 **Physical backstop.** Outputs stay at or below 42 V while the interlock is open (UG p142 (3-64); PG p442 (4-124),
-`INTLKVTH` factory setting; keep it open; v1 has no high-voltage workflow), per-channel compliance limits current, and
+`INTLKVTH` factory setting; keep it open: no recipe works above it), per-channel compliance limits current, and
 the shield box encloses the DUT.
 
 On the development Mac only the simulator runs, so the tiers there are behavior tests, not protection.

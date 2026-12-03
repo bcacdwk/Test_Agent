@@ -2,7 +2,8 @@
 
 Simulator, visa-loop and fake-ABI tests; only `hardware/` reads a B1500A, on the lab PC. A change is checked with
 `uv run b1500 dev gate` (iterate with `--quick`). Design: [architecture](../docs/architecture.md),
-[safety model](../docs/safety-model.md); live harness sessions: [acceptance](../docs/acceptance/README.md).
+[safety model](../docs/safety-model.md); how to change things: [maintainer guide](../docs/maintainer.md); live harness
+sessions: [acceptance](../docs/acceptance/README.md).
 
 | Folder | What it tests |
 |---|---|
@@ -40,7 +41,7 @@ not hardware and not acceptance"`; ruff and the `dev` checks. `--quick`: the fir
 | `plans/` FLEX previews | `integration/test_plan_goldens.py` | `uv run python -m tests.integration.test_plan_goldens --write`, only for an intended FLEX change (say why in the progress log) |
 | `tables/` data tables | `integration/test_data_goldens.py` | `uv run python -m tests.integration.test_data_goldens --write`, same rule |
 | `flex/`: `*.txt` instrument answers, `<group>/*.yaml` builder strings | parser and simulator format tests (`support/flex_fixtures.py`), `unit/test_driver_flex_*.py` | never from code: written from the manuals, each entry citing its PDF page |
-| `manuals/` corpus | `unit/test_manuals_*.py`, `adapters/test_cli_manual.py` | after editing `manuals/make_fixture.py` or `catalog.yaml` (sha256 and size: `fixture_pdf()` prints them): `uv run python -m tests.fixtures.manuals.make_fixture` |
+| `manuals/` corpus | `unit/test_manuals_*.py`, `adapters/test_cli_manual.py` | after editing `fixtures/manuals/make_fixture.py` or `catalog.yaml` (sha256 and size: `fixture_pdf()` prints them): `uv run python -m tests.fixtures.manuals.make_fixture` |
 | `runs/<release>/` stored runs | `integration/test_stored_run_compat.py` | never: each release archives one run with its own CLI into a new folder |
 | `lab/` lab data, lab FLEX sequences | `unit/test_lab_fixtures.py`, `unit/test_analysis_lab_data.py` | never: anonymized copies, traced to the read-only lab code |
 | `transcripts/<harness>-<version>/` real sessions | `acceptance/test_transcripts.py` | never edited: a new version's sessions come from `uv run b1500 dev harness qualify --pin` on a PASS; older ones stay |

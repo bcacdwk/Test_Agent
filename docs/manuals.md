@@ -2,7 +2,7 @@
 
 The Keysight manuals are reachable from any clone without the PDFs: a committed page corpus answers
 `b1500 manual search|page|toc|status`, and every manual citation in skills, recipes, source docstrings and docs is
-checked against it. Plan of record: [blueprint §5](design/blueprint.md#5-manual-knowledge-access) (decisions 13–16,
+checked against it. Why it is built this way: [design/blueprint.md](design/blueprint.md) §5 (frozen; owner decision
 OD-1). Code: `src/b1500_test_agent/manuals/` (`catalog`, `build`, `search`), CLI `adapters/cli/manual.py`, lint
 `devtools/skills/citations.py`.
 
@@ -14,7 +14,7 @@ OD-1). Code: `src/b1500_test_agent/manuals/` (`catalog`, `build`, `search`), CLI
 | `references/manuals/synonyms.yaml` | A few query synonyms (`selector → ERSSP ERMOD 16440A`, `开路 → open`), used only when nothing matches. |
 | `references/manuals/corpus/pages.jsonl.gz` | One JSON line per PDF page: `{doc, p, printed, outline_path, text}` (2,315 pages, about 0.7 MB). Deterministic gzip. |
 | `references/manuals/corpus/outline.json` | Every PDF outline (PG has one entry per command, WG one per library function), each document's source sha256, page and character counts, and the catalog digest the corpus was built from. |
-| `references/manuals/{*-index.md,structured/}` | Hand-curated indexes and extracts (read-only; v1). They answer queries when no corpus is built. |
+| `references/manuals/{*-index.md,structured/}` | Hand-curated indexes and extracts (read-only). They answer queries when no corpus is built. |
 
 PDFs are never committed (OD-1: the repository is private; page text only). `b1500 doctor` reports the corpus
 (`manual corpus`: PASS when current) and the PDFs (`manual PDFs`: INFO when absent — they are optional).
@@ -27,7 +27,7 @@ PDFs are never committed (OD-1: the repository is private; page text only). `b15
 | EX | EasyEXPERT Software User's Guide, Vol. 1 + 2 | Ed. 5, Dec 2020 | 700 | `Keysight EasyEXPERT Software.pdf` |
 | UG | B1500A User's Guide | Ed. 17, Feb 2021 | 160 | `B1500A User Guide.pdf` |
 | WG | B1530A WGFMU User's Guide (current) | Ed. 8, Feb 2021 | 160 | `lwp/matlab_B1500/9018-01706.pdf` |
-| WG5 | B1530A WGFMU User's Guide (cited by the v1 extracts) | Ed. 5, Aug 2012 | 164 | `B1530A WGFMU.pdf` |
+| WG5 | B1530A WGFMU User's Guide (cited by the structured extracts) | Ed. 5, Aug 2012 | 164 | `B1530A WGFMU.pdf` |
 | CC | B1500A Configuration and Connection Guide | Ed. 10, Nov 2020 | 122 | `Keysight B1500A Configuration and Connection Guide.pdf` |
 | AC | B1500A configuration guide (accessories) | 5992-2417EN, 2024 | 24 | `B1500A Accessories.pdf` |
 | SEL | 16440A SMU/Pulse Generator Selector User's Guide | Ed. 6, Aug 2014 | 32 | `Keysight 16440A SMUPulse Generator Selector.pdf` |
@@ -70,7 +70,7 @@ uv run b1500 manual status                                # corpus current/stale
 ## Citations
 
 Write `PG p433 (4-115)`: document id, PDF page, printed label in parentheses (optional but checked), optionally a
-quoted keyword that must occur on the page: `PG p433 (4-115) "ERSSP"`. Ranges read `PG p433-434`. The v1 form
+quoted keyword that must occur on the page: `PG p433 (4-115) "ERSSP"`. Ranges read `PG p433-434`. The older form
 `PG PDF 380, printed 4-62` (also `WG Ed. 5 PDF 24` = WG5) stays valid and is checked the same way.
 
 `uv run b1500 dev lint-skills` (and pytest, `tests/skills/test_citations.py`) checks every citation in
@@ -119,7 +119,7 @@ structured extracts the catalog lists per document (`extracts:`): search over in
 items; `page` shows what the extracts say about that PDF page; `toc` lists their headings and index rows. Each
 answer says so and how to build the corpus. WG (Edition 8) has no extract; the WGFMU extracts cite WG5 pages.
 
-## Structured extracts (v1)
+## Structured extracts
 
 `references/manuals/` also holds the hand-curated indexes (`b1500a-programming-guide-index.md`,
 `b1530a-wgfmu-index.md`, `keysight-easyexpert-software-index.md`) and `structured/` extracts (FLEX command summary

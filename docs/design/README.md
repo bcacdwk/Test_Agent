@@ -2,8 +2,8 @@
 
 The plans this repository was built from, the work-package logs and the register of every plan id. They record why
 the code is the way it is; they are frozen rationale, not a description of today. What exists now is described in
-[../architecture.md](../architecture.md) and [../safety-model.md](../safety-model.md); status, milestones and what
-comes next are in [../roadmap.md](../roadmap.md).
+[../architecture.md](../architecture.md) and [../safety-model.md](../safety-model.md), how to work on it in
+[../maintainer.md](../maintainer.md); status, milestones and what comes next are in [../roadmap.md](../roadmap.md).
 
 | File | What | State |
 |---|---|---|
@@ -30,6 +30,8 @@ comes next are in [../roadmap.md](../roadmap.md).
   committed regression test in the work package that fixes it.
 
 ## Conventions (from v3 on)
+
+The maintainer's guide repeats them for daily work ([../maintainer.md](../maintainer.md) §"Conventions").
 
 - Ids `WP30.n`, `OD30-n`, `D30-n`; one commit per work package, subject `WP30.n <short title>`, the message says
   why (the detail lives there).

@@ -1,0 +1,86 @@
+# Operator guide: daily use at the lab PC
+
+The routine of a measurement day once the lab PC is set up. The first time:
+[deployment-windows.md](deployment-windows.md) (installation, session 0), then [hardware-bringup.md](hardware-bringup.md)
+(the bring-up stages). Commands run in PowerShell in the clone folder (`C:\b1500\test_agent`); the human-only ones
+(below) work only in your own terminal.
+
+## Start of the day
+
+1. The interlock test of bring-up stage S0 (the User Guide asks for it daily, UG p142 (3-64)); EasyEXPERT ended on
+   the B1500A (File > Exit, the "Start EasyEXPERT" button left on screen); DUT and shield box as the plan expects.
+2. `uv run b1500 doctor`: no FAIL line, `harness versions` PASS (else update first, below), and before a run of hours
+   `power plan` PASS (the PC must not sleep, hibernate or suspend the USB-GPIB adapter; set Windows Update's active
+   hours over the measurement time or pause updates, since an update restart is a hard kill).
+3. `uv run b1500 status` (or `station_status` through the agent): no fault latched, no lock holder, no running run.
+4. Start the harness in the clone root (`codex`, or `claude`) in its default mode, never a bypass mode. During the
+   bring-up the agent opens each session with steps R1-R4 and closes it with E1-E5 (`uv run b1500 bringup next`).
+
+## Working with the agent
+
+- **Consent.** A plan that needs confirmation stops with its one-line summary. Reply in your own words; then the
+  harness asks you to approve `run_confirmed_plan`: compare its summary with the one in the chat, then approve. A
+  blocked plan never runs; ask for an alternative inside the limits, or change `config\local\` yourself.
+- **CLI and harness coexist.** Every b1500 call opens and closes the instrument's VISA session, so the CLI works while
+  a harness is open. A call answers `busy` when another VISA program on this PC holds the instrument: close it.
+  EasyEXPERT runs on the B1500A itself and takes no lock on this PC, so it is never reported: look at its screen.
+- **Long runs.** A plan longer than 5 min runs asynchronously in the b1500 server; the agent follows it with `get_run`
+  and stops it with `safe_shutdown` (or you: `uv run b1500 shutdown --reason "WHY"` in another window). Keep the
+  harness session open until the run has ended. On Windows, closing the harness window or ending the session during a
+  run counts as a hard kill until bring-up L10 shows otherwise: the run stops without its cleanup, the outputs stay on
+  until the next `safe_shutdown`, which recovers the run as `aborted`. Headless `codex exec` ends the server at every
+  turn end. End every session with `safe_shutdown`.
+- **Your commands, never the agent's:** `uv run b1500 run --confirm PLAN_ID`, `uv run b1500 fault clear --by NAME`
+  (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`, `uv run b1500 config adopt`,
+  `uv run b1500 update` and `uv run b1500 bringup check --repair-tail`. Inside a Codex or Claude Code session, or
+  without a terminal, they refuse and change nothing.
+- **A failed cleanup or a latched fault:** [hardware-bringup.md](hardware-bringup.md) §"If cleanup fails".
+
+## Updates
+
+Close every harness window, then type `uv run b1500 update` yourself. It pulls `main`, runs `uv sync --frozen`,
+re-renders drifted harness configs, brings each installed harness to the version in `config/harness/validated.yaml`
+(it asks first, then runs the one installer), runs the free checks and ends with `Ready.` or `Not ready. Do this:`
+and a numbered list (lines starting with `note:` block nothing). `uv run b1500 update --check` shows the same verdict
+and changes nothing.
+
+- It waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the pull (let
+  the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared).
+- It changes nothing it cannot finish: a changed tracked file, another branch (`git switch main`), local commits, no
+  network or untracked copies of files the incoming commits add (below) stop it with one plain message. `git pull`
+  never touches `config\local\` or `data\`.
+- A new harness version arrives only through `validated.yaml`, after the maintainer qualified it; `doctor` warns while
+  an installed harness differs. After a version change repeat the interactive checks of deployment steps 8.2, 8.5 and,
+  for Claude Code, 9.4-9.5, and the maintainer runs `uv run b1500 dev harness qualify --windows` once on this PC.
+- With an offline wheelhouse, an update that changes `uv.lock` stops: a new wheelhouse is needed
+  ([deployment-windows.md](deployment-windows.md) §"Offline wheelhouse").
+
+## End of the measurement day
+
+```powershell
+$utc = (Get-Date).ToUniversalTime().ToString("yyyyMMdd'T'HHmmss'Z'")
+$env:B1500_HW = "1"; uv run pytest -m "hardware and (hw_l1 or hw_l2 or hw_l3)" -rs --junitxml "work\bringup\hw-$utc.xml"
+uv run b1500 bringup status
+robocopy data\runs D:\b1500-backup\runs /E
+robocopy config\local D:\b1500-backup\config-local /E
+robocopy data\state\bringup D:\b1500-backup\state-bringup /E
+robocopy data\state\audit D:\b1500-backup\state-audit /E
+robocopy work\bringup D:\b1500-backup\work-bringup /E
+```
+
+1. **Hardware suite** (step E2): one marker per stage the session touched, combined with `or` (session 2: L1-L3 as
+   above); its JUnit file is the evidence `bringup done E2 --draft` takes. Without `B1500_HW=1` every hardware test
+   only skips; `-rs` lists the skips. The time stamp has no `:` (Windows file names).
+2. **Backup** (step E4; target from the deployment facts table): the run archive, your configuration, the step ledger
+   and the probe registry (`data\state\bringup\`: `ledger-visa.jsonl`, `probes.jsonl`), the daily audit and
+   `work\bringup\` (probe records, drafts, fixtures, JUnit files). A lost ledger cannot be rebuilt: only the stages
+   signed by reviewed records survive it.
+3. **Review the drafts** (step E5). `bringup status` lists the stages and records. Check every draft in
+   `work\bringup\records\` against its raw runs, fill `reviewer` and `reviewed_on`, and move it to the name in its
+   header under `validation\hw\`; move the fixtures you accept from `work\bringup\fixtures\` to `tests\fixtures\hw\`
+   ([validation/hw/README.md](../validation/hw/README.md)). Nothing there ever comes from a simulator run.
+4. **Transfer** (owner decision OD30-9): this PC never commits. Copy the new files of `validation\hw\` and
+   `tests\fixtures\hw\` (with `work\bringup\`) to the shared folder; the maintainer commits them on `main` and
+   promotes the recipes. Delete your copies once the maintainer has committed them; while a copy that an incoming
+   commit adds is still here, `uv run b1500 update` pulls nothing, names each such copy and says whether it is
+   identical (delete it) or differs (keep it outside the clone and ask the maintainer).

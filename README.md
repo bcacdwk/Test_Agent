@@ -20,9 +20,9 @@ Everyone starts with this page. Then, by who you are:
 
 | You are | Read, in this order |
 |---|---|
-| Operator at the lab PC | [docs/deployment-windows.md](docs/deployment-windows.md) (the first time §"First session", every day Step 12 "Daily use and updates") → [docs/hardware-bringup.md](docs/hardware-bringup.md) |
+| Operator at the lab PC | [docs/operator.md](docs/operator.md) (every day) → the first time [docs/deployment-windows.md](docs/deployment-windows.md) (§"First session") → [docs/hardware-bringup.md](docs/hardware-bringup.md) |
 | Owner | [docs/roadmap.md](docs/roadmap.md) → [docs/open-questions.md](docs/open-questions.md) → [docs/design/register.md](docs/design/register.md) (the open decisions) |
-| Maintainer or developer | [docs/architecture.md](docs/architecture.md) → [docs/safety-model.md](docs/safety-model.md) → [tests/README.md](tests/README.md) → the nested `AGENTS.md` of `src/b1500_test_agent/{driver,analysis,transport/wgfmu}/` → [docs/design/README.md](docs/design/README.md) for why the code is the way it is |
+| Maintainer or developer | [docs/architecture.md](docs/architecture.md) → [docs/safety-model.md](docs/safety-model.md) → [docs/maintainer.md](docs/maintainer.md) → [tests/README.md](tests/README.md) → the nested `AGENTS.md` of `src/b1500_test_agent/{driver,analysis,transport/wgfmu}/` → [docs/design/README.md](docs/design/README.md) for why the code is the way it is |
 | Coding agent | [AGENTS.md](AGENTS.md) (Claude Code: [CLAUDE.md](CLAUDE.md)) → the skills in `.agents/skills/` |
 
 ## Scope
@@ -137,7 +137,7 @@ Manual facts come from the committed page corpus of the 16 Keysight manuals (2,3
 
 The real station is a Windows PC wired to the B1500A over GPIB that runs the same clone (`git clone`,
 `uv sync --frozen`, local configuration in `config/local/`). One command keeps it current: `uv run b1500 update`,
-typed by the operator, pulls `main`, syncs the environment, repairs the harness wiring, installs the harness versions
+typed by the operator ([docs/operator.md](docs/operator.md)), pulls `main`, syncs the environment, repairs the harness wiring, installs the harness versions
 the maintainer validated (`config/harness/validated.yaml`) and ends with `Ready.` or a numbered list of what to do.
 [docs/deployment-windows.md](docs/deployment-windows.md)
 is the owner's first-session script (prerequisites including the WGFMU instrument library A.03.00 or later x64,
@@ -151,15 +151,18 @@ wheelhouse); then the coding agent follows skill `b1500-bringup` stage by stage 
 
 | For | Document | Content |
 |---|---|---|
-| Operator | [docs/deployment-windows.md](docs/deployment-windows.md) | Windows lab PC: first session, procedure, daily use and `uv run b1500 update`, offline wheelhouse, harness permissions |
+| Operator | [docs/operator.md](docs/operator.md) | Daily use at the lab PC: start of the day, consent, long runs, human-only commands, `uv run b1500 update`, end of the day (backup, review, transfer) |
+| Operator | [docs/deployment-windows.md](docs/deployment-windows.md) | Windows lab PC, once: first session, procedure, offline wheelhouse, harness permissions, residual risks |
 | Operator | [docs/hardware-bringup.md](docs/hardware-bringup.md) | Bring-up overview: stages S0–L10, who does what, records |
 | Operator | [docs/manuals.md](docs/manuals.md) | Manual corpus: `b1500 manual search\|page\|toc`, catalog, citations |
 | Owner | [docs/roadmap.md](docs/roadmap.md) | Milestones and their status, v3, what the hardware session settles, what comes next |
 | Owner | [docs/open-questions.md](docs/open-questions.md) | GENERATED: the questions only the owner can answer (devices, films, station, lab practice), each with its file |
 | Owner | [docs/coverage.md](docs/coverage.md) | GENERATED: per module the kinds, recipes, cards, rules, simulator model, stages; the modes |
-| Maintainer | [docs/architecture.md](docs/architecture.md) | Layers, dependency rules, module map, adding a module family |
+| Maintainer | [docs/architecture.md](docs/architecture.md) | As built: layers, dependency rules, per package what it owns, key files, extension point, tests; adding a module family |
 | Maintainer | [docs/safety-model.md](docs/safety-model.md) | Rules, tiers, confirmation, guard, cleanup, async runs, residual risks |
+| Maintainer | [docs/maintainer.md](docs/maintainer.md) | The gate and the generated files, how we work, acceptance policy, a cookbook per kind of change, upkeep, supporting a coding harness, conventions |
 | Maintainer | [tests/README.md](tests/README.md) | Test folders, markers, the gate's selections, shared test code, goldens |
+| Maintainer | [recipes/README.md](recipes/README.md), [config/README.md](config/README.md) | Where recipes and configuration files live, how they are checked, who edits them |
 | Maintainer | [docs/acceptance/](docs/acceptance/README.md) | Harness acceptance runner, scenarios, session reports; the maintainer's `uv run b1500 dev harness qualify` for a new harness version |
 | Maintainer | [validation/hw/](validation/hw/README.md) | Reviewed hardware records, the only evidence that promotes a recipe to `hw_validated` |
 | Agent | [AGENTS.md](AGENTS.md) | Instructions for coding agents (also loaded by Claude Code via `CLAUDE.md`) |

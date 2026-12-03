@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner, Result
 
-from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
+from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import bringup as cli_bringup
 from b1500_test_agent.adapters.cli import core as cli_core
 from b1500_test_agent.devtools.skills.commands import command_problems, named_commands
@@ -33,7 +33,6 @@ from b1500_test_agent.models.validation import (
     RecordDraft,
     StepDone,
 )
-from b1500_test_agent.service import TOOL_NAMES
 from tests.support.world import REPO_ROOT, World
 
 runner = CliRunner()
@@ -114,11 +113,6 @@ def test_usage_errors(cli_world: World) -> None:
         assert command in help_text
     assert invoke("bringup", "done").exit_code == 2
     assert invoke("bringup", "check", "S0", "--all").exit_code == 2
-
-
-def test_bringup_commands_stay_cli_only() -> None:
-    assert all(command[0] != "bringup" for command in TOOL_COMMANDS.values())
-    assert len(TOOL_NAMES) == 10 and not any(n.startswith("bringup") for n in TOOL_NAMES)
 
 
 # -- next | done | check (v2.1 plan §4.1) ------------------------------------------------------------------------------

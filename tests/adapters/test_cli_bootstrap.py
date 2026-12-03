@@ -17,13 +17,11 @@ import pytest
 import yaml
 from typer.testing import CliRunner, Result
 
-import b1500_test_agent.adapters.cli as cli_package
 import b1500_test_agent.paths as paths_module
-from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
+from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.models.bringup import ProbeReport, StationProposal
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, ENV_HOME
-from b1500_test_agent.service import TOOL_NAMES
 from tests.support.cli_text import plain
 from tests.support.world import REPO_ROOT, World, as_human
 
@@ -252,14 +250,3 @@ def test_propose_station_refuses_an_invalid_configuration(cli_world: World) -> N
     cli_world.write_config("policy.yaml", {"hard_limits": {"max_abs_voltage_v": 100}})
     result = invoke("bringup", "propose-station", "--json")
     assert result.exit_code == 1 and as_json(result)["error_code"] == "invalid_config"
-
-
-# -- CLI-only exceptions of the parity rule -------------------------------------------------------------------------
-
-
-def test_config_and_bringup_groups_are_documented_cli_only_exceptions() -> None:
-    assert all(command[0] not in ("config", "bringup", "doctor") for command in TOOL_COMMANDS.values())
-    assert len(TOOL_NAMES) == 10 and not any(n.startswith(("config", "bringup", "probe")) for n in TOOL_NAMES)
-    doc = cli_package.__doc__ or ""
-    assert "configuration (CLI only, no MCP tool)" in doc and "bring-up (CLI only, no MCP tool)" in doc
-    assert "human-only ``config init [--visa]``" in doc

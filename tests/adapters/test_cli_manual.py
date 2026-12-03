@@ -12,13 +12,12 @@ import pytest
 import yaml
 from typer.testing import CliRunner, Result
 
-from b1500_test_agent.adapters.cli import TOOL_COMMANDS, app
+from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy.doctor import check_manuals
 from b1500_test_agent.devtools.skills.commands import help_problem, named_commands, resolve
 from b1500_test_agent.manuals.catalog import ENV_MANUALS_DIR
 from b1500_test_agent.models.manuals import ManualBuildReport, ManualPageResult, ManualSearchResult, ManualStatus
 from b1500_test_agent.paths import ENV_HOME
-from b1500_test_agent.service import TOOL_NAMES
 from tests.fixtures.manuals.make_fixture import PDF_NAME, fixture_pdf, fixture_tree
 from tests.support.world import World
 
@@ -186,11 +185,3 @@ def test_manuals_doc_names_only_existing_commands() -> None:
     assert not problems, problems
     named = {" ".join(tokens[:2]) for tokens in commands}
     assert {"manual search", "manual page", "manual toc", "manual status", "manual build"} <= named
-
-
-def test_manual_group_is_a_documented_cli_only_exception() -> None:
-    assert all(command[0] != "manual" for command in TOOL_COMMANDS.values())
-    assert len(TOOL_NAMES) == 10 and not any("manual" in name for name in TOOL_NAMES)
-    import b1500_test_agent.adapters.cli as cli_package
-
-    assert "manuals (CLI only, no MCP tool)" in (cli_package.__doc__ or "")

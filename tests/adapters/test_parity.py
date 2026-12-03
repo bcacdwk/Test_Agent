@@ -1,5 +1,5 @@
-"""MCP ↔ CLI parity (blueprint 5.3): each of the ten tools has one ``b1500`` command that calls the same
-``B1500Service`` method and returns the same result model (the CLI's ``--json`` output is that model)."""
+"""MCP ↔ CLI parity: each of the ten tools has one ``b1500`` command that calls the same ``B1500Service`` method and
+returns the same result model (the CLI's ``--json`` output); the CLI-only groups have no tool."""
 
 from __future__ import annotations
 
@@ -45,6 +45,15 @@ def test_every_tool_has_exactly_one_command() -> None:
     assert all(hasattr(B1500Service, name) for name in TOOL_NAMES)
     public = {n for n in vars(B1500Service) if not n.startswith("_") and callable(getattr(B1500Service, n))}
     assert public == set(TOOL_NAMES) | {"close", "session_tag", "follow_run", "stop_runs"}  # lifecycle, not tools
+
+
+CLI_ONLY = ("config", "bringup", "manual", "doctor", "probe", "fault", "lock", "update", "harness", "dev")
+"""Command groups with no MCP tool: configuration, bring-up, manuals, installation, human-only and maintainer."""
+
+
+def test_cli_only_groups_have_no_tool() -> None:
+    assert len(TOOL_NAMES) == 10 and not any(command[0] in CLI_ONLY for command in TOOL_COMMANDS.values())
+    assert not any(name.startswith(CLI_ONLY) or "manual" in name for name in TOOL_NAMES)
 
 
 def prepared(world: World) -> dict[str, str]:

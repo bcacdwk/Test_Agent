@@ -106,7 +106,7 @@ def test_simulated_staircase_parses_with_the_driver(fmt: int, tsc: bool) -> None
     driver.enable([1, 3])
     driver.force_v(3, 0.0, icomp=0.01)
     setup = StaircaseSetup(channel=1, start=0.0, stop=1.0, points=6, icomp=0.01, measure=(1, 3))
-    driver.staircase_v(setup)
+    driver.staircase(setup)
     width = (4 if tsc else 2) + 1
     block = driver.execute_and_read(expected_points=setup.points * width, timeout_s=10.0)
     assert block.complete and transport.instrument.errors == []
@@ -137,7 +137,7 @@ def test_simulated_compliance_and_abort_statuses_parse() -> None:
     driver.set_format(1, 0)
     driver.enable([1, 3])
     driver.force_v(3, 0.0, icomp=1e-3)  # 0.5 V / 1 kOhm stays below both compliances; only the fault limits
-    driver.staircase_v(StaircaseSetup(channel=1, start=0.0, stop=0.5, points=5, icomp=1e-3, measure=(1, 3)))
+    driver.staircase(StaircaseSetup(channel=1, start=0.0, stop=0.5, points=5, icomp=1e-3, measure=(1, 3)))
     block = driver.execute_and_read(expected_points=10, timeout_s=10.0)
     statuses = ["".join(p.status.value for p in step) for step in block.steps(2)]
     assert statuses == ["NN", "NN", "TC", "VV", "VV"]  # T = other channel in compliance, then WM auto-abort dummies
@@ -159,8 +159,8 @@ def test_simulated_queries_parse_with_the_driver() -> None:
         (s.slot, s.model, s.revision) for s in scenario.slots]
     assert parse_unt(transport.query("UNT? 1"), with_frame=True).modules == inventory.modules
     assert parse_errx(transport.query("ERRX?")) is None
-    transport.inject(ErrxFault(after_cmd="BC", code=305))
-    transport.write("BC")
+    transport.inject(ErrxFault(after_cmd="TSC", code=305))
+    transport.write("TSC 0")
     error = parse_errx(transport.query("ERRX?"))
     assert error is not None and (error.code, error.message) == (305, "Excess current in HPSMU.")
     transport.write("XX")  # unsupported -> error 100
@@ -244,8 +244,8 @@ def test_parser_query_fixtures_match_the_simulator() -> None:
     assert shape.fullmatch(transport.query("LOP?"))
     errx = re.compile(r'\d+,".*"')
     assert errx.fullmatch(fixtures["errx_excess_current.txt"].body)
-    transport.inject(ErrxFault(after_cmd="BC", code=305))
-    transport.write("BC")
+    transport.inject(ErrxFault(after_cmd="TSC", code=305))
+    transport.write("TSC 0")
     assert errx.fullmatch(transport.query("ERRX?"))
     transport.inject(InterlockOpen())
     transport.write("CN 5")

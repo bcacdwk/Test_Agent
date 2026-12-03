@@ -42,9 +42,7 @@ slot must read ``00``. Table 4-26 has no SPGU/WGFMU codes and reports per slot, 
 
 from __future__ import annotations
 
-import math
 import re
-from dataclasses import dataclass
 
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.flex import (
@@ -294,28 +292,3 @@ def parse_asu_1pa(text: str) -> dict[int, bool]:
     """
     items = _asu_items(text, SAR_RESPONSE, LRN_ASU_1PA, {SAR_ENABLE_1PA, SAR_DISABLE_1PA})
     return {ch: mode == SAR_ENABLE_1PA for ch, mode in items.items()}
-
-
-@dataclass(frozen=True)
-class LoadMeasurement:
-    """``CORRSER?`` answer: the load impedance the SPGU calculated (Ohm) and the terminal voltage it measured (V)."""
-
-    load_ohm: float
-    voltage_v: float
-
-
-def parse_corrser(text: str) -> LoadMeasurement:
-    """``CORRSER? ...`` -> ``LoadMeasurement`` from ``loadZ,voltage`` (PG PDF 386).
-
-    Raises:
-        FlexParseError: If the answer is not two finite numbers with a positive impedance.
-    """
-    parts = [part.strip() for part in text.strip().split(",")]
-    try:
-        load, voltage = (float(part) for part in parts) if len(parts) == 2 else (math.nan, math.nan)
-    except ValueError:
-        load = voltage = math.nan
-    if not (math.isfinite(load) and math.isfinite(voltage) and load > 0):
-        raise FlexParseError(f"CORRSER? answer is not 'loadZ,voltage' with a positive impedance: {text!r}",
-                             raw=text)
-    return LoadMeasurement(load_ohm=load, voltage_v=voltage)

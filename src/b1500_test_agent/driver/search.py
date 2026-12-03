@@ -58,11 +58,6 @@ class SearchData:
         return self.search.status == FOUND
 
     @property
-    def not_found(self) -> bool:
-        """True for status ``G``: the target was not found within the search range."""
-        return self.search.status == NOT_FOUND
-
-    @property
     def stopped(self) -> bool:
         """True for status ``S``: the automatic abort stopped the search (see ``sense``'s status)."""
         return self.search.status == STOPPED

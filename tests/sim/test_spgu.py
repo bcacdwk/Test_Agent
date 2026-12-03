@@ -155,7 +155,7 @@ def test_static_base_level_drives_the_load() -> None:
     assert levels[1] == pytest.approx(1.0, rel=1e-9)
 
 
-def test_load_mismatch_changes_the_delivered_level_and_corrser_reads_it() -> None:
+def test_load_mismatch_changes_the_delivered_level() -> None:
     sim = open_sim(resistor_load(1e5))
     sim.inject(SpguLoadMismatch(channel=101, load_ohm=50.0))
     two_level_setup(sim, peak=4.0, ser=1e6)
@@ -163,23 +163,6 @@ def test_load_mismatch_changes_the_delivered_level_and_corrser_reads_it() -> Non
     record = sim.instrument.spgu_runs[-1].channels[1]
     assert record.delivered_v == pytest.approx(4.0 * (1e6 + 50) / 1e6 * 50 / 100)
     assert record.delivered_v < record.open_load_v  # never above what the guard checked
-    sim.wait(1.0)
-    load, voltage = (float(x) for x in sim.query("CORRSER? 101,0,1E-07,5E-06,1").split(","))
-    assert load == pytest.approx(50.0) and voltage == pytest.approx(record.delivered_v)
-
-
-def test_corrser_measures_the_load_and_mode_1_sets_ser() -> None:
-    sim = open_sim(resistor_load(470.0))
-    two_level_setup(sim, peak=2.0, ser=50.0)
-    load, voltage = (float(x) for x in sim.query("CORRSER? 101,0,2E-07,5E-06,1").split(","))
-    assert load == pytest.approx(470.0, rel=1e-6) and voltage == pytest.approx(2.0 * 2 * 470 / 520, rel=1e-6)
-    assert spst(sim) == "0" and errors_of(sim) == []
-    load, voltage = (float(x) for x in sim.query("CORRSER? 101,1,2E-07,5E-06,1").split(","))
-    send(sim, "SPUPD 101", "SRP")
-    assert sim.instrument.spgu_runs[-1].channels[1].delivered_v == pytest.approx(2.0, rel=1e-6)  # SER = 470 now
-    open_load = open_sim()
-    two_level_setup(open_load, peak=2.0)
-    assert float(open_load.query("CORRSER? 101,0,0,5E-06,1").split(",")[0]) == 1e6  # open: the SER maximum
 
 
 # -- errors (PG PDF 590-593) ----------------------------------------------------------------------------------------
@@ -212,11 +195,6 @@ def test_corrser_measures_the_load_and_mode_1_sets_ser() -> None:
     (["ODSW 101,1,0,9.95E-7,1E-7"], 2122),
     (["ODSW 101,1,0,0,5E-8"], 2123),
     (["SPPER 1E-6", "ODSW 101,1,0,5E-7,6E-7"], 2121),
-    (["CN 101", "SPUPD 101", "CORRSER? 101,0,1E-6,5E-6,1"], 2132),
-    (["CN 101", "SPPER 1E-5", "SPUPD 101", "CORRSER? 101,0,0,1E-7,1"], 2133),
-    (["CN 101", "SPPER 1E-5", "SPUPD 101", "CORRSER? 101,0,0,5E-6,0"], 2134),
-    (["CN 101", "SPPER 1E-5", "SPUPD 101", "CORRSER? 101,0,0,5E-6,3"], 2131),
-    (["CN 101", "SPPER 1E-5", "SPV 101,1,0,0.5", "SPUPD 101", "CORRSER? 101,0,0,5E-6,1"], 2204),
     (["CN 101", "SIM 1", "SPUPD 101"], 2155),
 ])
 def test_errors_follow_the_manual(commands: list[str], code: int) -> None:
@@ -383,6 +361,3 @@ def test_a_dc_channel_holds_its_level_and_does_not_run() -> None:
     send(sim, "CN 101", "SIM 0", "SER 101,1000", "SPM 101,0", "SPV 101,0,1.5", "SPUPD 101", "SRP")
     assert spst(sim) == "0" and sim.instrument.outputs()[1].voltage == 1.5
     assert sim.instrument._on_levels()[1] == pytest.approx(1.5, rel=1e-9)  # matched load: the set level
-    send(sim, "SPPER 1E-5")
-    load, voltage = (float(x) for x in sim.query("CORRSER? 101,0,0,5E-06,1").split(","))
-    assert load == pytest.approx(1000.0, rel=1e-6) and voltage == pytest.approx(1.5, rel=1e-6)

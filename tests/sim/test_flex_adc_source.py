@@ -1,4 +1,4 @@
-"""FLEX rows "ADC/range" (``AAD`` ``AIT`` ``AV`` ``RI`` ``RV``) and "Mode/source" (``MM 1|2`` ``CMM`` ``DV`` ``WV``
+"""FLEX rows "ADC/range" (``AAD`` ``AIT`` ``RI`` ``RV``) and "Mode/source" (``MM 1|2`` ``CMM`` ``DV`` ``WV``
 lin/log single/double, ``WT``, ``WM``, ``XE``) of blueprint 3, plus status-code generation."""
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from tests.support.scenarios import errx_all, resistor_scenario, run, scenario_w
     [
         ((), 1 / 50 / 128, 3.0),  # initial setting: high-speed ADC, auto, N=1 -> short
         (("AIT 0,2,1",), 1 / 50, 1.0),  # 1 PLC -> medium
-        (("AV -10",), 10 / 50, 0.3),  # AV with a negative number = PLC mode -> long
-        (("AV 64,1",), 64 / 50 / 128, 1.0),  # 64 samples = 0.5 PLC -> medium
+        (("AIT 0,2,10",), 10 / 50, 0.3),  # 10 PLC -> long
+        (("AIT 0,1,64",), 64 / 50 / 128, 1.0),  # 64 samples = 0.5 PLC -> medium
         (("AAD 3,1", "AIT 1,1,100"), 100 * 80e-6, 1.0),  # high-resolution manual: N x 80 us
         (("AAD 3,1", "AIT 1,2,5"), 5 / 50, 0.3),
         (("AAD 3,2",), 1 / 50 / 128, 3.0),  # pulsed ADC is never used for DC: previous type stays
@@ -36,7 +36,7 @@ def test_integration_time_and_noise_multiplier(make_sim, commands: tuple[str, ..
 @pytest.mark.parametrize(
     ("command", "code"),
     [("AAD 3,3", 120), ("AAD 7,0", 151), ("AIT 1,3", 120), ("AIT 0,0,1024", 120), ("AIT 1,0,128", 120),
-     ("AIT 2,0", 120), ("AV 0", 120), ("AV -101", 120), ("RI 1,9", 124), ("RI 3,9", None), ("RI 3,-20", 124),
+     ("AIT 2,0", 120), ("RI 1,9", 124), ("RI 3,9", None), ("RI 3,-20", 124),
      ("RV 3,3", 124), ("RV 3,-1000", None), ("AIT 0,3,0.01", None), ("AIT 0,3,0.03", 120)],
 )  # fmt: skip
 def test_adc_and_range_parameters_are_validated(make_sim, command: str, code: int | None) -> None:
@@ -53,7 +53,7 @@ def test_noise_scales_with_the_integration_setting(make_sim, nmos) -> None:
         run(sim, *setup, "CN 2", "MM 2,2", "WV 2,1,0,0,0.1,401,1E-3", "XE")
         return statistics.pstdev(values(sim.read(timeout_s=1e3)))  # 401 points x 10 PLC = 80 s (virtual)
 
-    short, medium, long = spread(), spread("AV -1"), spread("AV -10")
+    short, medium, long = spread(), spread("AIT 0,2,1"), spread("AIT 0,2,10")
     assert short == pytest.approx(3e-11, rel=0.15)
     assert medium == pytest.approx(1e-11, rel=0.15)
     assert long == pytest.approx(3e-12, rel=0.15)

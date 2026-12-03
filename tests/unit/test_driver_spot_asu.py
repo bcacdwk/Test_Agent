@@ -5,12 +5,9 @@ operations (``set_asu_path`` passes ``OutputGuard.check_route``; ``SAR``/``SAL``
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver
@@ -23,25 +20,6 @@ from tests.unit.driver_helpers import SpyTransport
 
 pytestmark = pytest.mark.smu
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "flex"
-
-
-def _golden(family: str) -> list[dict[str, Any]]:
-    return yaml.safe_load((FIXTURES / family / "builders.yaml").read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("entry", [*_golden("smu"), *_golden("switch")],
-                         ids=lambda e: f"{e['builder']}-{'-'.join(str(a) for a in e['args'])}")
-def test_builders_match_the_golden_strings(entry: dict[str, Any]) -> None:
-    built = getattr(flex, entry["builder"])(*entry["args"])
-    assert built == entry["expected"]
-    assert ";" not in built
-    page = int(entry["page"].split()[1].lstrip("p"))
-    cited: set[int] = set()
-    for first, last in re.findall(r"PDF (\d+)(?:-(\d+))?", getattr(flex, entry["builder"]).__doc__ or ""):
-        cited.update(range(int(first), int(last or first) + 1))
-    assert page in cited, f"{entry['builder']} docstring does not cite {entry['page']}"
-
 
 @pytest.mark.parametrize(("call", "message"), [
     (lambda: flex.di(3, 7, 1e-3, 1.0), "DI irange"),
@@ -49,8 +27,6 @@ def test_builders_match_the_golden_strings(entry: dict[str, Any]) -> None:
     (lambda: flex.di(3, 0, 1e-3, 0), "Vcomp must not be 0"),
     (lambda: flex.di(11, 0, 1e-3, 1.0), "channel"),
     (lambda: flex.sap(3, 2), "SAP path"),
-    (lambda: flex.sar(3, 2), "SAR mode"),
-    (lambda: flex.sal(3, -1), "SAL mode"),
 ])
 def test_builders_refuse_values_outside_the_manual_domain(call: Any, message: str) -> None:
     with pytest.raises(ValueError, match=message):
@@ -148,10 +124,6 @@ def test_asu_path_is_a_guarded_route() -> None:
     assert spy.sent[-1] == "SAP 4,1"
 
 
-def test_asu_ranging_and_indicator_need_no_guard_and_queries_parse() -> None:
-    driver, spy = _driver(guard=False, answers={"*LRN? 62": "SAP4,0", "*LRN? 63": "SAR4,0"})
-    driver.set_asu_1pa_auto(4, True)
-    driver.set_asu_1pa_auto(4, False)
-    driver.set_asu_indicator(4, False)
-    assert spy.sent == ["SAR 4,0", "SAR 4,1", "SAL 4,0"]
+def test_asu_queries_need_no_guard_and_parse() -> None:
+    driver, _spy = _driver(guard=False, answers={"*LRN? 62": "SAP4,0", "*LRN? 63": "SAR4,0"})
     assert driver.asu_paths() == {4: "smu"} and driver.asu_1pa_auto() == {4: True}

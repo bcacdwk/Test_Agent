@@ -272,7 +272,7 @@ def test_injected_faults_start_counting_at_injection(make_sim) -> None:
     run(sim, *SETUP, "XE")
     sim.read()
     sim.inject(ErrxFault(after_cmd="XE", code=305))
-    run(sim, "BC")
+    run(sim, "TSC 0")
     sim.write("XE")
     sim.read()
     assert errx_all(sim) == [305]

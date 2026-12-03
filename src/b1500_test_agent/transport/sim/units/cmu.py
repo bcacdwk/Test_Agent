@@ -687,4 +687,3 @@ class CmuUnit(CmuEngine):
             if self._scuu_on(cmu):
                 found |= {cmu, cmu - 1, cmu - 2}
         return found
-

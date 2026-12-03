@@ -68,7 +68,6 @@ def test_sources_refuse_without_a_guard() -> None:
 @pytest.mark.parametrize(("call", "reason"), [
     (lambda d: d.apply_cmu_signal(CMU, CmuSignal(freq_hz=2e6, ac_vrms=0.03)), "frequency_outside_envelope"),
     (lambda d: d.apply_cmu_signal(CMU, CmuSignal(freq_hz=1e5, ac_vrms=0.06)), "ac_exceeds_envelope"),
-    (lambda d: d.set_cmu_dc(CMU, 3.5), "dc_exceeds_envelope"),
     (lambda d: d.set_cmu_ac(CMU, 0.03), None),  # at the CN frequency 1 kHz: inside
     (lambda d: d.cv_sweep(CvSweepSetup(channel=CMU, start=-1, stop=4, points=11, freq_hz=1e5, ac_vrms=0.03)),
      "dc_exceeds_envelope"),
@@ -256,5 +255,3 @@ def test_scuu_route_is_guarded() -> None:
     assert driver.scuu_path(7) == 4
     with pytest.raises(ValueError):
         driver.scuu_route(SCUU, [Route(switch="SCUU1", output="OUT9", state="cmu")])
-    driver.set_scuu_indicator(7, False)
-    assert spy.sent[-1] == "SSL 7,0"

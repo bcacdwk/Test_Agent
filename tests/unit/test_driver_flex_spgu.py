@@ -32,18 +32,6 @@ def patterns_of(items: list[dict[str, Any]]) -> list[AlwgPattern]:
 BUILDERS = load("builders.yaml")
 
 
-@pytest.mark.parametrize("case", BUILDERS["cases"], ids=lambda c: f"{c['builder']}-{c['expect']}")
-def test_builder_matches_the_golden_string(case: dict[str, Any]) -> None:
-    built = getattr(flex, case["builder"])(*case["args"])
-    assert built == case["expect"]
-    assert 141 <= case["pdf"] <= 524  # the SPGU chapters and command pages of the Programming Guide
-    manual = case.get("manual")
-    if manual is not None:  # the manual's example, numerically equal (blanks and number forms differ)
-        ours, theirs = built.split(" ", 1), manual.split(" ", 1)
-        assert ours[0] == theirs[0]
-        assert [float(a) for a in ours[1].split(",")] == [float(b) for b in theirs[1].replace(" ", "").split(",")]
-
-
 @pytest.mark.parametrize("case", BUILDERS["constants"], ids=lambda c: c["name"])
 def test_whole_command_constants(case: dict[str, Any]) -> None:
     assert getattr(flex, case["name"]) == case["expect"]
@@ -107,11 +95,6 @@ def test_the_switch_bit_and_time_share_one_word() -> None:
         lambda: flex.odsw(101, 1, 0, 1e-6, None),
         lambda: flex.odsw(101, 1, 0, 0, 5e-8),  # width below 100 ns
         lambda: flex.stgp(101, 4),
-        lambda: flex.corrser_q(101, 2, 0, 5e-6, 1),
-        lambda: flex.corrser_q(101, 0, 0, 4e-6, 1),  # interval below 5 us
-        lambda: flex.corrser_q(101, 0, 0, 2e-3, 1),
-        lambda: flex.corrser_q(101, 0, 0, 5e-6, 0),
-        lambda: flex.corrser_q(101, 0, 0, 5e-6, 65536),
         lambda: flex.spv(101, 1, 0, float("nan")),
         lambda: flex.als([]),
         lambda: flex.als([(0, 1)]),
@@ -152,8 +135,7 @@ def test_alw_counts_patterns_and_vectors() -> None:
         flex.alw(101, [])
 
 
-@pytest.mark.parametrize("call", [lambda: flex.sim(True), lambda: flex.spm(101, 1.0), lambda: flex.spv(101, 1, "1"),
-                                  lambda: flex.corrser_q(101, 0, 0, 5e-6, 1.0)])
+@pytest.mark.parametrize("call", [lambda: flex.sim(True), lambda: flex.spm(101, 1.0), lambda: flex.spv(101, 1, "1")])
 def test_builders_reject_wrong_types(call) -> None:
     with pytest.raises(TypeError):
         call()
@@ -162,10 +144,10 @@ def test_builders_reject_wrong_types(call) -> None:
 def test_spgu_builders_never_combine_commands() -> None:
     samples = [flex.sim(0), flex.spm(101, 3), flex.spt(101, 1, 0, 1e-6, 2e-8, 2e-8), flex.spv(101, 1, 0, 3),
                flex.spper(1e-5), flex.sprm(1, 2), flex.ser(101, 1e6), flex.spupd([101, 102]), flex.odsw(101, 0),
-               flex.stgp(101, 0), flex.corrser_q(101, 0, 0, 5e-6, 1), flex.SRP, flex.SPP,
+               flex.stgp(101, 0), flex.SRP, flex.SPP,
                flex.als([(1, 1)])[0], flex.alw(101, patterns_of([{"initial_v": 0.0,
                                                                    "vectors": [[1e-8, 1.0, True]]}]))[0]]
     for text in samples:
         assert ";" not in text and "\n" not in text, text
     assert flex.SPRM_COUNT == 1 and flex.SPRM_DURATION == 2 and flex.SIM_PG == 0 and flex.SIM_ALWG == 1
-    assert sorted(flex.SPM_MODES) == [0, 1, 2, 3] and flex.CORRSER_MEASURE_ONLY == 0
+    assert sorted(flex.SPM_MODES) == [0, 1, 2, 3]

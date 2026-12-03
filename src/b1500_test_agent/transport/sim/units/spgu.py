@@ -76,8 +76,6 @@ MAX_OPEN_V = 40.0
 
 INITIAL_PERIOD_S = 1e-6
 INITIAL_LOAD_OHM = 50.0
-CORRSER_MIN_V = 1.0
-"""Smallest output level for the terminal-voltage measurement (error 2204; PG PDF 142, 593)."""
 
 
 @dataclass
@@ -705,52 +703,6 @@ class SpguUnit:
         """``SPST?``: 1 while an SPGU pulse or ALWG sequence output is active, else 0 (PG PDF 513-514)."""
         flex.arity(cmd, 0, 0)
         return "1" if self.spgu_output_active() else "0"
-
-    @handles("CORRSER?")
-    def _cmd_corrser_q(self, cmd: flex.Command) -> str:
-        """``CORRSER? chnum,mode,delay,interval,count`` (PG PDF 385-386; module docstring)."""
-        flex.arity(cmd, 5, 5)
-        channel = self._spgu_channel(cmd.args[0])
-        mode = flex.integer(cmd.args[1])
-        delay, interval = flex.number(cmd.args[2]), flex.number(cmd.args[3])
-        count = flex.integer(cmd.args[4])
-        if mode not in (0, 1):
-            raise flex.FlexError(flex.ERR_PARAMETER, f"CORRSER? mode {mode}")
-        if not self.state.channels[channel].output_on:
-            raise flex.FlexError(flex.ERR_OUTPUT_OFF, f"channel {channel}")
-        self._spgu_check_setup(channel)
-        _pieces, unit = self._spgu_pieces(channel)
-        if delay < 0 or delay > unit - 5e-6:
-            raise flex.FlexError(flex.ERR_SPGU_ADC_DELAY, f"delay {delay}")
-        if not _within(interval, 5e-6, 1e-3):
-            raise flex.FlexError(flex.ERR_SPGU_ADC_INTERVAL, f"interval {interval}")
-        if not 1 <= count <= 65535:
-            raise flex.FlexError(flex.ERR_SPGU_ADC_COUNT, f"count {count}")
-        if delay + interval * count > unit * (1 + 1e-12):
-            raise flex.FlexError(flex.ERR_SPGU_ADC_FIT, f"{delay} + {interval} x {count} > {unit}")
-        setup = self._spgu_setup(channel)
-        peak = max((v for p in _pieces for v in (p.v0, p.v1)), key=abs, default=0.0)
-        if abs(peak) < CORRSER_MIN_V:
-            raise flex.FlexError(flex.ERR_SPGU_LOW_VOLTAGE, f"{peak} V")
-        self._spgu_stop(spp=False)
-        now = self._spgu_now()
-        base = self._spgu_smu_levels()
-        voltage = self._spgu_delivered(channel, peak, setup.ser, base)
-        load = self.faults.spgu_load(channel)
-        if load is None:
-            current = self.circuit.channel_currents({**base, channel: voltage}).get(channel, 0.0)
-            load = abs(voltage / current) if current != 0.0 else math.inf
-        load = min(max(load, 0.1), 1e6)
-        others = [ch for ch in self._spgu_ready_channels() if ch != channel]
-        unit_s, segments, _records = self._spgu_build([channel, *others])
-        burst = Run(seq=-1, start=now, end=now + unit_s, unit=unit_s, segments=segments,
-                    channels={channel, *others}, applied_until=now)
-        self._spgu_drive(burst, now, now + unit_s, burst.channels)
-        self._busy_until = max(self._busy_until, now + max(unit_s, delay + interval * count))
-        if mode == 1:
-            setup.ser = load
-        self._commit_dc()
-        return f"{load:.6E},{voltage:.6E}"
 
     @handles("ALW")
     def _cmd_alw(self, cmd: flex.Command) -> None:

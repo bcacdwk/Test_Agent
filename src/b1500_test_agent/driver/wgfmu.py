@@ -61,7 +61,7 @@ Imports: ``transport`` and ``models`` (and the guard) only; the library's C name
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -535,16 +535,6 @@ class WgfmuDriver:
             else:
                 self._tracked.rsu.pop(ch, None)
         return SafeStateReport(steps=tuple(steps), deferred=deferred[0] if deferred else None, disconnected=tuple(done))
-
-
-def rsu_targets(switches: Sequence[SwitchSpec], channels: Sequence[int]) -> Mapping[int, str]:
-    """WGFMU channel -> ``"<RSU>.<output>"`` for the channels of ``channels`` that have a declared RSU."""
-    found: dict[int, str] = {}
-    for ch in channels:
-        rsu = find_rsu(switches, ch)
-        if rsu is not None:
-            found[ch] = f"{rsu[0].id}.{rsu[1]}"
-    return found
 
 
 def warning_facts(lines: Sequence[str]) -> dict[str, int | str]:

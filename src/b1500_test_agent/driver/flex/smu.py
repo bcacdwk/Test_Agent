@@ -45,8 +45,6 @@ range down at once below range x rate/1000 (PG PDF 501-502)."""
 RM_RATE_LIMITS = (11, 100)
 """``RM`` rate (percent) for modes 2 and 3: 11 to 100, default 50 (PG PDF 502)."""
 
-AV_LIMITS = ((1, 1023), (-100, -1))
-"""``AV`` number: 1 to 1023 samples (auto or manual mode) or -1 to -100 power-line cycles (PG PDF 362)."""
 
 _AIT_N_LIMITS: dict[tuple[int, int], tuple[float, float]] = {
     (0, 0): (1, 1023),
@@ -86,7 +84,6 @@ SERIES_RESISTOR_MODULES = frozenset({"HRSMU", "MPSMU", "HPSMU"})
 
 RESPONSE_MODE_MODULES = SERIES_RESISTOR_MODULES
 """SMU types whose response mode ``HSS`` sets (HP/MP/HRSMU, PG PDF 438, printed 4-120)."""
-
 
 
 def _finite(value: float, name: str) -> float:
@@ -368,20 +365,6 @@ def az(on: bool) -> str:
     return f"AZ {_switch(on, 'AZ mode')}"
 
 
-def av(number: int, mode: int | None = None) -> str:
-    """``AV number[,mode]``: averaging samples of the high-speed ADC, not for the high-resolution ADC or pulsed
-    measurements (PG PDF 362-363, printed 4-44 to 4-45). ``number`` 1 to 1023 (``mode`` 0 auto, the default when
-    omitted: number x the initial number; 1 manual: number) or -1 to -100 power-line cycles (no mode)."""
-    _int(number, "AV number")
-    if not any(low <= number <= high for low, high in AV_LIMITS):
-        raise ValueError(f"AV number must be 1 to 1023 or -1 to -100, got {number}")
-    if mode is None:
-        return f"AV {number}"
-    if number < 0:
-        raise ValueError("AV with a negative number (power-line cycles) takes no mode")
-    return f"AV {number},{_choice(mode, range(2), 'AV mode')}"
-
-
 def rm(ch: int, mode: int, rate: int | None = None) -> str:
     """``RM chnum,mode[,rate]``: auto-ranging operation of an SMU current measurement (PG PDF 501-502, printed 4-183
     to 4-184). ``mode`` 1 (initial; no rate), 2 (range up after a reading >= range x rate/100) or 3 (also down at once
@@ -395,12 +378,6 @@ def rm(ch: int, mode: int, rate: int | None = None) -> str:
     if not RM_RATE_LIMITS[0] <= rate <= RM_RATE_LIMITS[1]:
         raise ValueError(f"RM rate must be {RM_RATE_LIMITS[0]} to {RM_RATE_LIMITS[1]}, got {rate}")
     return f"RM {_channel(ch)},{mode},{rate}"
-
-
-def wncc() -> str:
-    """``WNCC``: clears the set-up of every channel defined for the multi-channel sweep (``WNX``) (PG PDF 556, printed
-    4-238)."""
-    return "WNCC"
 
 
 def hss(fast: bool) -> str:

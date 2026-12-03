@@ -1,16 +1,7 @@
-# Golden FLEX strings of the SMU search and quasi-pulsed builders (src/b1500_test_agent/driver/flex/search.py), WP7.5.
-# Each case: the builder, its arguments, the exact string the builder writes (`expect`) and, where the Programming
-# Guide prints an example with the same parameters, that example (`manual`) with its PDF page; the builder writes
-# numbers in its own canonical form (shortest round-trip decimal, upper-case exponent), which must be numerically
-# equal to the manual's. The builders always send the compliance and every optional mode value (LSM post, BSM post,
-# BDM mode), so manual examples that omit them are cited without `manual`; the LGI/LGV examples (channel 0, mode 2) lie
-# outside the documented domain and are not reproduced.
-source: >-
-  Keysight B1500 Series Programming Guide, Edition 15: BDM PDF 364, BDT/BDV PDF 365-366, BGI PDF 366-367, BGV PDF
-  367-369, BSI PDF 369, BSM PDF 370-372, BSSI PDF 372-373, BSSV PDF 373-374, BST/BSV PDF 374-375, BSVM PDF 375, LGI PDF
-  443, LGV PDF 444, LSI PDF 453-454, LSM PDF 454-455, LSSI PDF 455-456, LSSV PDF 456-457, LSTM/LSV PDF 459-460, LSVM
-  PDF 460, and the programming examples Tables 3-10, 3-11, 3-12 (PDF 216-223).
-kind: builders
+# Golden FLEX strings of the SMU search and quasi-pulsed builders (driver/flex/search.py), read by tests/unit/test_driver_flex.py.
+# Each case: the builder, its arguments, the exact string it writes (`expect`), the Programming Guide Ed. 15
+# physical PDF page it reproduces (`pdf`) and, where the manual prints the example differently, that text
+# (`manual`; compared value by value, a parameter only one side writes must equal `defaults`, 0 unless given).
 cases:
   - {builder: bdm, args: [short, I], expect: "BDM 0,1", manual: "BDM 0,1", pdf: 364}
   - {builder: bdt, args: [0.1, 1.0e-3], expect: "BDT 0.1,0.001", manual: "BDT 0.1,1E-3", pdf: 365}

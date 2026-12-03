@@ -448,4 +448,3 @@ class CmuEngine:
         """Excess current: the MFCMU output switch was set to OFF (error 320, PG PDF 583)."""
         if not self.faults.stuck(cmu):
             self.state.channels[cmu] = ChannelState()
-

@@ -99,17 +99,15 @@ def test_bare_cn_connects_the_mfcmu_path(sim: SimTransport) -> None:
     assert sim.query("*LRN? 81") == "SSP7,4"
 
 
-def test_rst_opens_the_scuu_and_enables_the_indicator(sim: SimTransport) -> None:
-    run(sim, "SSP 7,4", "SSL 7,0")
-    assert sim.query("*LRN? 80") == "SSL7,0"
-    run(sim, "*RST")
+def test_rst_opens_the_scuu(sim: SimTransport) -> None:
+    run(sim, "SSP 7,4", "*RST")
     assert sim.query("*LRN? 81") == "SSP7,0" and sim.query("*LRN? 80") == "SSL7,1"
 
 
 def test_ssp_errors(make_sim: Callable[..., SimTransport], sim: SimTransport) -> None:
-    for command in ("SSP 6,4", "SSP 7,5", "SSL 7,2"):
+    for command in ("SSP 6,4", "SSP 7,5"):
         sim.write(command)
-    assert errx_all(sim) == [671, 120, 120]
+    assert errx_all(sim) == [671, 120]
     lab = make_sim(noiseless(load_scenario("lab_station")))  # no SCUU declared
     lab.write("SSP 7,4")
     assert errx_all(lab) == [671] and lab.query("*LRN? 81") == ""

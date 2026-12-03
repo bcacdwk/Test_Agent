@@ -34,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 
 from b1500_test_agent.driver import flex
-from b1500_test_agent.driver.discovery import LoadMeasurement, parse_corrser, parse_spst
+from b1500_test_agent.driver.discovery import parse_spst
 from b1500_test_agent.driver.errors import DriverStateError, SpguStillActive
 from b1500_test_agent.driver.ops.core import DriverBase
 from b1500_test_agent.models.spgu import AlwgProgram, SpguChannel, SpguProgram, SpguPulseProgram
@@ -124,11 +124,6 @@ class SpguOps(DriverBase):
 
     # -- guarded operations -------------------------------------------------------------------------------------
 
-    @property
-    def spgu_program(self) -> SpguProgram | None:
-        """The program this driver configured last (``None`` before ``configure``)."""
-        return self._spgu_program
-
     def _check_channels(self, program: SpguProgram, chs: Iterable[int], operation: str) -> None:
         for ch in chs:
             guard = self._require_guard(operation, ch)
@@ -136,14 +131,6 @@ class SpguOps(DriverBase):
             train = program.guard_train(ch)
             guard.check_pulse(ch, train.base_v, train.peak_v, train.width_s, train.period_s, train.pulses,
                               train.load_ohm)
-
-    def configure_pulse(self, program: SpguPulseProgram) -> None:
-        """PG setup of ``program`` (``configure_spgu``)."""
-        self.configure_spgu(program)
-
-    def configure_alwg(self, program: AlwgProgram) -> None:
-        """ALWG setup of ``program`` (``configure_spgu``)."""
-        self.configure_spgu(program)
 
     def configure_spgu(self, program: SpguProgram) -> None:
         """Check every channel of ``program`` against the guard, then write its setup (module docstring); the
@@ -202,40 +189,6 @@ class SpguOps(DriverBase):
     def stop_pulses(self) -> None:
         """``SPP``: stop every SPGU output (never gated; PG PDF 511)."""
         self._write(flex.SPP)
-
-    def set_pulse_load(self, ch: int, load_ohm: float) -> None:
-        """``SER ch,load`` after checking the channel with the new load (the open-load level rises as ``SER``
-        falls); the configured program keeps the new load.
-
-        Raises:
-            DriverStateError: ``ch`` is not a configured channel. EnvelopeViolation: outside the envelope.
-        """
-        program = self._configured("set_pulse_load")
-        if ch not in program.channels:
-            raise DriverStateError(f"set_pulse_load refused: channel {ch} was not configured by this driver")
-        channels = dict(program.channels)
-        channels[ch] = channels[ch].model_copy(update={"load_ohm": load_ohm})
-        updated = type(program).model_validate({**program.model_dump(), "channels": channels})
-        command = flex.ser(ch, load_ohm)
-        self._check_channels(updated, [ch], "SPGU load")
-        self._write(command)
-        self._spgu_program = updated
-
-    def measure_pulse_load(self, ch: int, *, delay_s: float, interval_s: float, count: int = 1) -> LoadMeasurement:
-        """``CORRSER? ch,0,delay,interval,count``: the load impedance and terminal voltage measured during the first
-        pulse (PG PDF 385-386); ``SER`` stays as set (mode 0). It outputs the applied channels' pulses, so they are
-        re-checked first; outputs then rest at their base level.
-
-        Raises:
-            DriverStateError: ``ch`` is not applied. EnvelopeViolation: outside the envelope.
-            FlexParseError: The answer is not ``loadZ,voltage``.
-        """
-        program, applied = self._applied("measure_pulse_load")
-        if ch not in applied:
-            raise DriverStateError(f"measure_pulse_load refused: channel {ch} was not set up (apply_pulse_setup)")
-        command = flex.corrser_q(ch, flex.CORRSER_MEASURE_ONLY, delay_s, interval_s, count)
-        self._check_channels(program, applied, "SPGU load measurement")
-        return parse_corrser(self._query(command))
 
     def pulse_output_active(self) -> bool:
         """``SPST?`` -> ``True`` while an SPGU pulse or ALWG sequence output is active (PG PDF 513-514; ATV-19)."""

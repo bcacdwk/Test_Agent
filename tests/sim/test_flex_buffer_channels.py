@@ -1,4 +1,4 @@
-"""FLEX rows "Buffer/format" (``FMT 1|5[,mode]`` ``BC`` ``NUB?`` ``TSC``) and "Channel" (``CN`` ``CL`` ``DZ`` ``AB``)
+"""FLEX rows "Buffer/format" (``FMT 1|5[,mode]`` ``TSC``) and "Channel" (``CN`` ``CL`` ``DZ`` ``AB``)
 of blueprint 3."""
 
 from __future__ import annotations
@@ -53,26 +53,16 @@ def test_fmt_other_formats_and_modes_are_refused(make_sim, command: str, code: i
     assert record.outcome == ("unsupported" if code == 100 else "error") and record.error == code
 
 
-@pytest.mark.parametrize("command", ["FMT 1", "BC"])
-def test_fmt_and_bc_clear_the_output_buffer_and_must_be_sent_alone(make_sim, command: str) -> None:
+def test_fmt_clears_the_output_buffer_and_must_be_sent_alone(make_sim) -> None:
+    command = "FMT 1"
     sim = make_sim(resistor_scenario(1000.0))
     run(sim, *SWEEP, "XE", "*IDN?")  # measurement data and an unread query answer
     assert sim.serial_poll() & 1
     run(sim, command)
     assert not sim.serial_poll() & 1  # both buffers cleared (data-ready bit off, PG PDF 76)
-    assert sim.query("NUB?") == "0"
     sim.write(f"{command};CN 2")
     assert errx_all(sim) == [103]
     assert not sim.instrument.outputs()[2].output_on
-
-
-def test_nub_counts_data_elements(make_sim) -> None:
-    """``NUB?`` counts data items, e.g. time + data + source = 3 per step in PG Table 3-7 (PDF 206)."""
-    sim = make_sim(resistor_scenario(1000.0))
-    run(sim, "FMT 1,1", "TSC 1", *SWEEP, "XE")
-    assert sim.query("NUB?") == "15"
-    assert len(elements(sim.read())) == 15
-    assert sim.query("NUB?") == "0"
 
 
 def test_tsc_puts_a_time_element_before_each_data_element(make_sim) -> None:

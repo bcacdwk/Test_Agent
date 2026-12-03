@@ -103,10 +103,10 @@ def test_violation_is_a_runtime_error_with_details() -> None:
         (lambda d: d.force_v(3, 0.05, icomp=2e-3), "compliance_exceeds_envelope"),
         (lambda d: d.force_v(3, 0.05, icomp=0.0), "zero_compliance"),
         (lambda d: d.enable([1, 2]), "channel_not_allowed"),
-        (lambda d: d.staircase_v(_sweep(channel=2)), "channel_not_allowed"),
-        (lambda d: d.staircase_v(_sweep(stop=3.5)), "level_exceeds_envelope"),
-        (lambda d: d.staircase_v(_sweep(start=-4.0)), "level_exceeds_envelope"),
-        (lambda d: d.staircase_v(_sweep(icomp=1e-5)), "compliance_exceeds_envelope"),
+        (lambda d: d.staircase(_sweep(channel=2)), "channel_not_allowed"),
+        (lambda d: d.staircase(_sweep(stop=3.5)), "level_exceeds_envelope"),
+        (lambda d: d.staircase(_sweep(start=-4.0)), "level_exceeds_envelope"),
+        (lambda d: d.staircase(_sweep(icomp=1e-5)), "compliance_exceeds_envelope"),
     ],
 )
 def test_violation_sends_nothing(action, reason: str) -> None:
@@ -122,7 +122,7 @@ def test_violation_sends_nothing(action, reason: str) -> None:
     [
         lambda d: d.force_v(1, 0.5, icomp=1e-6),
         lambda d: d.enable([1]),
-        lambda d: d.staircase_v(_sweep()),
+        lambda d: d.staircase(_sweep()),
     ],
 )
 def test_source_operations_refuse_without_a_guard(action) -> None:
@@ -137,7 +137,7 @@ def test_allowed_source_operations_are_written() -> None:
     driver, spy = _guarded()
     driver.enable([1, 3])
     driver.force_v(3, 0.05, icomp=1e-3)
-    driver.staircase_v(_sweep())
+    driver.staircase(_sweep())
     assert spy.sent == ["CN 1,3", "DV 3,0,0.05,0.001", "MM 2,3", "WV 1,1,0,-1,3,41,1E-06", "WT 0,0", "WM 2,1"]
 
 

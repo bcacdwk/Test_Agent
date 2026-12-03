@@ -97,13 +97,6 @@ class ModuleSpec(StrictModel):
         """Largest DC output power of the envelope (W)."""
         return max(v * i for v, i in self.v_source_envelope)
 
-    def range_for(self, quantity: Literal["V", "I"], code: int) -> RangeSpec | None:
-        """The range with ``abs(code)`` (short or long voltage form), or ``None`` when the module lacks it."""
-        table = V_RANGE_FULL_SCALE if quantity == "V" else I_RANGE_FULL_SCALE
-        full_scale = table.get(abs(code))
-        ranges = self.v_ranges if quantity == "V" else self.i_ranges
-        return next((r for r in ranges if full_scale is not None and r.full_scale == full_scale), None)
-
 
 def _v(*codes: int) -> tuple[RangeSpec, ...]:
     return tuple(RangeSpec(code=c, full_scale=V_RANGE_FULL_SCALE[c]) for c in codes)
@@ -278,19 +271,6 @@ def violations(spec: ModuleSpec, v: float, i: float, *, source: Literal["V", "I"
                 f"(max {spec.max_power_w:g} W; {spec.envelope_source})"
             )
     return found
-
-
-def range_full_scale(quantity: Literal["V", "I"], code: int) -> float:
-    """Full scale (V or A) of a ranging code; the sign (limited auto / fixed) is ignored.
-
-    Raises:
-        KeyError: If the code is 0 (auto ranging has no full scale) or not an SMU range code.
-    """
-    table = V_RANGE_FULL_SCALE if quantity == "V" else I_RANGE_FULL_SCALE
-    try:
-        return table[abs(code)]
-    except KeyError:
-        raise KeyError(f"{code} is not a {quantity} range code") from None
 
 
 def ranging_code(spec: ModuleSpec, ranging: Ranging, *, asu: bool = False) -> int:

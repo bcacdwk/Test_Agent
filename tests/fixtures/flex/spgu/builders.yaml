@@ -1,12 +1,7 @@
-# Golden FLEX strings of the HV-SPGU builders (src/b1500_test_agent/driver/flex/spgu.py), WP9.1.
-# Each case: the builder, its arguments, the exact string the builder writes (`expect`) and, where the Programming
-# Guide prints an example, that example (`manual`) with its PDF page; the builder writes numbers in its own canonical
-# form (shortest round-trip decimal, upper-case exponent), which must be numerically equal to the manual's.
-source: >-
-  Keysight B1500 Series Programming Guide, Edition 15: SER PDF 507, SIM PDF 508, SPM PDF 511, SPP PDF 511, SPPER
-  PDF 512, SPRM PDF 513, SPST? PDF 514, SPT PDF 515, SPUPD PDF 516, SPV PDF 516, SRP PDF 518, ODSW PDF 479, STGP PDF
-  523, CORRSER? PDF 386 and the SPGU programming examples Tables 3-27/3-28 (PDF 286-290).
-kind: builders
+# Golden FLEX strings of the HV-SPGU builders (driver/flex/spgu.py), read by tests/unit/test_driver_flex.py.
+# Each case: the builder, its arguments, the exact string it writes (`expect`), the Programming Guide Ed. 15
+# physical PDF page it reproduces (`pdf`) and, where the manual prints the example differently, that text
+# (`manual`; compared value by value, a parameter only one side writes must equal `defaults`, 0 unless given).
 cases:
   - {builder: sim, args: [1], expect: "SIM 1", manual: "SIM 1", pdf: 508}
   - {builder: sim, args: [0], expect: "SIM 0", manual: "SIM 0", pdf: 287}
@@ -32,9 +27,6 @@ cases:
   - {builder: odsw, args: [101, 0], expect: "ODSW 101,0", manual: "ODSW 101, 0", pdf: 287}
   - {builder: odsw, args: [102, 1, 0], expect: "ODSW 102,1,0", pdf: 478}
   - {builder: stgp, args: [101, 1], expect: "STGP 101,1", manual: "STGP 101,1", pdf: 523}
-  - {builder: corrser_q, args: [101, 1, 1.0e-5, 2.0e-5, 3], expect: "CORRSER? 101,1,1E-05,2E-05,3",
-     manual: "CORRSER? 101, 1,1E-05,2E-05,3", pdf: 290}
-  - {builder: corrser_q, args: [102, 0, 0, 5.0e-6, 1], expect: "CORRSER? 102,0,0,5E-06,1", pdf: 386}
 constants:
   - {name: SRP, expect: "SRP", pdf: 518}
   - {name: SPP, expect: "SPP", pdf: 511}

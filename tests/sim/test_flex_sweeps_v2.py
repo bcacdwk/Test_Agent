@@ -1,5 +1,5 @@
 """Simulator FLEX of WP7.2 (blueprint v2 4.1): current sources ``DI`` (PG PDF 391-392) and ``WI`` (551-552), the
-synchronous sources ``WSV``/``WSI`` (560-563) and the multi-channel sweep ``MM 16`` with ``WNX``/``WNCC`` (556-559,
+synchronous sources ``WSV``/``WSI`` (560-563) and the multi-channel sweep ``MM 16`` with ``WNX`` (556-559,
 PDF 102-103), their errors (220, 223, 224, PDF 578-579; 212 for ``DI``), the ``LOP?`` codes of current sources
 (Table 4-26, PDF 446: 02/03 forcing, 11 voltage compliance) and the post-sweep levels of every sweep source.
 
@@ -233,13 +233,10 @@ def test_mm16_with_the_primary_alone_is_a_staircase(make_sim) -> None:
     assert values(",".join(elements(sim.read())[0::2])) == pytest.approx([0, 5e-4, 1e-3])
 
 
-def test_wnx_replaces_a_repeated_channel_and_wncc_clears(make_sim) -> None:
+def test_wnx_replaces_a_repeated_channel_and_wv_clears(make_sim) -> None:
     sim = make_sim(resistor_scenario(R))
     run(sim, "CN 1,3", "MM 16,1", "WV 1,1,0,0,1,3,1E-2", "WNX 2,3,1,0,0,-1,1E-2", "WNX 3,3,1,0,0,1,1E-2")
     assert {n: s.stop for n, s in sim.instrument._wnx.items()} == {3: 1.0}  # same channel: the last one wins
-    run(sim, "WNCC", "XE")
-    sim.read()
-    assert sim.instrument._wnx == {} and sim.instrument.outputs()[3].voltage == 0.0
     run(sim, "WNX 2,3,1,0,0,-1,1E-2", "WV 1,1,0,0,1,3,1E-2")
     assert sim.instrument._wnx == {}  # WV clears WNX (PDF 557)
 

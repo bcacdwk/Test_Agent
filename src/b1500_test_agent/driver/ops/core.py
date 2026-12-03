@@ -213,12 +213,6 @@ class CoreOps(DriverBase):
         it off for their duration and restore it afterwards (blueprint v2 2.6, R-CAL-02)."""
         self._write(flex.cm(1 if on else 0))
 
-    def wait_complete(self, *, timeout_s: float | None = None) -> None:
-        """``*OPC?``: block until all pending operations are complete (PG PDF 479-480; the answer is ``1``)."""
-        answer = self._query(flex.OPC_Q, timeout_s=timeout_s)
-        if answer != "1":
-            raise FlexParseError(f"*OPC? answered {answer!r}, expected '1'", raw=answer)
-
     # -- B: state ---------------------------------------------------------------------------------------------
 
     def abort(self) -> None:
@@ -256,12 +250,6 @@ class CoreOps(DriverBase):
         self._write(cmd)
         self._outputs_initialized(chs)
 
-    def reset(self) -> None:
-        """``*RST`` alone (PG PDF 502); the data format returns to ``FMT 1,0``."""
-        self._write(flex.RST)
-        self._format = (1, 0)
-        self._outputs_initialized(())
-
     def self_test(self, *, timeout_s: float | None = None) -> int:
         """``*TST?``: self-test and self-calibration of all modules (PG PDF 540-541); 0 = passed, else failure bits
         (``driver.errors.failed_units``). Modules end in the ``CL`` state."""
@@ -272,10 +260,6 @@ class CoreOps(DriverBase):
         return parse_self_test_result(self._query(flex.CAL_Q, timeout_s=timeout_s))
 
     # -- C: measurement ---------------------------------------------------------------------------------------
-
-    def set_trigger_mode(self, mode: int) -> None:
-        """``TM mode``: the events that start a measurement (PG PDF 536); no output change."""
-        self._write(flex.tm(mode))
 
     def set_format(self, fmt: int = 1, mode: int = 1) -> None:
         """``FMT fmt,mode`` (PG PDF 436-438): 1 or 5; mode 1 adds the sweep source output to each step."""

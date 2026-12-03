@@ -175,7 +175,7 @@ def test_rest_routes_always_pass() -> None:
     [
         lambda d: d.force_v(3, 26.0, icomp=1e-3),
         lambda d: d.force_i(3, 1e-3, vcomp=30.0),
-        lambda d: d.staircase_v(StaircaseSetup(channel=3, start=0.0, stop=30.0, points=11, icomp=1e-3, measure=(3,))),
+        lambda d: d.staircase(StaircaseSetup(channel=3, start=0.0, stop=30.0, points=11, icomp=1e-3, measure=(3,))),
     ],
 )
 def test_refused_smu_operations_send_nothing(action: Any) -> None:

@@ -5,36 +5,13 @@ purpose (a zero compliance, a missing post value)."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 
 pytestmark = pytest.mark.smu
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "flex" / "search"
-BUILDERS: dict[str, Any] = yaml.safe_load((FIXTURES / "builders.yaml").read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("case", BUILDERS["cases"], ids=lambda c: f"{c['builder']}-{c['expect']}")
-def test_builder_matches_the_golden_string(case: dict[str, Any]) -> None:
-    built = getattr(flex, case["builder"])(*case["args"])
-    assert built == case["expect"]
-    assert 216 <= case["pdf"] <= 460  # the search examples and command pages of the Programming Guide
-    manual = case.get("manual")
-    if manual is not None:  # the manual's example, numerically equal (number forms differ)
-        ours, theirs = built.split(" ", 1), manual.split(" ", 1)
-        assert ours[0] == theirs[0]
-        assert [float(a) for a in ours[1].split(",")] == [float(b) for b in theirs[1].replace(" ", "").split(",")]
-
-
-def test_every_search_builder_has_a_golden_case() -> None:
-    covered = {case["builder"] for case in BUILDERS["cases"]}
-    assert covered == {"lsv", "lsi", "lgv", "lgi", "lsm", "lstm", "lssv", "lssi", "lsvm", "bsv", "bsi", "bgv", "bgi",
-                       "bsm", "bst", "bssv", "bssi", "bsvm", "bdv", "bdt", "bdm"}
 
 
 def test_measurement_mode_forms() -> None:

@@ -5,45 +5,11 @@ the builders encode, and their page citations (the generic citation/driver-map c
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 
 pytestmark = pytest.mark.cmu
-
-GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "flex" / "cmu" / "builders.yaml"
-ENTRIES: list[dict[str, Any]] = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))
-
-
-def _numbers(text: str) -> list[float]:
-    return [float(v) for v in text.split(" ", 1)[1].split(",")]
-
-
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["expect"])
-def test_golden_strings(entry: dict[str, Any]) -> None:
-    built = getattr(flex, entry["builder"])(*entry["args"])
-    assert built == entry["expect"]
-    assert "PDF " in entry["source"]
-    manual = entry.get("manual")
-    if manual is not None:  # same command, same values; the builder writes numbers or defaults differently
-        assert built.split()[0] == manual.split()[0]
-        ours, theirs = _numbers(built), _numbers(manual)
-        n = min(len(ours), len(theirs))
-        assert ours[:n] == pytest.approx(theirs[:n])
-        defaults = entry.get("defaults", [0.0] * 8)  # a parameter one side leaves out takes its default
-        assert ours[n:] + theirs[n:] == defaults[: len(ours[n:] + theirs[n:])]
-
-
-def test_every_mfcmu_and_scuu_builder_has_a_golden_string() -> None:
-    covered = {entry["builder"] for entry in ENTRIES}
-    cmu = {"imp", "fc", "acv", "dcv", "rc", "act", "lmn", "wdcv", "wtdcv", "wmdcv", "wfc", "wtfc", "wmfc", "wacv",
-           "wtacv", "wmacv", "pdcv", "ptdcv", "pwdcv", "mdcv", "mtdcv", "adj", "adj_q", "corrl", "clcorr", "corr_q",
-           "dcorr", "corrdt", "corrdt_q", "corrst", "corrst_q", "ssp", "ssl"}
-    assert cmu <= covered
 
 
 @pytest.mark.parametrize(
@@ -100,13 +66,11 @@ def test_every_mfcmu_and_scuu_builder_has_a_golden_string() -> None:
         lambda: flex.dcorr(7, "open", 400, 0, 0),  # open uses Cp-G (100)
         lambda: flex.dcorr(7, "short", 100, 0, 0),
         lambda: flex.dcorr(7, "load", 400, float("inf"), 0),
-        lambda: flex.corrdt(7, 500, 0, 0, 0, 0, 0, 0),
         lambda: flex.corrdt_q(7, 0),  # the list index starts at 1
         lambda: flex.ssp(7, 5),  # paths 1-4
         lambda: flex.ssp(7, 0),  # no SSP path opens the outputs
         lambda: flex.ssp(2, 4),  # an SCUU MFCMU needs two SMU slots below it
         lambda: flex.ssp(305, 4),  # 305 is not a channel of slot 3's first subchannel
-        lambda: flex.ssl(1, True),
         lambda: flex.mm(19, [7, 3]),  # pulsed spot C: one channel
     ],
 )
@@ -116,7 +80,7 @@ def test_builders_reject_values_outside_the_manual_domain(call) -> None:
 
 
 @pytest.mark.parametrize("call", [lambda: flex.imp(100.0), lambda: flex.corrst(7, "open", 1),
-                                  lambda: flex.ssl(7, 1), lambda: flex.act(0, 2.0), lambda: flex.ssp(True, 4)])
+                                  lambda: flex.act(0, 2.0), lambda: flex.ssp(True, 4)])
 def test_builders_reject_wrong_types(call) -> None:
     with pytest.raises(TypeError):
         call()
@@ -150,4 +114,4 @@ def test_sweep_timing_sends_optional_delays_up_to_the_last_non_zero_one() -> Non
 
 
 def test_ssp_accepts_the_subchannel_form() -> None:
-    assert flex.ssp(701, 3) == "SSP 701,3" and flex.ssl(10, True) == "SSL 10,1"
+    assert flex.ssp(701, 3) == "SSP 701,3"

@@ -169,11 +169,6 @@ class CoreUnit:
             self._selftest_slot(cmd.args[0])
         return self._selftest()
 
-    @handles("NUB?")
-    def _cmd_nub(self, cmd: flex.Command) -> str:
-        flex.arity(cmd, 0, 0)
-        return str(len(self._buffer))
-
     # -- buffer and format ---------------------------------------------------------------------------------------------
 
     def _clear_buffers(self) -> None:
@@ -193,11 +188,6 @@ class CoreUnit:
         if mode not in (0, 1):
             raise Unsupported(f"FMT mode {mode}")
         self._fmt, self._fmt_mode = fmt, mode
-        self._clear_buffers()
-
-    @handles("BC")
-    def _cmd_bc(self, cmd: flex.Command) -> None:
-        flex.arity(cmd, 0, 0)
         self._clear_buffers()
 
     @handles("TSC")
@@ -378,16 +368,6 @@ class CoreUnit:
         if not low <= n <= high:
             raise flex.FlexError(flex.ERR_PARAMETER, f"AIT N {n}")
         self._ait[adc] = (mode, n)
-
-    @handles("AV")
-    def _cmd_av(self, cmd: flex.Command) -> None:
-        """``AV number[,mode]``: high-speed ADC averaging, same as ``AIT 0,...`` (PDF 362)."""
-        flex.arity(cmd, 1, 2)
-        number = flex.integer(cmd.args[0])
-        mode = flex.integer(cmd.args[1]) if len(cmd.args) > 1 else 0
-        if mode not in (0, 1) or not (1 <= number <= 1023 or -100 <= number <= -1):
-            raise flex.FlexError(flex.ERR_PARAMETER)
-        self._ait[0] = (2, -number) if number < 0 else (mode, number)
 
     @handles("AZ")
     def _cmd_az(self, cmd: flex.Command) -> None:

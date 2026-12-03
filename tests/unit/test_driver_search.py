@@ -51,7 +51,7 @@ def points(name: str) -> Any:
 def test_linear_search_result_of_the_manual_example() -> None:
     data = parse_search(points("fmt1_linear_search_manual_example.txt"), source_channel=4, source_quantity="V",
                         monitor_channel=5, monitor_quantity="I")
-    assert data.found and not data.not_found and not data.stopped and data.status == "N"
+    assert data.found and not data.stopped and data.status == "N"
     assert data.search.value == pytest.approx(1.4) and data.sense is not None
     assert data.sense.value == pytest.approx(1.03545e-3) and data.sense.channel == "E"
 
@@ -59,7 +59,7 @@ def test_linear_search_result_of_the_manual_example() -> None:
 def test_binary_search_not_found_and_quasi_pulsed_compliance() -> None:
     data = parse_search(points("fmt1_binary_search_not_found.txt"), source_channel=401, source_quantity="V",
                         monitor_channel=3, monitor_quantity="I")
-    assert data.not_found and data.status == "G" and data.search.value == pytest.approx(0.2)
+    assert data.status == "G" and data.search.value == pytest.approx(0.2)
     reading = parse_quasi_pulsed(points("fmt1_quasi_pulsed_manual_example.txt"), channel=3, quantity="V")
     assert str(reading.status.value) == "C" and reading.value == pytest.approx(7.759)
 

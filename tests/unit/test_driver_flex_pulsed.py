@@ -4,30 +4,11 @@ pulsed sweeps), and what the builders refuse on purpose (automatic periods, a mi
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 
 pytestmark = pytest.mark.smu
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "flex" / "pulsed"
-BUILDERS: dict[str, Any] = yaml.safe_load((FIXTURES / "builders.yaml").read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("case", BUILDERS["cases"], ids=lambda c: f"{c['builder']}-{c['expect']}")
-def test_builder_matches_the_golden_string(case: dict[str, Any]) -> None:
-    built = getattr(flex, case["builder"])(*case["args"])
-    assert built == case["expect"]
-    assert 93 <= case["pdf"] <= 493  # the pulsed chapters, examples and command pages of the Programming Guide
-    manual = case.get("manual")
-    if manual is not None:  # the manual's example, numerically equal (blanks and number forms differ)
-        ours, theirs = built.split(" ", 1), manual.split(" ", 1)
-        assert ours[0] == theirs[0]
-        assert [float(a) for a in ours[1].split(",")] == [float(b) for b in theirs[1].replace(" ", "").split(",")]
 
 
 def test_the_period_rule_of_pt_and_mcpt() -> None:

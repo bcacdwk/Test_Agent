@@ -203,26 +203,6 @@ class SwitchUnit:
         else:
             self.state.asu_paths[channel] = path
 
-    @handles("SAR")
-    def _cmd_sar(self, cmd: flex.Command) -> None:
-        """``SAR chnum,mode``: 0 enables, 1 disables the 1 pA range for auto ranging (PG PDF 506)."""
-        flex.arity(cmd, 2, 2)
-        channel = self._asu_channel(cmd.args[0])
-        mode = flex.integer(cmd.args[1])
-        if mode not in (0, 1):
-            raise flex.FlexError(flex.ERR_PARAMETER, f"SAR mode {mode}")
-        self.state.asu_1pa_auto[channel] = mode == 0
-
-    @handles("SAL")
-    def _cmd_sal(self, cmd: flex.Command) -> None:
-        """``SAL chnum,mode``: ASU indicator 0 off, 1 on (PG PDF 505)."""
-        flex.arity(cmd, 2, 2)
-        channel = self._asu_channel(cmd.args[0])
-        mode = flex.integer(cmd.args[1])
-        if mode not in (0, 1):
-            raise flex.FlexError(flex.ERR_PARAMETER, f"SAL mode {mode}")
-        self.state.asu_indicator[channel] = mode == 1
-
     @learns(62, 63)
     def _lrn_asu(self, kind: int) -> str:
         """``*LRN? 62`` (``SAP`` paths) or ``*LRN? 63`` (``SAR`` modes) of every SMU with an ASU (PG PDF 451)."""
@@ -271,16 +251,6 @@ class SwitchUnit:
         if path not in SSP_SIDES:
             raise flex.FlexError(flex.ERR_PARAMETER, f"SSP path {path}")
         self._scuu_connect(cmu, path)
-
-    @handles("SSL")
-    def _cmd_ssl(self, cmd: flex.Command) -> None:
-        """``SSL chnum,mode``: SCUU indicator 0 off / 1 on (PG PDF 519)."""
-        flex.arity(cmd, 2, 2)
-        cmu = self._scuu_cmu(cmd.args[0])
-        mode = flex.integer(cmd.args[1])
-        if mode not in (0, 1):
-            raise flex.FlexError(flex.ERR_PARAMETER, f"SSL mode {mode}")
-        self.state.scuu_indicators[cmu] = mode == 1
 
     @learns(80, 81)
     def _lrn_scuu(self, kind: int) -> str:

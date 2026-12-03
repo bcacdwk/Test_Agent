@@ -414,7 +414,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
             if isinstance(cmd, flex.FlexError):
                 self._fail(line, part, "", (), cmd, parts[index + 1:])
                 break
-            if cmd.mnemonic not in flex.SUPPORTED:
+            if cmd.mnemonic not in self._handlers:
                 self._fail(line, cmd.text, cmd.mnemonic, cmd.args, Unsupported(cmd.mnemonic), parts[index + 1:])
                 break
             try:

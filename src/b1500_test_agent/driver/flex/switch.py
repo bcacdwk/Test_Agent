@@ -116,19 +116,6 @@ def sap(ch: int, path: int) -> str:
     return f"SAP {_channel(ch)},{_choice(path, tuple(ASU_PATHS), 'SAP path')}"
 
 
-def sar(ch: int, mode: int) -> str:
-    """``SAR chnum,mode``: 1 pA range for the auto ranging of SMU ``ch`` with an ASU (PG PDF 506, printed 4-188):
-    ``SAR_ENABLE_1PA`` (0) enables it, ``SAR_DISABLE_1PA`` (1, initial setting) disables it. Ranging only, no
-    output change."""
-    return f"SAR {_channel(ch)},{_choice(mode, (SAR_ENABLE_1PA, SAR_DISABLE_1PA), 'SAR mode')}"
-
-
-def sal(ch: int, mode: int) -> str:
-    """``SAL chnum,mode``: connection status indicator (LED) of the ASU of SMU ``ch`` (PG PDF 505, printed 4-187):
-    0 disables, 1 enables it (initial setting). No output change."""
-    return f"SAL {_channel(ch)},{_choice(mode, (0, 1), 'SAL mode')}"
-
-
 # -- SCUU (SMU CMU unify unit) ----------------------------------------------------------------------------------------
 
 SSP_PATHS: Final[dict[int, tuple[SwitchState, SwitchState]]] = {
@@ -138,9 +125,6 @@ SSP_PATHS: Final[dict[int, tuple[SwitchState, SwitchState]]] = {
 (CMUH / Force1, the SMU in slot ``slot - 1``) and output 2 (CMUL / Force2, the SMU in slot ``slot - 2``), where
 ``slot`` is the MFCMU's. Power-on and ``*RST`` leave both outputs open (no ``SSP`` path does that)."""
 
-SCUU_SMU_SLOT_OFFSETS: Final[tuple[int, int]] = (1, 2)
-"""Output 1 (CMUH/Force1) is fed by the SMU in slot ``cmu_slot - 1``, output 2 (CMUL/Force2) by ``cmu_slot - 2``
-(PG PDF 520-521)."""
 
 LRN_SCUU_ITEM = "SSP"
 """The item name of the ``*LRN? 81`` answer (PG PDF 452)."""
@@ -164,11 +148,3 @@ def ssp(ch: int, path: int) -> str:
     the connected unit's output ON; switching from SMU to MFCMU sets the SMU to 0 V, 100 V range, 20 mA compliance,
     series resistor off; back to SMU: 0 V, 20 V range, 100 uA compliance (ATV-27). ``chnum`` is the MFCMU channel."""
     return f"SSP {_scuu_cmu(ch, 'SSP')},{_choice(path, tuple(SSP_PATHS), 'SSP path')}"
-
-
-def ssl(ch: int, on: bool) -> str:
-    """``SSL chnum,mode``: SCUU connection status indicator (LED) 1 enabled (initial setting) or 0 disabled (PG
-    PDF 519, printed 4-201). No output change."""
-    if not isinstance(on, bool):
-        raise TypeError(f"SSL mode must be a bool, got {on!r}")
-    return f"SSL {_scuu_cmu(ch, 'SSL')},{1 if on else 0}"

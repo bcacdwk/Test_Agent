@@ -343,14 +343,6 @@ class SwitchOps(DriverBase):
         (guard or self._require_guard("set_asu_path", ch)).check_route(route)
         self._write(flex.sap(ch, path))
 
-    def set_asu_1pa_auto(self, ch: int, enabled: bool) -> None:
-        """``SAR ch,0|1``: enable or disable the 1 pA range for auto ranging (PG PDF 506). Ranging only: no guard."""
-        self._write(flex.sar(ch, flex.SAR_ENABLE_1PA if enabled else flex.SAR_DISABLE_1PA))
-
-    def set_asu_indicator(self, ch: int, on: bool) -> None:
-        """``SAL ch,0|1``: ASU connection status indicator off/on (PG PDF 505). No output change: no guard."""
-        self._write(flex.sal(ch, 1 if on else 0))
-
     # -- SCUU -------------------------------------------------------------------------------------------------------
 
     def scuu_route(self, switch: SwitchSpec, routes: Sequence[Route], *, guard: OutputGuard | None = None) -> int:
@@ -376,7 +368,3 @@ class SwitchOps(DriverBase):
         """``*LRN? 81`` -> the SSP path (1-4) of the SCUU on MFCMU ``cmu``, ``None`` when its outputs are open (the
         power-on state) or no SCUU answers (PG PDF 452). A query."""
         return parse_scuu_path(self._query(flex.lrn_q(flex.LRN_SCUU_PATH)), cmu)
-
-    def set_scuu_indicator(self, cmu: int, on: bool) -> None:
-        """``SSL cmu,1|0``: the SCUU connection status LED on (initial) or off (PG PDF 519). No output change."""
-        self._write(flex.ssl(cmu, on))

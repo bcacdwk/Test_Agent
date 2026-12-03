@@ -464,12 +464,6 @@ class SmuUnit:
         self._wnx[n] = item
         self._mcp_forget(n, item.channel)
 
-    @handles("WNCC")
-    def _cmd_wncc(self, cmd: flex.Command) -> None:
-        """``WNCC``: clear the multi-channel sweep setup (``WNX``; PDF 556)."""
-        flex.arity(cmd, 0, 0)
-        self._wnx = {}
-
     def _sweep_mode(self, arg: str) -> int:
         mode = flex.integer(arg)
         if mode not in (1, 2, 3, 4):

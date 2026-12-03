@@ -1,7 +1,7 @@
 """Simulator additions of WP7.1 (blueprint v2 4.1, 4.2): the DC current source ``DI`` (solved voltage, voltage
 compliance, ``CMM`` sides, ``LOP?`` codes, ``DZ``/``CL``), four-wire sensing of the ``resistor`` model (``lead_ohm``,
-``kelvin``) and the ASU (``SAP``/``SAR``/``SAL``, ``*LRN? 62/63``, the 1 pA range, ``CN``/``CL``/``*RST`` resets,
-persistence). Manual pages: DI PG p391-392 (4-73), LOP? p446 (4-128), SAP/SAR/SAL p505-506 (4-187), *LRN? p451."""
+``kelvin``) and the ASU (``SAP``, ``*LRN? 62/63``, the 1 pA range, ``CN``/``CL``/``*RST`` resets,
+persistence). Manual pages: DI PG p391-392 (4-73), LOP? p446 (4-128), SAP p505-506 (4-187), *LRN? p451."""
 
 from __future__ import annotations
 
@@ -127,10 +127,10 @@ def test_asu_adds_the_1_pa_range(make_sim) -> None:
 
 def test_asu_commands_need_an_asu(make_sim) -> None:
     sim = make_sim(kelvin_scenario("both", asu=True))
-    for command in ("SAP 4,1", "SAR 4,0", "SAL 4,0"):  # SMU4 has no ASU
+    for command in ("SAP 4,1",):  # SMU4 has no ASU
         sim.write(command)
         assert errx_all(sim) == [151], command
-    for command in ("SAP 3,2", "SAR 3,5", "SAL 3,9"):
+    for command in ("SAP 3,2",):
         sim.write(command)
         assert errx_all(sim) == [120], command
 
@@ -138,16 +138,14 @@ def test_asu_commands_need_an_asu(make_sim) -> None:
 def test_asu_state_reads_back_and_resets(make_sim) -> None:
     sim = make_sim(kelvin_scenario("both", asu=True))
     assert sim.query("*LRN? 62") == "SAP3,0" and sim.query("*LRN? 63") == "SAR3,1"  # initial settings
-    run(sim, "SAP 3,1", "SAR 3,0", "SAL 3,0")
-    assert sim.query("*LRN? 62") == "SAP3,1" and sim.query("*LRN? 63") == "SAR3,0"
-    assert sim.instrument.state.asu_indicator == {3: False}
+    run(sim, "SAP 3,1")
+    assert sim.query("*LRN? 62") == "SAP3,1"
     run(sim, "CN 3")  # CN returns the output to the SMU side (PG p505 (4-187))
     assert sim.query("*LRN? 62") == "SAP3,0"
     run(sim, "SAP 3,1", "CL")
     assert sim.query("*LRN? 62") == "SAP3,0"
     run(sim, "SAP 3,1", "*RST")
     assert sim.query("*LRN? 62") == "SAP3,0" and sim.query("*LRN? 63") == "SAR3,1"
-    assert sim.instrument.state.asu_indicator == {}
 
 
 def test_no_asu_answers_an_empty_learn_string(make_sim) -> None:
@@ -171,9 +169,9 @@ def test_asu_state_survives_a_save_and_load(tmp_path: Path) -> None:
     path = tmp_path / "state.json"
     first = SimTransport(scenario, state_file=path)
     first.open()
-    run(first, "SAP 3,1", "SAR 3,0")
+    run(first, "SAP 3,1")
     first.save_state()
     second = SimTransport(scenario, state_file=path)
     second.open()
     second.load_state()
-    assert second.query("*LRN? 62") == "SAP3,1" and second.query("*LRN? 63") == "SAR3,0"
+    assert second.query("*LRN? 62") == "SAP3,1"

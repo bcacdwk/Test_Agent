@@ -49,9 +49,6 @@ ERRX_Q = "ERRX?"
 STB_Q = "*STB?"
 """Status byte query (PG PDF 523, printed 4-205); does not clear the status byte, unlike a serial poll."""
 
-OPC_Q = "*OPC?"
-"""Operation complete query (PG PDF 479-480, printed 4-161 to 4-162): answers ``1`` once all pending operations are
-complete."""
 
 LOP_Q = "LOP?"
 """Operation status of all modules (PG PDF 446-447, printed 4-128 to 4-129): ``LOP`` + ten two-digit codes, one per
@@ -276,7 +273,6 @@ def mm(mode: int, chs: Sequence[int]) -> str:
         return f"MM {mode}" + "".join(f",{ch}" for ch in _channels(chs, limit=1, required=False))
     limit = 1 if mode in ONE_CHANNEL_MODES else MAX_CHANNELS_MM
     return f"MM {mode},{','.join(str(ch) for ch in _channels(chs, limit=limit, required=True))}"
-
 
 
 def tm(mode: int) -> str:

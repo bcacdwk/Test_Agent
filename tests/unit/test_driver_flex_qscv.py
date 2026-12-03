@@ -5,34 +5,13 @@ compliance, a smart operation without its channel)."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 
 pytestmark = pytest.mark.cmu
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "flex" / "qscv"
-BUILDERS: dict[str, Any] = yaml.safe_load((FIXTURES / "builders.yaml").read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("case", BUILDERS["cases"], ids=lambda c: f"{c['builder']}-{c['expect']}")
-def test_builder_matches_the_golden_string(case: dict[str, Any]) -> None:
-    built = getattr(flex, case["builder"])(*case["args"])
-    assert built == case["expect"]
-    assert 241 <= case["pdf"] <= 500  # the QSCV example and command pages of the Programming Guide
-    manual = case.get("manual")
-    if manual is not None:  # the manual's example, numerically equal (number forms differ)
-        ours, theirs = built.split(" ", 1), manual.split(" ", 1)
-        assert ours[0] == theirs[0]
-        assert [float(a) for a in ours[1].split(",")] == [float(b) for b in theirs[1].replace(" ", "").split(",")]
-
-
-def test_every_qscv_builder_has_a_golden_case() -> None:
-    assert {case["builder"] for case in BUILDERS["cases"]} == {"qsv", "qst", "qsm", "qsl", "qso", "qsc", "qsr", "qsz"}
 
 
 def test_measurement_mode_form() -> None:

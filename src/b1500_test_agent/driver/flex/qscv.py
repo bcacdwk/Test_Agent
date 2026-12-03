@@ -68,8 +68,6 @@ QSZ_MEASURE: Final = 2
 """``QSZ`` mode: 0 offset cancel off (initial), 1 on, 2 measure the offset and return it (does not switch the cancel
 on) (PG p499-500 (4-181 to 4-182)); the QSCV setup must be complete and ``MM 13`` sent first (error 243)."""
 
-LINE_FREQUENCIES_HZ: Final = (50.0, 60.0)
-"""Power-line frequencies ``QST`` rounds the integration times to (``n / line frequency``)."""
 
 QST_CINTEG_S: Final = (1.0 / 60.0, 400.0)
 """``QST`` cinteg: 0.02-400 s at 50 Hz, 0.016667-333.33 s at 60 Hz, rounded to ``n / f_line`` (n = 1-20000);
@@ -84,9 +82,6 @@ QST_HOLD_RESOLUTION_S: Final = 0.01
 QST_MAX_DELAY_S: Final = 65.535
 QST_DELAY_RESOLUTION_S: Final = 1e-4
 """``QST`` hold 0-655.35 s (10 ms resolution), delay1/delay2 0-65.535 s (0.1 ms) (PG p497 (4-179))."""
-
-QST_N_LIMITS: Final = {"cinteg": 20000, "linteg": 100}
-"""Largest integration-time multiple ``n`` of the line period (PG p496-497)."""
 
 
 def _finite(value: float, name: str) -> float:
@@ -206,12 +201,3 @@ def qsz(mode: int) -> str:
     measurement terminals open at the device end and return it (one data element; it does not switch the cancel on)
     (PG PDF 499-500, printed 4-181 to 4-182). Needs the QSCV setup and ``MM 13`` first (error 243)."""
     return f"QSZ {_choice(mode, (QSZ_OFF, QSZ_ON, QSZ_MEASURE), 'QSZ mode')}"
-
-
-__all__ = [
-    "LINE_FREQUENCIES_HZ", "QSCV_ABORT", "QSCV_MAX_CVOLTAGE_V", "QSCV_MAX_STEPS", "QSCV_MAX_V", "QSCV_MODE",
-    "QSCV_OPERATION", "QSCV_POST", "QSCV_RANGE_CODES", "QSCV_SWEEP_MODES", "QST_CINTEG_S", "QST_DELAY_RESOLUTION_S",
-    "QST_HOLD_RESOLUTION_S", "QST_LINTEG_S", "QST_MAX_DELAY_S", "QST_MAX_HOLD_S", "QST_N_LIMITS", "QSZ_MEASURE",
-    "QSZ_OFF", "QSZ_ON", "qsc", "qsl", "qsm", "qso", "qsr", "qst", "qsv",
-    "qsz",
-]

@@ -77,8 +77,6 @@ SPGU_LEVEL_V = 40.0
 SER_LOAD_OHM = (0.1, 1e6)
 """``SER`` load impedance range in Ohm, initial 50 Ohm (PG PDF 507)."""
 
-CORRSER_MEASURE_ONLY = 0
-"""``CORRSER?`` mode 0: measure the terminal voltage and return the load, without setting ``SER`` (PG PDF 386)."""
 
 ALWG_MAX_PATTERNS = 512
 """Patterns per channel and pattern cycles per sequence: 1 to 512 (PG PDF 150-151, Tables 2-4 and 2-5)."""
@@ -219,19 +217,6 @@ def stgp(ch: int, state: int) -> str:
     to 4-206): 0 off (initial), 1 with every pulse (PG) or sequence start (ALWG), 2 at ALWG pattern changes, 3 at
     every ALWG pattern start."""
     return f"STGP {_channel(ch)},{_choice(state, (0, 1, 2, 3), 'STGP state')}"
-
-
-def corrser_q(ch: int, mode: int, delay: float, interval: float, count: int) -> str:
-    """``CORRSER? chnum,mode,delay,interval,count``: measure the terminal voltage of one SPGU channel during the first
-    pulse and return ``loadZ,voltage`` (PG PDF 385-386, printed 4-67 to 4-68): mode 0 measures only
-    (``CORRSER_MEASURE_ONLY``), 1 also sets ``SER`` to the result; delay 0 to period - 5 us (10 ns), interval 5 us to
-    1 ms (20 ns), count 1 to 65535; the period must exceed delay + interval x count. Active outputs stop; afterwards
-    every SPGU channel outputs its base (initial) level."""
-    _choice(mode, (0, 1), "CORRSER? mode")
-    if _int(count, "CORRSER? count") < 1 or count > 65535:
-        raise ValueError(f"CORRSER? count must be 1 to 65535, got {count}")
-    return (f"CORRSER? {_channel(ch)},{mode},{_num(_real(delay, 0.0, 10.0 - 5e-6, 'CORRSER? delay'))},"
-            f"{_num(_real(interval, 5e-6, 1e-3, 'CORRSER? interval'))},{count}")
 
 
 def alw(ch: int, patterns: Sequence[AlwgPattern]) -> tuple[str, bytes]:

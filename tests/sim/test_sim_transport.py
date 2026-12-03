@@ -52,11 +52,10 @@ def test_reads_strip_crlf_but_keep_the_fmt5_comma(make_sim) -> None:
 
 
 def test_query_responses_come_before_measurement_data(make_sim) -> None:
-    """As in the PG example (PDF 206): ``*OPC?``, ``NUB?`` answers are read before the data."""
+    """As in the PG example (PDF 206): a query answer is read before the data."""
     sim = make_sim(resistor_scenario())
     run(sim, "CN 1,3", "DV 3,0,0,1E-2", "MM 2,3", "WV 1,1,0,0,1,4,1E-2", "XE")
     assert sim.query("*OPC?") == "1"
-    assert sim.query("NUB?") == "4"
     assert len(sim.read().split(",")) == 4
 
 

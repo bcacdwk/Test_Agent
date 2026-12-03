@@ -51,9 +51,6 @@ CMU_MAX_STEPS = 1001
 RC_MODES: Final[dict[int, str]] = {0: "auto", 2: "fixed"}
 """``RC`` ranging modes (PG PDF 500): 0 auto ranging (initial setting), 2 fixed range."""
 
-RC_RANGES_OHM: Final = (50.0, 100.0, 300.0, 1e3, 3e3, 1e4, 3e4, 1e5, 3e5)
-"""Fixed MFCMU measurement ranges (Table 4-17, PDF 348): the ``range`` value selects the largest one not above it;
-10 k/30 kOhm exist only up to 2 MHz, 100 k/300 kOhm only up to 200 kHz."""
 
 ACT_N_LIMITS: Final[dict[int, tuple[int, int]]] = {0: (1, 1023), 2: (1, 100)}
 """``ACT`` N per averaging mode (PG PDF 354): mode 0 (auto, initial) 1-1023 (initial N 2), mode 2 (power-line
@@ -424,18 +421,6 @@ def dcorr_q(ch: int, corr: CorrectionFunction) -> str:
     ``mode,primary,secondary`` (PG PDF 389-390, printed 4-71 to 4-72; the example answers ``400,0.00001,49.8765`` after
     ``DCORR 9,3,400,0.00001,49.8765``). A query: unlike ``DCORR`` it clears no correction data."""
     return f"DCORR? {_channel(ch)},{_corr(corr, 'DCORR?')}"
-
-
-def corrdt(ch: int, freq_hz: float, open_g: float, open_b: float, short_r: float, short_x: float, load_r: float,
-           load_x: float) -> str:
-    """``CORRDT chnum,freq,open_r,open_i,short_r,short_i,load_r,load_i``: set the correction data of one frequency
-    directly (PG PDF 383-384, printed 4-65 to 4-66): open as G, B (S), short and load as R, X (Ohm). ``CORR?``
-    replaces the data later."""
-    low, high = CMU_FREQ_HZ
-    freq = _within(freq_hz, low, high, "CORRDT freq", "Hz")
-    values = [_real(v, name) for v, name in ((open_g, "open_r"), (open_b, "open_i"), (short_r, "short_r"),
-                                              (short_x, "short_i"), (load_r, "load_r"), (load_x, "load_i"))]
-    return f"CORRDT {_channel(ch)},{_num(freq)}," + ",".join(_num(v) for v in values)
 
 
 def corrdt_q(ch: int, index: int) -> str:

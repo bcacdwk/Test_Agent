@@ -74,11 +74,6 @@ class SamplingData:
         return any(s.index is not None for s in self.samples)
 
     @property
-    def has_time(self) -> bool:
-        """True when the samples carry time stamps."""
-        return any(t is not None for s in self.samples for t in s.times)
-
-    @property
     def measured(self) -> tuple[Sample, ...]:
         """The samples before the first dummy (post-abort) sample."""
         out: list[Sample] = []

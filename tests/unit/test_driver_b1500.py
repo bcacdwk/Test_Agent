@@ -75,14 +75,6 @@ def test_output_state_via_lop() -> None:
     assert outputs[3].state == "11"
 
 
-def test_wait_complete() -> None:
-    driver, spy = _driver(answers={"*OPC?": ["1", "0"]})
-    driver.wait_complete(timeout_s=5)
-    assert spy.timeouts[-1] == 5
-    with pytest.raises(FlexParseError):
-        driver.wait_complete()
-
-
 # -- B: state -----------------------------------------------------------------------------------------------------
 
 
@@ -92,14 +84,6 @@ def test_self_test_and_calibration_results() -> None:
     assert driver.self_calibrate(timeout_s=600) == 1028
     assert spy.sent == ["*TST?", "*CAL?"]
     assert spy.timeouts == [600, 600]
-
-
-def test_reset_is_sent_alone_and_restores_the_default_format() -> None:
-    driver, spy = _driver()
-    driver.set_format(5, 1)
-    driver.reset()
-    assert spy.sent == ["FMT 5,1", "*RST"]
-    assert driver.data_format == (1, 0)
 
 
 def test_zero_and_disconnect_with_channels() -> None:
@@ -140,7 +124,7 @@ def test_staircase_setup_sends_mm_cmm_wv_wt_wm_in_order() -> None:
         auto_abort=False,
         post="stop",
     )
-    driver.staircase_v(setup)
+    driver.staircase(setup)
     assert spy.sent == ["MM 2,3,1", "CMM 3,1", "CMM 1,1", "WV 1,3,200,0,3,31,1E-06", "WT 0.1,0.01", "WM 1,2"]
 
 
@@ -211,7 +195,6 @@ def test_read_failure_leaves_the_measurement_pending_and_blocks_everything_but_a
         lambda: driver.force_v(3, 0.05, icomp=1e-3),
         lambda: driver.set_format(),
         lambda: driver.errors(),
-        lambda: driver.reset(),
         lambda: driver.execute_and_read(expected_points=1, timeout_s=1),
     ):
         with pytest.raises(DriverStateError):
@@ -255,7 +238,7 @@ def test_every_write_is_a_single_command() -> None:
     driver.set_format()
     driver.enable([1, 3])
     driver.force_v(3, 0.05, icomp=1e-3)
-    driver.staircase_v(
+    driver.staircase(
         StaircaseSetup(channel=1, start=0.0, stop=3.0, points=3, icomp=1e-6, measure=(1, 3), operation={3: 1})
     )
     driver.execute_and_read(expected_points=9, timeout_s=5)

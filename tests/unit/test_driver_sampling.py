@@ -112,7 +112,7 @@ def _fixture_points(name: str) -> list:
 def test_manual_example_block_is_index_then_data_per_channel() -> None:
     data = parse_sampling(_fixture_points("fmt1_sampling_manual_example.txt"), [3, 4])
     assert [s.index for s in data.samples] == [1, 2, 3] and data.trailing == 0
-    assert data.has_index and not data.has_time
+    assert data.has_index
     assert [s.times for s in data.samples] == [(None, None)] * 3
     first = data.samples[0]
     assert [v.value for v in first.values] == pytest.approx([100e-6, 10e-6])
@@ -121,7 +121,7 @@ def test_manual_example_block_is_index_then_data_per_channel() -> None:
 
 def test_time_stamps_and_the_dummy_data_after_an_automatic_abort() -> None:
     data = parse_sampling(_fixture_points("fmt1_sampling_tsc_abort.txt"), [4])
-    assert data.has_index and data.has_time
+    assert data.has_index
     assert [s.index for s in data.samples] == [1, 2, 3, 4, 5]
     assert [s.time for s in data.samples] == pytest.approx([0.5, 1.5, 2.5, 3.5, 4.5])
     assert [s.dummy for s in data.samples] == [False, False, False, True, True]

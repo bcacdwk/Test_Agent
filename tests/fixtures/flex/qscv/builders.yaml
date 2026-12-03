@@ -1,13 +1,7 @@
-# Golden FLEX strings of the SMU quasi-static C-V builders (src/b1500_test_agent/driver/flex/qscv.py), WP8.5.
-# Each case: the builder, its arguments, the exact string the builder writes (`expect`) and, where the Programming
-# Guide prints an example with the same parameters, that example (`manual`) with its PDF page; the builder writes
-# numbers in its own canonical form (shortest round-trip decimal), which must be numerically equal to the manual's.
-# The builders always send the compliance, both QSM values and delay2, so examples that omit them are cited without
-# `manual`. The QSV case of Table 3-17 (PDF 243) is the example's gate sweep 3.2 V -> -7.2 V, 0.2 V steps.
-source: >-
-  Keysight B1500 Series Programming Guide, Edition 15: QSC PDF 493, QSL PDF 493-494, QSM PDF 494-495, QSO PDF 495,
-  QSR/QST PDF 496-497, QSV PDF 497-499, QSZ PDF 499-500, and the programming example Table 3-17 (PDF 241-245).
-kind: builders
+# Golden FLEX strings of the SMU quasi-static C-V builders (driver/flex/qscv.py), read by tests/unit/test_driver_flex.py.
+# Each case: the builder, its arguments, the exact string it writes (`expect`), the Programming Guide Ed. 15
+# physical PDF page it reproduces (`pdf`) and, where the manual prints the example differently, that text
+# (`manual`; compared value by value, a parameter only one side writes must equal `defaults`, 0 unless given).
 cases:
   - {builder: qsc, args: [compatible], expect: "QSC 1", manual: "QSC 1", pdf: 493}
   - {builder: qsc, args: [normal], expect: "QSC 0", manual: "QSC 0", pdf: 243}

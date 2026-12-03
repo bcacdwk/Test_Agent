@@ -226,46 +226,6 @@ class SmuOps(DriverBase):
 
     # -- conditioning (WP7.7, blueprint v2 1.2: RM, AV, AZ, FL, SSR) ------------------------------------------------
 
-    def set_filter(self, on: bool, chs: Sequence[int]) -> None:
-        """``FL mode,ch...`` on named channels only (each in the guard's allowlist; PG PDF 436): the filter changes
-        the output path, so it is never sent to every channel."""
-        if not chs:
-            raise ValueError("set_filter needs the channels (FL without channels would reach every SMU)")
-        for ch in chs:
-            self._require_guard("set_filter", ch).check_channel(ch)
-        self._write(flex.fl(on, list(chs)))
-
-    def set_series_resistor(self, ch: int, on: bool) -> None:
-        """``SSR ch,mode`` for a channel in the guard's allowlist (PG PDF 521); with the output switch closed the
-        output forces 0 V for a moment."""
-        self._require_guard("set_series_resistor", ch).check_channel(ch)
-        self._write(flex.ssr(ch, on))
-
-    def set_adc_zero(self, on: bool) -> None:
-        """``AZ mode``: ADC zero function of the high-resolution ADC (PG PDF 363); no output change."""
-        self._write(flex.az(on))
-
-    def set_averaging(self, number: int, mode: int | None = None) -> None:
-        """``AV number[,mode]``: high-speed ADC averaging (PG PDF 362-363); no output change."""
-        self._write(flex.av(number, mode))
-
-    def set_range_mode(self, ch: int, mode: int, rate: int | None = None) -> None:
-        """``RM ch,mode[,rate]``: auto-ranging operation of a current measurement (PG PDF 501-502); no output
-        change."""
-        self._write(flex.rm(ch, mode, rate))
-
-    def set_response_mode(self, fast: bool) -> None:
-        """``HSS mode``: the HP/MP/HRSMU response mode, normal or fast (PG PDF 438); no output change."""
-        self._write(flex.hss(fast))
-
-    def set_wait_time(self, kind: int, n: float, offset: float = 0.0) -> None:
-        """``WAT type,N,offset``: the source or measurement wait time (PG PDF 547-548); no output change."""
-        self._write(flex.wat(kind, n, offset))
-
-    def set_parallel(self, on: bool) -> None:
-        """``PAD mode``: parallel measurement of the high-speed-ADC SMUs (PG PDF 482); no output change."""
-        self._write(flex.pad(on))
-
     @staticmethod
     def settings_commands(settings: MainframeSettings) -> list[str]:
         """The writes of ``apply_settings``, in order (the FLEX preview of a plan starts with them): ``TM 1``; with
@@ -294,10 +254,6 @@ class SmuOps(DriverBase):
             self._require_guard("apply_settings", ch).check_channel(ch)
         for cmd in self.settings_commands(settings):
             self._write(cmd)
-
-    def clear_sweep_sources(self) -> None:
-        """``WNCC``: clears the multi-channel sweep sources set by ``WNX`` (PG PDF 556); no output change."""
-        self._write(flex.wncc())
 
     def force_v(self, ch: int, v: float, *, icomp: float, rng: int = 0) -> None:
         """Guarded ``DV ch,rng,v,icomp`` (PG PDF 396)."""
@@ -332,9 +288,3 @@ class SmuOps(DriverBase):
                 guard.check(follower.channel, follower.source, level, follower.comp)
         for cmd in setup.commands():
             self._write(cmd)
-
-    def staircase_v(self, setup: StaircaseSetup) -> None:
-        """The v1 entry point: a staircase sweep with a voltage (``WV``) primary; see ``staircase``."""
-        if setup.source != "V":
-            raise ValueError("staircase_v sets a voltage primary sweep; use staircase for a WI primary.")
-        self.staircase(setup)

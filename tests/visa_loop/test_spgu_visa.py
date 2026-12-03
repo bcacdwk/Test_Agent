@@ -42,9 +42,9 @@ def run_program(tmp_path: Path, program: SpguProgram, *, fault: SpguNoStop | Non
         with tx:
             tx.driver.enable(sorted(program.channels))
             if isinstance(program, AlwgProgram):
-                tx.driver.configure_alwg(program)
+                tx.driver.configure_spgu(program)
             else:
-                tx.driver.configure_pulse(program)
+                tx.driver.configure_spgu(program)
             tx.driver.apply_pulse_setup()
             tx.driver.start_pulses()
             tx.driver.wait_pulses_stopped(timeout_s=timeout_s, poll_s=0.01, check=tx.check_abort)

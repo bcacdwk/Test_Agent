@@ -1,15 +1,7 @@
-# Golden FLEX strings of the SMU pulsed builders (src/b1500_test_agent/driver/flex/pulsed.py), WP7.3.
-# Each case: the builder, its arguments, the exact string the builder writes (`expect`) and, where the Programming
-# Guide prints an example with the same parameters, that example (`manual`) with its PDF page; the builder writes
-# numbers in its own canonical form (shortest round-trip decimal, upper-case exponent), which must be numerically
-# equal to the manual's. The builders always send the period (PT, MCPT) and the compliance (PV, PI, PWV, PWI,
-# MCPNX, MCPWNX), so manual examples that omit them are cited without `manual`.
-source: >-
-  Keysight B1500 Series Programming Guide, Edition 15: MCPNT PDF 461-462, MCPNX PDF 462-463 (example PDF 464), MCPT
-  PDF 464-465, MCPWS PDF 465, MCPWNX PDF 465-467 (example PDF 467), PI PDF 485-486 (example PDF 486), PT PDF 486-487,
-  PV PDF 488-489 (example PDF 489), PWI PDF 490-491 (example PDF 491), PWV PDF 492-493 (example PDF 493) and the
-  pulsed programming examples Tables 3-4, 3-8, 3-9, 3-14, 3-15 (PDF 196, 210, 214, 230, 234).
-kind: builders
+# Golden FLEX strings of the SMU pulsed builders (driver/flex/pulsed.py), read by tests/unit/test_driver_flex.py.
+# Each case: the builder, its arguments, the exact string it writes (`expect`), the Programming Guide Ed. 15
+# physical PDF page it reproduces (`pdf`) and, where the manual prints the example differently, that text
+# (`manual`; compared value by value, a parameter only one side writes must equal `defaults`, 0 unless given).
 cases:
   - {builder: pt, args: [0.1, 0.01, 0.02], expect: "PT 0.1,0.01,0.02", manual: "PT 0.1,0.01,0.02", pdf: 196}
   - {builder: pt, args: [0, 5.0e-4, 0.005], expect: "PT 0,0.0005,0.005", pdf: 487}

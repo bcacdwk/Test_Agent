@@ -385,25 +385,11 @@ class CmuOps(DriverBase):
         self._write_all([flex.fc(ch, signal.freq_hz), flex.acv(ch, signal.ac_vrms), flex.dcv(ch, signal.dc_v)])
         self._track(ch, signal)
 
-    def set_cmu_frequency(self, ch: int, freq_hz: float) -> None:
-        """Guarded ``FC ch,freq`` with the channel's present AC level and DC bias (PG PDF 435)."""
-        signal = self._signal(ch).model_copy(update={"freq_hz": float(freq_hz)})
-        self._check("set_cmu_frequency", ch, signal)
-        self._write(flex.fc(ch, freq_hz))
-        self._track(ch, signal)
-
     def set_cmu_ac(self, ch: int, vrms: float) -> None:
         """Guarded ``ACV ch,level`` at the channel's present frequency and DC bias (PG PDF 354-355)."""
         signal = self._signal(ch).model_copy(update={"ac_vrms": float(vrms)})
         self._check("set_cmu_ac", ch, signal)
         self._write(flex.acv(ch, vrms))
-        self._track(ch, signal)
-
-    def set_cmu_dc(self, ch: int, v: float) -> None:
-        """Guarded ``DCV ch,voltage`` at the channel's present frequency and AC level (PG PDF 390-391)."""
-        signal = self._signal(ch).model_copy(update={"dc_v": float(v)})
-        self._check("set_cmu_dc", ch, signal)
-        self._write(flex.dcv(ch, v))
         self._track(ch, signal)
 
     def spot_c(self, ch: int) -> None:

@@ -10,7 +10,6 @@ from b1500_test_agent.driver.modules import (
     MODULE_SPECS,
     V_RANGE_FULL_SCALE,
     module_spec,
-    range_full_scale,
     ranging_code,
     violations,
 )
@@ -154,16 +153,6 @@ def test_ranging_code_mapping() -> None:
         ranging_code(hr, Ranging(quantity="V", mode="fixed", range_value=0.3))
     with pytest.raises(ValueError):
         ranging_code(MODULE_SPECS["GNDU"], Ranging(quantity="I", mode="fixed", range_value=1e-3))
-
-
-def test_range_lookup_helpers() -> None:
-    assert range_full_scale("V", -12) == 20.0
-    assert range_full_scale("I", 18) == 0.01
-    with pytest.raises(KeyError):
-        range_full_scale("I", 0)
-    hr = MODULE_SPECS["HRSMU"]
-    assert hr.range_for("V", 12) is not None and hr.range_for("V", -200) == hr.range_for("V", 12)
-    assert hr.range_for("V", 2000) is None and hr.range_for("I", 20) is None
 
 
 def test_capability_flags() -> None:

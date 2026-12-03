@@ -23,7 +23,6 @@ from b1500_test_agent.driver.wgfmu import (
     WgfmuRunTimeout,
     find_rsu,
     rsu_rest_path,
-    rsu_targets,
     warning_facts,
 )
 from b1500_test_agent.models.plan import CompiledEnvelope
@@ -366,7 +365,6 @@ def test_rsu_helpers() -> None:
     rsu = find_rsu(switches, TOP)
     assert rsu is not None and rsu[0].id == "RSU201" and rsu[1] == "OUT" and rsu_rest_path(rsu[0]) == "open"
     assert find_rsu(switches, 301) is None
-    assert dict(rsu_targets(switches, [TOP, BOTTOM, 301])) == {TOP: "RSU201.OUT", BOTTOM: "RSU202.OUT"}
     absent = [s.model_copy(update={"present": False}) for s in switches]
     assert find_rsu(absent, TOP) is None
 

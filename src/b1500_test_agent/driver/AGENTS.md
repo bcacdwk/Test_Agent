@@ -4,11 +4,11 @@ Owns FLEX builders (`flex/`: one module per family), `B1500Driver` (`b1500.py`, 
 `DriverBase`: core, smu, cmu, spgu, switch), `WgfmuDriver` (`wgfmu.py`, guarded, over `WgfmuApi`), `OutputGuard`,
 the ASCII parser (+ `cmu_data.py`), discovery, errors and the module spec table. Spec: blueprint v2 §2.5; layer L3.
 
-- FLEX mnemonics appear as string literals only in `flex/` (lint test); `flex/__init__.py` re-exports every builder
+- FLEX mnemonics appear as string literals only in `flex/` (lint test); `flex/__init__.py` star-imports the family modules
   (`flex.dv(...)`). Builders are pure: syntax and domain checks only, never policy; `flex/` imports only `models`.
   Recipes, kinds, service and adapters never assemble FLEX text. Only `b1500.py` imports `ops/`; everyone else uses
   `B1500Driver`. A new family adds `flex/<family>.py` + `ops/<family>.py` (see `docs/architecture.md`).
-- `*RST` (`flex.RST`) is sent only by `B1500Driver.reset`, which only kind `system` calls (lint test).
+- `*RST` is never sent: nothing outside `flex/` and the simulator names `RST` or calls `.reset(` (lint test).
 - Every source operation passes the guard before anything is written: `check` (SMU), `check_pulse` (SPGU, SMU
   pulse; open-load level with `SER`), `check_ac` (MFCMU), `check_route` (switches; pass the station's switches),
   `check_waveform` + `check_sequence` (WGFMU: whole program before its first library call; RSU connect via

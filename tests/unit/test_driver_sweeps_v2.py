@@ -29,9 +29,9 @@ def _setup(**overrides: object) -> StaircaseSetup:
     return StaircaseSetup.model_validate(values)
 
 
-def test_a_v1_voltage_sweep_sends_the_v1_commands() -> None:
+def test_a_voltage_sweep_sends_mm_cmm_wv_wt_wm() -> None:
     driver, spy = _driver()
-    driver.staircase_v(_setup(operation={1: 1}))
+    driver.staircase(_setup(operation={1: 1}))
     assert spy.sent == ["MM 2,1", "CMM 1,1", "WV 1,1,0,0,1,11,0.001", "WT 0,0", "WM 2,1"]
 
 
@@ -42,13 +42,6 @@ def test_current_primary_sweep_sends_wi_with_its_voltage_compliance() -> None:
     driver.staircase(setup)
     assert spy.sent == ["MM 2,3", "CMM 3,2", "WI 3,2,0,1E-09,0.001,61,2", "WT 0,0", "WM 2,1"]
     assert setup.comp == 2.0 and setup.wv_mode == 2 and setup.mode == 2
-
-
-def test_staircase_v_refuses_a_current_primary() -> None:
-    driver, spy = _driver()
-    with pytest.raises(ValueError, match="staircase sets a voltage|use staircase"):
-        driver.staircase_v(_setup(channel=3, source="I", icomp=None, vcomp=2.0, start=0.0, stop=1e-3, measure=(3,)))
-    assert spy.sent == []
 
 
 def test_synchronous_voltage_source_follows_wv() -> None:

@@ -5,30 +5,14 @@ and the state tables the driver and the simulator share."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.driver import flex
 from b1500_test_agent.models.routing import PGU_OPEN_PORTS, SWITCH_STATES
 
 pytestmark = pytest.mark.spgu
-
-GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "flex" / "switch" / "builders.yaml"
-ENTRIES: list[dict[str, Any]] = [e for e in yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))
-                                 if e["builder"] in ("ermod", "erssp", "erssp_q")]
-
-
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e["expected"])
-def test_golden_strings(entry: dict[str, Any]) -> None:
-    assert getattr(flex, entry["builder"])(*entry["args"]) == entry["expected"]
-    assert entry["page"].startswith("PG p")
-
-
-def test_every_selector_builder_has_a_golden_string() -> None:
-    assert {"ermod", "erssp", "erssp_q"} == {entry["builder"] for entry in ENTRIES}
 
 
 @pytest.mark.parametrize(

@@ -1,16 +1,6 @@
-"""``b1500 dev gate [--tier core|full]`` and ``b1500 dev regen`` (``devtools/gate.py``; v3 plan §3.3, D30-12, owner
-decision OD30-11).
-
-- each tier runs its checks together (output captured, printed in step order once all ended), then its test steps
-  one after another; every step runs, also after a failure, with one PASS/FAIL line per step and a summary; on GitHub
-  Actions each step is a log group, a failed step an error annotation and a gate over its tier's budget a warning;
-  Ctrl-C stops the running children and the remaining steps (exit 130), a step that cannot start fails, the command
-  refuses without ``uv`` or ``tests/core.txt`` (exit 2); the default tier is core, ``--tier full`` the whole gate;
-- the core test step runs the entries of ``tests/core.txt`` (comments and blank lines skipped) that this OS runs:
-  Windows the part above the ``[macos]`` line, every other OS both parts (a stray section line is refused);
-- regen runs every generator in dependency order, each also after another failed; on a copy of the clone it
-  rewrites each stale generated file and a second run writes nothing.
-"""
+"""``b1500 dev gate`` and ``b1500 dev regen`` with a fake step runner: every step runs with one PASS/FAIL line, checks
+together then tests, GitHub groups and annotations, Ctrl-C, the core list's two parts; regen repairs every stale
+generated file of a clone copy and a second run writes nothing."""
 
 from __future__ import annotations
 
@@ -26,7 +16,6 @@ from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.deploy import harness, sync_harness
-from b1500_test_agent.deploy.harness_versions import PROFILES
 from b1500_test_agent.devtools import coverage, gate
 from b1500_test_agent.devtools.skills import index as card_index
 
@@ -154,8 +143,7 @@ def test_the_core_list_skips_comments_and_blank_lines_and_must_exist(tmp_path: P
 
 
 def test_windows_runs_the_part_above_the_macos_line_and_every_other_os_both(tmp_path: Path) -> None:
-    """Owner, 2026-12-03 (Windows, the lab OS, first): what the OS can break runs everywhere, a result that cannot
-    differ by OS only in the macOS core, where it is fast."""
+    """What the OS can break runs everywhere, a result that cannot differ by OS only in the macOS core."""
     (tmp_path / "tests").mkdir()
     core = tmp_path / gate.CORE_LIST
     core.write_text("tests/unit/test_fsio.py\n# a comment\n\n[macos]\n# pure logic\ntests/unit/test_rules.py\n"
@@ -211,7 +199,7 @@ def test_a_gate_over_its_budget_warns_only_on_github(tier: gate.Tier, github: bo
     expected = (f"::warning title=gate {tier} over budget::the {tier} gate took {ticks} s, its budget is "
                 f"{budget:.0f} s (see tests/core.txt and docs/maintainer.md)")
     assert warnings == ([expected] if warned else [])
-    assert gate.BUDGET_S == {"core": 75.0, "full": 2700.0}  # the core job ~100 s, the full job < 60 min (OD30-11)
+    assert gate.BUDGET_S == {"core": 75.0, "full": 2700.0}  # the core job ~100 s, the full job < 60 min
 
 
 def test_ctrl_c_in_a_test_step_stops_the_remaining_steps_and_a_step_that_cannot_start_fails() -> None:
@@ -282,7 +270,6 @@ def test_the_cli_runs_the_core_by_default_and_the_full_tier_on_request(monkeypat
     full = runner.invoke(app, ["dev", "gate", "--tier", "full"])
     assert full.exit_code == 1 and sorted(calls) == sorted(step.argv for step in FULL)
     assert "FAIL  manual status" in full.output and "gate: FAIL" in full.output
-    assert runner.invoke(app, ["dev", "gate", "--quick"]).exit_code == 2  # retired: the core tier replaced it
     assert runner.invoke(app, ["dev", "gate", "--tier", "quick"]).exit_code == 2
 
 
@@ -387,7 +374,7 @@ def test_regen_rewrites_every_stale_generated_file_and_a_second_run_writes_nothi
                                                                                     tmp_path: Path) -> None:
     root = _clone(pristine, tmp_path)
     stale = [card_index.INDEX_REL, card_index.QUESTIONS_REL, coverage.COVERAGE_REL,
-             f"{sync_harness.MIRROR_DIR}/b1500-test/SKILL.md", *(p.example_config for p in PROFILES.values())]
+             f"{sync_harness.MIRROR_DIR}/b1500-test/SKILL.md", *(t.example for t in harness.TARGETS.values())]
     for rel in stale:
         path = root / rel
         path.write_text(path.read_text(encoding="utf-8") + "\nhand edit\n", encoding="utf-8")
@@ -400,17 +387,17 @@ def test_regen_rewrites_every_stale_generated_file_and_a_second_run_writes_nothi
     third = gate.regen(root)  # nothing left to write: every repair holds
     assert third.ok and third.changed == [] and gate.format_regen(third).endswith("every generated file up to date")
     assert not planted.exists()
-    for profile in PROFILES.values():
-        template = (root / profile.config_template).read_text(encoding="utf-8")
-        assert (root / profile.example_config).read_text(encoding="utf-8") == harness.render(profile, template, None)
-        assert not (root / profile.generated_config).exists()  # the machine-specific configs are never written
+    for target in harness.TARGETS.values():
+        template = (root / target.template).read_text(encoding="utf-8")
+        assert (root / target.example).read_text(encoding="utf-8") == harness.render(target, template, None)
+        assert not (root / target.output).exists()  # the machine-specific configs are never written
 
 
 def test_the_regen_cli_reports_and_exits_1_on_a_problem(pristine: Path, tmp_path: Path) -> None:
     root = _clone(pristine, tmp_path)
     ok = runner.invoke(app, ["dev", "regen", "--root", str(root)])
     assert ok.exit_code == 0 and ok.output.strip().endswith("regen: every generated file up to date")
-    (root / PROFILES["codex"].config_template).unlink()
+    (root / harness.TARGETS["codex"].template).unlink()
     broken = runner.invoke(app, ["dev", "regen", "--root", str(root)])
     assert broken.exit_code == 1 and "regen harness examples: PROBLEM: config/harness/codex.config.toml: missing" in \
         broken.output

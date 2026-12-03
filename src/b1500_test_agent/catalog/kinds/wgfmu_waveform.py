@@ -95,13 +95,8 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import set_levels
 from b1500_test_agent.catalog.files import ParamFiles
+from b1500_test_agent.catalog.kinds._smu_common import BiasOutput, apply_plan_settings, bias_command, drain_or_raise
 from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes
-from b1500_test_agent.catalog.kinds.smu_staircase import (
-    BiasOutput,
-    apply_plan_settings,
-    bias_command,
-    drain_or_raise,
-)
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.modules import WGFMU_SPEC

@@ -86,17 +86,16 @@ from b1500_test_agent.catalog.blocks import (
     route_lines,
     route_steps,
 )
-from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
-    SmuStaircaseKind,
-    StaircaseProgram,
     apply_plan_settings,
     bias_command,
     read_timeout_s,
 )
+from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
+from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind, StaircaseProgram
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock

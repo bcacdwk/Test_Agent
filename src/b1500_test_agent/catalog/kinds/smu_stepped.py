@@ -49,17 +49,19 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from pydantic import Field
 
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     COMP_SETTINGS,
     LEVEL_SETTINGS,
     SETUP_OVERHEAD_S,
-    SmuStaircaseKind,
     Source,
-    StaircaseProgram,
     apply_plan_settings,
-    configure_staircase,
     drain_or_raise,
     read_timeout_s,
+)
+from b1500_test_agent.catalog.kinds.smu_staircase import (
+    SmuStaircaseKind,
+    StaircaseProgram,
+    configure_staircase,
     staircase_rows,
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value

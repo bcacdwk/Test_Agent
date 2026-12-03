@@ -57,8 +57,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from pydantic import Field
 
-from b1500_test_agent.catalog.kinds._smu_common import single_block
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     SETUP_OVERHEAD_S,
     AcquisitionError,
     BiasOutput,
@@ -67,6 +66,7 @@ from b1500_test_agent.catalog.kinds.smu_staircase import (
     drain_or_raise,
     force_bias,
     read_timeout_s,
+    single_block,
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex

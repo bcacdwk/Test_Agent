@@ -71,6 +71,7 @@ from b1500_test_agent.catalog import ferro_waveforms as fw
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import STOP_STATUSES, drain_or_raise, set_levels
 from b1500_test_agent.catalog.fast_bti import SenseTiming
+from b1500_test_agent.catalog.kinds._smu_common import BiasOutput, bias_command
 from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes, setting
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     MAX_STRESS_CYCLES,
@@ -92,7 +93,6 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
     WgfmuSourceKind,
     setting_op,
 )
-from b1500_test_agent.catalog.kinds.smu_staircase import BiasOutput, bias_command
 from b1500_test_agent.catalog.kinds.wgfmu_waveform import _wg_role
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number
 from b1500_test_agent.driver import flex

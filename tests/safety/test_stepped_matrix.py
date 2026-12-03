@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from b1500_test_agent.catalog.kinds.smu_staircase import AcquisitionError
+from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.session import CleanupUnverified

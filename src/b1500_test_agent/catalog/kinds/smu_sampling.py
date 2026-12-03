@@ -67,12 +67,12 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import Field
 
-from b1500_test_agent.catalog.kinds._smu_common import adc_preset
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
     MeasureColumn,
+    adc_preset,
     apply_plan_settings,
     bias_command,
     drain_or_raise,

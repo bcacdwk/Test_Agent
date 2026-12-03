@@ -67,8 +67,8 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog import fast_bti as fb
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.blocks import STOP_STATUSES, drain_or_raise, set_levels, spot_once
+from b1500_test_agent.catalog.kinds._smu_common import READ_TIMEOUT_MARGIN_S, BiasOutput, MeasureColumn, bias_command
 from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes, setting
-from b1500_test_agent.catalog.kinds.smu_staircase import READ_TIMEOUT_MARGIN_S, BiasOutput, MeasureColumn, bias_command
 from b1500_test_agent.catalog.kinds.stress_measure import (
     READ_KIND_PARAM,
     RECOVERY_SETTING,

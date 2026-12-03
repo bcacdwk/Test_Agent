@@ -102,6 +102,14 @@ from b1500_test_agent.catalog.blocks import (
     route_steps,
     set_levels,
 )
+from b1500_test_agent.catalog.kinds._smu_common import (
+    READ_TIMEOUT_MARGIN_S,
+    SETUP_OVERHEAD_S,
+    BiasOutput,
+    apply_plan_settings,
+    bias_command,
+    read_timeout_s,
+)
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     CYCLING_PHASE,
     MAX_CYCLES,
@@ -127,16 +135,7 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
     source_for,
 )
 from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import (
-    READ_TIMEOUT_MARGIN_S,
-    SETUP_OVERHEAD_S,
-    BiasOutput,
-    SmuStaircaseKind,
-    StaircaseProgram,
-    apply_plan_settings,
-    bias_command,
-    read_timeout_s,
-)
+from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind, StaircaseProgram
 from b1500_test_agent.catalog.kinds.stress_measure import StressMeasureKind
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex

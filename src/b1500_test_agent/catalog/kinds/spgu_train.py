@@ -68,8 +68,8 @@ from b1500_test_agent.catalog.blocks import (
     spgu_burst,
     spgu_poll_s,
 )
+from b1500_test_agent.catalog.kinds._smu_common import SETUP_OVERHEAD_S, bias_command
 from b1500_test_agent.catalog.kinds.smu_spot import SPOT_FUNCTIONS, SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import SETUP_OVERHEAD_S, bias_command
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, B1500Driver, RawBlock

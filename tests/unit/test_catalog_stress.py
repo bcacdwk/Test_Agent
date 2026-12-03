@@ -21,8 +21,7 @@ from b1500_test_agent.catalog.blocks import (
     route_steps,
 )
 from b1500_test_agent.catalog.kinds import default_kinds
-from b1500_test_agent.catalog.kinds._smu_common import INTEGRATION_PRESETS
-from b1500_test_agent.catalog.kinds.smu_staircase import MeasureColumn
+from b1500_test_agent.catalog.kinds._smu_common import INTEGRATION_PRESETS, MeasureColumn
 from b1500_test_agent.catalog.kinds.stress_measure import MAX_READS, StressMeasureKind, StressProgram, log_times
 from b1500_test_agent.catalog.planner import bind_roles, resolve_params
 from b1500_test_agent.catalog.registry import RecipeRegistry

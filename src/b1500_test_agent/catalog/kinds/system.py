@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final, Literal
 
-from b1500_test_agent.catalog.kinds.smu_staircase import apply_plan_settings
+from b1500_test_agent.catalog.kinds._smu_common import apply_plan_settings
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import failed_units

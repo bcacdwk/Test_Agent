@@ -69,18 +69,16 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
-from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     READ_TIMEOUT_MARGIN_S,
     BiasOutput,
     MeasureColumn,
-    StaircaseProgram,
-    configure_staircase,
     drain_or_raise,
     force_bias,
     measurement_time_s,
-    staircase_rows,
 )
+from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
+from b1500_test_agent.catalog.kinds.smu_staircase import StaircaseProgram, configure_staircase, staircase_rows
 from b1500_test_agent.catalog.schema import CompileError
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PulsedSetup, RawBlock, SamplingSetup

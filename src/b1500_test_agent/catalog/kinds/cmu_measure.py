@@ -70,6 +70,15 @@ from typing import TYPE_CHECKING, Final, Literal
 import pandas as pd
 from pydantic import Field
 
+from b1500_test_agent.catalog.kinds._smu_common import (
+    READ_TIMEOUT_MARGIN_S,
+    BiasOutput,
+    MeasureColumn,
+    apply_plan_settings,
+    bias_command,
+    drain_or_raise,
+    force_bias,
+)
 from b1500_test_agent.catalog.kinds.cmu_routes import MEASURE_PHASE, REST_PHASE, CmuPath, mfcmu_path
 from b1500_test_agent.catalog.kinds.cmu_variants import (
     CT_BLOCK_OVERHEAD_S,
@@ -82,15 +91,6 @@ from b1500_test_agent.catalog.kinds.cmu_variants import (
     pulse_period_s,
     variant_fields,
     variant_preview,
-)
-from b1500_test_agent.catalog.kinds.smu_staircase import (
-    READ_TIMEOUT_MARGIN_S,
-    BiasOutput,
-    MeasureColumn,
-    apply_plan_settings,
-    bias_command,
-    drain_or_raise,
-    force_bias,
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex

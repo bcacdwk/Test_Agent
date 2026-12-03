@@ -26,8 +26,9 @@ import pandas as pd
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
+from b1500_test_agent.catalog.kinds._smu_common import MeasureColumn
 from b1500_test_agent.catalog.kinds.smu_qscv import QscvProgram, qscv_rows
-from b1500_test_agent.catalog.kinds.smu_staircase import MeasureColumn, StaircaseProgram, staircase_rows
+from b1500_test_agent.catalog.kinds.smu_staircase import StaircaseProgram, staircase_rows
 from b1500_test_agent.driver.b1500 import RawBlock, StaircaseSetup
 from b1500_test_agent.driver.parser import MeasurementStatus, parse_element, parse_fmt1
 from b1500_test_agent.models.measurement import Integration

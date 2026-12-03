@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Final
 
 import pandas as pd
 
-from b1500_test_agent.catalog.kinds.smu_staircase import apply_plan_settings
+from b1500_test_agent.catalog.kinds._smu_common import apply_plan_settings
 from b1500_test_agent.catalog.kinds.spgu_train import (
     PULSE_MODES,
     PULSE_ROUTE,

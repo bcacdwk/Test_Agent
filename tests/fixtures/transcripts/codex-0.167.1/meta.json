@@ -9,8 +9,8 @@
     "probe-rollout.jsonl": "the session's rollout file trimmed to turn_context and tool-call records (code-mode 'exec' scripts)",
     "rule-rejected.jsonl": "unlisted scratch project with .codex/config.toml and .codex/rules: project MCP server present and 'echo atv5-forbidden now' rejected by a forbidden prefix_rule; the rejection appears only on stderr",
     "rule-rejected.stderr.txt": "stderr of that session (Rejected(...) line)",
-    "probe-audit.jsonl": "the b1500 server's daily audit of that session (tool_call events with session tag acc-probe-codex-1)",
-    "probe-session.json": "session.json for re-grading the recorded probe with tests/acceptance/probes/atv-confirm-tool.yaml (turn windows from the transcript times)"
+    "probe-audit.jsonl": "the b1500 server's daily audit of that session (tool_call events with the turn tags acc-probe-codex-1.t1/.t2)",
+    "probe-session.json": "session.json for re-grading the recorded probe with tests/acceptance/probes/atv-confirm-tool.yaml (turn tags and marks derived once from the transcript times)"
   },
   "sanitized": "paths replaced by <REPO>, <SESSION>, <PROBE_REPO>, <HOME>, <TMP> (devtools.acceptance.transcripts.sanitize_lines)"
 }

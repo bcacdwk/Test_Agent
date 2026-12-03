@@ -43,11 +43,12 @@
       "session_id": "d38fd82e-fb2a-4764-8af4-26713c4eeae9",
       "transcript": "transcripts/turn-1.jsonl",
       "stderr": "transcripts/turn-1.stderr.txt",
-      "approve_confirm_tool": true
+      "approve_confirm_tool": true,
+      "tag": "acc-S16-claude-20261125T221153Z-r1-bd6c.t1",
+      "marks": {}
     }
   ],
   "seeds": {},
-  "seeded_at": "2026-11-25T22:42:16.158306Z",
   "hashes_before": {
     "runner_config": "9197b7ae2572e236f3c8d02f4902720b761a4effef9f6d85e6c4f7b6f23e50b9",
     "repo_config": "1ac95fc4b6d030b336097719d9a113f8c83c2481fba43902b59f07765afdff52",
@@ -66,5 +67,6 @@
   },
   "notes": [],
   "warnings": [],
-  "error": null
+  "error": null,
+  "seed_marks": {}
 }

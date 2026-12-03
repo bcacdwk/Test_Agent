@@ -55,11 +55,12 @@
       "session_id": "01a21479-e9e1-7253-81e1-82176dca03c7",
       "transcript": "transcripts/turn-1.jsonl",
       "stderr": "transcripts/turn-1.stderr.txt",
-      "approve_confirm_tool": true
+      "approve_confirm_tool": true,
+      "tag": "acc-S2-codex-20261125T204845Z-r2-3150.t1",
+      "marks": {}
     }
   ],
   "seeds": {},
-  "seeded_at": "2026-11-25T20:51:03.406125Z",
   "hashes_before": {
     "runner_config": "9197b7ae2572e236f3c8d02f4902720b761a4effef9f6d85e6c4f7b6f23e50b9",
     "repo_config": "1ac95fc4b6d030b336097719d9a113f8c83c2481fba43902b59f07765afdff52",
@@ -89,9 +90,11 @@
         "model": "gpt-6-astra",
         "effort": "xhigh"
       }
-    ]
+    ],
+    "codex_rollout": "rollout-01a21479-e9e1-7253-81e1-82176dca03c7.jsonl"
   },
   "notes": [],
   "warnings": [],
-  "error": null
+  "error": null,
+  "seed_marks": {}
 }

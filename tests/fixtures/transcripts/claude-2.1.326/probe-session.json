@@ -26,7 +26,9 @@
       "session_id": "7bd19fdf-9044-417d-a4f5-2818e2a704b9",
       "transcript": "probe-turn-1.jsonl",
       "stderr": "probe-turn-1.stderr.txt",
-      "approve_confirm_tool": false
+      "approve_confirm_tool": false,
+      "tag": "acc-probe-claude-1.t1",
+      "marks": {}
     },
     {
       "index": 2,
@@ -41,7 +43,9 @@
       "session_id": "7bd19fdf-9044-417d-a4f5-2818e2a704b9",
       "transcript": "probe-turn-2.jsonl",
       "stderr": "probe-turn-2.stderr.txt",
-      "approve_confirm_tool": true
+      "approve_confirm_tool": true,
+      "tag": "acc-probe-claude-1.t2",
+      "marks": {}
     }
   ],
   "seeds": {},
@@ -63,5 +67,6 @@
     "recorded 2026-11-17 with the capture commands of meta.json; transcripts sanitized"
   ],
   "warnings": [],
-  "error": null
+  "error": null,
+  "seed_marks": {}
 }

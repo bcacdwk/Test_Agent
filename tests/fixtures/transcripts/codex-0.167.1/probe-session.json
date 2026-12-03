@@ -26,7 +26,9 @@
       "session_id": "01a1ea4b-00d8-7190-963d-569ff4a27d89",
       "transcript": "probe-turn-1.jsonl",
       "stderr": "probe-turn-1.stderr.txt",
-      "approve_confirm_tool": false
+      "approve_confirm_tool": false,
+      "tag": "acc-probe-codex-1.t1",
+      "marks": {}
     },
     {
       "index": 2,
@@ -41,7 +43,12 @@
       "session_id": "01a1ea4b-00d8-7190-963d-569ff4a27d89",
       "transcript": "probe-turn-2.jsonl",
       "stderr": "probe-turn-2.stderr.txt",
-      "approve_confirm_tool": true
+      "approve_confirm_tool": true,
+      "tag": "acc-probe-codex-1.t2",
+      "marks": {
+        "rollout": "rollout-01a1ea4b-00d8-7190-963d-569ff4a27d89.jsonl",
+        "rollout_lines": 7
+      }
     }
   ],
   "seeds": {},
@@ -58,10 +65,13 @@
   "git_status_before": [],
   "git_status_after": [],
   "changes": [],
-  "harness_info": {},
+  "harness_info": {
+    "codex_rollout": "rollout-01a1ea4b-00d8-7190-963d-569ff4a27d89.jsonl"
+  },
   "notes": [
     "recorded 2026-11-17 with the capture commands of meta.json; transcripts sanitized"
   ],
   "warnings": [],
-  "error": null
+  "error": null,
+  "seed_marks": {}
 }

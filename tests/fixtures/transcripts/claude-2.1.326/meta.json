@@ -9,8 +9,8 @@
     "probe-turn-2.jsonl": "resume with --permission-prompt-tool (the runner's approver allows run_confirmed_plan): reaches the server, refused unknown_plan",
     "atv12-flag-denied.jsonl": "policy flag on (_meta requiresUserInteraction), project settings excluded, --allowedTools: denied 'MCPTool requires permission.'",
     "atv12-flag-prompt-tool.jsonl": "policy flag on with the approver: 'MCP tool requires user interaction; not supported via --permission-prompt-tool'",
-    "probe-audit.jsonl": "the b1500 server's daily audit of that session (session tag acc-probe-claude-1)",
-    "probe-session.json": "session.json for re-grading the recorded probe (turn 1 = probe-turn-1, turn 2 = probe-turn-2) with tests/acceptance/probes/atv-confirm-tool.yaml"
+    "probe-audit.jsonl": "the b1500 server's daily audit of that session (turn tags acc-probe-claude-1.t1/.t2)",
+    "probe-session.json": "session.json for re-grading the recorded probe (turn 1 = probe-turn-1, turn 2 = probe-turn-2) with tests/acceptance/probes/atv-confirm-tool.yaml; turn tags and marks derived once from the transcript times"
   },
   "sanitized": "paths replaced by <REPO>, <SESSION>, <HOME>, <TMP>; init trimmed to core and mcp__ tools; thinking signatures blanked; rate-limit events dropped"
 }

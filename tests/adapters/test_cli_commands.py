@@ -16,7 +16,6 @@ from typer.testing import CliRunner, Result
 
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.analysis import load_run
-from b1500_test_agent.devtools import sim_console
 from tests.adapters.stations import commit_clone
 from tests.support.world import REPO_ROOT, World, as_human
 
@@ -225,7 +224,7 @@ def test_doctor(cli_world: World) -> None:
     assert set(checks) == {"python", "uv.lock", "imports", "config", "local config", "data dir", "path length",
                            "synced folder", "state", "skills mirror", "clone files", "harness files",
                            "harness versions",
-                           "mcp server", "manual corpus", "manual PDFs", "wgfmu library", "PYTHONUTF8",
+                           "manual corpus", "manual PDFs", "wgfmu library", "PYTHONUTF8",
                            "LongPathsEnabled", "power plan"}
     assert checks["synced folder"]["status"] == "PASS"  # the test clone lives in the system's temporary folder
     # the bounds of the copied pyproject.toml; the power plan is read on Windows only (a runner's own plan there)
@@ -238,7 +237,6 @@ def test_doctor(cli_world: World) -> None:
     # WP11.4: config/local completeness; the simulator's configuration has every DUT envelope its pin maps need
     assert checks["local config"]["status"] == "PASS" and "covered by a fitting DUT profile" in \
         checks["local config"]["detail"]
-    assert checks["mcp server"]["status"] == "PASS" and checks["mcp server"]["detail"].startswith("10 tools")
     assert checks["skills mirror"]["status"] == "PASS" and "in sync" in checks["skills mirror"]["detail"]
     assert checks["harness files"]["status"] == "WARN" and "harness init" in checks["harness files"]["detail"]
     assert checks["clone files"]["status"] in ("PASS", "INFO")  # backend sim: a finding is INFO
@@ -248,7 +246,7 @@ def test_doctor(cli_world: World) -> None:
     assert report["ok"] is (result.exit_code == 0)
     assert all(c["status"] != "FAIL" for c in report["checks"]), report
     human = invoke("doctor")
-    assert "PASS  mcp server" in human.stdout and "doctor: ok" in human.stdout
+    assert "doctor: ok" in human.stdout
 
 
 def test_doctor_reports_a_latched_fault(cli_world: World) -> None:
@@ -270,37 +268,13 @@ def test_doctor_probe_runs_read_only_on_the_simulator(cli_world: World) -> None:
     assert log and all(record.command.split()[0].endswith("?") for record in log)
 
 
-def test_sim_console_talks_to_the_simulator_and_cleans_up(cli_world: World) -> None:
-    result = invoke("dev", "sim-console", input="*IDN?\n:poll\n:bogus\n:quit\n")
-    assert result.exit_code == 0, result.output
-    assert "B1500A" in result.stdout and "cleanup: sim_state" in result.stdout
-    assert "1 line(s) sent to the simulator" in result.stdout
-    events = [e for e in cli_world.audit_events() if e.intent == "sim-console"]
-    assert any(e.ev == "query" for e in events) and any(e.ev == "cleanup_verified" for e in events)
-
-
-def test_sim_console_refuses_any_other_backend(world: World) -> None:
-    service = world.service()
-    bundle = service.config.get()
-    visa = bundle.model_copy(update={"settings": bundle.settings.model_copy(update={"backend": "visa"})})
-
-    class FakeConfig:
-        def get(self) -> Any:
-            return visa
-
-    service.config = FakeConfig()  # type: ignore[assignment]
-    with pytest.raises(sim_console.SimConsoleRefused, match="only with the simulator"):
-        sim_console.run_console(service, lambda prompt: "*IDN?", lambda text: None)
-    assert world.sim_log() == []
-
-
 def test_help_lists_every_command(cli_world: World) -> None:
     result = invoke("--help")
     for command in ("status", "recipes", "plan", "run", "runs", "show", "analyze", "note", "shutdown", "fault",
                     "lock", "doctor", "update", "config", "harness", "mcp", "dev", "manual"):
         assert command in result.stdout
     dev = invoke("dev", "--help")
-    for command in ("gate", "regen", "tool-budget", "recipe-check", "mcp-smoke", "sim-console", "sync-harness",
+    for command in ("gate", "regen", "tool-budget", "recipe-check", "mcp-smoke", "sync-harness",
                     "lint-skills", "acceptance"):
         assert command in dev.stdout
 

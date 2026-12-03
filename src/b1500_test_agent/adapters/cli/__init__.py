@@ -25,7 +25,7 @@ usage errors.
   hardware runs) and ``bringup record STAGE --run H...`` (draft validation record; simulator runs refused)
 - developer: ``dev gate [--tier core|full]`` (the gate as CI runs it: core on a push, full on a release tag),
   ``dev regen`` (every generated file), ``dev tool-budget``, ``dev recipe-check``, ``dev mcp-smoke --config F``
-  (start the server as a harness config says and check it), ``dev sim-console`` (raw FLEX, simulator only),
+  (start the server as a harness config says and check it),
   ``dev sync-harness [--check]`` (generated ``.claude/skills/`` copy of ``.agents/skills/``), ``dev lint-skills``
   (skill schema, budgets, links), ``dev gen-index [--check]`` (generated card index and owner questions),
   ``dev acceptance`` (M3 harness acceptance runner, ``devtools/acceptance/cli.py``)

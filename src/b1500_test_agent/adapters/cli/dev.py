@@ -6,7 +6,7 @@ runs an asynchronous simulator run through it), ``coverage [--write|--check]`` (
 ``devtools/coverage.py``), ``sync-harness [--check]``
 (generated ``.claude/skills/`` copy of ``.agents/skills/``), ``lint-skills`` (skill schema, budgets, links; package
 ``devtools/skills/``), ``gen-index [--check]`` (generated card index ``cards/README.md`` and owner questions
-``docs/open-questions.md``), ``sim-console`` (raw FLEX, simulator only), ``acceptance`` (M3 harness acceptance
+``docs/open-questions.md``), ``acceptance`` (M3 harness acceptance
 runner, ``devtools/acceptance/cli.py``), ``harness qualify`` (the maintainer's ladder for a harness version, v2.1
 plan §2.3, ``devtools/harness_qualify.py``) and ``cases list|check|reproduce`` (the debug cases of skill
 ``b1500-debug`` and their simulator reproductions, v2.1 plan §3, ``devtools/cases.py``). ``tool-budget``,
@@ -27,11 +27,10 @@ from typing import Annotated
 
 import typer
 
-from b1500_test_agent.adapters.cli import core
 from b1500_test_agent.adapters.cli.core import DEFAULT_MCP_APP_SPEC, JsonOption
 from b1500_test_agent.deploy import budget, harness, mcp_smoke, sync_harness, update
 from b1500_test_agent.deploy.harness_versions import HARNESSES
-from b1500_test_agent.devtools import cases, coverage, gate, harness_qualify, recipe_check, sim_console
+from b1500_test_agent.devtools import cases, coverage, gate, harness_qualify, recipe_check
 from b1500_test_agent.devtools.acceptance import runner
 from b1500_test_agent.devtools.acceptance.cli import acceptance_app
 from b1500_test_agent.devtools.skills import index as card_index
@@ -339,22 +338,3 @@ def coverage_command(
     if not report.ok:
         raise typer.Exit(code=1)
 
-
-@dev_app.command("sim-console")
-def sim_console_command() -> None:
-    """Raw FLEX console for the SIMULATOR only (refuses any other backend); cleanup runs when it ends."""
-
-    def read_line(prompt: str) -> str | None:
-        typer.echo(prompt, nl=False)
-        line = sys.stdin.readline()
-        return line if line else None
-
-    try:
-        sent = sim_console.run_console(core.make_service(), read_line, typer.echo)
-    except sim_console.SimConsoleRefused as exc:
-        typer.echo(f"refused: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
-    except Exception as exc:
-        typer.echo(f"error: {type(exc).__name__}: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
-    typer.echo(f"{sent} line(s) sent to the simulator")

@@ -73,10 +73,8 @@ tests/unit/test_tiers.py
 tests/safety/test_dut_envelope_coverage.py::test_a_defence_branch_blocks
 # Safety: limits, OutputGuard, the policy ceiling
 tests/unit/test_driver_guard.py
-tests/unit/test_driver_guard_v2.py
 tests/unit/test_driver_guard_rsu.py
 tests/unit/test_driver_modules.py
-tests/unit/test_driver_modules_v2.py
 tests/safety/test_guard_ceiling.py
 tests/safety/test_envelope_guard.py
 tests/unit/test_models_station_policy.py

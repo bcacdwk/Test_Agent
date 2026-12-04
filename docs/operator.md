@@ -25,9 +25,8 @@ The routine of a measurement day once the lab PC is set up. The first time:
   Codex in approvals-off mode there is no such prompt, so compare the summary in the chat before you reply
   (deployment step 8.2 says what holds and what to do if Codex refuses the call). A blocked plan never runs; ask for
   an alternative inside the limits, or change `config\local\` yourself.
-- **CLI and harness coexist.** Every b1500 call opens and closes the instrument's VISA session, so the CLI works while
-  a harness is open. A call answers `busy` when another VISA program on this PC holds the instrument: close it.
-  EasyEXPERT runs on the B1500A itself and takes no lock on this PC, so it is never reported: look at its screen.
+- **CLI and harness coexist.** The CLI works while a harness is open; a call answers `busy` while another VISA program
+  on this PC holds the instrument ([hardware-bringup.md](hardware-bringup.md) §"CLI and harness coexist").
 - **Long runs.** A plan longer than 5 min runs asynchronously in the b1500 server; the agent follows it with `get_run`
   and stops it with `safe_shutdown` (or you: `uv run b1500 shutdown --reason "WHY"` in another window). Keep the
   harness session open until the run has ended. On Windows, closing the harness window or ending the session during a
@@ -51,8 +50,8 @@ and changes nothing.
 - It waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the pull (let
   the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared).
 - It changes nothing it cannot finish: a changed tracked file, another branch (`git switch main`), local commits, no
-  network or untracked copies of files the incoming commits add (below) stop it with one plain message. `git pull`
-  never touches `config\local\` or `data\`.
+  network, or an untracked copy of a file the incoming commits add (git refuses to overwrite it; below) stop it with
+  one plain message. `git pull` never touches `config\local\` or `data\`.
 - A new harness version arrives only through `validated.yaml`, after the maintainer qualified it; `doctor` warns while
   an installed harness differs. After a version change repeat the interactive checks of deployment steps 8.2, 8.5 and,
   for Claude Code, 9.4-9.5, and the maintainer runs `uv run b1500 dev harness qualify --windows` once on this PC.
@@ -76,15 +75,13 @@ robocopy work\bringup D:\b1500-backup\work-bringup /E
    above); its JUnit file is the evidence `bringup done E2 --draft` takes. Without `B1500_HW=1` every hardware test
    only skips; `-rs` lists the skips. The time stamp has no `:` (Windows file names).
 2. **Backup** (step E4; target from the deployment facts table): the run archive, your configuration, the step ledger
-   and the probe registry (`data\state\bringup\`: `ledger-visa.jsonl`, `probes.jsonl`), the daily audit and
-   `work\bringup\` (probe records, drafts, fixtures, JUnit files). A lost ledger cannot be rebuilt: only the stages
-   signed by reviewed records survive it.
+   (`data\state\bringup\ledger-visa.jsonl`), the daily audit and `work\bringup\` (probe records, drafts, fixtures,
+   JUnit files). A lost ledger cannot be rebuilt: only the stages signed by reviewed records survive it.
 3. **Review the drafts** (step E5). `bringup status` lists the stages and records. Check every draft in
    `work\bringup\records\` against its raw runs, fill `reviewer` and `reviewed_on`, and move it to the name in its
    header under `validation\hw\`; move the fixtures you accept from `work\bringup\fixtures\` to `tests\fixtures\hw\`
    ([validation/hw/README.md](../validation/hw/README.md)). Nothing there ever comes from a simulator run.
 4. **Transfer** (owner decision OD30-9): this PC never commits. Copy the new files of `validation\hw\` and
    `tests\fixtures\hw\` (with `work\bringup\`) to the shared folder; the maintainer commits them on `main` and
-   promotes the recipes. Delete your copies once the maintainer has committed them; while a copy that an incoming
-   commit adds is still here, `uv run b1500 update` pulls nothing, names each such copy and says whether it is
-   identical (delete it) or differs (keep it outside the clone and ask the maintainer).
+   promotes the recipes. Delete your copies once the maintainer has committed them: while such a copy is still here,
+   the incoming commit cannot overwrite it, so `uv run b1500 update` pulls nothing and reports git's refusal.

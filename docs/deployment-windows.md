@@ -25,8 +25,8 @@ yours alone: the harness rules and the guard hook stop a coding agent from runni
 step ledger, but record none before D7's `config init --visa`: until `config\local\` exists the clone runs on the
 simulator, and a `done` lands in the simulator's ledger (`ledger-sim.jsonl`), which never counts for the hardware and
 must be redone. From D7 on, `uv run b1500 bringup next` names the next step, and you record it in your own terminal
-(`uv run b1500 bringup done D1 --human "WHAT YOU DID" --by NAME`; several at once with the `batch done` line `next`
-prints) or the agent records it from your words in chat later.
+(`uv run b1500 bringup done D1 --human "WHAT YOU DID" --by NAME`, one step per call, the line `next` prints) or the
+agent records it from your words in chat later.
 
 1. **Mac (developer):** push `main` (`git push`, owner decisions OD-4, OD21-11); optionally copy the `1500A`
    manuals folder (~75 MB of PDFs) to the lab PC for figures and `manual build`.
@@ -51,7 +51,8 @@ prints) or the agent records it from your words in chat later.
     `uv run b1500 dev harness qualify --windows` once.
 12. **D11** (steps 8.5, 9.4-9.5): the interactive checks: the approval prompt shows the summary (or at bring-up L4,
     before the L1 files exist); Claude Code's `/hooks` lists the guard hook.
-13. **D12**: the results of §"Recorded results" (versions, WGFMU library, install route) into the ledger.
+13. **D12**: the versions, the WGFMU library version and DLL path and the install route into the ledger, each as the
+    `--observe KEY=VALUE` of the step (`uv run b1500 bringup next` names the keys).
 14. **Sessions 1-8** (step 10; [hardware-bringup.md](hardware-bringup.md)): prompt "Use skill b1500-bringup and
     continue the hardware bring-up from the current stage." The agent works the loop `uv run b1500 bringup next`,
     the step, `uv run b1500 bringup done`: S0 (B1500A: File > Exit EasyEXPERT and leave the "Start EasyEXPERT"
@@ -119,12 +120,13 @@ process cannot load the vendor VISA DLL, the WGFMU library or see the USB/GPIB a
      `claude auth login`, and turn its auto-update off on the lab PC: add `"env": {"DISABLE_AUTOUPDATER": "1"}` to
      `%USERPROFILE%\.claude\settings.json` (or `setx DISABLE_AUTOUPDATER 1`). Never set `DISABLE_UPDATES`: it
      also blocks `claude install`, which `update` uses.
-   - Another install method (WinGet or Homebrew packages, a downloaded binary, Claude Code through npm) is reported
-     by `uv run b1500 update` with the one-time switch command.
+   - One method per harness, the one named here: `uv run b1500 update` installs the validated version through it
+     (npm for Codex, `claude install` for Claude Code). A copy from another method (WinGet, Homebrew, a downloaded
+     binary) on `PATH` is not detected; do not install one.
 7. **UTF-8 mode for Python:** `setx PYTHONUTF8 1` (user environment; takes effect in new windows). Manual pages,
    units (`Ω`, `µ`) and run notes are UTF-8: without it Python writes redirected output in the ANSI code page
    (cp1252, or cp936 on a Chinese Windows). The `b1500` commands then print `\u03a9`-style escapes instead of
-   failing, the generated harness configs set it for the server anyway, and `doctor` warns while it is missing.
+   failing, and the generated harness configs set it for the server anyway.
 8. **Lab PC power** (asynchronous runs last hours): the PC must never sleep or hibernate on AC power, and Windows
    must not suspend the USB-GPIB adapter. A sleeping PC stops a run mid-segment while the B1500A keeps sourcing; a
    suspended adapter drops the bus (cleanup unverified, fault latched); an update restart is a hard kill. In
@@ -172,8 +174,7 @@ uv run b1500 doctor
 (no instrument yet): no FAIL line; until step 7 "harness files" is a WARN, and "harness versions" until
 `uv run b1500 update` installed the validated harness versions (step 10); `wgfmu library` PASSes once the x64 DLL
 is installed (step 1.5), WARNs while it is missing; `local config` PASSes on the committed examples;
-`LongPathsEnabled` may WARN (keep the clone path short instead of changing the registry); `PYTHONUTF8` WARNs in a
-window opened before step 1.7.
+`LongPathsEnabled` may WARN (keep the clone path short instead of changing the registry).
 
 **PyPI blocked:** install from a wheelhouse instead (§"Offline wheelhouse"), then continue with `manual status`.
 
@@ -370,9 +371,9 @@ chat. The stages, the nine sessions and who does what: [hardware-bringup.md](har
 
 **Long runs and the harness.** A plan longer than 5 min runs asynchronously in the b1500 server; the agent polls
 `get_run` and stops it with `safe_shutdown`. The server lives as long as the harness keeps it: in the interactive
-`codex` (and `claude`) session it stays up between turns. Headless `codex exec` (codex-cli 0.170.0) ends the server
-at every turn end without its shutdown hook, which kills a running run: the outputs stay on until the next call's
-`safe_shutdown` recovers it as `aborted`. Windows has no SIGTERM: a harness that ends its server there is expected to
+`codex` (and `claude`) session it stays up between turns. Headless `codex exec` ends the server at every turn end
+without its shutdown hook, which kills a running run: the outputs stay on until the next call's `safe_shutdown`
+recovers it as `aborted`. Windows has no SIGTERM: a harness that ends its server there is expected to
 end it as Task Manager would, so until bring-up L10 records how each harness ends the server on this PC (L10.A2), treat
 closing a harness window or session during a run as the same hard kill (on macOS and Linux Claude Code's SIGTERM
 cancels the run at its next checkpoint). So run long plans from the interactive harness, keep it open until the run
@@ -384,10 +385,10 @@ risks").
 
 The end of every measurement day, also of each bring-up session (steps E1-E5): the hardware suite with
 `$env:B1500_HW = "1"` and the session's stage markers, the backup of `data\runs\`, `config\local\`,
-`data\state\bringup\` (the step ledger and the probe registry), `data\state\audit\` and `work\bringup\`, the
-review of the drafts into `validation\hw\` and `tests\fixtures\hw\`, and their transfer: this PC never commits;
-the records go to the maintainer as copies, and `uv run b1500 update` names any copy the maintainer has committed
-since (owner decision OD30-9). The commands and the details: [operator.md](operator.md) §"End of the measurement day".
+`data\state\bringup\` (the step ledger), `data\state\audit\` and `work\bringup\`, the review of the drafts into
+`validation\hw\` and `tests\fixtures\hw\`, and their transfer: this PC never commits; the records go to the maintainer
+as copies, which you delete once they are committed (owner decision OD30-9). The commands and the details:
+[operator.md](operator.md) §"End of the measurement day".
 
 ### Step 12 — Daily use and updates
 
@@ -614,23 +615,6 @@ used here (owner decision D2); check the current harness documentation before ad
 
 What the deployment and the bring-up find out about this PC is recorded in the step ledger, not on this page: each
 result is an `--observe KEY=VALUE` (or the human's own words) of the step that settles it, written only by
-`uv run b1500 bringup done` to `data\state\bringup\ledger-visa.jsonl` with its time and evidence;
-`uv run b1500 bringup check --all` re-verifies it, and the stage records embed their stage's steps, so the results
-travel with the records (OD-7). Where each result lands:
-
-| Item | Step and key |
-|---|---|
-| Harness versions (Codex, Claude Code: = `config/harness/validated.yaml`), uv, Git, Python, Node.js | D12 `versions` |
-| `uv run b1500 update`: verdict `Ready.`; install methods (Codex npm, Claude Code native); Claude Code auto-update off | D10 `update`; D4 (your words) |
-| The maintainer's `uv run b1500 dev harness qualify --windows` (T0, T1, S16) | D10 `qualify_windows` |
-| WGFMU instrument library version and DLL path (ATV-15) | D12 `wgfmu_library`; L0's `wgfmu_library` probe line and its `wgfmu_version` fixture |
-| Install route: PyPI or wheelhouse (commit it was built from) | D12 `install_route` |
-| Trust of the project and the Codex `doctor --summary` sandbox row (steps 8.1-8.2) | D9 `trusted`, `sandbox` |
-| ATV-4: server opens VISA inside the harness; setting used, if any | L0.A6 `server_visa` (check `server_visa`) |
-| ATV-11: the approval prompt shows the summary | D11 `approval_prompt`; L4.P4 (check `approval_prompt`) |
-| ATV-7: Claude Code prompts in default mode | L4.P4 `prompt_shown` |
-| ATV-8: Claude Code `/hooks` lists the guard hook | D11 `hooks_listed`; L10.P3 (check `hooks_listed`) |
-| One-process check (bring-up L0) | L0.P4 `one_process` |
-| `doctor` `local config` PASS (end of L8) | L8.A10 `local_config` |
-| How Codex / Claude Code end the server when a session closes during a long run (L10) | L10.A2 `outcomes` (check `session_end_async`) |
-| Power plan: no sleep or hibernate on AC power, USB selective suspend off (step 1.8) | L9.P1 `power_plan` |
+`uv run b1500 bringup done` to `data\state\bringup\ledger-visa.jsonl` with its time and evidence, and the stage
+records embed their stage's steps, so the results travel with the records (OD-7). `uv run b1500 bringup next` names
+the keys the next step owes; `uv run b1500 bringup status` shows what is still open.

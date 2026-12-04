@@ -30,11 +30,11 @@ what the stage settles on hardware = the [roadmap](roadmap.md)'s M12 table), Abo
 
 `steps.yaml` lists every numbered item of the stage files in execution order (who, how it is verified, the checks it
 feeds), plus the deployment steps D1-D12 and each session's start (R1-R4) and end (E1-E5). Three verbs walk it: `uv run
-b1500 bringup next` (read-only: the next step, its expected values, the exact `done` line, the abort route, the `batch`
-one call can record), `uv run b1500 bringup done STEP [STEP ...]` (verifies each step now and appends pass or fail, one
-entry per step, to the step ledger `data\state\bringup\` that only it writes; a failure ends the call; human steps carry
-the owner's own words) and `uv run b1500 bringup check --all` (re-verifies the ledger; exit 1 on a gap). Signed = every
-step passed and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). Nine sessions, each
+b1500 bringup next` (read-only: the next step, its expected values, the exact `done` line and the abort route), `uv run
+b1500 bringup done STEP` (verifies that one step now and appends pass or fail to the step ledger `data\state\bringup\`
+that only it writes; human steps carry the owner's own words) and `uv run b1500 bringup check --all` (lists the ledger's
+gaps: a damaged line, end steps an earlier session owes, steps without a pass; exit 1 on a gap). Signed = every step
+passed and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). Nine sessions, each
 opened by R1-R4 and closed by E1-E5: 0 deployment (D1-D12); 1 S0, L0; 2 L1-L3; 3 L4, L5; 4 L6; 5 L7; 6 L8; 7 L9 (a full
 day, the harness kept open); 8 L10 with the review and the transfer (real durations: the ledger). `uv run b1500 bringup
 capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the `*IDN?` serial replaced by
@@ -65,8 +65,8 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
 
 A run reports cleanup `unverified` or `uv run b1500 status` a latched fault: check the front panel and the DUT, run `uv
 run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"`; after a verified cleanup and an empty error queue
-the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never delete files under `data\state\` by hand (a
-ledger line torn by a power cut: the owner's `bringup check --repair-tail`). Last resort: switch the instrument off.
+the owner clears the latch (`uv run b1500 fault clear --by NAME`). Never delete files under `data\state\` by hand;
+`uv run b1500 bringup check` reports a ledger line torn by a power cut. Last resort: switch the instrument off.
 
 ## Rehearsal on the simulator
 

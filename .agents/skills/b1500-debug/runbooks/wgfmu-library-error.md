@@ -2,7 +2,7 @@
 id: wgfmu-library-error
 title: WGFMU instrument library or session error (instrument_error, transport_error, 30xx/33xx codes)
 maturity: seed
-sources: [blueprint v2 0 decision 6 (x64 library since A.03.00, Keysight release notes 9018-80226), blueprint v2 2.4 (WgfmuApi, WgfmuError), driver/wgfmu.py (status polling, WgfmuRunFailed), WG p149 (4-79) Table 4-17 "status", WG p111 (4-41) "getMeasureValueSize", WG p126 (4-56) "averaging conditions", 2.6 (WGFMU phase, cleanup step 3), 2.8 (R-WG-01, R-WG-02), WG p152 (4-82) "Operation Error", WG p153 (4-83) "3301", WG p97 (4-27) "getError", WG p19 (1-7) "RSU"]
+sources: [Keysight release notes 9018-80226 (x64 library since A.03.00), driver/wgfmu.py (status polling, WgfmuRunFailed), WG p149 (4-79) Table 4-17 "status", WG p111 (4-41) "getMeasureValueSize", WG p126 (4-56) "averaging conditions", WG p152 (4-82) "Operation Error", WG p153 (4-83) "3301", WG p97 (4-27) "getError", WG p19 (1-7) "RSU"]
 ---
 
 # WGFMU instrument library or session error
@@ -21,9 +21,9 @@ sources: [blueprint v2 0 decision 6 (x64 library since A.03.00, Keysight release
 ## Likely causes
 
 1. Library / session (visa): the x64 library missing or 32-bit (the x64 DLL ships since A.03.00, Keysight release
-   notes 9018-80226 via blueprint v2 0 decision 6; the lab PC's installed version is recorded at bring-up,
+   notes 9018-80226; the lab PC's installed version is recorded at bring-up,
    `TODO(verify)[L0.A2]`); another program (EasyEXPERT) holds the session; the FLEX link still held the exclusive
-   lock (the transaction releases it; ATV-14; on an instrument whose library needs the link closed,
+   lock (the transaction releases it; on an instrument whose library needs the link closed,
    `settings.wgfmu.flex_during_phase: close` applies to the phase, the pre-execute reading and the cleanup).
 2. 3000/3001: wrong channel number, or the RSU of that channel not cabled to the WGFMU (WG p152 (4-82)).
 3. 33xx setup errors at execute: a level outside the force range (3301/3310), current measurement in PG mode

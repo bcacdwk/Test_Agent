@@ -2,7 +2,7 @@
 id: spgu-load-mismatch
 title: SPGU level at the pad differs from the set level (SER vs real load)
 maturity: seed
-sources: [blueprint v2 0 (decision 9), 2.8 (R-SPGU-01), 11 (ATV-20), PG p141 (2-53) "Output impedance", PG p142 (2-54) "CORRSER", PG p507 (4-189) "SER", PG p386 (4-68) "CORRSER", lwp/matlab_B1500/test_SPGU.m (load 1 MOhm)]
+sources: [PG p141 (2-53) "Output impedance", PG p142 (2-54) "CORRSER", PG p507 (4-189) "SER", PG p386 (4-68) "CORRSER", lwp/matlab_B1500/test_SPGU.m (load 1 MOhm)]
 ---
 
 # SPGU level at the pad differs from the set level
@@ -18,7 +18,7 @@ sources: [blueprint v2 0 (decision 9), 2.8 (R-SPGU-01), 11 (ATV-20), PG p141 (2-
 
 1. `load_ohm` (`SER`) does not match the real load. The HV-SPGU (50 Ohm output, no compliance) adjusts its level to
    the declared load: a real load `R` sees `V_set (SER + 50) / SER x R / (R + 50)`; at SER 50 Ohm an open gate sees
-   2x the set level (50 Ohm output: PG p141 (2-53); SER: PG p507 (4-189) "SER"; ATV-20).
+   2x the set level (50 Ohm output: PG p141 (2-53); SER: PG p507 (4-189) "SER").
 2. The DUT terminal is declared with the wrong `impedance` (a gate declared `resistive`, a resistor `high_z`).
 3. A low-impedance path at the pad (gate leakage, a short, a parallel probe) loads the 50 Ohm output.
 4. Simulator only: fault `spgu_load_mismatch` replaces the load.

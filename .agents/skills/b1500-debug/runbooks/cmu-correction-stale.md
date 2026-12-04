@@ -2,7 +2,7 @@
 id: cmu-correction-stale
 title: MFCMU corrections missing, stale or lost (R-CORR-01)
 maturity: seed
-sources: [blueprint v2 0 (decision 11), blueprint v2 2.8 (R-CORR-01), Programming Guide Ed. 15 PDF 175, 251, 382-389, PG p178 (2-90) CMU initial settings, PG p388 (4-70) "CORRST", PG p586-587 (5-14) errors 680-685, config/policy.example.yaml (max_age_h policy default)]
+sources: [Programming Guide Ed. 15 PDF 175, 251, 382-389, PG p178 (2-90) CMU initial settings, PG p388 (4-70) "CORRST", PG p586-587 (5-14) errors 680-685, config/policy.example.yaml (max_age_h policy default)]
 ---
 
 # MFCMU corrections missing, stale or lost

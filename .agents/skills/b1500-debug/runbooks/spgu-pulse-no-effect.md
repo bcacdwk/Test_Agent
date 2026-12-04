@@ -2,7 +2,7 @@
 id: spgu-pulse-no-effect
 title: SPGU pulses had no effect (no switching, no charge-pumping current)
 maturity: seed
-sources: [blueprint v2 2.7 (spgu_pulse), 4.2 (SPGU output), PG p507 (4-189) "SER", PG p146 (2-58) "3-level", PG p433 (4-115) "ERSSP"]
+sources: [PG p507 (4-189) "SER", PG p146 (2-58) "3-level", PG p433 (4-115) "ERSSP"]
 ---
 
 # SPGU pulses had no effect

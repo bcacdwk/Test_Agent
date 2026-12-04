@@ -14,13 +14,13 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent.devtools.skills.cards import run_corrections
 from b1500_test_agent.models.policy import DutProfile
 from b1500_test_agent.transport.sim import SimTransport
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices import circuit as circuit_module
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, sim_state_file
 from tests.support.scenarios import load_scenario, noiseless
+from tests.support.visa_world import correct
 from tests.support.world import REPO_ROOT, World, make_world
 
 pytestmark = pytest.mark.cmu
@@ -312,7 +312,7 @@ def run_row(world: World, row: Row) -> tuple[str, Callable[[], list[str]]]:
     world.use_scenario(row.scenario)
     svc = world.service()
     if row.corrections:
-        assert run_corrections(svc, row.pin_map)
+        correct(svc, row.pin_map)
     plan = svc.validate_plan(recipe_id=row.recipe_id, pin_map=row.pin_map, dut_profile=row.dut,
                              params=row.params or None)
     assert plan.tier is not None, plan.message

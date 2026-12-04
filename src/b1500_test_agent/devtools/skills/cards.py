@@ -45,9 +45,7 @@ from b1500_test_agent.devtools.skills.markdown import MarkdownDoc, norm_title
 from b1500_test_agent.devtools.skills.params import NONE_MARKERS, check_param_row, param_rows, split_row
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.results import PlanValidation
-from b1500_test_agent.models.routing import STATE_INPUT, SWITCH_STATES
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR, Paths
-from b1500_test_agent.rules.builtin.cmu import CORRECTION_RECIPES
 from b1500_test_agent.service import B1500Service
 
 EXAMPLE_PLAN_INFO = frozenset({"yaml", "yml"})
@@ -73,18 +71,6 @@ def check_sections(lint: Lint, doc: MarkdownDoc, sections: tuple[str, ...] = CAR
             message = f"H2 section {index + 1} is '## {have.text}'; expected '## {want}'"
         lint.add(code, doc.path, message, have.line if have else None)
         return
-
-
-def recipe_routes(recipe: Recipe, kind: object = None) -> set[str]:
-    """Routes (``<switch kind>:<state>``) a recipe can set: every non-rest state whose input is the resource behind one
-    of its roles, plus ``kind.switch_routes(recipe)`` when its kind sets routes by itself."""
-    resources = {role.resource for role in recipe.roles.values()}
-    routes = {f"{kind}:{state}" for kind, states in SWITCH_STATES.items() for state in sorted(states)
-              if state != "open" and STATE_INPUT[state] in resources}
-    own = getattr(kind, "switch_routes", None)
-    if callable(own):
-        routes |= set(own(recipe))
-    return routes
 
 
 def card_folder_problem(entry_dir: Path, path: Path) -> str | None:
@@ -333,18 +319,6 @@ def blocked_by_corrections_only(result: PlanValidation) -> bool:
     """True when every block finding of ``result`` is R-CORR-01 (missing MFCMU correction records)."""
     blocks = [f for f in result.findings if f.severity == "block"]
     return result.tier == "blocked" and bool(blocks) and all(f.rule_id == "R-CORR-01" for f in blocks)
-
-
-def run_corrections(service: B1500Service, pin_map: str) -> bool:
-    """Run the policy-required correction recipes with ``pin_map``, each confirmed with its own summary; True when
-    all completed."""
-    for kind in service.config.get().policy.corrections.require:
-        plan = service.validate_plan(recipe_id=CORRECTION_RECIPES[kind], pin_map=pin_map)
-        if plan.tier != "needs_confirmation" or plan.plan_id is None or plan.summary is None:
-            return False
-        if not service.run_confirmed_plan(plan.plan_id, summary=plan.summary).ok:
-            return False
-    return True
 
 
 def judge_example(lint: Lint, card: Card, result: PlanValidation) -> None:

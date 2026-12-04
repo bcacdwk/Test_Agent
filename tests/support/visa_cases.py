@@ -20,9 +20,9 @@ from typing import Any
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.service import B1500Service
+from tests.support import visa_world
 from tests.support.selector_wiring import recorded_station
 from tests.support.visa_world import REPO_ROOT, scuu_station, with_load_standard
-from tests.support.visa_world import correct as run_corrections
 
 VISA_LOOP_DIR = Path(__file__).resolve().parents[1] / "visa_loop"
 """The visa-loop suite whose run tests the cases are read from."""
@@ -134,7 +134,7 @@ def prepare(world: Any, recipe: Recipe, case: dict[str, Any]) -> None:
 def correct(service: B1500Service, recipe: Recipe, case: dict[str, Any]) -> None:
     """Run the MFCMU corrections a ``cmu_measure`` plan needs (R-CORR-01), as the C-V tests do."""
     if recipe.kind == "cmu_measure":
-        run_corrections(service, case["request"]["pin_map"], case.get("corrections"))
+        visa_world.correct(service, case["request"]["pin_map"], case.get("corrections"))
 
 
 def registry() -> RecipeRegistry:

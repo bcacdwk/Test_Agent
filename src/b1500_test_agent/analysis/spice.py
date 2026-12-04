@@ -1,32 +1,10 @@
-"""SPICE export of a compact model (blueprint v2 2.10 ``export_spice_netlist``, WP7.7; OD-6: running a simulator is
-not part of v2, the files are for the human to run).
+"""SPICE export of a compact model (``export_spice_netlist``): a ``.lib`` with the model alone and a self-contained
+``.sp`` netlist that reproduces the run's sweep (a double sweep: its forward segment), for the human to run.
 
-Definitions (the single source of the section "SPICE export" of knowledge file ``07-compact-models.md``; change both
-together):
-
-- **Files.** Two text files: ``<stem>.lib``, the model alone (a level-1 ``.model`` card, or the EKV model as a
-  behavioural ``.subckt``) for reuse in other circuits, and ``<stem>.sp``, a self-contained netlist (title line,
-  the same model inline, one device, one DC voltage source per driven terminal, a ``.dc`` statement reproducing the
-  run's sweep, ``.print dc`` of the drain-source current, ``.end``). The server stores them as
-  ``analysis/<stem>-<n>.lib|.sp`` in the run folder; agent scripts write them with ``write_spice_files`` under
-  ``work/<run_id>/spice/``.
-- **Level 1** is the standard card ``.model <name> NMOS|PMOS (LEVEL=1 VTO=... KP=... LAMBDA=... GAMMA=0 PHI=0.6)``
-  with ``M1 d g s b <name> W=... L=...``: ``KP = beta L/W`` with the given geometry, else ``W = L = 1u`` and
-  ``KP = beta`` (stated in the file).
-- **EKV** has no portable built-in card (EKV 2.6 levels differ between simulators and derive the slope factor from
-  GAMMA/PHI), so it is exported as a subcircuit ``<name> d g s b`` with the equations of ``model.py`` in one
-  behavioural current source between the internal drain and source nodes (``rs`` resistors to ``d`` and ``s`` when
-  ``rs > 0``): ngspice ``B1 di si I=...`` with ``ln``, HSPICE ``G1 di si CUR='...'`` with ``log`` (natural
-  logarithm in both). Parameter values are written into the expression as numbers (no ``.param`` scoping
-  differences). A p-channel model mirrors every voltage and drives the current from ``si`` to ``di``.
-- **Sweep.** The run's swept terminal (most changes between rows) is the inner ``.dc`` source; a stepped terminal
-  (Id-Vd family, Vd steps, body bias) the outer one; both must be uniform grids (start, stop, step from the table;
-  a double sweep uses its forward segment). Constant terminals get their DC value; a missing source column is the
-  GNDU (0 V); a missing bulk column ties the bulk to the source. A synchronous or logarithmic sweep cannot be written
-  as ``.dc`` and fails the export (fit and comparison still work).
-- ``I(VD)`` is the current through the drain source from its ``+`` node (the simulator's sign); the measured drain
-  current is ``-I(VD)``. The files carry the run id, recipe, backend (SIMULATED for ``sim``), the fit and its RMS
-  error: the model is derived, never a measurement.
+Definitions: knowledge 07 §SPICE export. Parameter values are written into the expressions as numbers (no ``.param``
+scoping differences); a p-channel EKV model mirrors every voltage and drives the current from ``si`` to ``di``. The
+server stores the files as ``analysis/<stem>-<n>.lib|.sp``; agent scripts use ``write_spice_files``
+(``work/<run_id>/spice/``).
 """
 
 from __future__ import annotations
@@ -234,7 +212,7 @@ def _header(cm: CompactModel, d: RunData, quality: dict[str, float], fitted: boo
 
 def render_files(cm: CompactModel, d: RunData, plan: SweepPlan, *, dialect: Dialect, quality: dict[str, float],
                  fitted: bool, w_um: float | None, l_um: float | None) -> tuple[ExportFile, ExportFile]:
-    """The ``.lib`` and ``.sp`` texts (module docstring)."""
+    """The ``.lib`` and ``.sp`` texts."""
     header = _header(cm, d, quality, fitted, dialect)
     model = model_lines(cm, dialect, w_um=w_um, l_um=l_um)
     if cm.model == "level1" and not (w_um and l_um):

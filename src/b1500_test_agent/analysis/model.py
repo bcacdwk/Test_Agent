@@ -1,45 +1,11 @@
-"""Compact MOSFET models (blueprint v2 2.10 ``model.py``, WP7.7; §0 row 26, OD-6): ``compact_model_fit`` fits a
-SPICE level-1 or an EKV model to an Id-Vg or Id-Vd run, ``model_compare`` evaluates a model against a run (RMS
-error) and ``export_spice_netlist`` writes the model as a SPICE ``.model`` card or subcircuit plus a netlist that
-reproduces the run's sweep (``spice.py``). Running a SPICE simulator is not part of v2 (OD-6): the files are ready
-for the human to run in ngspice or HSPICE; the built-in evaluation here is the comparison.
+"""Compact MOSFET models: ``compact_model_fit`` fits a SPICE level-1 or an EKV model to an Id-Vg or Id-Vd run,
+``model_compare`` evaluates a model against a run (RMS error) and ``export_spice_netlist`` writes it as SPICE files
+(``spice.py``) for the human to run in ngspice or HSPICE; the built-in evaluation is the comparison.
 
-Definitions (the single source of knowledge file ``07-compact-models.md`` of skill ``b1500-test``; change both
-together). Equations are written for an n-channel device with all voltages referred to the bulk; a p-channel device
-(``polarity`` ``p``) is mirrored: every terminal voltage and the current change sign.
-
-- **Level 1** (SPICE ``LEVEL=1``, Shichman-Hodges): ``Vov = Vgs - VTO``; ``Id = 0`` for ``Vov <= 0``; linear
-  region (``Vds < Vov``) ``Id = beta (Vov Vds - Vds^2/2)(1 + LAMBDA Vds)``; saturation
-  ``Id = beta/2 Vov^2 (1 + LAMBDA Vds)``; ``beta = KP W/L``; a negative ``Vds`` swaps source and drain. No body
-  effect is fitted (``GAMMA = 0``: the fit is valid at the run's bulk bias), no subthreshold current, no mobility
-  degradation: the fit uses the points with ``|Id| >= level1_fraction x max|Id|`` (default 5 %).
-- **EKV** (long-channel EKV interpolation with a constant slope factor, the model the simulator's ``mosfet_ekv``
-  uses): ``U_T = k T/q``; pinch-off ``Vp = (Vg - VT0)/n``; ``i_f,r = ln^2(1 + exp((Vp - Vs,d)/(2 U_T)))``;
-  ``I_spec = 2 n beta U_T^2``; smooth overdrive ``Vov = 2 n U_T ln(1 + exp((Vg - VT0 - n min(Vs, Vd))/(2 n U_T)))``;
-  ``Id = I_spec (i_f - i_r)(1 + LAMBDA |Vd - Vs|)/(1 + THETA Vov)``. Parameters ``vt0`` (V; the threshold, quantity
-  ``vth``), ``n`` (subthreshold swing ``n U_T ln10``), ``beta`` (A/V^2 = mu Cox W/L), ``theta`` (1/V, mobility
-  degradation), ``lambda`` (1/V, channel-length modulation) and ``rs`` (Ohm, in series with source and drain each;
-  the drop is solved self-consistently by bisection).
-- **Points.** The terminal voltages are the run's ``<role>_V`` columns (roles ``gate``, ``drain``, ``source``,
-  ``bulk``; a missing source is the GNDU at 0 V, a missing bulk follows the source), the current is ``y`` (default
-  ``drain_I``). Trust rules as every method (``mosfet.py``): untrusted rows refuse the call unless ``force``,
-  limited (``C``/``T``) rows never enter. Points with ``|Id| < i_min_a`` do not enter (default: 3 x the
-  noise-floor detection limit of ``common.floor_limit`` found on the curves, at least ``1e-9 x max|Id|``): the
-  floor carries no model information. A double sweep uses ``segment`` (default ``fwd``).
-- **Fit.** Least squares (Levenberg-Marquardt within parameter bounds, several starts) on
-  ``asinh(Id_model/(2 i_min)) - asinh(Id/(2 i_min))``, which is ``ln(Id_model/Id)`` above ``i_min``: every point
-  weighs by its relative error, so the subthreshold decades set ``n`` and ``vt0`` and strong inversion ``beta``,
-  ``theta``. ``lambda`` is fitted when the run drives ``|Vds| >= 0.5 V`` (else held at 0; option ``fit_lambda``),
-  ``rs`` only with ``fit_rs`` (else 0: ``theta`` then absorbs about ``2 beta rs``). Each parameter result carries the
-  full parameter set, its standard error (``<name>_se``, from the Jacobian at the optimum) and the fit quality
-  ``rms_log`` (RMS of ``ln(Id_model/Id)``, about the RMS relative error) and ``rms_rel`` in ``fit``.
-- **Comparison** (``model_compare``): the model with the given ``params`` (or, without them, fitted to the same run:
-  a goodness of fit, not a validation) evaluated at every used point: ``rms_rel`` (RMS of
-  ``(Id_model - Id)/|Id|``), ``rms_log`` (RMS of ``log10(Id_model/Id)``, decades), ``max_rel`` and ``rms_error`` (A),
-  per curve in ``fit`` for a stepped run.
-
-Every result is derived (``ExtractionResult``) with its method record, fit window and points; refusals and failures
-are results (``InvalidInputError`` only for unusable calls: missing columns, unknown parameters).
+Definitions: knowledge 07 §Level-1 model to §Comparing a model with a run. Equations are for an n-channel device with
+voltages referred to the bulk; a p-channel device (``polarity`` ``p``) mirrors every terminal voltage and the
+current. The ``rs`` drop is solved self-consistently by bisection. Every result is derived, with its method record,
+fit window and points; ``InvalidInputError`` only for unusable calls (missing columns, unknown parameters).
 """
 
 from __future__ import annotations
@@ -473,7 +439,7 @@ def _starts(model: ModelName, pts: Points, polarity: Polarity) -> list[dict[str,
 
 def fit_model(pts: Points, model: ModelName, *, polarity: Polarity, temperature_k: float = DEFAULT_TEMPERATURE_K,
               fit_lambda: bool, fit_rs: bool) -> ModelFit:
-    """Least-squares fit of ``model`` to ``pts`` (module docstring); raises ``ValueError`` with too few points."""
+    """Least-squares fit of ``model`` to ``pts``; raises ``ValueError`` with too few points."""
     names = list(PARAMS[model])
     hold = {"lambda": not fit_lambda, "rs": not fit_rs}
     free = [n for n in names if not hold.get(n, False)]
@@ -582,7 +548,7 @@ def compact_model_fit(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Fit a level-1 or EKV model to an Id-Vg or Id-Vd run (module docstring). One result per model parameter
+    """Fit a level-1 or EKV model to an Id-Vg or Id-Vd run: one result per model parameter
     (``vth`` = ``vt0``/``vto``, then ``n``, ``beta``, ``theta``, ``lambda``, ``rs`` for EKV; ``beta``, ``lambda`` and,
     with ``w_um``/``l_um``, ``kp`` = beta L/W for level 1); each ``fit`` holds the full parameter set, the standard
     errors and ``rms_log``/``rms_rel``. A refusal or failure returns one ``vth`` result without a value."""
@@ -683,7 +649,7 @@ def model_compare(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Evaluate a compact model against this run (module docstring): ``rms_rel``, ``rms_log`` (decades),
+    """Evaluate a compact model against this run: ``rms_rel``, ``rms_log`` (decades),
     ``max_rel`` and ``rms_error`` (A). ``params`` are the model parameters (``vt0``/``vth``, ``n``, ``beta`` ... as
     ``compact_model_fit`` reports them); without them the model is fitted to this run first (goodness of fit)."""
     out, pts, pol, refused = _prepare(d, "model_compare", model=model, y=y, segment=segment, criteria=criteria,

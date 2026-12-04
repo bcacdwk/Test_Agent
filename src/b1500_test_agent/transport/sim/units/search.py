@@ -1,45 +1,13 @@
 """SMU search unit of the simulator (``MM 14`` linear search, ``MM 15`` binary search, ``MM 9`` quasi-pulsed spot):
-``LSV``, ``LSI``, ``LGV``, ``LGI``, ``LSM``, ``LSTM``, ``LSSV``, ``LSSI``, ``LSVM``, ``BSV``, ``BSI``, ``BGV``, ``BGI``,
-``BSM``, ``BST``, ``BSSV``, ``BSSI``, ``BSVM``, ``BDV``, ``BDT``, ``BDM`` and the search engine (blueprint v2 4.1,
-kind ``smu_search``, WP7.5).
+the ``LS*``/``LG*``, ``BS*``/``BG*`` and ``BD*`` commands and the search engine (kind ``smu_search``).
 
-``SearchUnit`` is a mixin of ``SimInstrument``. ``SmuUnit._cmd_mm`` accepts ``MM 9[,ch]``, ``MM 14`` and ``MM 15``
-and ``SmuUnit._cmd_xe`` hands their triggers to ``_start_search``. Manual references (Programming Guide Ed. 15,
-physical PDF pages): operation MM 9 p106-107, MM 15 p108-109, MM 14 p110-111, synchronous output p132, automatic abort
-p134; data p47 (``Data_search[,Data_sense]``), status Table 1-10 p53; ``BDM`` 364; ``BDT``/``BDV`` 365-366; ``BGI``
-366-367; ``BGV`` 367-369; ``BSI`` 369; ``BSM`` 370-372; ``BSSI`` 372-373; ``BSSV`` 373-374; ``BST``/``BSV`` 374-375;
-``BSVM`` 375; ``LGI`` 443; ``LGV`` 444; ``LSI`` 453-454; ``LSM`` 454-455; ``LSSI`` 455-456; ``LSSV`` 456-457;
-``LSTM``/``LSV`` 459-460; ``LSVM`` 460; errors 270-279 (p581-582), 610 (p584).
-
-Engine (evaluated at ``XE`` in virtual time; hold, then per measured point the delay and the monitor's integration
-time):
-
-- Linear: the source forces ``start + k x step`` (k = 0 ... while not beyond stop); the search ends at the first step
-  whose monitor reading satisfies the ``LGI``/``LGV`` judgement (``Data_search`` status ``N``); with the automatic
-  abort on, a step with compliance (``C``/``T``), overflow (``V``) or oscillation (``X``) that does not satisfy it
-  stops the search (``S``); no step satisfying it: ``G`` with the last source value.
-- Binary: normal mode measures at start and stop (a target outside their readings: ``G``), then at stop -/+ D/2;
-  cautious mode at start, then start +/- D/2; every next point halves the change towards the side whose readings
-  bracket the target (a monotonic response). Limit mode ends within ``target +/- limit`` (``N``) or when the change
-  falls below the output resolution (``G``); repeat mode after ``repeats`` output changes (``N``, the point closest to
-  the target). The automatic abort as linear. The ``BGI``/``BGV`` re-search between the last value and start/stop
-  for non-monotonic responses (p367) is not simulated.
-- Synchronous source: ``polarity x search value + offset`` at every point, same output mode.
-- After the search the sources force start, stop or the last value (``LSM``/``BSM`` post); after an automatic abort
-  (``S``) or ``AB`` their start values (p134).
-- Quasi-pulsed (MM 9): after the hold at start the source ramps towards stop; the settling detection stops where the
-  source first reaches its compliance (the first programmed value at which ``solve`` limits the source; found on a
-  5 mV grid, then bisected to 1 nV) or at stop. Status ``C`` (compliance, the breakdown), ``N`` (reached stop), ``S``
-  (compliance before a 10 V change from start, p53); the reading after the delay is the detection voltage (``BDM`` mode
-  0) or the source current (mode 1, the compliance value at a detection) of the measurement channel; then the source
-  returns to start. Ramp time ``|X - start| / slew`` with 60 V/ms (short) or 6 V/ms (long).
-
-Simulator conventions (TODO(verify)[L5.A4, L9.A7]): the programmed level of a search step (and the
-quasi-pulse at the detection) is committed to stateful devices when the source is limited, because an abrupt
-breakdown (``dielectric``) happens on the way to it and the compliance acts only afterwards; a reading after a hard
-breakdown is the detection voltage (the instrument might read the collapsed, compliance-limited voltage); ``G`` of
-MM 9 (detection time over 3 s / 12 s) and the slew-rate ``S`` are not produced; the search source's output
-resolution is 5e-5 of its range (Tables 4-6, 4-7 of the PG: e.g. 100 uV on the 2 V range).
+``SearchUnit`` is a ``SimInstrument`` mixin; ``SmuUnit._cmd_xe`` hands the triggers to ``_start_search``, evaluated at
+``XE`` in virtual time (PG Ed. 15, physical PDF pages: MM 9 p106-107, MM 15 p108-109, MM 14 p110-111, synchronous
+output p132, automatic abort p134, data p47, status Table 1-10 p53, errors 270-279 p581-582, 610 p584; each handler
+cites its command). Simulator conventions (TODO(verify)[L5.A4, L9.A7]): a limited search step commits its programmed
+level first (``_evaluate``); a reading after a hard breakdown is the detection voltage; ``G`` of MM 9 (detection over
+3 s / 12 s) and the slew-rate ``S`` are not produced; the ``BGI``/``BGV`` re-search for non-monotonic responses (p367)
+is not simulated; the output resolution is 5e-5 of the range (PG Tables 4-6, 4-7).
 """
 
 from __future__ import annotations
@@ -148,7 +116,7 @@ class SearchPoint:
 
 
 class SearchUnit:
-    """Search handlers and engine of ``SimInstrument`` (see the module docstring)."""
+    """Search handlers and engine of ``SimInstrument``."""
 
     def _reset_search_settings(self) -> None:
         """Search and quasi-pulse setup to their initial settings (PG Table 2-13, PDF 180)."""
@@ -453,7 +421,8 @@ class SearchUnit:
     def _evaluate(self, src: SearchOut, sync: SearchSync | None, value: float, levels0: dict[int, float],
                   currents0: dict[int, tuple[float, float]]) -> tuple[dict[int, float], dict[int, float], set[int]]:
         """Solve the outputs with the search source at ``value``; when the source is limited, its programmed level is
-        committed first (module docstring: abrupt breakdown) and the outputs solved again."""
+        committed first (an abrupt breakdown happens on the way to it, the compliance acts only afterwards) and the
+        outputs solved again."""
         levels, icomps, forced = self._search_levels(src, sync, value, levels0, currents0)
         applied, currents, clamped = self.solve(levels, icomps, forced)
         if self.circuit.has_state:
@@ -497,6 +466,10 @@ class SearchUnit:
 
     def _measure_search(self, mode: int, src: SearchOut, sync: SearchSync | None, mon: SearchMon,
                         t0: float) -> Measurement:
+        """Linear (``MM 14``) or binary (``MM 15``) search: the hold, then per point the delay and the monitor's
+        integration time. Linear: ``start + k x step`` until the ``LGI``/``LGV`` judgement holds (``N``); with the
+        automatic abort a ``C``/``T``/``V``/``X`` point that does not satisfy it stops the search (``S``); none: ``G``
+        with the last value. The synchronous source forces ``polarity x search value + offset``."""
         linear = mode == 14
         factor = self.faults.slow_factor()
         hold, delay = self._lstm if linear else self._bst
@@ -567,7 +540,10 @@ class SearchUnit:
 
     def _binary(self, src: SearchOut, mon: SearchMon, measure: Callable[[float], SearchPoint | None],
                 stop_here: Callable[[SearchPoint], str | None]) -> str:
-        """The binary search sequence (module docstring); returns the ``Data_search`` status."""
+        """The binary search (a monotonic response); returns the ``Data_search`` status. Normal mode measures start
+        and stop (a target outside their readings: ``G``), cautious mode start; each next point halves the change
+        towards the side whose readings bracket the target. Limit mode ends within ``target +/- limit`` (``N``) or
+        below the output resolution (``G``), repeat mode after ``repeats`` output changes (``N``)."""
         normal = self._bsm[0] == 0
         resolution = self._resolution(src.channel, src.source, src.out_range, max(abs(src.start), abs(src.stop)))
         first = measure(src.start)
@@ -652,6 +628,10 @@ class SearchUnit:
     # -- quasi-pulsed spot ---------------------------------------------------------------------------------------------
 
     def _measure_quasi(self, src: SearchOut, measured: int, t0: float) -> Measurement:
+        """MM 9: after the hold at start the source ramps towards stop (``QUASI_SLEW_V_PER_S``) and stops where
+        ``solve`` first limits it (``QUASI_GRID_V`` grid, bisected to 1 nV) or at stop. Status ``C`` (breakdown), ``N``
+        (reached stop), ``S`` (compliance within 10 V of start, PG p53); the reading is the detection voltage (``BDM``
+        mode 0) or the current (mode 1, the compliance value at a detection); then the source returns to start."""
         factor = self.faults.slow_factor()
         hold, delay = self._bdt
         interval, mode = self._bdm

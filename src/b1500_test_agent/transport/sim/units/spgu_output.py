@@ -1,27 +1,13 @@
-"""Output engine of the simulated HV-SPGU (blueprint v2 4.2 "SPGU output"): ALWG data blocks, the output timeline of
-one pulse period or ALWG sequence, and a run that drives the circuit in virtual time.
+"""Output engine of the simulated HV-SPGU: ALWG data blocks, the output timeline of one pulse period or ALWG sequence,
+and a run that drives the circuit in virtual time (PG Ed. 15, physical PDF pages: pulse parameters Figure 2-31, PDF
+145; three-level pulses Figure 2-33, PDF 146, the sum of two sources; ALWG timing and the 50 ns setup delay between
+patterns, PDF 147-148; pattern and sequence data Tables 2-4/2-5, PDF 150-151; ``ODSW``, PDF 478-479).
 
-Manual (Programming Guide Ed. 15, physical PDF pages): PG pulse parameters Figure 2-31 (PDF 145), three-level pulses
-Figure 2-33 (PDF 146: the channel outputs the sum of its two pulse sources), ALWG timing and the 50 ns setup delay
-between patterns of different numbers (PDF 147-148), pattern data Table 2-4 (PDF 150), sequence data Table 2-5 (PDF
-151), the pulse switch (``ODSW``, PDF 478-479).
-
-Simulator conventions (not from the manual):
-
-- A pulse is a rectangle of its programmed width at the peak level (the 50 %-width equivalent of the trapezoid; the
-  transition times only enter the module-spec checks). An ALWG ramp is held as ``RAMP_STEPS`` equal steps at their
-  mid levels. A pulse switch that is open leaves the terminal floating (the device sees no drive); in PG mode its
-  ``delay``/``width`` count from the period start.
-- A run drives the stateful devices with ``Circuit.advance`` segment by segment. The first ``EXACT_UNITS`` periods
-  (sequences) of a run are applied one by one; a period that leaves every device state exactly unchanged ends the
-  kinetics (every later period would too). Beyond that, the remaining periods of each synchronisation window are
-  applied in at most ``CHUNKS`` aggregated chunks (each segment held ``k`` times as long), which reproduces
-  effective-time laws exactly for a unipolar train (nucleation-limited switching, BTI, ageing) and counts the
-  bipolar cycles of the last exact period ``k`` times (``add_cycles``) for wake-up/fatigue; retention between pulses
-  is then approximate. An ALWG sequence whose repeats would expand to more than ``MAX_UNIT_SEGMENTS`` segments holds
-  each pattern cycle once with its time multiplied by the repeat count.
-- The level at the DUT comes from the caller (``SpguUnit``: ``V_set (SER + 50) / SER`` divided by the load, solved on
-  the circuit once per run for each distinct set level).
+Simulator conventions: a pulse is a rectangle of its programmed width at the peak level (the 50 %-width equivalent;
+the transition times only enter the module-spec checks); an ALWG ramp is ``RAMP_STEPS`` mid-level steps; an open pulse
+switch leaves the terminal floating. A run applies the first ``EXACT_UNITS`` periods one by one, then at most
+``CHUNKS`` aggregated chunks per synchronisation window (exact for effective-time laws of a unipolar train; bipolar
+cycles counted with ``add_cycles``; retention between pulses approximate). The level at the DUT comes from the caller.
 """
 
 from __future__ import annotations

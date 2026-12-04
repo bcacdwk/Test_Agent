@@ -1,37 +1,12 @@
 """SMU unit of the simulator: ranging, measurement modes, DC and staircase sources, the measurement engine.
 
-``SmuUnit`` is a mixin of ``SimInstrument`` (``transport/sim/instrument.py``): its ``@handles`` methods are the SMU
-FLEX handlers, registered by mnemonic, and ``XE`` evaluates spot (``MM 1``), staircase sweep (``MM 2``, with an
-optional synchronous ``WSV``/``WSI`` source) and multi-channel sweep (``MM 16``, ``WNX`` sources) measurements on
-the scenario circuit (``solve`` applies the compliances of voltage and current sources; ``_block`` formats one step).
-It uses the dispatcher's shared state and helpers (``state``, ``faults``, ``circuit``, ``scenario``, ``_smu``,
-``_channel_type``, ``_check_interlock``, ``_on_levels``, ``_on_currents``, ``_current``, ``_sync_devices``) and the
-A/D converter settings of ``CoreUnit`` (``integration_time``, ``noise_multiplier``). ``MM`` and ``XE`` are
-dispatched by measurement mode in ``units/cmu.py`` (WP8.1): the MFCMU modes there, every other mode to
-``_cmd_mm``/``_cmd_xe`` here. Manual references (Programming Guide Ed. 15, physical PDF pages): ``RI`` 501;
-``RV`` 503; ``MM`` 470-471; ``CMM`` 380; ``DV`` 396; ``DI`` 391-392; ``WV`` 568-569; ``WI`` 551-552; ``WSV`` 561-563;
-``WSI`` 560-561; ``WNX`` 556-559; ``WNCC`` 556; ``WT`` 564-565; ``WM`` 552-553; ``XE`` 570; current/voltage source
-limits Tables 4-6/4-7 (PDF 341-342); interlock in the high-voltage state 577; multi-channel sweep 102-103; errors
-220, 223, 224 (PDF 578-579). Conditioning (WP7.7): ``FL`` 436, ``SSR`` 521, ``RM`` 501-502 keep their settings per
-channel (reset like every SMU setting); the filter and the auto-range operation do not change a DC reading here, and
-the series resistor's 1 MOhm divider is not modelled (no kind connects it; an SMU behind an ASU refuses it with
-error 151, as the manual's execution conditions say). The response mode ``HSS`` 438 (``*RST`` and a device clear
-keep it; ``MM 10``/``MM 26`` return it to normal), the wait times ``WAT`` 547-548 and the parallel measurement
-``PAD`` 482 are kept, not acted on; ``*LRN?`` 30, 53, 54 and 57 (PDF 448-451) read them back with the filter,
-series resistor and ranging mode.
-``MM 10`` (sampling) triggers are handed to ``SamplingUnit._start_sampling`` (``units/sampling.py``, WP7.4), the pulsed
-modes ``MM 3/4/5/27/28`` to ``PulsedUnit._start_pulsed`` (``units/pulsed.py``, WP7.3), the search modes ``MM 9/14/15``
-to ``SearchUnit._start_search`` (``units/search.py``, WP7.5), ``MM 13`` to ``QscvUnit._start_qscv`` (``units/qscv.py``,
-WP8.5); ``WSV``/``WSI`` may follow a
-``PWV``/``PWI`` pulsed sweep and ``WNX`` (N = 1-10) the ``MCPWS`` steps of MM 28 when no ``WV``/``WI`` primary is set.
-While an HV-SPGU output runs, a spot or sweep step reads the time average over the train
-(``SpguUnit._spgu_pulse_currents``, WP9.3: charge pumping).
-
-Current sources (``DI``, ``WI``, ``WSI``, ``WNX`` mode 2): the channel's voltage is solved so that its current equals
-the programmed current, unless that needs more than the voltage compliance (then the channel sits at ±Vcomp and
-reports ``C``). Voltage readings are noiseless (simulator convention); a current reading of a current source carries
-the usual current noise. An SMU whose scenario slot declares an ASU (``SimSlot.asu``, WP7.1) accepts the ASU current
-ranges (``flex.I_CODES_ASU``) in ``RI``, ``DV``, ``DI`` and the sweep sources; its ``SAP`` path is ``units/switch.py``.
+``SmuUnit`` is a ``SimInstrument`` mixin. ``units/cmu.py`` dispatches ``MM``/``XE`` by mode; the non-MFCMU modes
+reach ``_cmd_mm``/``_cmd_xe`` here, which evaluate spot (``MM 1``), staircase (``MM 2``, optional ``WSV``/``WSI``) and
+multi-channel sweep (``MM 16``, ``WNX``) on the scenario circuit and hand the other modes to their units. ``FL``,
+``SSR``, ``RM``, ``HSS``, ``WAT`` and ``PAD`` are kept per channel for ``*LRN?``, not acted on (no 1 MOhm divider).
+A current source's voltage is solved so its current equals the programmed one, else it sits at ±Vcomp and reports
+``C``. Simulator convention: voltage readings are noiseless. An SMU whose slot declares an ASU accepts the ASU current
+ranges (``flex.I_CODES_ASU``). Manual pages (PG Ed. 15, physical PDF pages) are on each handler.
 """
 
 from __future__ import annotations
@@ -50,18 +25,18 @@ from b1500_test_agent.transport.sim.state import ChannelState
 from b1500_test_agent.transport.sim.units.base import DEFAULT_ICOMP, Measurement, Unsupported, handles, learns
 
 PULSED_MODES = frozenset({3, 4, 5, 27, 28})
-"""The SMU pulsed measurement modes, evaluated by ``PulsedUnit`` (``units/pulsed.py``, WP7.3; PDF 471)."""
+"""The SMU pulsed measurement modes, evaluated by ``PulsedUnit`` (``units/pulsed.py``; PDF 471)."""
 
 PULSED_SINGLE_CHANNEL_MODES = frozenset({3, 4, 5})
 """Pulsed modes whose ``MM`` takes exactly one measurement channel (PDF 470)."""
 
 SEARCH_MODES = frozenset({9, 14, 15})
 """``MM 9[,ch]`` quasi-pulsed spot, ``MM 14``/``MM 15`` linear/binary search (no channel), evaluated by
-``SearchUnit`` (``units/search.py``, WP7.5; PDF 470-471)."""
+``SearchUnit`` (``units/search.py``; PDF 470-471)."""
 
 QSCV_MODE = 13
 """``MM 13[,ch]`` quasi-static C-V (at most one channel: the measurement channel, default the ``QSV`` channel),
-evaluated by ``QscvUnit`` (``units/qscv.py``, WP8.5; PDF 470-471)."""
+evaluated by ``QscvUnit`` (``units/qscv.py``; PDF 470-471)."""
 
 OPTIONAL_CHANNEL_MODES = frozenset({9, QSCV_MODE})
 """Modes whose ``MM`` takes zero or one channel (PDF 470)."""
@@ -94,9 +69,8 @@ def force_source(state: ChannelState, source: Forced, level: float, comp: float)
 
 @dataclass(frozen=True)
 class SweepSource:
-    """One staircase source: the ``WV``/``WI`` primary, the ``WSV``/``WSI`` synchronous source or a ``WNX`` source.
-
-    ``source`` is what it forces (``V``/``I``), ``comp`` the compliance magnitude (A for V, V for I)."""
+    """One staircase source (``WV``/``WI`` primary, ``WSV``/``WSI`` synchronous or ``WNX``): ``source`` is what it
+    forces (``V``/``I``), ``comp`` the compliance magnitude (A for V, V for I)."""
 
     channel: int
     source: Forced
@@ -170,7 +144,7 @@ def max_vcomp(current: float) -> float:
 
 
 class SmuUnit:
-    """SMU FLEX handlers and the measurement engine of ``SimInstrument`` (see the module docstring)."""
+    """SMU FLEX handlers and the measurement engine of ``SimInstrument``."""
 
     def _reset_smu_settings(self) -> None:
         """Measurement mode, ranging and sweep setup to their initial settings (PG Table 2-13, PDF 180)."""
@@ -193,7 +167,7 @@ class SmuUnit:
         """What only power-on resets: the response mode (``*RST`` "cannot return to the normal mode", PDF 438)."""
         self._hss = False
 
-    # -- conditioning (WP7.7) ------------------------------------------------------------------------------------------
+    # -- conditioning --------------------------------------------------------------------------------------------------
 
     @handles("FL")
     def _cmd_fl(self, cmd: flex.Command) -> None:
@@ -288,13 +262,14 @@ class SmuUnit:
     # -- ranges and modes ----------------------------------------------------------------------------------------------
 
     def _i_codes(self, channel: int) -> range:
-        """Current range codes of ``channel``'s module, with the ASU ranges when its slot has an ASU (WP7.1)."""
+        """Current range codes of ``channel``'s module, with the ASU ranges when its slot has an ASU."""
         module = self._channel_type(channel) or ""
         table = flex.I_CODES_ASU if self._has_asu(channel) else flex.I_CODES
         return table.get(module, range(0))
 
     @handles("RI")
     def _cmd_ri(self, cmd: flex.Command) -> None:
+        """``RI chnum,range``: current measurement range (PDF 501)."""
         flex.arity(cmd, 2, 2)
         channel = self._smu(cmd.args[0])
         code = flex.integer(cmd.args[1])
@@ -304,6 +279,7 @@ class SmuUnit:
 
     @handles("RV")
     def _cmd_rv(self, cmd: flex.Command) -> None:
+        """``RV chnum,range``: voltage measurement range (PDF 503)."""
         flex.arity(cmd, 2, 2)
         channel = self._smu(cmd.args[0])
         code = flex.integer(cmd.args[1])
@@ -312,10 +288,8 @@ class SmuUnit:
         self._rv[channel] = code
 
     def _cmd_mm(self, cmd: flex.Command) -> None:
-        """``MM 1|2|10|16,ch...``: spot, staircase sweep, sampling (``units/sampling.py``) or multi-channel sweep;
-        ``MM 3|4|5,ch`` (one channel) and ``MM 27|28,ch...``: the pulsed modes (``units/pulsed.py``, WP7.3); ``MM
-        9[,ch]``, ``MM 14``, ``MM 15``: the search modes (``units/search.py``, WP7.5); ``MM 13[,ch]``: quasi-static
-        C-V (``units/qscv.py``, WP8.5); other modes are unsupported (PDF 470-471)."""
+        """``MM mode,ch...``: spot 1, staircase 2, sampling 10, multi-channel sweep 16, pulsed 3/4/5/27/28, search
+        9/14/15, quasi-static C-V 13; other modes are unsupported (PDF 470-471)."""
         if not cmd.args:
             raise flex.FlexError(flex.ERR_TERMINATOR)
         mode = flex.integer(cmd.args[0])
@@ -334,6 +308,7 @@ class SmuUnit:
 
     @handles("CMM")
     def _cmd_cmm(self, cmd: flex.Command) -> None:
+        """``CMM chnum,mode``: SMU measurement operation mode 0-3 (PDF 380)."""
         flex.arity(cmd, 2, 2)
         channel = self._smu(cmd.args[0])
         mode = flex.integer(cmd.args[1])
@@ -446,11 +421,9 @@ class SmuUnit:
 
     @handles("WNX")
     def _cmd_wnx(self, cmd: flex.Command) -> None:
-        """``WNX N,chnum,mode,range,start,stop[,comp[,Pcomp]]`` (PDF 556-559): sweep source ``N`` of the
-        multi-channel sweep (MM 16: 2-10 after ``WV``/``WI``, N = 1 is refused at ``XE``) or of the multi-channel
-        pulsed sweep (MM 28: 1-10, following ``MCPWS``; WP7.3); a repeated ``N`` or channel replaces the earlier
-        setting (also an ``MCPNX``/``MCPWNX`` source, PDF 463). Without a primary the source follows ``MCPWS``; an
-        MM 16 trigger without ``WV``/``WI`` is error 220."""
+        """``WNX N,chnum,mode,range,start,stop[,comp[,Pcomp]]`` (PDF 556-559): source ``N`` of the multi-channel
+        sweep (MM 16: 2-10 after ``WV``/``WI``, N = 1 refused at ``XE``, error 220 without a primary) or of the pulsed
+        one (MM 28: 1-10, following ``MCPWS``); a repeated ``N`` or channel overrides (also ``MCPNX``, PDF 463)."""
         flex.arity(cmd, 6, 8)
         n = flex.integer(cmd.args[0])
         if not 1 <= n <= 10:
@@ -479,8 +452,8 @@ class SmuUnit:
 
     @staticmethod
     def _levels(start_arg: str, stop_arg: str, mode: int | None, *, current: bool = False) -> tuple[float, float]:
-        """Start and stop of a source: within the module's output (100 V or 100 mA, Tables 4-6/4-7) and, for a log
-        sweep (``mode`` 2/4), non-zero with one polarity (error 130)."""
+        """Start and stop of a source: within the module's output (100 V or 100 mA, Tables 4-6/4-7, PDF 341-342)
+        and, for a log sweep (``mode`` 2/4), non-zero with one polarity (error 130)."""
         start, stop = flex.number(start_arg), flex.number(stop_arg)
         peak = max(abs(start), abs(stop))
         if peak > (flex.SMU_MAX_I if current else flex.SMU_MAX_V):
@@ -558,17 +531,14 @@ class SmuUnit:
         """Applied voltages, channel currents and the channels in compliance for programmed voltage ``levels``
         (compliance ``icomps``) and current sources ``forced`` (channel → (current, Vcomp)).
 
-        A voltage channel whose |I| would exceed its compliance has its applied voltage bisected (between the
-        programmed level and 0 V, or beyond 0 V when another biased terminal still drives more than Icomp there,
-        e.g. through a gate-drain short) until |I| = Icomp; this repeats for the next channel in compliance. A
-        current source gets the voltage at which its current equals the programmed one (bisection within ±Vcomp; at
-        ±Vcomp, in compliance, when that is not enough). With both kinds, the two steps alternate (Gauss-Seidel)
-        until no current source moves by more than ``SOLVE_TOLERANCE_V``. The devices are passive, so a channel's
-        current rises monotonically with its own voltage. The returned voltages cover both kinds of channel.
+        A voltage channel over its compliance has its voltage bisected (towards 0 V, or beyond it when another
+        terminal still drives more than Icomp there) until |I| = Icomp; a current source gets the voltage at which
+        its current equals the programmed one, or ±Vcomp. With both kinds the steps alternate (Gauss-Seidel) until no
+        current source moves by more than ``SOLVE_TOLERANCE_V``; passive devices make each current monotonic.
         """
         if not forced:
             solution = self._solve_voltages(levels, icomps, {})
-            self.circuit.note_applied()  # the last evaluation was this applied state (GNDU accounting, WP8.5)
+            self.circuit.note_applied()  # the last evaluation was this applied state (GNDU accounting)
             return solution
         fixed = {ch: 0.0 for ch in forced}
         limited: set[int] = set()
@@ -590,11 +560,8 @@ class SmuUnit:
 
     def _solve_voltages(self, levels: dict[int, float], icomps: dict[int, float],
                         fixed: dict[int, float]) -> tuple[dict[int, float], dict[int, float], set[int]]:
-        """``solve`` for the voltage channels, with the current sources held at the voltages ``fixed``.
-
-        When no channel exceeds its compliance, the currents of that last trial are returned as they are: devices
-        evaluate a trial without changing their state, so evaluating the unchanged voltages a second time gave the
-        same currents at twice the cost of every solve (a 4 h hold chain solves thousands of times)."""
+        """``solve`` for the voltage channels, with the current sources held at ``fixed``; without compliance the last
+        trial's currents are returned as they are (a trial does not change device state)."""
         applied = {**levels, **fixed}
         clamped: set[int] = set()
         for _ in range(len(levels)):
@@ -686,7 +653,7 @@ class SmuUnit:
     def _staircase(self, mode: int) -> Sweep | None:
         """The sweep of MM 2 (primary + synchronous source) or MM 16 (primary + ``WNX`` sources in ``N`` order);
         ``None`` for a spot measurement. Error 220 without a primary; 224 when the synchronous source has another
-        output mode than the primary or sits on the primary's channel (PDF 579)."""
+        output mode than the primary or sits on the primary's channel (PDF 578-579)."""
         if mode == 1:
             return None
         if self._sweep is None:
@@ -798,7 +765,7 @@ class SmuUnit:
                ) -> tuple[list[str], list[str], dict[int, float]]:
         forced = forced or {}
         applied, currents, clamped = self.solve(levels, icomps, forced)
-        pulsed = self._spgu_pulse_currents(applied)  # an SPGU train running now: time-averaged readings (WP9.3)
+        pulsed = self._spgu_pulse_currents(applied)  # an SPGU train running now: time-averaged readings
         if pulsed is not None:
             currents = {**currents, **{ch: i for ch, i in pulsed.items() if ch in currents}}
         faulted = {canonical_channel(ch) for ch in self.faults.compliance_channels(step)}
@@ -866,10 +833,8 @@ class SmuUnit:
 
 def _bracketed_root(f: Callable[[float], float], target: float, lo: float, hi: float, f_lo: float,
                     f_hi: float) -> float:
-    """The ``x`` in ``[lo, hi]`` where the increasing ``f`` equals ``target`` (``f_lo <= target <= f_hi``): Illinois
-    (modified regula falsi) steps, with a bisection step whenever an interpolation step did not shrink the bracket by
-    half, until the bracket is below 0.1 pV or ``f`` hits ``target`` within 1e-12 relative; the last step
-    interpolates linearly (exact on a resistor)."""
+    """The ``x`` in ``[lo, hi]`` where the increasing ``f`` equals ``target``: Illinois steps with a bisection fallback
+    to a 0.1 pV bracket or 1e-12 relative; the last step interpolates linearly (exact on a resistor)."""
     side = 0
     for _ in range(200):
         width = hi - lo

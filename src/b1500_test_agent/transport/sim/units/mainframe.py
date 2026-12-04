@@ -17,7 +17,7 @@ from b1500_test_agent.transport.sim.units.smu import SERIES_RESISTOR_TYPES
 
 
 class MainframeUnit:
-    """The mainframe settings of ``SimInstrument`` as one model (see the module docstring)."""
+    """The mainframe settings of ``SimInstrument`` as one model."""
 
     def _leave_settings(self) -> None:
         """Apply the ``dirty_mainframe`` faults that became active: the settings another program left behind."""

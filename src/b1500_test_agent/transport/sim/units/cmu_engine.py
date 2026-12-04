@@ -1,41 +1,12 @@
-"""MFCMU measurement engine of the simulator (blueprint v2 4.1, 4.2 ``fixture`` + ``capacitor``, ``moscap``; WP8.1).
+"""MFCMU measurement engine of the simulator (devices ``fixture``, ``capacitor``, ``moscap``, ``fecap``, ...).
 
-``CmuEngine`` is the base of ``CmuUnit`` (``units/cmu.py``, the FLEX handlers); it holds no handler. It evaluates
-MFCMU measurements on the scenario circuit, independently of ``driver/cmu_data.py`` (no shared code):
-
-- **Routing** (``_route_sides``): a terminal wired to ``"<slot>H"``/``"<slot>L"`` sees the MFCMU's DC bias (High)
-  or 0 V (Low, the virtual ground the current is measured at) while the MFCMU output switch is on. With an SCUU on
-  that MFCMU (``scenario.scuu``) the ``SSP`` path decides (PG p520 (4-202) Table 4-30): the side is the MFCMU, the
-  SMU in slot ``slot - 1`` (High/Force1) or ``slot - 2`` (Low/Force2), or open; an SMU-routed side carries that SMU's
-  level and its current counts as the SMU's.
-- **Impedance** (``_dut_admittance``): the admittance between the two sides: ``AcDevice.admittance`` of two-terminal
-  devices (``capacitor``, ``moscap``, ``fecap``, ``dielectric``) at their DC bias, a ``mosfet``'s ``gate_admittance``
-  towards the terminals on the other side (split C-V), and for every other device the numeric DC small-signal
-  conductance. Current into terminals on SMUs or the GNDU (AC ground) is not seen by the Low side. The oscillator
-  swing is not infinitesimal (WP8.4, the C-ACV sweep MM 23): the MFCMU reports the fundamental of the current, which
-  for a quasi-static nonlinear element is the describing function ``Y_1 = (2/π) ∫ Y(V0 + Vp u) √(1 - u²) du`` over
-  the swing ``Vp = √2·Vac`` of the High side (``AC_QUADRATURE``: Gauss-Chebyshev nodes; exact for a linear element,
-  ``C_1 ≈ C(V0) + C''(V0)·Vac²/4`` for a curved C-V).
-- **Measurement path** (``_reading``): the ``fixture`` device wired to the sides (an ideal one when the scenario has
-  none) adds its parasitics and, unless phase compensation is in effect (``ADJ`` mode 1 with a completed ``ADJ?``,
-  or mode 2), the cable phase error (``FixtureDevice.measured``); the stored open/short/load data of the listed
-  frequency, for the correction functions switched on, are removed (``fixture.compensate``; a non-ideal ``DCORR``
-  open or short reference is removed from its standard's reading first); then the scenario's relative noise
-  (``noise.rel`` at ``CMU_NOISE_REF_VRMS``, scaled by the averaging time and inversely by the oscillator level: the
-  impedance error is a fixed current-measurement error over a smaller or larger signal) and the ``IMP`` conversion
-  (Table 4-16, PDF 347).
-- **Timing and data**: steps follow ``WT*``-style hold/delay/step delay (sweeps), ``PTDCV`` (pulses) and ``MTDCV``
-  (C-t). Dynamic devices are advanced through every interval with the levels applied then, so a fast sweep into
-  inversion shows deep depletion and a FeCap's polarization follows the bias. Data blocks per PDF 46-49 (see
-  ``driver/cmu_data.py`` for the layout); automatic abort (``WMDCV``/``WMFC``/``WMACV`` 2) on status ``U``, ``D`` or
-  ``V`` fills the rest with ``199.999E+99``; the source returns to the start value after an abort, else to the post
-  value.
-
-Simulator conventions (not from the manual; TODO(verify)[L6.A2, L6.A4, L6.A5]): ``ACT`` auto mode averages N x 8 ms
-per point, PLC mode N / 50 Hz; ``CORR?`` takes 50 ms per listed frequency and ``ADJ?`` mode 1 30 s; corrections act
-only at listed frequencies (exact match), anywhere else the reading stays uncorrected. A fixed ``RC`` range more than
-100 x the measured |Z| saturates the IV amplifier (status ``D``): simulator convention, unreachable: every kind sets
-the auto range (``catalog/kinds/cmu_measure.py`` calls ``B1500Driver.set_cmu_range(ch)``, ``RC ch,0``).
+``CmuEngine`` is the base of ``CmuUnit`` (``units/cmu.py``, the FLEX handlers) and holds no handler. It evaluates
+MFCMU measurements on the scenario circuit independently of ``driver/cmu_data.py`` (no shared code): the side routing
+(``_route_sides``), the DUT admittance (``_dut_admittance``), the measurement path (``_reading``) and the steps in
+virtual time (``_cmu_measure``). Simulator conventions (not from the manual):
+TODO(verify)[L6.A2, L6.A4, L6.A5]: ``ACT`` auto mode averages N x 8 ms per point, PLC mode N / 50 Hz; ``CORR?`` takes
+50 ms per listed frequency and ``ADJ?`` mode 1 30 s; corrections act only at listed frequencies (exact match); a fixed
+``RC`` range over 100 x |Z| saturates the IV amplifier (status ``D``; unreachable: every kind sets the auto range).
 """
 
 from __future__ import annotations
@@ -156,7 +127,7 @@ class CmuStep:
 
 
 class CmuEngine:
-    """MFCMU measurement engine of ``SimInstrument`` (see the module docstring)."""
+    """MFCMU measurement engine of ``SimInstrument``."""
 
     # -- routing --------------------------------------------------------------------------------------------------
 
@@ -174,14 +145,16 @@ class CmuEngine:
 
     def _route_sides(self, levels: dict[int, float], dc_override: dict[int, float] | None = None,
                      ) -> tuple[dict[str, float], dict[str, int]]:
-        """Levels of the MFCMU side nodes and the SMU each SCUU-routed side belongs to (module docstring).
-        ``levels`` are the SMU levels in effect (trial levels during a compliance solve); ``dc_override`` replaces
+        """Levels of the MFCMU side nodes and the SMU each SCUU-routed side belongs to. A terminal wired to
+        ``"<slot>H"``/``"<slot>L"`` sees the DC bias (High) or 0 V (Low, the virtual ground) while the output switch is
+        on; with an SCUU the ``SSP`` path makes the side the MFCMU, the SMU in slot ``slot - 1`` (High) or ``slot - 2``
+        (Low), or open (PG p520 (4-202) Table 4-30). ``levels`` are the SMU levels in effect; ``dc_override`` replaces
         the MFCMU DC bias (a sweep step)."""
         sides: dict[str, float] = {}
         alias: dict[str, int] = {}
         wired = self._wired_sides()
         if not wired:
-            return sides, alias  # no terminal on an MFCMU side: nothing to route (every v1 scenario)
+            return sides, alias  # no terminal on an MFCMU side: nothing to route
         if dc_override is None:
             dc_override = getattr(self, "_cmu_dc_override", None)
         for cmu in self._cmu_slots():
@@ -224,8 +197,11 @@ class CmuEngine:
 
     def _dut_admittance(self, cmu: int, levels: dict[int | str, float], f: float,
                         ac_vrms: float = 0.0) -> complex | None:
-        """Admittance (S) between the High and Low side of ``cmu`` (``None``: nothing connects them); with an
-        oscillator level ``ac_vrms`` the describing function over the High side's swing (module docstring)."""
+        """Admittance (S) between the High and Low side of ``cmu`` (``None``: nothing connects them): ``AcDevice``
+        admittances at their DC bias, a ``mosfet``'s ``gate_admittance`` (split C-V), the numeric DC small-signal
+        conductance of any other device; terminals on SMUs or the GNDU (AC ground) are not seen by the Low side. With
+        ``ac_vrms`` it is the describing function ``Y_1 = (2/π) ∫ Y(V0 + Vp u) √(1 - u²) du`` over the High side's
+        swing ``Vp = √2·Vac`` (``AC_QUADRATURE``; ``C_1 ≈ C(V0) + C''(V0)·Vac²/4`` for a curved C-V)."""
         high, low = f"{cmu}H", f"{cmu}L"
         swing = math.sqrt(2.0) * ac_vrms
         total = 0j
@@ -284,7 +260,8 @@ class CmuEngine:
         return None
 
     def _corrected(self, cmu: int, z: complex, f: float) -> complex:
-        """Remove the stored standards' effects for the correction functions that are on (module docstring)."""
+        """Remove the stored open/short/load data of the listed frequency for the correction functions that are on
+        (a non-ideal ``DCORR`` open or short reference is removed from its standard's reading first)."""
         on = self.state.cmu_corrections.get(cmu, {})
         point = self._correction_point(cmu, f) if any(on.values()) else None
         if point is None:
@@ -337,7 +314,9 @@ class CmuEngine:
     def _reading(self, cmu: int, levels: dict[int | str, float], f: float, rng: random.Random, ac_vrms: float,
                  ) -> tuple[complex, str]:
         """The impedance the MFCMU reports at ``f`` and oscillator level ``ac_vrms`` with ``levels`` applied, and its
-        status letter."""
+        status letter: the fixture's parasitics and, without phase compensation (``ADJ`` mode 1 after ``ADJ?``, or
+        mode 2), the cable phase error; the corrections; then the relative noise, scaled by the averaging time and
+        inversely by the oscillator level."""
         y = self._dut_admittance(cmu, levels, f, ac_vrms) if self._cmu_connected(cmu) else None
         z_dut = None if y is None or y == 0 else 1.0 / y
         z = self._corrected(cmu, self._cmu_fixture(cmu).measured(z_dut, f, phase_adjusted=self._phase_adjusted(cmu)),
@@ -363,7 +342,10 @@ class CmuEngine:
 
     def _cmu_measure(self, mode: int, channels: list[int], steps: list[CmuStep], t0: float,
                      on_end: Callable[[bool, bool], None], abort_enabled: bool) -> Measurement:
-        """Evaluate ``steps`` of an MFCMU measurement started at ``t0`` (module docstring)."""
+        """Evaluate ``steps`` of an MFCMU measurement started at ``t0``: dynamic devices advance through every interval
+        with the levels applied then (deep depletion, FeCap polarization); data blocks per PDF 46-49; the automatic
+        abort on ``U``, ``D`` or ``V`` fills the rest with ``199.999E+99``; the source then returns to its start value,
+        else to the post value."""
         cmu, smus = channels[0], channels[1:]
         factor = self.faults.slow_factor()
         rng = random.Random(f"{self.scenario.noise.seed}:cmu:{self.state.measurement_count}")

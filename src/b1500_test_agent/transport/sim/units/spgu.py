@@ -1,49 +1,13 @@
-"""HV-SPGU unit of the simulator (blueprint v2 4.1, 4.2 "SPGU output", 4.3 faults ``spgu_no_stop``,
-``spgu_load_mismatch``).
+"""HV-SPGU unit of the simulator (PG Ed. 15, physical PDF pages: SPGU 141-151, initial settings Table 2-12 PDF 179,
+operation errors 2000-2204 PDF 590-593; each handler cites its command).
 
-``SpguUnit`` is a mixin of ``SimInstrument``. Manual (Programming Guide Ed. 15, physical PDF pages): SPGU module
-141-151 (printed 2-53 to 2-63), ``ALS``/``ALW`` 360-362, ``CORRSER?`` 385-386, ``ODSW`` 478-479, ``SER`` 507,
-``SIM`` 508, ``SPM`` 510-511, ``SPP`` 511, ``SPPER`` 512, ``SPRM`` 512-513, ``SPST?`` 513-514, ``SPT`` 514-515,
-``SPUPD`` 515-516, ``SPV`` 516-517, ``SRP`` 518, ``STGP`` 523-524; initial settings Table 2-12 (179); operation errors
-2000-2204 (590-593). Behaviour:
-
-- **Settings** (per process, like the SMU setup; power-on, ``*RST`` and a device clear restore Table 2-12): PG mode,
-  period 1 us, output operation mode **free run** (``SPRM 0``: a ``SRP`` without ``SPRM`` runs until ``SPP``),
-  two-level pulses from source 1 (delay 0, width 100 ns, transitions 20 ns, base -0.5 V, peak 0.5 V), ``SER`` 50 Ohm,
-  pulse switch disabled, trigger off, no ALWG data. Setting commands store; ``SPM``/``SPT``/``SPV`` need ``SIM 0``
-  (error 2003), ``ALW``/``ALS`` need ``SIM 1`` (2004); range errors as listed in the manual (2101-2134, 2151-2158).
-- **Output**: ``CN`` -> 0 V; ``SPUPD`` (output switch on, else error 200) checks the setup (2111-2114 against the
-  period, 2106 three-level sum, 2107 open-load level above 40 V for the ``SER``, ALWG data present 2151/2155) and puts
-  the base level (ALWG: the initial level) on the channel; ``SRP`` starts every set-up pulse channel; ``SPP``, the end
-  of the count (``count x period``; ALWG ``count`` sequences with the 50 ns setup delays) or duration, a closed output
-  switch of every running channel, ``SIM``/``SPRM``/``SPUPD``/``SRP``/``CORRSER?`` stop it (PG PDF 142 lists the
-  stop conditions; ``DZ`` and ``AB`` are not among them and do not stop it). ``SPST?`` answers 1 while a run is active.
-  Time is the instrument's virtual clock; a run persists across processes as ``spgu_output_active`` +
-  ``spgu_remaining_s`` (another process sees its timing, not its levels).
-- **Level at the DUT**: ``V_dut = V_set (SER + 50) / SER x R / (R + 50)`` for a load ``R``: solved on the circuit
-  (the channel's terminal current at the trial voltage, the other channels at their levels), exactly ``V_set (SER +
-  50) / SER`` for an unwired channel (open-load doubling at 50 Ohm), or the ``spgu_load_mismatch`` load. The static
-  level of an output-on channel takes part in every circuit evaluation (``SimInstrument._on_levels``: no compliance),
-  and a run drives the stateful devices segment by segment in virtual time (``spgu_output.Run``; FeFET switching
-  kinetics, retention, wake-up/fatigue of the WP5.9 ``ferro`` model).
-- **SMU readings during a train** (WP9.3, charge pumping): an SMU spot or sweep measurement taken while a run is
-  active reads the time average over one period of the run (``_spgu_pulse_currents``: the quasi-static currents of
-  every output segment weighted by its duration) plus what the PG trains pump through the devices
-  (``Circuit.pumped_currents``: MOSFET charge pumping from the trapezoid levels, frequency and edges). ``MM 10``
-  sampling still sees the static levels.
-- **``CORRSER?``** stops a running output, outputs one period of the set-up channels, answers the load the channel
-  sees (``loadZ``, 0.1 Ohm to 1 MOhm) and the voltage it measured at the peak level (``+n.nnnnnnE+nn``, the
-  manual's format; unused by every kind, see ``driver/discovery.py``), sets ``SER`` with mode 1, and takes
-  ``max(period, delay + interval x count)``; error 2204 below 1 V.
-- **Faults**: ``spgu_no_stop`` keeps the run alive through every stop condition but the ``SPP`` after its
-  ``spp_ignored`` ignored ones; ``spgu_load_mismatch`` replaces the load (see above).
-- **Spy**: ``spgu_runs`` records every started run (set levels, ``SER``, open-load and delivered maxima per channel)
-  for the safety tests' global invariant.
-
-TODO(verify)[L7.A4, L9.A8] (blueprint 7.6 items 3, 9): the delivered level into real loads (ATV-20, the scope at L7)
-and the effect of ``DZ`` on a running output (the SPGU cancel drill's audit). What ``SPST?`` answers without an SPGU
-is never needed: the probe and the cleanup read ``SPST?`` only with an SPGU installed (``service/probe.py``
-``spgu_check``, ``session/cleanup.py`` ``run_cleanup``; an unreadable answer there sends ``SPP`` anyway).
+``SpguUnit`` is a ``SimInstrument`` mixin. Settings are per process (power-on, ``*RST``, device clear restore Table
+2-12). ``SPUPD`` checks the setup and puts the base level on the channels; ``SRP`` starts a run; ``SPP``, the end of
+the count or duration, a closed output switch and ``SIM``/``SPRM``/``SPUPD``/``SRP`` stop it (PG PDF 142; ``DZ`` and
+``AB`` do not). A run lives in virtual time, persists across processes (``spgu_output_active``, ``spgu_remaining_s``)
+and drives the devices segment by segment; SMU spot and sweep readings during a run are the time average over one
+period plus the charge-pumping current. Faults ``spgu_no_stop``, ``spgu_load_mismatch``; ``spgu_runs`` is the safety
+spy. TODO(verify)[L7.A4, L9.A8]: the delivered level into real loads and the effect of ``DZ`` on a running output.
 """
 
 from __future__ import annotations
@@ -122,7 +86,7 @@ def _within(value: float, low: float, high: float) -> bool:
 
 
 class SpguUnit:
-    """SPGU FLEX handlers of ``SimInstrument`` (see the module docstring)."""
+    """SPGU FLEX handlers of ``SimInstrument``."""
 
     _spgu_active_run: Run | None = None
 
@@ -189,12 +153,13 @@ class SpguUnit:
                 if st.output_on and st.mode == "V" and self._is_smu(ch)}
 
     def _spgu_wired(self, channel: int) -> bool:
-        """True when a DUT terminal reaches ``channel`` now (wired to it, or through a selector output routed to it,
-        WP9.2); otherwise the output sees an open load."""
+        """True when a DUT terminal reaches ``channel`` now (wired to it, or through a selector output routed to it);
+        otherwise the output sees an open load."""
         return self.circuit.wired_to(channel)
 
     def _spgu_delivered(self, channel: int, v_set: float, ser: float, base: dict[int, float]) -> float:
-        """The level at the DUT for set level ``v_set`` (module docstring)."""
+        """The level at the DUT for set level ``v_set``: ``V_set (SER + 50) / SER x R / (R + 50)`` for the load ``R``
+        (solved on the circuit; open load when unwired, the ``spgu_load_mismatch`` load when active)."""
         v_open = v_set * (ser + OUTPUT_OHM) / ser
         if v_open == 0.0:
             return 0.0
@@ -245,7 +210,7 @@ class SpguUnit:
             levels[channel] = self._spgu_delivered(channel, st.voltage, setup.ser, base)
         return levels
 
-    # -- SMU readings during a train (WP9.3) -------------------------------------------------------------------------
+    # -- SMU readings during a train ---------------------------------------------------------------------------------
 
     def _spgu_drives(self, channels: set[int]) -> dict[int, PeriodicDrive]:
         """The PG trains of ``channels`` as ``PeriodicDrive`` at the DUT (lowest and highest level of the channel's
@@ -273,11 +238,9 @@ class SpguUnit:
         return drives
 
     def _spgu_pulse_currents(self, applied: dict[int, float]) -> dict[int, float] | None:
-        """What the SMU channels in ``applied`` (the solved DC voltages) read while an SPGU output runs, or ``None``
-        when none drives the DUT now (the static solve stands). An SMU integrates over many pulse periods, so it reads
-        the time average over one period (sequence) of the run: the quasi-static currents of every output segment,
-        weighted by its duration, plus the charge-pumping current the trains pump (``Circuit.pumped_currents``; PG
-        trains only). A run started by another process is not modelled (its levels are unknown here)."""
+        """What the SMU channels in ``applied`` read while an SPGU output runs (``None``: the static solve stands): the
+        time average over one period of the segments' quasi-static currents plus the charge-pumping current of the PG
+        trains (``Circuit.pumped_currents``). A run started by another process is not modelled."""
         run = self._spgu_current()
         if run is None or run.foreign or not run.segments or run.unit <= 0.0:
             return None
@@ -376,7 +339,7 @@ class SpguUnit:
         self._commit_dc()
 
     def _spgu_stop(self, *, spp: bool) -> None:
-        """A stop condition: ``SPP`` (``spp``) or another (``SIM``, ``SPRM``, ``SPUPD``, ``SRP``, ``CORRSER?``)."""
+        """A stop condition: ``SPP`` (``spp``) or another (``SIM``, ``SPRM``, ``SPUPD``, ``SRP``)."""
         self._spgu_sync()
         if self._spgu_current() is None:
             return
@@ -406,7 +369,7 @@ class SpguUnit:
 
     def _spgu_build(self, channels: list[int]) -> tuple[float, list[tuple[float, dict[int, float | None]]],
                                                         dict[int, SpguChannelRecord]]:
-        """Unit time, delivered segments and spy records of a run (or a ``CORRSER?`` period) of ``channels``."""
+        """Unit time, delivered segments and spy records of a run of ``channels``."""
         pieces: dict[int, list[Piece]] = {}
         unit = 0.0
         for channel in channels:

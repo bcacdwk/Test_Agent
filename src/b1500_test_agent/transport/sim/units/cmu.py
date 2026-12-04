@@ -1,33 +1,12 @@
-"""MFCMU unit of the simulator (blueprint v2 4.1, 4.2 "fixture + capacitor", 4.3; WP8.1).
+"""MFCMU unit of the simulator: signal, setup, sources and timing of MM 17-26, corrections and phase compensation.
 
-``CmuUnit`` is a mixin of ``SimInstrument``; the measurement physics, routing and data formatting live in its base
-``CmuEngine`` (``units/cmu_engine.py``). The unit owns the MFCMU state:
-
-- signal and setup (per process, reset by ``*RST``/device clear to the initial settings of Table 2-13, PDF 180):
-  ``FC``/``ACV``/``DCV`` act on the channel's output state (``ChannelState.freq_hz``/``ac_vrms``/``voltage``, only
-  with the output switch on, error 200), ``IMP``, ``LMN``, ``ACT``, ``RC`` and the sources and timing of MM 18-26
-  (``WDCV``/``WTDCV``/``WMDCV``, ``WFC``/``WTFC``/``WMFC``, ``WACV``/``WTACV``/``WMACV``, ``PDCV``/``PTDCV``/``PWDCV``,
-  ``MDCV``/``MTDCV``) with the manual's parameter domains (PG PDF 354-355, 379-391, 435, 441, 445, 467-477, 484-490,
-  500, 547-568);
-- correction state (persisted in ``SimPersistentState``, it survives host sessions): the correction functions
-  (``cmu_corrections``; ``CORRST``, error 685 without data), the phase compensation mode and results (``ADJ``,
-  ``ADJ?`` mode 1 needs the manual mode, error 680, takes 30 s and initializes the MFCMU), the frequency list
-  (``CORRL``, ``CLCORR``), the standards' reference values (``DCORR``, error 682 for a wrong mode) and the data
-  (``CORR?`` reads every listed frequency with the standard the human connected, error 684 at AC 0 V; ``CORRDT``
-  sets data directly); ``CORRL?`` and ``DCORR?`` read the list and the references back (WP8.2), ``CORRDT?``
-  the data of one listed frequency (WP8.6). ``CORRL``,
-  ``CLCORR`` and ``DCORR`` switch the functions off and clear the data (PG PDF 379, 382, 384, 389). ``*RST`` and a
-  device clear switch every function off and the compensation mode back to auto; the data, list, references and
-  compensation results stay (PG PDF 382, 388; Table 2-13). The ``cmu_correction_lost`` fault clears all of it, as a
-  power cycle of the module would. ATV-21 (corrections persist until ``*RST`` or a power cycle and ``CORRST?`` reflects
-  them): as the manual states (same fact as ``catalog/kinds/cmu_correction.py``, "Hardware-bound").
-
-``MM``/``XE`` dispatch by measurement mode (the WP5.2 handoff: "a second family that brings its own MM modes takes
-over"): the MFCMU modes 17-26 are set up and triggered here, every other mode goes to ``SmuUnit``. MM 18 takes the
-MFCMU first and up to nine SMUs (measured at every step, data after the MFCMU's, PG PDF 471); the others exactly
-one MFCMU (error 322 for an SMU). Missing sources: errors 280 (WDCV), 281 (PDCV), 282 (PWDCV), 290 (WFC), 120 for
-MM 23 without ``WACV`` and MM 26 without ``MDCV`` (no code listed); pulse width too short for the frequency: 284
-(PG PDF 582). ``*LRN?`` types 70 ``IMP``, 71 ``LMN``, 72 ``ACT``, 73 ``RC``, 90 ``ADJ`` (PG PDF 452) are answered here.
+``CmuUnit`` is a ``SimInstrument`` mixin; the physics, routing and data formatting live in its base ``CmuEngine``.
+``MM``/``XE`` dispatch by mode: 17-26 here, every other mode to ``SmuUnit``. The setup is per process (``*RST`` and a
+device clear restore Table 2-13, PDF 180); ``FC``/``ACV``/``DCV`` act on the output state (error 200 with the switch
+off). The correction state persists (``SimPersistentState.cmu``): ``*RST`` switches every function off and the phase
+compensation mode to auto but keeps the data, list, references and results (PG PDF 382, 388); ``CORRL``, ``CLCORR``
+and ``DCORR`` switch the functions off and clear the data (PG PDF 379, 382, 384, 389); the ``cmu_correction_lost``
+fault clears everything, as a power cycle would. Each handler cites its manual page.
 """
 
 from __future__ import annotations
@@ -82,7 +61,7 @@ def _pulse_min_width(f: float) -> float:
 
 
 class CmuUnit(CmuEngine):
-    """MFCMU FLEX handlers of ``SimInstrument`` (see the module docstring)."""
+    """MFCMU FLEX handlers of ``SimInstrument``."""
 
     def _reset_cmu_settings(self) -> None:
         """Measurement parameter, ranging, averaging, monitor, sources and timing to their initial settings (PG
@@ -113,7 +92,7 @@ class CmuUnit(CmuEngine):
 
     def _lose_cmu_corrections(self) -> None:
         """The ``cmu_correction_lost`` fault: every MFCMU forgets its corrections and phase compensation, as after a
-        power cycle of the module (blueprint v2 4.3)."""
+        power cycle of the module."""
         self.state.cmu_corrections.clear()
         self.state.cmu_phase_results.clear()
         self.state.cmu.clear()
@@ -146,8 +125,7 @@ class CmuUnit(CmuEngine):
         value = flex.number(arg)
         if abs(value) > DC_MAX:
             if abs(value) <= 100.0:
-                raise Unsupported(f"{what} {value} V needs the SCUU SMU (not simulated; out of scope, blueprint v2 "
-                                  "1.2)")
+                raise Unsupported(f"{what} {value} V needs the SCUU SMU (not simulated)")
             raise flex.FlexError(flex.ERR_PARAMETER, f"{what} {value}")
         return value
 
@@ -566,8 +544,8 @@ class CmuUnit(CmuEngine):
 
     @handles("MM")
     def _cmd_mm_by_mode(self, cmd: flex.Command) -> None:
-        """``MM mode,chnum...``: MFCMU modes 17-26 here (MM 18: the MFCMU first, then up to nine SMUs; the others one
-        MFCMU), every other mode in ``SmuUnit._cmd_mm`` (PG PDF 470-472)."""
+        """``MM mode,chnum...``: MFCMU modes 17-26 here (MM 18: the MFCMU first, then up to nine SMUs measured at every
+        step; the others one MFCMU, error 322 for an SMU), every other mode in ``SmuUnit._cmd_mm`` (PG PDF 470-472)."""
         if not cmd.args:
             raise flex.FlexError(flex.ERR_TERMINATOR)
         mode = flex.integer(cmd.args[0])
@@ -603,7 +581,9 @@ class CmuUnit(CmuEngine):
 
     def _cmu_plan(self, mode: int, cmu: int) -> tuple[list[CmuStep], Callable[[bool, bool], None], bool]:
         """The steps of MFCMU measurement ``mode`` on ``cmu``, its end action (post values; error 320 trips the
-        output) and whether the automatic abort is on (module docstring)."""
+        output) and whether the automatic abort is on. Missing sources: errors 280 (WDCV), 281 (PDCV), 282 (PWDCV),
+        290 (WFC), 120 for MM 23 without ``WACV`` and MM 26 without ``MDCV`` (no code listed); a pulse width too
+        short for the frequency: 284 (PG PDF 582)."""
         state = self.state.channels[cmu]
         t = self._cmu_time()
         dc, ac, f = state.voltage, state.ac_vrms, state.freq_hz

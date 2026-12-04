@@ -1,36 +1,12 @@
 """SMU quasi-static C-V unit of the simulator (``MM 13``): ``QSV``, ``QST``, ``QSM``, ``QSL``, ``QSO``, ``QSC``,
-``QSR``, ``QSZ``, ``*LRN? 49`` and the QSCV engine (blueprint v2 4.1, kind ``smu_qscv``, WP8.5).
+``QSR``, ``QSZ``, ``*LRN? 49`` and the QSCV engine (kind ``smu_qscv``).
 
-``QscvUnit`` is a mixin of ``SimInstrument``. ``SmuUnit._cmd_mm`` accepts ``MM 13[,ch]`` and ``SmuUnit._cmd_xe`` hands
-its trigger to ``_start_qscv``. Manual references (Programming Guide Ed. 15): operation p115-117 (2-27 to 2-29),
-example Table 3-17 p241-245 (3-61 to 3-65), data p49 (1-29); ``QSC``/``QSL`` p493 (4-175), ``QSM`` p494 (4-176),
-``QSO`` p495 (4-177), ``QSR``/``QST`` p496-497 (4-178 to 4-179), ``QSV`` p497-499 (4-179 to 4-181), ``QSZ`` p499-500
-(4-181 to 4-182), ``*LRN? 49`` p450 (4-132); errors 240-247 p580-581 (5-8 to 5-9).
-
-Engine (evaluated at ``XE`` in virtual time, the devices evolving through every interval with ``Circuit.advance``):
-after the hold at the first step's lower level, each measured step ``V_N`` (start and stop excluded; the double sweep
-measures the same steps back) forces ``V_N - d Vq`` (``d`` the sweep direction, ``Vq = cvoltage/2``), waits delay1,
-integrates the leakage ``IL0`` over linteg (the step to the lower level settles first), ramps linearly to ``V_N + d
-Vq`` over cinteg (``RAMP_SUBSTEPS`` intervals, trapezoid rule: the charge current ``I`` is the displacement charge plus
-the mean DC current, ``Vavg`` the time average of the applied voltage), integrates ``IL`` over linteg and waits
-delay2. ``|step| = cvoltage`` joins the transitions (delay2 0, ``V0``/``IL0`` of the previous step reused; PG
-p116). ``C = (I - Leak) cinteg / (V - V0)`` with ``Leak = IL0 + (IL - IL0)(Vavg - V0)/(V - V0)`` (``QSC 0``) or ``IL +
-tau (IL0 - IL)/(2 cinteg)`` with ``tau`` = cinteg, the ramp time (``QSC 1``); without compensation ``Leak`` is not
-subtracted (it is still the leakage datum with ``QSL 1,x``); ``QSL 0,0`` measures no leakage at all. ``QSZ 1``
-subtracts the offset the last ``QSZ 2`` measured on the measurement channel (``state.qscv_offsets``, 0 when none).
-The measured current includes the path's guard capacitance ``QSCV_STRAY_F`` (``C_stray (V - V0) / cinteg``), which
-``QSZ 2`` measures (the terminals open at the device end: the DUT takes no part). Current noise per integrated reading
-``m x hypot(floor, rel x I)`` with the scenario's noise and ``m`` from the integration time (``core``'s
-multipliers); a reading above ``OVERRANGE`` x the ``QSR`` range is status ``V``; the source's compliance (a DC solve,
-or a mean charge current above Icomp) is ``C`` (``T`` on the other channel). With ``QSM 2`` a ``C``/``T``/``V``/``X``
-step stops the sweep: the rest is dummy data (``199.999E+99``, status ``V``), error 242 is queued and the source
-returns to start. After a normal end the source forces start or stop (``QSM`` post).
-
-Simulator conventions (TODO(verify)[L6.A6, L6.A8]): the transition is a linear ramp over cinteg; the
-guard capacitance of the path is ``QSCV_STRAY_F``; the offset measurement takes ``linteg + cinteg + linteg`` and raises
-error 245 when the offset current ``C_stray cvoltage / cinteg`` exceeds the range; ``*RST`` and a device clear clear
-the stored offsets; the smart operation (``QSO 1``) is not simulated (error 100 at ``XE``; no kind enables it); a
-measurement channel other than the source measures its own current with the same formula (no kind does that).
+``QscvUnit`` is a ``SimInstrument`` mixin; ``SmuUnit._cmd_xe`` hands ``MM 13`` triggers to ``_start_qscv`` (PG Ed. 15:
+operation p115-117 (2-27 to 2-29), example Table 3-17 p241-245 (3-61 to 3-65), data p49 (1-29), errors 240-247
+p580-581 (5-8 to 5-9); each handler cites its command). Simulator conventions (TODO(verify)[L6.A6, L6.A8]): the
+transition is a linear ramp over cinteg; the path's guard capacitance is ``QSCV_STRAY_F``; ``*RST`` and a device
+clear clear the stored offsets; the smart operation (``QSO 1``) is not simulated (error 100 at ``XE``); a measurement
+channel other than the source measures its own current with the same formula.
 """
 
 from __future__ import annotations
@@ -107,7 +83,7 @@ class QsvSource:
         return self.steps == 1 and abs(self.stop - self.start) <= 10.0
 
     def plan(self) -> list[tuple[float, float, float]]:
-        """``(V_N, d, Vq)`` per measured step in order (module docstring)."""
+        """``(V_N, d, Vq)`` per measured step in order (``d`` the sweep direction, ``Vq = cvoltage/2``)."""
         if self.one_point:
             mid, half = 0.5 * (self.start + self.stop), 0.5 * abs(self.stop - self.start)
             return [(mid, math.copysign(1.0, self.stop - self.start), half)]
@@ -132,7 +108,7 @@ class _Reading:
 
 
 class QscvUnit:
-    """QSCV handlers and engine of ``SimInstrument`` (see the module docstring)."""
+    """QSCV handlers and engine of ``SimInstrument``."""
 
     def _reset_qscv_settings(self) -> None:
         """QSCV setup to its initial settings (PG Table 2-13, PDF 180; command pages)."""
@@ -350,6 +326,15 @@ class QscvUnit:
         return {**out, **{ch: 0.0 for ch in cut}}
 
     def _measure_qscv(self, src: QsvSource, measured: int, t0: float) -> Measurement:
+        """Evaluate ``MM 13`` from ``t0``: after the hold at the first step's lower level, each measured step ``V_N``
+        (start and stop excluded; a double sweep measures them back) forces ``V_N - d Vq``, waits delay1, integrates
+        the leakage ``IL0`` over linteg, ramps to ``V_N + d Vq`` over cinteg (charge current ``I``, mean voltage
+        ``Vavg``), integrates ``IL`` over linteg and waits delay2; ``|step| = cvoltage`` joins the transitions (PG
+        p116). ``C = (I - Leak) cinteg / (V - V0)`` with ``Leak = IL0 + (IL - IL0)(Vavg - V0)/(V - V0)`` (``QSC 0``) or
+        ``IL + tau (IL0 - IL)/(2 cinteg)`` (``QSC 1``, ``tau`` = cinteg); no ``Leak`` without compensation, no leakage
+        with ``QSL 0,0``; ``QSZ 1`` subtracts the stored offset. A reading over ``OVERRANGE`` x the ``QSR`` range is
+        ``V``, the source's compliance ``C`` (``T`` on the other channel); with ``QSM 2`` such a step stops the sweep
+        (dummy data, error 242, the source to start)."""
         factor = self.faults.slow_factor()
         cinteg, linteg, hold, delay1, delay2 = self._qst
         abort_on, post = self._qsm[0] == 2, self._qsm[1]
@@ -523,8 +508,8 @@ class QscvUnit:
 
     def _measure_qscv_offset(self, src: QsvSource, measured: int, t0: float) -> Measurement:
         """``QSZ 2``: the capacitance of the open path (``QSCV_STRAY_F`` plus noise; the DUT takes no part) over one
-        transition of ``cvoltage``; stored as the offset of ``measured``. Error 245 when the offset current exceeds the
-        ``QSR`` range."""
+        transition of ``cvoltage``, taking ``linteg + cinteg + linteg``; stored as the offset of ``measured``. Error
+        245 when the offset current ``C_stray cvoltage / cinteg`` exceeds the ``QSR`` range."""
         cinteg, linteg, *_ = self._qst
         vq2 = src.cvoltage if src.one_point is False else abs(src.stop - src.start)
         vq2 = min(vq2, abs(src.step)) if not src.one_point else vq2

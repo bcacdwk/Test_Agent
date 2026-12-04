@@ -1,15 +1,11 @@
-"""Shared pieces of the simulator units and their dispatcher (blueprint 4.1).
+"""Shared pieces of the simulator units and their dispatcher.
 
-- ``handles(*mnemonics)`` marks a unit method as the FLEX handler of the given mnemonics; ``handler_table(cls)``
-  collects the marks over the class hierarchy into ``{mnemonic: method name}`` and refuses a mnemonic claimed twice.
-  ``SimInstrument`` dispatches each parsed command through that table.
-- ``Unsupported``: a supported command used with a form the simulator does not implement (error 100, logged
-  ``unsupported``).
-- ``learns(*types)`` marks a unit method as the answer of ``*LRN?`` types (``learn_table(cls)``), so each family
-  answers its own settings groups (WP8.1: the MFCMU types 70-73, 90 and the SCUU types 80, 81).
-- ``Measurement``: a triggered measurement (per-step formatted data and completion times), produced by a unit at
-  ``XE`` and completed, aborted or rolled back by the dispatcher; ``on_end`` lets a family apply its own
-  post-measurement output (the MFCMU sources, WP8.1).
+- ``handles(*mnemonics)`` marks a unit method as the FLEX handler of those mnemonics; ``handler_table(cls)`` collects
+  the marks over the class hierarchy and refuses a mnemonic claimed twice. ``learns(*types)``/``learn_table(cls)`` do
+  the same for ``*LRN?`` types, so each family answers its own settings groups.
+- ``Unsupported``: a supported command used in a form the simulator does not implement (error 100, ``unsupported``).
+- ``Measurement``: a triggered measurement (per-step data and completion times), produced by a unit at ``XE`` and
+  completed, aborted or rolled back by the dispatcher; ``on_end`` applies a family's post-measurement output.
 - Module-type sets and instrument constants shared by several units.
 """
 
@@ -43,7 +39,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 
 def handles(*mnemonics: str) -> Callable[[F], F]:
-    """Register the decorated unit method as the handler of ``mnemonics`` (each in ``flex.SUPPORTED``)."""
+    """Register the decorated unit method as the FLEX handler of ``mnemonics``."""
     if not mnemonics:
         raise ValueError("handles() needs at least one mnemonic")
 
@@ -55,11 +51,8 @@ def handles(*mnemonics: str) -> Callable[[F], F]:
 
 
 def handler_table(cls: type) -> dict[str, str]:
-    """``{mnemonic: method name}`` of every ``@handles`` method of ``cls`` and its bases.
-
-    Raises:
-        TypeError: If two methods claim the same mnemonic.
-    """
+    """``{mnemonic: method name}`` of every ``@handles`` method of ``cls`` and its bases; ``TypeError`` when two
+    methods claim the same mnemonic."""
     table: dict[str, str] = {}
     seen: set[str] = set()
     for klass in cls.__mro__:
@@ -87,11 +80,8 @@ def learns(*types: int) -> Callable[[F], F]:
 
 
 def learn_table(cls: type) -> dict[int, str]:
-    """``{*LRN? type: method name}`` of every ``@learns`` method of ``cls`` and its bases.
-
-    Raises:
-        TypeError: If two methods claim the same type.
-    """
+    """``{*LRN? type: method name}`` of every ``@learns`` method of ``cls`` and its bases; ``TypeError`` when two
+    methods claim the same type."""
     table: dict[int, str] = {}
     seen: set[str] = set()
     for klass in cls.__mro__:
@@ -107,7 +97,7 @@ def learn_table(cls: type) -> dict[int, str]:
 
 
 class Unsupported(flex.FlexError):
-    """A supported command used with a form the v1 simulator does not implement (error 100, logged unsupported)."""
+    """A supported command used with a form the simulator does not implement (error 100, logged unsupported)."""
 
     def __init__(self, detail: str) -> None:
         super().__init__(flex.ERR_UNDEFINED, detail)

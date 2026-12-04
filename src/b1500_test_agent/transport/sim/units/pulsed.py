@@ -1,48 +1,12 @@
 """SMU pulsed unit of the simulator (``MM 3``, ``4``, ``5``, ``27``, ``28``): ``PT``, ``PV``, ``PI``, ``PWV``, ``PWI``,
-``MCPT``, ``MCPNT``, ``MCPNX``, ``MCPWS``, ``MCPWNX`` and the pulsed measurement engine (blueprint v2 4.1, kind
-``smu_pulsed``, WP7.3).
+``MCPT``, ``MCPNT``, ``MCPNX``, ``MCPWS``, ``MCPWNX`` and the pulsed measurement engine (kind ``smu_pulsed``).
 
-``PulsedUnit`` is a mixin of ``SimInstrument``. ``SmuUnit._cmd_mm`` accepts the pulsed modes and ``SmuUnit._cmd_xe``
-hands their triggers to ``_start_pulsed``; the synchronous ``WSV``/``WSI`` source of MM 4 follows the pulsed sweep and
-the ``WNX`` sources of MM 28 follow ``MCPWS`` (``_pulsed_follow_mode``). Manual references (Programming Guide Ed. 15,
-physical PDF pages): operation MM 3 p93, MM 27 p94-95, MM 5 p98-99, MM 4 p100-101, MM 28 p104-105; ``PT`` 486-487;
-``PV`` 488-489; ``PI`` 485-486; ``PWV`` 492-493; ``PWI`` 490-491; ``MCPT`` 464-465; ``MCPNT`` 461-462 (Table 4-27);
-``MCPNX`` 462-463; ``MCPWS`` 465; ``MCPWNX`` 465-467; errors 221-233, 238, 239 (PDF 579-580).
-
-Engine (everything is evaluated at ``XE`` in virtual time, like the staircase):
-
-- Timing: after the hold time every step is one pulse period: the staircase sources (MM 5 ``WV``/``WI`` and its
-  synchronous source, MM 28 ``WNX``) take the step's value for the whole period, each pulse source is at its peak
-  from its delay (``MCPNT``; 0 for ``PT``) for its width and at its base otherwise. The measurement window is the
-  pulsed ADC's time (``AIT 2,3,N``; another ``AIT 2`` mode counts its PLC time) ending with the first pulse that ends
-  (MM 27/28 ``Mdelay`` 0, MM 3/4/5 the pulse end) or starting at ``Mdelay``; it is shortened to the pulse width when
-  longer. ``MCPT`` average repeats every step that many times (one pulse each) and averages the readings.
-- Physics: the dynamic devices evolve through every segment of every period (``Circuit.advance`` under the applied
-  voltages: self-heating relaxes with ``tau_th``, FeFET kinetics, ...); compliance limits the applied voltages as for
-  a DC level (``SmuUnit.solve``). A reading is the mean of the channel's current (or voltage) at the start and the end
-  of the measurement window; a voltage source whose transient current exceeds its compliance reads the compliance
-  value with status ``C`` (``T`` on the other channels). Noise as the DC measurements, with the multiplier of the
-  pulsed ADC's time (3x below 0.25 PLC). In pulsed measurements a current channel measures on a fixed range: the
-  compliance range for ranging code 0 (PG Table 4-3 footnote "using pulse", PDF 337), else the given range.
-- ``WM 2`` (MM 4, 5, 28): compliance (``C``/``T``), overflow (``V``) or oscillation (``X``) aborts: later steps are
-  ``199.999E+99`` with status ``V``. After the measurement every pulse source holds its base value, the staircase and
-  synchronous sources their start value (or stop with ``WM`` post 2 after a normal end, PDF 99, 101, 105).
-- Data per step (FMT 1/5): ``[Time,]Data`` per measured channel in ``MM`` order, then with FMT mode 1 (MM 4, 5) the
-  primary sweep source's value, with mode N (MM 28) that of source ``N`` (status ``W``, ``E`` on the last step).
-- Errors: 221 (MM 4 without ``PWV``/``PWI``; ``WSV``/``WSI`` without any primary sweep: 220), 222 (MM 5 without
-  ``PV``/``PI``), 230 (MM 3 without them),
-  220 (MM 5 without ``WV``/``WI``), 226 (log sweep in MM 4/5), 224 (synchronous source in another output mode or on the
-  primary channel), 231 (pulse compliance), 232 (MM 27/28 without a usable source, a staircase source on a pulse
-  channel), 233 (period shorter than delay + width + 2 ms, or + 10 ms when delay + width exceeds 100 ms; PG p487
-  (4-169), PG p580 (5-8) "Invalid pulse timing setup"), 238/239 (width above 2 s / below 10 us). An HR/MP/HPSMU
-  pulse narrower than 500 us (PG p486 (4-168)) or with a delay (0 only: PG p462 (4-144) Table 4-27, EX p232 (2-58))
-  is 233 too: simulator convention, unreachable: R-PULSE-01 refuses those widths (``driver/modules.py``
-  ``SMU_PULSE_SPECS``) and no kind sets a pulse delay (``catalog/kinds/smu_pulsed.py`` builds every ``PulseSource``
-  with delay 0).
-
-Simulator conventions (TODO(verify)[L5.A2, L5.A9]): no edge settling or overshoot; the readings carry no
-displacement current of the pulse edges; stateful devices without dynamics (attached noise) keep their state during
-a pulsed measurement.
+``PulsedUnit`` is a ``SimInstrument`` mixin; ``SmuUnit._cmd_xe`` hands pulsed triggers to ``_start_pulsed``, which
+evaluates every step at ``XE`` in virtual time (PG Ed. 15, physical PDF pages: MM 3 p93, MM 27 p94-95, MM 5 p98-99,
+MM 4 p100-101, MM 28 p104-105; errors 221-233, 238, 239 p579-580). A current channel measures on a fixed range: the
+compliance range for ranging code 0 (PG Table 4-3 footnote "using pulse", PDF 337). Noise as in DC measurements, with
+the pulsed ADC's multiplier (3x below 0.25 PLC). Simulator conventions (TODO(verify)[L5.A2, L5.A9]): no edge settling
+or overshoot, no displacement current of the pulse edges; stateful devices without dynamics keep their state.
 """
 
 from __future__ import annotations
@@ -87,8 +51,7 @@ MAX_SMU_CURRENT_A = 0.1
 
 @dataclass(frozen=True)
 class PulseOut:
-    """One pulse source: ``PV``/``PI`` (``start`` = ``stop`` = the peak), ``PWV``/``PWI`` or ``MCPNX``/``MCPWNX``.
-
+    """One pulse source: ``PV``/``PI`` (``start`` = ``stop`` = the peak), ``PWV``/``PWI`` or ``MCPNX``/``MCPWNX``;
     ``source`` is what it forces (``V``/``I``), ``comp`` the compliance magnitude (A for V, V for I)."""
 
     channel: int
@@ -129,7 +92,7 @@ class PulsePlan:
 
 
 class PulsedUnit:
-    """Pulsed handlers and engine of ``SimInstrument`` (see the module docstring)."""
+    """Pulsed handlers and engine of ``SimInstrument``."""
 
     def _reset_pulsed_settings(self) -> None:
         """Pulse setup to its initial settings (PG Table 2-13, PDF 180)."""
@@ -304,8 +267,9 @@ class PulsedUnit:
     # -- trigger -------------------------------------------------------------------------------------------------------
 
     def _pulse_timing_ok(self, channel: int, delay: float, width: float, period: float) -> None:
-        """Error 233 for a period shorter than delay + width + 2 ms (10 ms above 100 ms) or an HR/MP/HPSMU pulse
-        narrower than 500 us or delayed (PDF 462, 487)."""
+        """Error 233 for a period shorter than delay + width + 2 ms (10 ms above 100 ms; PG p487 (4-169), p580 (5-8)),
+        or an HR/MP/HPSMU pulse narrower than 500 us (PG p486 (4-168)) or delayed (PG p462 (4-144) Table 4-27, EX p232
+        (2-58)): those two a simulator convention, unreachable (R-PULSE-01; no kind sets a pulse delay)."""
         t0 = delay + width
         margin = 2e-3 if t0 <= 0.1 else 1e-2
         if period < t0 + margin - 1e-12:
@@ -319,7 +283,11 @@ class PulsedUnit:
         return float(n) if mode == 3 else float(n) / flex.LINE_FREQUENCY_HZ
 
     def _pulsed_plan(self, mode: int, channels: list[int]) -> PulsePlan:
-        """The sources, timing and window of the pulsed measurement ``mode`` (errors: module docstring)."""
+        """The sources, timing and window of the pulsed measurement ``mode``. The window is the pulsed ADC's time
+        ending with the first pulse end (``Mdelay`` 0) or starting at ``Mdelay``, shortened to the pulse when longer.
+        Errors: 221/222/230 (MM 4/5/3 without its pulse source; 220 MM 5 without ``WV``/``WI``), 226 (log sweep in
+        MM 4/5), 224 (synchronous source in another output mode or on the primary channel), 232 (MM 27/28 without a
+        usable source, a staircase source on a pulse channel), 233 (``_pulse_timing_ok``)."""
         meas = self._measure_time()
         if mode in SINGLE_CHANNEL_MODES:
             hold, width, period, _ = self._pt
@@ -504,6 +472,10 @@ class PulsedUnit:
         return rng.gauss(0.0, sigma) if sigma > 0 else 0.0
 
     def _measure_pulsed(self, plan: PulsePlan, channels: list[int], t0: float) -> Measurement:
+        """Evaluate ``plan`` from ``t0``: after the hold every step is one pulse period (``MCPT`` average: that many,
+        readings averaged). ``WM 2`` (MM 4, 5, 28) aborts on ``C``/``T``, ``V`` or ``X``: later steps are
+        ``199.999E+99`` with status ``V``. Each step returns ``[Time,]Data`` per channel in ``MM`` order, then the
+        returned source's value (FMT mode 1: the primary sweep; MM 28 mode N: source ``N``; status ``W``/``E``)."""
         factor = self.faults.slow_factor()
         meas = plan.window[1] - plan.window[0]
         multiplier = next(m for limit, m in NOISE_MULTIPLIERS if meas * flex.LINE_FREQUENCY_HZ < limit)

@@ -1,41 +1,13 @@
 """SMU sampling unit of the simulator (``MM 10``): ``MCC``, ``ML``, ``MT``, ``MSC``, ``MV``, ``MI``, ``TSR`` and the
-sampling engine (blueprint v2 4.1, kind ``smu_sampling``).
+sampling engine (kind ``smu_sampling``).
 
-``SamplingUnit`` is a mixin of ``SimInstrument``. ``SmuUnit`` hands ``MM 10`` triggers to ``_start_sampling``; the
-engine evaluates the whole measurement at ``XE`` on the scenario circuit, in virtual time, as the B1500 runs it
-(Programming Guide Ed. 15, physical PDF pages: sampling operation 112-114 and ``MT`` 474-476; ``MCC`` 461; ``MI``
-468-469; ``ML`` 469-470; ``MSC`` 472-473; ``MV`` 477-478; ``TSR`` 539-540; data format 46, 49):
-
-- trigger at ``t0``: ``MV``/``MI`` sources force their base value, at ``t = t0 + h_base`` their bias value; DC
-  (``DV``/``DI``) sources keep their level. Samples fall on the grid ``t + h_bias + (index - 1) x interval``; a
-  sample that would start while the channels are still measuring the previous one is skipped (its index is not
-  returned: PDF 49), so a slow measurement (``slow`` fault) shows index gaps. Linear mode holds ``number``
-  samples; log mode (``ML`` 2-7) holds the first ``number`` distinct indices ``round(10^(j/density))``
-  (the instrument's choice of the held points: same fact as ``catalog/kinds/smu_sampling.py`` ``log_indices``).
-  Intervals below 2 ms measure the channels in parallel and stop at ``h_bias + interval x number`` even with fewer
-  samples.
-- If the channels' integration time exceeds the interval, the instrument shortens the averaging to keep the
-  interval (PDF 475): the simulator measures for at most the interval and raises the noise to that of the shorter
-  integration.
-- Intervals below 2 ms: every channel measures with the high-speed ADC on the smallest range that covers its
-  compliance, fixed (PDF 474 ``MT`` NOTE). The simulator times the samples with the high-speed ADC settings and
-  rounds a reading of the compliance side (current of a voltage source, voltage of a current source) to that range's
-  resolution, for which it takes the 4-byte binary data resolution, range / 50000 (PG p57 (1-37)): the manuals give
-  none for the high-speed ADC on a fixed range (TODO(verify)[L5.A7]), so a current far below the range reads as 0 or
-  coarse steps.
-- Dynamic devices evolve between samples (``Circuit.advance`` under the voltages applied, split at the bias step);
-  each sample is a quasi-static solve with compliance (``SmuUnit.solve``); current sources (``MI``, ``DI``) are
-  solved for the voltage that carries their current within Vcomp (status ``C`` when Vcomp is reached). The
-  ``breakdown_at`` fault breaks the dielectrics at its time.
-- ``MSC 2``: compliance (``C``/``T``), overflow (``V``) or oscillation (``X``) on a sample aborts: later samples are
-  ``199.999E+99`` with status ``V`` and the sources go to their base value at once; a normal end leaves them at the
-  ``MSC`` post value (bias by default). An ``AB`` also returns them to base.
-- Data: per sample ``[Sampling_no,]`` (FMT mode 1; status ``N``, the first measured channel's letter: an assumption,
-  the PG does not print it) then per measured channel ``[Time,]Data`` (``TSC 1``; time since the last ``TSR``).
-
-The simulator keeps DC state as voltages: after the measurement an ``MI`` channel holds the voltage its post current
-produced (the cleanup's ``DZ`` zeroes it like any other output). ``TSR chnum`` (timer reset at a later ``DV``) is
-not simulated (error 100, logged ``unsupported``).
+``SamplingUnit`` is a ``SimInstrument`` mixin; ``SmuUnit`` hands ``MM 10`` triggers to ``_start_sampling``, which
+evaluates the whole measurement at ``XE`` on the scenario circuit in virtual time (PG Ed. 15, physical PDF pages:
+sampling 112-114, data format 46, 49; each handler cites its command). Dynamic devices evolve between samples; each
+sample is a quasi-static solve with compliance; the ``breakdown_at`` fault breaks the dielectrics at its time. An
+integration time over the interval is shortened to keep it, with the noise of the shorter time (PDF 475). DC state is
+kept as voltages: after the measurement an ``MI`` channel holds the voltage its post current produced. ``TSR chnum``
+is not simulated (error 100).
 """
 
 from __future__ import annotations
@@ -70,7 +42,8 @@ ABORT_STATUSES = frozenset("CTVX")
 
 FIXED_RANGE_STEPS = 50000
 """A fixed range's resolution in the simulator's fast sampling: range / 50000, the 4-byte binary data resolution of
-an SMU measurement value (PG p57 (1-37)); a stand-in (module docstring)."""
+an SMU measurement value (PG p57 (1-37)); a stand-in: the manuals give none for the high-speed ADC on a fixed range
+(TODO(verify)[L5.A7]), so a current far below the range reads as 0 or coarse steps."""
 
 V_MEASURE_RANGES = (0.5, 2.0, 5.0, 20.0, 40.0, 100.0)
 """MP/HRSMU voltage measurement ranges (V; Table 4-2, PDF 335)."""
@@ -104,7 +77,7 @@ def log_indices(density: int, number: int) -> list[int]:
 
 
 class SamplingUnit:
-    """Sampling handlers and engine of ``SimInstrument`` (see the module docstring)."""
+    """Sampling handlers and engine of ``SimInstrument``."""
 
     def _reset_sampling_settings(self) -> None:
         """Sampling setup to its initial settings (PG Table 2-13, PDF 180): linear, ``MT`` initial, abort off with
@@ -186,7 +159,7 @@ class SamplingUnit:
         flex.arity(cmd, 4, 5)
         channel = self._smu(cmd.args[0])
         irange = flex.integer(cmd.args[1])
-        if irange != 0 and irange not in self._i_codes(channel):  # the ASU ranges too (WP7.1)
+        if irange != 0 and irange not in self._i_codes(channel):  # the ASU ranges too
             raise flex.FlexError(flex.ERR_RANGE, f"irange {irange}")
         base, bias = flex.number(cmd.args[2]), flex.number(cmd.args[3])
         if base * bias < 0 or max(abs(base), abs(bias)) > MAX_SMU_CURRENT_A:
@@ -230,7 +203,10 @@ class SamplingUnit:
     # -- engine --------------------------------------------------------------------------------------------------------
 
     def _sample_times(self, t_origin: float, t0: float, period: float) -> list[tuple[int, float]]:
-        """``(index, start time)`` of every held sample (module docstring: grid, skipped indices, log, fast stop)."""
+        """``(index, start time)`` of every held sample on the grid ``t_origin + h_bias + (index - 1) x interval``: a
+        sample that would start while the previous one is measured is skipped (its index not returned, PDF 49); log
+        mode (``ML`` 2-7) holds the first ``number`` distinct ``round(10^(j/density))``; below 2 ms the sampling stops
+        at ``h_bias + interval x number`` even with fewer samples."""
         h_bias, interval, number, _ = self._mt
         first = t_origin + h_bias
 
@@ -349,6 +325,11 @@ class SamplingUnit:
 
     def _measure_sampling(self, channels: list[int], sources: dict[int, SamplingSourceState],
                           t0: float) -> Measurement:
+        """Evaluate ``MM 10`` from ``t0``: ``MV``/``MI`` force their base value, after ``h_base`` their bias value.
+        ``MSC 2`` aborts on ``C``/``T``, ``V`` or ``X``: later samples are ``199.999E+99`` with status ``V`` and the
+        sources go to base at once; a normal end leaves them at the ``MSC`` post value (an ``AB``: base). Each sample
+        returns ``[Sampling_no,]`` (FMT mode 1; status ``N``, the first channel's letter: an assumption, the PG does
+        not print it), then per channel ``[Time,]Data`` (time since the last ``TSR``)."""
         _, interval, _, h_base = self._mt
         abort_enabled, post = self._msc[0] == 2, self._msc[1]
         fast = interval < FAST_INTERVAL_S
@@ -488,8 +469,8 @@ class SamplingUnit:
 
     def _on_fixed_range(self, channel: int, quantity: str, reading: float, icomps: dict[int, float],
                         currents: dict[int, tuple[float, float]]) -> float:
-        """A reading below 2 ms (module docstring): the compliance side rounded to the resolution of the smallest
-        range that covers the compliance; a forced-side reading unchanged."""
+        """A reading below 2 ms (high-speed ADC on the smallest range covering the compliance, fixed: PDF 474 ``MT``
+        NOTE): the compliance side rounded to that range's resolution (``FIXED_RANGE_STEPS``), the forced side as is."""
         if quantity == "I" and channel not in currents:
             compliance = abs(icomps.get(channel, DEFAULT_ICOMP))
             scales = sorted(flex.current_range(code) for code in self._i_codes(channel))

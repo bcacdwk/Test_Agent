@@ -1,5 +1,5 @@
-"""Committed simulator scenarios and fault profiles validate and run (blueprint 3); the config loader validates the
-fault profile a scenario names."""
+"""Committed simulator scenarios and fault profiles validate and run; the config loader validates the fault profile
+a scenario names."""
 
 from __future__ import annotations
 

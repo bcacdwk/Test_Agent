@@ -1,8 +1,6 @@
-"""Kind ``cmu_measure``, the C-V variants (WP8.4): compile path of ``moscap.cv_ac_level`` (MM 23),
-``moscap.pulsed_cv`` (MM 20 / MM 19), ``moscap.cf`` (MM 22), ``moscap.ct`` (MM 26, chained blocks) and
-``fecap.cv_butterfly`` (MM 18 double): program, envelope, estimate, FLEX preview, checkpoints, and the refusals of
-settings the instrument would reject (pulse width per frequency, a C-f list off a WFC stair, a C-t interval shorter
-than one measurement, a pulsed spot with two levels)."""
+"""Kind ``cmu_measure``, the C-V variants ``moscap.cv_ac_level`` (MM 23), ``moscap.pulsed_cv`` (MM 20/19),
+``moscap.cf`` (MM 22), ``moscap.ct`` (MM 26) and ``fecap.cv_butterfly`` (MM 18 double): program, envelope, estimate,
+FLEX preview, checkpoints, and the refusals of settings the instrument would reject."""
 
 from __future__ import annotations
 
@@ -141,7 +139,7 @@ def test_cf_sweep_compiles_to_one_mm22_stair_over_the_list() -> None:
     record = plan("moscap.cf")
     program = CmuProgram.model_validate(record.program)
     assert (program.mode, program.mm, program.step_spacing, program.points) == ("cf", 22, "log", 13)
-    assert program.loop_freqs == [1e3] and program.segments == 1 and KIND.checkpoint_total(record) == 1
+    assert program.loop_freqs == [1e3] and program.segments == 1 and record.estimate.checkpoints == 1
     assert record.flex_preview[9:] == ["MM 22,7", "FC 7,1000", "ACV 7,0.03", "DCV 7,-0.6", "WTFC 1,0", "WMFC 2,1",
                                        "WFC 7,2,1000,1000000,13", "XE", "DCV 7,0", "ACV 7,0"]
     env = record.envelope.channels[7]
@@ -157,12 +155,12 @@ def test_ct_compiles_to_mm26_with_time_stamps_and_chains_long_transients() -> No
     assert record.flex_preview[:4] == [*initial_settings(mfcmu=True), "FMT 1,1", "TSC 1"]
     assert record.flex_preview[9:] == ["TSR", "MM 26,7", "FC 7,1000000", "ACV 7,0.03", "MTDCV 0,0.02,301,1",
                                        "MDCV 7,-2.5,2,2", "XE", "DCV 7,0", "ACV 7,0"]
-    assert record.estimate.points == 301 and KIND.checkpoint_total(record) == 1
+    assert record.estimate.points == 301 and record.estimate.checkpoints == 1
     env = record.envelope.channels[7]
     assert (env.v_start, env.v_stop) == (-2.5, 2.0) and env.max_abs_v == pytest.approx(2.5 + math.sqrt(2) * 0.03)
     long = plan("moscap.ct", interval_s=0.1, points=900, freqs_hz=[1e5, 1e6])
     chained = CmuProgram.model_validate(long.program)
-    assert len(chained.ct_blocks) == 4 and KIND.checkpoint_total(long) == 8 and long.estimate.points == 1800
+    assert len(chained.ct_blocks) == 4 and long.estimate.checkpoints == 8 and long.estimate.points == 1800
     assert long.estimate.max_segment_s is not None and long.estimate.max_segment_s <= 30.0
     assert long.flex_preview.count("TSR") == 2 and long.flex_preview.count("MDCV 7,2,2,2") == 6
     assert long.estimate.duration_s > 2 * 89.9

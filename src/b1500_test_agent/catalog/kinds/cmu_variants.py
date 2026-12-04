@@ -1,35 +1,19 @@
-"""The C-V variants of kind ``cmu_measure`` (blueprint v2 2.7 MM 19/20/22/23/26; WP8.4): pulsed spot C and pulsed
-C-V, the C-f sweep, the C-V (AC level) sweep and C-t sampling. ``cmu_measure.py`` owns the program, the envelope, the
-transaction frame and the table; this module parses each variant's role settings, builds its FLEX preview lines and
-measures one frequency of it through the guarded driver (``B1500Driver`` MFCMU operations, WP8.1).
+"""The C-V variants of kind ``cmu_measure``: pulsed spot C and pulsed C-V (MM 19/20), C-f (MM 22), C-V (AC level)
+(MM 23) and C-t (MM 26). ``cmu_measure.py`` owns the program, envelope, transaction frame and table; this module
+parses each variant's ``cmu_high`` settings, builds its preview lines and measures one frequency of it.
 
-Settings of the ``cmu_high`` role per ``measurement`` (a literal role setting; ``$param`` references elsewhere):
+- ``pulsed`` (MM 20, MM 19 with one point): ``base``, ``start``, ``stop``, ``points``, ``mode`` (linear only, PG p489
+  (4-171)), ``hold``, ``width``, ``period`` (``PTDCV`` grid; period 0 = automatic); the width needs 50 ms up to 10 kHz,
+  10 ms up to 200 kHz, 8 ms above (PG p488 (4-170), error 284). MM 19 needs ``stop`` = ``start``.
+- ``cf`` (MM 22): the frequency list IS the sweep, one linear or log ``WFC`` stair (each frequency within half the
+  setting resolution, PG p348 Table 4-18), so R-CORR-01 sees every frequency; ``dc``, ``mode``, ``hold``, ``delay``.
+- ``acv`` (MM 23): ``ac`` start and ``ac_stop`` levels, ``points``, ``sweep``, ``mode``, ``dc``, ``hold``, ``delay``.
+- ``ct`` (MM 26): ``base`` held ``hold`` s, the bias ``dc``, ``interval`` (8 ms-655.35 s, 1 ms grid, at least one
+  MFCMU measurement), ``points``, ``hold_bias``; a transient longer than ``CT_SINGLE_BLOCK_MAX_S`` is a chain of
+  ``CT_SEGMENT_S`` blocks holding the bias, the time stamps running on (one ``TSR``) as in ``smu_sampling``.
 
-- ``pulsed`` (MM 20, or MM 19 when ``points`` is 1): ``base`` (V, held between pulses), ``start``, ``stop``,
-  ``points``, ``mode`` (``single``/``double``, linear only, PG p489 (4-171)), ``hold``, ``width`` and ``period`` (s;
-  ``PTDCV hold,width,period`` on the 10 ms / 0.1 ms / 0.1 ms grid, period 0 = automatic ``width + 2 ms``, ``+ 10
-  ms`` above 100 ms). The width must be at least 50 ms up to 10 kHz, 10 ms up to 200 kHz, 8 ms above (PG p488
-  (4-170); error 284 otherwise). MM 19 needs ``stop`` = ``start`` (the one pulse level). Each point is measured
-  during its pulse; the DC bias returns to ``base`` between pulses and after the sweep.
-- ``cf`` (MM 22): the frequency list ``freqs`` IS the sweep: equally spaced in linear or logarithmic steps (the
-  ``WFC`` grid from its first to its last element, each listed frequency within half the MFCMU setting resolution
-  of the grid point, PG p348 Table 4-18), so the correction rule R-CORR-01 sees every frequency of the sweep (the
-  correction recipes are run over that same list); ``dc``, ``mode``, ``hold``, ``delay`` (``WTFC``).
-- ``acv`` (MM 23): ``ac`` is the start level and ``ac_stop`` the stop level (V rms), ``points``, ``sweep``
-  (``linear``/``log``), ``mode``, ``dc``, ``hold``, ``delay`` (``WTACV``); one sweep per listed frequency.
-- ``ct`` (MM 26): ``base`` (V, held ``hold_base`` s), ``dc`` (the bias, V), ``interval`` (s, 8 ms to 655.35 s on the
-  1 ms grid, at least one MFCMU measurement time), ``points``, ``hold_bias`` (s from the bias step to the first
-  sample, 10 ms grid); one transient per listed frequency, time stamps on (``TSC 1``, ``TSR`` before each
-  transient). A transient whose sampling lasts at most ``CT_SINGLE_BLOCK_MAX_S`` is one ``MM 26`` block; a longer
-  one is a chain of blocks of at most ``CT_SEGMENT_S`` each (R-RUN-02 segments): the first with the step
-  (``MDCV ch,base,bias,bias``), then continuation blocks that hold the bias (``MDCV ch,bias,bias,bias``,
-  ``h_base`` 0, the first sample one interval, rounded up to 10 ms, after their trigger); the time stamps run on
-  through the chain (one ``TSR``), so ``t_s`` is exact across block boundaries (the same scheme as ``smu_sampling``,
-  WP7.4). The post value is always the bias: the kind returns the MFCMU to 0 V at the end.
-
-Each sweep (MM 20, 22, 23) has the automatic abort on (``WMDCV``/``WMFC``/``WMACV 2,1``: NULL loop unbalance, IV
-amplifier saturation or overflow stop the sweep; the source returns to its start or base value). Every source value
-passes ``OutputGuard.check_ac`` in the driver before anything is written.
+Each sweep runs with the automatic abort (``WMDCV``/``WMFC``/``WMACV 2,1``); every source value passes
+``OutputGuard.check_ac`` in the driver before anything is written.
 """
 
 from __future__ import annotations
@@ -41,7 +25,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import Field
 
 from b1500_test_agent.catalog.kinds._smu_common import READ_TIMEOUT_MARGIN_S, drain_or_raise
-from b1500_test_agent.catalog.schema import CompileError
+from b1500_test_agent.catalog.schema import CompileError, choice, finite_number, integer, on_grid
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import (
     AcLevelSweepSetup,
@@ -100,33 +84,6 @@ class CtBlock(StrictModel):
     h_bias_s: float = Field(ge=0.0, le=655.35)
     h_base_s: float = Field(default=0.0, ge=0.0, le=655.35)
     continuation: bool = False
-
-
-# -- small helpers -----------------------------------------------------------------------------------------------------
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _count(value: object, what: str, low: int, high: int) -> int:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise CompileError(f"{what} must be an integer {low}..{high}, got {value!r}")
-    return value
-
-
-def _choice(value: object, choices: tuple[str, ...], what: str) -> str:
-    if value not in choices:
-        raise CompileError(f"{what} must be one of {list(choices)}, got {value!r}")
-    return str(value)
-
-
-def _on_grid(value: float, step: float) -> bool:
-    return abs(value / step - round(value / step)) < 1e-6
 
 
 def pulse_min_width_s(freq_hz: float) -> float:
@@ -203,24 +160,25 @@ def variant_fields(measurement: str, get: Callable[[str, object], object], high:
                    point_s: float) -> dict[str, object]:
     """``CmuProgram`` fields of one variant from the ``cmu_high`` role's settings (``get(key, default)``; module
     docstring)."""
-    hold = _number(get("hold", 0.0), f"{high}.hold")
+    hold = finite_number(get("hold", 0.0), f"{high}.hold")
     if measurement == "pulsed":
         return _pulsed_fields(get, high, freqs, hold)
     if measurement == "cf":
-        double = _choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
-        return {"dc_v": _number(get("dc", 0.0), f"{high}.dc"), "points": len(freqs), "double": double,
+        double = choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
+        return {"dc_v": finite_number(get("dc", 0.0), f"{high}.dc"), "points": len(freqs), "double": double,
                 "step_spacing": frequency_sweep(freqs, f"{high}.freqs"), "hold_s": hold,
-                "delay_s": _number(get("delay", 0.0), f"{high}.delay")}
+                "delay_s": finite_number(get("delay", 0.0), f"{high}.delay")}
     if measurement == "acv":
-        sweep = _choice(get("sweep", "linear"), ("linear", "log"), f"{high}.sweep")
-        start = _number(get("ac"), f"{high}.ac")
-        stop = _number(get("ac_stop"), f"{high}.ac_stop")
+        sweep = choice(get("sweep", "linear"), ("linear", "log"), f"{high}.sweep")
+        start = finite_number(get("ac"), f"{high}.ac")
+        stop = finite_number(get("ac_stop"), f"{high}.ac_stop")
         if sweep == "log" and (start == 0 or stop == 0):
             raise CompileError(f"{high}: a log AC level sweep needs non-zero start and stop levels")
-        double = _choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
+        double = choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
         return {"ac_stop": stop, "step_spacing": sweep, "double": double, "hold_s": hold,
-                "points": _count(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS),
-                "dc_v": _number(get("dc", 0.0), f"{high}.dc"), "delay_s": _number(get("delay", 0.0), f"{high}.delay")}
+                "points": integer(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS),
+                "dc_v": finite_number(get("dc", 0.0), f"{high}.dc"),
+                "delay_s": finite_number(get("delay", 0.0), f"{high}.delay")}
     if measurement == "ct":
         return _ct_fields(get, high, hold, point_s)
     raise CompileError(f"{high}.measurement must be one of spot, cv, {', '.join(sorted(VARIANTS))}; got "
@@ -229,11 +187,11 @@ def variant_fields(measurement: str, get: Callable[[str, object], object], high:
 
 def _pulsed_fields(get: Callable[[str, object], object], high: str, freqs: list[float],
                    hold: float) -> dict[str, object]:
-    width = _number(get("width"), f"{high}.width")
-    period = _number(get("period", 0.0), f"{high}.period")
+    width = finite_number(get("width"), f"{high}.width")
+    period = finite_number(get("period", 0.0), f"{high}.period")
     for name, value, grid in (("hold", hold, CT_HOLD_GRID_S), ("width", width, PULSE_GRID_S),
                               ("period", period, PULSE_GRID_S)):
-        if not _on_grid(value, grid):
+        if not on_grid(value, grid):
             raise CompileError(f"{high}.{name} {value!r} s is off the PTDCV resolution ({grid * 1e3:g} ms)")
     shortest = max(pulse_min_width_s(f) for f in freqs)
     if width < shortest - 1e-12:
@@ -242,29 +200,29 @@ def _pulsed_fields(get: Callable[[str, object], object], high: str, freqs: list[
     gap = PULSE_GAP_S[0 if width <= PULSE_LONG_WIDTH_S else 1]
     if period and period < width + gap - 1e-12:
         raise CompileError(f"{high}.period {period:g} s must be 0 (automatic) or at least width + {gap * 1e3:g} ms")
-    double = _choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
-    start, stop = _number(get("start"), f"{high}.start"), _number(get("stop"), f"{high}.stop")
-    points = _count(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS)
+    double = choice(get("mode", "single"), ("single", "double"), f"{high}.mode") == "double"
+    start, stop = finite_number(get("start"), f"{high}.start"), finite_number(get("stop"), f"{high}.stop")
+    points = integer(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS)
     if points == 1 and (double or stop != start):
         raise CompileError(f"{high}: one point is the pulsed spot C (MM 19) at one pulse level: single mode with "
                            f"stop = start, got {start:g}..{stop:g} V ({'double' if double else 'single'})")
-    return {"base_v": _number(get("base"), f"{high}.base"), "start": start, "stop": stop, "points": points,
+    return {"base_v": finite_number(get("base"), f"{high}.base"), "start": start, "stop": stop, "points": points,
             "double": double, "hold_s": hold, "width_s": width, "period_s": period}
 
 
 def _ct_fields(get: Callable[[str, object], object], high: str, hold_base: float, point_s: float) -> dict[str, object]:
-    interval = _number(get("interval"), f"{high}.interval")
-    if not CT_MIN_INTERVAL_S <= interval <= 655.35 or not _on_grid(interval, CT_INTERVAL_GRID_S):
+    interval = finite_number(get("interval"), f"{high}.interval")
+    if not CT_MIN_INTERVAL_S <= interval <= 655.35 or not on_grid(interval, CT_INTERVAL_GRID_S):
         raise CompileError(f"{high}.interval must be 8 ms to 655.35 s on the 1 ms grid (MTDCV), got {interval!r}")
     if interval < point_s - 1e-12:
         raise CompileError(f"{high}.interval {interval * 1e3:g} ms is shorter than one MFCMU measurement "
                            f"({point_s * 1e3:g} ms with this integration): use a longer interval or integration short")
-    h_bias = _number(get("hold_bias", 0.0), f"{high}.hold_bias")
+    h_bias = finite_number(get("hold_bias", 0.0), f"{high}.hold_bias")
     for name, value in (("hold_bias", h_bias), ("hold", hold_base)):
-        if not 0.0 <= value <= 655.35 or not _on_grid(value, CT_HOLD_GRID_S):
+        if not 0.0 <= value <= 655.35 or not on_grid(value, CT_HOLD_GRID_S):
             raise CompileError(f"{high}.{name} must be 0 to 655.35 s in 10 ms steps (MTDCV), got {value!r}")
-    points = _count(get("points"), f"{high}.points", 1, CT_MAX_POINTS)
-    return {"base_v": _number(get("base"), f"{high}.base"), "dc_v": _number(get("dc"), f"{high}.dc"),
+    points = integer(get("points"), f"{high}.points", 1, CT_MAX_POINTS)
+    return {"base_v": finite_number(get("base"), f"{high}.base"), "dc_v": finite_number(get("dc"), f"{high}.dc"),
             "interval_s": interval, "hold_s": hold_base,
             "ct_blocks": [b.model_dump() for b in ct_blocks(interval, points, h_bias, hold_base)]}
 

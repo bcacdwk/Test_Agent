@@ -1,9 +1,6 @@
-"""``spgu.pulse_train`` and ``spgu.alwg_sequence`` through ``B1500Service`` and the real kind on the simulator
-(blueprint v2 3.3, 2.7 ``spgu_pulse`` pg/alwg, 2.8 R-PULSE-01..03 + R-SPGU-01 live, 4.2 SPGU output target; WP9.3
-per-recipe AC): tier as the card says, the 4 V x 1 us x 1000 train on ``fefet_lab`` through SEL1.OUT1 runs, programs
-the FeFET and leaves every selector at rest (verified), the level at the gate and the pulse count follow the
-SER-divider model exactly, SER 50 Ohm on the high_z gate is blocked, three-level and duration-bounded trains, the ALWG
-waveform, and the ATV-19 fallback (``SPST?`` stuck: ``SPP``)."""
+"""``spgu.pulse_train`` and ``spgu.alwg_sequence`` through ``B1500Service`` and the real kind: the 4 V x 1 us x 1000
+train on ``fefet_lab`` through SEL1.OUT1 (SER-divider level and count exact, selector at rest), SER 50 Ohm on the
+high_z gate blocked, three-level and duration-bounded trains, ALWG, and the ``SPP`` fallback when ``SPST?`` sticks."""
 
 from __future__ import annotations
 
@@ -50,17 +47,17 @@ def fefet_p(world: World) -> float:
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
-def test_card_example_is_the_blueprint_summary_and_needs_confirmation(recipe_id: str, world: World) -> None:
+def test_card_example_has_the_pulse_summary_and_needs_confirmation(recipe_id: str, world: World) -> None:
     world.use_scenario(SCENARIO)
     validation = world.service().validate_plan(**PULSE_TRAIN)
     assert validation.tier == "needs_confirmation"
     assert sorted(validation.confirm_reasons) == ["unverified_pin_map", "unverified_topology"]
-    assert validation.summary == EXAMPLE_SUMMARY  # blueprint v2 2.9 pulse form, residual of the high_z gate
+    assert validation.summary == EXAMPLE_SUMMARY  # the pulse form, residual of the high_z gate
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
 def test_four_volt_train_runs_through_the_selector_and_ends_at_rest(recipe_id: str, world: World) -> None:
-    """The WP9.3 AC: 4 V x 1 us x 1000 on fefet_lab runs, selector at rest (verified)."""
+    """4 V x 1 us x 1000 on fefet_lab runs, selector at rest (verified)."""
     world.use_scenario(SCENARIO)  # the FeFET starts erased (p_init -1)
     validation, result = confirmed(world, PULSE_TRAIN)
     assert result.ok and result.outcome == "completed", result.message
@@ -84,7 +81,7 @@ def test_four_volt_train_runs_through_the_selector_and_ends_at_rest(recipe_id: s
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
 @pytest.mark.sim_truth("spgu.pulse_train")
 def test_level_count_and_timing_follow_the_ser_model_exactly(recipe_id: str, tmp_path: Path) -> None:
-    """Blueprint v2 4.2 SPGU target on the real kind: the open gate sees V_set (SER + 50) / SER, the output lasts
+    """The SPGU output target on the real kind: the open gate sees V_set (SER + 50) / SER, the output lasts
     count x period exactly, the FeFET switches, the selector port is back at rest."""
     plan = compile_plan(tmp_path / "plan", SCENARIO, PULSE_TRAIN)
     h = pulse_harness(tmp_path / "state", SCENARIO)
@@ -103,7 +100,7 @@ def test_level_count_and_timing_follow_the_ser_model_exactly(recipe_id: str, tmp
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
 def test_ser_50_ohm_on_the_high_z_gate_is_blocked(recipe_id: str, world: World) -> None:
-    """The WP9.3 AC: SER 50 Ohm on a high_z gate doubles the level at the open gate -> blocked (R-SPGU-01)."""
+    """SER 50 Ohm on a high_z gate doubles the level at the open gate -> blocked (R-SPGU-01)."""
     world.use_scenario(SCENARIO)
     validation = world.service().validate_plan(**PULSE_TRAIN, params={"load_ohm": 50.0})
     assert validation.tier == "blocked"
@@ -173,7 +170,7 @@ def test_alwg_sequences_and_levels_are_exact(recipe_id: str, tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
-def test_atv19_fallback_sends_spp_and_the_cleanup_verifies(recipe_id: str, tmp_path: Path) -> None:
+def test_fallback_sends_spp_and_the_cleanup_verifies(recipe_id: str, tmp_path: Path) -> None:
     """``SPST?`` stays 1 after the count (fault ``spgu_no_stop`` ignoring the first ``SPP``): the burst block polls the
     planned time plus the margin, sends ``SPP`` (ignored), the run fails because the output is still active, and the
     cleanup's ``SPP`` stops it (``SPST?`` 0 verified). The completed fallback path is ``tests/unit``."""
@@ -186,7 +183,7 @@ def test_atv19_fallback_sends_spp_and_the_cleanup_verifies(recipe_id: str, tmp_p
     with pytest.raises(DriverError, match="did not stop"), h.transaction(envelope=plan.envelope, intent="t") as tx:
         SpguPulseKind().acquire(tx, plan)
     assert tx.cleanup is not None and tx.cleanup.verified == "sim_state" and not h.sim.instrument.spgu_output_active()
-    marks = [e.data["label"] for e in h.events() if e.ev == "checkpoint" and e.data and "ATV-19" in str(e.data)]
+    marks = [e.data["label"] for e in h.events() if e.ev == "checkpoint" and e.data and "SPST? still 1" in str(e.data)]
     assert marks and "SPP" in marks[0]
     assert [r.mnemonic for r in h.log if r.outcome == "ok"].count("SPP") == 2  # the fallback, then the cleanup's
 

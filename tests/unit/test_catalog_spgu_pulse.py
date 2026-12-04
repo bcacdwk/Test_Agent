@@ -1,6 +1,6 @@
-"""Kind ``spgu_pulse``, mode ``route_only`` (``catalog/kinds/spgu_pulse.py``; WP9.2): the compiled selector check
-(steps, one route per phase, allowed routes, the FLEX preview of its writes, estimate), its refusals, and the
-card-lint hook for the routes the kind sets by itself."""
+"""Kind ``spgu_pulse``, mode ``route_only`` (``catalog/kinds/spgu_pulse.py``): the compiled selector check (steps,
+one route per phase, allowed routes, the FLEX preview of its writes, estimate), its refusals, and the card-lint hook
+for the routes the kind sets by itself."""
 
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ def params(**values: Any) -> dict[str, Quantity]:
 
 def test_the_kind_is_registered_on_both_backends() -> None:
     assert isinstance(default_kinds()["spgu_pulse"], SpguPulseKind)
-    assert KIND.implemented_on == frozenset({"sim", "visa"})
     assert REGISTRY.get("system.selector_check").status in VALIDATED
     assert REGISTRY.runnable("system.selector_check", "visa")
 
@@ -86,7 +85,7 @@ def test_absent_selectors_are_skipped_and_none_left_is_a_compile_error() -> None
 
 
 @pytest.mark.parametrize(("change", "message"), [
-    ({"mode": "free_run"}, "mode must be one of"),  # pg and alwg exist since WP9.3
+    ({"mode": "free_run"}, "mode must be one of"),
     ({"pgu_open": "yes"}, "pgu_open must be a bool"),
     ({"dwell_s": 61.0}, "dwell_s must be"),
 ])
@@ -103,10 +102,6 @@ def test_a_route_only_recipe_has_no_roles() -> None:
 
 def test_checkpoints_and_card_routes() -> None:
     plan = KIND.compile(RECIPE, params(), BINDING, STATION)
-
-    class Plan:
-        program = plan.program
-
-    assert KIND.checkpoint_total(Plan()) == 14  # type: ignore[arg-type]
+    assert plan.estimate.checkpoints == 14
     assert recipe_routes(RECIPE) == set()  # no role: no route from a resource
     assert recipe_routes(RECIPE, KIND) == {"selector_16440a:smu", "selector_16440a:pgu", "selector_16440a:pgu_open"}

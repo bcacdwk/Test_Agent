@@ -1,53 +1,22 @@
-"""Pulse modes of kind ``spgu_pulse`` (blueprint v2 2.7, WP9.3): HV-SPGU pulse trains (``pg``: 2-/3-level pulses
-bounded by a count or a duration) and arbitrary linear waveforms (``alwg``), through the 16440A selector when a role's
-terminal hangs on one, optionally with SMU spot readings while the train runs (charge pumping).
+"""Pulse modes of kind ``spgu_pulse``: HV-SPGU pulse trains (``pg``: 2-/3-level pulses bounded by a count or a duration)
+and arbitrary linear waveforms (``alwg``), through the 16440A selector when a terminal hangs on one, optionally with SMU
+spot readings while the train runs (charge pumping). ``compile_train`` makes one output per grid point (base levels
+outer, frequencies inner).
 
-**Roles.** At least one ``pgu`` role (an HV-SPGU channel, e.g. ``101``, or a selector output ``SEL1.OUT1`` whose PGU
-input carries one); optional SMU roles ``bias_v``/``ground``/``measure_only`` (compiled by ``smu_spot``: levels,
-compliances, ``integration``, ``samples``, ranging), of which at least one measures: they read during the train.
+Roles: at least one ``pgu`` role (an HV-SPGU channel or a selector output whose PGU input carries one); optional SMU
+roles ``bias_v``/``ground``/``measure_only`` compiled by ``smu_spot``, at least one measuring: they read during the
+train. pgu settings: ``load_ohm`` (the ``SER`` load, R-SPGU-01); ``pg``: ``base`` (a list on one role steps it),
+``peak`` or ``amplitude``, ``width`` or ``duty``, ``delay``, ``lead`` (default 20 ns), ``trail``, ``three_level`` with
+``peak2``, ``width2``/``duty2``, ``base2``, ``delay2`` (the sum of two sources, PG p146 (2-58)); ``alwg``: ``levels``
+and ``times`` (ramps), ``initial``. Parameters: ``period`` or ``frequency`` (a list steps it; 10 ns period grid),
+``count`` or ``duration`` (every output is bounded; free run cannot be expressed), ``repeat``, ``settle`` (the wait
+after ``SRP`` before a read).
 
-**pgu role settings** (``$param`` references allowed; V, s, Ohm):
-
-- both modes: ``load_ohm`` (the ``SER`` load the output level is adjusted to; required: R-SPGU-01);
-- ``pg``: ``base`` (default 0; a ``float_list`` on one pgu role steps the base level: base-level charge pumping),
-  ``peak`` or ``amplitude`` (peak = base + amplitude, kept when the base steps), ``width`` or ``duty`` (width = duty x
-  period on the 10 ns grid, kept when the frequency steps), ``delay`` (default 0), ``lead`` (default 20 ns) and
-  ``trail`` (default = ``lead``); ``three_level`` (bool, default false) adds pulse source 2 with ``peak2``, ``width2``
-  (or ``duty2``), ``base2`` (default 0) and ``delay2`` (default 0): the channel outputs the sum of both sources (PG
-  p146 (2-58));
-- ``alwg``: ``levels`` and ``times`` (``float_list``s of equal length: the vectors, each a linear ramp over its time
-  to its level) and ``initial`` (the pattern's initial level, default 0); one pattern per channel, all patterns
-  equally long (the channels run one shared sequence).
-
-**Recipe parameters read by name:** ``period`` (s) or ``frequency`` (Hz, a ``float_list`` steps it; rounded to the
-10 ns period resolution; PG); ``count`` (pulses, ALWG: sequences) or ``duration`` (s) bounds every output (free run
-cannot be expressed): the one the enum parameter ``bound`` names, else the only one the recipe declares;
-``repeat`` (ALWG pattern cycles per sequence, default 1); ``settle`` (s, the wait after ``SRP`` before a read; default
-10 ms). With SMU roles every output must last at least ``settle + 2 x samples x read time + 50 ms``.
-
-**Points.** One output per grid point, base levels outer and frequencies inner (one point without lists). Each point
-is one ``SpguPulseProgram``/``AlwgProgram`` (``models/spgu.py``) in ``plan.program["spgu_programs"]`` (R-PULSE-01 checks
-each against ``SPGU_SPEC.program_problems``); their per-channel guard trains form the ``SourcePlan``
-(``plan.program["sources"]``: identical trains merged with ``repeat``), from which ``models.sources.pulse_envelope``
-gives each pgu channel's pulse envelope (open-load level at the DUT, width span, duty, pulses and on-time per start,
-short-circuit current) and R-PULSE-02/-03, R-SPGU-01 and the summary read the levels and totals.
-
-**Routes.** Every role bound through a switch (``blocks.route_steps``: a pgu role through a selector takes ``pgu``)
-is routed in phase ``pulse`` before the output switches go on and returned to its rest state in phase ``rest`` at the
-end (both through ``Transaction.apply_routes``: guarded, settle time, read-back); the cleanup returns and verifies
-every declared switch whatever happens.
-
-**Acquire.** ``SPST?`` must read 0 (no output left running); phase ``pulse``; ``FMT``/``TSC 0``/``AAD``/``AIT`` of the
-SMU read, ``CN`` of every SMU and SPGU channel, ``ERRX?`` drain, on hardware the ``LOP?`` positive control of the
-SMUs, the SMU levels, ``MM 1``/``CMM``/``RI``, ``ERRX?`` drain; then per point ``blocks.spgu_burst`` (setup,
-``SPUPD``, ``SRP``; with SMU roles: ``settle``, then ``samples`` spot reads, and the train must still run afterwards;
-``SPST?`` polls to the end with abort checks and a checkpoint every ``WAIT_SEGMENT_S`` of waiting; the ATV-19 fallback
-``SPP``); finally phase ``rest``. ``kind_result``: mode, points, pulses planned, output time planned and waited,
-``SPP`` fallbacks.
-
-**Table** (with SMU roles only): one row per spot reading: ``step``, ``freq_hz`` (the pulse frequency: 1/period; ALWG:
-1/sequence period), ``<pgu role>_V`` (the programmed base level; ALWG: the initial level; no status: a source value),
-the SMU roles' measured ``<role>_<I|V>`` + status and their constant source columns.
+Acquire: ``SPST?`` must read 0; phase ``pulse``; the SMU read's ``FMT``/``TSC 0``/``AAD``/``AIT``, ``CN`` of every SMU
+and SPGU channel, ``ERRX?`` gate, ``LOP?`` positive control of the SMUs (hardware), the SMU levels and read setup,
+``ERRX?`` gate; per point ``blocks.spgu_burst`` (with the reads during the train, a checkpoint every
+``WAIT_SEGMENT_S``); phase ``rest``. Table (SMU roles only): one row per reading: ``step``, ``freq_hz``,
+``<pgu role>_V`` (the programmed base or initial level), the SMU roles' measured columns and constant source columns.
 """
 
 from __future__ import annotations
@@ -61,16 +30,25 @@ from pydantic import Field, ValidationError
 from b1500_test_agent.catalog.blocks import (
     RouteStep,
     apply_routes,
-    drain_or_raise,
     route_lines,
     route_steps,
     set_levels,
     spgu_burst,
     spgu_poll_s,
 )
-from b1500_test_agent.catalog.kinds._smu_common import SETUP_OVERHEAD_S, bias_command
+from b1500_test_agent.catalog.kinds._smu_common import SETUP_OVERHEAD_S, bias_command, drain_or_raise
 from b1500_test_agent.catalog.kinds.smu_spot import SPOT_FUNCTIONS, SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    finite_number,
+    integer,
+    load_program,
+    param_value,
+    setting_value,
+)
+from b1500_test_agent.catalog.waveforms import merge_trains
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, B1500Driver, RawBlock
 from b1500_test_agent.driver.errors import DriverError
@@ -173,30 +151,11 @@ class TrainProgram(StrictModel):
 
 
 def stored_program(plan: PlanRecord) -> tuple[TrainProgram, list[SpguProgram]]:
-    """The ``TrainProgram`` and the SPGU programs stored in ``plan.program``.
-
-    Raises:
-        CompileError: If the stored program is not a pulse-mode program of this kind.
-    """
-    data = {k: v for k, v in plan.program.items() if k not in (SPGU_PROGRAMS_KEY, SOURCE_PLAN_KEY)}
-    try:
-        return TrainProgram.model_validate(data), spgu_programs(plan.program)
-    except ValidationError as exc:
-        raise CompileError(f"plan {plan.plan_id} has no valid spgu_pulse pulse program: {exc}") from None
+    """The ``TrainProgram`` and the SPGU programs stored in ``plan.program``."""
+    return load_program(plan, TrainProgram, "spgu_pulse pulse"), spgu_programs(plan.program)
 
 
 # -- compile ---------------------------------------------------------------------------------------------------------
-
-
-def _value(params: dict[str, Quantity], name: str) -> object:
-    quantity = params.get(name)
-    return None if quantity is None else quantity.value
-
-
-def _real(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
 
 
 def _reals(value: object, what: str) -> list[float]:
@@ -204,18 +163,13 @@ def _reals(value: object, what: str) -> list[float]:
     if isinstance(value, list):
         if not value:
             raise CompileError(f"{what} must not be an empty list")
-        return [_real(v, f"{what}[{i}]") for i, v in enumerate(value)]
-    return [_real(value, what)]
-
-
-def _setting(role: str, spec: RoleSpec, params: dict[str, Quantity], key: str, default: object = None) -> object:
-    """Setting ``key`` of pgu role ``role`` (``$param`` resolved; ``default`` when absent)."""
-    return setting_value(spec, key, params, default)
+        return [finite_number(v, f"{what}[{i}]") for i, v in enumerate(value)]
+    return [finite_number(value, what)]
 
 
 def _one_of(role: str, spec: RoleSpec, params: dict[str, Quantity], first: str, second: str) -> tuple[str, object]:
     """Exactly one of two alternative settings (e.g. ``peak``/``amplitude``)."""
-    a, b = _setting(role, spec, params, first), _setting(role, spec, params, second)
+    a, b = setting_value(spec, first, params), setting_value(spec, second, params)
     if (a is None) == (b is None):
         raise CompileError(f"role {role}: give exactly one of the settings {first} and {second}")
     return (first, a) if a is not None else (second, b)
@@ -224,8 +178,8 @@ def _one_of(role: str, spec: RoleSpec, params: dict[str, Quantity], first: str, 
 def _bound(params: dict[str, Quantity]) -> tuple[int | None, float | None]:
     """``count`` or ``duration``: the one named by the enum parameter ``bound`` when the recipe declares it, else the
     one the recipe declares (exactly one; free run cannot be expressed)."""
-    chosen = _value(params, BOUND_PARAM)
-    count, duration = _value(params, COUNT_PARAM), _value(params, DURATION_PARAM)
+    chosen = param_value(params, BOUND_PARAM)
+    count, duration = param_value(params, COUNT_PARAM), param_value(params, DURATION_PARAM)
     if chosen is not None:
         if chosen not in (COUNT_PARAM, DURATION_PARAM):
             raise CompileError(f"{BOUND_PARAM} must be {COUNT_PARAM} or {DURATION_PARAM}, got {chosen!r}")
@@ -234,15 +188,11 @@ def _bound(params: dict[str, Quantity]) -> tuple[int | None, float | None]:
         raise CompileError(f"give exactly one of the parameters {COUNT_PARAM} and {DURATION_PARAM}: every SPGU output "
                            "is bounded (free run is never used)")
     if count is not None:
-        if isinstance(count, float) and count.is_integer():
-            count = int(count)
-        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-            raise CompileError(f"{COUNT_PARAM} must be a positive integer, got {count!r}")
-        return count, None
-    return None, _real(duration, DURATION_PARAM)
+        return integer(count, COUNT_PARAM, 1), None
+    return None, finite_number(duration, DURATION_PARAM)
 
 
-def _on_grid(value: float, step: float = SPGU_SPEC.period_resolution_s) -> float:
+def _snap(value: float, step: float = SPGU_SPEC.period_resolution_s) -> float:
     """``value`` rounded to a multiple of ``step`` (the SPGU's 10 ns period and duration resolution)."""
     return round(round(value / step) * step, 12)
 
@@ -250,15 +200,15 @@ def _on_grid(value: float, step: float = SPGU_SPEC.period_resolution_s) -> float
 def _periods(params: dict[str, Quantity]) -> list[float]:
     """The pulse periods: ``period`` as given, or ``1/frequency`` rounded to the 10 ns period resolution (the table
     records the frequency actually output, 1/period)."""
-    period, frequency = _value(params, PERIOD_PARAM), _value(params, FREQUENCY_PARAM)
+    period, frequency = param_value(params, PERIOD_PARAM), param_value(params, FREQUENCY_PARAM)
     if (period is None) == (frequency is None):
         raise CompileError(f"give exactly one of the parameters {PERIOD_PARAM} (s) and {FREQUENCY_PARAM} (Hz)")
     if period is not None:
-        return [_real(period, PERIOD_PARAM)]
+        return [finite_number(period, PERIOD_PARAM)]
     values = _reals(frequency, FREQUENCY_PARAM)
     if any(f <= 0 for f in values):
         raise CompileError(f"{FREQUENCY_PARAM} must be positive, got {values}")
-    return [_on_grid(1.0 / f) for f in values]
+    return [_snap(1.0 / f) for f in values]
 
 
 def _pg_channels(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quantity],
@@ -267,31 +217,31 @@ def _pg_channels(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quantit
     for role, (spec, channel) in pgu.items():
         base = bases[role]
         key, level = _one_of(role, spec, params, "peak", "amplitude")
-        peak = _real(level, f"{role}.{key}") + (base if key == "amplitude" else 0.0)
+        peak = finite_number(level, f"{role}.{key}") + (base if key == "amplitude" else 0.0)
         key, timing = _one_of(role, spec, params, "width", "duty")
-        width = _real(timing, f"{role}.{key}")
-        width = _on_grid(width * period) if key == "duty" else width
-        lead = _real(_setting(role, spec, params, "lead", DEFAULT_LEAD_S), f"{role}.lead")
-        trail = _setting(role, spec, params, "trail")
-        sources = {1: SpguSource(delay_s=_real(_setting(role, spec, params, "delay", 0.0), f"{role}.delay"),
+        width = finite_number(timing, f"{role}.{key}")
+        width = _snap(width * period) if key == "duty" else width
+        lead = finite_number(setting_value(spec, "lead", params, DEFAULT_LEAD_S), f"{role}.lead")
+        trail = setting_value(spec, "trail", params)
+        sources = {1: SpguSource(delay_s=finite_number(setting_value(spec, "delay", params, 0.0), f"{role}.delay"),
                                  width_s=_round_time(width), lead_s=lead,
-                                 trail_s=None if trail is None else _real(trail, f"{role}.trail"),
+                                 trail_s=None if trail is None else finite_number(trail, f"{role}.trail"),
                                  base_v=round(base, 9), peak_v=round(peak, 9))}
         levels: Literal["two_level", "three_level"] = "two_level"
-        three = _setting(role, spec, params, "three_level", False)
+        three = setting_value(spec, "three_level", params, False)
         if not isinstance(three, bool):
             raise CompileError(f"role {role}: three_level must be a bool, got {three!r}")
         if three:
             key, timing = _one_of(role, spec, params, "width2", "duty2")
-            width2 = _real(timing, f"{role}.{key}")
-            width2 = _on_grid(width2 * period) if key == "duty2" else width2
-            sources[2] = SpguSource(delay_s=_real(_setting(role, spec, params, "delay2", 0.0), f"{role}.delay2"),
+            width2 = finite_number(timing, f"{role}.{key}")
+            width2 = _snap(width2 * period) if key == "duty2" else width2
+            sources[2] = SpguSource(delay_s=finite_number(setting_value(spec, "delay2", params, 0.0), f"{role}.delay2"),
                                     width_s=_round_time(width2), lead_s=lead,
-                                    trail_s=None if trail is None else _real(trail, f"{role}.trail"),
-                                    base_v=_real(_setting(role, spec, params, "base2", 0.0), f"{role}.base2"),
-                                    peak_v=_real(_setting(role, spec, params, "peak2"), f"{role}.peak2"))
+                                    trail_s=None if trail is None else finite_number(trail, f"{role}.trail"),
+                                    base_v=finite_number(setting_value(spec, "base2", params, 0.0), f"{role}.base2"),
+                                    peak_v=finite_number(setting_value(spec, "peak2", params), f"{role}.peak2"))
             levels = "three_level"
-        load = _real(_setting(role, spec, params, "load_ohm"), f"{role}.load_ohm")
+        load = finite_number(setting_value(spec, "load_ohm", params), f"{role}.load_ohm")
         channels[channel] = SpguChannel(load_ohm=load, levels=levels, sources=sources)
     return channels
 
@@ -305,38 +255,26 @@ def _alwg_program(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quanti
                   duration: float | None) -> AlwgProgram:
     channels: dict[int, AlwgChannel] = {}
     for role, (spec, channel) in pgu.items():
-        levels = _reals(_setting(role, spec, params, "levels"), f"{role}.levels")
-        times = _reals(_setting(role, spec, params, "times"), f"{role}.times")
+        levels = _reals(setting_value(spec, "levels", params), f"{role}.levels")
+        times = _reals(setting_value(spec, "times", params), f"{role}.times")
         if len(levels) != len(times):
             raise CompileError(f"role {role}: {len(levels)} levels but {len(times)} times (one time per vector)")
-        initial = _real(_setting(role, spec, params, "initial", 0.0), f"{role}.initial")
+        initial = finite_number(setting_value(spec, "initial", params, 0.0), f"{role}.initial")
         pattern = AlwgPattern(initial_v=initial, vectors=[AlwgVector(dt_s=_round_time(t), v=v)
                                                           for t, v in zip(times, levels, strict=True)])
-        load = _real(_setting(role, spec, params, "load_ohm"), f"{role}.load_ohm")
+        load = finite_number(setting_value(spec, "load_ohm", params), f"{role}.load_ohm")
         channels[channel] = AlwgChannel(load_ohm=load, patterns=[pattern])
-    repeat = _value(params, REPEAT_PARAM)
-    repeat = 1 if repeat is None else repeat
-    if isinstance(repeat, float) and repeat.is_integer():
-        repeat = int(repeat)
-    if isinstance(repeat, bool) or not isinstance(repeat, int) or repeat < 1:
-        raise CompileError(f"{REPEAT_PARAM} must be a positive integer, got {repeat!r}")
+    repeat = integer(param_value(params, REPEAT_PARAM, 1), REPEAT_PARAM, 1)
     return AlwgProgram(count=count, duration_s=duration, sequence=[(1, repeat)], channels=channels)
 
 
 def _merge_trains(programs: list[SpguProgram]) -> dict[int, list[PulseTrain]]:
-    """Every program's guard train per channel; identical trains merged into one with ``repeat`` = occurrences."""
-    found: dict[int, list[tuple[PulseTrain, int]]] = {}
+    """Every program's guard train per channel, equal trains merged (``repeat`` = occurrences)."""
+    found: dict[int, list[PulseTrain]] = {}
     for program in programs:
         for ch, trains in program.trains().items():
-            for train in trains:
-                entries = found.setdefault(ch, [])
-                for index, (known, times) in enumerate(entries):
-                    if known == train:
-                        entries[index] = (known, times + 1)
-                        break
-                else:
-                    entries.append((train, 1))
-    return {ch: [t.model_copy(update={"repeat": times}) for t, times in entries] for ch, entries in found.items()}
+            found.setdefault(ch, []).extend(trains)
+    return {ch: merge_trains(trains) for ch, trains in found.items()}
 
 
 def _bases(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quantity]) -> tuple[dict[str, float], str | None,
@@ -345,13 +283,13 @@ def _bases(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quantity]) ->
     constant: dict[str, float] = {}
     listed: tuple[str, list[float]] | None = None
     for role, (spec, _) in pgu.items():
-        raw = _setting(role, spec, params, "base", 0.0)
+        raw = setting_value(spec, "base", params, 0.0)
         if isinstance(raw, list):
             if listed is not None:
                 raise CompileError(f"at most one pgu role steps its base level; {listed[0]} and {role} give lists")
             listed = (role, _reals(raw, f"{role}.base"))
         else:
-            constant[role] = _real(raw, f"{role}.base")
+            constant[role] = finite_number(raw, f"{role}.base")
     if listed is None:
         return constant, None, [0.0]
     return constant, listed[0], listed[1]
@@ -359,7 +297,10 @@ def _bases(pgu: dict[str, tuple[RoleSpec, int]], params: dict[str, Quantity]) ->
 
 def compile_train(kind_id: str, mode: str, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                   station: StationProfile) -> CompiledKindPlan:
-    """Envelope, estimate, FLEX preview, program and routes of a pulse-mode plan (module docstring).
+    """Envelope, estimate, FLEX preview, program and routes of a pulse-mode plan: per grid point one
+    ``SpguPulseProgram``/``AlwgProgram`` in ``program["spgu_programs"]`` (R-PULSE-01 checks each), whose guard trains
+    form the ``SourcePlan`` from which ``pulse_envelope`` gives each pgu channel's envelope; every role through a switch
+    routed in phase ``pulse`` before ``CN`` and back to rest in phase ``rest``.
 
     Raises:
         CompileError: For requests the kind cannot express (missing or conflicting settings, an output too short for
@@ -397,7 +338,7 @@ def compile_train(kind_id: str, mode: str, recipe: Recipe, params: dict[str, Qua
                     programs.append(program)
         else:
             for name in (FREQUENCY_PARAM, PERIOD_PARAM):
-                if _value(params, name) is not None:
+                if param_value(params, name) is not None:
                     raise CompileError(f"{kind_id} alwg: the waveform sets its own timing; no parameter {name}")
             alwg = _alwg_program(pgu, params, count, duration)
             levels = {role: alwg.channels[ch].patterns[0].initial_v for role, (_, ch) in pgu.items()}
@@ -416,8 +357,8 @@ def compile_train(kind_id: str, mode: str, recipe: Recipe, params: dict[str, Qua
         channels.update(compiled.envelope.channels)
         if compiled.program:
             spot = SpotProgram.model_validate(compiled.program)
-    settle = _value(params, SETTLE_PARAM)
-    settle_s = DEFAULT_SETTLE_S if settle is None else _real(settle, SETTLE_PARAM)
+    settle = param_value(params, SETTLE_PARAM)
+    settle_s = DEFAULT_SETTLE_S if settle is None else finite_number(settle, SETTLE_PARAM)
     if settle_s < 0:
         raise CompileError(f"{SETTLE_PARAM} must not be negative, got {settle_s}")
     if spot is not None:
@@ -437,13 +378,13 @@ def compile_train(kind_id: str, mode: str, recipe: Recipe, params: dict[str, Qua
     chunks = [max(1, math.ceil(programs[p.program].output_time_s() / WAIT_SEGMENT_S)) for p in points]
     program = TrainProgram(mode=mode, pgu={role: ch for role, (_, ch) in pgu.items()}, points=points, spot=spot,
                            settle_s=settle_s, routes=steps, rest=rest, chunks=chunks)
-    stored: dict[str, Any] = program.model_dump(mode="json")
-    stored[SPGU_PROGRAMS_KEY] = [p.model_dump(mode="json") for p in programs]
-    stored[SOURCE_PLAN_KEY] = SourcePlan(pulses=trains).model_dump(mode="json")
+    data: dict[str, Any] = program.model_dump(mode="json")
+    data[SPGU_PROGRAMS_KEY] = [p.model_dump(mode="json") for p in programs]
+    data[SOURCE_PLAN_KEY] = SourcePlan(pulses=trains).model_dump(mode="json")
     phases = {"pulse": [s.route for s in steps], "rest": [s.route for s in rest]} if steps else {}
     return CompiledKindPlan(
         envelope=CompiledEnvelope(channels=channels, routes=frozenset(s.route for s in steps)),
-        estimate=_estimate(program, programs), flex_preview=_preview(program, programs), program=stored,
+        estimate=_estimate(program, programs), flex_preview=_preview(program, programs), program=data,
         routes_by_phase=phases)
 
 
@@ -466,7 +407,8 @@ def _estimate(program: TrainProgram, programs: list[SpguProgram]) -> Estimate:
         output = programs[point.program].output_time_s()
         duration += CONFIGURE_OVERHEAD_S + output + spgu_poll_s(output)
         segment = max(segment, min(output, WAIT_SEGMENT_S) + CONFIGURE_OVERHEAD_S + spgu_poll_s(output))
-    return Estimate(points=program.rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6))
+    return Estimate(points=program.rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6),
+                    checkpoints=sum(program.chunks))
 
 
 def _preview(program: TrainProgram, programs: list[SpguProgram]) -> list[str]:
@@ -502,8 +444,6 @@ def _preview(program: TrainProgram, programs: list[SpguProgram]) -> list[str]:
 def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
     """Execute a pulse-mode plan (module docstring); every output, level and route passes the guard."""
     program, programs = stored_program(plan)
-    if len(programs) <= max(p.program for p in program.points):
-        raise CompileError(f"plan {plan.plan_id}: a point names an SPGU program the plan does not store")
     driver = tx.driver
     if driver.pulse_output_active():
         raise DriverError("an SPGU output is already running (SPST? 1); run safe_shutdown first")
@@ -560,7 +500,7 @@ def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         "waited_s": round(waited, 6), "spp_fallbacks": fallbacks, "readings": len(blocks),
     }
     message = (f"{len(program.points)} SPGU output(s) ran to their end" if not fallbacks else
-               f"{len(program.points)} SPGU output(s); {fallbacks} stopped by SPP after SPST? stayed 1 (ATV-19)")
+               f"{len(program.points)} SPGU output(s); {fallbacks} stopped by SPP after SPST? stayed 1")
     return RawAcquisition(blocks=blocks, kind_result=result_facts, message=message)
 
 

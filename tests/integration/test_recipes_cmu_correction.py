@@ -1,16 +1,6 @@
-"""The MFCMU correction recipes on the simulator (blueprint v2 10.4 row 8.2 AC, per-recipe AC; WP8.2).
-
-``cmu.phase_compensation``, ``cmu.correction_open``, ``cmu.correction_short`` and ``cmu.correction_load`` (kind
-``cmu_correction``) run through ``B1500Service`` on the scenario ``capacitor_100p`` (100 pF behind the fixture: open
-0.3 pF || 1 GOhm, short 0.5 Ohm + 50 nH, 1 deg/MHz phase error until phase compensation; blueprint v2 4.2): every one
-is ``needs_confirmation (physical_setup)`` with the probe-state prompt, runs when confirmed with its summary, and
-writes its record to the correction store. Fidelity (4.2): uncorrected the 100 pF reads about +0.3 pF; after phase +
-open + short it reads 100 pF within 0.1 %. The correction gate R-CORR-01 is exercised end to end with the capacitance
-recipe ``cmu.spot`` (kind ``cmu_measure``, WP8.3; it replaced the WP8.2 test stub): missing, stale, uncovered and
-other-pin-map corrections block at validation with the card as next step, and a ``cmu_correction_lost`` fault blocks
-before execution with zero source commands. These tests set the recipes' ``status: sim_validated``. Each data
-correction reads its data back (``CORRDT?``, WP8.6): the fixture's open and short parasitics, the load standard.
-"""
+"""The MFCMU correction recipes (kind ``cmu_correction``) on ``capacitor_100p``: each needs confirmation with the
+probe-state prompt and stores its record (read back with ``CORRDT?``); uncorrected 100 pF reads about +0.3 pF,
+corrected within 0.1 %; R-CORR-01 end to end with ``cmu.spot``; a ``cmu_correction_lost`` fault blocks."""
 
 from __future__ import annotations
 
@@ -22,6 +12,7 @@ import yaml
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.archive.corrections import CorrectionStore
+from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.driver.b1500 import B1500Driver, CmuSignal
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.models.results import PlanValidation
@@ -159,7 +150,7 @@ def test_correction_recipe_needs_the_physical_setup_and_writes_its_record(recipe
         assert record.freqs_hz == [] and facts["after_phase"] is True
     else:
         assert len(record.freqs_hz) == 23 and record.corr_state[kind] is True and facts["setup"] == "rewritten"
-        # CORRDT? read-back (WP8.6): the fixture's open 0.3 pF, short 0.5 Ohm + 50 nH, the 100 Ohm load (medians over
+        # CORRDT? read-back: the fixture's open 0.3 pF, short 0.5 Ohm + 50 nH, the 100 Ohm load (medians over
         # the 23 frequencies, uncompensated phase: a few % on the short)
         expected = {"open": {"open_cp_f": (0.3e-12, 0.02)}, "load": {"load_rs_ohm": (100.0, 0.01)},
                     "short": {"short_rs_ohm": (0.5, 0.05), "short_ls_h": (50e-9, 0.05)}}[kind]
@@ -172,7 +163,7 @@ def test_corrections_need_no_dut_profile_and_bind_to_the_pin_maps_mfcmu_terminal
     for pin_map, high in (("moscap-cmu", "gate"), (PINS, "a")):
         plan = validate(svc, "cmu.correction_open", pin_map)
         assert plan.tier == "needs_confirmation", plan.message
-        record = svc.executor.load_plan(plan.plan_id)  # type: ignore[arg-type]
+        record = PlanStore(svc.config.get().paths.state_dir).load(plan.plan_id or "")
         assert record.binding.roles["high"].terminal == high and record.binding.roles["high"].cmu_side == "H"
         assert record.request.dut_profile is None
     resistor = validate(svc, "cmu.phase_compensation", "resistor-2t")

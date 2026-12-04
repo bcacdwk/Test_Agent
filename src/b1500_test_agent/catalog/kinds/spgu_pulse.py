@@ -1,43 +1,28 @@
-"""``spgu_pulse``: HV-SPGU pulse kind (blueprint v2 2.7): pulse trains and arbitrary linear waveforms on HV-SPGU
-channels, the 16440A selector routes around them, and optional SMU readings during a train. WP9.2 built its
-``route_only`` mode (the selector check, ``system.selector_check``); WP9.3 the pulse modes ``pg`` (2-/3-level pulses
-bounded by a count or a duration) and ``alwg`` (arbitrary linear waveform generator), with SMU spot readings during
-the train (charge pumping): ``catalog/kinds/spgu_train.py`` (recipes ``spgu.pulse_train``, ``spgu.alwg_sequence``,
-``mosfet.charge_pumping``).
+"""``spgu_pulse``: HV-SPGU pulse kind: the 16440A selector check (``route_only``) and the pulse modes ``pg`` and
+``alwg`` with optional SMU readings during the train (``spgu_train.py``). The single-choice enum parameter ``mode``
+selects the mode; any other value is a ``CompileError``.
 
-The recipe chooses the mode with its single-choice enum parameter ``mode`` (``SPGU_PULSE_MODES`` lists the modes this
-kind compiles; any other value is a ``CompileError``, so a recipe can only name an existing mode).
-
-**route_only** (no roles, no source: the compiled envelope has no channel, so the transaction's ``OutputGuard``
-refuses every source, ``CN`` included, and admits only the routes listed here or a switch's rest state). Every
-declared 16440A selector output (station ``switches`` of kind ``selector_16440a`` not recorded absent, in station
-order, outputs by ``ERSSP`` port) is stepped on its own, the others resting: SMU on, PGU on, PGU open (CH 1 only,
-ports 0 and 2, PG p154 (2-66); parameter ``pgu_open``), all open (when ``open`` is not the rest state), then back to
-its ``rest`` state. One phase per step (``check-NN`` in ``routes_by_phase``, one route each, so no output is driven
-by two inputs in a phase; R-ROUTE-01). Every step goes through ``Transaction.apply_routes``: guarded ``ERMOD 1`` +
-``ERSSP port,status``, the relay settle time, the ``ERSSP?`` read-back (a mismatch stops the run:
-``RouteNotVerified``), then the output is held ``dwell_s`` (the human at the station listens to the relays and sees
-the front-panel LEDs, bring-up stage L7) and a checkpoint is recorded. Before the first route ``LOP?`` must report
-every output switch off and, with an HV-SPGU installed, ``SPST?`` no active pulse output: a route-only check never
-connects a live source. The transaction's cleanup returns every declared output to rest and verifies it (blueprint
-v2 2.6 steps 5 and 8). The pre-execute rule R-ROUTE-01 has already read every declared port at rest. The FLEX
-preview lists the writes (``ERMOD 1``, ``ERSSP port,status`` per step), as every kind's preview does.
-
-No measurement data (``to_table`` returns ``None``); ``kind_result`` names the outputs checked, the states verified
-and the sequence; the audit holds each phase with its read-back (checkpoint ``routes``). Works without recorded
-selector inputs (nothing is sourced), which is how the human records the wiring at L7 (ATV-28).
-
-**pg / alwg**: see ``spgu_train`` (roles, settings, points, routes ``pulse``/``rest``, the guarded burst block
-``blocks.spgu_burst``, the table of the readings during the trains).
+**route_only** (no roles, no source: the envelope has no channel, so the ``OutputGuard`` refuses every source, ``CN``
+included, and admits only the routes listed here or a switch's rest state). Every declared 16440A selector output
+(station order, outputs by ``ERSSP`` port) steps on its own through SMU, PGU, PGU open (CH 1 only, ports 0 and 2, PG
+p154 (2-66); parameter ``pgu_open``), all open, then back to rest: one phase per step (``check-NN``, one route each;
+R-ROUTE-01). Each step goes through ``Transaction.apply_routes`` (guarded ``ERMOD 1`` + ``ERSSP``, settle time,
+``ERSSP?`` read-back: a mismatch stops the run), then holds ``dwell_s`` (the human at bring-up L7 hears the relays and
+sees the LEDs) and records a checkpoint. Before the first route ``LOP?`` must report every output switch off and,
+with an HV-SPGU, ``SPST?`` no active output: a route-only check never connects a live source. The cleanup returns
+every declared output to rest and verifies it. No data; ``kind_result`` names the outputs, the states verified and
+the sequence. It works without recorded selector inputs (nothing is sourced), which is how the human records the
+wiring at L7.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pandas as pd
 
 from b1500_test_agent.catalog.kinds._smu_common import apply_plan_settings
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.spgu_train import (
     PULSE_MODES,
     PULSE_ROUTE,
@@ -46,11 +31,10 @@ from b1500_test_agent.catalog.kinds.spgu_train import (
     stored_program,
     train_table,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, param_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.plan import ChannelBinding, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.routing import SELECTOR_KIND, SELECTOR_SETTLE_S, Route, SwitchSpec, SwitchState
@@ -65,7 +49,6 @@ DWELL_PARAM: Final = "dwell_s"
 
 ROUTE_ONLY: Final = "route_only"
 SPGU_PULSE_MODES: Final = (ROUTE_ONLY, *PULSE_MODES)
-"""Modes this kind compiles: ``route_only`` (WP9.2), ``pg`` and ``alwg`` (WP9.3)."""
 
 CHECK_ORDER: Final[tuple[SwitchState, ...]] = ("smu", "pgu", "pgu_open", "open")
 """The states a selector check steps an output through before it returns to rest."""
@@ -90,27 +73,19 @@ def check_sequence(switch: SwitchSpec, output: str, *, pgu_open: bool) -> list[S
     return [*states, switch.rest]
 
 
-def _value(params: dict[str, Quantity], name: str) -> object:
-    quantity = params.get(name)
-    return None if quantity is None else quantity.value
-
-
 def _has_spgu(station: StationProfile) -> bool:
     """True when the station lists an HV-SPGU (the check then reads ``SPST?`` first)."""
     return any(MODULE_TYPE_BY_MODEL.get(m.model) == "HVSPGU" for m in station.modules)
 
 
-class SpguPulseKind:
-    """HV-SPGU pulse kind: the ``route_only`` selector check and the ``pg``/``alwg`` pulse modes (module docstring)."""
+class SpguPulseKind(MeasurementKind):
+    """HV-SPGU pulse kind: the ``route_only`` selector check and the ``pg``/``alwg`` pulse modes."""
 
     kind_id = "spgu_pulse"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # -- compile ----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        mode = _value(params, MODE_PARAM)
+        mode = param_value(params, MODE_PARAM)
         if mode not in SPGU_PULSE_MODES:
             raise CompileError(f"{self.kind_id}: {MODE_PARAM} must be one of {list(SPGU_PULSE_MODES)}, got {mode!r}")
         if mode != ROUTE_ONLY:
@@ -122,8 +97,8 @@ class SpguPulseKind:
         if recipe.roles:
             raise CompileError(f"{self.kind_id} {ROUTE_ONLY}: no DUT roles (nothing is sourced); {recipe.id} declares "
                                f"{sorted(recipe.roles)}")
-        pgu_open = _value(params, PGU_OPEN_PARAM)
-        dwell = _value(params, DWELL_PARAM)
+        pgu_open = param_value(params, PGU_OPEN_PARAM)
+        dwell = param_value(params, DWELL_PARAM)
         if not isinstance(pgu_open, bool):
             raise CompileError(f"{PGU_OPEN_PARAM} must be a bool, got {pgu_open!r}")
         if isinstance(dwell, bool) or not isinstance(dwell, int | float) or not 0.0 <= dwell <= 60.0:
@@ -157,16 +132,9 @@ class SpguPulseKind:
         }
         return CompiledKindPlan(
             envelope=CompiledEnvelope(channels={}, routes=frozenset(allowed)),
-            estimate=Estimate(points=0, duration_s=len(steps) * segment, max_segment_s=segment),
+            estimate=Estimate(points=0, duration_s=len(steps) * segment, max_segment_s=segment,
+                              checkpoints=len(steps)),
             flex_preview=preview, program=program, routes_by_phase=phases)  # type: ignore[arg-type]
-
-    def checkpoint_total(self, plan: PlanRecord) -> int:
-        """One checkpoint per check step (route-only); one per ``WAIT_SEGMENT_S`` of output time and point (pulse
-        modes)."""
-        if plan.program.get("mode") in PULSE_MODES:
-            return sum(stored_program(plan)[0].chunks)
-        steps = plan.program.get("steps")
-        return len(steps) if isinstance(steps, list) else 0
 
     @staticmethod
     def switch_routes(recipe: Recipe) -> frozenset[str]:
@@ -176,31 +144,22 @@ class SpguPulseKind:
             return ROUTE_ONLY_ROUTES
         return frozenset({PULSE_ROUTE}) if any(r.function == "pgu" for r in recipe.roles.values()) else frozenset()
 
-    # -- acquire ----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         program = plan.program
         apply_plan_settings(tx, plan)
         if program.get("mode") in PULSE_MODES:
             return acquire_train(tx, plan)
-        if program.get("mode") != ROUTE_ONLY:
-            raise CompileError(f"plan {plan.plan_id} has no {self.kind_id} mode this kind runs")
-        steps = program.get("steps")
-        dwell = program.get("dwell_s")
-        if not isinstance(steps, list) or not steps or not isinstance(dwell, int | float):
-            raise CompileError(f"plan {plan.plan_id} has no {ROUTE_ONLY} steps")
+        steps: list[dict[str, Any]] = program["steps"]  # type: ignore[assignment]
+        dwell = float(program["dwell_s"])  # type: ignore[arg-type]
         self._require_outputs_off(tx, spgu=bool(program.get("spgu")))
         verified: list[str] = []
         for index, step in enumerate(steps):
-            assert isinstance(step, dict)
             route = Route.model_validate({"switch": step["switch"], "output": step["output"], "state": step["state"]})
             phase = str(step["phase"])
-            if plan.routes_by_phase.get(phase) != [route]:
-                raise CompileError(f"plan {plan.plan_id}: step {phase} is not the plan's route for that phase")
             states = tx.apply_routes([route], phase=phase)
             verified.append(f"{route.target}={states[route.target]}")
             if dwell:
-                tx.driver.host_wait(float(dwell))
+                tx.driver.host_wait(dwell)
             tx.checkpoint(index + 1, len(steps), "route")
         outputs = len({entry.split("=", 1)[0] for entry in verified})
         return RawAcquisition(kind_result={
@@ -210,11 +169,7 @@ class SpguPulseKind:
 
     @staticmethod
     def _require_outputs_off(tx: Transaction, *, spgu: bool) -> None:
-        """``LOP?`` all off and, with an SPGU, ``SPST?`` 0, before the first route (module docstring).
-
-        Raises:
-            DriverError: If an output switch is on or an SPGU output is active.
-        """
+        """``LOP?`` all off and, with an SPGU, ``SPST?`` 0, before the first route (``DriverError`` otherwise)."""
         on = {slot: out.state for slot, out in sorted(tx.driver.output_state().items()) if out.output_on}
         if on:
             raise DriverError(f"route-only check refused: output switches on in slots {on}; run safe_shutdown first")
@@ -223,12 +178,7 @@ class SpguPulseKind:
         tx.mark("outputs off before the selector check")
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:
-        """``None`` for the selector check and for pulse trains without SMU roles; else one row per SMU reading
-        during a train (``spgu_train``).
-
-        Raises:
-            ValueError: If the blocks are not whole points of the programmed readings.
-        """
+        """``None`` for the selector check and pulse trains without SMU roles; else the readings' rows."""
         if plan.program.get("mode") not in PULSE_MODES:
             return None
         program, _ = stored_program(plan)

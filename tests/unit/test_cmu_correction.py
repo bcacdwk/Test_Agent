@@ -1,8 +1,6 @@
-"""Unit tests of the MFCMU correction work package (WP8.2): the set-up queries ``CORRL?``/``DCORR?`` (parser, driver,
-simulator), the kind ``cmu_correction`` compile, the MFCMU side binding of correction roles (planner, R-PIN-01,
-R-DUT-01), the probe-state prompt of R-ALWAYS-01, R-CORR-01's next step, the correction store's ``discard`` and the
-executor wiring of ``catalog/corrections.py`` (reconciliation, records, device clear), and the ``station_status``
-freshness text."""
+"""The MFCMU correction set-up queries ``CORRL?``/``DCORR?`` (parser, driver, simulator), kind ``cmu_correction``,
+the MFCMU side binding of correction roles, R-ALWAYS-01's probe-state prompt, R-CORR-01's next step, the correction
+store and its executor wiring (``catalog/corrections.py``), and the ``station_status`` freshness text."""
 
 from __future__ import annotations
 
@@ -43,7 +41,7 @@ from b1500_test_agent.models.station import (
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_NEXT_STEP, correction_next_steps
 from b1500_test_agent.service.status import freshness_text
 from b1500_test_agent.transport.sim import SimTransport
-from tests.support import plans as v2
+from tests.support import plans
 from tests.support.cmu_correction import CAP, REGISTRY, plan
 from tests.support.plans import T0, dut, engine, example_station, pin_map_exact
 from tests.support.scenarios import initial_settings, load_scenario, noiseless
@@ -216,7 +214,7 @@ def test_r_always_01_carries_the_probe_state_prompt() -> None:
 
 
 def test_r_corr_01_blocks_name_the_recipe_and_the_card() -> None:
-    cfg, ctx = v2.cv(corrections={})
+    cfg, ctx = plans.cv(corrections={})
     findings = engine(cfg).evaluate(ctx, "plan").findings
     blocks = [f for f in findings if f.rule_id == "R-CORR-01" and f.severity == "block"]
     assert blocks and all("card cmu/cmu-correction" in f.message for f in blocks)
@@ -266,8 +264,8 @@ class _Driver:
 def test_read_live_corrections_only_for_plans_with_an_mfcmu(tmp_path: Path) -> None:
     store = CorrectionStore(tmp_path)
     store.add("CMU1", record("open"))
-    cv_plan = v2.cv()[1].plan
-    live = v2.live()
+    cv_plan = plans.cv()[1].plan
+    live = plans.live()
     driver = _Driver(CmuCorrectionLive(corr_state={"open": False}, phase=True))
     enriched, changes = read_live_corrections(driver, cv_plan, live, store)  # type: ignore[arg-type]
     assert driver.calls == [CMU] and enriched.cmu_corrections == {"CMU1": driver.live}
@@ -287,7 +285,7 @@ def test_record_run_writes_the_record_and_discards_what_the_run_invalidated(tmp_
     store.add("CMU1", record("open"))
     store.add("CMU1", record("short"))
     phase_plan = plan("cmu.phase_compensation")
-    snapshot = v2.live().model_copy(update={"identity": Identity(vendor="Keysight Technologies", model="B1500A",
+    snapshot = plans.live().model_copy(update={"identity": Identity(vendor="Keysight Technologies", model="B1500A",
                                                                  serial="SIM0000001", firmware="A", raw=IDN)})
     now = T0 + timedelta(minutes=5)
     changes = record_run(store, plan=phase_plan, raw=_raw("phase"), live=snapshot, cleanup=None, completed=True,

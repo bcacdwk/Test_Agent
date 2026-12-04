@@ -1,54 +1,21 @@
-"""``cmu_correction``: MFCMU phase compensation and open/short/load data correction (blueprint v2 0 #11, 2.6, 2.7;
-WP8.2).
+"""``cmu_correction``: MFCMU phase compensation and open/short/load data correction, one recipe per correction
+(single-choice enum parameter ``correction``). Each run is one physical state the human sets up and confirms
+(``physical_setup``, R-ALWAYS-01; the prompt is ``program["setup"]``): terminals open (phase, open), shorted (short) or
+on the load standard (load) at the device end. The roles ``high``/``low`` bind by ``cmu_side`` to the terminals the C-V
+pin map lands on the MFCMU; R-CORR-01 accepts a correction only for the pin map it was measured with. The executor
+writes a ``CorrectionRecord`` after a successful run (``catalog/corrections.py``).
 
-Four recipes, one per correction (single-choice enum parameter ``correction``, so the agent cannot switch it):
-``cmu.phase_compensation``, ``cmu.correction_open``, ``cmu.correction_short`` and ``cmu.correction_load``. Each run
-is one physical state the human sets up and confirms (``physical_setup``, rule R-ALWAYS-01; the plan carries the
-prompt in ``program["setup"]``): the terminals open at the device end (phase compensation, open), shorted at the
-device end (short) or on the load standard (load). The roles ``high``/``low`` bind by ``cmu_side`` to the terminals
-the C-V pin map lands on the MFCMU (``gate``/``bulk`` of ``moscap-cmu``, ``a``/``b`` of ``capacitor-cmu``): rule
-R-CORR-01 accepts a correction only for the pin map it was measured with, so the corrections run with that pin map,
-and they need no DUT profile (no DUT terminal is touched). The executor writes a ``CorrectionRecord`` to the
-correction store after a successful run (``catalog/corrections.py``).
+Acquire (PG p251 (3-71) "Data Correction"): the SCUU ``measure`` routes (``cmu_routes.py``) or ``CN``, ``LOP?`` positive
+control (hardware); **phase**: ``CORRST ch,1|2|3,0`` (data corrections measured with the old phase data are switched off
+and discarded), ``ADJ ch,1``, ``ADJ? ch,1`` (about 30 s, timeout 90 s; PG p355-356 (4-37)); the MFCMU applies its own
+test signal, so the envelope allows 0 V rms. **open/short/load**: the frequency list and standards kept or rewritten
+(``_set_up``), ``FC``/``ACV``/``DCV`` (``OutputGuard.check_ac``), ``CORR?``, ``CORRST ch,corr,1``. Then the read-back,
+for a data correction in effect the ``CORRDT?`` medians (``correction_data_summary``: the plausibility check of the
+human's physical state) and the ``rest`` routes. The FLEX preview lists the worst case (set-up rewritten).
 
-Sequence (PG p251 (3-71) "Data Correction"; every command through the guarded driver ``CmuOps``):
-
-- **phase**: ``CN ch`` (+ the ``LOP?`` positive control on hardware), ``CORRST ch,1|2|3,0`` (the data corrections
-  were measured with the previous phase data, so they are switched off and their records discarded: phase
-  compensation always comes first, then open, short, load), ``ADJ ch,1`` (manual mode), ``ADJ? ch,1`` (about 30 s,
-  read timeout 90 s; it resets the MFCMU; PG p355-356 (4-37)), then the read-back ``correction_state``. The MFCMU
-  applies its own internal test signal, which no command sets: the envelope allows no programmed signal (0 V rms,
-  DC 0 V).
-- **open/short/load**: ``CN ch``, then the correction set-up is read back: the frequency list (``CORRL?``) and the
-  standards' reference values (``DCORR?``: open Cp = G = 0, short Ls = Rs = 0, i.e. ideal terminals at the device
-  end; load = the station profile's ``corrections.<alias>.load``). Only when it differs from the plan is it written
-  (``CLCORR ch,2`` for the 23 default frequencies or ``CLCORR ch,1`` + ``CORRL ch,f``, then ``DCORR`` per standard):
-  ``CLCORR``, ``CORRL`` and ``DCORR`` clear the data of every correction (PG p379 (4-61), p384 (4-66), p389 (4-71)),
-  so an unchanged set-up is never rewritten and the open data survive the short run. Then ``FC``/``ACV``/``DCV`` (the
-  first listed frequency, the plan's AC level, DC 0 V; ``OutputGuard.check_ac``), ``CORR? ch,corr`` (the guard
-  checks the AC level at every listed frequency first), ``CORRST ch,corr,1`` and the read-back. A rewritten set-up
-  cleared the other corrections, whose records the executor then discards (the run is flagged). After the read-back,
-  when it shows the correction in effect, ``CORRL?`` and ``CORRDT?`` per listed frequency (PG p384 (4-66); WP8.6)
-  read the data just measured back: ``kind_result`` keeps their medians over the list (open: the stray capacitance
-  ``open_cp_f`` = B/w and ``open_g_s``; short: ``short_rs_ohm`` and ``short_ls_h`` = X/w; load: ``load_rs_ohm``,
-  ``load_ls_h``), the plausibility check of the human's physical state (an open of tens of pF means the probes were
-  on a device, a short of hundreds of Ohm that they were not on the short).
-
-Through an SCUU (WP8.3; pin map targets ``SCUU1.OUT1``/``OUT2``, ``kinds/cmu_routes.py``): the ``measure`` routes
-connect both SCUU outputs to the MFCMU first (``Transaction.apply_routes``: ``SSP chnum,4``, read back; the SSP
-switches the MFCMU on, so it takes no ``CN``), the corrections then include the SCUU's own path, and the ``rest``
-routes return the outputs to the switch's rest state at the end (the cleanup restores and verifies it on every exit).
-
-The FLEX preview lists the worst case (set-up rewritten); the run's audit has the exact commands. No measurement
-table (``to_table`` returns ``None``): ``kind_result`` holds the result code (``ADJ?``/``CORR?``), the set-up action,
-the read-back correction state (``after_phase``, ``after_open``, ``after_short``, ``after_load``) and, for a data
-correction, the medians of its ``CORRDT?`` data (``data_freqs`` frequencies read).
-
-Hardware-bound (blueprint v2 7.6 item 7, ATV-21; TODO(verify)[L6.A2, L6.A5, L6.A8, L7.A12, L9.A12]): the ``CORR?``
-duration per frequency (estimate ``CORR_POINT_S``, read timeout ``CORR_TIMEOUT_BASE_S + CORR_TIMEOUT_PER_FREQ_S`` per
-frequency), the power-on reference values ``DCORR?`` answers, and that the corrections persist until ``*RST``/device
-clear/power-off and how they drift (the live ``CORRST?``/``ADJ?`` check of R-CORR-01 catches every loss). The
-instrument's longest frequency list is not measured (``MAX_CORRECTION_FREQS``).
+Hardware-bound TODO(verify)[L6.A2, L6.A5, L6.A8, L7.A12, L9.A12]: the ``CORR?`` duration per frequency, the power-on
+``DCORR?`` values, how long the corrections persist and drift (the live ``CORRST?``/``ADJ?`` check of R-CORR-01 catches
+every loss), the instrument's longest frequency list (``MAX_CORRECTION_FREQS``).
 """
 
 from __future__ import annotations
@@ -60,13 +27,21 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import JsonValue
 
 from b1500_test_agent.catalog.kinds._smu_common import apply_plan_settings
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.cmu_routes import MEASURE_PHASE, REST_PHASE, mfcmu_path
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    param_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PHASE_COMPENSATION_TIMEOUT_S, CmuSignal
 from b1500_test_agent.driver.modules import CMU_SPEC
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, JsonScalar
+from b1500_test_agent.models.common import JsonScalar
 from b1500_test_agent.models.plan import (
     AcEnvelope,
     BoundChannel,
@@ -111,9 +86,8 @@ IDEAL_STANDARDS: Final[dict[CorrectionFunction, tuple[int, float, float]]] = {
 (3-74) example ``ref_cp = ref_g = 0``)."""
 
 MAX_CORRECTION_FREQS: Final = 64
-"""Largest correction frequency list a recipe may write (the 23 default frequencies plus room for a C-f list). The
-instrument's own limit is not in the manual (``CORRL``, PG p384 (4-66), names no maximum) and no bring-up step writes
-a longer list (v2.1 plan §4.6): the kernel keeps 64."""
+"""Largest correction frequency list a recipe may write (the 23 default frequencies plus room for a C-f list); the
+manual names no maximum (``CORRL``, PG p384 (4-66))."""
 
 CORR_POINT_S: Final = 0.5
 """Estimated ``CORR?`` time per listed frequency (the manual calls it short, PG p251 (3-71));
@@ -136,25 +110,8 @@ short through it, ``sqrt(2) x Vac / 50 Ohm`` (the MFCMU has no settable complian
 current bookkeeping of R-LIM/R-DUT)."""
 
 
-def _choice(params: dict[str, Quantity]) -> Correction:
-    quantity = params.get(CORRECTION_PARAM)
-    value = None if quantity is None else quantity.value
-    if value not in CORRECTIONS:
-        raise CompileError(f"{CORRECTION_PARAM} must be one of {list(CORRECTIONS)}, got {value!r}")
-    return value  # type: ignore[return-value]
-
-
-def _number(params: dict[str, Quantity], name: str) -> float:
-    quantity = params.get(name)
-    value = None if quantity is None else quantity.value
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{name} must be a finite number, got {value!r}")
-    return float(value)
-
-
 def _frequencies(params: dict[str, Quantity]) -> list[float]:
-    quantity = params.get(FREQS_PARAM)
-    values = None if quantity is None else quantity.value
+    values = param_value(params, FREQS_PARAM)
     if not isinstance(values, list) or not values:
         raise CompileError(f"{FREQS_PARAM} must be a non-empty list of frequencies in Hz, got {values!r}")
     freqs = sorted({float(v) for v in values})
@@ -193,7 +150,7 @@ def live_after(kind_result: dict[str, object]) -> CmuCorrectionLive | None:
 
 def correction_data_summary(tx: Transaction, ch: int, correction: CorrectionFunction) -> dict[str, JsonScalar]:
     """``CORRL? ch`` and ``CORRDT? ch,1..n`` (queries, once the read-back shows the correction in effect) -> the
-    medians over the listed frequencies of the data ``correction`` has just measured (module docstring):
+    medians over the listed frequencies of the data ``correction`` has just measured:
     ``open_cp_f``/``open_g_s``, ``short_rs_ohm``/``short_ls_h`` or ``load_rs_ohm``/``load_ls_h``, and
     ``data_freqs``."""
     data = tx.driver.correction_data_list(ch)
@@ -224,15 +181,15 @@ def _data_program(program: dict[str, JsonValue]) -> tuple[list[float], float, di
     return [float(f) for f in freqs], float(vrms), refs  # type: ignore[arg-type]
 
 
-class CmuCorrectionKind:
-    """MFCMU phase compensation and open/short/load correction (see the module docstring)."""
+class CmuCorrectionKind(MeasurementKind):
+    """MFCMU phase compensation and open/short/load correction."""
 
     kind_id = "cmu_correction"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        correction = _choice(params)
+        correction: Correction = choice(param_value(params, CORRECTION_PARAM), CORRECTIONS,  # type: ignore[assignment]
+                                        CORRECTION_PARAM)
         high = [name for name, role in recipe.roles.items() if role.function == "cmu_high"]
         low = [name for name, role in recipe.roles.items() if role.function == "cmu_low"]
         if len(high) != 1 or len(low) != 1 or len(recipe.roles) != 2:
@@ -248,7 +205,7 @@ class CmuCorrectionKind:
         ch = bound.channel
         alias = correction_alias(bound)
         program.update(channel=ch, alias=alias)
-        if path.via_scuu:  # only then: plans without an SCUU keep their program (and hash)
+        if path.via_scuu:
             program.update(routes=[r.model_dump(mode="json") for r in path.routes],
                            rest_routes=[r.model_dump(mode="json") for r in path.rest])
         connect = path.preview(ch, MEASURE_PHASE) or [flex.cn([ch])]
@@ -262,7 +219,7 @@ class CmuCorrectionKind:
             data_readback: list[str] = []
         else:
             freqs = _frequencies(params)
-            vrms = _number(params, AC_PARAM)
+            vrms = finite_number(param_value(params, AC_PARAM), AC_PARAM)
             standards: dict[CorrectionFunction, list[float]] = {k: [float(v[0]), v[1], v[2]]
                                                                 for k, v in IDEAL_STANDARDS.items()}
             load = station.corrections.get(alias).load if alias in station.corrections else None
@@ -365,8 +322,9 @@ class CmuCorrectionKind:
     @staticmethod
     def _set_up(tx: Transaction, ch: int, freqs: list[float], standards: dict[CorrectionFunction, list[float]], *,
                 default: bool) -> str:
-        """Read the frequency list and the standards back; write them only when they differ (module docstring).
-        Returns ``kept`` or ``rewritten``."""
+        """Read the frequency list (``CORRL?``) and the standards (``DCORR?``: ideal open and short, the station's
+        load) back; write them only when they differ (``CLCORR``, ``CORRL`` and ``DCORR`` clear every correction's
+        data, PG p379 (4-61), p384 (4-66), p389 (4-71)). Returns ``kept`` or ``rewritten``."""
         driver = tx.driver
         listed = driver.correction_frequencies(ch)
         found = {k: driver.correction_standard(ch, k) for k in standards}

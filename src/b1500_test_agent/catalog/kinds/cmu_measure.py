@@ -1,64 +1,22 @@
-"""``cmu_measure``: MFCMU capacitance measurements (blueprint v2 2.7; WP8.3: MM 17 spot C and MM 18 C-V (DC bias)
-sweep, single or double, in a host loop over a frequency list; the MFCMU directly or through an SCUU; WP8.4: the C-V
-variants pulsed spot C / pulsed C-V (MM 19/20), C-f (MM 22), C-V (AC level) (MM 23) and C-t (MM 26), whose settings,
-previews and per-frequency measurements live in ``kinds/cmu_variants.py``).
+"""``cmu_measure``: MFCMU ``MM 17`` spot C and ``MM 18`` C-V (DC bias) sweep in a host loop over a frequency list,
+directly or through an SCUU, plus the variants of ``cmu_variants.py`` (pulsed C, C-f, C-V (AC level), C-t).
 
-Roles (recipe ``roles``, bound through the pin map):
+Roles: one ``cmu_high`` (DC bias and AC drive; its name prefixes the data columns) and one ``cmu_low``, both on MFCMU
+side targets or both through one SCUU (``cmu_routes.py``); optional SMU ``ground`` (GNDU, or ``DV 0`` with ``icomp`` or
+the MFCMU's nominal current) and ``bias_v`` (``DV`` at ``v``, ``icomp``) roles; a C-V sweep measures roles with
+``measure: [I]`` at every step (MM 18 after the MFCMU, PG p471 (4-153)). ``cmu_high`` settings: ``freqs`` (Hz; for C-f
+the sweep), ``ac`` (V rms), ``model`` (``IMP``), ``measurement`` (default ``cv`` with ``start``/``stop``, else
+``spot``), ``dc``/``samples`` (spot) or ``start``, ``stop``, ``points``, ``mode``, ``hold``, ``delay`` (C-V:
+``WMDCV 2,1``, automatic abort, then the start value). ``integration`` sets ``ACT`` (PG p354 (4-36)); ranging is
+automatic (``RC ch,0``).
 
-- exactly one ``cmu_high`` role (the MFCMU High side: DC bias and AC drive; its name prefixes the data columns) and
-  one ``cmu_low`` role (the Low side, the virtual ground the current is measured at); both on MFCMU side targets
-  (``7H``/``7L``) or both through one SCUU (``SCUU1.OUT1``/``OUT2``, ``kinds/cmu_routes.py``);
-- optional SMU roles: ``ground`` (the GNDU: nothing is sent; an SMU: ``DV 0`` with compliance setting ``icomp`` or,
-  when absent, the MFCMU's nominal current) and ``bias_v`` (``DV`` at setting ``v``, compliance ``icomp``), e.g. a
-  MOSFET's source and bulk during split C-V. In a C-V sweep a role with ``measure: [I]`` is measured at every step
-  (MM 18 lists it after the MFCMU, PG p471 (4-153)); a spot measurement (MM 17) measures only the MFCMU.
+Acquire: plan settings, ``FMT 1,1``, ``TSC 0`` (C-t: 1), ``LMN 0``, ``IMP``, ``ACT``, ``RC``, the SCUU ``measure``
+routes (``SSP`` switches the MFCMU on: never in ``CN``), ``CN``, ``ERRX?`` gate, ``LOP?`` positive control (hardware),
+``DV`` per SMU role; per frequency the guarded signal (``OutputGuard.check_ac``), the setup, ``ERRX?`` gate, ``XE`` and
+reads, a checkpoint per frequency (per C-t block); at the end DC and AC 0 V and the ``rest`` routes.
 
-Settings of the ``cmu_high`` role (``$param`` references): ``freqs`` (Hz, a list: one measurement per frequency, in
-order; the host loop; for C-f the sweep itself), ``ac`` (oscillator level, V rms), ``model`` (the parameter pair:
-``cp_g`` (``IMP 100``), ``cp_d`` 101, ``cs_rs`` 200, ``cs_d`` 201, ``z_theta`` 10; default ``cp_g``), ``measurement``
-(a literal: ``spot``, ``cv``, ``pulsed``, ``cf``, ``acv``, ``ct``; without it ``cv`` when ``start``/``stop`` are set,
-else ``spot``), and either ``dc`` (V) with ``samples`` (spot, MM 17) or ``start``, ``stop``, ``points``, ``mode``
-(``single``/``double``), ``hold``, ``delay`` (s; C-V sweep, MM 18: ``WDCV`` linear from ``start`` to ``stop`` and
-back for ``double``, ``WTDCV hold,delay``, ``WMDCV 2,1``: automatic abort on NULL loop unbalance, IV amplifier
-saturation or overflow, then the start value), or the variant settings of ``kinds/cmu_variants.py``.
-The recipe parameter ``integration`` (``short`` ``ACT 0,1``, ``medium`` ``ACT 0,2`` = the initial setting, ``long``
-``ACT 2,2``: two power-line cycles) sets the MFCMU averaging (PG p354 (4-36)). Ranging is automatic (``RC ch,0``).
-
-Acquisition (one transaction, guarded driver only): ``FMT 1,1`` (each sweep step also returns its source value, a
-C-t sample its sampling index), ``TSC 0`` (``TSC 1`` for C-t: time stamps) and ``LMN 0`` (the parsed layout has no
-monitors), ``IMP``, ``ACT``, ``RC``; with an SCUU the
-``measure`` routes (``Transaction.apply_routes``: ``SSP chnum,4``, read back through ``*LRN? 81``; the SSP switches
-the MFCMU on, so it is never in ``CN``); ``CN`` of the other channels, ``ERRX?`` drain (an interlock or any error
-aborts), on hardware the ``LOP?`` positive control, ``DV`` per SMU role; then per frequency: spot ``FC``/``ACV``/
-``DCV`` (``OutputGuard.check_ac``), ``MM 17``, ``ERRX?`` drain and ``samples`` x (``XE`` + read, ``tx.check_abort``,
-``ERRX?`` drain before the next trigger),
-or C-V ``MM 18``/``FC``/``ACV``/``WTDCV``/``WMDCV``/``WDCV`` (both DC end points checked by the guard), ``ERRX?``
-drain, ``XE`` and one read, or one variant measurement (a C-t transient: one ``XE`` per block); ``tx.checkpoint``
-after each frequency (after each C-t block; the C-f sweep is one segment: a cancel acts between segments; R-RUN-02).
-At the end the MFCMU goes to DC 0 V and AC 0 V (guarded) and, with an SCUU, the ``rest`` routes return the
-outputs to the switch's rest state (``SSP chnum,3`` for ``rest: smu``); the transaction cleanup (``DCV 0``/``ACV 0``,
-routes to rest, ``DZ``, ``CL``, verify) runs on every exit anyway.
-
-Table (``analysis/dataset.py`` contract): ``step``, ``t_s`` (C-t: seconds since the bias step, from the time stamps:
-``T - (T1 - h_bias - (index1 - 1) x interval)`` with the first sample of the transient), ``segment`` (double sweeps),
-``freq_hz`` (C-f: the frequency the instrument returns with each step), ``ac_vrms`` (C-ACV: the level it returns),
-``dc_v`` (programmed; in a DC bias sweep the bias the instrument returns with each step, in a pulsed C-V the pulse
-level; C-t the bias), the MFCMU pair ``<high role>_<Cp|G|Cs|Rs|D|Z|theta>`` + ``_status``
-(``CmuReading.table_values``: theta in radian), measured SMU currents ``<role>_I`` + ``_status`` (MM 18 sweeps) and
-the programmed ``<role>_V`` of ``bias_v`` roles. The pulse base of a pulsed C-V is in the stored program (``base_v``).
-
-Envelope: the MFCMU channel's ``max_abs_v`` = the largest |DC level| (bias, pulse base and levels, C-t base and
-bias) plus the AC peak ``sqrt(2) x`` the largest AC level, the largest |V| its High side reaches; ``ac`` = (largest
-AC level, largest |DC|, frequency span; the guard holds the DC bias to that |DC|); ``v_start``/``v_stop`` the first
-and last DC bias of an MM 18 sweep, else the lowest and highest DC level; its
-current is the nominal peak AC current into a short through the smallest impedance range, ``sqrt(2) x Vac / 50 Ohm``
-(the MFCMU has no settable compliance; the value only feeds the current bookkeeping of R-LIM/R-DUT/R-GNDU, as for
-``cmu_correction``). Corrections: rule R-CORR-01 needs fresh phase/open/short records of this pin map covering every
-frequency (``freqs`` is in Hz, so the rule reads it).
-
-Estimate conventions (TODO(verify)[L6.A4, L6.A5], the simulator uses the same): ``ACT`` auto mode 8 ms per N, PLC
-mode N / 50 Hz per point; 0.5 s per frequency (per C-t block) for setup and data transfer; a pulsed point takes one
-pulse period.
+Table: ``step``, ``t_s`` (C-t), ``segment``, ``freq_hz``, ``ac_vrms``, ``dc_v``, the MFCMU pair
+``<high role>_<Cp|G|Cs|Rs|D|Z|theta>`` + ``_status``, measured SMU currents and ``bias_v`` levels.
 """
 
 from __future__ import annotations
@@ -79,6 +37,7 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     drain_or_raise,
     force_bias,
 )
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.cmu_routes import MEASURE_PHASE, REST_PHASE, CmuPath, mfcmu_path
 from b1500_test_agent.catalog.kinds.cmu_variants import (
     CT_BLOCK_OVERHEAD_S,
@@ -92,12 +51,21 @@ from b1500_test_agent.catalog.kinds.cmu_variants import (
     variant_fields,
     variant_preview,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    integer,
+    param_value,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import CmuBlock, CmuSignal, CmuSweepTiming, CvSweepSetup
 from b1500_test_agent.driver.cmu_data import CmuLayout, CmuReading, parse_cmu_blocks
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel
 from b1500_test_agent.models.plan import (
     AcEnvelope,
@@ -136,8 +104,7 @@ cycles."""
 DEFAULT_PRESET: Final = "medium"
 
 ACT_AUTO_UNIT_S: Final = 8e-3
-"""Estimated averaging time per auto-mode coefficient (the module docstring's estimate conventions; the simulator's
-convention)."""
+"""Estimated averaging time per auto-mode coefficient (``point_time_s``; the simulator's convention)."""
 
 LINE_HZ: Final = 50.0
 """Line frequency assumed for PLC averaging estimates (50 Hz gives the longer cycle: a conservative estimate)."""
@@ -150,7 +117,7 @@ SPOT_OVERHEAD_S: Final = 0.05
 
 MIN_RANGE_OHM: Final = 50.0
 """Smallest MFCMU impedance range (PG Table 4-17, p348 (4-30)): the envelope's current is ``sqrt(2) x Vac / 50 Ohm``
-(module docstring)."""
+(``cmu_current_a``)."""
 
 SMU_FUNCTIONS: Final = frozenset({"ground", "bias_v"})
 """SMU role functions this kind drives besides the two MFCMU roles."""
@@ -270,22 +237,10 @@ class CmuProgram(StrictModel):
 # -- helpers ---------------------------------------------------------------------------------------------------------
 
 
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _count(value: object, what: str, low: int, high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise CompileError(f"{what} must be an integer {low}..{high}, got {value!r}")
-    return value
-
-
 def _frequencies(value: object, what: str) -> list[float]:
     if not isinstance(value, list) or not value:
         raise CompileError(f"{what} must be a non-empty list of frequencies in Hz, got {value!r}")
-    freqs = [_number(v, what) for v in value]
+    freqs = [finite_number(v, what) for v in value]
     if len(freqs) > MAX_FREQS:
         raise CompileError(f"{what} lists {len(freqs)} frequencies; at most {MAX_FREQS}")
     if len(set(freqs)) != len(freqs):
@@ -298,30 +253,31 @@ def _frequencies(value: object, what: str) -> list[float]:
 
 
 def point_time_s(act: tuple[int, int]) -> float:
-    """Estimated averaging time of one MFCMU point for ``ACT mode,N`` (module docstring)."""
+    """Estimated averaging time of one MFCMU point for ``ACT mode,N``. Estimate conventions
+    (TODO(verify)[L6.A4, L6.A5], the simulator uses the same): ``ACT`` auto 8 ms per N, PLC N / 50 Hz per point, 0.5 s
+    per frequency, one pulse period per pulsed point."""
     mode, n = act
     return n * ACT_AUTO_UNIT_S if mode == 0 else n / LINE_HZ
 
 
 def cmu_current_a(ac_vrms: float) -> float:
-    """Nominal peak AC current into a short through the smallest range, ``sqrt(2) x Vac / 50 Ohm`` (module
-    docstring)."""
+    """Nominal peak AC current into a short through the smallest range, ``sqrt(2) x Vac / 50 Ohm``."""
     return math.sqrt(2.0) * ac_vrms / MIN_RANGE_OHM
 
 
 # -- the kind --------------------------------------------------------------------------------------------------------
 
 
-class CmuMeasureKind:
-    """MFCMU spot C (MM 17) and C-V sweep (MM 18) over a frequency list (see the module docstring)."""
+class CmuMeasureKind(MeasurementKind):
+    """MFCMU spot C (MM 17), C-V sweep (MM 18) and their variants over a frequency list."""
 
     kind_id = "cmu_measure"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
+        """The High side's envelope is its largest |DC| plus the AC peak, ``ac`` (largest level, largest |DC|,
+        frequency span) and ``cmu_current_a`` (no settable compliance); R-CORR-01 needs fresh corrections of this pin
+        map covering every frequency."""
         high, low = self._mfcmu_roles(recipe)
         bound = binding.roles.get(high)
         path = mfcmu_path(recipe, binding, station, kind_id=self.kind_id)
@@ -346,7 +302,7 @@ class CmuMeasureKind:
         envelope = CompiledEnvelope(channels=channels, routes=frozenset(path.routes))
         loops = len(program.loop_freqs)
         estimate = Estimate(points=loops * program.steps, duration_s=round(loops * program.frequency_s() + 1.0, 6),
-                            max_segment_s=round(program.segment_s(), 6))
+                            max_segment_s=round(program.segment_s(), 6), checkpoints=program.segments)
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self._preview(program, path),
                                 program=program.model_dump(mode="json"), routes_by_phase=path.routes_by_phase)
 
@@ -370,39 +326,31 @@ class CmuMeasureKind:
         def get(key: str, default: object = None) -> object:
             return setting_value(role, key, params, default)
 
-        model = get("model", DEFAULT_MODEL)
-        if model not in IMP_MODELS:
-            raise CompileError(f"{high}.model must be one of {sorted(IMP_MODELS)}, got {model!r}")
-        preset = params.get(INTEGRATION_PARAM)
-        name = preset.value if preset is not None else DEFAULT_PRESET
-        if name not in ACT_PRESETS:
-            raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(ACT_PRESETS)}, got {name!r}")
-        act = ACT_PRESETS[str(name)]
-        ac = _number(get("ac"), f"{high}.ac")
+        model = choice(get("model", DEFAULT_MODEL), sorted(IMP_MODELS), f"{high}.model")
+        act = ACT_PRESETS[choice(param_value(params, INTEGRATION_PARAM, DEFAULT_PRESET), sorted(ACT_PRESETS),
+                                 INTEGRATION_PARAM)]
+        ac = finite_number(get("ac"), f"{high}.ac")
         freqs = _frequencies(get("freqs"), f"{high}.freqs")
         common: dict[str, object] = {
-            "channel": channel, "high_role": high, "low_role": low, "model": model, "imp": IMP_MODELS[str(model)],
+            "channel": channel, "high_role": high, "low_role": low, "model": model, "imp": IMP_MODELS[model],
             "freqs_hz": freqs, "ac_vrms": ac, "act": act, "point_s": point_time_s(act), "routes": path.routes,
             "rest_routes": path.rest,
         }
         inferred = "cv" if "start" in role.settings or "stop" in role.settings else "spot"
-        measurement = get(MEASUREMENT_SETTING, inferred)
-        if measurement not in MM_MODES:
-            raise CompileError(f"{high}.{MEASUREMENT_SETTING} must be one of {sorted(MM_MODES)}, got {measurement!r}")
-        mode: Mode = measurement  # type: ignore[assignment]
+        mode: Mode = choice(get(MEASUREMENT_SETTING, inferred), sorted(MM_MODES),  # type: ignore[assignment]
+                            f"{high}.{MEASUREMENT_SETTING}")
         if mode in VARIANTS:
             common.update(variant_fields(mode, get, high, freqs, point_time_s(act)))
         elif mode == "cv":
-            sweep_mode = get("mode", "single")
-            if sweep_mode not in ("single", "double"):
-                raise CompileError(f"{high}.mode must be single or double, got {sweep_mode!r}")
-            common.update(start=_number(get("start"), f"{high}.start"), stop=_number(get("stop"), f"{high}.stop"),
-                          points=_count(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS),
-                          double=sweep_mode == "double", hold_s=_number(get("hold", 0.0), f"{high}.hold"),
-                          delay_s=_number(get("delay", 0.0), f"{high}.delay"))
+            sweep_mode = choice(get("mode", "single"), ("single", "double"), f"{high}.mode")
+            common.update(start=finite_number(get("start"), f"{high}.start"),
+                          stop=finite_number(get("stop"), f"{high}.stop"),
+                          points=integer(get("points"), f"{high}.points", 1, flex.CMU_MAX_STEPS),
+                          double=sweep_mode == "double", hold_s=finite_number(get("hold", 0.0), f"{high}.hold"),
+                          delay_s=finite_number(get("delay", 0.0), f"{high}.delay"))
         else:
-            common.update(dc_v=_number(get("dc", 0.0), f"{high}.dc"),
-                          samples=_count(get("samples", 1), f"{high}.samples", 1, 1000))
+            common.update(dc_v=finite_number(get("dc", 0.0), f"{high}.dc"),
+                          samples=integer(get("samples", 1), f"{high}.samples", 1, 1000))
         biases, measure, columns, enable = self._smu_roles(recipe, params, binding, path, mode, cmu_current_a(ac))
         if not path.via_scuu:
             enable = [channel, *enable]
@@ -436,11 +384,11 @@ class CmuMeasureKind:
             explicit = setting_value(role, COMPLIANCE_SETTING, params)
             level = 0.0
             if role.function == "bias_v":
-                level = _number(setting_value(role, "v", params), f"{name}.v")
+                level = finite_number(setting_value(role, "v", params), f"{name}.v")
                 if explicit is None:
                     raise CompileError(f"{name}.{COMPLIANCE_SETTING}: a bias_v role needs its current compliance")
                 columns[f"{name}_V"] = level
-            comp = _number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else mfcmu_a
+            comp = finite_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else mfcmu_a
             biases.append(BiasOutput(role=name, channel=bound.channel, level=level, comp=comp))
             enable.append(bound.channel)
             if role.measure:
@@ -453,11 +401,6 @@ class CmuMeasureKind:
         if len(measure) > 9:
             raise CompileError(f"{self.kind_id}: a C-V sweep measures at most nine SMU channels besides the MFCMU")
         return biases, measure, columns, enable
-
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints the run reports (``tx.checkpoint``): one per loop frequency, one per C-t block."""
-        return CmuProgram.model_validate(plan.program).segments
 
     @staticmethod
     def _preview(program: CmuProgram, path: CmuPath) -> list[str]:
@@ -480,8 +423,6 @@ class CmuMeasureKind:
                           flex.wdcv(ch, setup.sweep_mode, setup.start, setup.stop, setup.points), flex.XE]
         lines += [flex.dcv(ch, 0.0), flex.acv(ch, 0.0), *path.preview(ch, REST_PHASE)]
         return lines
-
-    # acquire -----------------------------------------------------------------------------------------------------
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
         program = CmuProgram.model_validate(plan.program)
@@ -565,8 +506,6 @@ class CmuMeasureKind:
         block = driver.measure_cmu(layout, steps=setup.steps, timeout_s=program.timeout_s())
         tx.check_abort()
         return [block]
-
-    # to_table ----------------------------------------------------------------------------------------------------
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
         program = CmuProgram.model_validate(plan.program)

@@ -1,6 +1,6 @@
-"""Kind ``spgu_pulse`` pulse modes (``catalog/kinds/spgu_train.py``, WP9.3): compile of the committed recipes (programs,
+"""Kind ``spgu_pulse`` pulse modes (``catalog/kinds/spgu_train.py``): compile of the committed recipes (programs,
 source plan, envelopes, routes, preview, estimate, checkpoints, grids, bounds, three-level, ALWG), the refusals,
-``blocks.spgu_burst`` (the ATV-19 fallback), R-PULSE-01 on stored SPGU programs and the simulator planning station."""
+``blocks.spgu_burst`` (the ``SPP`` fallback), R-PULSE-01 on stored SPGU programs and the simulator planning station."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.catalog.blocks import BurstResult, spgu_burst, spgu_poll_s, spgu_stop_timeout_s
-from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.catalog.kinds.spgu_train import WAIT_SEGMENT_S, stored_program
 from b1500_test_agent.catalog.planner import planning_station
 from b1500_test_agent.driver.errors import DriverError, SpguStillActive
@@ -54,7 +53,7 @@ def test_pulse_train_compiles_the_lab_sequence_with_routes_and_bounds(tmp_path: 
                                  "SER 101,1000000", "SPM 101,1", "SPT 101,1,0,1E-06,2E-08,2E-08", "SPV 101,1,0,4",
                                  "ODSW 101,0", "STGP 101,0", "SPUPD 101", "SRP", "ERSSP 0,0"]
     assert plan.estimate.points == 0 and plan.estimate.duration_s == pytest.approx(1.0 + 0.12 + 0.05 + 0.1 + 0.1)
-    assert program.chunks == [1] and SpguPulseKind().checkpoint_total(plan) == 1
+    assert program.chunks == [1] and plan.estimate.checkpoints == 1
     trains = source_plan(plan.program).trains(101)
     assert len(trains) == 1 and trains[0] == programs[0].guard_train(101)
 
@@ -192,11 +191,11 @@ def test_burst_runs_during_and_waits_for_the_end() -> None:
     assert tx.driver.calls == ["configure", "SPUPD", "SRP"] and tx.aborts == 1
 
 
-def test_burst_atv19_fallback_completes_when_spp_stops_the_output() -> None:
+def test_burst_fallback_completes_when_spp_stops_the_output() -> None:
     tx = FakeTx(FakeDriver(stuck=True, spp_stops=True))
     result = spgu_burst(tx, program())  # type: ignore[arg-type]
     assert result.stopped_by_spp and result.waited_s == spgu_stop_timeout_s(1e-3)
-    assert tx.driver.calls[-1] == "SPP" and any("ATV-19 fallback" in m for m in tx.marks)
+    assert tx.driver.calls[-1] == "SPP" and any("SPST? still 1" in m for m in tx.marks)
 
 
 def test_burst_fails_when_spp_does_not_stop_or_the_train_ends_before_the_read() -> None:

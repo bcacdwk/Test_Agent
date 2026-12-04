@@ -1,13 +1,11 @@
-"""The MFCMU measurement path of a plan (WP8.3): the two MFCMU roles (``cmu_high``/``cmu_low``) wired directly to the
-MFCMU sides (pin-map targets ``7H``/``7L``) or through an SCUU (targets ``SCUU1.OUT1``/``SCUU1.OUT2``; blueprint
-v2 2.7 "SCUU route to CMU and back"), shared by the kinds ``cmu_measure`` and ``cmu_correction``.
+"""The MFCMU path of kinds ``cmu_measure`` and ``cmu_correction``: both MFCMU roles wired directly to the MFCMU sides
+(targets ``7H``/``7L``) or both through one SCUU (``SCUU1.OUT1``/``SCUU1.OUT2``).
 
-SCUU facts (PG p520 (4-202) "SSP", Table 4-30; PG p37 (1-17)): the MFCMU and the two SMUs in the slots below it reach
-the DUT only through the SCUU outputs; one ``SSP chnum,path`` sets both outputs (path 4 = CMUH/CMUL, path 3 = both
-SMUs), switches the connected units' outputs on and is used instead of ``CN`` for the SCUU's modules (``CN`` of them
-is error 323, PG p583 (5-11)). A route to the MFCMU therefore names both outputs (``cmu``); the plan returns them to
-the switch's ``rest`` state in its own last phase (``rest``), and the transaction cleanup (step 5) restores and
-verifies the rest state on every exit (WP9.2). The MFCMU of an SCUU is never in the ``CN`` list.
+SCUU facts (PG p520 (4-202) "SSP", Table 4-30; PG p37 (1-17)): the MFCMU and the two SMUs below it reach the DUT only
+through the SCUU outputs; one ``SSP chnum,path`` sets both outputs (4 = CMUH/CMUL, 3 = both SMUs), switches the
+connected units on and replaces ``CN`` for them (``CN`` is error 323, PG p583 (5-11)). The plan routes both outputs to
+``cmu`` in phase ``measure`` and back to the switch's ``rest`` state in phase ``rest``; the transaction cleanup
+restores and verifies the rest state on every exit.
 """
 
 from __future__ import annotations

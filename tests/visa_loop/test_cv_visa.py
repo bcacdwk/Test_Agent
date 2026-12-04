@@ -1,17 +1,6 @@
-"""The capacitance recipes of kind ``cmu_measure`` on backend visa through the real ``VisaTransport`` (blueprint v2
-7.1 visa-loop, 10 per-recipe AC; WP8.3; the C-V variants of WP8.4: AC-level, pulsed, C-f, C-t, FeCap butterfly).
-
-Each ``CV_CASES`` request (the card example) runs through ``B1500Service`` exactly as on the lab PC, after the
-phase/open/short corrections of its pin map (R-CORR-01; each confirmed with its summary). Every run is
-``needs_confirmation`` (``unverified_pin_map``, plus ``first_hw_run`` until the recipe is promoted), completes with the
-``LOP?`` positive control on the switched-on slots (the MFCMU, and the source SMU of ``mosfet.cgd_cv``), verifies its
-cleanup with ``LOP?``, lives in one bus session per transaction, reads its blocks through small VISA chunks, and writes
-the same ``data.csv`` bytes as the same request on backend sim. Not in ``MEASUREMENT_CASES``/``DATA_CASES``: those run a
-request on a fresh instrument, which R-CORR-01 blocks for every capacitance plan. WP8.5: ``moscap_dit`` has an SCUU on
-CMU1 (one landing for QSCV and C-V), so its cases use pin map ``moscap-scuu`` with a station profile that records SCUU1
-present (R-ROUTE-01 on hardware): ``SSP 7,4`` connects the MFCMU instead of ``CN`` (error 323), the positive control
-covers the MFCMU and the run part starts at that ``SSP``.
-"""
+"""The ``cmu_measure`` recipes on backend visa through the real ``VisaTransport``, each after the corrections of its pin
+map (R-CORR-01 blocks them on a fresh instrument, so they are not in ``MEASUREMENT_CASES``): ``LOP?`` positive control
+and cleanup, chunked reads, and the same ``data.csv`` bytes as on backend sim."""
 
 from __future__ import annotations
 
@@ -65,9 +54,9 @@ CV_CASES: list[dict[str, Any]] = [
     {"recipe_id": "fecap.cv_butterfly", "scenario": "fecap_basic", "source": "card fecap-cv-butterfly",
      "request": {"params": {"points": 41}, "pin_map": "fecap-cmu", "dut_profile": "fecap-generic"}},
 ]
-"""The WP8.3 recipes, the WP8.4 C-V variants and WP8.5's multi-frequency C-V with their card example requests (fewer
-points or frequencies where the default is long) and scenarios; ``corrections``: parameters of the open/short
-corrections (the C-f list); ``scuu``: the landing goes through SCUU1 (recorded present)."""
+"""The card example requests (fewer points or frequencies where the default is long) and scenarios; ``corrections``:
+parameters of the open/short corrections (the C-f list); ``scuu``: the MFCMU lands through SCUU1 (pin map
+``moscap-scuu``, recorded present), so ``SSP 7,4`` connects it instead of ``CN`` (error 323)."""
 
 
 def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:

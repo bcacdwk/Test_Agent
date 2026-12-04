@@ -1,7 +1,6 @@
-"""HV-SPGU over the real ``VisaTransport`` (blueprint v2 7.1 visa-loop, WP9.1): the lwp configuration B program on
-the wire (setup, ``SPUPD``, ``SRP``, ``SPST?`` polls with host waits that pass the simulator's virtual time), the
-ALWG pattern/sequence blocks as raw writes after their headers, and cleanup step 2 on the hardware path (``SPST?`` ->
-``SPP``, verification ``LOP?`` + ``SPST?``; ``spgu_no_stop``: latched unless the retry's ``SPP`` verifies)."""
+"""HV-SPGU over the real ``VisaTransport``: the lwp configuration B program on the wire (``SPST?`` polls with host
+waits), ALWG blocks as raw writes after their headers, and cleanup step 2 (``SPST?`` -> ``SPP``; ``spgu_no_stop``:
+latched unless the retry's ``SPP`` verifies)."""
 
 from __future__ import annotations
 
@@ -41,10 +40,7 @@ def run_program(tmp_path: Path, program: SpguProgram, *, fault: SpguNoStop | Non
     try:
         with tx:
             tx.driver.enable(sorted(program.channels))
-            if isinstance(program, AlwgProgram):
-                tx.driver.configure_spgu(program)
-            else:
-                tx.driver.configure_spgu(program)
+            tx.driver.configure_spgu(program)
             tx.driver.apply_pulse_setup()
             tx.driver.start_pulses()
             tx.driver.wait_pulses_stopped(timeout_s=timeout_s, poll_s=0.01, check=tx.check_abort)

@@ -1,12 +1,6 @@
-"""The stress-measure recipes on backend visa through the real ``VisaTransport`` (WP7.6; per-recipe AC ``tests/visa_loop
--k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-Each recipe runs a shortened card request (``STRESS_CASES``) through ``B1500Service`` as on the lab PC:
-``validate_plan`` asks for ``destructive`` and ``first_hw_run`` until the recipe is promoted, the confirmed run
-completes with its cleanup verified by ``LOP?`` (and the ``LOP?`` positive control right after ``CN``), the bus opened,
-locked, unlocked and closed once around the whole composite run (reads and instrument-timed hold blocks), the data read
-in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request.
-"""
+"""The stress-measure recipes on backend visa through the real ``VisaTransport``: one bus session around the whole
+composite run (reads and instrument-timed holds), the positive control right after ``CN``, cleanup verified, chunked
+reads, the same ``data.csv`` bytes as on backend sim."""
 
 from __future__ import annotations
 
@@ -58,8 +52,8 @@ def test_stress_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
     assert bus.stats.max_chunks > 1 and bus.stats.signed_errx > 0
 
     sent = without_switch_traffic(bus.instrument.command_log)
-    # v2 cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify;
-    # the declared selectors' rest/verify traffic (WP9.2) is checked by assert_selectors_restored
+    # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify;
+    # the declared selectors' rest/verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "MT" in sent and "SPP" not in sent
     cn = sent.index("CN")

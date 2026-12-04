@@ -1,12 +1,6 @@
-"""The ``spgu_pulse`` pulse-mode recipes on backend visa through the real ``VisaTransport`` (WP9.3; per-recipe AC
-``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-The lab PC's path with the visa-loop resource manager standing in for the VISA library: the station profile records the
-selector wiring (on hardware a ``null`` input blocks the plan, R-PIN-01; bring-up L7 records it), every plan needs the
-unverified topology/pin map confirmed (and ``soft_pulse`` for charge pumping), plus ``first_hw_run`` until the recipe is
-promoted; the confirmed run routes the gate to the PGU, sets up and starts the SPGU through the guard, polls ``SPST?``
-to the end, routes back to rest, and the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port; charge
-pumping reads the bulk during every train and its ``data.csv`` is byte-identical to the simulator backend's."""
+"""The ``spgu_pulse`` recipes on backend visa with the selector wiring recorded: the gate routed to the PGU, the SPGU
+set up and started through the guard, ``SPST?`` polled to the end, the gate back to rest, cleanup verified per port;
+charge pumping reads the bulk during every train and writes the same ``data.csv`` as backend sim."""
 
 from __future__ import annotations
 

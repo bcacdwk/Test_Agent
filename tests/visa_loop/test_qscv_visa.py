@@ -1,13 +1,6 @@
-"""``moscap.qscv`` (kind ``smu_qscv``, MM 13) on backend visa through the real ``VisaTransport`` (blueprint v2 7.1
-visa-loop, 10 per-recipe AC; WP8.5).
-
-The card example (pin map ``moscap-scuu`` on ``moscap_dit``, a station profile that records SCUU1 present, as the human
-does at stage L6) and its offset measurement run through ``B1500Service`` exactly as on the lab PC: every plan is
-``needs_confirmation`` (``unverified_pin_map``, ``unverified_topology``, ``first_hw_run`` until the recipe is promoted;
-the offset run also ``physical_setup``), ``SSP 7,3`` switches the two SMUs on (never ``CN``), the ``LOP?`` positive
-control covers both, the cleanup verifies with ``LOP?`` and the SCUU read-back, one bus session per transaction, the
-data block comes in small VISA chunks, and ``data.csv`` holds the same bytes as the same request on backend sim.
-"""
+"""``moscap.qscv`` (kind ``smu_qscv``, MM 13) on backend visa through SCUU1 recorded present: ``SSP 7,3`` switches the
+two SMUs on (never ``CN``), positive control and cleanup with ``LOP?`` and the SCUU read-back, the same ``data.csv`` as
+on backend sim; the offset measurement also asks for ``physical_setup``."""
 
 from __future__ import annotations
 

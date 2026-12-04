@@ -1,12 +1,6 @@
-"""The SMU pulsed recipes on backend visa through the real ``VisaTransport`` (WP7.3; per-recipe AC ``tests/visa_loop
--k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-Each recipe runs its card request (``PULSED_CASES``) through ``B1500Service`` as on the lab PC: ``validate_plan`` asks
-for ``first_hw_run`` until the recipe is promoted (and ``adhoc_recipe`` for the generic one), the run completes with its
-cleanup verified by ``LOP?`` (and the ``LOP?`` positive control right after ``CN``), the bus opened, locked, unlocked
-and closed once, the pulsed setup sent before ``XE`` (``AIT 2`` and the mode's timing and source commands), the data
-read in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request.
-"""
+"""The SMU pulsed recipes on backend visa through the real ``VisaTransport``: the ``LOP?`` positive control right after
+``CN``, the pulsed setup before ``XE`` in the PG example order, cleanup verified by ``LOP?``, chunked reads, and the
+same ``data.csv`` bytes as on backend sim."""
 
 from __future__ import annotations
 
@@ -56,8 +50,8 @@ def test_pulsed_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
     run_id = assert_visa_run(world, bus, result)
 
     sent = without_switch_traffic(bus.instrument.command_log)
-    # v2 cleanup on the lab mainframe: SPST?, DZ, CL, drain, LOP? + SPST? verify; the declared selectors' rest and
-    # verify traffic (WP9.2) is checked by assert_selectors_restored
+    # cleanup on the lab mainframe: SPST?, DZ, CL, drain, LOP? + SPST? verify; the declared selectors' rest and
+    # verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
     cn = sent.index("CN")

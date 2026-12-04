@@ -1,13 +1,6 @@
-"""The sampling recipes on backend visa through the real ``VisaTransport`` (WP7.4; per-recipe AC ``tests/visa_loop
--k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-Each recipe runs its card example request through ``B1500Service`` as on the lab PC: ``validate_plan`` asks for
-``first_hw_run`` until the recipe is promoted (plus the recipe's own reasons, ``reasons``: ``destructive``/``long_run``
-for TDDB, ``adhoc_recipe`` for the generic recipe) and the run completes with its cleanup verified by ``LOP?`` (and the
-``LOP?`` positive control after ``CN``), the bus opened, locked, unlocked and closed inside the transaction, the data
-read in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the same request. The
-TDDB case also runs asynchronously over VISA: one bus session for its chain of ``MM 10`` blocks, aborted at breakdown.
-"""
+"""The sampling recipes on backend visa through the real ``VisaTransport``: the ``LOP?`` positive control after ``CN``,
+cleanup verified, chunked reads, the same ``data.csv`` bytes as on backend sim; TDDB runs asynchronously, one bus
+session for its chain of ``MM 10`` blocks, aborted at breakdown."""
 
 from __future__ import annotations
 
@@ -61,8 +54,8 @@ def test_sampling_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
     assert bus.stats.max_chunks > 1 and bus.stats.signed_errx > 0
 
     sent = without_switch_traffic(bus.instrument.command_log)
-    # v2 cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive) before DZ, LOP? + SPST? verify;
-    # the declared selectors' rest/verify traffic (WP9.2) is checked by assert_selectors_restored
+    # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive) before DZ, LOP? + SPST? verify;
+    # the declared selectors' rest/verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
     assert sent[-4:] == ["CL", "ERRX?", "LOP?", "SPST?"] and "TSR" in sent and "MM" in sent and "SPP" not in sent
     cn = sent.index("CN")

@@ -1,11 +1,6 @@
-"""The WP10.6 recipes on backend visa (per-recipe AC ``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1
-``visa_loop/``): ``fecap.pund`` and ``fefet.fast_program_read`` (kind ``wgfmu_waveform``, one WGFMU execution) and
-``fecap.endurance_pund`` (kind ``pulse_read``, WGFMU path: one execution per step, cycling bursts and PUND reads) run
-through the real ``VisaTransport`` and the real ``WgfmuDll`` over the fake ABI as on the lab PC: the unverified pin map
-and topology confirmed (and ``first_hw_run`` until the recipe is promoted), cleanup verified on the hardware path
-(``LOP?`` and a complete WGFMU safe state), the library only while the FLEX exclusive lock was released (ATV-14), every
-WGFMU channel disconnected and idle, the RSUs back on their rest path, and the table equal to the simulator backend's
-for the same request."""
+"""``fecap.pund``, ``fefet.fast_program_read`` (one WGFMU execution) and ``fecap.endurance_pund`` (one per step) on
+backend visa through the real ``VisaTransport`` and ``WgfmuDll`` over the fake ABI: the library only with the FLEX lock
+released, cleanup verified on the hardware path, the table equal to backend sim's."""
 
 from __future__ import annotations
 

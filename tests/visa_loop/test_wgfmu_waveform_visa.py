@@ -1,15 +1,6 @@
-"""The ``wgfmu_waveform`` recipes on backend visa (WP10.4; per-recipe AC ``tests/visa_loop -k <recipe>``; blueprint v2
-7.1 visa-loop, 8.1 ``visa_loop/``): the real ``VisaTransport`` over the visa-loop resource manager and the real
-``WgfmuDll`` over the fake ABI (``LoopWgfmuLibrary``: ``SimWgfmu`` on the loop's instrument; its online calls fail
-while any VISA session holds the exclusive lock, as the lab's VISA would).
-
-Each recipe runs its card request (``WAVEFORM_CASES``) through ``B1500Service`` as on the lab PC: ``validate_plan`` asks
-for ``unverified_topology`` (the example RSUs) and ``first_hw_run`` until the recipe is promoted, the confirmed run
-completes with its cleanup verified on the hardware path (``LOP?`` and a complete WGFMU safe state), the library ran
-only while the FLEX link's exclusive lock was released and the transaction locked again afterwards (ATV-14), every WGFMU
-channel ends disconnected and idle, and the table equals the simulator backend's for the same request. The body-bias
-case also switches an SMU on over FLEX inside the same transaction (``LOP?`` positive control before its level).
-"""
+"""The ``wgfmu_waveform`` recipes on backend visa through the real ``VisaTransport`` and ``WgfmuDll`` over the fake
+ABI: the library only with the FLEX lock released, cleanup verified on the hardware path, the table equal to backend
+sim's; the body-bias case also switches an SMU on over FLEX in the same transaction."""
 
 from __future__ import annotations
 
@@ -36,7 +27,7 @@ WAVEFORM_CASES: list[dict[str, Any]] = [
     {"recipe_id": "wgfmu.fast_iv", "scenario": "nmos_wgfmu", "request": {"params": {}, **MOSFET}, "rows": 200},
     {"recipe_id": "wgfmu.pulse_train", "scenario": "nmos_wgfmu",
      "request": {"params": {"count": 20, "samples": 3}, **MOSFET}, "rows": 60},
-    {"recipe_id": "wgfmu.pulse_train", "scenario": "nmos_wgfmu",  # the gate in PG mode (WP11.2)
+    {"recipe_id": "wgfmu.pulse_train", "scenario": "nmos_wgfmu",  # the gate in PG mode
      "request": {"params": {"count": 20, "samples": 3, "gate_mode": "pg"}, **MOSFET}, "rows": 60},
     {"recipe_id": "wgfmu.custom_waveform", "scenario": "nmos_rtn", "request": {"params": {}, **MOSFET},
      "rows": 55200},
@@ -48,7 +39,7 @@ WAVEFORM_CASES: list[dict[str, Any]] = [
      "rows": 150000},
 ]
 """The card example requests on their scenarios (the pulse train and the noise records shortened; the LFN record
-still reads back in two 100,000-value chunks per channel through the real ``WgfmuDll``; WP10.5)."""
+still reads back in two 100,000-value chunks per channel through the real ``WgfmuDll``)."""
 BODY_CASE: dict[str, Any] = {"recipe_id": "wgfmu.pulsed_iv", "scenario": "nmos_wgfmu", "rows": 5,
                              "request": {"params": {"vg_points": 5, "vb": -0.5}, "pin_map": "mosfet-wgfmu-body",
                                          "dut_profile": "nmos-wgfmu"}}

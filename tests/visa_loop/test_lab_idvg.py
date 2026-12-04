@@ -1,14 +1,6 @@
-"""The lab's Id-Vg measurement on backend visa (blueprint v2 10.2 row 6.2; 1.1 lab pitfalls; 4.4 ``lab_nmos_2025``).
-
-``mosfet.idvg`` with the lab script's measurement (``tests/integration/test_lab_idvg_sequence.py``
-``LAB_IDVG_REQUEST``: pin map ``mosfet-3t-lab``, -2..2 V in 61 steps, Vd 0.1 V) runs through ``B1500Service`` and the
-real ``VisaTransport`` against the calibrated lab transistor. On the wire the kernel's flow differs from the lab
-script exactly as ``FLOW_DIFFERENCES`` documents: no ``*RST``, no selector commands, ``FMT 1,1`` once, the setup
-writes are the preview, the ``LOP?`` positive control sits between ``CN`` and the first level, and the cleanup is
-verified. The lab pitfalls the parser designs out are checked on this path too: the lab firmware's signed
-``+0,"No Error."`` answers are read as "no error", and the status letter of every element is kept (a compliance shows
-as ``C`` with the aborted steps ``V`` and the run flagged), where the lab parser keeps only the number.
-"""
+"""The lab's Id-Vg measurement (``LAB_IDVG_REQUEST``) on backend visa against the calibrated lab transistor: the wire
+flow differs from the lab script only as ``FLOW_DIFFERENCES`` documents, the signed ``+0,"No Error."`` answers read as
+no error, and the status letters survive where the lab parser keeps only the number."""
 
 from __future__ import annotations
 
@@ -48,8 +40,8 @@ def matlab_value(element: str) -> float:
 def test_the_lab_measurement_runs_on_visa_with_the_documented_flow(world: VisaWorld, tmp_path: Path) -> None:
     bus, result = run_lab_idvg(world)
     assert result.ok and result.outcome == "completed" and result.cleanup_verified == "lop", result.message
-    # the declared selectors' rest/verify traffic of the snapshot and cleanup (WP9.2) is checked on its own; the rest
-    # is the documented flow
+    # the declared selectors' rest/verify traffic of the snapshot and cleanup is checked on its own; the rest is the
+    # documented flow
     assert_selectors_restored(bus.instrument.command_log)
     sent = [r.command for r in bus.instrument.command_log if r.outcome == "ok"
             and r.mnemonic in without_switch_traffic([r])]
@@ -69,13 +61,13 @@ def test_the_lab_measurement_runs_on_visa_with_the_documented_flow(world: VisaWo
     cn = mnemonics.index("CN")
     assert {"*IDN?", "UNT?", "*STB?", "*LRN? 31"} <= set(queries)
     assert mnemonics[cn:cn + 3] == ["CN", "ERRX?", "LOP?"]
-    assert mnemonics[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]  # v2 cleanup: SPGU stopped, verified
+    assert mnemonics[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]  # the verified cleanup
 
     manifest = json.loads((world.run_dir(result.run_id) / "manifest.json").read_text(encoding="utf-8"))
     control = manifest["cleanup"]["positive_control"]
     assert control["ok"] is True and control["channels"] == [3, 4, 5]
     assert control["codes"] == {"3": "01", "4": "01", "5": "01"}
-    # ERRX?: the lab firmware's signed answers are "no error" (blueprint v2 1.1: '+0,' vs '0,')
+    # ERRX?: the lab firmware's signed answers ('+0,' where the manual shows '0,') are "no error"
     events = world.run_events(result.run_id)
     answers = [e.resp for e in events if e.ev == "query" and e.cmd == "ERRX?"]
     assert answers and all(a is not None and a.startswith('+0,"') for a in answers)

@@ -1,14 +1,6 @@
-"""The WGFMU library on backend visa (blueprint v2 2.8 R-WG-01 live, 7.1 ``doctor --probe --wgfmu-session``, ATV-14,
-ATV-15, ATV-16; WP10.2), through the real ``VisaTransport`` (visa-loop) and the real ``WgfmuDll`` over the fake ABI
-(``LoopBus.wgfmu_library``: the probe reads the world's synthetic x64 DLL with the platform injected as Windows, the
-loaded "library" is the ctypes-shaped fake backed by ``SimWgfmu`` on the loop's instrument).
-
-- ``b1500 doctor --probe --wgfmu-session``: the FLEX part, then the DLL probe, then the library's own session with the
-  FLEX link closed (``open -> channel_ids -> status -> close``); read-only by construction; failures are lines.
-- A transaction's pre-execute snapshot of a WGFMU plan: the DLL probe, the channel ids and the RSU states (rest path
-  accepted by the library, WP10.3) read while the FLEX exclusive lock is released, then R-WG-01 (pre) on that
-  snapshot.
-"""
+"""The WGFMU library on backend visa through the real ``VisaTransport`` and ``WgfmuDll`` over the fake ABI: the
+``doctor --probe --wgfmu-session`` check (its own library session with the FLEX link closed, read-only) and the
+pre-execute snapshot of a WGFMU plan (read with the FLEX lock released) that R-WG-01 evaluates."""
 
 from __future__ import annotations
 
@@ -25,7 +17,7 @@ from b1500_test_agent.transport.readonly import is_query
 from b1500_test_agent.transport.sim.state import WgfmuChannelState
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.support import plans as v2
+from tests.support import plans
 from tests.support.cli_text import plain
 from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus, LoopWgfmuLibrary
 from tests.support.pe_builder import X86, write_dll
@@ -214,7 +206,7 @@ def pre_execute_live(service: B1500Service):
 
 
 def wg01(live) -> list[tuple[str, str]]:
-    cfg, ctx = v2.wgfmu(backend="visa", live=live)
+    cfg, ctx = plans.wgfmu(backend="visa", live=live)
     report = engine(cfg).evaluate(ctx, "pre_execute")
     return [(f.severity, f.message) for f in report.findings if f.rule_id == "R-WG-01"]
 
@@ -226,7 +218,7 @@ def test_the_pre_execute_snapshot_reads_the_library_and_r_wg_01_passes(
     assert live.backend == "visa" and live.wgfmu_channels == [201, 202]
     assert live.wgfmu_library is not None and live.wgfmu_library.loadable and live.wgfmu_library.machine == "x64"
     # the FLEX session stayed open but released its exclusive lock for the library, then took it again; each declared
-    # RSU's channel is put on its rest path, which the library accepting is the RSU reading (WP10.3)
+    # RSU's channel is put on its rest path, which the library accepting is the RSU reading
     assert flex_state_at_library_calls == [(name, False) for name in (
         "WGFMU_openSession", "WGFMU_getChannelIdSize", "WGFMU_getChannelIds", "WGFMU_disconnect", "WGFMU_disconnect",
         "WGFMU_closeSession")]
@@ -240,7 +232,7 @@ def test_the_pre_execute_snapshot_reads_the_library_and_r_wg_01_passes(
 
 
 def test_the_library_refuses_while_the_flex_lock_is_held(world: VisaWorld) -> None:
-    """ATV-14 on the loop: the library's session cannot work while the FLEX link holds the exclusive VISA lock."""
+    """The library's session cannot work while the FLEX link holds the exclusive VISA lock."""
     service = world.service(world.bus("lab_station"))
     session = service.executor.session(service.config.get())
     with session.transaction(intent="locked", envelope=None, run=None), pytest.raises(WgfmuError) as caught:

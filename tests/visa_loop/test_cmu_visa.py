@@ -1,7 +1,5 @@
-"""The MFCMU driver path through the real ``VisaTransport`` (blueprint v2 7.1 visa-loop; WP8.1): phase compensation
-(a 30 s query), open/short correction, an FMT 5 C-V sweep read as one comma-terminated message, the cleanup zeroing
-by ``LOP?`` and the read-back queries. The recipes that use it (WP8.2/8.3) add their visa-loop cases to
-``helpers.MEASUREMENT_CASES``."""
+"""The MFCMU driver path through the real ``VisaTransport``: phase compensation (a 30 s query), open/short correction,
+an FMT 5 C-V sweep read as one comma-terminated message, the cleanup zeroing by ``LOP?`` and the read-back queries."""
 
 from __future__ import annotations
 

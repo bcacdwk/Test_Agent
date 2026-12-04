@@ -1,20 +1,6 @@
-"""``wgfmu.fast_bti`` and the WGFMU library self-test/cal on backend visa (WP10.7; per-recipe AC ``tests/visa_loop -k
-<recipe>``): the real ``VisaTransport`` over the visa-loop resource manager and the real ``WgfmuDll`` over the fake
-ABI (``LoopWgfmuLibrary``; its online calls fail while a VISA session holds the exclusive lock, as the lab's VISA
-would).
-
-- Fast BTI (scenario ``nmos_bti``, pin map ``mosfet-wgfmu``): ``destructive`` + ``unverified_topology`` (+
-  ``first_hw_run`` until the recipe is promoted); every WGFMU execution runs with the FLEX lock released and the
-  transaction locks again; the cleanup is verified on the hardware path (``LOP?`` and a complete WGFMU safe state),
-  every WGFMU channel ends disconnected and idle, the RSUs back on their rest path; the table equals the simulator
-  backend's.
-- With the SMU body bias (``mosfet-wgfmu-body``, WG Ex. 10/11): ``CN``, the ``LOP?`` positive control and the level
-  are sent inside the WGFMU phase (FLEX open without the lock, ``flex_io``), one ``XE`` of the bulk SMU between two
-  WGFMU executions: FLEX and library calls interleave in one run.
-- ``system.wgfmu_self_test``/``system.wgfmu_self_cal``: confirmed (the system reason, + ``first_hw_run`` until the
-  recipe is promoted), the library's self-test/self-calibration with the lock released, no output switched on,
-  cleanup ``lop``.
-"""
+"""``wgfmu.fast_bti`` (alone and with an SMU body bias) and the WGFMU self-test/cal on backend visa, through the real
+``VisaTransport`` and ``WgfmuDll`` over the fake ABI: the library only with the FLEX lock released, cleanup verified on
+the hardware path, every channel disconnected and idle, the table equal to backend sim's."""
 
 from __future__ import annotations
 
@@ -55,7 +41,7 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: LibraryCalls
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"
-    check_library_calls(lock_state, bus)  # ATV-14: the library only with the lock released, sessions closed
+    check_library_calls(lock_state, bus)  # the library only with the lock released, sessions closed
     events = bus_events(world.run_events(result.run_id or ""))
     assert events[:3] == ["lock_acquired", "bus_open", "bus_lock"] and events[-3:] == ["bus_unlock", "bus_close",
                                                                                        "lock_released"]
@@ -88,6 +74,7 @@ def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any
 
 def test_an_smu_bias_and_the_wgfmu_interleave_in_one_run_on_visa(world: VisaWorld, tmp_path: Path,
                                                                 lock_state: LibraryCalls) -> None:
+    """``CN``, the positive control and the bias go inside the WGFMU phase; a bulk ``XE`` between executions."""
     bus, result, manifest = run_on_visa(world, BODY, lock_state, {"destructive", "unverified_topology"})
     sent = without_switch_traffic(bus.instrument.command_log)
     cn = sent.index("CN")

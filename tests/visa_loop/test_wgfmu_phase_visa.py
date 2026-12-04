@@ -1,15 +1,6 @@
-"""The transaction's WGFMU phase on backend visa (blueprint v2 0 #7, 2.6; ATV-14, ATV-17; WP10.3), through the real
-``VisaTransport`` (visa-loop) and the real ``WgfmuDll`` over the fake ABI (``LoopWgfmuLibrary``: ``SimWgfmu`` on the
-loop's instrument; its online calls fail while any VISA session holds the exclusive lock, as the lab's VISA would).
-
-- ATV-14: the library runs while the FLEX VISA session is open without its exclusive lock, and the transaction locks
-  again afterwards; the fallback ``settings.wgfmu.flex_during_phase: close`` closes the FLEX session instead.
-- Another client taking the bus during the phase: the relock is refused, so the cleanup cannot verify and latches.
-- Hardware verification of the WGFMU part (``verified: lop``): it rests on step 3 succeeding (the library cannot
-  read the RSU relays back), so a stuck relay or a library that cannot open its session leaves the cleanup
-  unverified, whatever the simulated state behind the loop shows.
-- ``safe_shutdown`` opens a library session only to abort and disconnect, and only when the DLL is loadable.
-"""
+"""The transaction's WGFMU phase on backend visa (real ``VisaTransport``, ``WgfmuDll`` over the fake ABI): the library
+runs with the FLEX lock released (or the session closed: ``flex_during_phase: close``), a foreign lock latches the
+fault, and ``safe_shutdown`` aborts and disconnects through its own library session."""
 
 from __future__ import annotations
 
@@ -77,7 +68,7 @@ def wgfmu_only(tx: Transaction) -> None:
         wg.run()
 
 
-def test_atv14_the_library_works_with_the_flex_lock_released_and_the_transaction_relocks(
+def test_the_library_works_with_the_flex_lock_released_and_the_transaction_relocks(
         world: VisaWorld, lock_state: list[tuple[str, bool, bool]]) -> None:
     bus, _, session = setup(world)
     tx, block = phase_body(session, bus)
@@ -93,7 +84,7 @@ def test_atv14_the_library_works_with_the_flex_lock_released_and_the_transaction
     assert all(not s.connected and not s.running for s in bus.instrument.state.wgfmu.values())
 
 
-def test_atv14_fallback_closes_the_flex_session_for_a_wgfmu_only_phase(
+def test_the_close_fallback_closes_the_flex_session_for_a_wgfmu_only_phase(
         world: VisaWorld, lock_state: list[tuple[str, bool, bool]]) -> None:
     bus, _, session = setup(world, flex_during_phase="close")
     with session.transaction(intent="visa wgfmu close", envelope=ENVELOPE, run=None) as tx:
@@ -106,7 +97,7 @@ def test_atv14_fallback_closes_the_flex_session_for_a_wgfmu_only_phase(
     assert tx.cleanup is not None and tx.cleanup.verified == "lop"
 
 
-def test_atv14_fallback_keeps_the_flex_session_for_a_combined_phase(
+def test_the_close_fallback_keeps_the_flex_session_for_a_combined_phase(
         world: VisaWorld, lock_state: list[tuple[str, bool, bool]]) -> None:
     bus, _, session = setup(world, flex_during_phase="close")
     tx, _ = phase_body(session, bus, flex_io=True)
@@ -143,6 +134,7 @@ def test_another_client_taking_the_bus_during_the_phase_latches_the_fault(world:
 
 
 def test_hardware_verification_needs_every_disconnect(world: VisaWorld) -> None:
+    """The library cannot read the RSU relays back: a failed disconnect leaves the cleanup unverified."""
     bus, _, session = setup(world)
     bus.inject(WgfmuDisconnectFails(channels=[TOP]))
     with pytest.raises(WgfmuSafeStateFailed), session.transaction(intent="stuck", envelope=ENVELOPE, run=None) as tx:

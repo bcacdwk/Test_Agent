@@ -1,15 +1,6 @@
-"""The SMU search recipes on backend visa through the real ``VisaTransport`` (WP7.5; per-recipe AC ``tests/visa_loop
--k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-Each recipe runs its request (``SEARCH_CASES``: the card example of ``mosfet.vth_search``, the breakdown recipes with
-the ramp ends a human would choose) through ``B1500Service`` as on the lab PC: ``validate_plan`` asks for
-``first_hw_run`` until the recipe is promoted (plus ``destructive`` and the envelope reasons of the breakdown recipes:
-``reasons``), the run completes with its cleanup verified by ``LOP?`` (and the ``LOP?`` positive control right after
-``CN``), the bus opened, locked, unlocked and closed once, the search setup sent before the one ``XE`` in the PG example
-order, the result read in several VISA chunks, and the same ``data.csv`` bytes as the simulator backend produces for the
-same request. The local station records the RSU "From SMU" inputs as the scenario cables them (none), as bring-up L8
-does: with them unknown, R-RSU-01 blocks the 30 V BDV ramp on visa (WP21.13).
-"""
+"""The SMU search recipes on backend visa through the real ``VisaTransport``: the positive control right after ``CN``,
+the search setup before the one ``XE`` in the PG example order, cleanup verified, ``data.csv`` as on backend sim. The
+RSU "From SMU" inputs are recorded as cabled (bring-up L8): unknown, R-RSU-01 blocks the 30 V BDV ramp on visa."""
 
 from __future__ import annotations
 

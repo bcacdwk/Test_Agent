@@ -1,13 +1,6 @@
-"""The ``pulse_read`` recipes on backend visa through the real ``VisaTransport`` (WP9.4; per-recipe AC
-``tests/visa_loop -k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-The lab PC's path with the visa-loop resource manager standing in for the VISA library: the station profile records the
-selector wiring (bring-up L7), every plan needs the unverified topology/pin map confirmed (and ``adhoc_recipe`` for the
-generic recipe), plus the reason of the recipe's status (``first_hw_run`` until it is promoted); the confirmed run
-routes the gate to the SMU for the reference read, to the PGU for each erase/program output and back to the SMU for each
-read, then to rest, every route read back; the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and
-``data.csv`` is byte-identical to the simulator backend's. The SMU pulse source (test-only ``generic.smu_pulse_read``)
-runs the same way without the SPGU."""
+"""The ``pulse_read`` recipes (and the test-only SMU pulse source ``generic.smu_pulse_read``) on backend visa with the
+selector wiring recorded: the gate routed to the SMU for each read and to the PGU for each output, each route read
+back, cleanup verified per port, ``data.csv`` byte-identical to backend sim."""
 
 from __future__ import annotations
 

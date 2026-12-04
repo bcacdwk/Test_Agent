@@ -1,14 +1,6 @@
-"""The four MFCMU correction recipes on backend visa through the real ``VisaTransport`` (blueprint v2 7.1 visa-loop,
-10 per-recipe AC; WP8.2).
-
-Each ``CORRECTION_CASES`` request (card ``cmu-correction`` example, pin map ``capacitor-cmu``, no DUT profile) runs
-through ``B1500Service`` exactly as on the lab PC: ``validate_plan`` asks for ``physical_setup`` (the probe state) plus
-``first_hw_run`` until the recipe is promoted, ``run_confirmed_plan`` runs it; the visa-loop resource manager forwards
-the session to the simulator. Every run completes with the ``LOP?`` positive control on the MFCMU slot and its cleanup
-verified by ``LOP?``, the bus lives exactly as long as the transaction, the record lands in the correction store with
-the instrument's ``*IDN?``, and the 30 s ``ADJ?`` and the ``CORR?`` queries pass the VISA read timeouts the kind sets.
-Run in order on one bus (phase, open, short, load), the short run keeps the open correction (``setup kept``).
-"""
+"""The four MFCMU correction recipes on backend visa through the real ``VisaTransport``: confirmed run, ``LOP?``
+positive control and cleanup on the MFCMU slot, the record in the correction store with ``*IDN?``, the 30 s ``ADJ?``
+and ``CORR?`` within the kind's read timeouts, and a sequence on one bus that keeps the earlier corrections."""
 
 from __future__ import annotations
 

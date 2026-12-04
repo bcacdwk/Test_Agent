@@ -1,9 +1,6 @@
-"""``system.selector_check`` on backend visa through the real ``VisaTransport`` (blueprint v2 10.5 row 9.2, per-recipe
-AC ``tests/visa_loop -k <R>``; WP9.2): the lab PC's path with the visa-loop resource manager standing in for the VISA
-library. The check needs a human confirmation (``first_hw_run`` until a reviewed record exists, the unverified
-selector topology and pin map), switches no output on, steps every declared selector output through its states with
-``ERMOD 1`` + ``ERSSP`` and the ``ERSSP?`` read-back, and the cleanup returns every port to open and verifies it with
-``LOP?`` plus ``ERSSP?`` per port. A selector of unknown presence is blocked on visa (R-ROUTE-01)."""
+"""``system.selector_check`` on backend visa: confirmed, no output on, every declared selector output stepped through
+its states with ``ERMOD 1`` + ``ERSSP`` and the ``ERSSP?`` read-back, cleanup back to open verified per port; a
+selector of unknown presence is blocked (R-ROUTE-01)."""
 
 from __future__ import annotations
 

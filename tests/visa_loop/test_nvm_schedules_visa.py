@@ -1,12 +1,6 @@
-"""The WP9.5 ``pulse_read`` recipes on backend visa through the real ``VisaTransport`` (per-recipe AC ``tests/visa_loop
--k <recipe>``; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``): ``fefet.switching_kinetics`` (a small grid with
-wake-up pre-cycles), ``fefet.endurance`` (1,000 cycles: three-level cycling bursts between log checkpoints) and
-``fefet.retention`` (MM 10 holds between the reads), each with the station's selector wiring recorded (bring-up L7).
-
-Every plan needs the unverified topology/pin map confirmed, plus ``first_hw_run`` until the recipe is promoted; the
-confirmed run routes the gate to the PGU for every pulse operation or burst and back to the SMU for every read, then to
-rest, each route read back; the cleanup verifies with ``LOP?`` + ``SPST?`` + ``ERSSP?`` per port, and ``data.csv`` is
-byte-identical to the simulator backend's (the same plan and scenario)."""
+"""The NVM schedule recipes (``fefet.switching_kinetics``, ``fefet.endurance``, ``fefet.retention``) on backend visa
+with the selector wiring recorded: the gate routed to the PGU for every pulse or burst and back to the SMU for every
+read, each route read back, cleanup verified per port, ``data.csv`` byte-identical to backend sim."""
 
 from __future__ import annotations
 

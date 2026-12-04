@@ -1,4 +1,4 @@
-"""In-process FLEX simulator behind the Transport protocol (blueprint 3).
+"""In-process FLEX simulator behind the Transport protocol.
 
 ``SimTransport`` adapts ``SimInstrument`` (the FLEX state machine) to ``Transport``; ``sim_state_file`` names the
 persistent state file ``<state_dir>/sim/<scenario>.state.json``. Fault schemas: ``models/sim.py``.

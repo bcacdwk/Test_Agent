@@ -1,19 +1,10 @@
-"""Bulk repeats of the simulated WGFMU (blueprint v2 4.2 "WGFMU engine"; WP10.6, the bulk-cycling hook the WGFMU
-engine left to the device models): a sequence entry that repeats one pattern many times with no measurement point
-(the bipolar cycling of an endurance run: 10^6 to 10^9 periods of a few microseconds) is not stepped vertex by vertex.
-Simulator convention, as the HV-SPGU's output engine (``units/spgu_output.py``):
-
-- A *bulk window* is a stretch where every run channel repeats one entry (same start, period and count on every
-  channel: the aligned entries the builders write) of at least ``MIN_REPEATS`` repeats whose pattern stores no value.
-- Its first ``EXACT_REPEATS`` repeats are stepped exactly (every vertex, ``Evaluator._step_exact``); the device cycle
-  counts gained over the last of them are the cycles of one repeat (a bipolar cycle: 1).
-- The remaining whole repeats are applied in at most ``CHUNKS`` aggregated chunks: one repeat's vertices with every
-  segment held ``k`` times as long (exact for effective-time laws of a periodic drive: nucleation-limited switching,
-  ageing) plus ``add_cycles((k - 1) x cycles per repeat)`` on every device that counts cycles (wake-up and fatigue of
-  FeCap and FeFET); retention between pulses is then approximate. A partial repeat at either end is stepped exactly.
-
-The engine records one zero-current step at the end of a bulk chunk, so the current integrals of later points stay
-consistent (no point lies inside a bulk window).
+"""Bulk repeats of the simulated WGFMU: a sequence entry that repeats one pattern many times with no measurement point
+(the bipolar cycling of an endurance run) is not stepped vertex by vertex (simulator convention, as the HV-SPGU's
+``units/spgu_output.py``). A *bulk window* is a stretch where every run channel repeats one aligned entry at least
+``MIN_REPEATS`` times; its first ``EXACT_REPEATS`` repeats are stepped exactly and give the cycles of one repeat, the
+rest is applied in at most ``CHUNKS`` aggregated chunks (each segment held ``k`` times as long, exact for
+effective-time laws, plus ``add_cycles`` for wake-up and fatigue; retention between pulses approximate). A partial
+repeat at either end is stepped exactly; the engine records one zero-current step at the end of a chunk.
 """
 
 from __future__ import annotations

@@ -1,19 +1,12 @@
-"""ASCII measurement-data formatter of the simulator (FMT 1 and FMT 5).
+"""ASCII measurement-data formatter of the simulator (FMT 1 and FMT 5), written from the Programming Guide Ed. 15
+(physical PDF pages) independently of ``driver/parser.py`` (no shared code, so a misreading is not common-mode).
 
-Written from the Keysight B1500 Series Programming Guide, Edition 15 ("PG"; PDF pages are physical 1-based pages
-of ``B1500A Programming Guide.pdf``), independently of ``driver/parser.py`` (no shared code, so a misreading of
-the manual is not common-mode):
-
-- Element ``ABCDDDDDDDDDDDD`` for FMT 1/5: A status, B channel, C data type, D 12-character value
-  (Table 1-6, PDF 50; element descriptions PDF 51).
-- D is ``sn.nnnnnEsnn``, ``snn.nnnnEsnn`` or ``snnn.nnnEsnn`` (PDF 51; Table 4-24 note, PDF 437). The simulator
-  writes engineering notation: exponent a multiple of 3, one to three integer digits, six significant digits.
-- Source data status ``W`` (first/intermediate step) or ``E`` (last step) (Table 1-7, PDF 52); measurement status
-  letters (Table 1-10, PDF 53); channel letters ``A``-``J`` (subchannel 1 of slots 1-10), ``a``-``j`` (subchannel
-  2) (Table 1-11, PDF 54); data types ``V`` ``I`` ``T`` ... (Table 1-12, PDF 55).
-- Block layout ``Block1[,Block2]...<terminator>``, block = ``[Time,]Data1[,[Time,]Data2]...[,Source_data]``
-  (PDF 46, 48); terminator CR/LF for FMT 1 and ``,`` for FMT 5 (Table 4-24, PDF 437; conventions PDF 45).
-- Status ``V`` carries the meaningless value ``199.999E+99`` (Table 1-10, PDF 53).
+Element ``ABCDDDDDDDDDDDD``: A status, B channel, C data type, D 12-character value (Table 1-6, PDF 50-51); D is
+``sn.nnnnnEsnn``, ``snn.nnnnEsnn`` or ``snnn.nnnEsnn`` (PDF 51; Table 4-24 note, PDF 437). Source data status ``W``,
+``E`` on the last step (Table 1-7, PDF 52); status letters Table 1-10 (PDF 53), ``V`` with ``199.999E+99``; channel
+letters ``A``-``J``/``a``-``j`` (Table 1-11, PDF 54); data types Table 1-12 (PDF 55). Blocks
+``[Time,]Data1[,[Time,]Data2]...[,Source_data]`` (PDF 46, 48), terminated by CR/LF (FMT 1) or ``,`` (FMT 5; Table
+4-24, PDF 437; conventions PDF 45).
 """
 
 from __future__ import annotations
@@ -57,11 +50,8 @@ def channel_letter(channel: int) -> str:
 
 
 def format_value(value: float) -> str:
-    """The 12-character D field: sign, 1-3 integer digits, 5-3 decimals, ``E``, signed 2-digit exponent.
-
-    Engineering notation with six significant digits, e.g. ``+1.23456E-03``, ``-12.3456E-09``, ``+123.456E+00``;
-    zero is ``+0.00000E+00``; magnitudes below 1E-99 become zero.
-    """
+    """The 12-character D field in engineering notation, six significant digits (``+1.23456E-03``, ``-12.3456E-09``,
+    ``+123.456E+00``); zero is ``+0.00000E+00``, magnitudes below 1E-99 become zero."""
     if not math.isfinite(value):
         raise ValueError(f"Cannot format non-finite value {value!r}.")
     sign = "-" if value < 0 else "+"

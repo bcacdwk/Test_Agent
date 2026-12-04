@@ -1,19 +1,12 @@
-"""Fault engine of the simulator: active ``SimFault``s with their counters (blueprint 3, v2 4.3).
+"""Fault engine of the simulator: the active ``SimFault``s (schemas in ``models/sim.py``) with their counters.
 
-Schemas live in ``models/sim.py`` (``SimFault``, ``SimFaultProfile``). Faults come from the scenario's fault
-profile or from ``SimInstrument.inject()``; counters start when a fault becomes active. Instrument-side faults
-(``compliance_at``, ``errx``, ``timeout`` on ``XE``/queries, ``garbage_data``, ``interlock_open``, ``oscillation``,
-overrides, ``ignore_dz``, ``slow``, ``abort_ignored``, ``cmu_correction_lost``, ``cmu_overload``, ``spgu_no_stop``,
-``spgu_load_mismatch``, ``selector_stuck``, ``dirty_mainframe``) are consulted by
-``SimInstrument``; link faults (``timeout``
-on ``read``, ``disconnect``, ``cleanup_failure``, ``bus_locked``, ``run_interrupt``) by ``SimTransport`` (and by the
-visa-loop test resource, which puts the real ``VisaTransport`` on the same instrument). ``run_interrupt`` is counted
-by the instrument (one ``XE`` = one measurement) and raised by the link at the read of that measurement. Other
-host-side faults (parser exception, ``EnvelopeViolation``) are injected by monkeypatching in the tests, not here.
-``breakdown_at`` (WP7.4) is consulted by the sampling engine (``units/sampling.py``) at every sampled point. The
-WGFMU faults (``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails``, ``wgfmu_dll_missing``; WP10.1) are
-consulted by the simulated instrument library ``SimWgfmu`` (one count per library call); ``wgfmu_status`` hands
-``SimWgfmu`` a ``StatusScript`` for the run its next ``execute`` starts.
+Faults come from the scenario's fault profile or from ``SimInstrument.inject()``; counters start when a fault becomes
+active. Instrument-side faults are consulted by ``SimInstrument`` and its units (``breakdown_at`` by the sampling
+engine at every sampled point); link faults (``timeout`` on ``read``, ``disconnect``, ``cleanup_failure``,
+``bus_locked``, ``run_interrupt``) by ``SimTransport`` and the visa-loop test resource; the WGFMU faults by
+``SimWgfmu`` (one count per library call). ``run_interrupt`` is counted by the instrument (one ``XE`` = one
+measurement) and raised by the link at that measurement's read. Host-side faults (parser exception,
+``EnvelopeViolation``) are monkeypatched in the tests, not here.
 """
 
 from __future__ import annotations

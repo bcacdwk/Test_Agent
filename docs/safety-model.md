@@ -14,7 +14,7 @@ over every kind, fault and position (section "Cleanup and fault latch", end). Fa
 ## Principles
 
 - The instrument is never a raw command endpoint. There is no MCP tool or CLI command that passes FLEX text
-  through; the only FLEX console (`b1500 dev sim-console`) refuses every backend except the simulator.
+  through.
 - Safety is enforced in the Python core, not in prompts. Skills and `AGENTS.md` make the agent behave well; the core
   makes misbehavior ineffective within the limits below.
 - Limits are data owned by a human (`config/local/`), with a hard ceiling in code that configuration can only
@@ -814,8 +814,8 @@ argv-prefix match). Claude Code: `.claude/settings.json` allows the nine other t
 rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
 record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
 CLI-written ledger under `data/state/bringup/`, which agents can never edit, accepts only probe records `doctor
---probe` registered there and records `human` only from an interactive terminal without a harness marker; `check
---repair-tail` is denied: the human drops a torn last line in their own terminal) and the read-only `doctor` and `doctor
+--probe` registered there and records `human` only from an interactive terminal without a harness marker) and the
+read-only `doctor` and `doctor
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
 for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
 settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures

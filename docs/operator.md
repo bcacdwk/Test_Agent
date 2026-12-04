@@ -35,8 +35,8 @@ The routine of a measurement day once the lab PC is set up. The first time:
   until the next `safe_shutdown`, which recovers the run as `aborted`. Headless `codex exec` ends the server at every
   turn end. End every session with `safe_shutdown`.
 - **Your commands, never the agent's:** `uv run b1500 run --confirm PLAN_ID`, `uv run b1500 fault clear --by NAME`
-  (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`, `uv run b1500 config adopt`,
-  `uv run b1500 update` and `uv run b1500 bringup check --repair-tail`. Inside a Codex or Claude Code session, or
+  (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`, `uv run b1500 config adopt` and
+  `uv run b1500 update`. Inside a Codex or Claude Code session, or
   without a terminal, they refuse and change nothing.
 - **A failed cleanup or a latched fault:** [hardware-bringup.md](hardware-bringup.md) §"If cleanup fails".
 

@@ -517,14 +517,6 @@ them):
 "Edit(tests/fixtures/hw/**)"
 ```
 
-and two lines for the human-only repair of a torn bring-up ledger tail (`bringup check --repair-tail`, which drops
-only an unparseable last line after showing it, in the human's own terminal):
-
-```json
-"Bash(b1500 bringup check --repair-tail*)",
-"Bash(uv run b1500 bringup check --repair-tail*)"
-```
-
 and the guard hook runs isolated (`-I`: the hook's own folder, the user site and `PYTHON*` variables are ignored, so
 a file placed beside the hook cannot replace a standard-library module; `-B`: no bytecode written; `-S`: the `site`
 module is not imported, so no `.pth` file in an environment's `site-packages` runs inside the hook):

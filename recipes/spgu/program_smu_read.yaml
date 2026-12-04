@@ -1,14 +1,11 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Generic program pulses -> SMU reads (card nvm/fefet-pulse-write-read, bring-up stage L7; blueprint v2 3.3, implements
-# the reserved id spgu.program_smu_read): any device whose pulsed terminal (`gate`) has a DUT pulse envelope and an
-# SMU path through a 16440A selector output (pin map like fefet-sel): HV-SPGU pulses (v_program, optionally v_erase;
+# Generic program pulses -> SMU reads (card nvm/fefet-pulse-write-read, bring-up stage L7): any device whose
+# pulsed terminal (`gate`) has a DUT pulse envelope and an SMU path through a 16440A selector output (pin map like
+# fefet-sel): HV-SPGU pulses (v_program, optionally v_erase;
 # `count` x `width`, SER = load_ohm) with the selector on PGU, then the selector back to the SMU and a read (spot Id at
 # vg_read with `samples` readings, the default, or an Id-Vg sweep), per operation and cycle; the drain may hold
 # vd_pulse during the pulses (0 V by default; a non-zero level programs by hot carriers). Ad hoc by design: every
 # plan needs confirmation (adhoc_recipe); prefer fefet.pulse_write_read for a FeFET memory window. Default analysis
 # memory_window_pulse: the read current after each operation (and the window when both operations run).
-# status: sim_validated by tests/integration/test_recipes_pulse_read.py (fefet_lab: read currents after program and
-# erase within 5 % of the model truth, routes PGU -> SMU per operation, selector at rest verified).
 id: spgu.program_smu_read
 version: 1
 title: Generic HV-SPGU program (and erase) pulses then SMU reads through the selector (ad hoc; any pulse-envelope DUT)
@@ -32,7 +29,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain, pulse_bias: $vd_pulse}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -90,8 +86,5 @@ analysis_defaults:
 always_confirm: [adhoc_recipe]
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read), 3.3 (spgu.program_smu_read; generic, adhoc_recipe)
-    - v0.2 references/recipes/flash/spgu_program_smu_read.example.yaml (tag archive/v0.2-fake-mcp)
     - lwp matlab_B1500/lib/SPGU_pulse.m (ERMOD 1, ERSSP p,2 for pulses, ERSSP p,1 back to the SMU)
     - Programming Guide Ed. 15 ERSSP (PDF 433-434), SER (PDF 507), SPRM (PDF 512-513), DV (PDF 396), MM 1 (PDF 470)
-  validation_runs: []

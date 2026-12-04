@@ -1,4 +1,4 @@
-# Test-only recipe (tests/integration/test_recipes_pund.py, tests/safety/test_pulse_read_wgfmu_matrix.py; WP10.6): kind
+# Test-only recipe (tests/integration/test_recipes_pund.py, tests/safety/test_pulse_read_wgfmu_matrix.py): kind
 # pulse_read through its WGFMU path with staircase reads (wgfmu_read sweep) on the FeFET landing `wg` of fefet_lab
 # (pin map fefet-wgfmu: gate WGFMU 201, drain WGFMU 202, source GNDU): the WGFMU source pulses the gate, the gate's own
 # staircase reads Id at the drain, every schedule (cycles, grid, retention). The optional bias role holds an SMU
@@ -59,5 +59,4 @@ quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fractio
 analysis_defaults:
   - {method: memory_window_pulse, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
-  sources: [WP10.6 test recipe]
-  validation_runs: []
+  sources: [test recipe]

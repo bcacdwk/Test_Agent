@@ -1,20 +1,6 @@
-"""The recipe definition digest follows the recipe file, never the code's recipe schema
-(``models.validation.recipe_definition_sha256``; ``validation/hw/README.md``).
-
-A hardware validation record pins its recipe's definition digest (``recipe_sha256``), and ``b1500 dev recipe-check``
-keeps a recipe ``hw_validated`` only while the current file still has that digest. The digest is the sha256 of the
-canonical JSON of the file's parsed YAML mapping (``RecipeEntry.definition``) without the top-level keys
-``DEFINITION_EXCLUDED`` (``status``, ``provenance``, ``card``). Hence:
-
-- a field added with a default to ``Recipe``, ``RoleSpec``, ``ParamSpec``, ``QualityCriteria`` or ``AnalysisSpec``
-  leaves the digest of every committed recipe unchanged, and every reviewed record pinned before such a change still
-  satisfies recipe-check after it (a digest of the model's dump moved with every schema change);
-- an edit of any other value (a role, a parameter, quality, an analysis, ``version`` ...) changes it;
-- status, provenance and card edits, comments, formatting, quoting and key order do not;
-- the encoding is pinned by a known answer: changing it would orphan every record just as a schema change would.
-
-Reviewed records are built in temporary folders only, never in ``validation/hw/`` (no fabricated hardware evidence).
-"""
+"""The recipe definition digest (``models.validation.recipe_definition_sha256``) follows the recipe file, never the
+code's schema: a defaulted schema field moves no digest, any value outside ``DEFINITION_EXCLUDED`` does, status,
+provenance, card, comments and formatting do not; the encoding is pinned. Records are built in temporary folders."""
 
 from __future__ import annotations
 
@@ -46,7 +32,6 @@ IDVG = RECIPES / "mosfet" / "idvg.yaml"
 NOTE = "notes_for_humans"
 """The field the extended schema adds (with a default) to the recipe and to every nested model a recipe file fills."""
 RUN = "H20261201T093012Z-1a2b"
-RUN_2 = "H20261202T101500Z-3c4d"
 
 
 def _extend(model: type[BaseModel], **fields: Any) -> Any:
@@ -97,10 +82,8 @@ def test_a_defaulted_schema_field_leaves_every_committed_digest_unchanged(monkey
 
 
 def _promoted_tree(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    """A temporary repository with the committed recipes and cards, a reviewed record per recipe pinning its digest
-    (drafted before the promotion), then every recipe promoted: ``status: hw_validated`` (whatever the committed file
-    says) and, where none is listed yet, the record's run in ``provenance.validation_runs``. Returns the root and the
-    pinned digests."""
+    """A temporary repository with the committed recipes and cards, a reviewed record per recipe pinning its digest,
+    then every recipe promoted to ``status: hw_validated``. Returns the root and the pinned digests."""
     root = tmp_path / "repo"
     shutil.copytree(RECIPES, root / "recipes")
     shutil.copytree(ROOT.joinpath(*CARDS), root.joinpath(*CARDS))
@@ -115,9 +98,8 @@ def _promoted_tree(tmp_path: Path) -> tuple[Path, dict[str, str]]:
                   "operator": "test", "date": "2026-12-01", "reviewer": "test reviewer", "reviewed_on": "2026-12-02"}
         (folder / f"{recipe_id}.yaml").write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
         text = entry.path.read_text(encoding="utf-8")
-        promoted = re.sub(r"(?m)^status: \w+$", "status: hw_validated", text).replace(
-            "validation_runs: []", f"validation_runs: [{RUN}]")
-        assert promoted.count("\nstatus: hw_validated\n") == 1 and "validation_runs: []" not in promoted, recipe_id
+        promoted = re.sub(r"(?m)^status: \w+$", "status: hw_validated", text)
+        assert promoted.count("\nstatus: hw_validated\n") == 1, recipe_id
         entry.path.write_text(promoted, encoding="utf-8")
     return root, pinned
 
@@ -127,8 +109,7 @@ def _check(root: Path):
 
 
 def test_reviewed_records_survive_a_schema_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The case that matters after the first hardware session: every recipe promoted on a reviewed record, then a
-    defaulted field added to the schema: recipe-check stays clean, no record is stale."""
+    """Every recipe promoted on a reviewed record, then a defaulted schema field: recipe-check stays clean."""
     root, pinned = _promoted_tree(tmp_path)
     report = _check(root)
     assert report.ok, report.problems[:3]
@@ -190,7 +171,8 @@ def test_every_value_outside_the_excluded_keys_counts_and_nothing_inside_them_do
     ("device_types: [nmos, pmos, igzo_tft]", "device_types: [nmos]"),
     ("    measure: [I]\n    module_types: [MPSMU, HRSMU, HPSMU]\n    settings: {start",
      "    measure: [I, V]\n    module_types: [MPSMU, HRSMU, HPSMU]\n    settings: {start"),
-    ("    prefer: HRSMU\n", "    prefer: MPSMU\n"),
+    ("    module_types: [MPSMU, HRSMU, HPSMU]\n    settings: {v: $vd",
+     "    module_types: [MPSMU, HRSMU]\n    settings: {v: $vd"),
     ("settings: {v: $vd, icomp: $icomp_drain}", "settings: {v: 0.05, icomp: $icomp_drain}"),
     ("  source: {function: ground, allow_gndu: true}", "  source: {function: ground, allow_gndu: false}"),
     ("default: 0.05", "default: 0.1"),
@@ -213,12 +195,10 @@ def test_a_measurement_edit_changes_the_digest(old: str, new: str) -> None:
 
 @pytest.mark.parametrize("status", ["draft", "sim_validated", "hw_validated"])
 def test_the_promotion_edits_do_not_change_it(status: str) -> None:
-    """A promotion edits ``status`` and ``provenance.validation_runs``; whatever the committed file says today, neither
-    edit moves the digest its reviewed record pins."""
+    """A promotion edits ``status``; whatever the committed file says today, the pinned digest stays."""
     text = IDVG.read_text(encoding="utf-8")
     edited, statuses = re.subn(r"(?m)^status: \w+$", f"status: {status}", text)
-    edited, runs = re.subn(r"validation_runs: \[[^\]\n]*\]", f"validation_runs: [{RUN}, {RUN_2}]", edited)
-    assert (statuses, runs) == (1, 1) and edited != text
+    assert statuses == 1
     assert _file_digest(edited) == _file_digest(text)
 
 
@@ -231,7 +211,7 @@ def test_the_promotion_edits_do_not_change_it(status: str) -> None:
     ("id: mosfet.idvg\nversion: 1\n", "version: 1\nid: mosfet.idvg\n"),
     ("quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}",
      "quality:\n  max_limited_fraction_in_fit: 0.05\n  untrusted: [V, X, F, D, G, S, U]\n  limited:\n    - C\n    - T"),
-    # another spelling of true: YAML 1.2 core reads True, not yes (text since WP30.30, config_yaml)
+    # another spelling of true: YAML 1.2 core reads True (yes is text, config_yaml)
     ("  source: {function: ground, allow_gndu: true}", "  source:   {allow_gndu: True,   function: 'ground'}"),
 ])  # fmt: skip
 def test_promotion_provenance_card_and_formatting_do_not_change_it(old: str, new: str) -> None:

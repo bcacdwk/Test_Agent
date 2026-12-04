@@ -1,10 +1,8 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Pulsed spot I-V of a two-terminal device (blueprint v2 3.1, kind smu_pulsed MM 3): terminal a pulses from `base` to
+# Pulsed spot I-V of a two-terminal device (kind smu_pulsed MM 3): terminal a pulses from `base` to
 # each level of `levels` (one PV pulse and one spot measurement of a's current at the pulse end per level, host list),
 # terminal b on the GNDU. A resistor or contact check that never holds DC (short pulses at low duty: less
 # self-heating and electromigration drift than a DC sweep); the resistance analysis fits I(V) over the levels.
 # HR/MP/HPSMU pulse timing (R-PULSE-01); the DUT profile's terminal a needs a pulse envelope (R-PULSE-02).
-# status: sim_validated by tests/integration/test_recipes_pulsed.py (resistor_100k: R vs the 100 kOhm truth).
 id: basic.pulsed_spot
 version: 1
 title: Pulsed spot I-V (one pulse per level, current at the pulse end) - R or I(V) without DC stress
@@ -43,7 +41,4 @@ analysis_defaults:
   - {method: resistance, options: {r_short_ohm: 100.0, r_open_ohm: 1.0e+9}}
 provenance:
   sources:
-    - blueprint v2 3.1 (basic.pulsed_spot, smu_pulsed MM 3)
     - Programming Guide Ed. 15 pulsed spot (PDF 93), PT (PDF 486-487), PV (PDF 488-489), example Table 3-4 (PDF 196-197)
-    - v0.2 C pulse spot flow (tag archive/v0.2-fake-mcp)
-  validation_runs: []

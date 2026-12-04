@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # IGZO TFT gate bias stress (PBS: vg_stress > 0, NBS: vg_stress < 0; dark, at the station temperature): the gate is
 # held at vg_stress (drain and source at 0 V) and interrupted for an Id-Vg read at log-spaced cumulative stress times
 # (from first_read on, reads_per_decade per decade), after a reference read; with recovery_time > 0 the gate rests at
@@ -11,8 +10,6 @@
 # igzo_transient, tau 4 s), not a real-device value. The stress time constant of your films is unknown (the
 # bring-up device: TODO(verify)[L9.A7]): a fit is reliable only when tau lies well inside the stress time. Use
 # mosfet.id_t_sampling (card smu-sampling) for the continuous Id(t) at a fixed bias.
-# status: sim_validated by tests/integration/test_recipes_stress.py (igzo_transient: tau +-15 %, beta +-0.1 vs the
-# model truth, PBS and NBS); hw_validated only through a validation record (stage L9).
 id: igzo.bias_stress
 version: 1
 title: IGZO TFT gate bias stress (PBS/NBS) with Id-Vg reads at log times, dVth(t) stretched exponential (destructive)
@@ -32,7 +29,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain, stress: 0.0, recovery: 0.0}
   source: {function: ground, allow_gndu: true}
 params:
@@ -76,8 +72,6 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row igzo.bias_stress, 2.7 kind stress_measure, 4.2 igzo transient
     - knowledge 05 (IGZO instability mechanisms)
     - Libsch & Kanicki, APL 62, 1286 (1993) (stretched-exponential bias-stress shift; an a-Si:H TFT paper, not
       page-checked)
-  validation_runs: []

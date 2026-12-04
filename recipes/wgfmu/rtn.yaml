@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU random telegraph noise (blueprint v2 3.4, kind wgfmu_waveform, builder dc_sample; Keysight RTN application
+# WGFMU random telegraph noise (kind wgfmu_waveform, builder dc_sample; Keysight RTN application
 # note 5990-3705): the gate (WGFMU 201, Fast IV) and the drain (WGFMU 202, Fast IV, current on `irange`) ramp to vg and
 # vd in `edge`, hold them `settle` so the traps reach their bias equilibrium, then the drain current is sampled
 # `points` times every `interval`, each point averaged over `average` (one constant-bias record; the gate is not
@@ -10,8 +9,6 @@
 # below dI (lower ranges have less bandwidth: 1 uA ~80 kHz .. 10 mA ~16 MHz, AN-RTN p7 (7)). Both channels reach the
 # DUT through their RSUs (pin map mosfet-wgfmu); the 5 V force range is the lab's (lwp/1530 LFN_noise_meas.cpp).
 # Records above 200,000 rows are archived as data.npz + preview.csv; the raw readback as raw/wgfmu-202-000.npz.
-# status: sim_validated by tests/integration/test_recipes_noise.py (nmos_rtn: tau_c, tau_e +-20 % with >= 200
-# transitions, dI/I +-10 %).
 id: wgfmu.rtn
 version: 1
 title: WGFMU random telegraph noise (constant gate and drain bias, long drain-current sampling; tau_c, tau_e, dI/I)
@@ -48,7 +45,5 @@ analysis_defaults:
   - {method: it_statistics}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder dc_sample), 2.10 (noise.py rtn_levels, it_statistics), 3.4 (wgfmu.rtn), 4.2 (noise targets)
     - Keysight application note 5990-3705 (RTN with the B1500A WGFMU; AN-RTN p5-p8)
     - WGFMU guide Ed. 8 setMeasureEvent (PDF 125-126), current ranges Table 4-9 (PDF 142)
-  validation_runs: []

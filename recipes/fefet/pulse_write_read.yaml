@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# FeFET memory window from program/erase pulses (card nvm/fefet-pulse-write-read, bring-up stage L7; blueprint v2 3.3,
-# implements the reserved id fefet.pulse_write_read): the HV-SPGU pulses the gate through the 16440A selector
+# FeFET memory window from program/erase pulses (card nvm/fefet-pulse-write-read, bring-up stage L7):
+# the HV-SPGU pulses the gate through the 16440A selector
 # (SEL1.OUT1 -> PGU: v_erase, then v_program, `count` pulses of `width` each; SER = load_ohm, 1 MOhm for the insulated
 # gate) and after every operation the selector returns the gate to its SMU (-> SMU) for a read: an Id-Vg sweep at the
 # small drain bias vd (read_kind staircase, the default: Vth per read) or spot Id at vg_read (read_kind spot). A
@@ -9,9 +8,6 @@
 # Read sweeps must stay below the coercive voltage of YOUR device (they must not program the film; Vc from the
 # request or the DUT profile, else ask). Default analysis
 # memory_window_pulse: MW = Vth(after erase) - Vth(after program) by the constant-current method, per cycle and mean.
-# status: sim_validated by tests/integration/test_recipes_pulse_read.py (fefet_lab: MW within 10 % of the model truth
-# memory_window_truth(v_program, v_erase, width), routes PGU -> SMU per operation and rest at the end, selector at rest
-# verified); hw_validated only through a validation record (stage L7).
 id: fefet.pulse_write_read
 version: 1
 title: FeFET pulse write/read - erase/program pulses through the selector, SMU Id-Vg (or spot) reads, memory window
@@ -36,7 +32,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -92,9 +87,7 @@ analysis_defaults:
   - {method: memory_window_pulse, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read and catalog/blocks.py), 2.10 (nvm.py memory_window_pulse), 3.3 (fefet.pulse_write_read), 4.2 ferro FeFET target (MW from pulses +-10 %)
     - lwp matlab_B1500/lib/SPGU_pulse.m (ERMOD 1, ERSSP p,2 for pulses, ERSSP p,1 back to the SMU for the read)
     - Keysight B1500A self-paced training, SPGU module, AN-TUT p174 (5-28) (flash write/erase pulses through the 16440A
       selector, then every selector channel routed to the SMU for the Vth read; a flash-cell exercise, not a FeFET one)
     - Programming Guide Ed. 15 ERSSP (PDF 433-434), SER (PDF 507), SPRM (PDF 512-513), WV (PDF 568-569)
-  validation_runs: []

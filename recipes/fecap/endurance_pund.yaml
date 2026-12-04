@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Ferroelectric capacitor endurance by PUND (card nvm/fecap-pund, bring-up stage L8 (+ L9 long runs); blueprint v2
-# 3.4): kind pulse_read, WGFMU path (catalog/kinds/pulse_wgfmu.py), schedule cycles with checkpoint reads. The top
+# Ferroelectric capacitor endurance by PUND (card nvm/fecap-pund, bring-up stage L8, L9 for long runs): kind
+# pulse_read, WGFMU path (catalog/kinds/pulse_wgfmu.py), schedule cycles with checkpoint reads. The top
 # electrode (WGFMU 201 through RSU201) cycles the film with bipolar pulses (v_program, then v_erase half a
 # `cycle_period` later; `width` flat, `t_edge` edges; one cycle pattern repeated by the WGFMU sequence count, at most
 # 1,000,000 cycles per burst) and at log-spaced cumulative cycle counts (`reads_per_decade`, or the listed
@@ -11,9 +10,6 @@
 # Default analysis pund_polarization: Pr, Ps, Ec of the last read and over the reads Pr initial/max, wake-up,
 # fatigue and cycles to failure (Pr below half its maximum: a convention; set the analysis option fail_fraction
 # from your spec).
-# status: sim_validated by tests/integration/test_recipes_pund.py (fecap_basic: Pr at every checkpoint within 5 % of
-# the model's wake-up/fatigue truth; asynchronous with checkpoints and cancel, both buses clean); hw_validated only
-# through a validation record.
 id: fecap.endurance_pund
 version: 1
 title: Ferroelectric capacitor endurance - bipolar WGFMU cycling with PUND reads at log-spaced cycle counts, Pr(N)
@@ -81,8 +77,6 @@ analysis_defaults:
   - {method: pund_polarization, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read, WGFMU source and read), 2.10 (pund_polarization), 3.4 (fecap.endurance_pund), 4.2 ferro FeCap (wake-up/fatigue)
     - Keysight Advanced NVM Application Tests User's Guide, FeRAM Endurance test, AN-NVM p72-74 "FeRAM Endurance"
       (PUND stress cycles; PUND characterization a set number of times per decade of cycles)
     - WGFMU guide Ed. 8 addSequence count limits (PDF 80), setMeasureEvent (PDF 125-126)
-  validation_runs: []

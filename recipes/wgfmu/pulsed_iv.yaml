@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU pulsed transfer curve (blueprint v2 3.4, kind wgfmu_waveform, builder pulsed_iv; WG Ex. 9 with pulses): the
+# WGFMU pulsed transfer curve (kind wgfmu_waveform, builder pulsed_iv; WG Ex. 9 with pulses): the
 # gate (WGFMU, Fast IV) pulses from vg_base to each of vg_points levels vg_start..vg_stop (edge, flat top `width`,
 # edge back, the rest of the `period` at base), the drain (WGFMU, Fast IV, current measurement on `irange`) holds vd
 # throughout and takes one point per pulse averaged over the flat top minus `settle` at both ends. Short pulses at low
@@ -8,7 +7,6 @@
 # reach the DUT through their RSUs (pin map mosfet-wgfmu); the optional bulk role holds an SMU body bias (pin map
 # mosfet-wgfmu-body). The WGFMU has no compliance: the gate terminal needs a pulse envelope (R-PULSE-02) and the drain
 # range must cover the expected Id (an over-range point saturates and reads status V).
-# status: sim_validated by tests/integration/test_recipes_wgfmu.py (nmos_wgfmu: pulsed Id at 1 % duty = DC Id +-2 %).
 id: wgfmu.pulsed_iv
 version: 1
 title: WGFMU pulsed transfer curve (gate pulses, drain bias, Id averaged on each pulse plateau)
@@ -73,6 +71,4 @@ analysis_defaults:
   - {method: gm_max}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind wgfmu_waveform), 2.7.1 (builder pulsed_iv), 3.4 (wgfmu.pulsed_iv, reserved id implemented)
     - WGFMU guide Ed. 8 Example 9 Id-Vg (PDF 63-65), setMeasureEvent (PDF 125-126), Fast IV mode and ranges (PDF 123, 142)
-  validation_runs: []

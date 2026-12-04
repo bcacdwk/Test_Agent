@@ -1,12 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # FeFET memory window: one gate staircase double sweep vg_start -> vg_stop -> vg_start (the `fwd` and `rev`
 # segments) at a small constant drain bias, source and bulk on the GNDU. Sweeping beyond the coercive voltage both
 # ways programs and erases the ferroelectric (the state persists after the run; this is the measurement, not a
 # fault). Sweep rate and read disturb matter on hardware (card); pulse write/read is the reserved recipe
 # fefet.pulse_write_read.
 # Analysis: memory_window (MW = Vth_fwd - Vth_rev by the constant-current method, plus per-branch Ion/Ioff).
-# status: sim_validated by tests/integration/test_recipes_fefet.py (fefet_basic: MW within 10 % of the model loop
-# truth, both branch thresholds); hw_validated only through an M4 validation record. card: set by WP2.5.
 id: fefet.dual_sweep_mw
 version: 1
 title: FeFET dual gate sweep (Id-Vg double sweep) - Vth_fwd, Vth_rev, memory window, per-branch Ion/Ioff
@@ -25,7 +22,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -56,7 +52,4 @@ analysis_defaults:
   - {method: memory_window, options: {vth_method: vth_constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint 6.4 (fefet-dual-sweep-mw card)
-    - v0.2 references/recipes/fefet/write_read.example.yaml (tag archive/v0.2-fake-mcp)
     - Programming Guide Ed. 15 WV double sweep (PDF 568-569), WM (PDF 552-553), FMT (PDF 436-438)
-  validation_runs: []

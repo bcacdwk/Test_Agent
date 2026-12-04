@@ -1,15 +1,11 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # HV-SPGU pulse train on one gate (card spgu/spgu-pulse-train, bring-up stage L7): a two-level (or three-level) pulse
 # train bounded by a pulse count or an output duration (never free run), the level adjusted to the declared load SER
 # (load_ohm; an open, high-impedance gate sees |V| (SER + 50) / SER, R-SPGU-01), through the 16440A selector when the
 # pin map puts the gate on a selector output (SEL1.OUT1 -> PGU for the train, back to rest after it; read back each
 # time). Kind spgu_pulse, mode pg: SIM 0, SPRM, SPPER, SER, SPM, SPT, SPV, ODSW, STGP, SPUPD, SRP, SPST? polls to the
-# end (ATV-19 fallback: SPP), ERRX?. The lab's SPGU_pulse.m sequence (lwp) with explicit SER and bounded output. No
+# end (fallback: SPP), ERRX?. The lab's SPGU_pulse.m sequence (lwp) with explicit SER and bounded output. No
 # measurement data: kind_result reports the outputs, pulses and output time. Three-level: source 2 (v_peak2, width2,
 # delay2) adds to source 1 (PG p146 (2-58)).
-# status: sim_validated by tests/integration/test_recipes_spgu_pulse.py (fefet_lab: 4 V x 1 us x 1000 at 10 kHz
-# through SEL1.OUT1, delivered level and pulse count exact against the SER divider model, the FeFET programmed,
-# selector at rest verified; SER 50 Ohm on the high_z gate blocked).
 id: spgu.pulse_train
 version: 1
 title: HV-SPGU pulse train (2/3-level, count or duration, SER) on a gate, through the selector when wired so
@@ -61,7 +57,5 @@ quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fractio
 analysis_defaults: []
 provenance:
   sources:
-    - blueprint v2 2.7 (kind spgu_pulse), 2.8 (R-PULSE-01..03, R-SPGU-01), 2.9 (pulse summary), 3.3 (spgu.pulse_train)
     - lwp matlab_B1500/lib/SPGU_pulse.m, test_SPGU.m (ERMOD 1, ERSSP p,2, SIM 0, SPRM, SPPER, SER, SPM, SPT, SPV, SPUPD, SRP, SPST?)
     - Programming Guide Ed. 15 SPGU (PDF 141-151), SER (PDF 507), SPRM (PDF 512-513), SPT (PDF 514-515), SPV (PDF 516-517), SPST? (PDF 513-514)
-  validation_runs: []

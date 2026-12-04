@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU fast BTI (blueprint v2 3.4 row wgfmu.fast_bti, kind stress_measure, WGFMU path, builder fast_bti): the gate
+# WGFMU fast BTI (kind stress_measure, WGFMU path, builder fast_bti): the gate
 # WGFMU holds vg_stress (drain at vd_stress, normally 0 V; source on the GNDU) and is interrupted at log-spaced (or
 # listed) cumulative stress times by a sense of a few microseconds: the gate steps through vg_points levels
 # vg_start..vg_stop (read_kind staircase; spot: one step at vg_read) while the drain WGFMU holds vd and measures Id on
@@ -14,10 +13,6 @@
 # Ex. 11). The WGFMU has no compliance: a saturated drain or gate reading (status V) stops the run. DESTRUCTIVE (the
 # shift is permanent in part): every plan needs confirmation. Analysis: fast_bti_shift (dVth per read from the
 # microsecond senses, dVth = A t^n; bti_power_law reads the same table).
-# Implements the reserved id wgfmu.fast_bti (blueprint v2 3.4).
-# status: sim_validated by tests/integration/test_recipes_fast_bti.py (nmos_bti: n +-0.02, A +-10 %, dVth at every
-# read within 3 % of the model; recovery suppressed against a fast-recovering variant); hw_validated only through a
-# validation record (stage L9).
 id: wgfmu.fast_bti
 version: 1
 title: WGFMU fast BTI (gate stress, microsecond Id-Vg senses at log times, optional recovery; destructive)
@@ -86,8 +81,6 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.4 row wgfmu.fast_bti (reserved id), 2.7 kind stress_measure (WGFMU stress), 2.7.1 builder fast_bti
     - WGFMU guide Ed. 8 Examples 10 and 11 (SMU with the WGFMU in one session, PDF 66-69), setMeasureEvent (PDF 125-126), RSU (PDF 19-20)
     - Kaczer et al., IRPS 2008 (power-law BTI, recovery; not page-checked, TODO(cite)); microsecond senses as
       ultra-fast BTI general practice (TODO(cite))
-  validation_runs: []

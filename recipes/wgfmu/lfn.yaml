@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU low-frequency noise (blueprint v2 3.4, kind wgfmu_waveform, builder dc_sample) in the lab's layout
+# WGFMU low-frequency noise (kind wgfmu_waveform, builder dc_sample) in the lab's layout
 # (lwp/1530 LFN_noise_meas.cpp): channel 1 = the gate (WGFMU 201, Fast IV, 5 V range) measures its voltage, channel 2
 # = the drain (WGFMU 202, Fast IV, 5 V range) measures its current on `irange` (lab: 100 uA), both on one measurement
 # event of `points` points every `interval` averaged over `average` (lab: 504,000 points at 100 ns, 100 ns), here at a
@@ -8,7 +7,6 @@
 # is in the band, model auto): gamma, the normalized 1/f level at 1 Hz and at f_ref; plot_psd draws it. The lowest
 # frequency is about 3 / (record length / segments x 2), the highest fitted 1 / (10 interval). Records above 200,000
 # rows are archived as data.npz + preview.csv; the raw readback as raw/wgfmu-<ch>-000.npz per channel.
-# status: sim_validated by tests/integration/test_recipes_noise.py (nmos_rtn: gamma +-0.1, lab channel layout).
 id: wgfmu.lfn
 version: 1
 title: WGFMU low-frequency noise (lab layout ch1 V, ch2 I; constant bias, drain-current PSD, 1/f^gamma)
@@ -46,7 +44,5 @@ analysis_defaults:
   - {method: it_statistics}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder dc_sample), 2.10 (noise.py psd_welch, plot_psd), 3.4 (wgfmu.lfn), 4.2 (noise gamma target)
     - lwp/1530 LFN_noise_meas.cpp and meas_pt.csv (Fast IV, 5 V range, ch1 voltage / ch2 current, 504,000 points at 100 ns, 100 uA range, 100,000-value readback)
     - WGFMU guide Ed. 8 setMeasureEvent (PDF 125-126), current ranges Table 4-9 (PDF 142); application note 5990-3705 (AN-RTN p6-p7 noise floor, bandwidth)
-  validation_runs: []

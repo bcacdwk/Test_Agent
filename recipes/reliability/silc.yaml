@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Stress-induced leakage current (SILC): the gate is stressed at a high field (vg_stress; drain, source and bulk at
 # 0 V) and interrupted for a low-field leakage read at log-spaced (or listed) cumulative stress times after a reference
 # read: spot Ig at v_sense (read_kind spot, the default; `samples` averaged) or a gate I-V sweep (read_kind staircase;
@@ -6,8 +5,6 @@
 # sample each: the injected current, integrated to q_inj). Analysis: silc = (Ig - Ig0)/Ig0 at v_sense, its power-law
 # exponent, Ig0 and q_inj. The stress may break the oxide: the gate compliance (icomp_gate) is the breakdown current
 # limit and a compliance stops the run (TDDB itself is reliability.tddb_cvs). DESTRUCTIVE: every plan confirmed.
-# status: sim_validated by tests/integration/test_recipes_stress.py (nmos_bti gate oxide: SILC ratio +-10 % and
-# exponent +-0.1 vs the model truth); hw_validated only through a validation record (stage L9).
 id: reliability.silc
 version: 1
 title: Stress-induced leakage current (high-field gate stress, low-field Ig reads at log times; destructive)
@@ -21,7 +18,6 @@ roles:
     function: sweep_v
     measure: [I]
     module_types: [HRSMU, MPSMU, HPSMU]
-    prefer: HRSMU
     settings: {start: $vg_start, stop: $vg_stop, points: $vg_points, v: $v_sense, icomp: $icomp_gate,
                stress: $vg_stress, recovery: 0.0}
   drain: {function: ground, allow_gndu: true, optional: true}
@@ -60,7 +56,5 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row reliability.silc, 2.7 kind stress_measure, 4.2 dielectric (SILC damage term)
     - knowledge 05 (oxide traps, SILC and charge trapping)
     - DiMaria & Cartier, J. Appl. Phys. 78, 3883 (1995) (SILC from trap-assisted tunnelling; not page-checked)
-  validation_runs: []

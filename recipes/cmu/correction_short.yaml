@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MFCMU short correction (kind cmu_correction, card cmu-correction; blueprint v2 3.2, bring-up stage L6): CORR?
+# MFCMU short correction (kind cmu_correction, card cmu-correction; bring-up stage L6): CORR?
 # ch,short at every frequency of freqs_hz with the AC level ac_vrms (DC 0 V), terminals SHORTED at the device end
 # (probes on a shorting bar or one metal pad) (Programming Guide Ed. 15 PDF 251, 382-389), then CORRST ch,2,1.
 # Order: after the phase compensation and the open correction. Standard: ideal short (DCORR ch,2,400,0,0). The
@@ -9,9 +8,6 @@
 # (CLCORR ch,2). The roles bind by cmu_side to the terminals the C-V pin map lands on the MFCMU (run it with the C-V's
 # own pin map); no DUT profile. Always needs the human's confirmation of the physical set-up (physical_setup). The
 # executor writes the record to the correction store on success.
-# status: sim_validated by tests/integration/test_recipes_cmu_correction.py (capacitor_100p: corrected 100 pF within
-# 0.1 %); the visa path by tests/visa_loop/test_cmu_correction_visa.py; hw_validated only through a reviewed
-# validation record (stage L6).
 id: cmu.correction_short
 version: 1
 title: MFCMU short correction (CORR? short) with the measurement terminals shorted at the device end
@@ -42,7 +38,5 @@ quality: {}
 always_confirm: [physical_setup]
 provenance:
   sources:
-    - blueprint v2 0 (decision 11), 2.7 (kind cmu_correction), 3.2 (cmu.correction_short)
     - Programming Guide Ed. 15 Data Correction (PDF 251), CLCORR (PDF 379), CORR? (PDF 382-383)
     - Programming Guide Ed. 15 CORRL/CORRL? (PDF 384-385), CORRST (PDF 387-388), DCORR/DCORR? (PDF 389-390)
-  validation_runs: []

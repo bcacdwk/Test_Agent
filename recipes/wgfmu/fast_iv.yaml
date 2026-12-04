@@ -1,12 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU fast I-V (blueprint v2 3.4, kind wgfmu_waveform, builder fast_iv_ramp; the 1 us flash I-V app note): the gate
+# WGFMU fast I-V (kind wgfmu_waveform, builder fast_iv_ramp; the 1 us flash I-V app note): the gate
 # (WGFMU, Fast IV) ramps vg_start -> vg_stop in `ramp` and back (double) `cycles` times while the drain (WGFMU, Fast
 # IV, current on `irange`) holds vd; the drain current is sampled every `interval` with averaging over the whole
 # interval (events up = segment fwd, down = rev), so a microsecond Id-Vg shows the device before slow traps respond
 # (the up/down difference is fast hysteresis). The gate level of each point is the programmed ramp at its time stamp
 # (a source column). Pin map mosfet-wgfmu (RSUs); no pulse envelope needed (a ramp within the DC limits).
-# status: sim_validated by tests/integration/test_recipes_wgfmu.py (nmos_wgfmu: up and down ramps = the model's
-# quasi-static Id +-2 %, gm_max within 2 % of the DC curve's).
 id: wgfmu.fast_iv
 version: 1
 title: WGFMU fast I-V (gate ramped in microseconds, drain current sampled on the up and down ramps)
@@ -43,6 +40,4 @@ analysis_defaults:
   - {method: gm_max}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder fast_iv_ramp), 3.4 (wgfmu.fast_iv)
     - WGFMU guide Ed. 8 setMeasureEvent (PDF 125-126), addSequence (PDF 80); 1 us flash I-V application note (AN-FIV)
-  validation_runs: []

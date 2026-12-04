@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Generic SMU spot measurement (card smu-spot-kelvin): MM 1 spot readings of every measured terminal at once.
 # Terminal `a` steps through a list of voltages (one spot point per level, in the given order) and measures its
 # current; `b` is the return (GNDU or an SMU at 0 V); optional `c` holds a constant voltage and measures its current;
@@ -6,7 +5,6 @@
 # four-terminal structure). Roles bind to pin-map terminals of the same name (resistor-2t gives a and b). On hardware
 # every plan needs confirmation (adhoc_recipe, plus first_hw_run until hw_validated). Default analysis: resistance
 # of a's I-V points (needs three distinct levels).
-# status: sim_validated by tests/integration/test_recipes_spot.py (resistor_100k: R +-1 % of the model truth).
 id: generic.smu_spot
 version: 1
 title: Generic SMU spot measurement (ad-hoc; one terminal stepped through voltage levels, optional bias and current source)
@@ -50,6 +48,4 @@ analysis_defaults:
   - {method: resistance, options: {r_short_ohm: 100.0, r_open_ohm: 1.0e+9}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind smu_spot), 3.1 (generic.smu_spot); v0.2 C spot flow, DV/DI atoms
     - Programming Guide Ed. 15 MM 1 (PDF 470-471), DV (PDF 396), DI (PDF 391-392), CMM (PDF 380)
-  validation_runs: []

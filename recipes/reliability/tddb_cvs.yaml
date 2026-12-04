@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Time-dependent dielectric breakdown under constant voltage stress (TDDB CVS): the gate electrode steps from 0 V to
 # v_stress at the time origin (MV) and its leakage current is sampled every `interval` for `duration` seconds (MM 10
 # with time stamps) while the other electrode(s) are grounded. Breakdown drives the stress source into its current
@@ -7,8 +6,6 @@
 # 25 s blocks (checkpoints), longer than max_sync_run_s asynchronous (get_run progress, safe_shutdown cancels), and
 # longer than long_run_confirm_s confirmed (long_run). DESTRUCTIVE: every plan needs confirmation (destructive).
 # Weibull statistics over several sites: analysis.weibull_fit in an agent script.
-# status: sim_validated by tests/integration/test_recipes_sampling.py (dielectric_tddb: t_bd within one interval of
-# the model's Weibull life; 4 h asynchronous run); hw_validated only through a validation record (stage L9).
 id: reliability.tddb_cvs
 version: 1
 title: TDDB constant-voltage stress with leakage sampling until breakdown (destructive)
@@ -45,10 +42,8 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row reliability.tddb_cvs, 4.2 dielectric, 2.7 kind smu_sampling (MSC abort)
     - JEDEC JESD92 (TDDB test procedure; constant voltage stress, breakdown detection by current; not in the
       repository, not checked, TODO(cite))
     - McPherson & Mogul, J. Appl. Phys. 84, 1513 (1998) (E model; not page-checked); Weibull statistics of dielectric
       breakdown
     - Programming Guide Ed. 15 MSC (PDF 472-473), MT (PDF 474-476), MV (PDF 477-478), TSC/TSR (PDF 538-540)
-  validation_runs: []

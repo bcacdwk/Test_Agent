@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # MOSFET body effect: a linear-region transfer curve (gate staircase at a small drain bias, source on the GNDU) at
 # each body bias of the bulk step list (host loop over the bulk role, kind smu_stepped). The bulk needs its own SMU
 # (pin map mosfet-4t-body: bulk on SMU5). Body biases are reverse (Vbs <= 0 for n-channel) and inside the DUT
@@ -6,8 +5,6 @@
 # as the junction leakage check.
 # Analysis: body_effect (constant-current Vth per curve against Vsb = V_source - V_bulk; the least-squares slope
 # dVth/dVsb is the body-effect coefficient).
-# status: sim_validated by tests/integration/test_recipes_sweeps.py (nmos_basic: EKV slope n - 1 within 0.02 V/V);
-# hw_validated only through a reviewed validation record (bring-up stage L4).
 id: mosfet.body_effect
 version: 1
 title: MOSFET body effect (Id-Vg at several body biases) for dVth/dVsb
@@ -26,7 +23,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk:
@@ -60,6 +56,4 @@ analysis_defaults:
   - {method: body_effect}
 provenance:
   sources:
-    - blueprint v2 3.1 (mosfet.body_effect, smu_stepped)
     - Programming Guide Ed. 15 WV (PDF 568-569), DV (PDF 396), WM (PDF 552-553), FMT (PDF 436-438)
-  validation_runs: []

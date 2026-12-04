@@ -1,12 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Diode forward I-V by current forcing: a log current staircase (WI) on the anode from i_start to i_stop, the anode
 # voltage measured at each step, the cathode on the GNDU. Forcing the current covers many decades in equal
 # logarithmic steps and reads the forward voltage directly at a chosen current (Vf at 1 mA), without the exponential
 # current overshoot of a voltage sweep. The voltage compliance vcomp bounds the anode voltage: an open or a broken
 # contact drives the anode to vcomp, which stops the sweep (WM 2,1) with status C.
 # Analyses: forward_voltage (V at i_vf, interpolated in log current) and diode_fit on the forced current (n, Is, Rs).
-# status: sim_validated by tests/integration/test_recipes_sweeps.py (diode_basic: Vf at 1 mA within 5 mV and n, Is,
-# Rs vs the model truth); hw_validated only through a reviewed validation record (bring-up stage L3).
 id: basic.iv_force_i
 version: 1
 title: Diode forward I-V by current forcing (log I sweep, V measured) - Vf at a current, n, Is, Rs
@@ -20,7 +17,6 @@ roles:
     function: sweep_i
     measure: [V]
     module_types: [HRSMU, MPSMU, HPSMU]
-    prefer: HRSMU
     settings: {start: $i_start, stop: $i_stop, points: $points, vcomp: $vcomp, scale: log}
   cathode: {function: ground, allow_gndu: true}
 params:
@@ -45,7 +41,5 @@ analysis_defaults:
   - {method: diode_fit}
 provenance:
   sources:
-    - blueprint v2 3.1 (basic.iv_force_i, smu_staircase WI), 10.3 row 7.2
     - Programming Guide Ed. 15 WI (PDF 551-552), Table 4-6 (PDF 341), WM (PDF 552-553), FMT (PDF 436-438)
     - lwp WI/DI atoms (legacy driver map)
-  validation_runs: []

@@ -1,4 +1,4 @@
-# Test-only recipe (never in recipes/; WP7.2): a multi-channel sweep (MM 16) with a voltage primary on terminal a
+# Test-only recipe (never in recipes/): a multi-channel sweep (MM 16) with a voltage primary on terminal a
 # (WV) and a current source on terminal b (WNX 2, mode 2), terminal g on the GNDU. On the two-resistor test scenario:
 # a_I = V_a/R_a and b_V = I_b x R_b at every step.
 id: generic.multi_mixed
@@ -26,5 +26,4 @@ quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fractio
 analysis_defaults: []
 provenance:
   sources:
-    - tests (WP7.2 MM 16 with a current WNX source)
-  validation_runs: []
+    - tests (MM 16 with a current WNX source)

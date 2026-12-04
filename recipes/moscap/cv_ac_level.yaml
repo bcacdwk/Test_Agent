@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOS capacitor C-V (AC level) sweep (kind cmu_measure, MM 23; card moscap-cv; blueprint v2 3.2, bring-up stage L6):
+# MOS capacitor C-V (AC level) sweep (kind cmu_measure, MM 23; card moscap-cv; bring-up stage L6):
 # Cp-G (IMP 100) at one gate DC bias dc_v while the oscillator level steps from ac_start to ac_stop (V rms; WACV,
 # linear or log), at every frequency of freqs_hz. The MFCMU reports the fundamental of the current: on a curved C-V
 # the capacitance moves with the level (C = C0 + C'' Vac^2 / 4), so the sweep shows how large a level stays in the
@@ -8,9 +7,6 @@
 # Default analysis: cv_ac_dependence (C0 extrapolated to 0 V rms, curvature, largest level within 1 %).
 # Programming Guide Ed. 15: C-V (AC level) sweep (PDF 270-274), WACV (PDF 547), WTACV (PDF 565-566), WMACV (PDF
 # 553-554), MM 23 (PDF 470).
-# status: sim_validated by tests/integration/test_recipes_cv_variants.py (moscap_basic: C0 within 0.5 % of the
-# small-signal model, the curvature of the model's C-V); the visa path by tests/visa_loop/test_cv_visa.py;
-# hw_validated only through a reviewed validation record (stage L6).
 id: moscap.cv_ac_level
 version: 1
 title: MOS capacitor C-V (AC level) sweep at one DC bias - small-signal limit of the oscillator level
@@ -51,6 +47,4 @@ analysis_defaults:
   - {method: cv_ac_dependence, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind cmu_measure MM 23), 3.2 (moscap.cv_ac_level), 4.2 (moscap)
     - Programming Guide Ed. 15 C-V (AC level) sweep (PDF 270-274), WACV (PDF 547), WTACV (PDF 565-566), WMACV (PDF 553-554)
-  validation_runs: []

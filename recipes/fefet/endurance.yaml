@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# FeFET endurance (card nvm/fefet-endurance-retention, bring-up stage L9; blueprint v2 3.3): bipolar program/erase
+# FeFET endurance (card nvm/fefet-endurance-retention, bring-up stage L9): bipolar program/erase
 # cycling with the HV-SPGU through the 16440A selector (SEL1.OUT1 -> PGU) and checkpoint reads through the same output
 # (-> SMU). At each checkpoint (log-spaced cumulative cycle counts, `reads_per_decade` per decade up to `cycles`, or the
 # listed `read_cycles`) one cycle runs as erase -> Id-Vg read -> program -> Id-Vg read; the cycles in between run as
@@ -7,9 +6,6 @@
 # so 10^6 cycles take cycles x cycle_period of output plus the reads: a long run (async, cancel via safe_shutdown at
 # the next checkpoint). Kind pulse_read, schedule cycles with cycle_reads log/list. Default analysis endurance_summary:
 # MW(N) = Vth(after erase) - Vth(after program) per checkpoint; wake-up, fatigue, cycles to failure.
-# status: sim_validated by tests/integration/test_recipes_nvm_schedules.py (fefet_lab: MW per checkpoint within 10 %
-# of the model's wake-up/fatigue truth; 10^6 cycles async with checkpoints and cancel; selector at rest verified);
-# hw_validated only through a validation record (stage L9).
 id: fefet.endurance
 version: 1
 title: FeFET endurance - bipolar SPGU cycling with Id-Vg checkpoint reads at log-spaced cycle counts, MW(N)
@@ -34,7 +30,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -98,11 +93,9 @@ analysis_defaults:
   - {method: endurance_summary, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read, schedule cycles), 2.10 (nvm.py endurance_summary), 3.3 (fefet.endurance), 4.2 ferro FeFET (wake-up/fatigue)
     - Keysight B1500A self-paced training, SPGU module, AN-TUT p170 (5-24) (flash endurance with repeated write/erase
       pulses and Vth reads after set cycle counts) and AN-TUT p174 (5-28) (Vth read at each decade through the
       selector's SMU path);
       AN-NVM p72-74 "FeRAM Endurance" (reads a set number of times per decade of cycles); flash and FeRAM tests, not
       FeFET ones
     - Programming Guide Ed. 15 SPM three-level output (PDF 146, 511), SPRM (PDF 512-513), SPT (PDF 514), ERSSP (PDF 433-434)
-  validation_runs: []

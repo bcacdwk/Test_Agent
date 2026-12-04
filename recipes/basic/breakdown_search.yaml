@@ -1,13 +1,10 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Junction breakdown voltage by linear search (blueprint v2 3.1, kind smu_search MM 14): the anode steps from v_start
+# Junction breakdown voltage by linear search (kind smu_search MM 14): the anode steps from v_start
 # towards v_stop (reverse bias: a negative v_stop) in v_step increments until its own current reaches the breakdown
 # criterion i_bd (magnitude; its polarity follows the ramp); the instrument returns the anode voltage of that step
 # (the breakdown voltage at i_bd, within one step) and the current it read. icomp limits the current after breakdown
 # (at least i_bd: PG error 275). DESTRUCTIVE (avalanche or hard breakdown can change the junction): every plan needs
 # confirmation (destructive); levels beyond the DUT profile also need dut_envelope. Automatic abort on any other
 # compliance or oscillation (LSM 2; the source returns to start).
-# status: sim_validated by tests/integration/test_recipes_search.py (diode_basic: breakdown at 1 uA within one step of
-# the model's soft breakdown).
 id: basic.breakdown_search
 version: 1
 title: Breakdown voltage at a current criterion by linear search (junction ramp; destructive)
@@ -49,6 +46,4 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row basic.breakdown_search, 2.7 kind smu_search
     - Programming Guide Ed. 15 linear search PDF 110-111 (printed 2-22 to 2-23), example Table 3-11 PDF 219-221, LGI PDF 443, LSM PDF 454-455, LSTM/LSV PDF 459-460, LSVM PDF 460
-  validation_runs: []

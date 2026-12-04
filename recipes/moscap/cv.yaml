@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOS capacitor high-frequency C-V (kind cmu_measure, MM 18; card moscap-cv; blueprint v2 3.2, implements the
-# reserved id moscap.cv; bring-up stage L6): the MFCMU DC bias on the gate (High) sweeps from v_start to v_stop
+# MOS capacitor high-frequency C-V (kind cmu_measure, MM 18; card moscap-cv;
+# bring-up stage L6): the MFCMU DC bias on the gate (High) sweeps from v_start to v_stop
 # (and back with sweep_mode double) at every frequency of freqs_hz (host loop), Cp-G (IMP 100), bulk on the MFCMU
 # Low side (pin map moscap-cmu; with an SCUU the same pads through SCUU1.OUT1/OUT2, pin map moscap-scuu). Default
 # direction: from inversion to accumulation (p substrate: + to -), which keeps the HF curve in equilibrium (no deep
@@ -9,9 +8,6 @@
 # (accumulation extrapolation), flatband voltage (flatband capacitance), doping (1/C^2), threshold voltage; the DUT
 # profile's geometry.area_um2 is needed for all but Cox. Programming Guide Ed. 15: C-V sweep (PDF 256-260), WDCV
 # (PDF 549-550), WTDCV (PDF 566-567), WMDCV (PDF 554-555), MM 18 (PDF 470-471).
-# status: sim_validated by tests/integration/test_recipes_cv.py (moscap_basic: Cox +-1 %, Vfb +-20 mV, Nsub +-10 % of
-# the model truth); the visa path by tests/visa_loop/test_cv_visa.py; hw_validated only through a reviewed
-# validation record (stage L6).
 id: moscap.cv
 version: 1
 title: MOS capacitor C-V (Cp-G DC bias sweep, single or double) for Cox, Vfb, Nsub, Vth and hysteresis
@@ -54,8 +50,6 @@ analysis_defaults:
   - {method: cv_vth, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind cmu_measure), 2.10 (cv.py), 3.2 (moscap.cv), 4.2 (moscap fidelity targets)
     - Programming Guide Ed. 15 C-V sweep (PDF 256-260), WDCV (PDF 549-550), WTDCV (PDF 566-567), WMDCV (PDF 554-555)
     - Nicollian & Brews, MOS Physics and Technology (1982) ch. 2, 9 (flatband capacitance, doping profile; not
       page-checked)
-  validation_runs: []

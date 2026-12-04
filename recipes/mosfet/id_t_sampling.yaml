@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # MOSFET / TFT drain-current transient Id(t) after a gate step (bias-stress drift of IGZO TFTs; charge trapping):
 # the drain is biased (DV) before the trigger, the gate steps from vg_base to vg at the time origin (MV, after
 # hold_base) and the drain current is sampled every `interval` (MM 10 with time stamps). Defaults reproduce the lab's
@@ -7,8 +6,6 @@
 # instead of the lab's 10 mA / 100 mA) and automatic abort; the remaining differences are documented in
 # tests/integration/test_lab_ivt_sequence.py. Analysis: sampling_summary with the stretched-exponential relaxation
 # (tau, beta) of the drain current.
-# status: sim_validated by tests/integration/test_recipes_sampling.py (igzo_transient: tau +-15 %, beta +-0.1 vs the
-# model truth); hw_validated only through a validation record (stage L5).
 id: mosfet.id_t_sampling
 version: 1
 title: MOSFET/TFT drain-current transient Id(t) after a gate step (bias-stress drift, stretched exponential)
@@ -51,7 +48,5 @@ analysis_defaults:
 provenance:
   sources:
     - lwp lib/IVt_sampling.m and test_IVt_sampling.m (read-only; tests/fixtures/lab/lwp_test_ivt_sampling.txt)
-    - blueprint v2 1.1 (IVt sampling facts), 3.1 row mosfet.id_t_sampling, 4.2 igzo transient
     - knowledge 05 (IGZO bias stress); Libsch & Kanicki, APL 62, 1286 (1993)
     - Programming Guide Ed. 15 sampling (PDF 112-114), MT (PDF 474-476), MV (PDF 477-478), TSC (PDF 538)
-  validation_runs: []

@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Ferroelectric capacitor PUND (card nvm/fecap-pund, bring-up stage L8; blueprint v2 3.4, implements the reserved id
-# fecap.pund): kind wgfmu_waveform, builder pund (catalog/ferro_waveforms.py). The top electrode (WGFMU 201 through
+# Ferroelectric capacitor PUND (card nvm/fecap-pund, bring-up stage L8): kind
+# wgfmu_waveform, builder pund (catalog/ferro_waveforms.py). The top electrode (WGFMU 201 through
 # RSU201, Fast IV) outputs from 0 V a preset pulse of -v_max (poles the film negative), then P (+v_max), U (+v_max),
 # N (-v_max), D (-v_max): each a ramp of `rise` to the level, `plateau` flat (0 = triangular), `rise` back to 0 V and
 # `delay` at 0 V. The bottom electrode (WGFMU 202 through RSU202) holds 0 V and samples its current through each of
@@ -10,8 +9,6 @@
 # Default analysis pund_polarization: Pr = (Q_P - Q_U)/2A (and N - D), Ps with the linear dielectric (U/D slope)
 # removed, Vc/Ec from the switching-current peaks, imprint (needs the DUT geometry: area_um2, tox_nm). Every run
 # switches the film (about 1.5 cycles): wake-up and fatigue add up over runs.
-# status: sim_validated by tests/integration/test_recipes_pund.py (fecap_basic: Pr, Ps, Ec within 5 % of the model's
-# pund_truth); hw_validated only through a validation record (stage L8).
 id: fecap.pund
 version: 1
 title: Ferroelectric capacitor PUND through the WGFMU (P, U, N, D on the top electrode; Pr, Ps, Ec)
@@ -52,8 +49,6 @@ analysis_defaults:
   - {method: pund_polarization, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder pund), 2.10 (pund_polarization), 3.4 (fecap.pund), 4.2 ferro FeCap target (Pr, Ps, Ec +-5 %)
     - Keysight Advanced NVM Application Tests User's Guide, FeRAM PUND, AN-NVM p69-71 "FERAM PUND" (PUND waveform
       parameters peak voltage, rise/fall time, top width, delay; WGFMU-RSU connection)
     - WGFMU guide Ed. 8 setMeasureEvent (PDF 125-126), addSequence (PDF 80), Fast IV mode and ranges (PDF 16, 123, 142)
-  validation_runs: []

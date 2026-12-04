@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Dielectric breakdown voltage (blueprint v2 3.1, kind smu_search): method quasi_pulsed (MM 9, BDV) ramps the gate
+# Dielectric breakdown voltage (kind smu_search): method quasi_pulsed (MM 9, BDV) ramps the gate
 # electrode from v_start towards v_stop as a quasi-pulse; when the film breaks down the source reaches its compliance
 # icomp, the settling detection stops and the gate voltage there is measured (status C): the breakdown voltage. The
 # quasi-pulse needs |v_stop - v_start| >= 10 V and a 10 V change from v_start before the compliance (else status S,
@@ -8,8 +7,6 @@
 # on ground. DESTRUCTIVE: every plan needs confirmation (destructive). The BDV of a sacrificial site bounds the TDDB
 # stress level of reliability.tddb_cvs (the fraction is a per-film choice without a checked rule; asked in
 # knowledge 05, TDDB stress levels).
-# status: sim_validated by tests/integration/test_recipes_search.py (dielectric_tddb: linear ramp, BDV 6.0 V within 2 %;
-# dielectric_thick: quasi-pulsed, BDV 24 V within 2 %; quasi-pulsed on the 6 V film reads status S).
 id: dielectric.bdv
 version: 1
 title: Dielectric breakdown voltage - quasi-pulsed ramp (MM 9) or linear voltage ramp (MM 14); destructive
@@ -62,8 +59,6 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row dielectric.bdv, 4.2 dielectric (BDV +/-2 %), 2.7 kind smu_search
     - Programming Guide Ed. 15 quasi-pulsed spot PDF 106-107 (printed 2-18 to 2-19), example Table 3-10 PDF 216-218, BDM PDF 364, BDT/BDV PDF 365-366; linear search PDF 110-111, LSV PDF 459-460
     - JEDEC JESD35-A (procedure for the wafer-level testing of thin dielectrics, voltage ramp; not in the repository,
       not checked, TODO(cite))
-  validation_runs: []

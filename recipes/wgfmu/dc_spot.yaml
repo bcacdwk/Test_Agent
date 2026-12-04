@@ -1,11 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# WGFMU DC spot measurement (blueprint v2 3.4, kind wgfmu_waveform, builder dc_spot; WG "DC measurement", PDF 70):
+# WGFMU DC spot measurement (kind wgfmu_waveform, builder dc_spot; WG "DC measurement", PDF 70):
 # WGFMU channels in DC mode (no sequencer): terminal `a` steps through a list of voltages (dcforceVoltage, PDF 89) and
 # measures its current (dcmeasureValue, PDF 90) `samples` times per level after `settle`; `b` is the return (GNDU);
 # the optional `c` holds a constant voltage and measures its current. Roles bind to pin-map terminals of the same name
 # (resistor-wgfmu: a on RSU201.OUT, b on GNDU). Bring-up stage L8: a known resistor through the RSU, I(R) +-3 %. The
 # smallest WGFMU current range is 1 uA full scale; an over-range reading saturates (status V).
-# status: sim_validated by tests/integration/test_recipes_wgfmu.py (resistor_100k: R = 100 kOhm +-3 % through RSU201).
 id: wgfmu.dc_spot
 version: 1
 title: WGFMU DC spot measurement (DC mode; one terminal stepped through voltage levels, current measured)
@@ -44,6 +42,4 @@ analysis_defaults:
   - {method: resistance, options: {r_short_ohm: 100.0, r_open_ohm: 1.0e+9}}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder dc_spot), 3.4 (wgfmu.dc_spot), 7.4 stage L8 (DC into known R via RSU)
     - WGFMU guide Ed. 8 DC measurement (PDF 70), dcforceVoltage (PDF 89), dcmeasureValue (PDF 90), Table 4-9 (PDF 142)
-  validation_runs: []

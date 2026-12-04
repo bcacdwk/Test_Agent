@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# FeFET microsecond program and fast read (card nvm/fefet-pulse-write-read, bring-up stage L8; blueprint v2 3.4):
+# FeFET microsecond program and fast read (card nvm/fefet-pulse-write-read, bring-up stage L8):
 # kind wgfmu_waveform, builder program_read (catalog/ferro_waveforms.py). The gate (WGFMU 201 through RSU201, Fast IV)
 # and the drain (WGFMU 202 through RSU202, current on `irange`) run ONE sequencer program: per cycle the erase pulse
 # (v_erase, `width` flat, `t_edge` edges, rest of `period` at 0 V), a fast Id-Vg read (the gate steps vg_start ->
@@ -10,8 +9,6 @@
 # block (one pattern repeated by the sequence count). The WGFMU has no compliance: a drain current at the full scale
 # of `irange` reads status V. Default analysis memory_window_pulse: MW = Vth(after erase) - Vth(after program) by
 # the constant-current method (rows: cycle, phase read/erase/program, gate_V, drain_I).
-# status: sim_validated by tests/integration/test_recipes_pund.py (fefet_lab device `wg`: MW within 10 % of the
-# model truth memory_window_truth(v_program, v_erase, width)); hw_validated only through a validation record (L8).
 id: fefet.fast_program_read
 version: 1
 title: FeFET microsecond program/erase pulses and fast Id-Vg reads through the WGFMU (one sequencer run), MW
@@ -75,8 +72,6 @@ analysis_defaults:
   - {method: memory_window_pulse, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint v2 2.7.1 (builder program_read), 2.10 (nvm.py memory_window_pulse), 3.4 (fefet.fast_program_read), 4.2 ferro FeFET target (MW from pulses +-10 %)
     - Keysight application note 5990-3636CHCN, 1 us flash-cell I-V with the B1530A, AN-FIV p5-6 (program pulse, then a
       fast read; drain current sampled during and after the program pulse)
     - WGFMU guide Ed. 8 setMeasureEvent (PDF 125-126), addSequence (PDF 80), Fast IV ranges (PDF 123, 142)
-  validation_runs: []

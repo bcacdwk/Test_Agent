@@ -1,11 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Generic multi-channel SMU pulsed measurement (blueprint v2 3.1, kind smu_pulsed MM 27/28; ad-hoc): terminal a pulses
+# Generic multi-channel SMU pulsed measurement (kind smu_pulsed MM 27/28; ad-hoc): terminal a pulses
 # from `base` through a sweep start..stop in `points` pulses (MCPWNX; points 1 = one pulse at `start`: the
 # multi-channel pulsed spot MM 27), optional terminal c pulses to `peak_c` together with a (MCPNX pulsed bias), optional
 # terminal d holds a DC bias; every measuring terminal is read at the pulse end in parallel; b returns to the GNDU.
 # Two pulse roles make it multi-channel even when c is left unbound. HR/MP/HPSMU pulse together with one width (PG
 # Table 4-27); pulse envelopes of the DUT terminals a and c (R-PULSE-02); ad-hoc (R-REC-01 adhoc_recipe on visa).
-# status: sim_validated by tests/integration/test_recipes_pulsed.py (resistor_100k: R vs the 100 kOhm truth).
 id: generic.smu_multi_pulsed
 version: 1
 title: Generic multi-channel SMU pulsed spot/sweep (MM 27/28; ad-hoc; pulsed sweep a, optional pulse c, bias d)
@@ -55,7 +53,4 @@ quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fractio
 analysis_defaults: []
 provenance:
   sources:
-    - blueprint v2 3.1 (generic.smu_multi_pulsed, smu_pulsed MM 27/28), 2.7
     - Programming Guide Ed. 15 MM 27/28 (PDF 94-95, 104-105), MCPT/MCPNT/MCPNX/MCPWS/MCPWNX (PDF 461-467), examples Tables 3-14/3-15 (PDF 230-235)
-    - v0.2 multi-channel pulse flow; generic.* recipes are ad-hoc (rule R-REC-01 adhoc_recipe on visa)
-  validation_runs: []

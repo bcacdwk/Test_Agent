@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# FeFET retention (card nvm/fefet-endurance-retention, bring-up stage L9; blueprint v2 3.3): the HV-SPGU writes each
+# FeFET retention (card nvm/fefet-endurance-retention, bring-up stage L9): the HV-SPGU writes each
 # state of the sequence once through the 16440A selector (SEL1.OUT1 -> PGU; program_erase: the programmed state, then
 # the erased state), then the selector hands the gate to its SMU (-> SMU) and Id-Vg reads follow at log-spaced times
 # after the write (`first_read` x 10^(k/reads_per_decade) up to `retention_time`). Between the reads the SMUs hold the
@@ -8,9 +7,6 @@
 # schedule retention. Default analysis retention_fit: Vth of each state and MW versus log10(t), slopes (V/decade),
 # extrapolation to `target_time_s` (10 years by default: an industry convention for NVM retention) and the time at
 # which the MW fit reaches half its first value.
-# status: sim_validated by tests/integration/test_recipes_nvm_schedules.py (fefet_lab: retention slope of each state
-# within 10 % of the model truth k_v P_w retention_rate; selector at rest verified); hw_validated only through a
-# validation record (stage L9).
 id: fefet.retention
 version: 1
 title: FeFET retention - write program/erase states, Id-Vg reads at log-spaced times, Vth and MW versus log t
@@ -35,7 +31,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -99,8 +94,6 @@ analysis_defaults:
   - {method: retention_fit, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read, schedule retention), 2.10 (nvm.py retention_fit), 3.3 (fefet.retention), 4.2 ferro FeFET target (retention slope +-10 %)
     - Log-spaced retention reads after the write, general NVM practice (not checked against a source; the manual corpus
       has no FeFET retention test)
     - Programming Guide Ed. 15 MT (PDF 474-476), MM 10 sampling, ERSSP (PDF 433-434), SER (PDF 507)
-  validation_runs: []

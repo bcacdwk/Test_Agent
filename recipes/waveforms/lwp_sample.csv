@@ -1,8 +1,8 @@
-# WGFMU waveform library (blueprint v2 decision 21): a `file` parameter of wgfmu.custom_waveform (builder table).
+# WGFMU waveform library: a `file` parameter of wgfmu.custom_waveform (builder table).
 # Layout (lab code lwp/1530/LFN_noise_meas.cpp): rows time,level; absolute time in s from 0, strictly increasing
 # on the 10 ns grid; level in V; the first row is the initial level, every further row one linear vector.
 # Content: the first 200 rows of the lab's lwp/1530/ch1_wave_pt.csv (channel 201, gate pulses 0 -> 4 V and
-# -4 V, 30 us steps), unchanged; 5.52 ms. Same rows as tests/fixtures/lab/wave_sample.csv (blueprint v2 4.4).
+# -4 V, 30 us steps), unchanged; 5.52 ms. Same rows as tests/fixtures/lab/wave_sample.csv.
 time_s,level_v
 0,0
 3e-05,0

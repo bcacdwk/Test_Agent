@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# FeFET switching kinetics (card nvm/fefet-switching-kinetics, bring-up stage L7; blueprint v2 3.3): the HV-SPGU
+# FeFET switching kinetics (card nvm/fefet-switching-kinetics, bring-up stage L7): the HV-SPGU
 # resets the gate through the 16440A selector (SEL1.OUT1 -> PGU: v_erase for `width`) and pulses it once per point of
 # the amplitude x width grid (`amplitudes` x `widths`, the program direction for sequence erase_program); after every
 # pulse the selector returns the gate to its SMU for an Id-Vg read at the small drain bias vd (SEL1.OUT1 -> SMU).
@@ -10,9 +9,6 @@
 # analysis switching_kinetics_fit: nucleation-limited switching Vth = V0 + A(V) (1 - exp(-(w/tau(V))^beta)),
 # tau(V) = tau0 exp((Va/|V|)^alpha) fitted over the grid (alpha fixed at 2, a Merz-law fit convention, TODO(cite),
 # unless the option frees it).
-# status: sim_validated by tests/integration/test_recipes_nvm_schedules.py (fefet_lab: tau0 and beta within 20 % of
-# the model truth tau0_s, beta_sw; routes PGU -> SMU per pulse, rest verified); hw_validated only through a
-# validation record (stage L7).
 id: fefet.switching_kinetics
 version: 1
 title: FeFET switching kinetics - amplitude x width grid (or ISPP) of program pulses, SMU Id-Vg reads, NLS fit
@@ -37,7 +33,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -109,8 +104,6 @@ analysis_defaults:
   - {method: switching_kinetics_fit, options: {vth_method: constant_current, i_crit_a: 1.0e-7}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read, schedule grid), 2.10 (nvm.py switching_kinetics_fit), 3.3 (fefet.switching_kinetics), 4.2 ferro FeFET target (tau0, beta +-20 %)
     - A. K. Tagantsev et al., Phys. Rev. B 66, 214109 (2002) (nucleation-limited switching; not page-checked)
     - H. Mulaosmanovic et al., ACS Appl. Mater. Interfaces 9, 3792 (2017) (FeFET switching kinetics by pulse amplitude x width maps; not page-checked)
     - Programming Guide Ed. 15 ERSSP (PDF 433-434), SER (PDF 507), SPRM (PDF 512-513), SPT (PDF 514), WV (PDF 568-569)
-  validation_runs: []

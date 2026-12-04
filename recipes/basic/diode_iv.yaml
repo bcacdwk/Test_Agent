@@ -1,11 +1,8 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Diode I-V: one staircase on the anode from the reverse bias v_rev up through 0 V to the forward bias v_fwd, the
 # cathode on the GNDU. Reverse leakage needs pA resolution, hence low_current (HRSMU, rule R-PIN-01). Breakdown is
 # excluded: the reverse range stays inside the DUT profile, and a compliance anywhere aborts the sweep (WM 2,1). The
 # sweep starts at the reverse end, so the high-current forward points come last.
 # Analyses: diode_fit (n, Is, Rs from the forward branch) and leakage_at (|I| at v_rev against leak_limit_a).
-# status: sim_validated by tests/integration/test_recipes_basic.py (diode_basic: n, Is, Rs and leakage vs the model
-# truth); hw_validated only through an M4 validation record. card: set by WP2.5.
 id: basic.diode_iv
 version: 1
 title: Diode I-V (reverse + forward staircase) - Is, n, Rs and leakage at Vr
@@ -50,6 +47,4 @@ analysis_defaults:
   - {method: leakage_at, options: {v_param: v_rev, limit_param: leak_limit_a}}
 provenance:
   sources:
-    - blueprint 6.4 (diode-iv card)
     - Programming Guide Ed. 15 WV (PDF 568-569), WM (PDF 552-553), FMT (PDF 436-438)
-  validation_runs: []

@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOS capacitor C-t transient (kind cmu_measure, MM 26; card moscap-cf-ct; blueprint v2 3.2, bring-up stage L6): the
+# MOS capacitor C-t transient (kind cmu_measure, MM 26; card moscap-cf-ct; bring-up stage L6): the
 # gate holds v_base (accumulation) for hold_base_s, steps to v_bias (inversion side) and Cp-G (IMP 100) is sampled
 # every interval_s, `points` samples from hold_bias_s after the step (MDCV base,bias,bias; MTDCV; time stamps TSC 1,
 # TSR before the transient), at every frequency of freqs_hz (one transient each). A step into inversion faster than
@@ -8,9 +7,6 @@
 # run on), each a checkpoint. Needs fresh phase/open/short corrections at every frequency (R-CORR-01). Default
 # analysis: ct_recovery (1/C^2 = a + b exp(-(t/tau)^beta): recovery time constant, initial and final capacitance).
 # Programming Guide Ed. 15: C-t sampling (PDF 280-284), MDCV (PDF 467-468), MTDCV (PDF 476-477), MM 26 (PDF 470).
-# status: sim_validated by tests/integration/test_recipes_cv_variants.py (moscap_dit: recovery tau within 10 %,
-# final C within 1 % of the model truth); the visa path by tests/visa_loop/test_cv_visa.py; hw_validated only
-# through a reviewed validation record (stage L6).
 id: moscap.ct
 version: 1
 title: MOS capacitor C-t transient after a bias step (deep depletion and its recovery; chained for long runs)
@@ -50,8 +46,6 @@ analysis_defaults:
   - {method: ct_recovery, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind cmu_measure MM 26), 3.2 (moscap.ct), 4.2 (moscap deep depletion), 4.1 (virtual time)
     - Programming Guide Ed. 15 C-t sampling (PDF 280-284), MDCV (PDF 467-468), MTDCV (PDF 476-477)
     - Nicollian & Brews, MOS Physics and Technology (1982) ch. 9; Zerbst, Z. Angew. Phys. 22, 30 (1966) (C-t recovery;
       not page-checked)
-  validation_runs: []

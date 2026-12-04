@@ -1,9 +1,7 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe).
 # Generic ad-hoc staircase: one swept SMU terminal, an optional biased SMU terminal and a ground terminal. Roles bind
 # to pin-map terminals of the same name, so a pin map (and DUT profile) naming the terminals `sweep`, `bias` and
 # `ground` is required; a human writes those in config/local/. On hardware every plan needs confirmation
 # (adhoc_recipe, plus first_hw_run until it is hw_validated). Prefer a device-specific recipe whenever one exists.
-# status: sim_validated by the WP1.7 integration test (tests/integration/test_executor_recipes.py).
 id: generic.smu_staircase
 version: 1
 title: Generic SMU staircase sweep (ad-hoc; one swept, one optional biased, one ground terminal)
@@ -36,5 +34,4 @@ quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fractio
 analysis_defaults: []
 provenance:
   sources:
-    - blueprint 2.6 (generic.* recipes are ad-hoc; rule R-REC-01 adhoc_recipe on visa)
-  validation_runs: []
+    - Programming Guide Ed. 15 WV (PDF 568-569), WM (PDF 552-553), FMT (PDF 436-438)

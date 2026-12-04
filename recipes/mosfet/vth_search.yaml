@@ -1,12 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOSFET threshold voltage by binary search (blueprint v2 3.1, kind smu_search MM 15): the gate bisects between
+# MOSFET threshold voltage by binary search (kind smu_search MM 15): the gate bisects between
 # vg_start and vg_stop until the drain current at the constant drain bias vd is within limit_rel of the critical
 # current I_crit = i_crit_a x w_over_l (the constant-current criterion of vth_constant_current); the instrument returns
 # the gate voltage there and the drain current it read. The target's polarity follows vd (an n-type device at vd > 0;
 # a p-type one with negative vg_start/vg_stop/vd). Cautious control (start, then start + D/2, never the stop value
 # first); automatic abort on compliance (BSM). One XE: fast, no curve; vth_search_value reports Vth.
-# status: sim_validated by tests/integration/test_recipes_search.py (nmos_basic: within 5 mV of the constant-current Vth
-# of an Id-Vg run at the same criterion and drain bias).
 id: mosfet.vth_search
 version: 1
 title: MOSFET threshold voltage by binary search at Id = I_crit x W/L (constant-current criterion)
@@ -25,7 +22,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain, target: $i_crit_a, target_scale: $w_over_l, limit_rel: $limit_rel}
   source: {function: ground, allow_gndu: true}
 params:
@@ -62,6 +58,4 @@ analysis_defaults:
   - {method: vth_search_value}
 provenance:
   sources:
-    - blueprint v2 3.1 row mosfet.vth_search, 2.7 kind smu_search
     - Programming Guide Ed. 15 binary search PDF 108-109 (printed 2-20 to 2-21), example Table 3-12 PDF 222-223, BGI PDF 366-367, BSM PDF 370-372, BSV PDF 374-375, BSVM PDF 375
-  validation_runs: []

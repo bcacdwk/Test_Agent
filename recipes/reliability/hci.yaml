@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # Hot-carrier injection (HCI): gate at vg_stress and drain at vd_stress at the same time (channel on, high lateral
 # field; source and bulk at 0 V), interrupted for a read at log-spaced (or listed) cumulative stress times after a
 # reference read: spot Id at vg_read, vd_read in the linear region (read_kind spot, the default; `samples` averaged)
@@ -9,9 +8,6 @@
 # (general practice, TODO(cite); the technology decides). A gate bias also adds a BTI shift at any level: record
 # both. Damage sits at the drain end: forward and reverse reads differ (swap drain and source in the pin map for a
 # reverse read). DESTRUCTIVE: every plan confirmed.
-# Implements the reserved id reliability.hci (blueprint v2 3.1).
-# status: sim_validated by tests/integration/test_recipes_stress.py (nmos_bti: m +-0.03 vs the model truth);
-# hw_validated only through a validation record (stage L9).
 id: reliability.hci
 version: 1
 title: Hot-carrier injection stress (gate + drain) with Id reads at log times, dId/Id0 = b t^m (destructive)
@@ -31,7 +27,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd_read, icomp: $icomp_drain, stress: $vd_stress, recovery: 0.0}
   source: {function: ground, allow_gndu: true}
   bulk: {function: ground, allow_gndu: true, optional: true}
@@ -71,9 +66,7 @@ analysis_defaults:
 always_confirm: [destructive]
 provenance:
   sources:
-    - blueprint v2 3.1 row reliability.hci, 2.7 kind stress_measure, 4.2 mosfet + hci
     - AN-REL p6 (6) (HCI stress with high gate and drain voltage at the same time); knowledge 05 (hot-carrier
       injection)
     - Takeda & Suzuki, IEEE EDL 4, 111 (1983); Hu et al., IEEE TED 32, 375 (1985) (power-law HCI lifetime; not
       page-checked)
-  validation_runs: []

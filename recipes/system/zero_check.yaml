@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # SMU zero check (bring-up stage L1, card zero-check): every SMU the pin map names holds 0 V with its terminal open
 # (probes lifted, nothing connected) and is read repeatedly on fixed current ranges; analysis zero_floor gives the
 # offset (mean) and the noise floor (standard deviation) per SMU and range. One role per slot (smu1 .. smu10, all
@@ -7,8 +6,6 @@
 # kinds/ranging.py): each entry of `ranges` is measured on the smallest range of the SMU at or above it (an MPSMU
 # asked for 10 pA uses its 1 nA range; the 1 pA ASU range only with a declared, present ASU), recorded per row in
 # <role>_range. 0 V with a small compliance never stresses anything, so no confirmation beyond the hardware ones.
-# status: sim_validated by tests/integration/test_recipes_spot.py (lab_station: floor per SMU and range = the
-# scenario noise floor +-20 %); hw_validated only through a reviewed validation record (stage L1).
 id: system.zero_check
 version: 1
 title: SMU zero check - every SMU at 0 V on open terminals; offset and noise floor per current range
@@ -52,6 +49,4 @@ analysis_defaults:
   - {method: zero_floor}
 provenance:
   sources:
-    - blueprint v2 3.1 (system.zero_check, stage L1), 7.4 (L1 floors recorded per SMU)
     - Programming Guide Ed. 15 MM 1 (PDF 470-471), RI (PDF 501, Table 4-3 PDF 337), DV (PDF 396)
-  validation_runs: []

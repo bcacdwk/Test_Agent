@@ -17,7 +17,6 @@ roles:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {v: $vd, icomp: $icomp_drain}
   source: {function: ground, allow_gndu: true}
 params:
@@ -39,5 +38,3 @@ provenance:
   sources:
     - deck slide 6
     - Programming Guide Ed. 15 WV (PDF 568-569), WT (PDF 564-565), WM (PDF 552-553), FMT (PDF 436-438)
-    - v0.2 references/recipes/mosfet/idvg.example.yaml (tag archive/v0.2-fake-mcp)
-  validation_runs: []

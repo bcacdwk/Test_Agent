@@ -1,5 +1,4 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# Ferroelectric capacitor C-V butterfly (kind cmu_measure, MM 18 double sweep; card fecap-cv-butterfly; blueprint v2 3.2,
+# Ferroelectric capacitor C-V butterfly (kind cmu_measure, MM 18 double sweep; card fecap-cv-butterfly;
 # bring-up stage L6): the MFCMU DC bias on the top electrode (High) sweeps v_start -> v_stop -> v_start (double) at
 # every frequency of freqs_hz, Cp-G (IMP 100), bottom electrode on the Low side (pin map fecap-cmu). The small-signal
 # capacitance (dielectric plus the reversible polarization response) peaks near the coercive voltage of the branch
@@ -9,9 +8,6 @@
 # WMDCV 2,1: automatic abort. Needs fresh phase/open/short corrections at every frequency (R-CORR-01).
 # Default analysis: cv_butterfly (peak voltages of both branches -> Vc, imprint, Ec with the film thickness).
 # Programming Guide Ed. 15: C-V sweep (PDF 256-260), WDCV (PDF 549-550), WTDCV (PDF 566-567), WMDCV (PDF 554-555).
-# status: sim_validated by tests/integration/test_recipes_cv_variants.py (fecap_basic: peaks at +-Vc within 5 % of
-# the model truth); the visa path by tests/visa_loop/test_cv_visa.py; hw_validated only through a reviewed
-# validation record (stage L6).
 id: fecap.cv_butterfly
 version: 1
 title: Ferroelectric capacitor C-V butterfly (Cp-G double DC bias sweep) for the coercive voltage and imprint
@@ -55,8 +51,6 @@ analysis_defaults:
   - {method: cv_butterfly, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind cmu_measure MM 18 double), 3.2 (fecap.cv_butterfly), 4.2 (ferro FeCap)
     - Programming Guide Ed. 15 C-V sweep (PDF 256-260), WDCV (PDF 549-550), WMDCV (PDF 554-555)
     - Miller et al., J. Appl. Phys. 68, 6463 (1990) (polarization branches; reversible C-V peaks at +-Ec; not
       page-checked)
-  validation_runs: []

@@ -1,5 +1,4 @@
-# Test-only recipe (not in recipes/; schema b1500_test_agent.models.recipe.Recipe): kind pulse_read with the SMU pulse
-# source (WP9.4). The gate SMU pulses the FeFET gate (MM 3 single pulses, 1 ms, through SEL1.OUT1 -> SMU on pin map
+# Test-only recipe (not in recipes/): kind pulse_read with the SMU pulse source. The gate SMU pulses the FeFET gate (MM 3 single pulses, 1 ms, through SEL1.OUT1 -> SMU on pin map
 # fefet-sel) and reads it with the same SMU (Id-Vg sweep or spot), the drain SMU reads Id. Used by the unit,
 # integration, visa-loop and safety tests of pulse_read; the committed recipes use the HV-SPGU source.
 id: generic.smu_pulse_read
@@ -49,5 +48,4 @@ analysis_defaults:
   - {method: memory_window_pulse, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind pulse_read, SMU pulse source), WP9.4 tests
-  validation_runs: []
+    - tests (kind pulse_read, SMU pulse source)

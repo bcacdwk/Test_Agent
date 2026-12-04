@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOS capacitor pulsed C-V (kind cmu_measure, MM 20; MM 19 pulsed spot C when points is 1; card moscap-cv; blueprint
-# v2 3.2, bring-up stage L6): the gate rests at v_base and is pulsed to each level from v_start to v_stop (linear,
+# MOS capacitor pulsed C-V (kind cmu_measure, MM 20; MM 19 pulsed spot C when points is 1; card moscap-cv;
+# bring-up stage L6): the gate rests at v_base and is pulsed to each level from v_start to v_stop (linear,
 # single or double; PWDCV), width_s wide every period_s (0 = automatic width + 2 ms; PTDCV), Cp-G (IMP 100) measured
 # during each pulse at every frequency of freqs_hz. The pulse is too short for the inversion layer to form (deep
 # depletion in inversion) and returns the gate to the base between points (a fresh trap state each point), so it
@@ -9,9 +8,6 @@
 # fresh phase/open/short corrections at every frequency (R-CORR-01). Default analyses (moscap_fit): Cox, Vfb, Nsub;
 # compare with a DC run by cv_pulsed_vs_dc (options.reference_run). Programming Guide Ed. 15: pulsed spot C / pulsed
 # sweep C-V (PDF 261-269), PDCV (PDF 484-485), PTDCV (PDF 487-488), PWDCV (PDF 489-490), MM 19/20 (PDF 470).
-# status: sim_validated by tests/integration/test_recipes_cv_variants.py (moscap_basic: Cox +-1 %, Vfb +-20 mV of
-# the model and of the DC C-V; deep depletion in inversion); the visa path by tests/visa_loop/test_cv_visa.py;
-# hw_validated only through a reviewed validation record (stage L6).
 id: moscap.pulsed_cv
 version: 1
 title: MOS capacitor pulsed C-V (gate pulsed from a base, Cp-G during each pulse) - trap-free and deep-depletion C-V
@@ -55,6 +51,4 @@ analysis_defaults:
   - {method: cv_doping_profile, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind cmu_measure MM 19/20), 3.2 (moscap.pulsed_cv), 4.2 (moscap deep depletion, border traps)
     - Programming Guide Ed. 15 pulsed C-V (PDF 261-269), PDCV (PDF 484-485), PTDCV (PDF 487-488), PWDCV (PDF 489-490)
-  validation_runs: []

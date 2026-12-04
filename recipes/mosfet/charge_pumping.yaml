@@ -1,4 +1,3 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
 # MOSFET charge pumping (card spgu/charge-pumping, stage L7): gate pulse trains from the HV-SPGU (through the 16440A
 # selector when the gate is on a selector output) swing the surface from accumulation (base below Vfb) to inversion
 # (top above Vth); the bulk SMU reads the recombination current Icp = q f A Dit dE during each train, drain and source
@@ -6,8 +5,6 @@
 # and an SMU spot reading is taken `settle` after SRP while the train runs (SPST? 1 after the read). Kind spgu_pulse,
 # mode pg with SMU roles. Default analysis charge_pumping: Icp per frequency, Qcp = dIcp/df and its linearity
 # (Nit, Dit with the gate area / energy window as options). Base-level charge pumping: give several v_base values.
-# status: sim_validated by tests/integration/test_recipes_charge_pumping.py (nmos_cv: Icp proportional to f, Qcp
-# within +-10 % of the model truth, every reading during a train, selector at rest verified).
 id: mosfet.charge_pumping
 version: 1
 title: MOSFET charge pumping - gate pulse trains from the SPGU, bulk current Icp vs frequency (and base level), Qcp, Nit
@@ -25,7 +22,6 @@ roles:
     function: measure_only
     measure: [I]
     module_types: [HRSMU, MPSMU]
-    prefer: HRSMU
     low_current: true
     settings: {icomp: $icomp_bulk}
   drain:
@@ -71,8 +67,6 @@ analysis_defaults:
   - {method: charge_pumping, options: {}}
 provenance:
   sources:
-    - blueprint v2 3.3 (mosfet.charge_pumping, scenario nmos_cv), 2.7 (spgu_pulse with SMU spot during the train)
     - Groeseneken, Maes, Beltran, De Keersmaecker, IEEE TED 31, 42 (1984) (charge-pumping current and energy window;
       not page-checked)
     - Programming Guide Ed. 15 SPGU (PDF 141-151), MM 1 (PDF 470-471), SPST? (PDF 513-514)
-  validation_runs: []

@@ -1,11 +1,9 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOSFET pulsed output family (blueprint v2 3.1, kind smu_pulsed MM 5, staircase sweep with pulsed bias): the drain
+# MOSFET pulsed output family (kind smu_pulsed MM 5, staircase sweep with pulsed bias): the drain
 # sweeps a DC staircase while the gate pulses to one level per step (PV pulsed bias, synchronized with the staircase),
 # so the channel conducts only during the gate pulse and Id is read at its end; one trigger per gate level of
 # vg_levels (host list, PV re-programmed in between). Avoids the self-heating of a DC Id-Vd (negative output
 # conductance at high power) and the drift of slow traps. MM 5 sweeps linearly only (PG error 226); HR/MP/HPSMU pulse
 # timing as mosfet.idvg_pulsed (R-PULSE-01). The DUT profile's gate terminal needs a pulse envelope (R-PULSE-02).
-# status: sim_validated by tests/integration/test_recipes_pulsed.py (nmos_selfheat: the top curve vs model truth).
 id: mosfet.idvd_pulsed
 version: 1
 title: MOSFET pulsed output family (drain staircase, gate pulsed per step) - Ron, gds, Vd_sat without self-heating
@@ -19,7 +17,6 @@ roles:
     function: sweep_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    prefer: HRSMU
     settings: {start: $vd_start, stop: $vd_stop, points: $vd_points, icomp: $icomp_drain}
   gate:
     function: pulse_v
@@ -54,7 +51,4 @@ analysis_defaults:
   - {method: output_metrics}
 provenance:
   sources:
-    - blueprint v2 3.1 (mosfet.idvd_pulsed, smu_pulsed MM 5), 4.2 (mosfet +selfheat)
     - Programming Guide Ed. 15 staircase sweep with pulsed bias (PDF 98-99), PT (PDF 486-487), PV (PDF 488-489), example Table 3-9 (PDF 213-214)
-    - v0.2 C staircase-with-pulsed-bias flow (tag archive/v0.2-fake-mcp)
-  validation_runs: []

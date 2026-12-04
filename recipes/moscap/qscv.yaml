@@ -1,6 +1,5 @@
-# Recipe (registry source; schema b1500_test_agent.models.recipe.Recipe; checked by `b1500 dev recipe-check`).
-# MOS capacitor quasi-static C-V (kind smu_qscv, MM 13; card moscap-dit; blueprint v2 3.2, implements the reserved id
-# moscap.qscv; bring-up stage L6): the gate SMU sweeps from v_start to v_stop in steps of step_v and integrates the
+# MOS capacitor quasi-static C-V (kind smu_qscv, MM 13; card moscap-dit;
+# bring-up stage L6): the gate SMU sweeps from v_start to v_stop in steps of step_v and integrates the
 # charge each cvoltage_v transition moves (cinteg_s), with the leakage measured before and after it (linteg_s) and
 # subtracted (QSL 1,1, normal mode): C = (I - Leak) cinteg / (V - V0) per step (Programming Guide Ed. 15 PDF 115-117,
 # QSV PDF 497-499, QST PDF 496-497, QSL PDF 493-494, QSM PDF 494-495, QSR PDF 496, QSZ PDF 499-500; example Table
@@ -11,9 +10,6 @@
 # offset: off (QSZ 0), cancel (QSZ 1: subtract the offset the instrument measured last) or measure (QSZ 2 with the
 # probes lifted: physical_setup; the run returns the offset only). Default analysis: Cox (accumulation extrapolation
 # of the quasi-static curve).
-# status: sim_validated by tests/integration/test_recipes_qscv.py (moscap_dit through the SCUU: Cox +-2 %, high-low
-# Dit +-30 % of the model truth); the visa path by tests/visa_loop/test_qscv_visa.py; hw_validated only through a
-# reviewed validation record (stage L6).
 id: moscap.qscv
 version: 1
 title: MOS capacitor quasi-static C-V (SMU charge integration with leakage compensation) for the LF curve and Dit
@@ -51,7 +47,5 @@ analysis_defaults:
   - {method: cv_cox, options: {}}
 provenance:
   sources:
-    - blueprint v2 2.7 (kind smu_qscv), 2.10 (dit_high_low), 3.2 (moscap.qscv), 4.2 (moscap Dit)
     - Programming Guide Ed. 15 QSCV (PDF 115-117), QSC/QSL/QSM/QSO/QSR/QST/QSV/QSZ (PDF 493-500), Table 3-17 (PDF 241-245)
     - Nicollian & Brews, MOS Physics and Technology (1982) ch. 8 (quasi-static and high-low methods; not page-checked)
-  validation_runs: []

@@ -13,7 +13,7 @@ sources: [session/transaction.py (in-flight recovery), session/inflight.py (mark
   server was closed or restarted, the PC rebooted.
 - `get_run(run_id, include=[summary, progress])`: `cancelled` with "MCP server stopping (stdin closed)" or
   "(SIGTERM)"; or "has no manifest yet" with what holds the run and what will archive it; or `aborted` with
-  "ended without finalizing it ... archived by ...".
+  "ended without finalizing it ... ran the cleanup (...) and archived it".
 - `station_status`: status `fault`, `error_code` `interrupted_run` ("INTERRUPTED: ... outputs may be on", or outputs
   on while no run holds the instrument), first next step `safe_shutdown`; `run_plan` refused with "in-flight marker"
   (R-FAULT-01).

@@ -10,7 +10,7 @@ status: sim_validated
 confirmation: never
 knowledge: [knowledge/07-compact-models.md#workflow, knowledge/07-compact-models.md#ekv-model, knowledge/07-compact-models.md#level-1-model, knowledge/07-compact-models.md#spice-export, knowledge/07-compact-models.md#reading-the-results, knowledge/06-analysis-extraction.md#reporting-rules-measured-versus-derived]
 manual: [PG p568-569 (4-250) "WV"]
-sources: [blueprint v2 0 row 26, 2.10 model.py, 12 OD-6, "deck slide 16 (domain 7; topics only, illustrative: not evidence)", config/sim/scenarios/lab_nmos_2025.yaml (offline fit of lwp/matlab_B1500/IdVg_test_20251001_*.csv)]
+sources: [config/sim/scenarios/lab_nmos_2025.yaml (offline fit of lwp/matlab_B1500/IdVg_test_20251001_*.csv)]
 ---
 
 # Compact model and SPICE export
@@ -21,7 +21,7 @@ Which compact model describes this transistor, how well does it reproduce anothe
 carry it? Analysis only: the card adds no measurement. It runs three `analyze_run` methods on finished Id-Vg/Id-Vd
 runs: `compact_model_fit` (EKV: vth, n, beta, theta, lambda, rs; level 1: vto, beta, lambda),
 `model_compare` (model vs a run: RMS errors) and `export_spice_netlist` (`.lib` + `.sp` under the run's
-`analysis/`). Running the simulator is the human's step (OD-6); never claim a simulation ran.
+`analysis/`). Running the simulator is the human's step; never claim a simulation ran.
 
 - Data from `mosfet.idvg`, `mosfet.idvg_family`, `mosfet.body_effect` ([mosfet-idvg](mosfet-idvg.md)),
   `mosfet.idvd` ([mosfet-idvd](mosfet-idvd.md)) and the pulsed Id-Vg/Id-Vd ([smu-pulsed-iv](smu-pulsed-iv.md));
@@ -65,7 +65,7 @@ The table lists the analysis options (`analyze_run` `options`); the measurement'
 | `segment` | fwd | fwd | fwd, rev | branch of a double sweep | one branch per model |
 | `temperature_k` | 300 K | measurement temperature | 0..600 K | `U_T` of the EKV equations | sets SS = n U_T ln10 |
 
-Example plan of the measurement the methods analyse (validated on the simulator by `b1500 dev lint-skills`):
+Example plan of the measurement the methods analyse:
 
 ```yaml
 recipe_id: mosfet.idvg
@@ -102,8 +102,6 @@ sim_scenario: nmos_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 - n: SS = n·U_T·ln10 (physics), so n ≥ 1; typical n per technology `TODO(cite)`. theta, lambda, rs: device-specific,
   no checked range (`TODO(cite)`); the lab transistor's offline fit gave n 3.45, rs ≈ 77 kOhm per S/D, theta at its
   bound 0 (one device, type not recorded; offline fit of `lwp/matlab_B1500/IdVg_test_20251001_*.csv`).
@@ -124,11 +122,6 @@ No checked typical values for your devices: compare with the human's expectation
 | export failed: synchronous/log sweep | `mosfet.idvg_sync` or a log sweep | fit and compare instead | - |
 
 ## 10. Validation record
-
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | nmos_basic | nmos-generic | S20261124T052016Z-50ac (`mosfet.idvg`) | EKV vth 0.4206 V vs model 0.42 V, n 1.303 vs 1.3 | - |
-| hw | pending (bring-up stage L4) | - | - | - | - | - |
 
 No recipe of its own, so no `validation/hw/` record: the methods run on the L4 runs (`validation/hw/mosfet.idvg.yaml`
 and `mosfet.idvd`) once those are reviewed; simulator runs never make a hardware record.

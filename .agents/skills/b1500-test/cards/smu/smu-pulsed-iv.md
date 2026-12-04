@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/02b-smu-modes.md#pulsed-measurements-mm-3-4-5-27-28, knowledge/06b-analysis-time-pulse.md#pulsed-versus-dc, knowledge/06b-analysis-time-pulse.md#pulse-plateau, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/02-b1500-instrument.md#data-status-codes]
 manual: [PG p486-487 (4-168) "PT", PG p492 (4-174) "PWV", PG p488 (4-170) "PV", PG p464 (4-146) "MCPT", PG p100 (2-12) "Pulsed Sweep"]
-sources: [blueprint v2 3.1, 2.7 and 4.2, PG pulsed measurements p93-105, PG examples Tables 3-4/3-8/3-9/3-14/3-15]
+sources: [PG pulsed measurements p93-105, PG examples Tables 3-4/3-8/3-9/3-14/3-15]
 ---
 
 # SMU pulsed I-V
@@ -74,7 +74,7 @@ in parallel (MM 28 sweep, MM 27 with `points` 1). Each reading ends with its pul
 | `meas_time` | 200 us | 100..500 us | 2 us..20 ms | pulsed ADC time, ends with the pulse | at most the width |
 
 Generic `c`/`d`: `base_c` 0 V, `peak_c` 0.1 V, `icomp_c` 100 uA, `bias_v` 0 V, `bias_icomp` 100 uA (-42..42 V,
-1 pA..0.1 A; `list_recipes(recipe_id)`). Example plan (validated on the simulator by `b1500 dev lint-skills`):
+1 pA..0.1 A; `list_recipes(recipe_id)`). Example plan:
 
 ```yaml
 recipe_id: mosfet.idvg_pulsed
@@ -112,8 +112,6 @@ sim_scenario: nmos_selfheat
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | Si bulk MOSFET, low power | pulsed = DC within noise (no self-heating at low power: physics) | pulsed below DC beyond the repeatability of two DC runs (contact, edges, range; threshold `TODO(verify)[L5.A2]`) |
@@ -133,13 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | nmos_selfheat (`vd` 3 V) | nmos-pulsed | S20261122T082412Z-887f | tier ok; N=61; pulsed - DC (ref S20261122T082412Z-72c4) 75.4 uA vs model 74.0 uA (+1.8 %), ratio 1.163 vs 1.160 | - |
-| sim | 2026-11-22 | nmos_selfheat | nmos-pulsed | S20261122T082413Z-2a63 | `mosfet.idvd_pulsed` tier ok; N=155; Ron 2.05 kOhm, Vd_sat 1.85 V at Vg 3 V | - |
-| sim | 2026-11-22 | resistor_100k | resistor-pulsed | S20261122T082413Z-1552 | `basic.pulsed_spot` tier ok; R 100.05 kOhm (+0.05 %) | - |
-| sim | 2026-11-22 | resistor_100k | resistor-pulsed | S20261122T082413Z-82d5 | `generic.smu_multi_pulsed` (MM 28) tier ok; R 99.56 kOhm (-0.4 %) | - |
-| hw | pending (bring-up stage L5) | - | - | - | - | - |
-
-Sim rows: example plans via `B1500Service`, temporary dirs (not kept). Hardware records (human-reviewed after stage L5, skill `b1500-bringup`;
-only from hardware `H...` runs, never simulator `S...` runs): `validation/hw/mosfet.idvg_pulsed.yaml`, `validation/hw/mosfet.idvd_pulsed.yaml`, `validation/hw/basic.pulsed_spot.yaml`, `validation/hw/generic.smu_multi_pulsed.yaml`.
+Hardware records (human-reviewed after stage L5, skill `b1500-bringup`; only from hardware `H...` runs, never
+simulator `S...` runs): `validation/hw/mosfet.idvg_pulsed.yaml`, `validation/hw/mosfet.idvd_pulsed.yaml`,
+`validation/hw/basic.pulsed_spot.yaml`, `validation/hw/generic.smu_multi_pulsed.yaml`.

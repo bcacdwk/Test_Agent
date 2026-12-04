@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#c-f-and-frequency-dispersion, knowledge/08-capacitance-cv.md#c-t-and-deep-depletion-recovery, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path, knowledge/08-capacitance-cv.md#high-frequency-c-v-of-a-mos-capacitor]
 manual: ['PG p275 (3-95) "C-f Sweep"', 'PG p550 (4-232) "WFC"', 'PG p126 (2-38) "C-f Sweep"', 'PG p280 (3-100) "C-t Sampling"', 'PG p467 (4-149) "MDCV"', 'PG p476 (4-158) "MTDCV"', 'PG p348 (4-30) "Setting resolution"']
-sources: [blueprint v2 2.7 (kind cmu_measure MM 22/26), blueprint v2 2.10 (cf_dispersion), blueprint v2 3.2 (moscap.cf, moscap.ct), blueprint v2 4.2 (moscap Dit, deep depletion)]
+sources: [recipes/moscap/cf.yaml, recipes/moscap/ct.yaml]
 ---
 
 # MOS capacitor C-f and C-t
@@ -73,7 +73,7 @@ geometry Cox).
 A log list: `f_k = f_1 (f_n/f_1)^(k/(n-1))`, each value at the MFCMU resolution (1 mHz below 10 kHz, 10 mHz below
 100 kHz, 0.1 Hz below 1 MHz, 1 Hz above; PG p348 (4-30) Table 4-18); 2..64 points.
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`, corrections over the C-f list first):
+Example plan (corrections over the C-f list first):
 
 ```yaml
 recipe_id: moscap.cf
@@ -108,8 +108,6 @@ fails: move the bias. `moscap.ct`: `ct_recovery` (1/C^2 relaxation): `tau_recove
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | quantity | expected (source) | red flags |
 |---|---|---|
 | `dit` | no checked range for your gate stack (`TODO(cite)`) | a large value: check the G/w floor (leakage) and series R before trusting it; high-k and oxide-semiconductor interfaces can hold large Dit (no universal upper bound) |
@@ -132,13 +130,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | moscap_dit | moscap-generic | S20261124T054018Z-fdba | `moscap.cf`: Dit -3.4 %, tau -0.5 % of the model at -0.6 V | - |
-| sim | 2026-11-24 | moscap_dit | moscap-generic | S20261124T054018Z-6252 | `moscap.ct`: tau -0.2 %, C_final -0.3 % | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim rows: the example requests after the corrections over the C-f list through `B1500Service` (temporary config
-and data dirs; folders not kept; `tests/integration/test_recipes_cv_variants.py` repeats them).
 Hardware records: `validation/hw/moscap.cf.yaml`, `validation/hw/moscap.ct.yaml` (reviewed by a human after stage L6,
 skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

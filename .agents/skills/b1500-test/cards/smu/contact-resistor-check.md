@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/03-probe-station-wiring.md#contact-checks, knowledge/01-device-physics.md#resistor-contact-versus-bulk-resistance, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/03-probe-station-wiring.md#probe-contact-and-overdrive]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-sources: [blueprint 6.4, "deck slide 12, 17 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251004_*.csv]
+sources: [lwp/matlab_B1500/IdVg_test_20251004_*.csv]
 ---
 
 # Contact / resistor check
@@ -66,7 +66,7 @@ check of skill `b1500-debug`.
 | `icomp` | 1 mA | 100 uA..1 mA | 1 nA..10 mA | 1 mA at 0.1 V marks R ≤ 100 Ohm as short | above the DUT profile: confirmation |
 | `integration` | `medium` | `medium`, `long` | `short`, `medium`, `long` | noise vs time | `long` lowers the floor for open checks |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: basic.contact_resistor
@@ -111,8 +111,6 @@ sim_scenario: resistor_100k
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | structure | expected (source) | red flags |
 |---|---|---|
 | resistor structure (well above 100 Ohm) | `in_range`, R near nominal plus probe and contact resistance, r2 > 0.999 (general practice, not checked against a source), offset ≪ signal | `open`, `short`, R off by orders of magnitude, r2 < 0.99, asymmetric curve |
@@ -132,14 +130,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | resistor_100k | resistor-generic | S20261117T174641Z-9f17 | tier ok; `in_range`, R -0.02 % vs model truth, r2 > 0.99999; N=21 | - |
-| sim | 2026-11-18 | open_drain_noisy (mosfet-4t landing, drain lifted) | resistor-generic | S20261117T174642Z-d11c | `open` (R lower bound; current noise-dominated) | - |
-| sim | 2026-11-18 | nmos_basic (healthy transistor, gate off) | resistor-generic | S20261117T174642Z-0333 | `open` (R lower bound): the expected transistor reading | - |
-| hw | pending (bring-up stage L2) | - | - | - | - | - |
-
-Sim rows: the example plan (or the named damaged scenario) run through `B1500Service` with temporary
-`B1500_CONFIG_DIR`/`B1500_DATA_DIR`; those run folders were not kept. Hardware record: `validation/hw/basic.contact_resistor.yaml`
-(reviewed by a human after bring-up stage L2, skill `b1500-bringup`; drafts only from hardware `H...` runs,
-never from simulator `S...` runs). Until it exists every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/basic.contact_resistor.yaml` (reviewed by a human after bring-up stage L2, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists every
+hardware plan needs `first_hw_run` confirmation.

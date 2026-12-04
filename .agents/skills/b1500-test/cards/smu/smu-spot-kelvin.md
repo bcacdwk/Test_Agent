@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/03-probe-station-wiring.md#kelvin-four-wire-connection, knowledge/03-probe-station-wiring.md#four-wire-resistance, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/02-b1500-instrument.md#integration-time-and-ranging, knowledge/02-b1500-instrument.md#measurement-modes, knowledge/01-device-physics.md#resistor-contact-versus-bulk-resistance]
 manual: [PG p391 (4-73) "DI", PG p396 (4-78) "DV", PG p470 (4-152) "MM", PG p380 (4-62) "CMM", PG p102 (2-14) "Multi Channel Sweep", PG p557 (4-239) "WNX", PG p226 (3-46) "Table 3-13"]
-sources: [blueprint v2 2.7 (smu_spot), blueprint v2 3.1 (generic.smu_spot; resistor.kelvin_4w; generic.smu_multi_sweep), blueprint v2 6.3, blueprint v2 7.4 (L2), "deck slide 12 (topics only, illustrative: not evidence)", Programming Guide Table 3-13]
+sources: [Programming Guide Table 3-13]
 ---
 
 # SMU spot, four-wire resistance and multi-channel sweep
@@ -71,7 +71,7 @@ sources: [blueprint v2 2.7 (smu_spot), blueprint v2 3.1 (generic.smu_spot; resis
 
 Multi sweep: c (`start_c`, `stop_c`, `icomp_c`) and d (`bias_v`, `bias_icomp`) default 0 V, 1 V, 100 uA; 0 V, 100 uA.
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: resistor.kelvin_4w
@@ -113,8 +113,6 @@ sim_scenario: resistor_1r_kelvin
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | structure | expected (source) | red flags |
 |---|---|---|
 | 1 Ohm standard, 4-wire | R within the standard's tolerance (its certificate), small offset, r2 close to 1 (limit `TODO(verify)[L2.A7]`) | R near 1 Ohm + 2 x lead: Sense not landed (two-wire physics) |
@@ -133,13 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-19 | resistor_1r_kelvin | resistor-1r | S20261119T105038Z-8427 | tier ok; R +0.0004 % vs the 1 Ohm truth, `in_range`, r2 > 0.99999; N=16 | - |
-| sim | 2026-11-19 | resistor_1r_kelvin without Sense landed | resistor-1r | S20261119T105038Z-44a3 | R = 2.00 Ohm = truth + 2 x 0.5 Ohm leads (two-wire reading, as required) | - |
-| sim | 2026-11-19 | resistor_100k (generic.smu_spot) | resistor-generic | S20261119T105038Z-5f23 | tier ok; R -0.09 % vs model truth, `in_range`; N=5 | - |
-| sim | 2026-11-19 | resistor_100k (generic.smu_multi_sweep) | resistor-generic | S20261119T111105Z-39ae | tier ok; MM 16 with terminal a alone; `resistance` on a: +0.04 % vs 100 kOhm; N=51 | - |
-| hw | pending (bring-up stage L2) | - | - | - | - | - |
-
-Sim runs: temporary config/data folders (not kept). Hardware records `validation/hw/generic.smu_spot.yaml`, `validation/hw/resistor.kelvin_4w.yaml`,
-`validation/hw/generic.smu_multi_sweep.yaml` (after stage L2, skill `b1500-bringup`, `H...` runs only); until then: `first_hw_run`.
+Hardware records `validation/hw/generic.smu_spot.yaml`, `validation/hw/resistor.kelvin_4w.yaml`,
+`validation/hw/generic.smu_multi_sweep.yaml` (after stage L2, skill `b1500-bringup`, `H...` runs only); until then:
+`first_hw_run`.

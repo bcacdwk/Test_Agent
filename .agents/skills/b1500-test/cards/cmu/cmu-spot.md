@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#impedance-models-cp-g-cs-rs-z-theta, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path]
 manual: ['PG p252 (3-72) "Spot C"', 'PG p470 (4-152) "MM"', 'PG p441 (4-123) "IMP"', 'PG p354 (4-36) "ACT"', 'PG p347 (4-29) "Cp"']
-sources: [blueprint v2 2.7 (kind cmu_measure), blueprint v2 3.2 (cmu.spot), blueprint v2 4.2 (fixture + capacitor)]
+sources: [recipes/cmu/spot.yaml]
 ---
 
 # MFCMU spot capacitance
@@ -52,7 +52,7 @@ and `b` on the MFCMU sides and a DUT profile with an `ac` envelope on both (a hu
 | `model` | `cp_g` | `cp_g` | cp_g, cp_d, cs_rs, cs_d, z_theta | parameter pair (IMP) | columns of the table |
 | `integration` | medium | medium | short, medium, long | MFCMU averaging (ACT) | long = 2 power-line cycles |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: cmu.spot
@@ -88,8 +88,6 @@ frequency, the correction ages and the deviation from the standard's nominal val
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | DUT | expected (source) | red flags |
 |---|---|---|
 | reference capacitor | Cp within its certificate's tolerance at 100 kHz and 1 MHz; D as its certificate states (which capacitor and certificate the lab uses is an owner question of bring-up stage L6, check `known_c`: unknown until answered) | an offset of about the open stray capacitance (`open_cp_f` of the L6 open correction): open correction missing or stale |
@@ -109,12 +107,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | capacitor_100p | 100 pF standard | S20261122T094617Z-2cab | after phase + open + short: 99.989 pF (100 kHz), 99.987 pF (1 MHz); needs_confirmation (unverified_pin_map) | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim row: the example plan validated and run with its summary after the three corrections through `B1500Service` with
-temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR` (run folder not kept; `tests/integration/test_recipes_cv.py` repeats it).
-Hardware record: `validation/hw/cmu.spot.yaml` (reviewed by a human after bring-up stage L6, skill
-`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware record: `validation/hw/cmu.spot.yaml` (reviewed by a human after bring-up stage L6, skill `b1500-bringup`;
+drafts only from hardware `H...` runs, never from simulator `S...` runs).

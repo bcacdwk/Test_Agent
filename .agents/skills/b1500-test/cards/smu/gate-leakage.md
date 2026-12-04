@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/05-reliability-defects.md#gate-leakage-and-tddb-safe-envelope, knowledge/06-analysis-extraction.md#leakage-at-bias, knowledge/03-probe-station-wiring.md#guard-for-low-current, knowledge/03-probe-station-wiring.md#asu-and-the-1-pa-range, knowledge/05-reliability-defects.md#oxide-traps-silc-and-charge-trapping]
 manual: [PG p568-569 (4-250) "WV", PG p564 (4-246) "WT", PG p552 (4-234) "WM", PG p505 (4-187) "SAP", PG p337 (4-19) "1 pA limited auto"]
-sources: [blueprint 6.4, "deck slide 14 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251001_*.csv]
+sources: [lwp/matlab_B1500/IdVg_test_20251001_*.csv]
 ---
 
 # Gate leakage
@@ -64,7 +64,7 @@ gate compliance, automatic abort on compliance, gate range inside the DUT profil
 | `integration` | `long` | `long` | `short`, `medium`, `long` | `long` (16 PLC) lowers the floor; the lab's 1 PLC Id-Vg reads about 0.07 pA rms with open probes (`lwp/matlab_B1500/IdVg_test_20251004_*.csv`) | shorter: noisier floor |
 | `asu_1pa` | false | - | - | sub-pA gate leakage on an SMU with an ASU | gate read from the 1 pA range up (`RI gate,8`) |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.gate_leakage
@@ -110,8 +110,6 @@ sim_scenario: nmos_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | dielectric | expected (source) | red flags |
 |---|---|---|
 | any gate stack | Ig level unknown for your devices: it depends on dielectric, thickness and gate area; compare with earlier runs of the same device and the human's `leak_limit_a` (the one lab transistor on record: 0.24 nA at Vg 2 V, Vd 0.1 V, `lwp/matlab_B1500/IdVg_test_20251001_*.csv`); smooth rise with \|Vg\| | compliance within the first steps |
@@ -129,13 +127,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | nmos_basic | nmos-generic | S20261117T174642Z-a9b2 | tier ok; leakage at `v_op` +0.1 % vs model truth, `pass`; N=62 | - |
-| sim | 2026-11-18 | gd_short (gate-drain short) | nmos-generic | S20261117T174642Z-7e07 | gate compliance at the first step: lower bound = `icomp_gate`, `fail`, as required | - |
-| hw | pending (bring-up stage L4) | - | - | - | - | - |
-
-Sim rows: the example plan (or the named damaged scenario) run through `B1500Service` with temporary
-`B1500_CONFIG_DIR`/`B1500_DATA_DIR`; those run folders were not kept. Hardware record: `validation/hw/mosfet.gate_leakage.yaml`
-(reviewed by a human after bring-up stage L4, skill `b1500-bringup`; drafts only from hardware `H...` runs,
-never from simulator `S...` runs). Until it exists every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/mosfet.gate_leakage.yaml` (reviewed by a human after bring-up stage L4, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists every
+hardware plan needs `first_hw_run` confirmation.

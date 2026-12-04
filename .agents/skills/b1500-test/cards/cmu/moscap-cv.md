@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#high-frequency-c-v-of-a-mos-capacitor, knowledge/08-capacitance-cv.md#oxide-capacitance-and-eot, knowledge/08-capacitance-cv.md#doping-from-1c2, knowledge/08-capacitance-cv.md#flatband-voltage, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v, knowledge/08-capacitance-cv.md#ac-level-dependence, knowledge/08-capacitance-cv.md#pulsed-c-v]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p549 (4-231) "WDCV"', 'PG p554 (4-236) "WMDCV"', 'PG p520 (4-202) "SSP"', 'AN-CV p6 (6) "SCUU"', 'PG p270 (3-90) "CV (AC Level) Sweep"', 'PG p547 (4-229) "WACV"', 'PG p265 (3-85) "Pulsed Sweep CV"', 'PG p487 (4-169) "PTDCV"', 'PG p489 (4-171) "PWDCV"']
-sources: [blueprint v2 2.7, blueprint v2 2.10 (cv.py), blueprint v2 3.2 (moscap.cv, cv_ac_level, pulsed_cv), blueprint v2 4.2 (moscap)]
+sources: [recipes/moscap/cv.yaml, recipes/moscap/cv_ac_level.yaml, recipes/moscap/pulsed_cv.yaml]
 ---
 
 # MOS capacitor C-V
@@ -78,7 +78,7 @@ the human records SCUU1 `present: true`). Corrections use the same pin map; the 
 | `period_s` | 0 s | 0..0.2 s | 0..20 s | 0 = width + 2 ms (width <= 100 ms; + 10 ms above, PG p488 (4-170)) | PTDCV period |
 | `integration` (`moscap.pulsed_cv`) | short | short | short, medium, long | 8 ms fits the pulse | read at the pulse end |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: moscap.cv
@@ -112,8 +112,6 @@ Name the method id with every derived value (`Vfb = <value> V; cv_flatband; wind
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | quantity | expected (source) | red flags |
 |---|---|---|
 | Cmax / Cox | below 1 (accumulation-layer capacitance in series, physics; lower for thinner EOT) | > 1: correction or area wrong |
@@ -133,13 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | moscap_basic | moscap-generic | S20261122T094617Z-1dba | `moscap.cv`: Cox +0.16 %, Vfb -0.6 mV, Nsub +0.23 % of the model | - |
-| sim | 2026-11-24 | moscap_basic | moscap-generic | S20261124T054019Z-50a4 | `moscap.cv_ac_level`: C0 -0.01 % of the model, ac_limit 61 mVrms | - |
-| sim | 2026-11-24 | moscap_basic | moscap-generic | S20261124T054019Z-646b | `moscap.pulsed_cv`: Cox +0.07 %, Vfb -0.5 mV, Nsub -0.03 % | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim rows: after the three corrections through `B1500Service` (`tests/integration/test_recipes_cv*.py`). Hardware:
-`validation/hw/moscap.cv.yaml`, `validation/hw/moscap.cv_ac_level.yaml`, `validation/hw/moscap.pulsed_cv.yaml`
-(reviewed by a human after stage L6, skill `b1500-bringup`; drafts only from hardware `H...` runs).
+Hardware: `validation/hw/moscap.cv.yaml`, `validation/hw/moscap.cv_ac_level.yaml`,
+`validation/hw/moscap.pulsed_cv.yaml` (reviewed by a human after stage L6, skill `b1500-bringup`; drafts only from
+hardware `H...` runs).

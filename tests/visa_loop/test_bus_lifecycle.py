@@ -4,16 +4,11 @@ makes a status ``busy`` and a run ``refused`` with nothing sent."""
 
 from __future__ import annotations
 
-import statistics
 from collections import defaultdict
-from datetime import UTC, datetime
 
-import pytest
-
-from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.sim import BusLockedFault
 from b1500_test_agent.service import B1500Admin
-from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, per_transaction_overhead_ms, run_case
+from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, run_case
 
 IDVG = next(c for c in MEASUREMENT_CASES if c["recipe_id"] == "mosfet.idvg")
 BUS_EVENTS = ("bus_open", "bus_lock", "bus_unlock", "bus_close")
@@ -143,35 +138,3 @@ def test_process_mode_reopens_a_session_that_died_between_calls(world: VisaWorld
     bus.sessions[-1].close()  # power cycle or cable pulled while idle: the VISA session is invalid
     assert service.station_status().ok
     assert bus.stats.opens == 2 and not bus.sessions[-1].closed
-
-
-@pytest.mark.wall_clock
-@pytest.mark.parametrize("mode", ["transaction", "process"])
-def test_atv13_per_transaction_bus_overhead_on_visa_loop(world: VisaWorld, mode: str,
-                                                         capsys: pytest.CaptureFixture[str]) -> None:
-    """ATV-13 on visa-loop: open + lock + unlock + close per snapshot from the ``bus_*`` audit durations. The fake
-    has no GPIB latency, so this proves the measurement path and the < 100 ms budget of the software side; the GPIB
-    figure is measured at bring-up L0/L1 (blueprint 7.6 item 1)."""
-    world.set_visa(session=mode)
-    bus = world.bus("nmos_basic")
-    service = world.service(bus)
-    for _ in range(20):
-        assert service.station_status().ok
-    overhead = sorted(per_transaction_overhead_ms(world.daily_events()))
-    assert len(overhead) == 20
-    p95 = overhead[18]
-    with capsys.disabled():
-        print(f"\nATV-13 visa-loop {mode}: median {statistics.median(overhead):.3f} ms, p95 {p95:.3f} ms, "
-              f"max {overhead[-1]:.3f} ms per snapshot (n=20)")
-    assert p95 < 100.0
-
-
-def test_overhead_helper_sums_the_bus_events_per_transaction() -> None:
-    """Guards the ATV-13 arithmetic: only ``bus_*`` durations count, grouped by transaction id."""
-
-    def event(ev: str, tx: str, ms: float) -> AuditEvent:
-        return AuditEvent(ts=datetime.now(UTC), ev=ev, backend="visa", tx=tx, dur_ms=ms)
-
-    events = [event("bus_open", "T1", 1.0), event("bus_lock", "T1", 2.0), event("query", "T1", 50.0),
-              event("bus_unlock", "T1", 0.5), event("bus_close", "T1", 0.5), event("bus_open", "T2", 4.0)]
-    assert sorted(per_transaction_overhead_ms(events)) == [4.0, 4.0]

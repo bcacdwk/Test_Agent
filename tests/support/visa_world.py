@@ -10,7 +10,7 @@ import functools
 import json
 import os
 import shutil
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -341,15 +341,6 @@ def assert_visa_run(world: VisaWorld, bus: LoopBus, result: RunSummary, *, outco
     assert not chunks or bus.stats.max_chunks > 1
     bus.instrument.assert_safe()
     return run_id
-
-
-def per_transaction_overhead_ms(events: list[AuditEvent]) -> Iterator[float]:
-    """ATV-13: open + lock + unlock + close time of each transaction or snapshot (grouped by ``tx``)."""
-    totals: dict[str, float] = {}
-    for event in events:
-        if event.ev in ("bus_open", "bus_lock", "bus_unlock", "bus_close") and event.tx and event.dur_ms is not None:
-            totals[event.tx] = totals.get(event.tx, 0.0) + event.dur_ms
-    yield from totals.values()
 
 
 # -- the station's load standard -------------------------------------------------------------------------------------

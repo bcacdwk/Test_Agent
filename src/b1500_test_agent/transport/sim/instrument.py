@@ -1,66 +1,13 @@
-"""``SimInstrument`` (deterministic FLEX state machine, dispatcher over the units) and ``SimTransport`` (its
-``Transport`` adapter), blueprint 4.
+"""``SimInstrument``, a deterministic in-process B1500A (a FLEX state machine dispatching to the ``units/``
+handlers), and ``SimTransport``, its ``Transport`` adapter (resource ``SIM::<scenario>``).
 
-Behaviour follows the Keysight B1500 Series Programming Guide, Edition 15 ("PG", physical PDF pages) for the v1
-FLEX subset (``flex.SUPPORTED``); anything else queues error 100 and is logged ``unsupported``. ``SimInstrument``
-keeps the clock, the persistent state, the error queue, the command log, the measurement lifecycle and the dispatch;
-the FLEX handlers live in units registered by mnemonic (``units/core.py``: identity, status, buffer, format,
-output switches, A/D converters; ``units/smu.py``: ranging, SMU modes, sources and the measurement engine;
-``units/sampling.py``: the SMU sampling setup (``MM 10``), timer reset and sampling engine; ``units/pulsed.py``:
-the SMU pulsed setups (``MM 3/4/5/27/28``) and their engine (WP7.3); ``units/search.py``: the SMU search and
-quasi-pulsed setups (``MM 14/15/9``) and their engine (WP7.5); ``units/qscv.py``: the SMU quasi-static C-V setup
-(``MM 13``, ``QS*``), the ``QSZ 2`` offset measurement and their engine (WP8.5);
-``units/cmu.py`` + ``units/cmu_engine.py``: the MFCMU (signal, MM 17-26, phase compensation, data correction, the
-fixture parasitics; ``MM``/``XE`` dispatch by measurement mode; WP8.1); ``units/spgu.py`` + ``units/spgu_output.py``:
-the HV-SPGU (WP9.1); ``units/switch.py``: selector queries, the ASU paths and the SCUU paths; ``units/mainframe.py``:
-the settings that outlive a transaction as one ``SimMainframe``, and the ``dirty_mainframe`` fault). Each supported
-mnemonic has exactly one handler (``units.base.handler_table``; test ``tests/sim/test_units.py``), each simulated
-``*LRN?`` type one answer (``units.base.learn_table``).
-
-Time is virtual: ``clock`` (s) advances only when the host waits (a read, a serial poll). A measurement started by
-``XE`` at ``t0`` ends at ``t0 + duration``, where the duration comes from ``WT`` and the ADC settings (times the
-``slow`` fault factor). Commands other than a lone ``AB`` that arrive while a measurement runs are executed after
-it (the B1500 executes commands sequentially, PG PDF 352), so their responses become readable only at its end. A
-read whose data is not ready within its timeout raises ``TransportTimeout``. ``timing: scaled(f)`` additionally
-sleeps ``f`` real seconds per virtual second waited (``scaled`` = ``SCALED_TIME_FACTOR``); ``instant`` never sleeps
-(blueprint v2 4.1). Status byte: PDF 76-77; device clear initialises like power-on (PDF 175).
-
-Status byte bit 3 follows the manual (PG p76 (1-56) "Interlock open"; WP11.1, ATV-10): it is an event, set when a
-voltage output or voltage compliance above the interlock-open limit (42 V) is requested, or reached by a running
-measurement, while the interlock circuit is open (the instrument refuses with error 202), and cleared by a serial poll,
-``*RST`` or a device clear (``*STB?`` reads it without clearing, PG p523 (4-205)). The circuit state itself (scenario
-``interlock_closed``, fault ``interlock_open``) never shows in the status byte; ``interlock_open()`` reports it.
-
-Simulator conventions (not from the manual): the ``*SRE`` mask is not modelled (the kernel never sends ``*SRE``), so a
-serial poll always clears bits 3 and 5; compliance is symmetric (|I| ≤ |Icomp|, |V| ≤ |Vcomp|); a fixed current range
-overflows above 115 % of full scale; voltage measurements are noiseless.
-
-Device state (FeFET polarization): the voltages actually applied are committed to the circuit after every DC output
-change (``DC_COMMIT_COMMANDS``) and after every measured sweep step (all steps are evaluated at ``XE``; an ``AB`` or
-device clear before the end rolls the state back to the last completed step). ``state.devices`` mirrors the circuit
-state, so it is saved and loaded with the rest of the persistent state.
-
-MFCMU sides (WP8.1): a terminal wired to ``"7H"``/``"7L"`` sees the MFCMU's DC bias (High) or 0 V (Low, the
-virtual ground) while its output switch is on; with an SCUU on that MFCMU the SCUU path decides whether the side is
-the MFCMU, the SMU in slot 6 / slot 5 (its level and current count as that SMU's) or open (``_route_sides``). SMU
-currents are always evaluated with these side levels, so a DC bias from the MFCMU shows in an SMU reading.
-
-GNDU accounting (WP8.5): the circuit sums the current returning through the GNDU-wired terminals at every evaluation
-and keeps the largest of the applied states (the final solve of a level set, every ``advance``); ``gndu_peak_a``
-reports it and ``state.gndu_peak_a`` persists it. The manual gives the GNDU's 4.2 A but no behaviour beyond it, so the
-simulator only accounts (tests check it against rule R-GNDU-01's bound).
-
-HV-SPGU (WP9.1): an output-on SPGU channel joins every circuit evaluation at its static level (no compliance); a
-running SPGU output drives the devices in virtual time whenever the clock advances (``units/spgu.py``).
-``advance(seconds)`` is the host waiting without bus traffic (``SimTransport.wait``); ``receive_block(data)`` takes
-the binary block announced by ``ALW``/``ALS``.
-
-WGFMU (WP10.1): the instrument library ``transport/sim/wgfmu.py`` (``SimWgfmu``) attaches itself as
-``wgfmu_unit`` and shares the clock, the circuit and the persistent state. The circuit is a ``DrivenCircuit``: every
-evaluation (also the SMU's) sees the DUT terminals the WGFMU channels drive through their RSUs (from
-``state.wgfmu``, brought up to the clock first), and an RSU on its SMU path passes the SMU cabled to it
-(``SimScenario.rsu_smu``). ``unsafe_reasons()`` includes connected WGFMU channels, a running sequencer and an open
-library session.
+Behaviour follows the Programming Guide (PG, physical PDF pages) for the mnemonics of ``units.base.handler_table``
+(exactly one handler each); any other command queues error 100 and is logged ``unsupported``.
+Time is virtual: ``clock`` advances only when the host waits; commands that arrive while a measurement runs execute
+after it (PG PDF 352); a read not ready within its timeout raises ``TransportTimeout``. Status byte bit 3 is the
+interlock-open event (PG p76 (1-56)), never the circuit state (``interlock_open()``). Simulator conventions (not from
+the manual): no ``*SRE`` mask, symmetric compliance, a fixed current range overflows above 115 % of full scale,
+noiseless voltages. Every circuit evaluation sees the SMUs, the MFCMU sides, the SPGU and the WGFMU (``SimWgfmu``).
 """
 
 from __future__ import annotations
@@ -142,8 +89,7 @@ class SimSafetyError(AssertionError):
 
 
 class SimulatedInterrupt(KeyboardInterrupt):
-    """The ``run_interrupt`` fault: the host process is interrupted (Ctrl-C, a signal stopping the server) while a
-    measurement runs (blueprint v2 4.3)."""
+    """The ``run_interrupt`` fault: the host process is interrupted (Ctrl-C, a stop signal) while a measurement runs."""
 
 
 @dataclass
@@ -173,11 +119,8 @@ def _parsed(part: str) -> flex.Command | flex.FlexError:
 
 class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, QscvUnit, CmuUnit, SpguUnit,
                     SwitchUnit, MainframeUnit):
-    """In-process B1500A: ``handle(line)`` executes one command line and returns the query response, if any.
-
-    Query responses and measurement data are buffered as on the instrument and read with ``read_message``.
-    ``state`` is the persistent part (outputs, DUT state, command log); ``faults`` the active fault engine.
-    """
+    """In-process B1500A: ``handle(line)`` executes a command line, ``read_message`` reads the buffered responses and
+    data; ``state`` is the persistent part (outputs, DUT state, command log), ``faults`` the active fault engine."""
 
     def __init__(self, scenario: SimScenario, *, faults: Iterable[SimFault] = ()) -> None:
         self.scenario = scenario
@@ -204,8 +147,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         self._input_queue: list[str] = []
         self._interlock_open = not scenario.interlock_closed
         self._interlock_event = False
-        """Status byte bit 3: a high-voltage request refused with the interlock open since the last serial poll,
-        ``*RST`` or device clear (module docstring)."""
+        """Status byte bit 3 (``interlock_event``)."""
         self._reset_settings()
         self._power_on_smu()
         self._sync_channels()
@@ -231,9 +173,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         self._reset_spgu_settings()
 
     def _slots(self) -> dict[int, SimSlot]:
-        """Installed modules by slot: the scenario's, or those of the latest ``modules_override`` fault. Built once per
-        module source (the channel checks of every command ask for it, thousands of times in a long run); callers only
-        read it."""
+        """Installed modules by slot (the scenario's or the latest ``modules_override`` fault's); cached, read-only."""
         return self._slot_cache()[1]
 
     def _slot_cache(self) -> tuple[object, dict[int, SimSlot], dict[int, str | None]]:
@@ -307,8 +247,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         return any(abs(v) > flex.INTERLOCK_OPEN_MAX_V for v in levels.values())
 
     def _check_interlock(self, voltage: float) -> None:
-        """A setup value ``voltage`` (output or voltage compliance) above 42 V with the interlock open: status byte
-        bit 3 and error 202 (the command is refused)."""
+        """Refuse ``voltage`` (an output or voltage compliance) above 42 V with the interlock open: bit 3, error 202."""
         if abs(voltage) > flex.INTERLOCK_OPEN_MAX_V and self.interlock_open():
             self._interlock_event = True
             raise flex.FlexError(flex.ERR_INTERLOCK, f"{voltage} V with the interlock open")
@@ -377,10 +316,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
     # -- the command-line entry point ----------------------------------------------------------------------------------
 
     def handle(self, line: str) -> str | None:
-        """Execute one command line (commands separated by ``;``); returns the query response text, if any.
-
-        The response (all query responses of the line joined by ``;``) is also queued for ``read_message``.
-        """
+        """Execute one ``;``-separated command line; the query responses, joined by ``;``, are returned and queued."""
         self._settle()
         missing = self._spgu_missing_block()
         if missing is not None:  # a command came where an ALW/ALS data block was announced
@@ -528,8 +464,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         raise TransportTimeout(f"Nothing to read within {timeout_s} s (virtual).")
 
     def _status_byte(self, busy: bool) -> int:
-        """Status byte (PG PDF 76-77): bit 0 data ready, 3 interlock open (the event, module docstring), 4 set ready,
-        5 error."""
+        """Status byte (PG PDF 76-77): bit 0 data ready, 3 interlock-open event, 4 set ready, 5 error."""
         value = 0
         if self._buffer or any(m.ready_at <= self.clock for m in self._queries):
             value |= 1
@@ -613,7 +548,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
 
     def _on_levels(self) -> dict[int, float]:
         """Programmed voltages of the switched-on SMUs that force voltage, plus the static levels at the DUT of the
-        output-on HV-SPGU channels (WP9.1; no compliance: ``_icomp`` is infinite for them)."""
+        output-on HV-SPGU channels (no compliance: ``_icomp`` is infinite for them)."""
         levels = {ch: st.voltage for ch, st in self.state.channels.items()
                   if st.output_on and st.mode == "V" and self._is_smu(ch)}
         levels.update(self._spgu_levels())
@@ -676,7 +611,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         self.sync_peaks()
 
     def sync_peaks(self) -> None:
-        """Copy the circuit's GNDU peak (sim GNDU accounting, WP8.5) and its terminal and pair peaks into the state."""
+        """Copy the circuit's GNDU peak and its terminal and pair peaks into the state."""
         self.state.gndu_peak_a = max(self.state.gndu_peak_a, self.circuit.ground_peak_a)
         for key, (v, i) in self.circuit.terminal_peaks.items():
             old_v, old_i = self.state.terminal_peaks.get(key, (0.0, 0.0))
@@ -686,13 +621,13 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
 
     @property
     def gndu_peak_a(self) -> float:
-        """The largest current (A) that returned through the GNDU in an applied state since the state was created
-        (``Circuit`` accounting; the GNDU sinks up to ``GNDU_MAX_A``)."""
+        """The largest current (A) returned through the GNDU in an applied state. Accounting only: the manual gives the
+        GNDU's 4.2 A (``GNDU_MAX_A``) but no behaviour beyond it."""
         return max(self.state.gndu_peak_a, self.circuit.ground_peak_a)
 
     def _commit_dc(self) -> None:
         """Commit the DC output levels (compliance-limited, as ``solve`` applies them) to stateful devices; with a
-        terminal on the GNDU the solve also accounts the GNDU current of the new DC state (WP8.5)."""
+        terminal on the GNDU the solve also accounts the GNDU current of the new DC state."""
         if not (self.circuit.has_state or self.circuit.grounded):
             return
         applied: dict[int, float] = {}
@@ -723,7 +658,7 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
     # -- faults, safety, persistence -----------------------------------------------------------------------------------
 
     def inject(self, fault: SimFault) -> None:
-        """Activate ``fault`` now (blueprint 3)."""
+        """Activate ``fault`` now."""
         self.faults.add(fault)
         self._sync_channels()
         self._leave_settings()
@@ -801,15 +736,12 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
 
 
 class SimTransport:
-    """``Transport`` over an in-process ``SimInstrument`` (blueprint 2.2, 3); ``resource`` is ``SIM::<scenario>``.
+    """``Transport`` over an in-process ``SimInstrument``; ``resource`` is ``SIM::<scenario>``.
 
-    ``state_file`` (usually ``sim_state_file(state_dir, scenario.name)``) holds the persistent state shared by all
-    processes, ``mainframe_file`` (usually ``sim_mainframe_file(state_dir)``) the mainframe settings shared by them and
-    by every scenario (``transport/sim/state.py``); ``open()`` loads both, and the session calls
-    ``load_state()``/``save_state()`` under the instrument lock. ``faults`` are active from the start (the scenario's
-    fault profile); ``inject()`` adds more. The session opens and closes it per transaction like the VISA link
-    (blueprint v2 2.4); ``lock()``/``unlock()`` are no-ops except that an active ``bus_locked`` fault refuses
-    ``lock()``.
+    ``state_file`` (``sim_state_file``) holds the persistent state shared by all processes, ``mainframe_file``
+    (``sim_mainframe_file``) the mainframe settings shared by every scenario; ``open()`` loads both and the session
+    calls ``load_state()``/``save_state()`` under the instrument lock. ``faults`` are active from the start;
+    ``inject()`` adds more. ``lock()`` is a no-op unless a ``bus_locked`` fault refuses it.
     """
 
     backend: Literal["sim"] = "sim"

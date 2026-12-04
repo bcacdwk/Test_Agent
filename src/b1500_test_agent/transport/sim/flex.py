@@ -1,12 +1,11 @@
-"""FLEX command-line syntax, the v1 command subset, error messages and SMU range tables of the simulator.
+"""FLEX command-line syntax, error messages and SMU range tables of the simulator (simulator-internal: the
+FLEX-literal lint exempts ``transport/sim/**``).
 
 Source: Keysight B1500 Series Programming Guide, Edition 15 ("PG"); PDF pages are physical 1-based pages of
 ``B1500A Programming Guide.pdf``. Command input format (separator ``;``, 256-character input buffer,
 ``AB``/``*RST`` never in multi-command strings): PDF 44. ``FMT`` and ``BC`` do not allow multi-command statements
 (PDF 437, 364). Error messages: Chapter 5, PDF 575-580. Range codes: Tables 4-2 to 4-5 (PDF 335-340) and output
-limits Table 4-7 (PDF 342), restricted to the module types the v1 simulator drives (MPSMU, HRSMU).
-
-This module is simulator-internal; the FLEX-literal lint exempts ``transport/sim/**``.
+limits Table 4-7 (PDF 342), for the SMU types the simulator drives (MPSMU, HRSMU).
 """
 
 from __future__ import annotations
@@ -183,8 +182,8 @@ ERROR_MESSAGES: dict[int, str] = {
 }
 """``ERRX?`` messages for the codes the simulator raises (PG PDF 575-587; 305 from the ``ERRX?`` example, PDF 432;
 the MFCMU and SCUU codes 280-290, 320-323 and 671-685 from PDF 582-583 and 586-587; the SPGU operation errors
-2000-2204 from PDF 590-593; the search codes 270-279 and 610 from PDF 581-582 and 584, WP7.5; the QSCV codes
-240-247 from PDF 580-581, WP8.5)."""
+2000-2204 from PDF 590-593; the search codes 270-279 and 610 from PDF 581-582 and 584; the QSCV codes 240-247
+from PDF 580-581)."""
 
 
 def error_message(code: int) -> str:

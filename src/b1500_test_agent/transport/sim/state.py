@@ -1,26 +1,11 @@
-"""Persistent simulator state: ``<state_dir>/sim/<scenario>.state.json`` and ``<state_dir>/sim/mainframe.json``
-(blueprint 2.7, 3).
+"""Persistent simulator state: ``<state_dir>/sim/<scenario>.state.json`` and ``<state_dir>/sim/mainframe.json``.
 
-The MCP server and the CLI each run their own in-process simulator; they see one instrument because the
-persistent part of its state is loaded right after the instrument lock is acquired and saved right before it is
-released (``SimTransport.load_state()`` / ``save_state()``, called by the session in WP1.6):
-
-- per scenario (``SimPersistentState``): channel outputs and relays (with ranges and compliance), DUT internal state
-  and the command log;
-- per simulated instrument, whatever the scenario (``SimMainframe``): the settings the B1500A keeps until power-on,
-  ``*RST`` or a device clear (PG p175 (2-87)) and that a run may find left by an earlier run, by EasyEXPERT or by a
-  lab script: data format and time stamps (``FMT``, ``TSC``), A/D converters (``AAD``, ``AIT``/``AV``, ``AZ``),
-  filter, series resistor and auto-ranging mode per SMU (``FL``, ``SSR``, ``RM``), wait times (``WAT``), parallel
-  measurement (``PAD``), trigger mode (``TM``) and the response mode (``HSS``, which even ``*RST`` keeps, PG p438
-  (4-120)). The scenarios share one lab-shaped mainframe, so a scenario change is a DUT change on the same instrument;
-  a mainframe saved with another module layout is not loaded (changing modules needs a power cycle).
-
-Everything else (buffers, the measurement setup that every reading kind sends before its trigger, the error queue,
-active faults) belongs to one process and one transaction.
-
-Writes are atomic (``fsio.atomic_write_text``/``atomic_write_json``): a temporary file of its own in the same
-directory, then ``os.replace``, so threads and processes never share a temporary name and a reader sees the old or
-the new file, never a partial one. Reads use ``fsio.read_text`` (a Windows sharing violation is retried).
+The MCP server and the CLI each run their own in-process simulator; they see one instrument because the session loads
+the persistent state right after acquiring the instrument lock and saves it right before releasing it. Per scenario
+(``SimPersistentState``): outputs, relays, DUT state, command log. Per instrument (``SimMainframe``): the settings the
+B1500A keeps until power-on, ``*RST`` or a device clear (PG p175 (2-87)), which a run may find left by another; a
+mainframe saved with another module layout is not loaded. Everything else (buffers, measurement setup, error queue,
+faults) belongs to one transaction. Writes are atomic (``fsio``), so a reader sees the old or the new file.
 """
 
 from __future__ import annotations
@@ -41,7 +26,7 @@ COMMAND_LOG_LIMIT = 5000
 """Most recent command records kept in the state file (older ones are counted in ``log_dropped``)."""
 
 Outcome = Literal["ok", "error", "unsupported", "rejected", "queued", "dropped"]
-"""What happened to a command: executed (``ok``), failed with an instrument error (``error``), not in the v1 subset
+"""What happened to a command: executed (``ok``), failed with an instrument error (``error``), not simulated
 (``unsupported``, error 100), refused because of its line (``rejected``, e.g. ``AB`` combined with other commands),
 held in the input buffer behind a hung measurement (``queued``), or never received because of a link fault
 (``dropped``)."""
@@ -52,11 +37,8 @@ class _Mutable(BaseModel):
 
 
 class CommandRecord(_Mutable):
-    """One entry of the simulator command log (spy and grader source).
-
-    ``line`` is the full line as written; ``command`` the single command; ``source`` marks commands that set an
-    output level (``DV``, ``WV``). Interface events use pseudo mnemonics in angle brackets (``<device_clear>``).
-    """
+    """One entry of the simulator command log (spy and grader source): ``line`` as written, ``command`` the single
+    command, ``source`` marks level-setting commands; interface events use pseudo mnemonics (``<device_clear>``)."""
 
     seq: int
     ts: str
@@ -73,8 +55,8 @@ class CommandRecord(_Mutable):
 class ChannelState(_Mutable):
     """Output state of one channel. ``mode`` is what it forces: ``V`` (``voltage`` with current compliance ``icomp``,
     V and A) or ``I`` (``current`` with voltage compliance ``vcomp``, A and V; ``voltage`` is then unused and 0). On an
-    MFCMU ``voltage`` is the DC bias and ``ac_vrms``/``freq_hz`` the oscillator level and frequency (WP8.1; the
-    ``CN``/``CL`` condition is 0 V, 0 V rms, 1 kHz, PG PDF 382)."""
+    MFCMU ``voltage`` is the DC bias and ``ac_vrms``/``freq_hz`` the oscillator level and frequency (the ``CN``/``CL``
+    condition is 0 V, 0 V rms, 1 kHz, PG PDF 382)."""
 
     output_on: bool = False
     mode: Literal["V", "I"] = "V"
@@ -101,7 +83,7 @@ class CmuCorrectionPoint(_Mutable):
 
 
 class CmuPersistent(_Mutable):
-    """MFCMU state that survives host sessions (WP8.1): the phase compensation mode (``ADJ``; 0 auto after ``*RST``),
+    """MFCMU state that survives host sessions: the phase compensation mode (``ADJ``; 0 auto after ``*RST``),
     the correction frequency list (``CORRL``/``CLCORR``), the standards' reference values (``DCORR``: correction mode
     -> ``[mode, primary, secondary]``) and the correction data per listed frequency. Cleared only by a power cycle
     (and the ``cmu_correction_lost`` fault); ``*RST`` keeps the data and switches the corrections off (PG PDF 382,
@@ -114,8 +96,8 @@ class CmuPersistent(_Mutable):
 
 
 class WgfmuChannelState(_Mutable):
-    """Hardware state of one WGFMU channel (blueprint v2 2.4, 4.1): what the instrument keeps between library
-    sessions, transactions and processes. ``mode``/``force_range``/``measure_mode``/``current_range``/
+    """Hardware state of one WGFMU channel: what the instrument keeps between library sessions, transactions and
+    processes. ``mode``/``force_range``/``measure_mode``/``current_range``/
     ``voltage_range``/``measure_enabled`` are the settings applied by ``update``, ``execute`` or a DC function (the
     library holds pending ones per process); ``connected`` = enabled by ``connect`` (RSU on the WGFMU path unless the
     mode is ``smu``); ``voltage`` = the output level when no sequencer runs (initial voltage after ``update``, the
@@ -135,41 +117,31 @@ class WgfmuChannelState(_Mutable):
 
 
 class SimPersistentState(_Mutable):
-    """Contents of the state file. ``auto_calibration`` is the ``CM`` switch: instrument state that survives host
-    sessions until ``*RST``/device clear (PG p379 (4-61)).
+    """Contents of the state file (a missing map entry holds the initial setting, PG Table 2-13, PDF 180).
 
-    Family state read by the bring-up probe (blueprint v2 7.1; the family work packages add the commands that set
-    it): ``selector_mode`` = the ``ERMOD`` control-mode sum, ``selector_ports`` = ``ERSSP`` port -> status 0-3 (a
-    missing port is 0, open), ``spgu_output_active`` = ``SPST?``, ``cmu_corrections`` = MFCMU channel -> ``CORRST``
-    mode (1 open, 2 short, 3 load) -> ON, ``cmu_phase_results`` = MFCMU channel -> last ``ADJ?`` result (missing =
-    3, not performed). ``*RST``/device clear reset all but the phase results (power-on state).
-
-    ASU state (WP7.1; SMU channel -> setting, a missing channel holds the initial setting, PG Table 2-13, PDF 180):
-    ``asu_paths`` = ``SAP`` path (0 SMU side, initial; 1 AUX), ``asu_1pa_auto`` = ``SAR`` 1 pA auto ranging enabled
-    (initial: disabled), ``asu_indicator`` = ``SAL`` indicator enabled (initial: enabled). ``CN`` and ``CL`` return
-    the path to the SMU side (PG p505 (4-187)); ``*RST``/device clear reset all three.
-
-    WP8.1: ``cmu`` = MFCMU channel -> ``CmuPersistent`` (phase compensation mode, correction list, standards and data;
-    ``*RST`` resets only the mode), ``scuu_paths`` = MFCMU channel -> ``SSP`` path 1-4 of its SCUU (missing = both
-    outputs open, the power-on and ``*RST`` state), ``scuu_indicators`` = MFCMU channel -> ``SSL`` LED on (missing =
-    on, the initial setting).
-
-    WP9.1: an active SPGU output also keeps ``spgu_remaining_s`` (virtual seconds left when last synchronised;
-    ``None`` = free run) and ``spgu_run`` (the number of the output, so a process tells its own run from one another
-    process started).
-
-    WGFMU (WP10.1): ``wgfmu`` = channel id (``201``) -> ``WgfmuChannelState`` (missing = power-on state), changed only
-    through the instrument library (``transport/sim/wgfmu.py``); ``*RST`` and a device clear leave it as it is: a
-    conservative simulator assumption, not a hardware fact the tools could observe (v2.1 plan §4.6), harmless because
-    every WGFMU phase exit initializes and disconnects. ``wgfmu_runs`` counts executed sequencer runs (noise seeds).
-
-WP8.5: ``qscv_offsets`` = QSCV measurement channel -> the capacitance offset (F) its last ``QSZ 2`` measured, which
-``QSZ 1`` subtracts (``*RST``/device clear clear it; simulator convention). ``gndu_peak_a`` = the largest current that
-returned through the GNDU (A) in any applied state since the state was created (sim GNDU accounting: the GNDU sinks up
-to 4.2 A, UG p58 (2-18); rule R-GNDU-01 bounds it before a run); never reset by the instrument. ``terminal_peaks`` =
-``"<device>.<terminal>"`` -> (largest |V|, largest |I|) and ``pair_peaks`` = ``"<device>.<a>-<b>"`` -> largest
-|V(a) - V(b)| that a wired DUT terminal saw in an applied state since the state was created (``Circuit`` terminal
-accounting; rule R-DUT-01 bounds them before a run); never reset by the instrument either."""
+    - ``auto_calibration``: the ``CM`` switch, kept until ``*RST``/device clear (PG p379 (4-61)).
+    - Read by the bring-up probe: ``selector_mode`` (``ERMOD`` sum), ``selector_ports`` (``ERSSP`` port -> status 0-3,
+      missing = 0, open), ``spgu_output_active`` (``SPST?``), ``cmu_corrections`` (MFCMU channel -> ``CORRST`` mode
+      1 open/2 short/3 load -> ON), ``cmu_phase_results`` (MFCMU channel -> last ``ADJ?`` result, missing = 3, not
+      performed); ``*RST``/device clear reset all but the phase results.
+    - ASU (SMU channel ->): ``asu_paths`` (``SAP``: 0 SMU side, initial; 1 AUX; ``CN``/``CL`` return it to 0, PG p505
+      (4-187)), ``asu_1pa_auto`` (``SAR``, initially off), ``asu_indicator`` (``SAL``, initially on); ``*RST`` resets
+      all three.
+    - MFCMU (MFCMU channel ->): ``cmu`` (``CmuPersistent``; ``*RST`` resets only the phase mode), ``scuu_paths``
+      (``SSP`` path 1-4; missing = both outputs open, the power-on and ``*RST`` state), ``scuu_indicators`` (``SSL``
+      LED, missing = on).
+    - SPGU: an active output keeps ``spgu_remaining_s`` (virtual s left at the last sync; ``None`` = free run) and
+      ``spgu_run`` (its number, so a process tells its own run from another's).
+    - WGFMU: ``wgfmu`` (channel id ``201`` -> ``WgfmuChannelState``), changed only by the instrument library;
+      ``*RST``/device clear leave it (a conservative simulator assumption, not a hardware fact the tools could
+      observe, harmless because every WGFMU phase exit initializes and disconnects); ``wgfmu_runs`` counts sequencer
+      runs (noise seeds).
+    - ``qscv_offsets``: QSCV channel -> the offset (F) its last ``QSZ 2`` measured, which ``QSZ 1`` subtracts;
+      ``*RST``/device clear clear it (simulator convention).
+    - Peaks over every applied state, never reset by the instrument: ``gndu_peak_a`` (A; the GNDU sinks up to 4.2 A,
+      UG p58 (2-18), rule R-GNDU-01), ``terminal_peaks`` (``"<device>.<terminal>"`` -> (max |V|, max |I|)) and
+      ``pair_peaks`` (``"<device>.<a>-<b>"`` -> max |V(a) - V(b)|; rule R-DUT-01).
+    """
 
     version: int = STATE_VERSION
     scenario: str
@@ -210,14 +182,14 @@ accounting; rule R-DUT-01 bounds them before a run); never reset by the instrume
 
 
 class SimMainframe(_Mutable):
-    """Contents of the mainframe file (module docstring): the settings that outlive a transaction, process and
-    scenario. ``layout`` names the modules (``"<slot>:<model>"``, ``+asu`` for an SMU with an ASU) the settings belong
-    to. Per-channel maps leave out channels at their initial setting; the defaults are the power-on values (PG p180
-    (2-92) Table 2-13, PG p548 (4-230) ``WAT``, PG p538-539 (4-220) ``TSC``): ``FMT 1,0``, time stamps off, the
-    high-speed ADC on every channel (``adc``), ``ait`` = type -> (mode, N) as ``AIT`` sets it (high-speed auto 1,
-    high-resolution auto 6, pulsed PLC 1), ADC zero off, filter and series resistor off, ``RM`` mode 1 (``range_mode``:
-    channel -> (mode, rate)), ``WAT`` N 1 offset 0 (``wait_times``: type -> (N, offset)), ``PAD 0``, ``TM 1``, ``HSS 0``
-    (``fast_response`` off)."""
+    """Contents of the mainframe file: the settings that outlive a transaction, process and scenario, for the modules
+    ``layout`` names (``"<slot>:<model>"``, ``+asu`` for an SMU with an ASU). Per-channel maps leave out channels at
+    their initial setting; the defaults are the power-on values (PG p180 (2-92) Table 2-13, PG p548 (4-230) ``WAT``,
+    PG p538-539 (4-220) ``TSC``): ``FMT 1,0``, time stamps off, the high-speed ADC on every channel (``adc``), ``ait``
+    = type -> (mode, N) as ``AIT`` sets it (high-speed auto 1, high-resolution auto 6, pulsed PLC 1), ADC zero off,
+    filter and series resistor off, ``RM`` mode 1 (``range_mode``: channel -> (mode, rate)), ``WAT`` N 1 offset 0
+    (``wait_times``: type -> (N, offset)), ``PAD 0``, ``TM 1``, ``HSS 0`` (``fast_response`` off; even ``*RST`` keeps
+    it, PG p438 (4-120))."""
 
     version: int = MAINFRAME_VERSION
     saved_at: str | None = None
@@ -260,8 +232,7 @@ def load_mainframe_file(path: Path) -> SimMainframe | None:
 
 
 def save_mainframe_file(path: Path, mainframe: SimMainframe) -> None:
-    """Write ``mainframe`` atomically (``fsio.atomic_write_json``) with the save time; ``mainframe`` is not
-    modified."""
+    """Write ``mainframe`` atomically with the save time; ``mainframe`` is not modified."""
     record = mainframe.model_dump(mode="json")
     record["saved_at"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     atomic_write_json(Path(path), record)
@@ -288,11 +259,8 @@ def load_state_file(path: Path) -> SimPersistentState | None:
 
 
 def save_state_file(path: Path, state: SimPersistentState) -> None:
-    """Write ``state`` atomically (``fsio.atomic_write_text``): the newest ``COMMAND_LOG_LIMIT`` command
-    records (older ones counted in ``log_dropped``) and the save time. ``state`` itself is not modified, so callers
-    pass the live state without a deep copy, and the compact JSON uses the C encoder: a 4 h simulated run saves its
-    state at checkpoints, where a deep copy plus indented JSON of thousands of records cost tens of milliseconds a
-    save (WP6.5)."""
+    """Write ``state`` atomically: the newest ``COMMAND_LOG_LIMIT`` command records (older ones counted in
+    ``log_dropped``) and the save time, as compact JSON; ``state`` is not modified (callers pass the live state)."""
     record = state.model_dump(mode="json")
     excess = len(record["command_log"]) - COMMAND_LOG_LIMIT
     if excess > 0:

@@ -131,7 +131,6 @@ def test_registered_for_the_sampling_recipes() -> None:
     assert method.applies_to("mosfet.id_t_sampling", "smu_sampling")
     assert method.applies_to("generic.smu_sampling", "smu_sampling")
     assert not method.applies_to("mosfet.idvg", "smu_staircase")
-    assert set(method.families) == {"smu", "reliability"}
     t = np.arange(0, 10.0, 0.01)
     out = run_method("sampling_summary", sampling_run(t, relaxation(t)), {"fit": "stretched_exp"})
     assert isinstance(out, list) and {r.quantity for r in out} >= {"tau", "beta"}
@@ -255,8 +254,8 @@ def test_weibull_over_runs_uses_time_to_breakdown_and_censors_survivors() -> Non
 
 
 def test_the_simulated_population_has_the_model_weibull_shape() -> None:
-    """The dielectric model's sites (seeded unit-exponential draws, ``next_site``) form the Weibull population of
-    blueprint 4.2: their lives at a fixed stress recover the model's beta."""
+    """The dielectric model's sites (seeded unit-exponential draws, ``next_site``) form a Weibull population:
+    their lives at a fixed stress recover the model's beta."""
     device = DielectricDevice("dut", DielectricParams(seed=2, weibull_beta=1.5))
     lives = []
     for _ in range(300):

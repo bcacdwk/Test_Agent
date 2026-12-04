@@ -1,11 +1,10 @@
-"""Analysis method registry, uniform runner, option validation, family tags and the headless ``plot_iv``."""
+"""Analysis method registry, uniform runner, option validation and the headless ``plot_iv``."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
 from pathlib import Path
-from typing import get_args
 
 import numpy as np
 import pytest
@@ -16,14 +15,13 @@ from b1500_test_agent.analysis import (
     run_method,
 )
 from b1500_test_agent.analysis.plots import PlotSet, plot_iv
-from b1500_test_agent.analysis.registry import AnalysisMethod
 from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.common import CardFrontmatter
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport
-from b1500_test_agent.models.recipe import AnalysisSpec, QualityCriteria, RecipeFamily
+from b1500_test_agent.models.recipe import AnalysisSpec, QualityCriteria
 from b1500_test_agent.models.validation import STAGES
 from tests.support.analysis_data import VTH, idvg_table, linear_region_id, manifest, measured
 from tests.support.repo import REPO_ROOT
@@ -161,49 +159,3 @@ def test_plots_module_never_imports_pyplot() -> None:
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True,
                          timeout=120)
     assert out.stdout.strip() == "False"
-
-
-# -- Family tags -------------------------------------------------------------------------------------------------------
-
-
-def test_every_method_carries_valid_family_tags() -> None:
-    families = set(get_args(RecipeFamily))
-    for name, method in ANALYSIS_METHODS.items():
-        assert method.families and set(method.families) <= families, name
-        assert len(set(method.families)) == len(method.families), name
-    # system.zero_check archives a table: the table methods serve family system too
-    assert {m.name for m in ANALYSIS_METHODS.values() if "system" in m.families} == {
-        "quality_report", "plot_iv", "plot_timeseries", "zero_floor"}
-    with pytest.raises(ValueError, match="families"):
-        AnalysisMethod(name="x", output="extraction", summary="x", fn=plot_iv, families=())
-    with pytest.raises(ValueError, match="families"):
-        AnalysisMethod(name="x", output="extraction", summary="x", fn=plot_iv,
-                       families=("smu", "optics"))  # type: ignore[arg-type]
-
-
-def test_family_tags_of_the_main_methods() -> None:
-    def tagged(family: str) -> set[str]:
-        return {m.name for m in ANALYSIS_METHODS.values() if family in m.families}
-
-    assert {"quality_report", "vth_linear_extrapolation", "resistance", "plot_iv", "plot_timeseries",
-            "kelvin_resistance", "zero_floor"} <= tagged("smu")
-    assert {"memory_window", "quality_report", "plot_timeseries", "cv_butterfly", "plot_cv",
-            "impedance_convert"} <= tagged("nvm")
-    assert "resistance" not in tagged("nvm") and "cv_butterfly" not in tagged("cmu")  # FeCap C-V: family nvm
-    assert {"cv_cox", "cv_flatband", "plot_cv", "dit_high_low"} <= tagged("cmu")
-
-
-def test_applicable_methods_list_the_family_of_every_runnable_recipe() -> None:
-    registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
-    checked = 0
-    for recipe_id in registry.ids():
-        recipe = registry.get(recipe_id)
-        if recipe.kind in ("system", "cmu_correction"):
-            continue  # kinds without a run table (no data to analyse)
-        for method in ANALYSIS_METHODS.values():
-            if method.applies_to(recipe_id, recipe.kind):
-                assert recipe.family in method.families, (method.name, recipe_id, recipe.family)
-                checked += 1
-        for spec in recipe.analysis_defaults:
-            assert recipe.family in ANALYSIS_METHODS[spec.method].families, (spec.method, recipe_id)
-    assert checked > 20

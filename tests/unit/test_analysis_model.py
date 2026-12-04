@@ -61,8 +61,8 @@ def test_ekv_fit_of_a_transfer_curve_recovers_vth_and_n() -> None:
     truth = CompactModel("ekv", TRUTH)
     found = by_quantity(compact_model_fit(run_of(idvg(truth), "mosfet.idvg")))
     assert set(found) == {"vth", "n", "beta", "theta"}  # lambda and rs held at 0 (small Vd, fit_rs false)
-    assert found["vth"].value == pytest.approx(0.42, abs=0.010)  # AC: Vth +-10 mV
-    assert found["n"].value == pytest.approx(1.3, rel=0.05)  # AC: n +-5 %
+    assert found["vth"].value == pytest.approx(0.42, abs=0.010)  # Vth +-10 mV
+    assert found["n"].value == pytest.approx(1.3, rel=0.05)  # n +-5 %
     assert found["beta"].value == pytest.approx(2e-3, rel=0.05)
     assert found["theta"].value == pytest.approx(0.2 + 2 * 2e-3 * 20.0, rel=0.15)  # theta absorbs 2 beta rs
     vth = found["vth"]
@@ -265,7 +265,6 @@ def test_sweep_plan_reproduces_grids_and_refuses_synchronous_or_log_sweeps() -> 
 @pytest.mark.parametrize("name", ["compact_model_fit", "model_compare", "export_spice_netlist"])
 def test_registry_entries(name: str) -> None:
     method = ANALYSIS_METHODS[name]
-    assert method.families == ("smu",)
     for recipe, kind in (("mosfet.idvg", "smu_staircase"), ("mosfet.idvd", "smu_stepped"),
                          ("mosfet.idvg_pulsed", "smu_pulsed"), ("mosfet.body_effect", "smu_stepped")):
         assert method.applies_to(recipe, kind), (recipe, kind)

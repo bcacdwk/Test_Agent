@@ -26,5 +26,5 @@ Owns run loading, the run-table contract, quality, extraction, plots and the met
 - Deterministic algorithms only (language-model text narrates, never computes). Units on every quantity; tables
   are pandas DataFrames. Plot raw data before extraction; semilog axes for currents over decades.
 - Only the server (`analyze_run`) writes run folders; ad-hoc results go to `work/<run_id>/` with the script path
-  recorded. Register every method in `ANALYSIS_METHODS` (name, function, `families` tags, recipes, kinds; implemented
-  methods only). Tests: analytic curves with known truth (e.g. Vth error < 5 mV), C/T exclusion, untrusted refusal.
+  recorded. Register every method in `ANALYSIS_METHODS` (name, function, recipes, kinds; implemented methods only).
+  Tests: analytic curves with known truth (e.g. Vth error < 5 mV), C/T exclusion, untrusted refusal.

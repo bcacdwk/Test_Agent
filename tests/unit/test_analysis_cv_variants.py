@@ -259,12 +259,11 @@ def test_pulsed_vs_dc_compares_two_mos_c_curves() -> None:
 
 
 def test_registry_entries_of_the_variants() -> None:
-    expected = {"cf_dispersion": ("moscap.cf", ("cmu",)), "ct_recovery": ("moscap.ct", ("cmu",)),
-                "cv_ac_dependence": ("moscap.cv_ac_level", ("cmu",)), "cv_butterfly": ("fecap.cv_butterfly", ("nvm",)),
-                "cv_pulsed_vs_dc": ("moscap.pulsed_cv", ("cmu",))}
-    for name, (recipe_id, families) in expected.items():
+    expected = {"cf_dispersion": "moscap.cf", "ct_recovery": "moscap.ct", "cv_ac_dependence": "moscap.cv_ac_level",
+                "cv_butterfly": "fecap.cv_butterfly", "cv_pulsed_vs_dc": "moscap.pulsed_cv"}
+    for name, recipe_id in expected.items():
         method = ANALYSIS_METHODS[name]
-        assert method.applies_to(recipe_id, "cmu_measure") and method.families == families, name
+        assert method.applies_to(recipe_id, "cmu_measure"), name
         assert not method.applies_to("moscap.cv", "cmu_measure"), name
     assert ANALYSIS_METHODS["cv_pulsed_vs_dc"].two_run
     assert ANALYSIS_METHODS["cv_pulsed_vs_dc"].options[0] == "reference_run"
@@ -274,4 +273,3 @@ def test_registry_entries_of_the_variants() -> None:
         assert not any(ANALYSIS_METHODS[name].applies_to(r, "cmu_measure")
                        for r in ("moscap.cf", "moscap.ct", "moscap.cv_ac_level"))
     assert ANALYSIS_METHODS["plot_cv"].applies_to("fecap.cv_butterfly", "cmu_measure")
-    assert "nvm" in ANALYSIS_METHODS["plot_cv"].families

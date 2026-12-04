@@ -187,7 +187,7 @@ def test_plot_pund_writes_the_figures(tmp_path) -> None:  # type: ignore[no-unty
 def test_registry_entries() -> None:
     for name in ("pund_polarization", "plot_pund"):
         method = ANALYSIS_METHODS[name]
-        assert method.families == ("nvm",) and method.applies_to("fecap.pund", "wgfmu_waveform")
+        assert method.applies_to("fecap.pund", "wgfmu_waveform")
         assert method.applies_to("fecap.endurance_pund", "pulse_read")
     assert ANALYSIS_METHODS["memory_window_pulse"].applies_to("fefet.fast_program_read", "wgfmu_waveform")
     assert np.isfinite(by(run_method("pund_polarization", run_data(pund_rows())))["pr"].value)  # type: ignore[arg-type]

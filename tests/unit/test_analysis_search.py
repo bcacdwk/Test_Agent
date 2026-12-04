@@ -108,6 +108,6 @@ def test_a_quasi_pulse_that_measured_current_has_no_bdv() -> None:
 
 def test_registry_entries() -> None:
     vth, bdv = ANALYSIS_METHODS["vth_search_value"], ANALYSIS_METHODS["breakdown_voltage"]
-    assert vth.kinds == ("smu_search",) and "mosfet.vth_search" in vth.recipes and vth.families == ("smu",)
-    assert {"basic.breakdown_search", "dielectric.bdv"} <= set(bdv.recipes) and bdv.families == ("reliability",)
+    assert vth.kinds == ("smu_search",) and "mosfet.vth_search" in vth.recipes
+    assert {"basic.breakdown_search", "dielectric.bdv"} <= set(bdv.recipes)
     assert not vth.two_run

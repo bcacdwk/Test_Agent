@@ -282,7 +282,6 @@ def test_records_need_time_and_enough_points() -> None:
 def test_the_methods_are_registered_for_noise_records() -> None:
     for name in ("it_statistics", "psd_welch", "rtn_levels", "plot_psd"):
         method = ANALYSIS_METHODS[name]
-        assert set(method.families) == {"smu", "wgfmu"}
         for recipe_id, kind in (("wgfmu.rtn", "wgfmu_waveform"), ("wgfmu.lfn", "wgfmu_waveform"),
                                 ("generic.smu_sampling", "smu_sampling")):
             assert method.applies_to(recipe_id, kind)

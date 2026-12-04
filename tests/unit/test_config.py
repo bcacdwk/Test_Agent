@@ -87,7 +87,8 @@ def test_every_committed_config_file_is_used(repo_paths: Paths) -> None:
     harness_yaml = sorted(p.relative_to(repo_paths.repo_root).as_posix()
                           for p in (repo_paths.config_dir / "harness").rglob("*.y*ml"))
     assert harness_yaml == [harness_versions.VALIDATED_FILE]
-    assert harness_versions.load_validated(repo_paths.repo_root).codex.install == "npm"
+    validated = harness_versions.load_validated(repo_paths.repo_root)
+    assert all(validated.get(name).version for name in harness_versions.HARNESSES)
 
 
 # -- Resolution order ------------------------------------------------------------------------------------------------

@@ -18,6 +18,6 @@ run_limits:
 pulse: {soft_abs_v: 5.0, soft_count: 10000, soft_on_time_s: 60.0, max_duty: 0.5}   # above → needs_confirmation (soft_pulse)
 cmu: {soft_dc_bias_v: 10.0, soft_ac_vrms: 0.05}                     # above → needs_confirmation (soft_cmu)
 corrections: {require: [phase, open, short], max_age_h: 8.0}        # C-V needs these records; may add load, never drop
-confirmation: {claude_require_user_interaction: true}              # §5.1; read at server start
+confirmation: {claude_require_user_interaction: true}              # read at server start
 plans: {ttl_h: 24}
 quality: {ok: [N], limited: [C, T], untrusted: [V, X, F, D, G, S, U]}

@@ -1,9 +1,9 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
 # 100 pF reference capacitor (the known-capacitance check of bring-up stage L6 and of cmu.spot); terminals `a`/`b`
 # like the other two-terminal examples. AC envelope for the MFCMU (R-CMU-01); a passive standard tolerates the full
-# MFCMU AC range. Nominal values: the 100 pF of the bring-up standard (owner decision OD-2) as the simulator models it
-# (scenario `capacitor_100p`), not a real-device value and never a measurement; the value and tolerance of your
-# standard come from its calibration certificate (asked in bring-up stage L6).
+# MFCMU AC range. Nominal values: the 100 pF of the bring-up standard as the simulator models it (scenario
+# `capacitor_100p`), not a real-device value and never a measurement; the value and tolerance of your standard come
+# from its calibration certificate (asked in bring-up stage L6).
 
 device_type: capacitor
 description: 100 pF reference capacitor (example; MFCMU known-capacitance check).

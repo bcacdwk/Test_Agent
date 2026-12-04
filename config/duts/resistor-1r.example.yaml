@@ -1,9 +1,9 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
 # 1 Ohm four-wire resistance standard (bring-up stage L2) or a low-ohmic metal line; example values, not a real
 # device. Per terminal: max |V| (V) and max |I| (A; also the largest compliance). A plan outside this envelope needs
-# confirmation (dut_envelope, rule R-DUT-01). Nominal values: the 1 Ohm of the bring-up standard (owner decision
-# OD-2) as the simulator models it (scenario `resistor_1r_kelvin`), not a real-device value and never a measurement;
-# your standard's certificate or four-wire DMM reading replaces it.
+# confirmation (dut_envelope, rule R-DUT-01). Nominal values: the 1 Ohm of the bring-up standard as the simulator
+# models it (scenario `resistor_1r_kelvin`), not a real-device value and never a measurement; your standard's
+# certificate or four-wire DMM reading replaces it.
 
 device_type: resistor
 description: 1 Ohm resistance standard for four-wire (Kelvin) checks (example envelope; 10 mA dissipates 0.1 mW).

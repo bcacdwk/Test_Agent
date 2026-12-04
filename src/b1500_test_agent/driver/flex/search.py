@@ -1,40 +1,11 @@
-"""SMU search and quasi-pulsed FLEX builders (``MM 14`` linear search, ``MM 15`` binary search, ``MM 9`` quasi-pulsed
-spot): ``LSV``, ``LSI``, ``LGV``, ``LGI``, ``LSM``, ``LSTM``, ``LSSV``, ``LSSI``, ``LSVM``, ``BSV``, ``BSI``, ``BGV``,
-``BGI``, ``BSM``, ``BST``, ``BSSV``, ``BSSI``, ``BSVM``, ``BDV``, ``BDT``, ``BDM`` (blueprint v2 2.5, 2.7 kind
-``smu_search``, WP7.5).
+"""SMU search and quasi-pulsed FLEX builders: ``MM 14`` linear search (``LS*``, ``LG*``), ``MM 15`` binary search
+(``BS*``, ``BG*``) and ``MM 9`` quasi-pulsed spot (``BDV``, ``BDT``, ``BDM``) (operation PG PDF 106-111).
 
-Part of ``driver/flex/``, the only package that spells FLEX mnemonics in string literals; see ``core.py`` for the
-conventions (one command per string, syntax-domain checks only, page citations). The search commands live in their
-own module (not ``smu.py``) so the SMU measurement-mode work packages touch disjoint files. Source: Keysight B1500
-Series Programming Guide, Edition 15 ("PG"); chapter 4 printed page 4-N is PDF page N + 318.
-
-Operation (PG PDF 106-111, printed 2-18 to 2-23; programming examples p216-223, printed 3-36 to 3-43):
-
-- ``MM 14`` linear search: the search source (``LSV``/``LSI``: start, stop, step) steps from start towards stop; after
-  the hold time (``LSTM``) and the delay of each step the monitor channel (``LGI``/``LGV``) measures once; the search
-  stops at the first step whose measured value is ``<= target`` (mode 0) or ``>= target`` (mode 1). At most 1001
-  steps (p460, printed 4-142).
-- ``MM 15`` binary search: the source (``BSV``/``BSI``: start, stop) halves its output change each time (``BSM``:
-  normal mode forces start, then stop, then stop -/+ D/2 ...; cautious mode start, then start +/- D/2 ...) until the
-  monitor (``BGI``/``BGV``) reads ``target +/- condition`` (limit mode 0) or the output changed more than
-  ``condition`` times (repeat mode 1, 1-16; p366-368).
-- Both: an optional synchronous source (``LSSV``/``LSSI``, ``BSSV``/``BSSI``: ``polarity x search + offset``, same
-  output mode and range as the search source, sent after it: ``LSV``/``LSI``/``BSV``/``BSI`` clear it); ``LSM``/
-  ``BSM`` enable the automatic abort (compliance, overflow, oscillation: the sources force their start values) and
-  choose the output after a normal end (start, stop or the value at the target); ``LSVM``/``BSVM`` 1 returns
-  ``Data_search,Data_sense`` (the forced value at the measurement point closest to the target and the monitor's
-  reading; p47, printed 1-27). The monitor measures its compliance side (``LGI``/``BGI`` on a voltage source,
-  ``LGV``/``BGV`` on a current source; error 279) and the target must not exceed its compliance (error 275, p582).
-- ``MM 9`` quasi-pulsed spot (``BDV``, ``BDT``, ``BDM``): after the hold time the source sweeps from start towards stop
-  while it detects settling; when the slew rate falls to half (near stop, or at its current compliance when the device
-  breaks down) it keeps the output, waits the delay and the measurement channel measures once (voltage or current,
-  ``BDM`` mode); then the source returns to start. ``|start - stop|`` must be 10 V or more (p107, printed 2-19); a
-  compliance before a 10 V change from start reads status ``S``, a detection time above 3 s (short) / 12 s (long)
-  status ``G`` (Table 1-10, p53, printed 1-33).
-
-Data status (Table 1-10, p53; ``EEE`` 16/32 in FMT 21/25, Table 1-8 p52): ``G`` target not found in the search range
-(the source value is returned), ``S`` search stopped by the automatic abort (see ``Data_sense``'s status). The time
-stamp function is not available for MM 9, 14, 15 (TSC p538, printed 4-220).
+A search source steps (linear) or halves its change (binary) until its monitor reaches the target; a synchronous source
+(``LSS*``/``BSS*``, sent after the search source, which clears it) forces ``polarity x search + offset``. The monitor
+measures its compliance side and the target must stay within its compliance (errors 279, 275). MM 9 sweeps from start
+towards stop (``|start - stop| >= 10 V``) until the output settles, then measures once. Status ``G``: target not
+found or MM 9 detection timeout; ``S``: automatic abort (Table 1-10, PDF 53). No time stamps. Conventions: ``core.py``.
 """
 
 from __future__ import annotations
@@ -47,13 +18,13 @@ from b1500_test_agent.driver.flex.smu import I_OUTPUT_RANGE_CODES, I_RANGE_CODES
 # -- Measurement modes -------------------------------------------------------------------------------------------
 
 QUASI_PULSED_SPOT_MODE = 9
-"""``MM 9[,chnum]``: quasi-pulsed spot measurement (Table 4-28, PG PDF 471; operation p106-107)."""
+"""``MM 9[,chnum]``: quasi-pulsed spot measurement (Table 4-28, PG PDF 471)."""
 
 LINEAR_SEARCH_MODE = 14
-"""``MM 14``: linear search measurement, no channel list (Table 4-28, PG PDF 471; operation p110-111)."""
+"""``MM 14``: linear search measurement, no channel list (Table 4-28, PG PDF 471)."""
 
 BINARY_SEARCH_MODE = 15
-"""``MM 15``: binary search measurement, no channel list (Table 4-28, PG PDF 471; operation p108-109)."""
+"""``MM 15``: binary search measurement, no channel list (Table 4-28, PG PDF 471)."""
 
 SEARCH_MODES = frozenset({QUASI_PULSED_SPOT_MODE, LINEAR_SEARCH_MODE, BINARY_SEARCH_MODE})
 """The SMU search measurement modes of kind ``smu_search`` (MM syntax PG PDF 470)."""
@@ -79,12 +50,10 @@ BDV_MIN_SPAN_V = 10.0
 
 SMU_SEARCH_MAX_V = 100.0
 SMU_SEARCH_MAX_I = 0.1
-"""Syntax domain of search levels and targets over the MP/HRSMU (PG PDF 365, p367-368; the HPSMU's 200 V/1 A are not
-driven by this station; module limits are ``driver/modules.py``'s)."""
+"""Syntax domain of search levels and targets over the MP/HRSMU (PG PDF 365-368); module limits: ``modules.py``."""
 
 LINEAR_JUDGE: dict[str, int] = {"below": 0, "above": 1}
-"""``LGI``/``LGV`` mode: 0 = the result is the first step whose measured value is ``<= target``, 1 = ``>= target``
-(PG PDF 443-444)."""
+"""``LGI``/``LGV`` mode: the result is the first step reading 0 = ``<= target``, 1 = ``>= target`` (PG PDF 443)."""
 
 BINARY_LIMIT_MODE = 0
 BINARY_REPEAT_MODE = 1
@@ -98,16 +67,13 @@ SEARCH_ABORT: dict[bool, int] = {False: 1, True: 2}
 """``LSM``/``BSM`` automatic abort: 1 disabled (initial setting), 2 enabled (PG PDF 454-455, p370)."""
 
 SEARCH_POST: dict[str, int] = {"start": 1, "stop": 2, "last": 3}
-"""``LSM``/``BSM`` output after a normal end: 1 start (initial), 2 stop, 3 the value at the target (PG PDF 455,
-p370)."""
+"""``LSM``/``BSM`` output after a normal end: 1 start (initial), 2 stop, 3 the value at the target (PG PDF 455)."""
 
 SEARCH_SYNC_POLARITY: dict[int, int] = {-1: 0, 1: 1}
-"""``LSSV``/``LSSI``/``BSSV``/``BSSI`` polarity: 0 negative (``-search + offset``), 1 positive (PG PDF 455-456,
-372)."""
+"""``LSS*``/``BSS*`` polarity: 0 negative (``-search + offset``), 1 positive (PG PDF 372, 455-456)."""
 
 BDM_INTERVALS: dict[str, int] = {"short": 0, "long": 1}
-"""``BDM`` settling detection interval: 0 short (initial; needs > 1 V/ms and detection <= 3 s), 1 long (stray
-capacitance or compliance below 1 uA; > 0.1 V/ms, <= 12 s) (PG PDF 364)."""
+"""``BDM`` settling detection: 0 short (initial; > 1 V/ms, <= 3 s), 1 long (> 0.1 V/ms, <= 12 s) (PG PDF 364)."""
 
 BDM_MODES: dict[str, int] = {"V": 0, "I": 1}
 """``BDM`` measurement mode: 0 voltage (default), 1 current (PG PDF 364)."""
@@ -161,8 +127,7 @@ def _polarity(polarity: int, name: str) -> int:
 
 
 def _linear_steps(start: float, stop: float, step: float) -> int:
-    """Number of search steps of ``LSV``/``LSI`` from ``start`` towards ``stop`` in ``step`` increments (the last
-    step not beyond ``stop``): ``floor(|stop - start| / |step|) + 1``."""
+    """Number of ``LSV``/``LSI`` steps from ``start`` towards ``stop``, the last one not beyond ``stop``."""
     return math.floor(abs(stop - start) / abs(step) + 1e-9) + 1
 
 
@@ -181,42 +146,33 @@ def _linear(start: float, stop: float, step: float, name: str, *, current: bool)
 
 
 def lstm(hold: float, delay: float) -> str:
-    """``LSTM hold,delay``: hold time (0-655.35 s, 10 ms steps; before the delay of the first step) and delay (0-65.535
-    s, 0.1 ms steps; after each step's output change, before its measurement) of the linear search (PG PDF 459, printed
-    4-141)."""
+    """``LSTM hold,delay``: hold time and per-step delay of the linear search (PG PDF 459, printed 4-141)."""
     hold, delay = _timing(hold, delay, "LSTM", SEARCH_MAX_DELAY_S)
     return f"LSTM {_num(hold)},{_num(delay)}"
 
 
 def lsm(abort: bool, post: str) -> str:
-    """``LSM abort,post``: automatic abort of the linear search (``True``: compliance, overflow or oscillation stops
-    the search and the sources force their start values) and the output after a normal end (``start``, ``stop`` or
-    ``last``: the value at the target) (PG PDF 454-455, printed 4-136 to 4-137). Both values are always sent."""
+    """``LSM abort,post``: linear search auto-abort and output after a normal end, both always sent (PG PDF 454-455)."""
     if not isinstance(abort, bool):
         raise TypeError(f"LSM abort must be a bool, got {abort!r}")
     return f"LSM {SEARCH_ABORT[abort]},{SEARCH_POST[_post(post, 'LSM')]}"
 
 
 def lsvm(sense: bool) -> str:
-    """``LSVM mode``: data output of the linear search, 0 ``Data_search`` only (initial), 1 ``Data_search,Data_sense``
-    (PG PDF 460, printed 4-142)."""
+    """``LSVM mode``: linear search data, ``Data_search`` (0, initial) or plus ``Data_sense`` (1) (PG PDF 460)."""
     if not isinstance(sense, bool):
         raise TypeError(f"LSVM takes a bool, got {sense!r}")
     return f"LSVM {1 if sense else 0}"
 
 
 def lgi(ch: int, judge: str, irange: int, target: float) -> str:
-    """``LGI chnum,mode,range,target``: current monitor of the linear search (PG PDF 443, printed 4-125). ``judge``
-    ``below`` (mode 0: the result is the first step with ``I <= target``) or ``above`` (mode 1: ``I >= target``);
-    ``irange`` a current ranging code of Table 4-3 (0 auto or limited auto, the minimum range covering the target);
-    ``target`` in A within +/-0.1 A (MP/HRSMU). Clears ``LGV``; ignores ``RI``."""
+    """``LGI chnum,mode,range,target``: current monitor of the linear search (PG PDF 443); ``judge`` per
+    ``LINEAR_JUDGE``, ``irange`` from Table 4-3. Clears ``LGV``; ignores ``RI``."""
     return _monitor_linear("LGI", ch, judge, irange, target, current=True)
 
 
 def lgv(ch: int, judge: str, vrange: int, target: float) -> str:
-    """``LGV chnum,mode,range,target``: voltage monitor of the linear search (PG PDF 444, printed 4-126); ``judge`` as
-    ``LGI``, ``vrange`` a voltage ranging code of Table 4-2, ``target`` in V within +/-100 V (MP/HRSMU). Clears
-    ``LGI``; ignores ``RV``."""
+    """``LGV chnum,mode,range,target``: linear search voltage monitor, as ``lgi`` (PG PDF 444); clears ``LGI``."""
     return _monitor_linear("LGV", ch, judge, vrange, target, current=False)
 
 
@@ -229,10 +185,8 @@ def _monitor_linear(mnemonic: str, ch: int, judge: str, rng: int, target: float,
 
 
 def lsv(ch: int, vrange: int, start: float, stop: float, step: float, icomp: float) -> str:
-    """``LSV chnum,range,start,stop,step,Icomp``: voltage search source of the linear search (PG PDF 459-460, printed
-    4-141 to 4-142). ``vrange`` from Table 4-4 (the minimum range covering start and stop; a range change may output
-    0 V for a moment); start and stop different, within +/-100 V; ``step`` points from start to stop, at most 1001
-    steps; Icomp always sent and not 0 A. Clears ``LSI``, ``LSSI``, ``LSSV``."""
+    """``LSV chnum,range,start,stop,step,Icomp``: linear search voltage source, ``step`` from start towards stop, at
+    most 1001 steps (PG PDF 459-460). Clears ``LSI``, ``LSSI``, ``LSSV``."""
     _choice(vrange, V_RANGE_CODES, "LSV range")
     start, stop, step = _linear(start, stop, step, "LSV", current=False)
     icomp = _comp(icomp, "LSV Icomp")
@@ -240,9 +194,8 @@ def lsv(ch: int, vrange: int, start: float, stop: float, step: float, icomp: flo
 
 
 def lsi(ch: int, irange: int, start: float, stop: float, step: float, vcomp: float) -> str:
-    """``LSI chnum,range,start,stop,step,Vcomp``: current search source of the linear search (PG PDF 453-454, printed
-    4-135 to 4-136); ``irange`` from Table 4-5, start and stop within +/-0.1 A, ``step`` as ``LSV``; Vcomp always sent
-    and not 0 V. Clears ``LSV``, ``LSSI``, ``LSSV``."""
+    """``LSI chnum,range,start,stop,step,Vcomp``: linear search current source, as ``lsv`` (PG PDF 453-454). Clears
+    ``LSV``, ``LSSI``, ``LSSV``."""
     _choice(irange, I_OUTPUT_RANGE_CODES, "LSI range")
     start, stop, step = _linear(start, stop, step, "LSI", current=True)
     vcomp = _comp(vcomp, "LSI Vcomp")
@@ -250,15 +203,12 @@ def lsi(ch: int, irange: int, start: float, stop: float, step: float, vcomp: flo
 
 
 def lssv(ch: int, polarity: int, offset: float, icomp: float) -> str:
-    """``LSSV chnum,polarity,offset,Icomp``: synchronous voltage source of the linear search, ``polarity x LSV output
-    + offset`` (``polarity`` +1 or -1; PG PDF 456-457, printed 4-138 to 4-139). Sent after ``LSV``, on another channel;
-    both use the search source's output range. Icomp always sent and not 0 A."""
+    """``LSSV chnum,polarity,offset,Icomp``: synchronous voltage source, sent after ``LSV`` (PG PDF 456-457)."""
     return _sync("LSSV", ch, polarity, offset, icomp, current=False)
 
 
 def lssi(ch: int, polarity: int, offset: float, vcomp: float) -> str:
-    """``LSSI chnum,polarity,offset,Vcomp``: synchronous current source of the linear search, ``polarity x LSI output
-    + offset`` (PG PDF 455-456, printed 4-137 to 4-138). Sent after ``LSI``; Vcomp always sent and not 0 V."""
+    """``LSSI chnum,polarity,offset,Vcomp``: synchronous current source, sent after ``LSI`` (PG PDF 455-456)."""
     return _sync("LSSI", ch, polarity, offset, vcomp, current=True)
 
 
@@ -273,16 +223,14 @@ def _sync(mnemonic: str, ch: int, polarity: int, offset: float, comp: float, *, 
 
 
 def bst(hold: float, delay: float) -> str:
-    """``BST hold,delay``: hold time (0-655.35 s, 10 ms steps) and delay (0-65.535 s, 0.1 ms steps) of the binary
-    search (PG PDF 374, printed 4-56)."""
+    """``BST hold,delay``: hold time and delay of the binary search (PG PDF 374, printed 4-56)."""
     hold, delay = _timing(hold, delay, "BST", SEARCH_MAX_DELAY_S)
     return f"BST {_num(hold)},{_num(delay)}"
 
 
 def bsm(control: str, abort: bool, post: str) -> str:
-    """``BSM mode,abort,post``: output control (``normal``: start, stop, then halving from stop; ``cautious``: start,
-    start +/- D/2, then halving), automatic abort and the output after a normal end (``start``, ``stop``, ``last``)
-    of the binary search (PG PDF 370-372, printed 4-52 to 4-54). All three values are always sent."""
+    """``BSM mode,abort,post``: binary search output control (``BINARY_CONTROL``), auto-abort and output after a
+    normal end, all always sent (PG PDF 370-372)."""
     if control not in BINARY_CONTROL:
         raise ValueError(f"BSM control must be 'normal' or 'cautious', got {control!r}")
     if not isinstance(abort, bool):
@@ -291,25 +239,20 @@ def bsm(control: str, abort: bool, post: str) -> str:
 
 
 def bsvm(sense: bool) -> str:
-    """``BSVM mode``: data output of the binary search, 0 ``Data_search`` only (initial), 1 ``Data_search,Data_sense``
-    (PG PDF 375, printed 4-57)."""
+    """``BSVM mode``: binary search data, ``Data_search`` (0, initial) or plus ``Data_sense`` (1) (PG PDF 375)."""
     if not isinstance(sense, bool):
         raise TypeError(f"BSVM takes a bool, got {sense!r}")
     return f"BSVM {1 if sense else 0}"
 
 
 def bgi(ch: int, mode: int, condition: float, irange: int, target: float) -> str:
-    """``BGI chnum,mode,condition,range,target``: current monitor of the binary search (PG PDF 366-367, printed 4-48 to
-    4-49). ``mode`` 0 (limit: ``condition`` > 0 A, the search stops at ``target +/- condition``; resolution
-    range/20000) or 1 (repeat: ``condition`` = 1-16 output changes); ``irange`` from Table 4-3; ``target`` in A within
-    +/-0.1 A. Clears ``BGV``; ignores ``RI``."""
+    """``BGI chnum,mode,condition,range,target``: current monitor of the binary search (PG PDF 366-367): mode 0
+    stops at ``target +/- condition``, 1 after ``condition`` (1-16) output changes. Clears ``BGV``; ignores ``RI``."""
     return _monitor_binary("BGI", ch, mode, condition, irange, target, current=True)
 
 
 def bgv(ch: int, mode: int, condition: float, vrange: int, target: float) -> str:
-    """``BGV chnum,mode,condition,range,target``: voltage monitor of the binary search (PG PDF 367-369, printed 4-49 to
-    4-51); ``mode``/``condition`` as ``BGI`` (limit in V), ``vrange`` from Table 4-2, ``target`` within +/-100 V.
-    Clears ``BGI``; ignores ``RV``."""
+    """``BGV chnum,mode,condition,range,target``: voltage monitor of the binary search, as ``bgi`` (PG PDF 367-369)."""
     return _monitor_binary("BGV", ch, mode, condition, vrange, target, current=False)
 
 
@@ -332,9 +275,7 @@ def _monitor_binary(mnemonic: str, ch: int, mode: int, condition: float, rng: in
 
 
 def bsv(ch: int, vrange: int, start: float, stop: float, icomp: float) -> str:
-    """``BSV chnum,range,start,stop,Icomp``: voltage search source of the binary search (PG PDF 374-375, printed 4-56 to
-    4-57); ``vrange`` from Table 4-4, start and stop different within +/-100 V, Icomp always sent and not 0 A. Clears
-    ``BSI``, ``BSSI``, ``BSSV``."""
+    """``BSV chnum,range,start,stop,Icomp``: binary search voltage source (PG PDF 374-375). Clears ``BSI``, ``BSS*``."""
     _choice(vrange, V_RANGE_CODES, "BSV range")
     start, stop = _start_stop(start, stop, "BSV", current=False)
     icomp = _comp(icomp, "BSV Icomp")
@@ -342,9 +283,7 @@ def bsv(ch: int, vrange: int, start: float, stop: float, icomp: float) -> str:
 
 
 def bsi(ch: int, irange: int, start: float, stop: float, vcomp: float) -> str:
-    """``BSI chnum,range,start,stop,Vcomp``: current search source of the binary search (PG PDF 369, printed 4-51);
-    ``irange`` from Table 4-5, start and stop different within +/-0.1 A, Vcomp always sent and not 0 V. Clears
-    ``BSV``, ``BSSI``, ``BSSV``."""
+    """``BSI chnum,range,start,stop,Vcomp``: binary search current source (PG PDF 369). Clears ``BSV``, ``BSS*``."""
     _choice(irange, I_OUTPUT_RANGE_CODES, "BSI range")
     start, stop = _start_stop(start, stop, "BSI", current=True)
     vcomp = _comp(vcomp, "BSI Vcomp")
@@ -352,14 +291,12 @@ def bsi(ch: int, irange: int, start: float, stop: float, vcomp: float) -> str:
 
 
 def bssv(ch: int, polarity: int, offset: float, icomp: float) -> str:
-    """``BSSV chnum,polarity,offset,Icomp``: synchronous voltage source of the binary search, ``polarity x BSV output
-    + offset`` (PG PDF 373-374, printed 4-55 to 4-56). Sent after ``BSV``; Icomp always sent and not 0 A."""
+    """``BSSV chnum,polarity,offset,Icomp``: synchronous voltage source, sent after ``BSV`` (PG PDF 373-374)."""
     return _sync("BSSV", ch, polarity, offset, icomp, current=False)
 
 
 def bssi(ch: int, polarity: int, offset: float, vcomp: float) -> str:
-    """``BSSI chnum,polarity,offset,Vcomp``: synchronous current source of the binary search, ``polarity x BSI output
-    + offset`` (PG PDF 372-373, printed 4-54 to 4-55). Sent after ``BSI``; Vcomp always sent and not 0 V."""
+    """``BSSI chnum,polarity,offset,Vcomp``: synchronous current source, sent after ``BSI`` (PG PDF 372-373)."""
     return _sync("BSSI", ch, polarity, offset, vcomp, current=True)
 
 
@@ -367,15 +304,13 @@ def bssi(ch: int, polarity: int, offset: float, vcomp: float) -> str:
 
 
 def bdt(hold: float, delay: float) -> str:
-    """``BDT hold,delay``: hold time (0-655.35 s, 10 ms steps) and delay (0-6.5535 s, 0.1 ms steps; after the settling
-    detection, before the measurement) of the quasi-pulsed measurement (PG PDF 365, printed 4-47)."""
+    """``BDT hold,delay``: hold time and post-settling delay of the quasi-pulsed measurement (PG PDF 365)."""
     hold, delay = _timing(hold, delay, "BDT", BDT_MAX_DELAY_S)
     return f"BDT {_num(hold)},{_num(delay)}"
 
 
 def bdm(interval: str, mode: str) -> str:
-    """``BDM interval,mode``: settling detection interval (``short``/``long``) and measurement mode (``V``/``I``) of the
-    quasi-pulsed measurement (PG PDF 364, printed 4-46). Both values are always sent."""
+    """``BDM interval,mode``: settling detection interval and measurement mode (``V``/``I``), both sent (PG PDF 364)."""
     if interval not in BDM_INTERVALS:
         raise ValueError(f"BDM interval must be 'short' or 'long', got {interval!r}")
     if mode not in BDM_MODES:
@@ -384,10 +319,7 @@ def bdm(interval: str, mode: str) -> str:
 
 
 def bdv(ch: int, vrange: int, start: float, stop: float, icomp: float) -> str:
-    """``BDV chnum,range,start,stop,Icomp``: quasi-pulsed voltage source (PG PDF 365-366, printed 4-47 to 4-48).
-    ``vrange`` from Table 4-4 (the minimum range covering start and stop); start and stop within +/-100 V (MP/HRSMU)
-    and ``|start - stop| >= 10 V``; Icomp always sent and not 0 A (its polarity follows stop; the instrument sets it).
-    """
+    """``BDV chnum,range,start,stop,Icomp``: quasi-pulsed voltage source, ``|start - stop| >= 10 V`` (PG PDF 365)."""
     _choice(vrange, V_RANGE_CODES, "BDV range")
     start, stop = _start_stop(start, stop, "BDV", current=False)
     if abs(stop - start) < BDV_MIN_SPAN_V - 1e-12:

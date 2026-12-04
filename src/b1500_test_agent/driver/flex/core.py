@@ -1,23 +1,12 @@
-"""Core FLEX builders and constants: system queries, output switches, format and measurement mode (blueprint 2.5).
+"""Core FLEX builders and constants: system queries, output switches, format and measurement mode.
 
-``driver/flex/`` is the only package that spells FLEX mnemonics in string literals (lint test
-``tests/unit/test_lint_flex_literals.py``); ``driver/flex/__init__.py`` re-exports every builder, so callers write
-``flex.cn(...)``. Builders return one command string each and never combine commands (no ``;``), so ``AB`` and
-``*RST`` always travel alone. They check only what the command syntax allows (parameter domains from the manual);
-module capabilities, station inventory, envelopes and policy limits are checked by ``driver/modules.py``,
-``driver/guard.py`` and ``rules/``. A few builders accept less than the manual allows, on purpose: ``FMT`` 1 and 5
-only (the parser handles nothing else), ``MM`` only in the modes a kind implements (``MEASUREMENT_MODES``), ``CN``
-with an explicit channel list only (a bare ``CN`` enables every module). The ``*RST`` constant is sent only by
-``B1500Driver.reset``, which only kind ``system`` calls (lint ``tests/unit/test_lint_rst.py``).
-
-The syntax helpers below (``_num``, ``_int``, ``_channel``, ``_channels``, ``_choice``, ``_with_channels``) are
-shared with the family modules of this package (``smu.py``; later ``cmu.py``, ``spgu.py``, ``switch.py``) and are
-private to it.
-
-Source: Keysight B1500 Series Programming Guide, Edition 15 ("PG"). PDF page numbers are physical 1-based pages of
-``B1500A Programming Guide.pdf``; chapter 4 printed page 4-N is PDF page N + 318. Every builder docstring names the
-PDF (and printed) pages of its command; the frozen ``references/driver-map/flex-driver-map.yaml`` records the same
-pages for the builders it names (``tests/unit/test_driver_flex.py`` checks both agree).
+``driver/flex/`` is the only package that spells FLEX mnemonics in string literals. A builder returns one command and
+never joins commands with ``;`` (so ``AB`` always travels alone) and checks only the syntax domain; capabilities,
+envelopes and policy are ``driver/modules.py``, ``driver/guard.py`` and ``rules/``. Some accept less than the manual on
+purpose: ``FMT`` 1 and 5, ``MM`` in ``MEASUREMENT_MODES``, ``CN`` with explicit channels. No tool sends ``*RST`` (lint
+``tests/unit/test_lint_rst.py``). The ``_num`` ... ``_with_channels`` helpers are shared with the family modules.
+Source: Keysight B1500 Programming Guide, Edition 15 ("PG"); "PDF n" is the physical page of ``B1500A Programming
+Guide.pdf``; chapter 4 printed page 4-N is PDF page N + 318.
 """
 
 from __future__ import annotations
@@ -30,12 +19,10 @@ from b1500_test_agent.models.measurement import CHANNEL_NUMBERS
 # -- Constants (each one command, always sent alone) -------------------------------------------------------------
 
 XE = "XE"
-"""Trigger the measurement set up by ``MM`` (PG PDF 570-572, printed 4-252 to 4-254). Required before ``XE`` for a
-staircase sweep: ``CN``, ``MM``, ``WV`` (Table 4-33, PDF 571). The data goes to the output data buffer."""
+"""Trigger the measurement set up by ``MM`` (PG PDF 570-572, printed 4-252 to 4-254)."""
 
 AB = "AB"
-"""Abort the present operation (PG PDF 351-352, printed 4-33 to 4-34). Sent alone: inside a command string the
-other commands are not executed. Does not stop a DC bias; a staircase sweep source returns to its start value."""
+"""Abort the present operation, always sent alone; a DC bias keeps its output (PG PDF 351-352, printed 4-33)."""
 
 IDN_Q = "*IDN?"
 """Identification query (PG PDF 440, printed 4-122): ``manufacturer,model,0,revision``."""
@@ -51,28 +38,22 @@ STB_Q = "*STB?"
 
 
 LOP_Q = "LOP?"
-"""Operation status of all modules (PG PDF 446-447, printed 4-128 to 4-129): ``LOP`` + ten two-digit codes, one per
-slot (Table 4-26). Used to verify that all outputs are off after cleanup (ATV-1)."""
+"""Operation status of all modules, ten two-digit slot codes (PG PDF 446-447, Table 4-26); verifies cleanup."""
 
 LOP_RESPONSE_PREFIX = "LOP"
 """Header of the ``LOP?`` response; the manual's example is ``LOP00,11,00,00,00,00,00,00,00,00`` (PDF 447)."""
 
 RST = "*RST"
-"""Reset to the initial settings (PG PDF 502-503, printed 4-184 to 4-185). During a sweep send ``AB`` first; never
-combined with other commands."""
+"""Reset to the initial settings (PG PDF 502-503, printed 4-184 to 4-185); no tool sends it."""
 
 SER_SETTING = "SER"
-"""Name of the HV-SPGU load-impedance setting (``SER chnum,loadZ``, PG PDF 507, printed 4-189) that the output level
-is adjusted to; the plan summary shows an SPGU pulse's load under this name (blueprint v2 2.9). Not sent on its own."""
+"""The HV-SPGU load-impedance setting (``SER chnum,loadZ``, PG PDF 507) the plan summary names; never sent alone."""
 
 TST_Q = "*TST?"
-"""Self-test and self-calibration of all modules and the mainframe (PG PDF 540-541, printed 4-222 to 4-223);
-answers the sum of failure bits (Table 4-32), 0 = passed. Modules end in the ``CL`` state; open the terminals
-first."""
+"""Self-test of all modules, 0 = passed (PG PDF 540-541, Table 4-32); modules end in ``CL``, open the terminals."""
 
 CAL_Q = "*CAL?"
-"""Self-calibration of all modules and the mainframe (PG PDF 376-377, printed 4-58 to 4-59); answers the sum of
-failure bits, 0 = passed. Modules end in the ``CL`` state; open the terminals first."""
+"""Self-calibration of all modules, 0 = passed (PG PDF 376-377); modules end in ``CL``, open the terminals first."""
 
 # -- Parameter domains -------------------------------------------------------------------------------------------
 
@@ -86,23 +67,16 @@ FORMATS = frozenset({1, 5})
 """``FMT`` formats this driver sends: ASCII with header, CR/LF (1) or comma (5) terminated (Table 4-24, PDF 437)."""
 
 MEASUREMENT_MODES = frozenset({1, 2, 3, 4, 5, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 26, 27, 28})
-"""``MM`` modes this driver sends (Table 4-28, PDF 471-472): SMU 1 spot, 2 staircase sweep, 3 pulsed spot, 4 pulsed
-sweep, 5 staircase sweep with pulsed bias, 9 quasi-pulsed spot, 10 sampling, 13 quasi-static C-V (WP8.5), 14 linear
-search, 15 binary search, 16 multi-channel sweep, 27 multi-channel pulsed spot, 28 multi-channel pulsed sweep; MFCMU
-17 spot C, 18 C-V (DC bias) sweep, 19 pulsed spot C, 20 pulsed sweep C-V, 22 C-f sweep, 23 C-V (AC level) sweep, 26
-C-t sampling."""
+"""``MM`` modes a measurement kind implements (Table 4-28, PDF 471-472); every other mode is refused."""
 
 ONE_CHANNEL_MODES = frozenset({3, 4, 5, 17, 19, 20, 22, 23, 26})
-"""``MM`` modes whose syntax takes exactly one channel (PDF 470); mode 18 takes the MFCMU first, then up to nine SMU
-measurement channels."""
+"""``MM`` modes that take exactly one channel (PDF 470); mode 18 takes the MFCMU, then up to nine SMUs."""
 
 OPTIONAL_CHANNEL_MODES = frozenset({9, 13})
-"""``MM`` modes whose syntax takes at most one channel (``MM 9[,chnum]``, PDF 470; without it the ``BDV`` channel
-measures; WP7.5) and ``MM 13[,chnum]`` (without it the ``QSV`` channel measures; PG p497 (4-179); WP8.5)."""
+"""``MM 9[,chnum]``, ``MM 13[,chnum]``: without a channel the ``BDV``/``QSV`` channel measures (PDF 470, 497)."""
 
 NO_CHANNEL_MODES = frozenset({14, 15})
-"""``MM`` modes whose syntax takes no channel (``MM 14``, ``MM 15``: the search monitor is set by ``LGI``/``LGV``,
-``BGI``/``BGV``; PDF 470). WP7.5."""
+"""``MM 14``, ``MM 15`` take no channel; ``LGI``/``LGV``/``BGI``/``BGV`` set the search monitor (PDF 470)."""
 
 LRN_TYPES = range(111)
 """``*LRN?`` type parameter: 0 to 110 (some numbers unused; PG PDF 447, printed 4-129)."""
@@ -123,8 +97,7 @@ LRN_RANGE_MODE = 54
 """``*LRN? 54``: the auto ranging mode status (``RM chnum,mode[,rate];...``, PG PDF 450, printed 4-132)."""
 
 LRN_ADC = 56
-"""``*LRN? 56``: the ADC averaging or integration time settings and the ADC zero function (``AIT0,...;AIT1,...;
-AIT2,...;AZ mode``, PG PDF 451, printed 4-133)."""
+"""``*LRN? 56``: the ADC averaging or integration time settings and the ADC zero function (PG PDF 451)."""
 
 LRN_WAIT_TIME = 57
 """``*LRN? 57``: the source/measurement wait time settings (``WAT``, PG PDF 451, printed 4-133)."""
@@ -133,14 +106,11 @@ LRN_TIME_STAMP = 60
 """``*LRN? 60``: the time stamp setting (``TSC enable``, PG PDF 451, printed 4-133)."""
 
 PERSISTENT_LRN_TYPES = (LRN_FILTER, LRN_SERIES_RESISTOR, LRN_RANGE_MODE, LRN_ADC, LRN_WAIT_TIME, LRN_TIME_STAMP)
-"""The ``*LRN?`` types a run's pre-execute snapshot reads and its manifest records: the settings that outlive a
-transaction (only power-on, ``*RST`` or a device clear return them to their initial values, PG PDF 175, printed
-2-87; ``CL`` resets the filter but not the series resistor, PDF 378) and that another program (EasyEXPERT, a lab
-script) may have left behind."""
+"""``*LRN?`` types a run's snapshot records: settings that outlive a transaction (only power-on, ``*RST`` or a device
+clear reset them, PG PDF 175; ``CL`` resets the filter but not the series resistor, PDF 378)."""
 
 TM_MODES = frozenset({1, 2, 3, 4})
-"""``TM`` event modes (PG PDF 536, printed 4-218): 1 = ``XE`` and GPIB GET (initial setting), 2 = ``XE`` only, 3 =
-``XE`` and an external trigger, 4 = ``XE`` and ``MM`` (a measurement starts by itself after every ``MM``)."""
+"""``TM`` event modes (PG PDF 536, printed 4-218); see ``tm``."""
 
 TM_INITIAL = 1
 """The initial ``TM`` mode (PG PDF 180, printed 2-92, Table 2-13): measurements start with ``XE`` (or GPIB GET)."""
@@ -195,53 +165,40 @@ def _with_channels(mnemonic: str, channels: list[int]) -> str:
 
 
 def cn(chs: Sequence[int]) -> str:
-    """``CN chnum[,chnum...]``: set the output switch of the channels ON (PG PDF 380-381, printed 4-62 to 4-63).
-
-    One to 15 channels, enabled in the given order. A bare ``CN`` (all modules) is never built.
-    """
+    """``CN chnum[,chnum...]``: output switch ON, 1-15 channels in order; never a bare ``CN`` (PG PDF 380-381)."""
     return _with_channels("CN", _channels(chs, limit=MAX_CHANNELS_CN_CL_DZ, required=True))
 
 
 def cl(chs: Sequence[int] = ()) -> str:
-    """``CL [chnum[,chnum...]]``: output switch OFF, 0 V, 20 V range, 100 uA compliance (PG PDF 378, printed 4-60).
+    """``CL [chnum...]``: output switch OFF, 0 V, 20 V range, 100 uA compliance (PG PDF 378, printed 4-60).
 
-    Without channels it disables all SMU, SPGU and CMU and has no execution condition; with channels, none may be in
-    the high-voltage state. At most 15 channels.
+    Without channels it disables every SMU, SPGU and CMU; listed channels may not be in the high-voltage state.
     """
     return _with_channels("CL", _channels(chs, limit=MAX_CHANNELS_CN_CL_DZ, required=False))
 
 
 def dz(chs: Sequence[int] = ()) -> str:
-    """``DZ [chnum[,chnum...]]``: store the settings and set the channels to 0 V (PG PDF 397, printed 4-79).
-
-    Without channels every SMU, SPGU and CMU whose output switch is ON is set to 0 V. At most 15 channels.
-    """
+    """``DZ [chnum...]``: store the settings and set the channels (all enabled ones without any) to 0 V (PG PDF 397)."""
     return _with_channels("DZ", _channels(chs, limit=MAX_CHANNELS_CN_CL_DZ, required=False))
 
 
 def cm(mode: int) -> str:
-    """``CM mode``: SMU auto-calibration OFF (0, initial setting) or ON (1) (PG PDF 379, printed 4-61). With it ON
-    the B1500 calibrates all modules every 30 minutes once every SMU output switch has been OFF for 30 minutes, so an
-    asynchronous run turns it off for its duration and restores it afterwards (blueprint v2 2.6, R-CAL-02)."""
+    """``CM mode``: SMU auto-calibration OFF (0, initial) or ON (1) (PG PDF 379, printed 4-61); an asynchronous run
+    turns it off for its duration (R-CAL-02)."""
     return f"CM {_choice(mode, (0, 1), 'CM mode')}"
 
 
 def lrn_q(kind: int) -> str:
-    """``*LRN? type``: the command parameter settings of one group (PG PDF 447-453, printed 4-129 to 4-135); type 0
-    = output switch states, 1-10 = source state of the module in that slot, ``LRN_SETTINGS`` (31) = ``TM``, ``AV``,
-    ``CM``, ``FMT`` and ``MM`` (PDF 448). A query: it changes no setting."""
+    """``*LRN? type``: the settings of one group, 0 = output switches, 1-10 = slot source state (PG PDF 447-453)."""
     if _int(kind, "*LRN? type") not in LRN_TYPES:
         raise ValueError(f"*LRN? type must be {LRN_TYPES.start} to {LRN_TYPES.stop - 1}, got {kind}")
     return f"*LRN? {kind}"
 
 
 def fmt(fmt: int = 1, mode: int = 1) -> str:
-    """``FMT format,mode``: clear the output data buffer and select the data format (PG PDF 436-438, printed 4-118 to
-    4-120; Tables 4-24 and 4-25).
+    """``FMT format,mode``: clear the output buffer, select the data format (PG PDF 436-438, Tables 4-24, 4-25).
 
-    ``fmt`` 1 (ASCII 12 digits with header, CR/LF) or 5 (same, comma terminated); ``mode`` 0 to 10: 0 = measurement
-    data only, 1 = plus the primary sweep source output (``Source_data``, status ``W``/``E``), 2 = plus the
-    synchronous sweep source (MM 2/5). The manual forbids ``FMT`` in a multi-command string.
+    ``mode`` 0 = measurement data only, 1 = plus the primary sweep source output, 2 = plus the synchronous source.
     """
     _choice(fmt, FORMATS, "FMT format")
     _choice(mode, range(11), "FMT mode")
@@ -249,20 +206,11 @@ def fmt(fmt: int = 1, mode: int = 1) -> str:
 
 
 def mm(mode: int, chs: Sequence[int]) -> str:
-    """``MM mode,chnum[,chnum...]``: measurement mode and measurement channels (PG PDF 470-471, printed 4-152 to
-    4-153; Table 4-28).
+    """``MM mode[,chnum...]``: measurement mode and channels (PG PDF 470-471, printed 4-152; Table 4-28).
 
-    ``mode`` 1 (spot), 2 (staircase sweep), 10 (sampling) or 16 (multi-channel sweep: ``WV``/``WI`` primary plus
-    ``WNX`` sources) with one to ten channels; with several channels they measure in the given order (MM 16:
-    channels on the high-speed ADC with fixed ranging first, simultaneously, PDF 471). The SMU pulsed modes 3, 4, 5
-    take exactly one channel, the multi-channel pulsed modes 27 and 28 one to ten (measured in parallel; data in the
-    given order, PDF 94, 104). The MFCMU modes 17, 19, 20,
-    22, 23, 26 take exactly one channel (the MFCMU); 18 the MFCMU first and up to nine SMU channels (they measure
-    before it at each step; data in the given order, PDF 471). Other modes are refused until a measurement kind
-    implements them; that the channels are the right module types is the caller's (and the instrument's) check.
-    WP7.5: the quasi-pulsed spot mode 9 takes at most one channel (``MM 9[,chnum]``), the linear and binary search
-    modes 14 and 15 none (``MM 14``, ``MM 15``; PDF 470). WP8.5: the quasi-static C-V mode 13 takes at most one channel
-    (``MM 13[,chnum]``, the measurement channel; without it the ``QSV`` channel measures).
+    Channels measure in the given order: up to ten, one (``ONE_CHANNEL_MODES``), at most one
+    (``OPTIONAL_CHANNEL_MODES``) or none (``NO_CHANNEL_MODES``); MM 18 takes the MFCMU first and up to nine SMUs.
+    That the channels are the right module types is the caller's (and the instrument's) check.
     """
     _choice(mode, MEASUREMENT_MODES, "MM mode")
     if mode in NO_CHANNEL_MODES:
@@ -276,19 +224,15 @@ def mm(mode: int, chs: Sequence[int]) -> str:
 
 
 def tm(mode: int) -> str:
-    """``TM mode``: which events start a measurement (and release a ``PA``/``PAX`` pause) (PG PDF 536, printed
-    4-218). ``TM_MODES``: 1 (initial setting) = ``XE`` and GPIB GET; 4 lets every ``MM`` start a measurement by itself,
-    so a run that sets up its sources after ``MM`` needs the initial mode."""
+    """``TM mode``: the events that start a measurement (PG PDF 536, printed 4-218): 1 (initial) = ``XE`` and GPIB
+    GET, 2 = ``XE``, 3 = plus an external trigger, 4 = plus every ``MM``."""
     return f"TM {_choice(mode, sorted(TM_MODES), 'TM mode')}"
 
 
 def tsc(on: bool) -> str:
-    """``TSC mode``: time stamp function OFF (0, initial setting) or ON (1) (PG PDF 538-539, printed 4-220 to 4-221).
+    """``TSC mode``: time stamp OFF (0, initial) or ON (1) (PG PDF 538-539, printed 4-220).
 
-    With it ON every measurement datum is preceded by a ``Time`` element (data type ``T``): the time from the last
-    timer reset (``TSR``) to the start of that measurement (PG PDF 46, printed 1-26). Not available for MM 9, 14 and
-    15 (quasi-pulsed spot, linear and binary search) and the 4-byte binary formats; best resolution 100 us when the
-    timer is cleared at least every 100 s in FMT 1/5 (the 12-digit field keeps six significant digits).
+    ON puts a ``Time`` element (type ``T``, time since ``TSR``, PG PDF 46) before every datum; not for MM 9, 14, 15.
     """
     if not isinstance(on, bool):
         raise TypeError(f"TSC takes a bool, got {on!r}")
@@ -296,10 +240,7 @@ def tsc(on: bool) -> str:
 
 
 def tsr(ch: int | None = None) -> str:
-    """``TSR [chnum]``: clear the timer count (Time = 0) (PG PDF 539-540, printed 4-221 to 4-222), effective for all
-    measurement modes whatever the ``TSC`` setting. Without ``chnum`` immediately; with an SMU or MFCMU channel
-    (1-10) once, at that channel's next source output start by ``DV``, ``DI`` or ``DCV`` (its output switch must be
-    ON; ``CL`` cancels it)."""
+    """``TSR [chnum]``: clear the timer now, or at an SMU/MFCMU channel's next source output (PG PDF 539-540)."""
     if ch is None:
         return "TSR"
     if _int(ch, "TSR channel") not in range(1, 11):

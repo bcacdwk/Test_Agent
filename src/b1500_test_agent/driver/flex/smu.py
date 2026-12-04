@@ -1,13 +1,8 @@
-"""SMU FLEX builders: measurement operation mode, A/D converter, ranging, staircase sweeps (primary ``WV``/``WI``,
-synchronous ``WSV``/``WSI``, multi-channel ``WNX``) and DC force (``DV``/``DI``) (blueprint 2.5), and the SMU
-conditioning settings of blueprint v2 1.2 (WP7.7): output filter ``FL``, series resistor ``SSR``, ADC zero ``AZ``,
-high-speed ADC averaging ``AV``, auto-ranging operation ``RM`` and the multi-channel sweep clear ``WNCC``; and the
-other settings that outlive a transaction, which every run sets to their initial values first
-(``MainframeSettings``): the response mode ``HSS``, the wait times ``WAT`` and the parallel measurement ``PAD``.
+"""SMU FLEX builders: measurement mode, ADC, ranging, staircase sweeps (``WV``/``WI``, synchronous ``WSV``/``WSI``,
+multi-channel ``WNX``), DC force (``DV``/``DI``), conditioning (``FL``, ``SSR``, ``AZ``, ``RM``) and the settings that
+outlive a transaction, which every run sets to their initial values first (``HSS``, ``WAT``, ``PAD``).
 
-Part of ``driver/flex/``, the only package that spells FLEX mnemonics in string literals; see ``core.py`` for the
-conventions (one command per string, syntax-domain checks only, page citations). Source: Keysight B1500 Series
-Programming Guide, Edition 15 ("PG"); chapter 4 printed page 4-N is PDF page N + 318.
+Conventions and page numbering: ``core.py``.
 """
 
 from __future__ import annotations
@@ -19,18 +14,13 @@ from b1500_test_agent.driver.flex.core import _channel, _choice, _int, _num
 # -- Parameter domains -------------------------------------------------------------------------------------------
 
 V_RANGE_CODES = frozenset({0, 2, 5, 11, 12, 13, 14, 15, 20, 50, 200, 400, 1000, 2000, 5000, 15000, 30000})
-"""SMU voltage ranging codes (Table 4-2, PDF 335; Table 4-4, PDF 339): 0 = auto, positive = limited auto; ``RV``
-also accepts the negated codes (fixed range). Expander-only codes (UHVU 103) are not accepted."""
+"""SMU voltage ranging codes, 0 = auto, positive = limited auto (Tables 4-2 and 4-4, PDF 335, 339)."""
 
 I_RANGE_CODES = frozenset({0, *range(8, 24)})
-"""SMU current ranging codes (Table 4-3, PDF 337; Table 4-5, PDF 340): 0 = auto, 8 (1 pA, ASU) to 23 (40 A) =
-limited auto; ``RI`` also accepts the negated codes (fixed range). Expander-only codes (UHCU 26/28) are not
-accepted."""
+"""SMU current ranging codes, 0 = auto, 8 (1 pA) to 23 (40 A) limited auto (Tables 4-3, 4-5, PDF 337)."""
 
 I_OUTPUT_RANGE_CODES = frozenset({0, *range(8, 24)})
-"""SMU current output ranging codes (Table 4-5, PDF 340): 0 = auto, 8 (1 pA, ASU) to 23 (40 A) = limited auto ranging
-(the minimum range that covers the output, never below the given one). Output ranging has no fixed (negative) codes;
-expander-only codes (UHCU 26/28) are not accepted."""
+"""SMU current output ranging codes, 0 = auto, 8 to 23 limited auto, none fixed (Table 4-5, PDF 340)."""
 
 SWEEP_SOURCE_MODES: dict[str, int] = {"V": 1, "I": 2}
 """``WNX`` source type: 1 = voltage sweep source, 2 = current sweep source (PG PDF 557, printed 4-239)."""
@@ -39,8 +29,7 @@ MAX_SWEEP_STEPS = 10001
 """``WV``/``WI`` ``step`` (number of sweep steps): 1 to 10001 (PG PDF 551, 568)."""
 
 RM_MODES = frozenset({1, 2, 3})
-"""``RM`` range changing operation: 1 = initial setting, 2 = range up after a reading >= range x rate/100, 3 = also
-range down at once below range x rate/1000 (PG PDF 501-502)."""
+"""``RM`` range changing operation modes (PG PDF 501-502); see ``rm``."""
 
 RM_RATE_LIMITS = (11, 100)
 """``RM`` rate (percent) for modes 2 and 3: 11 to 100, default 50 (PG PDF 502)."""
@@ -57,8 +46,7 @@ _AIT_N_LIMITS: dict[tuple[int, int], tuple[float, float]] = {
     (2, 2): (1, 100),
     (2, 3): (2e-6, 20e-3),
 }
-"""``AIT`` N per (ADC type, mode) from Table 4-21 (PDF 358-359): integer coefficient for modes 0-2, measurement time in
-seconds (2 us to 20 ms) for mode 3. Pairs missing here are "not applicable"."""
+"""``AIT`` N per (ADC type, mode), Table 4-21 (PDF 358-359); missing pairs are not applicable."""
 
 WAT_SMU_SOURCE = 1
 """``WAT`` type 1: the SMU source wait time, before the output value changes (PG PDF 548, printed 4-230)."""
@@ -79,8 +67,7 @@ WAT_INITIAL = (1.0, 0.0)
 """The initial ``WAT`` setting of every type: N = 1, offset 0 s (PG PDF 548)."""
 
 SERIES_RESISTOR_MODULES = frozenset({"HRSMU", "MPSMU", "HPSMU"})
-"""SMU types that carry the series resistor (about 1 MOhm) of ``SSR``; MCSMU, HCSMU and HVSMU have none (EX p367
-(4-73)). With an ASU it cannot be used (PG PDF 521)."""
+"""SMU types with the ``SSR`` series resistor (EX p367 (4-73)); not usable with an ASU (PG PDF 521)."""
 
 RESPONSE_MODE_MODULES = SERIES_RESISTOR_MODULES
 """SMU types whose response mode ``HSS`` sets (HP/MP/HRSMU, PG PDF 438, printed 4-120)."""
@@ -114,30 +101,21 @@ def _log_polarity(mode: int, start: float, stop: float) -> None:
 
 
 def cmm(ch: int, op: int) -> str:
-    """``CMM chnum,mode``: SMU measurement operation mode (PG PDF 380, printed 4-62).
-
-    ``op`` 0 = compliance side (initial setting), 1 = current, 2 = voltage, 3 = force side, 4 = current and voltage
-    synchronous (not available for HPSMU, MPSMU and HRSMU; checked by ``driver/modules.py``).
-    """
+    """``CMM chnum,mode``: SMU measurement operation, 0 compliance side (initial), 1 I, 2 V, 3 force side, 4 I and V
+    (not HP/MP/HRSMU) (PG PDF 380, printed 4-62)."""
     return f"CMM {_channel(ch)},{_choice(op, range(5), 'CMM mode')}"
 
 
 def aad(ch: int, adc: int) -> str:
-    """``AAD chnum,type``: A/D converter of a measurement channel (PG PDF 351, printed 4-33).
-
-    ``adc`` 0 = high-speed ADC (initial), 1 = high-resolution ADC (not for HCSMU, HVSMU, MCSMU), 2 = high-speed ADC
-    for pulsed measurement.
-    """
+    """``AAD chnum,type``: ADC of a channel, 0 high-speed (initial), 1 high-resolution, 2 pulsed (PG PDF 351)."""
     return f"AAD {_channel(ch)},{_choice(adc, range(3), 'AAD type')}"
 
 
 def ait(adc: int, mode: int, n: float) -> str:
-    """``AIT type,mode,N``: operation mode and coefficient of one ADC type (PG PDF 356-359, printed 4-38 to 4-41).
+    """``AIT type,mode,N``: mode and coefficient of one ADC type (PG PDF 356-359, Table 4-21).
 
-    ``adc`` 0 high-speed, 1 high-resolution, 2 pulsed-measurement; ``mode`` 0 auto, 1 manual, 2 power-line cycles,
-    3 measurement time. ``n`` follows Table 4-21 (PDF 358-359): integer 1-1023 (type 0, modes 0/1), 1-127 (type 1,
-    modes 0/1), 1-100 (mode 2); for mode 3 a time in seconds from 2E-6 to 20E-3 (types 0 and 2). Type 1 mode 3 and
-    type 2 modes 0/1 are not applicable.
+    ``adc`` 0 high-speed, 1 high-resolution, 2 pulsed; ``mode`` 0 auto, 1 manual, 2 power-line cycles, 3 time; ``n`` an
+    integer coefficient for modes 0-2, seconds (2E-6 to 20E-3) for mode 3.
     """
     _choice(adc, range(3), "AIT type")
     _choice(mode, range(4), "AIT mode")
@@ -155,11 +133,7 @@ def ait(adc: int, mode: int, n: float) -> str:
 
 
 def ri(ch: int, code: int) -> str:
-    """``RI chnum,range``: current measurement range or ranging type (PG PDF 501, printed 4-183).
-
-    ``code`` from Table 4-3 (PDF 337): 0 = auto, ``+c`` = limited auto down to range ``c``, ``-c`` = fixed range
-    ``c``. Cleared by ``CL``, ``CA``, ``IN``, ``*TST?``, ``*RST`` or a device clear.
-    """
+    """``RI chnum,range``: current measurement ranging, 0 auto, +c limited auto, -c fixed (PG PDF 501, Table 4-3)."""
     _int(code, "RI range")
     if abs(code) not in I_RANGE_CODES:
         raise ValueError(f"RI range must be 0 or +/-8 to +/-23 (PG Table 4-3), got {code}")
@@ -167,11 +141,7 @@ def ri(ch: int, code: int) -> str:
 
 
 def rv(ch: int, code: int) -> str:
-    """``RV chnum,range``: voltage measurement range or ranging type (PG PDF 503-504, printed 4-185 to 4-186).
-
-    ``code`` from Table 4-2 (PDF 335): 0 = auto, ``+c`` = limited auto, ``-c`` = fixed. A voltage output channel
-    measures with its output range regardless of this setting.
-    """
+    """``RV chnum,range``: voltage measurement ranging, 0 auto, +c limited auto, -c fixed (PG PDF 503-504)."""
     _int(code, "RV range")
     if abs(code) not in V_RANGE_CODES:
         raise ValueError(f"RV range must be 0 or +/- a PG Table 4-2 code, got {code}")
@@ -185,12 +155,9 @@ def wt(
     trigger_delay_s: float = 0.0,
     measure_delay_s: float = 0.0,
 ) -> str:
-    """``WT hold,delay[,Sdelay[,Tdelay[,Mdelay]]]``: staircase sweep timing in seconds (PG PDF 564-565, printed 4-246
-    to 4-247).
+    """``WT hold,delay[,Sdelay[,Tdelay[,Mdelay]]]``: staircase sweep timing in seconds (PG PDF 564-565).
 
-    ``hold`` 0-655.35 (10 ms resolution), ``delay`` 0-65.535, ``Sdelay`` 0-1.0, ``Tdelay`` 0 to ``delay``,
-    ``Mdelay`` 0-65.535 (0.1 ms resolution). Unset parameters are 0 on the instrument, so optional parameters are
-    sent only up to the last non-zero one. Not effective for pulsed measurements.
+    Optional parameters are sent only up to the last non-zero one (unset ones are 0 on the instrument).
     """
     values = [hold_s, delay_s, step_delay_s, trigger_delay_s, measure_delay_s]
     names = ["hold", "delay", "Sdelay", "Tdelay", "Mdelay"]
@@ -203,22 +170,12 @@ def wt(
 
 
 def wm(abort: int, post: int) -> str:
-    """``WM abort,post``: automatic sweep abort and post-sweep output (PG PDF 552-553, printed 4-234 to 4-235).
-
-    ``abort`` 1 = disabled (initial), 2 = enabled (stop on compliance, ADC overflow or oscillation; the remaining data
-    are ``199.999E+99``); ``post`` 1 = start value (initial), 2 = stop value after a normal end. After an automatic
-    abort the sweep sources return to the start value.
-    """
+    """``WM abort,post``: sweep auto-abort (1 off, 2 on) and post-sweep output (1 start, 2 stop) (PG PDF 552-553)."""
     return f"WM {_choice(abort, (1, 2), 'WM abort')},{_choice(post, (1, 2), 'WM post')}"
 
 
 def dv(ch: int, rng: int, v: float, icomp: float) -> str:
-    """``DV chnum,vrange,voltage,Icomp``: force a DC voltage (PG PDF 396, printed 4-78).
-
-    ``rng`` is a voltage output ranging code from Table 4-4 (PDF 339; 0 = auto, positive = limited auto). Voltage and
-    compliance limits per module are in Tables 4-7, 4-9, 4-12 and 4-15 (PDF 342-346; ``driver/modules.py``). Icomp
-    is always sent (0 A is not allowed); compliance polarity stays automatic. The channel must be enabled by ``CN``.
-    """
+    """``DV chnum,vrange,voltage,Icomp``: force a DC voltage, ``rng`` from Table 4-4, Icomp always sent (PG PDF 396)."""
     _choice(rng, V_RANGE_CODES, "DV vrange")
     if float(icomp) == 0:
         raise ValueError("DV Icomp must not be 0 A (PG PDF 396)")
@@ -226,14 +183,7 @@ def dv(ch: int, rng: int, v: float, icomp: float) -> str:
 
 
 def di(ch: int, rng: int, i: float, vcomp: float) -> str:
-    """``DI chnum,irange,current,Vcomp``: force a DC current (PG PDF 391-392, printed 4-73 to 4-74).
-
-    ``rng`` is a current output ranging code from Table 4-5 (PDF 340; 0 = auto, positive = limited auto). Current and
-    voltage compliance limits per module are in Tables 4-6, 4-8 and 4-11 (PDF 341-345; ``driver/modules.py``).
-    Vcomp is always sent (never the previous setting) and must not be 0 V; its polarity stays automatic (the
-    current's polarity). The channel must be enabled by ``CN``; a Vcomp above the interlock-open voltage needs the
-    interlock closed.
-    """
+    """``DI chnum,irange,current,Vcomp``: force a DC current, ``rng`` from Table 4-5, Vcomp always sent (PG PDF 391)."""
     _choice(rng, I_OUTPUT_RANGE_CODES, "DI irange")
     _finite(i, "DI current")
     _compliance(vcomp, "DI Vcomp")
@@ -241,13 +191,9 @@ def di(ch: int, rng: int, i: float, vcomp: float) -> str:
 
 
 def wv(ch: int, mode: int, rng: int, start: float, stop: float, points: int, icomp: float) -> str:
-    """``WV chnum,mode,range,start,stop,step,Icomp``: staircase sweep voltage source (PG PDF 568-569, printed 4-250
-    to 4-251; example PDF 570).
+    """``WV chnum,mode,range,start,stop,step,Icomp``: staircase sweep voltage source (PG PDF 568-570).
 
-    ``mode`` 1 linear single, 2 log single, 3 linear double (start-stop-start), 4 log double; ``rng`` from Table 4-4
-    (PDF 339); ``points`` = the manual's ``step`` (number of steps), 1 to 10001; log sweeps need ``start`` and
-    ``stop`` of the same polarity and non-zero. Icomp is always sent (its polarity follows the output); power
-    compliance (``Pcomp``) is not used in v1. The setting is cleared by ``WI``.
+    ``mode`` 1/2 linear/log single, 3/4 linear/log double; ``points`` is the manual's ``step``; ``Pcomp`` is not sent.
     """
     _choice(mode, (1, 2, 3, 4), "WV mode")
     _choice(rng, V_RANGE_CODES, "WV range")
@@ -262,14 +208,9 @@ def wv(ch: int, mode: int, rng: int, start: float, stop: float, points: int, ico
 
 
 def wi(ch: int, mode: int, rng: int, start: float, stop: float, points: int, vcomp: float) -> str:
-    """``WI chnum,mode,range,start,stop,step,Vcomp``: staircase sweep current source (PG PDF 551-552, printed 4-233
-    to 4-234).
+    """``WI chnum,mode,range,start,stop,step,Vcomp``: staircase sweep current source (PG PDF 551-552).
 
-    ``mode`` 1 linear single, 2 log single, 3 linear double (start-stop-start), 4 log double; ``rng`` from Table 4-5
-    (PDF 340; the log sweep changes the output range dynamically); ``points`` = the manual's ``step``, 1 to 10001;
-    log sweeps need ``start`` and ``stop`` of the same polarity and non-zero. Vcomp is always sent (its polarity
-    follows the output); power compliance (``Pcomp``) is not used. ``WI`` clears the ``WV``, ``WSV``, ``WSI`` and
-    ``WNX`` settings.
+    Modes as ``wv``; ``Pcomp`` is not sent. ``WI`` clears the ``WV``, ``WSV``, ``WSI`` and ``WNX`` settings.
     """
     _choice(mode, (1, 2, 3, 4), "WI mode")
     _choice(rng, I_OUTPUT_RANGE_CODES, "WI range")
@@ -282,13 +223,10 @@ def wi(ch: int, mode: int, rng: int, start: float, stop: float, points: int, vco
 
 
 def wsv(ch: int, rng: int, start: float, stop: float, icomp: float) -> str:
-    """``WSV chnum,range,start,stop,Icomp``: synchronous staircase sweep voltage source of a ``WV`` primary sweep
-    (PG PDF 561-563, printed 4-243 to 4-245).
+    """``WSV chnum,range,start,stop,Icomp``: synchronous voltage source of a ``WV`` primary (PG PDF 561-563).
 
-    Sent after ``WV`` (which clears it; ``WI`` clears it too); the sweep mode (linear/log, single/double) and the
-    number of steps are the primary's, so a log primary needs ``start``/``stop`` of one polarity (checked by the
-    staircase setup, which knows the primary). ``rng`` from Table 4-4 (PDF 339). Icomp is always sent and must not
-    be 0 A; ``Pcomp`` is not used. MM 2 (and MM 4/5).
+    Sent after the primary (which clears it); mode and steps are the primary's, so the staircase setup checks a log
+    primary's polarity.
     """
     _choice(rng, V_RANGE_CODES, "WSV range")
     _finite(start, "WSV start")
@@ -298,12 +236,7 @@ def wsv(ch: int, rng: int, start: float, stop: float, icomp: float) -> str:
 
 
 def wsi(ch: int, rng: int, start: float, stop: float, vcomp: float) -> str:
-    """``WSI chnum,range,start,stop,Vcomp``: synchronous staircase sweep current source of a ``WI`` primary sweep
-    (PG PDF 560-561, printed 4-242 to 4-243).
-
-    Sent after ``WI`` (which clears it; ``WV`` clears it too); sweep mode and steps are the primary's. ``rng`` from
-    Table 4-5 (PDF 340). Vcomp is always sent and must not be 0 V; ``Pcomp`` is not used. MM 2 (and MM 4/5).
-    """
+    """``WSI chnum,range,start,stop,Vcomp``: synchronous current source of a ``WI`` primary (PG PDF 560-561)."""
     _choice(rng, I_OUTPUT_RANGE_CODES, "WSI range")
     _finite(start, "WSI start")
     _finite(stop, "WSI stop")
@@ -312,15 +245,10 @@ def wsi(ch: int, rng: int, start: float, stop: float, vcomp: float) -> str:
 
 
 def wnx(n: int, ch: int, source: str, rng: int, start: float, stop: float, comp: float) -> str:
-    """``WNX N,chnum,mode,range,start,stop,comp``: sweep source number ``n`` of a multi-channel sweep
-    (PG PDF 556-559, printed 4-238 to 4-241; example PDF 559).
+    """``WNX N,chnum,mode,range,start,stop,comp``: sweep source ``n`` of a multi-channel sweep (PG PDF 556-559).
 
-    ``source`` ``"V"`` (mode 1, ``rng`` from Table 4-4, ``comp`` = Icomp in A) or ``"I"`` (mode 2, ``rng`` from
-    Table 4-5, ``comp`` = Vcomp in V); either mode may follow either primary. ``n`` is 2 to 10 for MM 16 (the primary
-    is the ``WV``/``WI`` source, which must be sent first) and 1 to 10 for MM 28; sweep mode and steps are the
-    primary's. ``start`` = ``stop`` makes the channel a constant source. ``comp`` is always sent and must not be 0;
-    ``Pcomp`` is not used. ``WV``/``WI``/``WNCC`` clear every ``WNX`` setting; a repeated ``n`` or channel replaces
-    the earlier setting.
+    ``source`` ``"V"`` (``comp`` = Icomp) or ``"I"`` (``comp`` = Vcomp); ``n`` 2-10 after the ``WV``/``WI`` primary for
+    MM 16, 1-10 for MM 28; ``start`` = ``stop`` is a constant source. ``WV``/``WI``/``WNCC`` clear every ``WNX``.
     """
     if _int(n, "WNX N") not in range(1, 11):
         raise ValueError(f"WNX N must be 1 to 10, got {n}")
@@ -334,7 +262,7 @@ def wnx(n: int, ch: int, source: str, rng: int, start: float, stop: float, comp:
     return f"WNX {n},{_channel(ch)},{SWEEP_SOURCE_MODES[source]},{rng},{_num(start)},{_num(stop)},{_num(comp)}"
 
 
-# -- SMU conditioning (WP7.7, blueprint v2 1.2 "ranging RM; ADC AV/AZ; FL/SSR") --------------------------------------
+# -- SMU conditioning ---------------------------------------------------------------------------------------------
 
 
 def _switch(on: bool, name: str) -> int:
@@ -344,8 +272,7 @@ def _switch(on: bool, name: str) -> int:
 
 
 def fl(on: bool, chs: tuple[int, ...] | list[int] = ()) -> str:
-    """``FL mode[,chnum...]``: SMU output filter connected (1) or disconnected (0, initial setting) on the channels,
-    all channels without any (PG PDF 436, printed 4-118). At most ten channels."""
+    """``FL mode[,chnum...]``: SMU output filter on (1) or off (0, initial), all channels without any (PG PDF 436)."""
     channels = [_channel(ch) for ch in chs]
     if len(channels) > 10:
         raise ValueError(f"FL takes at most ten channels, got {len(channels)}")
@@ -353,22 +280,18 @@ def fl(on: bool, chs: tuple[int, ...] | list[int] = ()) -> str:
 
 
 def ssr(ch: int, on: bool) -> str:
-    """``SSR chnum,mode``: the SMU series resistor (about 1 MOhm) connected (1) or disconnected (0, initial setting)
-    (PG PDF 521, printed 4-203). Not for an SMU behind an ASU or in the high-voltage state; with the output switch
-    closed the output forces 0 V for a moment."""
+    """``SSR chnum,mode``: SMU series resistor on (1) or off (0, initial); not behind an ASU (PG PDF 521)."""
     return f"SSR {_channel(ch)},{_switch(on, 'SSR mode')}"
 
 
 def az(on: bool) -> str:
-    """``AZ mode``: ADC zero function of the high-resolution ADC on (1) or off (0, initial setting); off roughly
-    halves the integration time (PG PDF 363, printed 4-45)."""
+    """``AZ mode``: high-resolution ADC zero on (1) or off (0, initial setting) (PG PDF 363, printed 4-45)."""
     return f"AZ {_switch(on, 'AZ mode')}"
 
 
 def rm(ch: int, mode: int, rate: int | None = None) -> str:
-    """``RM chnum,mode[,rate]``: auto-ranging operation of an SMU current measurement (PG PDF 501-502, printed 4-183
-    to 4-184). ``mode`` 1 (initial; no rate), 2 (range up after a reading >= range x rate/100) or 3 (also down at once
-    below range x rate/1000); ``rate`` 11 to 100 (default 50)."""
+    """``RM chnum,mode[,rate]``: SMU current auto-ranging (PG PDF 501-502): 1 (initial, no rate), 2 range up at
+    range x rate/100, 3 also down below range x rate/1000; ``rate`` 11-100."""
     _choice(mode, sorted(RM_MODES), "RM mode")
     if rate is None:
         return f"RM {_channel(ch)},{mode}"
@@ -381,9 +304,7 @@ def rm(ch: int, mode: int, rate: int | None = None) -> str:
 
 
 def hss(fast: bool) -> str:
-    """``HSS mode``: the response mode of the HP/MP/HRSMUs, normal (0, the default) or fast (1) (PG PDF 438, printed
-    4-120). The fast mode "does not satisfy the specifications"; ``*RST`` does not return to the normal mode, only
-    ``HSS 0``, ``MM 10`` or ``MM 26`` do."""
+    """``HSS mode``: HP/MP/HRSMU response normal (0) or fast (1, off-spec); ``*RST`` keeps it (PG PDF 438)."""
     return f"HSS {_switch(fast, 'HSS mode')}"
 
 
@@ -392,10 +313,8 @@ def _on_grid(value: float, step: float) -> bool:
 
 
 def wat(kind: int, n: float, offset: float = 0.0) -> str:
-    """``WAT type,N,offset``: wait time = N x the initial wait time (set by the instrument) + offset (PG PDF 547-548,
-    printed 4-229 to 4-230). ``kind`` 1 SMU source wait (before an output change), 2 SMU measurement wait (before a
-    measurement), 3 MFCMU measurement wait; ``n`` 0 to 10 in steps of 0.1 (initial 1); ``offset`` 0 to 1 s in steps
-    of 0.1 ms (default 0). The SMU settings act on every SMU. The offset is always sent."""
+    """``WAT type,N,offset``: wait = N x initial wait + offset (PG PDF 547-548); type 1 SMU source, 2 SMU measure,
+    3 MFCMU measure; N 0-10 in 0.1 steps, offset 0-1 s in 0.1 ms steps, always sent."""
     _choice(kind, (WAT_SMU_SOURCE, WAT_SMU_MEASURE, WAT_CMU_MEASURE), "WAT type")
     value = _finite(n, "WAT N")
     if not WAT_N_LIMITS[0] <= value <= WAT_N_LIMITS[1] or not _on_grid(value, 0.1):
@@ -407,6 +326,5 @@ def wat(kind: int, n: float, offset: float = 0.0) -> str:
 
 
 def pad(on: bool) -> str:
-    """``PAD mode``: parallel measurement by the SMUs on the high-speed ADC enabled (1) or disabled (0, initial
-    setting) for MM 1, 2, 10 and 18 (PG PDF 482, printed 4-164)."""
+    """``PAD mode``: parallel SMU measurement on the high-speed ADC on (1) or off (0, initial) (PG PDF 482)."""
     return f"PAD {_switch(on, 'PAD mode')}"

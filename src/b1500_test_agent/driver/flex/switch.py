@@ -1,14 +1,7 @@
-"""Switch FLEX builders and constants: the 16440A SMU/PGU selector over the digital I/O port, the atto sense and
-switch unit (ASU) of an HRSMU or B1511B MPSMU and the SCUU (SMU CMU unify unit) paths (blueprint v2 2.5).
-
-WP6.1 adds the read-only queries the bring-up probe needs (``ERMOD?``, ``ERSSP?``); WP7.1 the ASU commands (``SAP``
-path, ``SAR`` 1 pA auto ranging, ``SAL`` indicator) and the two ``*LRN?`` types that read them back (62, 63); WP8.1
-the SCUU path and indicator (``SSP``, ``SSL``; the manual has no ``SSP?``: ``*LRN? 81`` answers the path,
-``LRN_SCUU_PATH``); WP9.2 the selector setting commands (``ERMOD``, ``ERSSP``). Builders check only the syntax domain
-of the manual (including the CH 1-only PGU-open state of the 16440A, PG p154 (2-66)).
-
-Source: Keysight B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF pages, chapter 4 printed 4-N =
-PDF N + 318).
+"""Switch FLEX builders and constants: the 16440A SMU/PGU selector over the digital I/O port (``ERMOD``, ``ERSSP``),
+the ASU of an HRSMU or B1511B MPSMU (``SAP``, read back by ``*LRN? 62``/``63``) and the SCUU paths (``SSP``; the
+manual has no ``SSP?``, ``*LRN? 81`` reads the path back). Every path change is a route that
+``OutputGuard.check_route`` checks. Conventions: ``core.py``.
 """
 
 from __future__ import annotations
@@ -19,9 +12,7 @@ from b1500_test_agent.driver.flex.core import _channel, _choice, _int
 from b1500_test_agent.models.routing import PGU_OPEN_PORTS, SELECTOR_PORTS, SwitchState
 
 ERMOD_Q = "ERMOD?"
-"""Control mode of the digital I/O port (PG PDF 420-421, printed 4-102 to 4-103): the sum of the enabled mode values,
-0 = general purpose (initial setting), 1 = 16440A SMU/PGU selector, 2 = N1258A/N1259A, 4 = N1265A, 8 = N1266A,
-16 = N1268A, 32 = N1272A. A query: it changes no setting."""
+"""Digital I/O control mode: the sum of the enabled ``ERMOD_MODES`` (PG PDF 420-421, printed 4-102)."""
 
 ERMOD_SELECTOR = 1
 """The ``ERMOD?`` mode value (bit) of the 16440A selector control mode; ``ERSSP`` needs it (PG PDF 433)."""
@@ -30,22 +21,19 @@ ERMOD_MAX = 63
 """Largest ``ERMOD?`` answer: every control mode of PDF 421 enabled (1 + 2 + 4 + 8 + 16 + 32)."""
 
 ERMOD_MODES: Final = (0, 1, 2, 4, 8, 16, 32)
-"""``ERMOD`` control modes (PG PDF 419, printed 4-101): 0 general purpose (initial setting), 1 16440A selector, 2
-N1258A/N1259A, 4 N1265A, 8 N1266A, 16 N1268A, 32 N1272A."""
+"""``ERMOD`` control modes (PG PDF 419): 0 general purpose (initial), 1 16440A selector, 2 N1258A/N1259A,
+4 N1265A, 8 N1266A, 16 N1268A, 32 N1272A."""
 
 ERSSP_STATES: Final[dict[int, SwitchState]] = {0: "open", 1: "smu", 2: "pgu", 3: "pgu_open"}
-"""``ERSSP``/``ERSSP?`` connection status (PG PDF 433-434, printed 4-115 to 4-116): 0 all open (initial setting),
-1 SMU on, 2 PGU on, 3 PGU open (the semiconductor relay on the PGU path open)."""
+"""``ERSSP``/``ERSSP?`` status: 0 all open (initial), 1 SMU on, 2 PGU on, 3 PGU open (PG PDF 433-434)."""
 
 ERSSP_CODES: Final[dict[SwitchState, int]] = {state: code for code, state in ERSSP_STATES.items()}
 """Selector route state -> ``ERSSP`` status code."""
 
 
 def ermod(mode: int, enable: bool = True) -> str:
-    """``ERMOD mode[,option]``: select a digital I/O control mode (PG PDF 419-420, printed 4-101 to 4-102); ``mode``
-    one of ``ERMOD_MODES`` (``ERMOD_SELECTOR`` = 1 for the 16440A), ``enable`` True sends the manual's form
-    ``ERMOD 1`` (option 1, the default, enables the mode), False adds option 0 (disables it). Several modes may be on
-    at once (``ERMOD?`` answers their sum, PDF 421). A mode setting: no output change."""
+    """``ERMOD mode[,option]``: enable a digital I/O control mode, or disable it (``enable=False``: option 0)
+    (PG PDF 419-420); no output change."""
     if not isinstance(enable, bool):
         raise TypeError(f"ERMOD option must be a bool, got {enable!r}")
     code = _choice(mode, ERMOD_MODES, "ERMOD mode")
@@ -53,11 +41,8 @@ def ermod(mode: int, enable: bool = True) -> str:
 
 
 def erssp(port: int, status: int) -> str:
-    """``ERSSP port,status``: connect one 16440A selector output (PG PDF 433, printed 4-115): port 0/1 = output 1/2
-    of the first selector, 2/3 = output 1/2 of the second; status 0 all open, 1 SMU on, 2 PGU on, 3 PGU open
-    (``ERSSP_STATES``). PGU open exists only on CH 1 of each selector, i.e. ports 0 and 2 (PG PDF 154, printed 2-66).
-    Needs the 16440A control mode (``ERMOD 1``). Connecting an input to the DUT is a route
-    (``OutputGuard.check_route``)."""
+    """``ERSSP port,status``: connect one 16440A selector output (PG PDF 433): ports 0/1 = outputs 1/2 of the
+    first selector, 2/3 of the second; PGU open only on ports 0 and 2 (PDF 154). Needs ``ERMOD 1``."""
     if _int(port, "ERSSP port") not in SELECTOR_PORTS:
         raise ValueError(f"ERSSP port must be 0 to 3, got {port}")
     code = _choice(status, tuple(ERSSP_STATES), "ERSSP status")
@@ -67,11 +52,8 @@ def erssp(port: int, status: int) -> str:
 
 
 def erssp_q(port: int) -> str:
-    """``ERSSP? port``: the connection status of one 16440A selector output (PG PDF 434, printed 4-116); port 0/1 =
-    output 1/2 of the first selector, 2/3 = output 1/2 of the second (PDF 433). Answers 0-3 (``ERSSP_STATES``).
-    A query: it changes no setting. PG p434 (4-116) names no execution condition; its answer before ``ERMOD 1`` is
-    never needed (unreachable: the driver reads it only while ``ERMOD?`` shows the 16440A control mode,
-    ``driver/ops/switch.py`` ``switch_states``; the probe likewise, ``service/probe.py``)."""
+    """``ERSSP? port``: one selector output's status, ``ERSSP_STATES`` (PG PDF 434); read only while ``ERMOD?``
+    shows the 16440A mode (PG p434 (4-116) names no execution condition)."""
     if _int(port, "ERSSP? port") not in SELECTOR_PORTS:
         raise ValueError(f"ERSSP? port must be 0 to 3, got {port}")
     return f"ERSSP? {port}"
@@ -80,9 +62,7 @@ def erssp_q(port: int) -> str:
 # -- ASU (atto sense and switch unit) ----------------------------------------------------------------------------
 
 ASU_PATHS: Final[dict[int, SwitchState]] = {0: "smu", 1: "cmu"}
-"""``SAP`` path (PG PDF 505-506, printed 4-187 to 4-188): 0 = the ASU output is connected to the SMU (initial
-setting; also after power-on and ``CL``), 1 = to the AUX input (written ``cmu`` when the AUX input carries the
-MFCMU, ``models/routing.py``)."""
+"""``SAP`` path: 0 SMU (initial, also after ``CL``), 1 AUX input, ``cmu`` when it carries the MFCMU (PG PDF 505)."""
 
 ASU_PATH_CODES: Final[dict[SwitchState, int]] = {state: code for code, state in ASU_PATHS.items()}
 """Route state -> ``SAP`` path code."""
@@ -100,19 +80,15 @@ SAR_RESPONSE = "SAR"
 """Item mnemonic of the ``*LRN? 63`` answer: ``SAR chnum,mode[;SAR chnum,mode]...`` (PG PDF 451, printed 4-133)."""
 
 LRN_ASU_PATH = 62
-"""``*LRN? 62``: the ASU connection path of every SMU with an ASU (PG PDF 451, printed 4-133). A query."""
+"""``*LRN? 62``: the ASU connection path of every SMU with an ASU (PG PDF 451, printed 4-133)."""
 
 LRN_ASU_1PA = 63
-"""``*LRN? 63``: the 1 pA auto ranging mode of every SMU with an ASU (PG PDF 451, printed 4-133). A query."""
+"""``*LRN? 63``: the 1 pA auto ranging mode of every SMU with an ASU (PG PDF 451, printed 4-133)."""
 
 
 def sap(ch: int, path: int) -> str:
-    """``SAP chnum,path``: connection path of the ASU of SMU ``ch`` (PG PDF 505-506, printed 4-187 to 4-188).
-
-    ``path`` 0 connects the ASU output to the SMU (the SMU output appears on it at 0 V; also the state after
-    power-on, ``CL`` and ``CN``), 1 to the AUX input (the SMU can then not be used). Not effective while the
-    high-voltage indicator is lit. Only on an SMU with an ASU; every path change is a route
-    (``OutputGuard.check_route``)."""
+    """``SAP chnum,path``: ASU path of SMU ``ch``, 0 SMU (also after ``CL`` and ``CN``) or 1 AUX (PG PDF 505-506);
+    not effective while the high-voltage indicator is lit."""
     return f"SAP {_channel(ch)},{_choice(path, tuple(ASU_PATHS), 'SAP path')}"
 
 
@@ -121,17 +97,15 @@ def sap(ch: int, path: int) -> str:
 SSP_PATHS: Final[dict[int, tuple[SwitchState, SwitchState]]] = {
     1: ("smu", "open"), 2: ("open", "smu"), 3: ("smu", "smu"), 4: ("cmu", "cmu"),
 }  # fmt: skip
-"""``SSP chnum,path`` -> what the two SCUU outputs connect to (Table 4-30, PG PDF 520; Table 1-5, PDF 37): output 1
-(CMUH / Force1, the SMU in slot ``slot - 1``) and output 2 (CMUL / Force2, the SMU in slot ``slot - 2``), where
-``slot`` is the MFCMU's. Power-on and ``*RST`` leave both outputs open (no ``SSP`` path does that)."""
+"""``SSP`` path -> (output 1, output 2) of the SCUU (Table 4-30, PG PDF 520; Table 1-5, PDF 37): output 1
+is CMUH/Force1 (SMU in the MFCMU's slot - 1), output 2 CMUL/Force2 (slot - 2); power-on and ``*RST`` open both."""
 
 
 LRN_SCUU_ITEM = "SSP"
 """The item name of the ``*LRN? 81`` answer (PG PDF 452)."""
 
 LRN_SCUU_PATH = 81
-"""``*LRN? 81``: the SCUU connection path, ``SSP chnum,mode`` (PG PDF 452, printed 4-134); the manual has no
-``SSP?`` query, so this is how the path is read back."""
+"""``*LRN? 81``: the SCUU path, ``SSP chnum,mode`` (PG PDF 452); the manual has no ``SSP?``."""
 
 
 def _scuu_cmu(ch: int, mnemonic: str) -> int:
@@ -143,8 +117,9 @@ def _scuu_cmu(ch: int, mnemonic: str) -> int:
 
 
 def ssp(ch: int, path: int) -> str:
-    """``SSP chnum,path``: connect the SCUU outputs (PG PDF 519-521, printed 4-201 to 4-203; ``SSP_PATHS``): 1
-    Force1/Sense1 to output 1, 2 Force2/Sense2 to output 2, 3 both SMUs, 4 CMUH/CMUL. Making a connection switches
-    the connected unit's output ON; switching from SMU to MFCMU sets the SMU to 0 V, 100 V range, 20 mA compliance,
-    series resistor off; back to SMU: 0 V, 20 V range, 100 uA compliance (ATV-27). ``chnum`` is the MFCMU channel."""
+    """``SSP chnum,path``: connect the SCUU outputs of MFCMU channel ``ch`` (PG PDF 519-521, ``SSP_PATHS``).
+
+    A connection switches the unit's output ON; SMU to MFCMU sets the SMU to 0 V, 100 V range, 20 mA compliance, series
+    resistor off; back to SMU: 0 V, 20 V range, 100 uA compliance.
+    """
     return f"SSP {_scuu_cmu(ch, 'SSP')},{_choice(path, tuple(SSP_PATHS), 'SSP path')}"

@@ -1,20 +1,11 @@
-"""HV-SPGU FLEX builders and constants: operation mode, PG pulse setup, load, output control, pulse switch, trigger,
-terminal-voltage measurement and the ALWG pattern/sequence data (blueprint v2 2.5).
+"""HV-SPGU FLEX builders and constants: operation mode, PG pulse setup, load, output control, pulse switch, trigger and
+the ALWG pattern/sequence data.
 
-Builders check only the syntax domain of the manual (parameter ranges); the module spec (resolutions, the
-width/leading/period relations, open-load levels), the envelope and the policy are checked by ``driver/modules.py``,
-``driver/guard.py`` and ``rules/``. Like ``cn`` (never a bare ``CN``), two builders accept less than the manual
-allows, on purpose: ``sprm`` never builds the free-run mode 0 (blueprint v2 R-PULSE-01: an SPGU output is always
-bounded by a count or a duration), and ``corrser_q`` exists for both modes but ``SpguOps`` sends only mode 0 (measure,
-never set ``SER`` itself: the guard checks every load change).
-
-``alw``/``als`` return the command header and the binary block that must follow it on the bus (``(header,
-block)``): ALWG pattern data (PG PDF 150, printed 2-62, Table 2-4) and sequence data (PG PDF 151, printed 2-63,
-Table 2-5), big endian, levels in 1 uV counts (two's complement; +-40 V, 1 mV resolution), incremental times in
-1 ns counts (10 ns to 671.08863 ms, 10 ns resolution) with the pulse-switch state in the top bit.
-
-Source: Keysight B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF pages, chapter 4 printed 4-N =
-PDF N + 318).
+``sprm`` never builds the free-run mode 0, on purpose: an SPGU output is always bounded by a count or a duration
+(R-PULSE-01). ``alw``/``als`` return ``(header, block)``, the command header and the binary block that follows it on
+the bus (PG PDF 150-151, Tables 2-4 and 2-5): big endian, levels in 1 uV counts (+-40 V, 1 mV resolution),
+incremental times in 1 ns counts (10 ns grid) with the pulse-switch state in the top bit. Module spec, envelope and
+policy: ``modules.SPGU_SPEC``, ``guard.check_pulse``, ``rules/``. Conventions: ``core.py``.
 """
 
 from __future__ import annotations
@@ -30,20 +21,16 @@ from b1500_test_agent.models.spgu import AlwgPattern
 # -- Constants ---------------------------------------------------------------------------------------------------
 
 SPST_Q = "SPST?"
-"""Waveform output state of the SPGU (PG PDF 513-514, printed 4-195 to 4-196): 0 = pulse output or ALWG sequence
-output inactive, 1 = active. One answer for the mainframe, no channel parameter; the output stays active while a
-channel performs a pulse or ALWG output (PG PDF 142, printed 2-54). A query: it changes no setting."""
+"""SPGU waveform output state, 0 inactive, 1 active; one answer per mainframe (PG PDF 513-514; PDF 142)."""
 
 SPST_STATES = frozenset({0, 1})
 """The ``SPST?`` answers (PDF 513-514)."""
 
 SRP = "SRP"
-"""Start the SPGU outputs (PG PDF 518, printed 4-200): every channel set up by ``SPUPD`` starts, in channel order,
-the pulse and waveform outputs simultaneously; ``SPST?`` then reads 1 until a stop condition (PG PDF 142)."""
+"""Start every SPGU channel set up by ``SPUPD``; ``SPST?`` reads 1 until a stop condition (PG PDF 518; PDF 142)."""
 
 SPP = "SPP"
-"""Stop every SPGU channel output and trigger output simultaneously (PG PDF 511, printed 4-193); the outputs go to the
-base level (PG mode) or the waveform's initial level (ALWG). It does not stop a DC bias output."""
+"""Stop every SPGU output to its base (PG) or initial (ALWG) level; a DC bias stays (PG PDF 511, printed 4-193)."""
 
 SIM_PG = 0
 """``SIM`` mode 0: PG (pulse generator) mode, the initial setting (PG PDF 508; Table 2-12, PDF 179)."""
@@ -126,22 +113,18 @@ def _time_counts(value: float, name: str) -> int:
 
 
 def sim(mode: int) -> str:
-    """``SIM mode``: SPGU operation mode of every SPGU of the mainframe, 0 = PG (``SIM_PG``), 1 = ALWG (``SIM_ALWG``)
-    (PG PDF 508, printed 4-190). It also makes the SPGU channels whose output switch is on output 0 V."""
+    """``SIM mode``: operation mode of every SPGU, 0 PG, 1 ALWG; enabled channels output 0 V (PG PDF 508)."""
     return f"SIM {_choice(mode, (SIM_PG, SIM_ALWG), 'SIM mode')}"
 
 
 def spm(ch: int, mode: int) -> str:
-    """``SPM chnum,mode``: output mode of an SPGU channel (PG PDF 510-511, printed 4-192 to 4-193; ``SPM_MODES``):
-    0 DC, 1/2 two-level pulse from source 1/2, 3 three-level pulse from sources 1 and 2. PG mode only (``SIM 0``)."""
+    """``SPM chnum,mode``: output mode of an SPGU channel (``SPM_MODES``), PG mode only (PG PDF 510-511)."""
     return f"SPM {_channel(ch)},{_choice(mode, tuple(SPM_MODES), 'SPM mode')}"
 
 
 def spt(ch: int, src: int, delay: float, width: float, leading: float, trailing: float | None = None) -> str:
-    """``SPT chnum,src,delay,width,leading[,trailing]``: pulse timing of one pulse source (PG PDF 514-515, printed
-    4-196 to 4-197; Figure 2-31, PDF 145): src 1 or 2; delay 0 to period - 20 ns; width 10 ns to period - 10 ns;
-    leading/trailing 8 ns to 0.4 s (the leading time also serves as trailing time when omitted). The period
-    relations and the 2.5 ns/2 ns resolutions are module-spec checks (``SPGU_SPEC``). PG mode only."""
+    """``SPT chnum,src,delay,width,leading[,trailing]``: timing of one pulse source, PG mode (PG PDF 514-515); the
+    period relations and resolutions are ``SPGU_SPEC`` checks."""
     parts = [str(_channel(ch)), str(_choice(src, (1, 2), "SPT src")),
              _num(_real(delay, 0.0, 10.0 - 2e-8, "SPT delay")), _num(_real(width, 1e-8, 10.0 - 1e-8, "SPT width")),
              _num(_real(leading, 8e-9, 0.4, "SPT leading"))]
@@ -151,9 +134,8 @@ def spt(ch: int, src: int, delay: float, width: float, leading: float, trailing:
 
 
 def spv(ch: int, src: int, base: float, peak: float | None = None) -> str:
-    """``SPV chnum,src,base[,peak]``: levels of one signal source (PG PDF 516-517, printed 4-198 to 4-199): src 0 DC
-    bias, 1/2 pulse source; base and peak -40 to 40 V, 1 mV resolution (the base serves as peak when omitted; a DC
-    source has no peak). PG mode only. The level actually reaching the DUT depends on ``SER`` (``ser``)."""
+    """``SPV chnum,src,base[,peak]``: levels of signal source 0 (DC) or 1/2 (pulse), PG mode (PG PDF 516-517); the
+    level at the DUT depends on ``SER``."""
     _choice(src, (0, 1, 2), "SPV src")
     parts = [str(_channel(ch)), str(src), _num(_real(base, -SPGU_LEVEL_V, SPGU_LEVEL_V, "SPV base"))]
     if peak is not None:
@@ -164,15 +146,13 @@ def spv(ch: int, src: int, base: float, peak: float | None = None) -> str:
 
 
 def spper(period: float) -> str:
-    """``SPPER period``: pulse period of every SPGU channel, 2E-8 to 10 s, 10 ns resolution, initial 1 us (PG PDF 512,
-    printed 4-194)."""
+    """``SPPER period``: pulse period of every SPGU channel, 20 ns to 10 s (PG PDF 512, printed 4-194)."""
     return f"SPPER {_num(_real(period, 2e-8, 10.0, 'SPPER period'))}"
 
 
 def sprm(mode: int, condition: float) -> str:
-    """``SPRM mode,condition``: output operation mode of every SPGU channel (PG PDF 512-513, printed 4-194 to 4-195):
-    1 = count (``condition`` pulses or ALWG sequences, 1 to 1,000,000), 2 = duration (``condition`` seconds, 1E-6 to
-    31,556,926). Mode 0 (free run until ``SPP``; the initial setting after ``*RST``, PDF 179) is never built."""
+    """``SPRM mode,condition``: output bounded by a count (1) or a duration (2) (PG PDF 512-513); the free-run mode
+    0 (initial after ``*RST``) is never built."""
     if _choice(mode, (SPRM_COUNT, SPRM_DURATION), "SPRM mode (free run 0 is never built)") == SPRM_COUNT:
         if isinstance(condition, bool) or not isinstance(condition, int) or not 1 <= condition <= SPRM_MAX_COUNT:
             raise ValueError(f"SPRM count must be an integer 1 to {SPRM_MAX_COUNT}, got {condition!r}")
@@ -182,23 +162,20 @@ def sprm(mode: int, condition: float) -> str:
 
 
 def ser(ch: int, load: float) -> str:
-    """``SER chnum,loadZ``: load impedance of an SPGU channel, 0.1 Ohm to 1 MOhm, initial 50 Ohm (PG PDF 507, printed
-    4-189); the output level is adjusted to it, so an open load sees ``|V| (SER + 50) / SER``."""
+    """``SER chnum,loadZ``: load impedance; an open load sees ``|V| (SER + 50) / SER`` (PG PDF 507, printed 4-189)."""
     low, high = SER_LOAD_OHM
     return f"SER {_channel(ch)},{_num(_real(load, low, high, 'SER load'))}"
 
 
 def spupd(chs: Sequence[int]) -> str:
-    """``SPUPD chnum[,chnum...]``: apply the setup of up to ten SPGU channels (PG PDF 515-516, printed 4-197 to
-    4-198): the channels output their base level (PG mode) or the waveform's initial level (ALWG) until ``SRP``."""
+    """``SPUPD chnum...``: apply the setup of up to ten channels, which hold their base or initial level until
+    ``SRP`` (PG PDF 515-516)."""
     return "SPUPD " + ",".join(str(ch) for ch in _channels(chs, limit=MAX_CHANNELS_MM, required=True))
 
 
 def odsw(ch: int, state: int, normal: int | None = None, delay: float | None = None,
          width: float | None = None) -> str:
-    """``ODSW chnum,state[,normal[,delay,width]]``: pulse switch of an SPGU channel (PG PDF 478-479, printed 4-160 to
-    4-161): state 0 disabled (initial) or 1 enabled; normal 0 normally open (initial) or 1 normally closed; PG mode
-    only: delay 0 to period - 100 ns and width 100 ns to period - delay (10 ns resolution), given together."""
+    """``ODSW chnum,state[,normal[,delay,width]]``: pulse switch of an SPGU channel (PG PDF 478-479, printed 4-160)."""
     parts = [str(_channel(ch)), str(_choice(state, (0, 1), "ODSW state"))]
     if normal is None:
         if delay is not None or width is not None:
@@ -213,18 +190,13 @@ def odsw(ch: int, state: int, normal: int | None = None, delay: float | None = N
 
 
 def stgp(ch: int, state: int) -> str:
-    """``STGP chnum,state``: trigger output of the SPGU module that holds the channel (PG PDF 523-524, printed 4-205
-    to 4-206): 0 off (initial), 1 with every pulse (PG) or sequence start (ALWG), 2 at ALWG pattern changes, 3 at
-    every ALWG pattern start."""
+    """``STGP chnum,state``: trigger output of the channel's SPGU module, 0 off to 3 (PG PDF 523-524)."""
     return f"STGP {_channel(ch)},{_choice(state, (0, 1, 2, 3), 'STGP state')}"
 
 
 def alw(ch: int, patterns: Sequence[AlwgPattern]) -> tuple[str, bytes]:
-    """``ALW chnum,length`` + the pattern data block of one SPGU channel (PG PDF 361-362, printed 4-43 to 4-44; data
-    format PDF 150, printed 2-62, Table 2-4): header (module type 0, revision 0, number of patterns, 16 zero bytes),
-    then per pattern the number of vectors (2 bytes) and the initial level (4 bytes), then 8 bytes per vector: level
-    (1 uV counts) and switch state (top bit, 1 = closed) with the incremental time (1 ns counts). 1 to 512 patterns,
-    at most ``1024 - patterns`` vectors in total. ALWG mode only (``SIM 1``). Returns ``(header, block)``."""
+    """``ALW chnum,length`` + one channel's ALWG pattern data block, ALWG mode only (PG PDF 361-362; format PDF 150,
+    Table 2-4); 1 to 512 patterns, at most ``1024 - patterns`` vectors."""
     count = len(patterns)
     if not 1 <= count <= ALWG_MAX_PATTERNS:
         raise ValueError(f"ALW: 1 to {ALWG_MAX_PATTERNS} patterns, got {count}")
@@ -244,10 +216,8 @@ def alw(ch: int, patterns: Sequence[AlwgPattern]) -> tuple[str, bytes]:
 
 
 def als(cycles: Sequence[tuple[int, int]]) -> tuple[str, bytes]:
-    """``ALS length`` + the ALWG sequence data block shared by every SPGU channel (PG PDF 360-361, printed 4-42 to
-    4-43; data format PDF 151, printed 2-63, Table 2-5): header (module type 0, revision 0, number of pattern cycles,
-    16 zero bytes), then per cycle the pattern number (2 bytes, 1-based) and the repeat count (4 bytes, 1 to
-    1,048,576). 1 to 512 cycles. ALWG mode only (``SIM 1``). Returns ``(header, block)``."""
+    """``ALS length`` + the ALWG sequence data block of every channel, (pattern number, repeat count) cycles
+    (PG PDF 360-361; format PDF 151, Table 2-5)."""
     if not 1 <= len(cycles) <= ALWG_MAX_PATTERNS:
         raise ValueError(f"ALS: 1 to {ALWG_MAX_PATTERNS} pattern cycles, got {len(cycles)}")
     chunks = [struct.pack(">BBH16x", 0, 0, len(cycles))]

@@ -1,4 +1,4 @@
-"""Gate-oxide / MIM dielectric with leakage and breakdown (``dielectric``, blueprint 4.2).
+"""Gate-oxide / MIM dielectric with leakage and breakdown (``dielectric``).
 
 Pre-breakdown leakage is Fowler-Nordheim tunnelling ``J = A·E²·exp(-B/E)`` (Lenzlinger & Snow, J. Appl. Phys. 40,
 278, 1969) plus an ohmic part and stress-induced leakage (SILC) growing with the accumulated damage. Breakdown is

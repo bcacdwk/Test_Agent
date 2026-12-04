@@ -1,40 +1,10 @@
-"""WGFMU engine of the simulator (blueprint v2 4.2 "WGFMU engine"): compiled channel programs, piecewise-linear
-output, measurement-point layout and the evaluation of measured values on the shared circuit.
+"""WGFMU engine of the simulator: compiled channel programs, piecewise-linear output, measurement-point layout and
+the evaluation of measured values on the shared circuit.
 
-``transport/sim/wgfmu.py`` (``SimWgfmu``, the library facade) owns the library state and the run; this module holds
-the arithmetic it needs and the circuit wrapper the whole instrument uses:
-
-- Time is counted in **ticks** of 10 ns (the WGFMU grid, WG p82 (4-12)): pattern vectors, event times, intervals and
-  averaging times are integers, so event timing is exact on the grid. Raw averaging samples lie every 5 ns
-  (half a tick; WG p126 (4-56)).
-- ``ChannelProgram``: one channel's sequence compiled at ``execute``: entries ``(pattern, count)`` back to back,
-  repeats without delay and 50 ns between different entries, 10 ns at the last voltage then 40 ns at the next initial
-  voltage (WG p80 (4-10)); after the last entry the channel keeps its last voltage. ``levels_at`` evaluates the output
-  at any times without expanding repeats (counts reach 2^40).
-- Measurement points: every repeat of every measurement event of every entry, in time order. A point starting at
-  ``s`` with averaging ``a`` averages ``[s, s + a]`` and reports the time ``s + a/2`` (WG p126 (4-56)); without
-  averaging it reports ``s``. RAW events return ``1 + int(a / 5 ns)`` values per point at ``s + k 5 ns`` (WG p145
-  (4-75) Table 4-14). A point is complete at ``s + a`` (``s + 10 ns`` without averaging, WG p125 (4-55)); data values
-  are indexed in that order (``value index``).
-- ``Evaluator``: measured values, computed lazily in time order up to the instrument clock. Static circuits are
-  evaluated at the point times (one circuit solve per distinct set of channel levels); circuits with time-dependent
-  devices (``DynamicDevice``: FeCap/FeFET polarization, traps, ageing) are stepped with ``Circuit.advance`` over every
-  waveform vertex and every averaging window, so displacement currents (``I = A dP/dt + C dV/dt``) and kinetics
-  appear in the data; constant-level stretches are stepped in blocks (``DYNAMIC_STEP_BUDGET``); an entry repeated
-  many times without measurement points (bipolar cycling) is stepped in aggregated chunks with the device models'
-  bulk-cycle hook (``wgfmu_bulk.py``, WP10.6). Current readings
-  saturate at +-full scale of the range active at the point (range events), the WGFMU's "no compliance, covers the
-  full scale" behaviour (WG p16 (1-4)); voltage readings at +-the voltage range. Saturation acts on each 5 ns sample
-  before the averaging: a point whose window holds a sample beyond full scale (its noise-free extreme over the
-  window, at the window's ends and every waveform vertex inside it, plus the expected extreme of its samples' white
-  noise, sigma x sqrt(2 ln n)) reads the full scale of that side, so the kinds flag it ``V`` like a fully saturated
-  one (simulator convention: what a real WGFMU returns then is open, TODO(verify)[L8.A12]). PG mode divides the
-  output by its 50 Ohm and the load (WG p139 (4-69)). Noise: white noise of rms ``noise.floor_a["WGFMU"]`` per 5 ns
-  sample on the 10 mA range (scaled by the range's full scale) plus ``noise.rel`` x |I|, averaged as 1/sqrt(n) over
-  the n samples of a point; attached ``noise`` devices (1/f, RTN) per event run (simulator conventions).
-- ``DrivenCircuit``: the instrument's circuit; every evaluation (also the SMU's) sees the DUT terminals the WGFMU
-  channels drive through their RSUs and, while an RSU is on its SMU path, the SMU cabled to its "From SMU" input
-  (``SimScenario.rsu_smu``).
+``SimWgfmu`` (``transport/sim/wgfmu.py``) owns the library state and the run; this module holds the arithmetic it
+needs and the circuit wrapper the whole instrument uses (``DrivenCircuit``). Time is counted in ticks of 10 ns (the
+WGFMU grid, WG p82 (4-12)): pattern vectors, event times, intervals and averaging times are integers, so event timing
+is exact on the grid. Raw averaging samples lie every 5 ns (half a tick; WG p126 (4-56)).
 """
 
 from __future__ import annotations
@@ -228,7 +198,18 @@ class Entry:
 
 @dataclass
 class ChannelProgram:
-    """One channel's compiled sequence and measurement setup (applied settings at ``execute``)."""
+    """One channel's compiled sequence and measurement setup (applied settings at ``execute``).
+
+    Entries ``(pattern, count)`` run back to back: repeats without delay, 50 ns between different entries (10 ns at the
+    last voltage, then 40 ns at the next initial voltage; WG p80 (4-10)); after the last entry the channel keeps its
+    last voltage. ``levels_at`` evaluates the output at any times without expanding repeats (counts reach 2^40).
+
+    Measurement points: every repeat of every measurement event of every entry, in time order; data values are indexed
+    in that order (``value index``). A point starting at ``s`` with averaging ``a`` averages ``[s, s + a]`` and reports
+    the time ``s + a/2`` (``s`` without averaging; WG p126 (4-56)). RAW events return ``1 + int(a / 5 ns)`` values per
+    point at ``s + k 5 ns`` (WG p145 (4-75) Table 4-14). A point is complete at ``s + a`` (``s + 10 ns`` without
+    averaging, WG p125 (4-55)).
+    """
 
     ch: int
     mode: str
@@ -434,9 +415,10 @@ canonical SMU channel whose output reaches the DUT through that channel's RSU.""
 
 
 class DrivenCircuit(Circuit):
-    """The instrument's circuit: every evaluation also sees what the WGFMU channels drive (see the module
-    docstring). Levels passed explicitly win over driven ones; currents are returned for the passed channels, an SMU
-    reaching the DUT through an RSU including the current of the terminals behind it."""
+    """The instrument's circuit: every evaluation (also the SMU's) sees the DUT terminals the WGFMU channels drive
+    through their RSUs and, while an RSU is on its SMU path, the SMU cabled to its "From SMU" input
+    (``SimScenario.rsu_smu``). Levels passed explicitly win over driven ones; currents are returned for the passed
+    channels, an SMU reaching the DUT through an RSU including the current of the terminals behind it."""
 
     def __init__(self, scenario: object, drive: Drive | None = None) -> None:
         super().__init__(scenario)  # type: ignore[arg-type]
@@ -502,11 +484,27 @@ class NoiseSpec:
 
 
 class Evaluator:
-    """Measured values of one run, computed in time order (see the module docstring).
+    """Measured values of one run, computed lazily in time order up to the instrument clock.
 
     ``programs``: the channels of the run; ``fixed``: canonical channel -> level of everything else that drives the
-    DUT during the run (SMU outputs, DC-mode WGFMU channels); ``pg``: run channels in PG mode; ``rngs``: one noise
-    generator per measured channel.
+    DUT during the run (SMU outputs, DC-mode WGFMU channels); ``rngs``: one noise generator per measured channel.
+
+    - Static circuits are solved at the point times (once per distinct set of channel levels). Circuits with
+      time-dependent devices (``DynamicDevice``: FeCap/FeFET polarization, traps, ageing) are stepped with
+      ``Circuit.advance`` over every waveform vertex and averaging window, so displacement currents
+      (``I = A dP/dt + C dV/dt``) and kinetics appear in the data; constant-level stretches are stepped in blocks
+      (``DYNAMIC_STEP_BUDGET``), an entry repeated many times without points (bipolar cycling) in aggregated chunks
+      with the device models' bulk-cycle hook (``wgfmu_bulk.py``).
+    - Current readings saturate at +-full scale of the range active at the point (range events), the WGFMU's "no
+      compliance, covers the full scale" behaviour (WG p16 (1-4)); voltage readings at +-the voltage range.
+      Saturation acts on each 5 ns sample before the averaging: a point whose window holds a sample beyond full scale
+      (its noise-free extreme over the window plus the expected extreme of its samples' white noise,
+      sigma x sqrt(2 ln n)) reads the full scale of that side, so the kinds flag it ``V`` like a fully saturated one
+      (simulator convention: what a real WGFMU returns then is open, TODO(verify)[L8.A12]). PG mode divides the
+      output by its 50 Ohm and the load (WG p139 (4-69)).
+    - Noise: white noise of rms ``noise.floor_a["WGFMU"]`` per 5 ns sample on the 10 mA range (scaled by the range's
+      full scale) plus ``noise.rel`` x |I|, averaged as 1/sqrt(n) over the n samples of a point; attached ``noise``
+      devices (1/f, RTN) per event run (simulator conventions).
     """
 
     def __init__(self, circuit: DrivenCircuit, programs: Mapping[int, ChannelProgram], fixed: Mapping[int, float],
@@ -661,7 +659,7 @@ class Evaluator:
     def _clipped(self, ch: int, canon: int, prog: ChannelProgram, block: PointBlock, offset: np.ndarray,
                  current: bool) -> np.ndarray:
         """Per point: +1 (-1) when a 5 ns sample of its averaging window lies beyond the + (-) full scale, else 0 (a
-        point without averaging is one sample, which ``_finish`` clips itself); see the module docstring."""
+        point without averaging is one sample, which ``_finish`` clips itself); see the class docstring."""
         side = np.zeros(len(block), dtype=np.int8)
         wide = block.avg > 0
         if not np.any(wide):

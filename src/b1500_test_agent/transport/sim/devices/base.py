@@ -1,15 +1,10 @@
-"""Shared pieces of the simulator device models: the ``Device``/``StatefulDevice``/``DynamicDevice``/
-``SweepStressDevice``/``AcDevice``/``PumpedDevice`` protocols, voltage, drive and state types, physical constants and
-numerically safe helpers (blueprint 4.1, 4.2).
+"""Shared pieces of the simulator device models: the device protocols, voltage, drive and state types, physical
+constants and numerically safe helpers.
 
-Sign convention: currents flow from the instrument into the device terminal (an SMU forcing +V into a resistor
-to ground measures a positive current). A terminal voltage of ``None`` is floating.
-
-Time (v2): ``commit(v)`` applies a voltage set quasi-statically (a DC level held long against every switching or
-settling time, but no time passes for ageing); ``advance(dt, v)`` holds ``v`` for ``dt`` seconds of virtual time, so
-time-dependent physics (traps, polarization kinetics, self-heating, breakdown, ageing) evolves, and returns the
-terminal currents at the end of the interval plus the mean displacement current over it (the change of stored
-charge since the previously applied voltages, divided by ``dt``; none for ``dt = 0``).
+Sign convention: currents flow from the instrument into the device terminal (an SMU forcing +V into a resistor to
+ground measures a positive current). A terminal voltage of ``None`` is floating. ``commit(v)`` applies a voltage set
+quasi-statically; ``advance(dt, v)`` holds it for ``dt`` seconds of virtual time, so time-dependent physics (traps,
+polarization kinetics, self-heating, breakdown, ageing) evolves.
 """
 
 from __future__ import annotations
@@ -67,7 +62,8 @@ class StatefulDevice(Protocol):
     def terminal_currents(self, v: Voltages) -> dict[str, float]: ...
 
     def commit(self, v: Voltages) -> None:
-        """Update the internal state for the voltages ``v`` that were actually applied."""
+        """Update the internal state for the voltages ``v`` that were actually applied, quasi-statically (a DC level
+        held long against every switching or settling time; no time passes for ageing)."""
         ...
 
     def export_state(self) -> DeviceState:
@@ -81,19 +77,20 @@ class StatefulDevice(Protocol):
 
 @runtime_checkable
 class DynamicDevice(Protocol):
-    """A device with time-dependent physics (v2): ``advance`` holds a voltage set for ``dt`` seconds."""
+    """A device with time-dependent physics: ``advance`` holds a voltage set for ``dt`` seconds."""
 
     name: str
 
     def advance(self, dt: float, v: Voltages) -> dict[str, float]:
         """Hold ``v`` for ``dt`` seconds (``dt`` ≥ 0) and return the terminal currents at the end of the interval plus
-        the mean displacement current over it."""
+        the mean displacement current over it (the change of stored charge since the previously applied voltages,
+        divided by ``dt``; none for ``dt = 0``)."""
         ...
 
 
 @runtime_checkable
 class SweepStressDevice(Protocol):
-    """A device that a DC measurement step ages (``MosfetDynamicsParams.sweep_stress``, v2.1): ``sweep_stress``
+    """A device that a DC measurement step ages (``MosfetDynamicsParams.sweep_stress``): ``sweep_stress``
     holds the step's applied voltages ``v`` for its duration ``dt`` for the ageing physics only (the reading of the
     step stays quasi-static: no displacement current, no thermal transient)."""
 
@@ -106,7 +103,7 @@ class SweepStressDevice(Protocol):
 
 @runtime_checkable
 class AcDevice(Protocol):
-    """A two-terminal device with a small-signal admittance (CMU measurements; v2)."""
+    """A two-terminal device with a small-signal admittance (CMU measurements)."""
 
     name: str
     terminals: tuple[str, str]
@@ -123,7 +120,7 @@ class AcDevice(Protocol):
 
 @dataclass(frozen=True)
 class PeriodicDrive:
-    """A periodic trapezoid on one terminal (an HV-SPGU pulse train, WP9.3): the levels it alternates between at the
+    """A periodic trapezoid on one terminal (an HV-SPGU pulse train): the levels it alternates between at the
     terminal (V), its frequency and the transition times of its rising and falling edges (s)."""
 
     low_v: float
@@ -135,7 +132,7 @@ class PeriodicDrive:
 
 @runtime_checkable
 class PumpedDevice(Protocol):
-    """A device that carries a DC current only while a terminal is driven periodically (charge pumping, WP9.3)."""
+    """A device that carries a DC current only while a terminal is driven periodically (charge pumping)."""
 
     name: str
 

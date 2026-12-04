@@ -1,21 +1,13 @@
-"""CMU measurement-path parasitics (``fixture``) and impedance compensation (blueprint 4.2 ``fixture`` + ``capacitor``).
+"""CMU measurement-path parasitics (``fixture``) and impedance compensation.
 
 The fixture sits between the CMU and the DUT: an open admittance ``Yo`` (stray capacitance ∥ insulation leakage)
 across the DUT and a short impedance ``Zs`` (contact resistance + lead inductance) in series, so the CMU reads
 ``Zm = Zs + 1/(Yo + 1/Zdut)``, rotated by a cable phase error until phase compensation (``ADJ``) has run. The
 instrument removes the parasitics only with the matching correction data (Keysight Impedance Measurement Handbook,
 6th ed., section 4 "compensation"): open removes ``Yo``, short removes ``Zs``, load (with open and short) removes any
-bilinear residual including the phase error.
-
-Hooks for the CMU unit (WP8.1/8.2; the unit owns the correction state: which standards were acquired, with which
-phase state, and whether each correction is on):
-
-- ``measured(z_dut, f, phase_adjusted=...)``: the uncorrected reading of a DUT impedance (``None`` = nothing
-  connected, the open standard);
-- ``standard(kind, f, phase_adjusted=..., z_load=...)``: the reading while acquiring an open, short or load standard;
-- ``compensate(z_meas, z_open=..., z_short=..., load=...)``: the correction the instrument applies with the stored
-  standards (each one optional);
-- ``phase_error(f)``.
+bilinear residual including the phase error. The CMU unit owns the correction state (which standards were acquired,
+with which phase state, whether each correction is on) and calls ``measured``, ``standard``, ``compensate`` and
+``phase_error``.
 """
 
 from __future__ import annotations

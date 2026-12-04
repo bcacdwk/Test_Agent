@@ -1,14 +1,12 @@
-"""Setup checks of the simulated WGFMU and the RSU drive (blueprint v2 4.2; used by ``transport/sim/wgfmu.py``).
+"""Setup checks of the simulated WGFMU and the RSU drive (used by ``transport/sim/wgfmu.py``).
 
 The library checks parameters twice (WG p147 (4-77) "WGFMU Setup Functions"): lowest limits when a setup function is
-called (``SimWgfmu`` itself, error ``-1``), highest limits when the setup is applied by ``update``/``execute``. The
-latter are the firmware errors of WG p152-155 (4-82 to 4-85). ``FIRMWARE_CODES`` is the table of every firmware code
-the simulated library raises by its own checks, with the condition (the simulator's reading of the messages,
-TODO(verify)[L8.A10, L8.A11]): the setup codes checked at ``update``/``execute`` here, the run-time codes raised by
-the next call that observes the run (3051 and 3052 decided here, 3050 by ``SimWgfmu`` from the values not yet read),
-3201 at ``execute`` and 3301 at ``dc_force_voltage`` (``SimWgfmu``). Any other code comes only from the
-``wgfmu_error`` fault. ``tests/sim/test_wgfmu_rule_parity.py`` gives each code a case against rule R-WG-02 or a
-named exemption, and fails on a code the simulator raises outside the table.
+called (``SimWgfmu`` itself, error ``-1``), highest limits when ``update``/``execute`` applies the setup: the firmware
+errors of WG p152-155 (4-82 to 4-85). ``FIRMWARE_CODES`` lists every firmware code the simulated library raises by
+its own checks, with the condition (the simulator's reading of the messages, TODO(verify)[L8.A10, L8.A11]). The
+run-time codes reach the next call that observes the run (3051 and 3052 decided here, 3050 by ``SimWgfmu``); 3201 and
+3301 come from ``SimWgfmu``, any other code only from the ``wgfmu_error`` fault. ``tests/sim/test_wgfmu_rule_parity.py``
+pairs each code with rule R-WG-02 or a named exemption.
 """
 
 from __future__ import annotations
@@ -49,7 +47,7 @@ FIRMWARE_CODES: Final[dict[int, str]] = {
     3315: "an averaging time above 20.971512 ms (WG p126 (4-56))",
     3316: "an averaging time above the sampling interval (WG p154 (4-84) 3316)",
 }
-"""Firmware code -> the condition under which the simulated library raises it (module docstring)."""
+"""Firmware code -> the condition under which the simulated library raises it."""
 
 Problem = tuple[int, str]
 """A failed check: firmware code and detail."""
@@ -75,7 +73,7 @@ def setup_problem(ch: int, setup: Mapping[str, object]) -> Problem | None:
 
 def sequence_problem(ch: int, hw: WgfmuChannelState, sequence: Sequence[tuple[str, int]],
                      patterns: Mapping[str, PatternSpec]) -> Problem | None:
-    """The first highest-limit problem of one ALWG channel's sequence (table in the module docstring)."""
+    """The first highest-limit problem of one ALWG channel's sequence (``FIRMWARE_CODES``)."""
     if len(sequence) > LIMITS["max_sequences"]:
         return 3305, f"channel {ch}: {len(sequence)} sequences (at most {LIMITS['max_sequences']:g})"
     for name, count in sequence:
@@ -124,7 +122,7 @@ def _pattern_problem(where: str, spec: PatternSpec, hw: WgfmuChannelState,
 
 
 def runtime_error(ch: int, prog: ChannelProgram) -> tuple[int, int, float, str] | None:
-    """The first run-time error of a channel program: 3051 or 3052 (module docstring); returns the code, the points
+    """The first run-time error of a channel program: 3051 or 3052 (``FIRMWARE_CODES``); returns the code, the points
     completed before it, its run tick and the detail."""
     spacing_avg = to_ticks(LIMITS["averaging_event_spacing_s"])
     spacing_rng = to_ticks(LIMITS["range_event_spacing_s"])

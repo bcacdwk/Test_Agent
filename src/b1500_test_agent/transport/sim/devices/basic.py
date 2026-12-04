@@ -1,5 +1,5 @@
-"""Basic device models (blueprint 4.2): ``open`` (probe not landed), ``resistor``/``short``, ``diode`` and the
-``capacitor`` reference standard (v2)."""
+"""Basic device models: ``open`` (probe not landed), ``resistor``/``short``, ``diode`` and the ``capacitor``
+reference standard."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ class CapacitorDevice:
     DC current ``(V_a - V_b)/(esr + 1/g_s)`` (zero without ``g_s``); ``advance`` adds the displacement current
     ``c_f·ΔV/dt`` of the voltage change since the last applied voltage (the persisted state ``v``; the ESR time
     constant is neglected). Small signal: ``Y = 1/(esr + 1/(g_s + jω·c_f))``, the truth a corrected CMU
-    measurement must reproduce (blueprint 4.2 ``fixture`` + ``capacitor``). A floating terminal keeps the charge.
+    measurement through a ``fixture`` must reproduce. A floating terminal keeps the charge.
     """
 
     terminals = ("a", "b")

@@ -1,18 +1,14 @@
-"""Attachable current noise (``noise``, blueprint 4.2): white (per-range rms), 1/f^γ and random telegraph noise.
+"""Attachable current noise (``noise``): white (per-range rms), 1/f^γ and random telegraph noise.
 
 A ``noise`` entry of a scenario attaches to one terminal of another device; sampling units (SMU sampling, WGFMU
-events) ask the circuit for the sources on a channel (``Circuit.noise_on``) and draw a current series with
-``NoiseSource.sample``. The series is deterministic: its generator is seeded from ``(seed, device name, call
-counter)``, and the call counter and the trap occupancy are persisted with the simulator state, so consecutive
-acquisitions continue the telegraph signal across transactions and processes.
-
-- White noise: Gaussian, rms ``white_frac`` × the measurement range given by the caller (per-range rms).
-- 1/f^γ: Gaussian white noise shaped in the frequency domain so that the one-sided PSD is
-  ``flicker_k·I²/f^γ`` (Hooge form; Timmer & König, Astron. Astrophys. 300, 707, 1995, without the random amplitude
-  draw); each acquisition is an independent realisation (no correlation below ``1/(n·dt)``).
-- RTN: a two-state Markov trap with exponential dwell times (mean ``τc`` empty → captured, ``τe`` captured →
-  empty), sampled exactly at the sample instants; the current drops by ``ΔI/I·I`` while the trap is occupied
-  (Kirton & Uren, Adv. Phys. 38, 367, 1989). PSD: Lorentzian ``4ΔI²/((τc + τe)((1/τc + 1/τe)² + (2πf)²))``.
+events) ask the circuit for its sources on a channel (``Circuit.noise_on``) and draw a series with
+``NoiseSource.sample``. The series is deterministic (seeded from ``(seed, device name, call counter)``; the counter and
+the trap occupancy persist with the simulator state), so consecutive acquisitions continue the telegraph signal across
+transactions and processes. White noise: Gaussian, rms ``white_frac`` × the caller's measurement range. 1/f^γ: white
+noise shaped to the one-sided PSD ``flicker_k·I²/f^γ`` (Hooge form; Timmer & König, Astron. Astrophys. 300, 707,
+1995, without the random amplitude draw), independent per acquisition (no correlation below ``1/(n·dt)``). RTN: a
+two-state Markov trap with exponential dwell times (mean ``τc`` empty → captured, ``τe`` captured → empty), sampled
+exactly; the current drops by ``ΔI/I·I`` while occupied (Kirton & Uren, Adv. Phys. 38, 367, 1989; Lorentzian PSD).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-"""Ferroelectric device models (blueprint 4.2): ``fefet`` (EKV MOSFET with a hysteretic, persisted polarization; v2
-adds NLS pulse switching, retention and wake-up/fatigue) and ``fecap`` (ferroelectric capacitor, Preisach-lite
-polarization plus a linear dielectric)."""
+"""Ferroelectric device models: ``fefet`` (EKV MOSFET with a hysteretic, persisted polarization, NLS pulse switching,
+retention and wake-up/fatigue) and ``fecap`` (ferroelectric capacitor, Preisach-lite polarization plus a linear
+dielectric)."""
 
 from __future__ import annotations
 
@@ -79,12 +79,12 @@ class FefetDevice(_Endurance, MosfetEkv):
     leaves ``P`` unchanged. The currents of a trial voltage set use the polarization that voltage would leave
     behind (the step's gate voltage acts before the measurement), without committing it.
 
-    v2 (``FerroKineticsParams``): ``commit`` stays the quasi-static (DC) application above; ``advance(dt, v)`` moves
+    Kinetics (``FerroKineticsParams``): ``commit`` is the quasi-static (DC) application above; ``advance(dt, v)`` moves
     ``P`` towards that DC target with nucleation-limited switching, the switched fraction after a pulse of width
     ``w`` being ``1 - exp(-(w/τ(V))^beta_sw)``, ``τ(V) = tau0_s·exp((va_v/|V|)^alpha)`` (effective time from the
     opposite saturation, so a pulse from the saturated state is exact). Between switching events ``P`` relaxes as
     ``P_w·(1 - retention_rate·log10(1 + t/retention_t0_s))``. Wake-up/fatigue scale both branches by ``s(N)``.
-    State keys: ``p``; ``p_w``, ``t_ret`` with retention; ``cycles`` with wake-up/fatigue (v1 files hold ``p`` only).
+    State keys: ``p``; ``p_w``, ``t_ret`` with retention; ``cycles`` with wake-up/fatigue.
     """
 
     def __init__(self, name: str, params: FefetParams) -> None:
@@ -302,7 +302,7 @@ class FefetDevice(_Endurance, MosfetEkv):
 
 
 class FecapDevice(_Endurance):
-    """``fecap``: ferroelectric capacitor of ``FecapParams`` between ``top`` and ``bottom`` (blueprint 4.2).
+    """``fecap``: ferroelectric capacitor of ``FecapParams`` between ``top`` and ``bottom``.
 
     Preisach-lite polarization: the Preisach model restricted to hysterons on the line ``α - β = 2Ec`` with the
     density of Miller's tanh branches, i.e. a play operator between ``s·P+(V)`` and ``s·P-(V)`` (minor loops are

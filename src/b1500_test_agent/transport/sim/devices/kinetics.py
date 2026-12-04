@@ -1,4 +1,4 @@
-"""Time laws and hysteresis operators shared by the stateful device models (blueprint 4.2).
+"""Time laws and hysteresis operators shared by the stateful device models.
 
 Every law advances a state variable by a time step ``dt`` from its present value using the *effective time*: the
 time the law would have needed to reach that value under the present stress. Constant stress therefore reproduces

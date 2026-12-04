@@ -1,27 +1,6 @@
 """The simulator circuit: device objects of a scenario (``build_device``) and the wiring that connects their
-terminals to channels, MFCMU sides (``"7H"``/``"7L"``, WP8.1), 16440A selector outputs (``"SELPORT0"``, WP9.2) or the
-GNDU (``Circuit``), blueprint 4.2.
-
-Selector outputs are routed nodes: ``Circuit.router`` (set by the instrument) returns, for every cabled selector
-output, the node its present ``ERSSP`` state connects (the SMU or SPGU channel on that input) or ``None`` (open,
-PGU open, an uncabled input, a relay still settling). Every evaluation resolves a terminal wired to a selector output
-through it, so the terminal sees that channel's level and its current counts as that channel's, or it floats.
-
-GNDU accounting (WP8.5): every evaluation sums the currents of the terminals that reach the GNDU into
-``last_ground_a`` (signed, into the terminals); ``advance`` (always an applied state) and ``note_applied`` (called by
-the instrument after the final solve of an applied state) keep the largest magnitude in ``ground_peak_a``. The GNDU
-sinks up to ``GNDU_MAX_A`` (UG p58 (2-18)); rule R-GNDU-01 bounds the plan before a run.
-
-Terminal accounting, the same way: ``note_applied`` also keeps every wired device terminal's largest |V| and |I|
-(``terminal_peaks``) and the largest |V| between two terminals of one device (``pair_peaks``) of an applied state;
-``note_levels`` adds an applied state evaluated without currents (an MFCMU step: its AC peak rides on the High side's
-DC level). These are what the DUT saw, from the physical wiring alone, so tests compare them with the DUT profile the
-plan was checked against (rule R-DUT-01). A largest value is the same however often a value is seen, so the levels of
-an applied state (each terminal's |V| and each pair's |V(a) - V(b)|) are kept in full only the first time a device
-sees that level set; a repeat (the same levels, no AC peak) can raise only a current peak, and only those are
-compared. A long pulse train (hundreds of thousands of SPGU steps over a few level sets) then costs a few comparisons
-per step, not the pair work and the key strings of every step. Both peak tables are read-only views, replaced only as
-a whole (the simulator state import), which forgets the level sets kept so far."""
+terminals to channels, MFCMU sides (``"7H"``/``"7L"``), 16440A selector outputs (``"SELPORT0"``) or the GNDU
+(``Circuit``)."""
 
 from __future__ import annotations
 
@@ -71,13 +50,13 @@ Node = int | str
 """A circuit node with a forced level: a canonical channel number or an MFCMU side target (``"7H"``, ``"7L"``)."""
 
 Router = Callable[[], Mapping[str, "Node | None"]]
+"""Selector output (``"SELPORT0"``) -> the node it connects now, ``None`` = open (``Circuit.router``)."""
 
 GNDU_MAX_A = 4.2
 """The GNDU sinks up to 4.2 A (UG p58 (2-18) "4.2 A"; ``driver/modules.py`` GNDU row)."""
-"""Selector output (``"SELPORT0"``) -> the node it connects now, ``None`` = open (``Circuit.router``)."""
 
 _KEPT_LEVEL_SETS_MAX = 1024
-"""Most level sets a ``Circuit`` remembers as kept in full (module docstring); past that it forgets them all and keeps
+"""Most level sets a ``Circuit`` remembers as kept in full (class docstring); past that it forgets them all and keeps
 each again in full the next time it is applied (the same peaks, more work)."""
 
 KeptLevels = tuple[str, tuple[tuple[str, float | None], ...]]
@@ -131,9 +110,27 @@ class Circuit:
     Units evaluate it three ways: ``channel_currents`` (a quasi-static trial, state unchanged), ``commit`` (apply DC
     levels quasi-statically, followed by ``sweep_stress`` for the step's duration: ageing of the devices that opt in)
     and ``advance`` (hold levels for a time step: kinetics, self-heating, ageing, breakdown, displacement currents);
-    ``pumped_currents`` adds what a periodic drive pumps (charge pumping).
-    Small-signal models are reached through ``devices`` (``AcDevice``, ``Mosfet.gate_admittance``,
-    ``FixtureDevice``); attached noise through ``noise_on``.
+    ``pumped_currents`` adds what a periodic drive pumps (charge pumping). Small-signal models are reached through
+    ``devices`` (``AcDevice``, ``Mosfet.gate_admittance``, ``FixtureDevice``); attached noise through ``noise_on``.
+
+    Selector outputs are routed nodes: ``router`` (set by the instrument) returns, for every cabled selector output,
+    the node its present ``ERSSP`` state connects (the SMU or SPGU channel on that input) or ``None`` (open, PGU open,
+    an uncabled input, a relay still settling). A terminal wired to a selector output sees that node's level and its
+    current counts as that node's, or it floats.
+
+    GNDU accounting: every evaluation sums the currents of the terminals that reach the GNDU into ``last_ground_a``
+    (signed, into the terminals); ``advance`` (always an applied state) and ``note_applied`` (called by the instrument
+    after the final solve of an applied state) keep the largest magnitude in ``ground_peak_a``. The GNDU sinks up to
+    ``GNDU_MAX_A`` (UG p58 (2-18)); rule R-GNDU-01 bounds the plan before a run.
+
+    Terminal accounting: ``note_applied`` also keeps every wired terminal's largest |V| and |I| (``terminal_peaks``)
+    and the largest |V| between two terminals of one device (``pair_peaks``) of an applied state; ``note_levels`` adds
+    an applied state evaluated without currents (an MFCMU step: its AC peak rides on the High side's DC level). These
+    are what the DUT saw, from the physical wiring alone, so tests compare them with the DUT profile the plan was
+    checked against (rule R-DUT-01). A device's level set is kept in full only the first time it is applied; a repeat
+    (the same levels, no AC peak) can raise only a current peak, so a long SPGU pulse train over a few level sets
+    costs a few comparisons per step. Both peak tables are read-only views, replaced only as a whole (the simulator
+    state import), which forgets the level sets kept so far.
     """
 
     def __init__(self, scenario: SimScenario) -> None:
@@ -161,13 +158,13 @@ class Circuit:
         self.grounded = any(target == "GNDU" for terminals in self.wiring.values() for target in terminals.values())
         """True when some device terminal is wired to the GNDU."""
         self.last_ground_a = 0.0
-        """Current (A) into the GNDU-wired terminals at the last evaluation (module docstring)."""
+        """Current (A) into the GNDU-wired terminals at the last evaluation (class docstring)."""
         self.ground_peak_a = 0.0
         """Largest ``|last_ground_a|`` of an applied state (``advance``, ``note_applied``)."""
         self._terminal_peaks: dict[str, tuple[float, float]] = {}
         self._pair_peaks: dict[str, float] = {}
         self._kept: dict[KeptLevels, KeptKeys] = {}
-        """The level sets kept in full since the peak tables were last replaced (module docstring)."""
+        """The level sets kept in full since the peak tables were last replaced (class docstring)."""
         self._last: dict[str, tuple[dict[str, float | None], dict[str, float]]] = {}
         for name, source in self.noise.items():
             target = self.devices.get(source.params.attach)
@@ -184,7 +181,7 @@ class Circuit:
 
     @property
     def terminal_peaks(self) -> Mapping[str, tuple[float, float]]:
-        """``"<device>.<terminal>"`` -> (largest |V|, largest |I|) of an applied state (module docstring; read-only)."""
+        """``"<device>.<terminal>"`` -> (largest |V|, largest |I|) of an applied state (class docstring; read-only)."""
         return MappingProxyType(self._terminal_peaks)
 
     @terminal_peaks.setter
@@ -359,7 +356,7 @@ class Circuit:
 
     def pumped_currents(self, levels: Mapping[Node, float], drives: Mapping[Node, PeriodicDrive]) -> dict[Node, float]:
         """Time-averaged extra current (A) of each node in ``levels`` while the nodes in ``drives`` (an SPGU channel's
-        pulse train at the DUT, WP9.3) drive the terminals that reach them now (directly or through a selector):
+        pulse train at the DUT) drive the terminals that reach them now (directly or through a selector):
         every ``PumpedDevice`` (MOSFET charge pumping) with a driven terminal, its other terminals at ``levels``."""
         currents: dict[Node, float] = {}
         routes = self.routes()

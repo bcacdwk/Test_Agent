@@ -1,6 +1,6 @@
-"""MOSFET device models (blueprint 4.2): ``mosfet_ekv`` (EKV long-channel interpolation), ``mosfet_damaged``
-(gate-drain short, open drain or leaky gate) and the v2 ``mosfet`` (``mosfet_ekv`` + self-heating, BTI, HCI, IGZO
-bias-stress drift and gate capacitances for split C-V)."""
+"""MOSFET device models: ``mosfet_ekv`` (EKV long-channel interpolation), ``mosfet_damaged`` (gate-drain short, open
+drain or leaky gate) and ``mosfet`` (``mosfet_ekv`` + self-heating, BTI, HCI, IGZO bias-stress drift and gate
+capacitances for split C-V)."""
 
 from __future__ import annotations
 
@@ -59,8 +59,8 @@ class MosfetEkv:
       resistances), so a constant-current threshold moves by ``-dibl`` volts per volt of drain bias.
 
     A floating gate, drain or source switches the device off (all currents zero); a floating bulk follows the
-    source. ``vth`` arguments override ``vth0`` (terminal polarity); the FeFET uses that for its polarization, the v2
-    ``mosfet`` also overrides ``beta`` and ``U_T`` (temperature, degradation).
+    source. ``vth`` arguments override ``vth0`` (terminal polarity); the FeFET uses that for its polarization, the
+    ``mosfet`` model also overrides ``beta`` and ``U_T`` (temperature, degradation).
     """
 
     terminals = ("gate", "drain", "source", "bulk")
@@ -159,7 +159,7 @@ class DamagedMosfet(MosfetEkv):
 
 
 class Mosfet(MosfetEkv):
-    """``mosfet`` (v2): ``mosfet_ekv`` plus the dynamics of ``MosfetDynamicsParams`` (blueprint 4.2).
+    """``mosfet``: ``mosfet_ekv`` plus the dynamics of ``MosfetDynamicsParams``.
 
     Effective parameters at temperature rise ``ΔT`` (terminal polarity, ``s`` = +1 n / -1 p):
     ``Vth = vth0 + s·(ΔV_BTI + ΔV_IGZO) - s·vth_tc·ΔT``, ``β = beta·(1 - D_HCI)·(T/T0)^-mobility_t_exp``,
@@ -167,14 +167,14 @@ class Mosfet(MosfetEkv):
 
     - ``terminal_currents`` (DC trial) and ``commit`` are quasi-static: self-heating at its steady state
       ``ΔT = Rth·|Id·Vds|`` (solved self-consistently, Rth·P → Vth/mobility shift), no ageing; with
-      ``sweep_stress`` on, ``sweep_stress(dt, v)`` then ages the device for each DC step's duration (v2.1).
+      ``sweep_stress`` on, ``sweep_stress(dt, v)`` then ages the device for each DC step's duration.
     - ``advance(dt, v)`` ages the device under ``v`` (BTI power law with log recovery, HCI power law, IGZO stretched
       exponential; effective-time laws of ``kinetics``) and relaxes ``ΔT`` towards the new steady state with
       ``tau_th_s``; it returns the currents at the end of the interval (a pulse shorter than ``tau_th_s`` stays cold).
     - ``gate_admittance(v, f, low)``: split C-V from the 1-D MOS electrostatics of the gate stack (``moscap``) with the
       flatband voltage implied by ``vth0``; the channel responds as a distributed RC line driven from source and
       drain, overlaps ``cov_f_per_m·W`` per edge. Evaluated with the source at bulk potential (no body bias).
-    - ``pumped_currents(v, drives)`` (WP9.3): the charge-pumping current of a gate pulse train (``PeriodicDrive``),
+    - ``pumped_currents(v, drives)``: the charge-pumping current of a gate pulse train (``PeriodicDrive``),
       ``charge_pumping_truth`` its model value (see ``charge_pumping_current``).
 
     State (persisted): ``dt_k``, ``bti_dv``, ``bti_dv0``, ``bti_t_rec``, ``bti_recovering``, ``hci_d``, ``igzo_dv``,
@@ -309,7 +309,7 @@ class Mosfet(MosfetEkv):
 
     def sweep_stress(self, dt: float, v: Voltages) -> None:
         """A DC measurement step at ``v`` for ``dt`` seconds ages the device when ``sweep_stress`` is on (the
-        measurement as a bias stress, v2.1); the step's reading and the thermal state stay quasi-static."""
+        measurement as a bias stress); the step's reading and the thermal state stay quasi-static."""
         if self.params.sweep_stress and dt > 0.0:
             self._age(dt, *self._biases(v))
 
@@ -357,7 +357,7 @@ class Mosfet(MosfetEkv):
         """Small-signal admittance (S) from the gate to the terminals ``low`` (subset of source, drain, bulk) at the
         DC biases ``v`` (gate-bulk sets the electrostatics, the source/drain potential the channel resistance) and
         frequency ``f``. Every other connected terminal is AC-grounded; a source or drain whose voltage is ``None``
-        floats (an SMU with its output switch open, WP8.3): it carries no AC current, so the channel charge reaches
+        floats (an SMU with its output switch open): it carries no AC current, so the channel charge reaches
         only the connected end(s) (a uniform RC line open at the far end, ``Y = jωC·tanh(u)/u`` with
         ``u = sqrt(jωC/gds)``; both ends connected: each half of the line, ``u/2``), and its overlap capacitance
         sees no AC path (its junction to the bulk is neglected). A floating bulk sits at the source potential."""
@@ -522,7 +522,7 @@ class Mosfet(MosfetEkv):
                 "vth_v": self.params.vth0}
 
     def truth(self) -> dict[str, float]:
-        """Ageing and self-heating parameters the §4.2 fidelity targets are checked against."""
+        """Ageing and self-heating parameters the fidelity tests compare against."""
         p = self.params
         return {"vth0": p.vth0, "rth_k_per_w": p.rth_k_per_w, "tau_th_s": p.tau_th_s, "bti_a": p.bti_a,
                 "bti_gamma": p.bti_gamma, "bti_n": p.bti_n, "hci_b": p.hci_b, "hci_m": p.hci_m,

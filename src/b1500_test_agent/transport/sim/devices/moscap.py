@@ -1,25 +1,17 @@
-"""MOS capacitor (``moscap``) and the 1-D MOS electrostatics shared with the ``mosfet`` gate capacitances
-(blueprint 4.2).
+"""MOS capacitor (``moscap``) and the 1-D MOS electrostatics shared with the ``mosfet`` gate capacitances.
 
 Physics (Nicollian & Brews, *MOS Physics and Technology*, Wiley 1982, ch. 2, 5, 8; Sze & Ng, *Physics of Semiconductor
-Devices*, 3rd ed., ch. 4), in the p-substrate frame (an n substrate is mirrored: voltages, charges and potentials
-change sign, capacitances do not):
-
-- semiconductor charge from the exact 1-D Poisson solution, ``Qs(ψ) = -sgn(ψ)·√(2qNεsU_T)·F(ψ)`` with
-  ``F² = (e^-x + x - 1) + (ni/N)²(e^x - x - 1)``, ``x = ψ/U_T``; the majority (depletion/accumulation) part keeps the
-  first bracket, the minority (inversion) charge is the difference;
-- gate equation ``Vg = Vfb0 + ψ - (Qs + Qit + Qbt)/Cox`` with ``Vfb0 = φms - Qf/Cox``; interface traps with a U-shaped
-  ``Dit(E)`` around midgap (neutral level at midgap) give the DC stretch-out ``Qit`` and the small-signal continuum
-  admittance ``Gp/ω = qDit·ln(1 + ω²τ²)/(2ωτ)``, ``Cit = qDit·atan(ωτ)/(ωτ)`` with ``τ = 1/(σ·v_th·(ps + w·ns))``;
-  the traps exist only inside the band gap (``|E - Ei| <= Eg/2``, silicon 1.12 eV: beyond a band edge, e.g. in deep
-  depletion, ``Qit`` saturates and ``Dit`` is 0), and their exchange with the minority band responds only as far as
-  the minority carriers follow the signal (``w``: the inversion-charge weight below; 0 while the minority charge is
-  below equilibrium), so fast near-edge traps add no capacitance to an HF curve in inversion (Nicollian & Brews
-  ch. 5: the minority-carrier capture path is in series with the inversion layer's generation response);
-- the inversion charge follows the AC signal with weight ``1/(1 + (f/f_inv)²)`` (LF ↔ HF C-V) and forms with time
-  constant ``tau_inv_s`` (a stored minority charge below equilibrium = deep depletion; C-t recovery);
-- border traps (C-V hysteresis) are a play operator on the gate bias; series ``rs_ohm`` and oxide leakage
-  ``leak_s`` complete the admittance ``Y = 1/(Rs + 1/(A·Y_mos))``.
+Devices*, 3rd ed., ch. 4) in the p-substrate frame (an n substrate is mirrored: voltages, charges and potentials change
+sign, capacitances do not). The semiconductor charge is the exact 1-D Poisson solution
+``Qs(ψ) = -sgn(ψ)·√(2qNεsU_T)·F(ψ)``, ``F² = (e^-x + x - 1) + (ni/N)²(e^x - x - 1)``, ``x = ψ/U_T`` (the first
+bracket is the majority part, the difference the minority charge); the gate equation is
+``Vg = Vfb0 + ψ - (Qs + Qit + Qbt)/Cox`` with ``Vfb0 = φms - Qf/Cox``. Interface traps (U-shaped ``Dit(E)`` inside
+the band gap, neutral at midgap) give the DC stretch-out and the continuum admittance; their minority-band exchange
+follows the signal only as far as the minority carriers do, so fast near-edge traps add no capacitance to an HF curve
+in inversion (Nicollian & Brews ch. 5). The inversion charge follows the AC signal with weight ``1/(1 + (f/f_inv)²)``
+(LF ↔ HF C-V) and forms with time constant ``tau_inv_s`` (deep depletion, C-t recovery); border traps (C-V
+hysteresis) are a play operator on the gate bias; ``rs_ohm`` and the oxide leakage ``leak_s`` complete the admittance
+``Y = 1/(Rs + 1/(A·Y_mos))``.
 """
 
 from __future__ import annotations
@@ -229,7 +221,7 @@ class MosElectrostatics:
 
 
 class MoscapDevice:
-    """``moscap``: the MOS capacitor of ``MoscapParams`` between ``gate`` and ``bulk`` (blueprint 4.2).
+    """``moscap``: the MOS capacitor of ``MoscapParams`` between ``gate`` and ``bulk``.
 
     State (persisted): border-trap occupancy ``s_bt`` (0..1, ``Vfb`` shift ``s_bt·hysteresis_v``), stored minority
     charge ``q_inv`` (C/cm²), gate charge ``q_gate`` (C) and voltage ``v`` at the last application. ``commit`` sets the
@@ -445,7 +437,7 @@ class MoscapDevice:
         return 0.5 * (lo + hi)
 
     def truth(self) -> dict[str, float]:
-        """Values the §4.2 fidelity targets are checked against (current border-trap state)."""
+        """Values the fidelity tests compare against (current border-trap state)."""
         return {"cox_f": self.cox, "vfb_v": self.vfb(), "nsub_cm3": self.params.nsub_cm3, "phi_b_v": self.es.phi_b,
                 "c_fb_f": self.flatband_capacitance, "dit_mid_cm2_ev": self.params.dit_cm2_ev,
                 "hysteresis_v": self.params.hysteresis_v, "area_cm2": self.area}

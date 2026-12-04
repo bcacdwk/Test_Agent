@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
 POLL_QUANTUM_S = (0.001, 1.0)
 """Virtual time one status poll represents: 1 % of the run's total time, at least 1 ms, at most 1 s (a host polling
-about once a second, blueprint v2 2.5; simulator convention)."""
+about once a second; simulator convention)."""
 
 DC_MEASURE_S = 1e-3
 """Virtual duration of one DC spot measurement (simulator convention; same fact as ``catalog/kinds/wgfmu_waveform.py``

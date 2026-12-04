@@ -48,12 +48,10 @@ def on_grid(value: float, step: float) -> bool:
 
 
 def open_load_voltage(max_abs_set_v: float, *, load_ohm: float | None, source_ohm: float | None) -> float:
-    """|V| an open load sees for a set level of ``max_abs_set_v``.
-
-    ``source_ohm``: output resistance of a source whose level is adjusted to ``load_ohm`` (HV-SPGU: 50 Ohm; without
-    ``load_ohm`` the source's initial ``SER`` equals its output resistance, the 2x worst case). ``None`` for sources
-    whose set level is the open-load level (SMU pulse, WGFMU): the result is the set level.
-    """
+    """|V| an open load sees for a set level of ``max_abs_set_v``. ``source_ohm``: output resistance of a source
+    whose level is adjusted to ``load_ohm`` (HV-SPGU: 50 Ohm; without ``load_ohm`` the source's initial ``SER``
+    equals its output resistance, the 2x worst case). ``None`` for sources whose set level is the open-load level
+    (SMU pulse, WGFMU): the result is the set level."""
     level = abs(max_abs_set_v)
     if source_ohm is None:
         return level
@@ -72,15 +70,14 @@ def short_circuit_current(open_v: float, *, source_ohm: float, series_ohm: float
 class PulseTrain(StrictModel):
     """One nominal pulse train of a pulse role: what the kind programs and starts (``SPV``/``SPT``/``SPPER``/``SPRM``
     on the HV-SPGU, ``PT``/``PV`` on an SMU, a pattern on the WGFMU).
-
     ``base_v``/``peak_v``: set levels (V). ``width_s``/``period_s``: pulse width and period. ``lead_s``/``trail_s``:
-    transition times (``None`` = the module's initial value; SMU pulses have none). ``delay_s``: pulse delay within the
-    period. Exactly one of ``count`` (pulses per start) and ``duration_s`` (output time per start) bounds the train: a
-    free-running output cannot be expressed. ``repeat``: how many times the plan starts this train (cycles, grid
-    points). ``load_ohm``: the HV-SPGU ``SER`` load the output level is adjusted to (R-SPGU-01). ``levels``: the
-    pulse levels of a train that steps through several (an SMU pulsed sweep's first and last level, or its list of
-    levels, in order), of which ``peak_v`` is the one of largest magnitude; empty when the train has the one pulse
-    level ``peak_v`` (and then left out of the stored program).
+    transition times (``None`` = the module's initial value; SMU pulses have none). ``delay_s``: pulse delay within
+    the period. Exactly one of ``count`` (pulses per start) and ``duration_s`` (output time per start) bounds the
+    train: a free-running output cannot be expressed. ``repeat``: how many times the plan starts this train (cycles,
+    grid points). ``load_ohm``: the HV-SPGU ``SER`` load the output level is adjusted to (R-SPGU-01). ``levels``:
+    the pulse levels of a train that steps through several (an SMU pulsed sweep's first and last level, or its list
+    of levels, in order), of which ``peak_v`` is the one of largest magnitude; empty when the train has the one
+    pulse level ``peak_v`` (and then left out of the stored program).
     """
 
     base_v: float
@@ -166,15 +163,13 @@ class PulseTrain(StrictModel):
 
 def pulse_envelope(trains: Sequence[PulseTrain], *, source_ohm: float | None,
                    short_circuit_a: float | None = None) -> PulseEnvelope:
-    """The ``PulseEnvelope`` that admits every train of one channel (what a kind puts on the channel envelope).
+    """The ``PulseEnvelope`` that admits every train of one channel (what a kind puts on the channel envelope);
+    raises ``ValueError`` for an empty ``trains``.
 
     ``max_count`` and ``max_on_time_s`` bound one started train (``OutputGuard.check_pulse`` checks one train per
     call); the plan totals (``repeat``) are bounded by the plan rules. ``max_short_circuit_a`` is the DUT-independent
-    worst case ``V_open / source_ohm`` (a short at the output); without ``source_ohm`` it is ``short_circuit_a`` (or 0
-    for an SMU pulse, whose compliance bounds the current).
-
-    Raises:
-        ValueError: If ``trains`` is empty.
+    worst case ``V_open / source_ohm`` (a short at the output); without ``source_ohm`` it is ``short_circuit_a`` (or
+    0 for an SMU pulse, whose compliance bounds the current).
     """
     if not trains:
         raise ValueError("a pulse envelope needs at least one pulse train")
@@ -277,16 +272,14 @@ WaveformEvent = Annotated[MeasureEvent | RangeEvent, Field(discriminator="kind")
 
 class WaveformProgram(StrictModel):
     """One WGFMU waveform program: what ``WgfmuDriver.load`` sets up and ``run`` executes.
-
     ``builder``: the builder that produced it (``pulse_train``, ``dc_sample``, ``table`` ...; shown in the summary).
     ``channels``: setup per WGFMU channel. ``patterns``: by name. ``events``: measure and range events, each naming
     its pattern. ``sequences``: per channel, ``(pattern, count)`` in output order. ``dc``: per DC-mode channel, the
-    levels it forces one after the other with ``WGFMU_dcforceVoltage`` (WG p89 (4-19); builder ``dc_spot``):
-    every list has the same length (one DC step per index), a DC channel has a ``dc`` setup and no sequence (the
-    sequencer runs only Fast IV/PG channels). Every sequence channel has a setup, every sequence and event names an
-    existing pattern, a program has at least one pattern or DC channel; the limits (vectors, sequences, points, grid,
-    event rules, DC levels) are checked by R-WG-02, not here.
-    """
+    levels it forces one after the other with ``WGFMU_dcforceVoltage`` (WG p89 (4-19); builder ``dc_spot``): every
+    list has the same length (one DC step per index), a DC channel has a ``dc`` setup and no sequence (the sequencer
+    runs only Fast IV/PG channels). Every sequence channel has a setup, every sequence and event names an existing
+    pattern, a program has at least one pattern or DC channel; the limits (vectors, sequences, points, grid, event
+    rules, DC levels) are checked by R-WG-02, not here."""
 
     builder: str = Field(min_length=1, max_length=40, pattern=r"^[a-z][a-z0-9_]*$")
     channels: dict[Channel, ChannelSetup] = Field(min_length=1)
@@ -456,11 +449,8 @@ def _norm(ch: int) -> int:
 
 
 def source_plan(program: Mapping[str, object]) -> SourcePlan:
-    """The ``SourcePlan`` stored in a kind's program (empty when the kind stores none).
-
-    Raises:
-        pydantic.ValidationError: If the stored value does not validate.
-    """
+    """The ``SourcePlan`` stored in a kind's program (empty when the kind stores none); raises
+    ``pydantic.ValidationError`` when the stored value does not validate."""
     raw = program.get(SOURCE_PLAN_KEY)
     return SourcePlan() if raw is None else SourcePlan.model_validate(raw)
 

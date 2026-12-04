@@ -156,11 +156,8 @@ class SpguPulseProgram(_Bounded):
         return self.count * self.period_s if self.count is not None else float(self.duration_s or 0.0)
 
     def source_trains(self, ch: int) -> list[PulseTrain]:
-        """One train per pulse source of channel ``ch`` with its own timing (module-spec checks).
-
-        Raises:
-            KeyError: If ``ch`` is not a channel of the program.
-        """
+        """One train per pulse source of channel ``ch`` with its own timing (module-spec checks); raises
+        ``KeyError`` when ``ch`` is not a channel of the program."""
         channel = self.channels[ch]
         return [PulseTrain(base_v=s.base_v, peak_v=s.peak_v, width_s=s.width_s, period_s=self.period_s,
                            lead_s=s.lead_s, trail_s=s.trailing_s, delay_s=s.delay_s, count=self.count,
@@ -168,11 +165,8 @@ class SpguPulseProgram(_Bounded):
                 for _, s in sorted(channel.sources.items())]
 
     def guard_train(self, ch: int) -> PulseTrain:
-        """The guard view of channel ``ch`` (module docstring).
-
-        Raises:
-            KeyError: If ``ch`` is not a channel of the program.
-        """
+        """The guard view of channel ``ch`` (module docstring); raises ``KeyError`` when ``ch`` is not a channel of
+        the program."""
         channel = self.channels[ch]
         if channel.levels == "two_level":
             return self.source_trains(ch)[0]
@@ -186,11 +180,8 @@ class SpguPulseProgram(_Bounded):
 
     def away_levels(self, ch: int) -> list[float]:
         """Every set level channel ``ch`` outputs besides its base level, sorted (the plan summary shows them all:
-        a three-level channel's guard train keeps only the one of largest magnitude).
-
-        Raises:
-            KeyError: If ``ch`` is not a channel of the program.
-        """
+        a three-level channel's guard train keeps only the one of largest magnitude); raises ``KeyError`` when
+        ``ch`` is not a channel of the program."""
         channel = self.channels[ch]
         return sorted({v for v in channel.level_set() if v != channel.base_v})
 
@@ -340,11 +331,8 @@ class AlwgProgram(_Bounded):
         return base, extreme, away, self.repeat_period_s()
 
     def guard_train(self, ch: int) -> PulseTrain:
-        """The guard view of channel ``ch`` (module docstring).
-
-        Raises:
-            KeyError: If ``ch`` is not a channel of the program.
-        """
+        """The guard view of channel ``ch`` (module docstring); raises ``KeyError`` when ``ch`` is not a channel of
+        the program."""
         base, extreme, away, period = self._equivalent(ch)
         return PulseTrain(base_v=base, peak_v=extreme, width_s=away, period_s=period, count=self.count,
                           duration_s=self.duration_s, load_ohm=self.channels[ch].load_ohm)
@@ -355,11 +343,8 @@ class AlwgProgram(_Bounded):
 
     def away_levels(self, ch: int) -> list[float]:
         """Every set level of channel ``ch``'s patterns in the sequence besides its base (initial) level, sorted (the
-        plan summary shows them all: the guard train keeps only the one of largest magnitude).
-
-        Raises:
-            KeyError: If ``ch`` is not a channel of the program.
-        """
+        plan summary shows them all: the guard train keeps only the one of largest magnitude); raises ``KeyError``
+        when ``ch`` is not a channel of the program."""
         base = self.base_v(ch)
         patterns = self.channels[ch].patterns
         return sorted({v for number in {n for n, _ in self.sequence} for v in patterns[number - 1].levels()
@@ -379,10 +364,7 @@ _PROGRAM_LIST: Final = TypeAdapter(list[SpguPulseProgram | AlwgProgram])
 
 
 def spgu_programs(program: Mapping[str, object]) -> list[SpguProgram]:
-    """The SPGU programs stored in a kind's program under ``SPGU_PROGRAMS_KEY`` (empty when none).
-
-    Raises:
-        pydantic.ValidationError: If the stored value is not a list of PG or ALWG programs.
-    """
+    """The SPGU programs stored in a kind's program under ``SPGU_PROGRAMS_KEY`` (empty when none); raises
+    ``pydantic.ValidationError`` when the stored value is not a list of PG or ALWG programs."""
     raw = program.get(SPGU_PROGRAMS_KEY)
     return [] if raw is None else list(_PROGRAM_LIST.validate_python(raw))

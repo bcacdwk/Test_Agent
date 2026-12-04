@@ -21,12 +21,10 @@ from b1500_test_agent.models.common import StrictModel
 
 
 class EnduranceParams(StrictModel):
-    """Wake-up and fatigue of a ferroelectric versus bipolar switching cycles ``N`` (FeFET, FeCap).
-
-    The switchable polarization is scaled by ``s(N) = (1 - wake_frac·exp(-N/wake_cycles)) /
-    (1 + (N/fatigue_cycles)^fatigue_exp)`` (the fatigue factor is 1 while ``fatigue_cycles`` is 0). With both effects
-    off (the defaults) the model keeps no cycle count.
-    """
+    """Wake-up and fatigue of a ferroelectric versus bipolar switching cycles ``N`` (FeFET, FeCap). The switchable
+    polarization is scaled by ``s(N) = (1 - wake_frac·exp(-N/wake_cycles)) / (1 + (N/fatigue_cycles)^fatigue_exp)``
+    (the fatigue factor is 1 while ``fatigue_cycles`` is 0). With both effects off (the defaults) the model keeps no
+    cycle count."""
 
     wake_frac: float = Field(default=0.0, ge=0.0, le=0.95)
     wake_cycles: PositiveFloat = 1.0e3
@@ -35,13 +33,11 @@ class EnduranceParams(StrictModel):
 
 
 class FerroKineticsParams(EnduranceParams):
-    """FeFET pulse switching (nucleation-limited switching, NLS), retention and endurance.
-
-    A gate pulse of amplitude ``V`` and width ``w`` switches the fraction ``S = 1 - exp(-(w/τ(V))^beta_sw)`` of the
-    way to the quasi-static (DC loop) target, with ``τ(V) = tau0_s·exp((va_v/|V|)^alpha)`` (Tagantsev et al., Phys.
-    Rev. B 66, 214109, 2002; field form of Merz's law). Retention: after the last switching event the polarization
-    decays as ``P_w·(1 - retention_rate·log10(1 + t/retention_t0_s))``; 0 turns retention loss off.
-    """
+    """FeFET pulse switching (nucleation-limited switching, NLS), retention and endurance. A gate pulse of amplitude
+    ``V`` and width ``w`` switches the fraction ``S = 1 - exp(-(w/τ(V))^beta_sw)`` of the way to the quasi-static
+    (DC loop) target, with ``τ(V) = tau0_s·exp((va_v/|V|)^alpha)`` (Tagantsev et al., Phys. Rev. B 66, 214109, 2002;
+    field form of Merz's law). Retention: after the last switching event the polarization decays as
+    ``P_w·(1 - retention_rate·log10(1 + t/retention_t0_s))``; 0 turns retention loss off."""
 
     tau0_s: PositiveFloat = 1.0e-10
     va_v: PositiveFloat = 12.0
@@ -67,15 +63,15 @@ class MosfetDynamicsParams(StrictModel):
     - **IGZO bias-stress drift** (stretched exponential, Libsch & Kanicki, APL 62, 1286, 1993): under gate bias ``V``
       the threshold approaches ``igzo_dvth_per_v·V`` as ``ΔV∞·(1 - exp(-(t/igzo_tau_s)^igzo_beta))`` and recovers with
       ``igzo_recovery_tau_s`` (default: ``igzo_tau_s``) when the bias is lowered.
-    - **DC sweeps as stress** (``sweep_stress``, debug case ``example-igzo-vth-drift``): each step of a DC
-      staircase or spot measurement also ages the device (BTI, HCI, IGZO drift) for the step's duration at its
-      applied voltages, so a repeated Id-Vg is itself a bias stress; off (default), a DC measurement is a quasi-static
-      read that never ages the device (the fitted stress-measure and sampling scenarios assume short reads).
+    - **DC sweeps as stress** (``sweep_stress``, debug case ``example-igzo-vth-drift``): each step of a DC staircase
+      or spot measurement also ages the device (BTI, HCI, IGZO drift) for the step's duration at its applied
+      voltages, so a repeated Id-Vg is itself a bias stress; off (default), a DC measurement is a quasi-static read
+      that never ages it (the fitted stress-measure and sampling scenarios assume short reads).
     - **Charge pumping** (Groeseneken et al., IEEE TED 31, 42, 1984; needs the geometry): a gate pulse train that
       swings the surface from accumulation to inversion pumps the recombination current ``Icp = q·f·A·dit_cm2_ev·ΔE``
-      out of the interface traps (mean density ``dit_cm2_ev``, capture cross section ``cp_sigma_cm2``); the energy
-      window ``ΔE`` follows from the emission-limited levels of the falling and rising edges, and the base and top
-      levels must pass the flatband and threshold voltages (smoothed over ``cp_edge_v``).
+      out of the interface traps (mean density ``dit_cm2_ev``, capture cross section ``cp_sigma_cm2``); ``ΔE``
+      follows from the emission-limited levels of the falling and rising edges, and the base and top levels must
+      pass the flatband and threshold voltages (smoothed over ``cp_edge_v``).
     """
 
     w_um: PositiveFloat | None = None
@@ -123,16 +119,14 @@ class MosfetDynamicsParams(StrictModel):
 
 class MoscapParams(StrictModel):
     """``moscap``: 1-D MOS capacitor (gate on oxide on a uniformly doped substrate), terminals ``gate``/``bulk``.
-
     Oxide capacitance ``Cox = ε0·eps_ox/tox`` per area; flatband voltage ``Vfb = phi_ms_v - q·qf_cm2/Cox -
-    Q_it(ψs=0)/Cox`` (``qf_cm2``: fixed oxide charge, positive charges per cm²); interface traps ``Dit(E) = dit_cm2_ev
-    + dit_edge_cm2_ev·(cosh(E/dit_width_ev) - 1)`` around midgap (neutral level at midgap) with capture cross
-    section ``dit_sigma_cm2``; minority carriers follow AC below ``f_inv_hz`` (LF C-V) and form the inversion layer
-    with time constant ``tau_inv_s`` (deep depletion when swept faster); ``rs_ohm`` in series, ``leak_s`` gate
-    leakage conductance; border traps give a C-V hysteresis: their charge shifts ``Vfb`` by up to ``hysteresis_v``,
-    charged at gate biases beyond ``+hysteresis_vc_v`` (inversion side of a p substrate) and discharged beyond
-    ``-hysteresis_vc_v``.
-    """
+    Q_it(ψs=0)/Cox`` (``qf_cm2``: fixed oxide charge, positive charges per cm²); interface traps
+    ``Dit(E) = dit_cm2_ev + dit_edge_cm2_ev·(cosh(E/dit_width_ev) - 1)`` around midgap (neutral level at midgap)
+    with capture cross section ``dit_sigma_cm2``; minority carriers follow AC below ``f_inv_hz`` (LF C-V) and form
+    the inversion layer with time constant ``tau_inv_s`` (deep depletion when swept faster); ``rs_ohm`` in series,
+    ``leak_s`` gate leakage conductance; border traps give a C-V hysteresis: their charge shifts ``Vfb`` by up to
+    ``hysteresis_v``, charged at gate biases beyond ``+hysteresis_vc_v`` (inversion side of a p substrate) and
+    discharged beyond ``-hysteresis_vc_v``."""
 
     substrate: Literal["p", "n"] = "p"
     area_um2: PositiveFloat = 1.0e4
@@ -159,9 +153,8 @@ class MoscapParams(StrictModel):
 
 
 class CapacitorParams(StrictModel):
-    """``capacitor``: ``c_f`` in parallel with ``g_s``, both in series with ``esr_ohm`` (terminals ``a``/``b``).
-
-    The CMU reference standard of scenario ``capacitor_100p`` has ``c_f = 100e-12``."""
+    """``capacitor``: ``c_f`` in parallel with ``g_s``, both in series with ``esr_ohm`` (terminals ``a``/``b``). The
+    CMU reference standard of scenario ``capacitor_100p`` has ``c_f = 100e-12``."""
 
     c_f: float = Field(gt=0.0, le=1.0e-3)
     g_s: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -170,13 +163,11 @@ class CapacitorParams(StrictModel):
 
 class FixtureParams(StrictModel):
     """``fixture``: parasitics of the CMU cables, prober and fixture (terminals ``high``/``low``, wired to the CMU).
-
     Measured impedance ``Zm = Zs + 1/(Yo + 1/Zdut)`` with the open admittance ``Yo = 1/r_open_ohm + jω·c_open_f``
     and the short impedance ``Zs = r_short_ohm + jω·l_short_h``, rotated by the phase error ``phase_deg_per_mhz·f``
     until phase compensation (``ADJ``). Open and short corrections remove ``Yo`` and ``Zs`` (Keysight Impedance
     Measurement Handbook, 6th ed., section 4). The defaults are simulator examples; the real station's parasitics
-    and phase error are measured at bring-up: TODO(verify)[L6.A2].
-    """
+    and phase error are measured at bring-up: TODO(verify)[L6.A2]."""
 
     c_open_f: float = Field(default=0.3e-12, ge=0.0, le=1.0e-9)
     r_open_ohm: PositiveFloat = 1.0e9
@@ -187,15 +178,13 @@ class FixtureParams(StrictModel):
 
 class DielectricParams(StrictModel):
     """``dielectric``: gate-oxide or MIM test structure (terminals ``top``/``bottom``) with leakage and breakdown.
-
     Leakage ``I = sgn(V)·A·fn_a_a_v2·E²·exp(-fn_b_v_cm/E) + leak_s·V + silc_s·D·V`` with ``E = |V|/tox`` in V/cm
     (Fowler-Nordheim tunnelling, Lenzlinger & Snow, J. Appl. Phys. 40, 278, 1969); geometric capacitance
     ``ε0·eps_r·A/tox``. Breakdown: instantly at ``|V| ≥ ebd_mv_cm·tox`` (BDV); under lower stress when the
     accumulated damage ``D = ∫dt/t_bd(V)`` reaches 1, with the seeded Weibull life ``t_bd(V) = η(V)·W^(1/β)``,
     ``η(V) = tbd_eta_s·exp(-tbd_gamma_per_v·(|V| - tbd_v_ref))`` (E model) and ``W`` the unit-exponential draw of the
     current ``site`` (seed ``seed``); afterwards an ohmic path ``r_bd_ohm``. ``silc_s`` is the stress-induced leakage
-    conductance at ``D = 1``.
-    """
+    conductance at ``D = 1``."""
 
     area_um2: PositiveFloat = 1.0e4
     tox_nm: float = Field(default=5.0, gt=0.3, le=1000.0)
@@ -216,14 +205,12 @@ class DielectricParams(StrictModel):
 
 class FecapParams(EnduranceParams):
     """``fecap``: ferroelectric capacitor (terminals ``top``/``bottom``), Preisach-lite polarization + dielectric.
-
-    Polarization branches (Miller et al., J. Appl. Phys. 68, 6463, 1990): ascending ``P+(E) = Ps·tanh((E -
-    Ec)/2δ)``, descending ``P-(E) = Ps·tanh((E + Ec)/2δ)``, ``δ = Ec/ln((1 + Pr/Ps)/(1 - Pr/Ps))``, so the saturated
-    loop has remanence ``±Pr`` and coercive field ``±Ec``; between the branches the state is kept (flat minor loops).
-    Current ``I = A·dP/dt + C·dV/dt + leak_s·V`` with ``C = ε0·eps_r·A/t``; small-signal capacitance adds the
-    reversible part ``k_rev·A·dP±/dV`` of the branch last travelled (C-V butterfly peaks at ``±Vc``).
-    ``p_init`` is the initial polarization as a fraction of ``Ps``.
-    """
+    Polarization branches (Miller et al., J. Appl. Phys. 68, 6463, 1990): ascending ``P+(E) = Ps·tanh((E - Ec)/2δ)``,
+    descending ``P-(E) = Ps·tanh((E + Ec)/2δ)``, ``δ = Ec/ln((1 + Pr/Ps)/(1 - Pr/Ps))``, so the saturated loop has
+    remanence ``±Pr`` and coercive field ``±Ec``; between the branches the state is kept (flat minor loops). Current
+    ``I = A·dP/dt + C·dV/dt + leak_s·V`` with ``C = ε0·eps_r·A/t``; small-signal capacitance adds the reversible
+    part ``k_rev·A·dP±/dV`` of the branch last travelled (C-V butterfly peaks at ``±Vc``). ``p_init`` is the initial
+    polarization as a fraction of ``Ps``."""
 
     area_um2: PositiveFloat = 1.0e4
     thickness_nm: float = Field(default=10.0, gt=0.3, le=1.0e4)
@@ -244,13 +231,11 @@ class FecapParams(EnduranceParams):
 
 class NoiseParams(StrictModel):
     """``noise``: current noise attached to terminal ``terminal`` of device ``attach`` (no terminals of its own;
-    wire it as ``{}``).
-
-    Sampled series (``NoiseSource.sample``): white noise of rms ``white_frac`` × the measurement range (per-range
-    rms); 1/f^γ noise with one-sided PSD ``flicker_k·I²/f^flicker_gamma`` (Hooge form); random telegraph noise, a
-    two-state Markov trap (mean time to capture ``rtn_tau_c_s``, to emission ``rtn_tau_e_s``) lowering the current by
-    ``rtn_delta_rel·I`` while occupied (Kirton & Uren, Adv. Phys. 38, 367, 1989). ``seed`` makes it deterministic.
-    """
+    wire it as ``{}``). Sampled series (``NoiseSource.sample``): white noise of rms ``white_frac`` × the measurement
+    range (per-range rms); 1/f^γ noise with one-sided PSD ``flicker_k·I²/f^flicker_gamma`` (Hooge form); random
+    telegraph noise, a two-state Markov trap (mean time to capture ``rtn_tau_c_s``, to emission ``rtn_tau_e_s``)
+    lowering the current by ``rtn_delta_rel·I`` while occupied (Kirton & Uren, Adv. Phys. 38, 367, 1989). ``seed``
+    makes it deterministic."""
 
     attach: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$")
     terminal: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")

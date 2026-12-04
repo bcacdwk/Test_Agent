@@ -99,14 +99,12 @@ def pulse_module_spec(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     spec (HV-SPGU: levels, period, width, delay, transitions, resolutions, width >= leading / 0.8, period >= delay +
     width + trailing / 0.8, count or duration bounded, ``SER`` range; SMU: the ``PT`` width/period table; WGFMU: the
     10 ns grid) and inside the channel's pulse envelope (else the guard would refuse it at run time). Trains on a
-    channel that is not a pulse channel, and a source plan that does not validate, block. Free run cannot be
-    expressed (a train has a count or a duration).
-
-    When the kind stores the HV-SPGU programs it starts (``plan.program["spgu_programs"]``, kind ``spgu_pulse``),
-    the HV-SPGU channels are checked program by program instead (``SPGU_SPEC.program_problems``: every pulse
-    source of a two- or three-level channel, the three-level sum, the open-load level; ALWG levels, vector times and
-    counts), every channel a program drives must be a pulse channel, and each program channel's guard train must be
-    one of the channel's trains (so the envelope, R-PULSE-02/03, R-SPGU-01 and the summary see what runs)."""
+    channel that is not a pulse channel, and a source plan that does not validate, block. When the kind stores the
+    HV-SPGU programs it starts (``plan.program["spgu_programs"]``, kind ``spgu_pulse``), the HV-SPGU channels are
+    checked program by program instead (``SPGU_SPEC.program_problems``: every pulse source of a two- or three-level
+    channel, the three-level sum, the open-load level; ALWG levels, vector times and counts), every channel a
+    program drives must be a pulse channel, and each program channel's guard train must be one of the channel's
+    trains (so the envelope, R-PULSE-02/03, R-SPGU-01 and the summary see what runs)."""
     sources, problem = source_plan_of(ctx)
     if problem is not None:
         yield block(f"the kind's source plan does not validate ({problem})", source=env.plan("program.sources"),
@@ -394,8 +392,8 @@ def wgfmu_access(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     library's ``WGFMU_getChannelIds``. The live parts are required before execution and checked at validation when a
     snapshot carries them: every visa snapshot carries the DLL probe, the pre-execute snapshot of a plan with WGFMU
     roles also the channel ids (``Transaction.snapshot(wgfmu=True)``). A plan that uses the library without WGFMU
-    roles (``SourcePlan.library``: the WGFMU self-test and self-calibration) needs the same loadable
-    library and, before execution, a library that lists at least one WGFMU channel."""
+    roles (``SourcePlan.library``: the WGFMU self-test and self-calibration) needs the same loadable library and,
+    before execution, a library that lists at least one WGFMU channel."""
     roles = _wgfmu_roles(ctx)
     sources, problem = source_plan_of(ctx)
     library_only = not roles and problem is None and sources.library

@@ -154,13 +154,12 @@ def _check_model(model: str) -> ModuleType:
 
 class VisaSettings(StrictModel):
     """VISA connection of the real instrument; used only when ``backend`` is ``visa``.
-
-    ``library`` is passed to ``pyvisa.ResourceManager`` (empty = the vendor ``@ivi`` stack). Reads after a
-    measurement trigger wait ``2 x estimate + 10 s`` instead of ``timeout_ms``. ``session: transaction`` (default)
-    opens, locks and closes the session per transaction and snapshot; ``process`` keeps it open (lock still per
-    transaction). ``lock_timeout_ms``: how long a lock request waits for another VISA client on this PC before
-    ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here; what a FLEX client sees while it runs
-    is TODO(verify)[L0.A8]). ``resource`` names the lock, in-flight marker and abort file (canonical spelling).
+    ``library`` goes to ``pyvisa.ResourceManager`` (empty = the vendor ``@ivi`` stack); reads after a measurement
+    trigger wait ``2 x estimate + 10 s`` instead of ``timeout_ms``. ``session: transaction`` opens, locks and closes
+    the session per transaction and snapshot, ``process`` keeps it open (lock still per transaction).
+    ``lock_timeout_ms``: how long a lock request waits for another VISA client on this PC before ``instrument_busy``
+    (EasyEXPERT on the B1500A takes no lock here; what a FLEX client sees while it runs is TODO(verify)[L0.A8]).
+    ``resource`` names the lock, in-flight marker and abort file (canonical spelling).
     """
 
     resource: str = Field(default="GPIB0::17::INSTR", min_length=1)
@@ -181,37 +180,28 @@ class SimSettings(StrictModel):
 
 class PathSettings(StrictModel):
     """Runtime directories relative to the repository root: ``data_root`` (``runs/``, ``state/``) and ``work_dir``.
-
     ``B1500_DATA_DIR`` (tests only; backend visa refuses it) overrides ``data_root``; on visa ``b1500 doctor`` warns
-    when ``data_root`` is not the clone's ``data/``.
-    """
+    when ``data_root`` is not the clone's ``data/``."""
 
     data_root: str = Field(default="data", min_length=1)
     work_dir: str = Field(default="work", min_length=1)
 
 
 class WgfmuSettings(StrictModel):
-    """Keysight B1530A WGFMU instrument library.
-
-    ``library`` is the path of ``wgfmu.dll``; empty = the library installer's default, the 64-bit
-    ``%SystemRoot%\\System32\\wgfmu.dll`` of library A.03.00 or later. Only ``transport/wgfmu/dll.py`` loads it, and
-    only with ``backend: visa`` on Windows.
-
-    ``flex_during_phase``: how a transaction's WGFMU phase makes room for the library's own VISA session: ``unlock``
-    (default: the FLEX link stays open without its exclusive lock) or ``close`` (the fallback if bring-up L8 shows
-    that releasing the lock is not enough; a kind that sends FLEX inside the phase keeps it open, audited).
-    """
+    """Keysight B1530A WGFMU instrument library. ``library`` is the path of ``wgfmu.dll``; empty = the installer's
+    default, the 64-bit ``%SystemRoot%\\System32\\wgfmu.dll`` of library A.03.00 or later. Only
+    ``transport/wgfmu/dll.py`` loads it, and only with ``backend: visa`` on Windows. ``flex_during_phase``: how a
+    transaction's WGFMU phase makes room for the library's own VISA session: ``unlock`` (default: the FLEX link
+    stays open without its exclusive lock) or ``close`` (the fallback if bring-up L8 shows that releasing the lock
+    is not enough; a kind that sends FLEX inside the phase keeps it open, audited)."""
 
     library: str = ""
     flex_during_phase: Literal["unlock", "close"] = "unlock"
 
 
 class Settings(StrictModel):
-    """Contents of ``settings.yaml``: backend, transport, simulator scenario and runtime paths.
-
-    ``backend: visa`` is accepted only from ``config/local/settings.yaml`` (rule R-CFG-01); an example file always
-    runs the simulator.
-    """
+    """Contents of ``settings.yaml``: backend, transport, simulator scenario and runtime paths. ``backend: visa`` is
+    accepted only from ``config/local/settings.yaml`` (rule R-CFG-01); an example file always runs the simulator."""
 
     backend: Backend = "sim"
     sim: SimSettings = Field(default_factory=SimSettings)
@@ -235,11 +225,10 @@ class Mainframe(StrictModel):
 
 
 class ModuleSlot(StrictModel):
-    """One installed plug-in module. ``model`` must equal the ``UNT?`` entry of its slot (rule R-INV-01).
-
-    ``slot`` is the module's (smaller) slot number; an HPSMU, HCSMU or HVSMU also occupies the next slot (``width``
-    2), so it cannot sit in slot 10. A one-channel module's channel is its slot (``3`` or ``301``); only an HV-SPGU
-    or a WGFMU has a subchannel 2 (``302``; PG Table 4-1)."""
+    """One installed plug-in module. ``model`` must equal the ``UNT?`` entry of its slot (rule R-INV-01). ``slot`` is
+    the module's (smaller) slot number; an HPSMU, HCSMU or HVSMU also occupies the next slot (``width`` 2), so it
+    cannot sit in slot 10. A one-channel module's channel is its slot (``3`` or ``301``); only an HV-SPGU or a WGFMU
+    has a subchannel 2 (``302``; PG Table 4-1)."""
 
     slot: Slot
     model: str
@@ -338,14 +327,12 @@ class CmuStandards(StrictModel):
 
 
 class CorrectionRecord(StrictModel):
-    """One completed MFCMU correction, written by the executor after a successful correction run
-    to ``data/state/corrections/<cmu alias>.json`` (a list of records; never edited by hand).
-
-    ``freqs_hz``: the frequencies the correction data were measured at (empty only for ``phase``, which ``ADJ``
-    performs for the whole range). ``idn``: ``*IDN?`` of the mainframe; ``pin_map_sha``/``station_sha``: the
-    sha256 of the pin map and station profile the correction was measured with (a re-landing or rewiring makes it
-    stale). ``corr_state``: the ``CORRST?`` answers (open/short/load correction on or off) read back after the run.
-    """
+    """One completed MFCMU correction, written by the executor after a successful correction run to
+    ``data/state/corrections/<cmu alias>.json`` (a list of records; never edited by hand). ``freqs_hz``: the
+    frequencies the data were measured at (empty only for ``phase``, which ``ADJ`` performs for the whole range).
+    ``idn``: ``*IDN?`` of the mainframe; ``pin_map_sha``/``station_sha``: the sha256 of the pin map and station
+    profile the correction was measured with (a re-landing or rewiring makes it stale). ``corr_state``: the
+    ``CORRST?`` answers (open/short/load correction on or off) read back after the run."""
 
     kind: CorrectionKind
     freqs_hz: list[PositiveFloat] = Field(default_factory=list)
@@ -384,13 +371,11 @@ CorrectionState = Literal["fresh", "missing", "other_setup", "other_instrument",
 
 class CorrectionCheck(StrictModel):
     """Freshness of one required correction kind of one MFCMU (correction store query; R-CORR-01, ``station_status``).
-
     ``state``: ``fresh`` (a record passes every check), ``missing`` (no record of the kind), ``other_setup`` (only
     records measured with another station profile or pin map), ``other_instrument`` (only records of another
     mainframe ``*IDN?``), ``stale`` (older than the age limit), ``uncovered`` (the fresh records miss a frequency,
     listed in ``missing_hz``). ``run_id``/``age_h`` describe the deciding record: the newest one that passed every
-    check before the failing one (``None`` when there is none).
-    """
+    check before the failing one (``None`` when there is none)."""
 
     kind: CorrectionKind
     state: CorrectionState
@@ -425,13 +410,11 @@ class StationProfile(StrictModel):
     """Contents of ``station.yaml``: inventory, interlock, topology, switches and correction standards.
 
     The inventory must match the live ``*IDN?``/``UNT?`` answers for every bound channel (rule R-INV-01); pin maps
-    and rules resolve channels to module types through it. ``switches`` declares the switch accessories; every
-    switch input must be a channel of a module type that can feed it (SMU → ``smu``, HV-SPGU → ``pgu``, MFCMU →
-    ``cmu``, WGFMU → ``wgfmu``). ``corrections`` holds static MFCMU standard values keyed by the MFCMU alias.
-
-    Impossible inventories are refused: two modules in one slot (a two-slot module included), two switches of one
-    kind on the same channel (two RSUs of one WGFMU channel, two ASUs on one SMU), one SMU recorded on the From SMU
-    inputs of several RSUs.
+    and rules resolve channels to module types through it. Every declared switch input must be a channel of a module
+    type that can feed it (SMU → ``smu``, HV-SPGU → ``pgu``, MFCMU → ``cmu``, WGFMU → ``wgfmu``); ``corrections``
+    holds static MFCMU standard values keyed by the MFCMU alias. Impossible inventories are refused: two modules in
+    one slot (a two-slot module included), two switches of one kind on the same channel (two RSUs of one WGFMU
+    channel, two ASUs on one SMU), one SMU on the From SMU inputs of several RSUs.
     """
 
     name: str = Field(min_length=1)
@@ -592,13 +575,11 @@ class StationProfile(StrictModel):
 
 
 class PinMap(StrictModel):
-    """Where each DUT terminal is wired; recipe roles bind to terminals of the same name (R-PIN-01).
-
-    A target is a channel number, ``GNDU``, an MFCMU side (``"7H"``/``"7L"``, for ``cmu_high``/``cmu_low`` roles)
-    or a switch output ``"<switch>.<output>"`` declared in the station profile (an unknown one disables the map).
+    """Where each DUT terminal is wired; recipe roles bind to terminals of the same name (R-PIN-01). A target is a
+    channel number, ``GNDU``, an MFCMU side (``"7H"``/``"7L"``, for ``cmu_high``/``cmu_low`` roles) or a switch
+    output ``"<switch>.<output>"`` declared in the station profile (an unknown one disables the map).
     ``certainty: unverified`` makes every plan using this map need confirmation (``unverified_pin_map``, R-PIN-02);
-    set ``verified`` only after a human has checked the wiring.
-    """
+    set ``verified`` only after a human has checked the wiring."""
 
     name: ConfigName
     description: str = ""
@@ -867,13 +848,11 @@ class ChannelOutput(StrictModel):
 
 
 class DllProbe(StrictModel):
-    """Where the WGFMU instrument library is and whether this Python can load it (produced by
-    ``WgfmuDll.locate`` without loading anything risky, read by R-WG-01 and ``doctor``).
-
-    ``machine``: the PE header machine of the DLL (``x64`` = 0x8664, ``x86`` = 0x14c); ``loadable``: a 64-bit
-    library for this 64-bit Python with every export the binding needs (``missing_exports`` lists the others).
-    ``message`` says what to do when it is not loadable (e.g. "install library >= A.03.00" for a 32-bit DLL).
-    """
+    """Where the WGFMU instrument library is and whether this Python can load it (produced by ``WgfmuDll.locate``
+    without loading anything risky, read by R-WG-01 and ``doctor``). ``machine``: the PE header machine of the DLL
+    (``x64`` = 0x8664, ``x86`` = 0x14c); ``loadable``: a 64-bit library for this 64-bit Python with every export the
+    binding needs (``missing_exports`` lists the others); ``message`` says what to do when it is not loadable
+    (e.g. "install library >= A.03.00" for a 32-bit DLL)."""
 
     path: str | None = None
     exists: bool = False
@@ -896,14 +875,13 @@ class CmuCorrectionLive(StrictModel):
 
 class LiveState(StrictModel):
     """Read-only snapshot of the instrument (``Session.snapshot``): IDN, inventory, drained errors, status byte and
-    per-channel output state. Fields stay ``None``/empty when not read.
-
+    per-channel output state; fields stay ``None``/empty when not read.
     ``switch_states`` = the state of every declared switch output read back (``ERSSP?`` after ``ERMOD 1`` for
-    selectors, the ``*LRN? 81``/``62`` SCUU and ASU paths), keyed ``"<switch>.<output>"``, unreadable outputs left out
-    (R-ROUTE-01); ``cmu_corrections`` = correction state per MFCMU alias (R-CORR-01); ``wgfmu_library`` = the WGFMU
-    library probe and ``wgfmu_channels`` = ``WGFMU_getChannelIds`` (R-WG-01).
-    ``persistent_settings`` = the run's pre-execute reading of the settings that outlive a transaction, before the run
-    sets them (``*LRN?`` query -> its answer as received; the run manifest keeps it).
+    selectors, the ``*LRN? 81``/``62`` SCUU and ASU paths), keyed ``"<switch>.<output>"``, unreadable outputs left
+    out (R-ROUTE-01); ``cmu_corrections`` = correction state per MFCMU alias (R-CORR-01); ``wgfmu_library`` = the
+    WGFMU library probe and ``wgfmu_channels`` = ``WGFMU_getChannelIds`` (R-WG-01); ``persistent_settings`` = the
+    run's pre-execute ``*LRN?`` reading of the settings that outlive a transaction, before the run sets them (the
+    answer as received; the run manifest keeps it).
     """
 
     backend: Backend

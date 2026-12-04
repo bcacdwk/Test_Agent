@@ -85,12 +85,8 @@ def atomic_write(path: Path, content: bytes | Callable[[BinaryIO], object], *, e
     """Write ``content`` to ``path`` atomically: the bytes, or what the callable writes into the binary temporary
     file it is given (``mkstemp`` in the target's folder, ``.<name>.<random>.tmp``: no two writers share it, a state
     glob never matches it, the target keeps its owner-only POSIX mode). Nothing is published when the write raises;
-    the temporary file is removed on every path out. ``exclusive`` publishes with ``os.link`` on POSIX, ``os.rename``
-    on Windows.
-
-    Raises:
-        FileExistsError: With ``exclusive``, when ``path`` exists already (it is left unchanged).
-    """
+    the temporary file is removed on every path out. ``exclusive`` publishes with ``os.link`` on POSIX,
+    ``os.rename`` on Windows, and raises ``FileExistsError`` when ``path`` exists already (left unchanged)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=TEMP_SUFFIX)
@@ -111,21 +107,15 @@ def atomic_write(path: Path, content: bytes | Callable[[BinaryIO], object], *, e
 
 
 def atomic_write_json(path: Path, data: Any, *, exclusive: bool = False) -> None:
-    """Write ``data`` as UTF-8 JSON (indent 1, ``\\n`` line ends) to ``path`` atomically (``atomic_write``).
-
-    Raises:
-        FileExistsError: With ``exclusive``, when ``path`` exists already (it is left unchanged).
-    """
+    """Write ``data`` as UTF-8 JSON (indent 1, ``\\n`` line ends) to ``path`` atomically (``atomic_write``);
+    ``exclusive`` raises ``FileExistsError`` when ``path`` exists already (it is left unchanged)."""
     atomic_write(path, (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8"), exclusive=exclusive)
 
 
 def atomic_write_text(path: Path, text: str, *, exclusive: bool = False) -> None:
     """Write ``text`` as UTF-8 to ``path`` atomically (``atomic_write``). The characters are written as given: no
     line-end translation on any platform (a caller that wants LF line ends normalises ``text`` first).
-
-    Raises:
-        FileExistsError: With ``exclusive``, when ``path`` exists already (it is left unchanged).
-    """
+    ``exclusive`` raises ``FileExistsError`` when ``path`` exists already (it is left unchanged)."""
     atomic_write(path, text.encode("utf-8"), exclusive=exclusive)
 
 
@@ -143,21 +133,15 @@ def read_bytes(path: Path) -> bytes:
 
 def read_text(path: Path, encoding: str = "utf-8") -> str:
     """The text of ``path`` (``Path.read_text``: decoded with ``encoding``, universal newlines; on Windows a
-    ``PermissionError`` of the open is retried).
-
-    Raises:
-        UnicodeDecodeError: The bytes are not ``encoding`` (a ``ValueError``; not retried).
-    """
+    ``PermissionError`` of the open is retried); bytes that are not ``encoding`` raise ``UnicodeDecodeError``
+    (a ``ValueError``; not retried)."""
     with retrying(lambda: Path(path).open(encoding=encoding)) as handle:
         return handle.read()
 
 
 def read_json(path: Path) -> Any:
-    """The JSON value in the UTF-8 file ``path`` (``read_text``, then ``json.loads``).
-
-    Raises:
-        ValueError: The bytes are not UTF-8 (``UnicodeDecodeError``) or not JSON (``json.JSONDecodeError``).
-    """
+    """The JSON value in the UTF-8 file ``path`` (``read_text``, then ``json.loads``); raises ``ValueError`` when the
+    bytes are not UTF-8 (``UnicodeDecodeError``) or not JSON (``json.JSONDecodeError``)."""
     return json.loads(read_text(path))
 
 
@@ -169,16 +153,11 @@ def remove_file(path: Path) -> None:
 def append_line(path: Path, line: str | Callable[[], str | None], *, lock_path: Path | None = None,
                 timeout_s: float = APPEND_LOCK_TIMEOUT_S) -> str | None:
     """Append one line to ``path`` (UTF-8, ``\\n``) while holding the file lock ``lock_path`` (default
-    ``<path>.lock``) and return the line written (without its ``\\n``).
-
-    ``line`` may be a callable: it is called under the lock (so it can read ``path``) and returns the line, or
-    ``None`` to write nothing (``append_line`` then returns ``None``). A torn last line (no final ``\\n``, a writer
-    killed mid-line) is closed with a ``\\n`` before the new line.
-
-    Raises:
-        ValueError: The line contains a line break.
-        filelock.Timeout: The lock was not free within ``timeout_s`` (an ``OSError``; nothing written).
-    """
+    ``<path>.lock``) and return the line written (without its ``\\n``). ``line`` may be a callable: it is called
+    under the lock (so it can read ``path``) and returns the line, or ``None`` to write nothing (``append_line``
+    then returns ``None``). A torn last line (no final ``\\n``, a writer killed mid-line) is closed with a ``\\n``
+    before the new line. A line break in the line raises ``ValueError``; a lock that is not free within
+    ``timeout_s`` raises ``filelock.Timeout`` (an ``OSError``), with nothing written."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = filelock.FileLock(lock_path if lock_path is not None else path.with_name(path.name + LOCK_SUFFIX),
@@ -206,11 +185,8 @@ def append_line(path: Path, line: str | Callable[[], str | None], *, lock_path: 
 def read_lines(path: Path) -> list[str]:
     """The non-empty lines of the line file ``path``: split at ``\\n`` only (``str.splitlines`` would also split at
     U+2028 and the other Unicode boundaries JSON keeps inside a line), a trailing ``\\r`` removed, each line decoded
-    as UTF-8 on its own; a line that is not UTF-8 (torn by a killed writer) is skipped.
-
-    Raises:
-        OSError: The file cannot be read (``FileNotFoundError`` when it does not exist).
-    """
+    as UTF-8 on its own; a line that is not UTF-8 (torn by a killed writer) is skipped. A file that cannot be read
+    raises ``OSError`` (``FileNotFoundError`` when it does not exist)."""
     lines = []
     for raw in read_bytes(path).split(b"\n"):
         try:

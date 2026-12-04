@@ -35,12 +35,10 @@ class OpenParams(StrictModel):
 
 
 class ResistorParams(StrictModel):
-    """``resistor``: ``I = (V_a - V_b) / r_ohm`` between terminals ``a`` and ``b`` as seen at the pads.
-
-    ``lead_ohm`` is the force-path resistance of each terminal; ``kelvin`` names the terminals whose Sense line is
-    landed at the pad too. A channel regulates at its sense point, so it sees ``r_ohm + lead_ohm x (two-wire
-    terminals)``; the four-wire truth is ``r_ohm``.
-    """
+    """``resistor``: ``I = (V_a - V_b) / r_ohm`` between terminals ``a`` and ``b`` as seen at the pads. ``lead_ohm``
+    is the force-path resistance of each terminal; ``kelvin`` names the terminals whose Sense line is landed at the
+    pad too. A channel regulates at its sense point, so it sees ``r_ohm + lead_ohm x (two-wire terminals)``; the
+    four-wire truth is ``r_ohm``."""
 
     r_ohm: PositiveFloat
     lead_ohm: float = Field(default=0.0, ge=0.0, le=1.0e3)
@@ -60,13 +58,12 @@ class ShortParams(StrictModel):
 
 class MosfetEkvParams(StrictModel):
     """``mosfet_ekv``: EKV interpolation from subthreshold through linear to saturation (truth parameters).
-
     ``vth0`` is the threshold voltage in terminal polarity (positive for a usual n-channel, negative for a usual
-    p-channel). ``slope_factor`` n sets the subthreshold swing ``n·ln10·kT/q``; ``beta`` = µ·Cox·W/L (A/V²);
-    ``theta`` (1/V) degrades mobility with gate overdrive so gm peaks; ``lambda`` (1/V) is channel-length
-    modulation; ``rs_ohm`` is the series resistance at the source and at the drain (each); ``gate_leak_s`` is the
-    gate leakage conductance, split equally between gate-source and gate-drain; ``dibl`` (V/V) lowers the threshold
-    by ``dibl·|V_DS|``.
+    p-channel); ``slope_factor`` n sets the subthreshold swing ``n·ln10·kT/q``; ``beta`` = µ·Cox·W/L (A/V²);
+    ``theta`` (1/V) degrades mobility with gate overdrive so gm peaks; ``lambda`` (1/V) is channel-length modulation;
+    ``rs_ohm`` is the series resistance at the source and at the drain (each); ``gate_leak_s`` is the gate leakage
+    conductance, split equally between gate-source and gate-drain; ``dibl`` (V/V) lowers the threshold by
+    ``dibl·|V_DS|``.
     """
 
     polarity: Literal["n", "p"] = "n"
@@ -86,14 +83,12 @@ class MosfetEkvParams(StrictModel):
 
 
 class DiodeParams(StrictModel):
-    """``diode``: Shockley junction with series resistance, shunt leakage and soft reverse breakdown (truth).
-
-    With ``U_T = k·T/q`` and the junction voltage ``Vj`` (anode minus cathode, less the drop over ``rs_ohm``), the
-    anode current is ``I = is_a·(exp(Vj/(n·U_T)) - 1) + leak_s·Vj - I_bv`` with the soft breakdown current
+    """``diode``: Shockley junction with series resistance, shunt leakage and soft reverse breakdown (truth). With
+    ``U_T = k·T/q`` and the junction voltage ``Vj`` (anode minus cathode, less the drop over ``rs_ohm``), the anode
+    current is ``I = is_a·(exp(Vj/(n·U_T)) - 1) + leak_s·Vj - I_bv`` with the soft breakdown current
     ``I_bv = ibv_a·(exp(-(Vj + bv_v)/bv_width_v) - exp(-bv_v/bv_width_v))`` (zero at 0 V, ``ibv_a`` at
     ``Vj = -bv_v``; omitted when ``bv_v`` is null). ``rs_ohm`` makes ``I`` implicit; the simulator solves it by
-    Newton's method. ``leak_s`` is the reverse leakage (a shunt conductance across the junction).
-    """
+    Newton's method. ``leak_s`` is the reverse leakage (a shunt conductance across the junction)."""
 
     is_a: PositiveFloat
     n: float = Field(default=1.0, ge=0.5, le=10.0)
@@ -109,14 +104,13 @@ class FefetParams(FerroKineticsParams, MosfetEkvParams):
     """``fefet``: a ``mosfet_ekv`` whose threshold follows a ferroelectric polarization state (truth parameters).
 
     ``Vth = vth0 - k_v·P`` with the normalised polarization ``P`` in [-1, 1] (positive ``P``, written by a positive
-    gate voltage, lowers the threshold for both polarities). ``P`` follows a hysteretic tanh loop of the
-    gate-source voltage ``V``: it never leaves the band between the ascending branch ``tanh((V - vc_v)/delta_v)`` and
-    the descending branch ``tanh((V + vc_v)/delta_v)`` and otherwise keeps its value (rate-independent play
-    operator). It starts at ``p_init`` and is persisted with the simulator state, so it survives transactions and
-    processes. A full loop gives the memory window ``Vth_fwd - Vth_rev`` of about ``2·k_v``.
-
-    Timed gate pulses (``advance``) switch with NLS kinetics; retention and endurance follow ``FerroKineticsParams``
-    (``models/sim_devices.py``), whose defaults leave the DC behaviour unchanged.
+    gate voltage, lowers the threshold for both polarities). ``P`` follows a hysteretic tanh loop of the gate-source
+    voltage ``V``: it never leaves the band between the ascending branch ``tanh((V - vc_v)/delta_v)`` and the
+    descending branch ``tanh((V + vc_v)/delta_v)`` and otherwise keeps its value (rate-independent play operator).
+    It starts at ``p_init`` and is persisted with the simulator state, so it survives transactions and processes; a
+    full loop gives the memory window ``Vth_fwd - Vth_rev`` of about ``2·k_v``. Timed gate pulses (``advance``)
+    switch with NLS kinetics; retention and endurance follow ``FerroKineticsParams`` (``models/sim_devices.py``),
+    whose defaults leave the DC behaviour unchanged.
     """
 
     k_v: float = Field(default=0.5, ge=0.0, le=10.0)
@@ -129,8 +123,8 @@ class MosfetDamagedParams(MosfetEkvParams):
     """``mosfet_damaged``: a ``mosfet_ekv`` with one damage (truth parameters).
 
     - ``gate_drain_short``: a resistor ``short_r_ohm`` between gate and drain (gate current mirrors into the drain);
-    - ``open_drain``: the drain is not connected to the channel (probe not landed or broken contact): the drain
-      terminal carries no current, so only noise is measured there; the gate-source half of the gate leakage stays;
+    - ``open_drain``: the drain is not connected to the channel (probe not landed or broken contact), so only noise
+      is measured there; the gate-source half of the gate leakage stays;
     - ``leaky_gate``: an extra gate leakage conductance ``leak_s``, split equally between gate-source and gate-drain.
     """
 
@@ -224,14 +218,11 @@ class ErrxFault(StrictModel):
 
 
 class TimeoutFault(StrictModel):
-    """One-shot hang, selected by ``on``:
-
-    - a command mnemonic, e.g. ``XE``: the ``nth`` execution never completes; the instrument stays busy (an ``XE``
-      measurement returns no data) and holds later commands, until ``AB`` sent alone or a device clear;
-    - ``read``: the ``nth`` read call times out (the data stays buffered);
-    - ``query:<mnemonic>``, e.g. ``query:*OPC?``: the ``nth`` execution of that query never answers; reads time out
-      until a device clear, ``BC`` or ``*RST``.
-    """
+    """One-shot hang, selected by ``on``: a command mnemonic, e.g. ``XE`` (the ``nth`` execution never completes; the
+    instrument stays busy, an ``XE`` measurement returns no data, and holds later commands until ``AB`` sent alone or
+    a device clear), ``read`` (the ``nth`` read call times out, the data stays buffered) or ``query:<mnemonic>``,
+    e.g. ``query:*OPC?`` (the ``nth`` execution of that query never answers; reads time out until a device clear,
+    ``BC`` or ``*RST``)."""
 
     kind: Literal["timeout"] = "timeout"
     on: Annotated[str, Field(pattern=r"^(read|query:\*?[A-Z]{1,12}\?|\*?[A-Z]{1,12}\??)$")]
@@ -423,12 +414,11 @@ class DirtyMainframe(StrictModel):
     """The mainframe holds settings another program left behind (a lab script, EasyEXPERT): they replace the initial
     settings when the fault becomes active (instrument creation, ``inject()``), before any transaction. The defaults
     are what the lab's sampling script leaves after its ``*RST`` (``FMT 21,0``, ``TSC 1``, ``AIT 0,2,1``; lwp
-    ``lib/IVt_sampling.m``); the other fields add leftovers on every SMU: the ADC type (``adc``, ``AAD``; the
-    high-resolution one only where the module has it), ``adc_zero`` (``AZ 1``), ``filter`` (``FL 1``),
-    ``series_resistor`` (``SSR 1`` where the SMU has one and no ASU), ``range_mode`` (``RM`` mode, rate 50),
-    ``wait_n`` (``WAT`` N of all three types), ``parallel`` (``PAD 1``), ``trigger_mode`` (``TM``) and
-    ``fast_response`` (``HSS 1``). The simulated mainframe saves what the runs set afterwards, so a later process
-    loads that, not the leftovers. One-shot."""
+    ``lib/IVt_sampling.m``); the other fields add leftovers on every SMU: ``adc`` (``AAD`` type; the high-resolution
+    one only where the module has it), ``adc_zero`` (``AZ 1``), ``filter`` (``FL 1``), ``series_resistor`` (``SSR 1``
+    where the SMU has one and no ASU), ``range_mode`` (``RM`` mode, rate 50), ``wait_n`` (``WAT`` N of all three
+    types), ``parallel`` (``PAD 1``), ``trigger_mode`` (``TM``) and ``fast_response`` (``HSS 1``). The simulated
+    mainframe saves what the runs set afterwards, so a later process loads that, not the leftovers. One-shot."""
 
     kind: Literal["dirty_mainframe"] = "dirty_mainframe"
     fmt: Literal[1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 21, 22, 25] = 21
@@ -524,15 +514,13 @@ class WgfmuDllMissing(StrictModel):
 
 
 class WgfmuStatusFault(StrictModel):
-    """The sequencer status the next run reports (WG p149 (4-79) Table 4-17) instead of going straight from running to
-    completed (one-shot; the next ``execute`` takes it):
-
-    - ``done``: once the run's sequencers have ended, ``polls`` status polls report 10001 "all sequences are just
-      completed" and, until a poll reports 10000 "completed", ``WGFMU_getMeasureValueSize`` counts ``late_values``
-      values per channel fewer than are stored (the data are not all ready to read yet; WG p111 (4-41));
-    - ``aborted``: the sequencers stop right after their start (an abort the host did not send: the front panel, a
-      foreign session); ``polls`` polls report 10004 "just aborted", then 10003 "abort completed".
-    """
+    """The sequencer status the next run reports (WG p149 (4-79) Table 4-17) instead of going straight from running
+    to completed (one-shot; the next ``execute`` takes it). ``done``: once the run's sequencers have ended, ``polls``
+    status polls report 10001 "all sequences are just completed" and, until a poll reports 10000 "completed",
+    ``WGFMU_getMeasureValueSize`` counts ``late_values`` values per channel fewer than are stored (the data are not
+    all ready to read yet; WG p111 (4-41)). ``aborted``: the sequencers stop right after their start (an abort the
+    host did not send: the front panel, a foreign session); ``polls`` polls report 10004 "just aborted", then 10003
+    "abort completed"."""
 
     kind: Literal["wgfmu_status"] = "wgfmu_status"
     status: Literal["done", "aborted"] = "done"

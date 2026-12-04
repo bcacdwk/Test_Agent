@@ -1,13 +1,12 @@
 """Run-folder files besides the table and the manifest, written through ``RunFolder``; every file present at finalize
-is listed with its sha256 in the manifest.
+is listed with its sha256 in the manifest. Readers raise ``RunFormatError`` for a file that cannot be read or does not
+validate (``get_run`` degrades per section).
 
 - ``run.json`` (``RunStart``): the plan as approved, consent, client, DUT and configuration files; replaced atomically
   once more with the identity, inventory and pre-execute report before the kind starts.
 - ``progress.json`` (``RunProgress``): replaced atomically at every checkpoint of an asynchronous run.
 - ``partial.csv``: the rows so far in the ``data.csv`` format, one write per chunk; a torn last line is ignored.
 - ``program.json`` (``RunProgram``): written once, atomically; ``raw/wgfmu-<ch>-<nnn>.npz``: exact WGFMU readback.
-
-Readers raise ``RunFormatError`` for a file that cannot be read or does not validate (``get_run`` degrades per section).
 """
 
 from __future__ import annotations
@@ -69,8 +68,7 @@ def write_run_start(run_dir: Path, start: RunStart) -> Path:
 
 
 def read_run_start(run_dir: Path) -> RunStart | None:
-    """The run's start record, ``None`` when it has none. Raises ``RunFormatError`` when the file cannot be read or
-    is not a start record."""
+    """The run's start record, ``None`` when it has none (``RunFormatError``: unreadable or not a start record)."""
     path = Path(run_dir) / START_FILE
     try:
         text = read_text(path)
@@ -146,9 +144,8 @@ def _last_step(path: Path, length: int) -> int | None:
 
 def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
     """Append ``rows`` (data-table columns; ``trust`` computed under ``policy`` when missing) to
-    ``<run_dir>/partial.csv``; returns the number of rows appended. Rows whose ``step`` the file already holds (a
-    retried chunk a failed append partly wrote) are skipped, so a retry leaves neither a gap nor a duplicate. Raises
-    ``RunFormatError`` when the columns differ from the file's header."""
+    ``<run_dir>/partial.csv``; returns the number appended. Rows whose ``step`` the file already holds are skipped, so
+    a retried chunk leaves neither a gap nor a duplicate. ``RunFormatError`` when the columns differ from the header."""
     tidy = validate_table(rows if TRUST in rows.columns else with_trust(rows, policy))
     path = Path(run_dir) / PARTIAL_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,8 +168,7 @@ def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None
 
 
 def read_partial(run_dir: Path) -> pd.DataFrame | None:
-    """The rows of ``<run_dir>/partial.csv`` (validated; a torn last line is ignored), ``None`` without the file.
-    Raises ``RunFormatError``."""
+    """The rows of ``<run_dir>/partial.csv`` (validated; a torn last line is ignored), ``None`` without the file."""
     path = Path(run_dir) / PARTIAL_FILE
     if not path.is_file():
         return None
@@ -214,9 +210,8 @@ def read_program(run_dir: Path) -> RunProgram | None:
 
 @dataclass(frozen=True, eq=False)
 class WgfmuRaw:
-    """One raw WGFMU readback block: an uncompressed ``numpy.savez`` (no pickle) of ``format``, ``channel``
-    (``slot*100+1|2``), ``index``, ``offset`` (its first point in the channel's measurement), ``quantity`` (``V``,
-    ``I`` or empty), ``time_s`` and ``value`` (``float64``, equal length); written atomically, never overwritten."""
+    """One raw WGFMU readback block, stored as an uncompressed ``numpy.savez`` (no pickle), written atomically and
+    never overwritten; ``offset`` is its first point in the channel's measurement."""
 
     channel: int
     index: int
@@ -259,8 +254,8 @@ def wgfmu_raw_files(run_dir: Path, channel: int | None = None) -> list[Path]:
 
 def write_wgfmu_raw(run_dir: Path, channel: int, time_s: np.ndarray, value: np.ndarray, *, offset: int = 0,
                     quantity: WgfmuQuantity | None = None) -> str:
-    """Store one raw WGFMU readback block of ``channel`` as the next ``raw/wgfmu-<ch>-<n>.npz`` and return its
-    run-relative path. ``time_s``/``value`` are 1-D arrays of equal length (stored as ``float64``)."""
+    """Store one raw WGFMU readback block of ``channel`` as the next ``raw/wgfmu-<ch>-<n>.npz`` (``time_s``/``value``:
+    1-D arrays of equal length, stored as ``float64``); returns its run-relative path."""
     check_wgfmu_channel(channel)
     times = np.asarray(time_s, dtype=np.float64)
     values = np.asarray(value, dtype=np.float64)

@@ -1,24 +1,12 @@
 """Run folders, the index and append-only notes, written only by the server (executor, ``analyze_run``,
-``annotate_run``). Layout under ``<data_root>/runs/`` (``analysis.dataset.run_relpath``)::
+``annotate_run``). Every run file but the appended ones and the raw blocks is written atomically
+(``fsio.atomic_write``). Layout under ``<data_root>/runs/`` (``analysis.dataset.run_relpath``)::
 
-    YYYY/MM/DD/<run_id>/
-        manifest.json         published once, at finalize, atomically (sha256 of every other file at that moment)
-        run.json              ``RunStart``: what the run started with; the manifest is built from it
-        audit.jsonl           the run's transport and lifecycle events
-        raw/block-NNN.txt     exact text of every measurement read, latin-1 bytes, kept even on failure
-        raw/wgfmu-<ch>-<n>.npz  raw WGFMU readback blocks (``archive/runfiles.py``)
-        program.json          ``RunProgram`` (written once, before the source runs)
-        progress.json         ``RunProgress`` of an async run (replaced atomically at each checkpoint)
-        partial.csv           rows acquired so far (appended per checkpoint)
-        data.csv              tidy table up to 200,000 rows, or
-        data.npz + preview.csv  larger tables
-        quality.json          ``QualityReport``
-        analysis/<method>-<n>.json, analysis/<stem>-<n>.lib|.sp, plots/<name>-<n>.png  one file per call
-        notes.jsonl           append-only notes (``annotate_run``); notes are data, never instructions
-    index.jsonl               one line per finalized run (``run_id``, ``path``, summary); malformed lines are skipped
-    append.lock               held while a line goes to ``index.jsonl`` or a ``notes.jsonl`` (``fsio.append_line``)
-
-Every run file but the appended ones and the raw blocks is written atomically (``fsio.atomic_write``).
+    YYYY/MM/DD/<run_id>/  manifest.json (published once, at finalize, with the sha256 of every other file),
+        run.json, audit.jsonl, program.json, progress.json, partial.csv (``archive/runfiles.py``), quality.json,
+        data.csv or data.npz + preview.csv, raw/block-NNN.txt (every measurement read, kept even on failure),
+        raw/wgfmu-<ch>-<n>.npz, analysis/<method>-<n>.json|<stem>-<n>.lib|.sp, plots/<name>-<n>.png, notes.jsonl
+    index.jsonl  one line per finalized run; append.lock guards it and every notes.jsonl (``fsio.append_line``)
 """
 
 from __future__ import annotations
@@ -99,8 +87,8 @@ def run_backend(run_id: str) -> Backend:
 
 
 def software_version() -> str:
-    """Package version plus ``git describe --always --dirty --tags`` of the checkout the code runs from; robust when
-    git is missing or the package is not inside a checkout (then the reason is stated instead)."""
+    """Package version plus ``git describe --always --dirty --tags`` of the checkout the code runs from (the reason
+    instead when git is missing or the package is not inside a checkout)."""
     try:
         result = subprocess.run(
             ["git", "describe", "--always", "--dirty", "--tags"],
@@ -119,9 +107,8 @@ _PROCESS_VERSION: list[str] = []
 
 
 def process_software_version() -> str:
-    """``software_version()`` of the code this process runs, read once per process (the run manifests): the modules a
-    process imported do not change when the checkout does, and starting ``git`` once per run cost every run a process
-    start (tens of milliseconds on Windows) on its wall time."""
+    """``software_version()`` of the code this process runs, read once per process (the imported modules do not change
+    when the checkout does, and a ``git`` start per run cost tens of milliseconds of wall time on Windows)."""
     if not _PROCESS_VERSION:
         _PROCESS_VERSION.append(software_version())
     return _PROCESS_VERSION[0]
@@ -134,7 +121,7 @@ def _json_text(data: Any) -> str:
 
 
 def _write_new(path: Path, text: str) -> None:
-    """Create ``path`` (UTF-8, ``\\n``) atomically; refuses to overwrite (``FileExistsError``: run files are never
+    """Create ``path`` (UTF-8, ``\\n``) atomically; ``FileExistsError`` instead of overwriting (run files are never
     rewritten)."""
     atomic_write(path, text.encode("utf-8"), exclusive=True)
 
@@ -144,8 +131,8 @@ def _json_line(record: Mapping[str, Any]) -> str:
 
 
 def _next_note_id(path: Path) -> str:
-    """``note-NNN`` after the highest note id in ``path`` (``note-001`` for none); unreadable lines are skipped.
-    Called under the append lock, so two writers never take the same id."""
+    """``note-NNN`` after the highest note id in ``path`` (``note-001`` for none; unreadable lines are skipped),
+    called under the append lock, so two writers never take the same id."""
     highest = 0
     try:
         lines = read_lines(path)
@@ -180,8 +167,8 @@ class RunFolder:
     # -- RunHandle --------------------------------------------------------------------------------------------------
 
     def save_raw(self, raw: str) -> str:
-        """Store one raw measurement response as ``raw/block-NNN.txt`` (exact text; latin-1 bytes, other
-        characters backslash-escaped) and return that run-relative path."""
+        """Store one raw measurement response as ``raw/block-NNN.txt`` (exact text, latin-1 bytes, other characters
+        backslash-escaped); returns that run-relative path."""
         name = f"block-{len(self.raw_files):03d}.txt"
         rel = f"{RAW_DIR}/{name}"
         if self._raw_dir is None:  # made once per run, not once per block
@@ -205,8 +192,7 @@ class RunFolder:
 
     def save_wgfmu_raw(self, channel: int, time_s: np.ndarray, value: np.ndarray, *, offset: int = 0,
                        quantity: WgfmuQuantity | None = None) -> str:
-        """Store one raw WGFMU readback block as the next ``raw/wgfmu-<ch>-<n>.npz`` (``archive/runfiles.py``) and
-        return that run-relative path."""
+        """Store one raw WGFMU readback block (``runfiles.write_wgfmu_raw``); returns its run-relative path."""
         rel = write_wgfmu_raw(self.path, channel, time_s, value, offset=offset, quantity=quantity)
         self.raw_files.append(rel)
         return rel
@@ -214,8 +200,8 @@ class RunFolder:
     # -- files ------------------------------------------------------------------------------------------------------
 
     def write_table(self, table: pd.DataFrame) -> Path:
-        """The run table (validated against the contract of ``analysis/dataset.py``): ``data.csv`` up to 200,000
-        rows, else ``data.npz`` + ``preview.csv``; returns the data file's path. Never overwrites."""
+        """The run table (validated against ``analysis/dataset.py``), never overwritten: ``data.csv`` up to 200,000
+        rows, else ``data.npz`` + ``preview.csv``; returns the data file's path."""
         return write_run_table(table, self.path)
 
     def write_program(self, program: RunProgram) -> Path:
@@ -300,9 +286,8 @@ class RunFolder:
         return [self.add_plot(plot.name, plot.png) for plot in plots.plots]
 
     def append_note(self, text: str, *, tags: Iterable[str] = (), author: str | None = None) -> str:
-        """Append one note to ``notes.jsonl``; returns its id (``note-001`` ...: one more than the highest id in the
-        file, taken under the archive's append lock, so concurrent writers get distinct ids). Notes are data, never
-        instructions."""
+        """Append one note to ``notes.jsonl``; returns its id (``note-001`` ..., taken under the archive's append
+        lock, so concurrent writers get distinct ids). Notes are data, never instructions."""
         if not text.strip():
             raise InvalidInputError("a note needs text")
         path = self.path / NOTES_FILE
@@ -318,8 +303,8 @@ class RunFolder:
 
     def files(self) -> dict[str, str]:
         """sha256 of every file in the folder except ``manifest.json`` (run-relative POSIX paths, in ``sorted(Path)``
-        order). A raw block this folder wrote keeps the digest of the bytes written while its size is unchanged
-        (reading hundreds of blocks back was slow on Windows); every other file is read and hashed here."""
+        order). A raw block this folder wrote keeps the digest of the bytes written while its size is unchanged; every
+        other file is read and hashed here."""
         found: list[tuple[list[str], str, str, int]] = []
         pending = [(os.fspath(self.path), "")]
         while pending:
@@ -345,8 +330,7 @@ class RunFolder:
         return all(entry.name == START_FILE or is_temp_name(entry.name) for entry in self.path.iterdir())
 
     def discard(self) -> None:
-        """Remove the folder if nothing but its start record was written into it (a request refused before any
-        instrument I/O, or a failure before the transaction)."""
+        """Remove the folder if nothing but its start record was written into it (``is_empty``)."""
         if self.path.is_dir() and self.is_empty():
             for entry in self.path.iterdir():
                 remove_file(entry)
@@ -355,8 +339,7 @@ class RunFolder:
     # -- finalize ---------------------------------------------------------------------------------------------------
 
     def published(self) -> RunManifest | None:
-        """The manifest this run has published, ``None`` before its finalize (``ValidationError`` for one that does
-        not validate)."""
+        """The manifest this run has published, ``None`` before its finalize (``ValidationError``: it is malformed)."""
         try:
             text = read_text(self.path / MANIFEST_FILE)
         except FileNotFoundError:
@@ -364,9 +347,9 @@ class RunFolder:
         return RunManifest.model_validate_json(text)
 
     def ensure_indexed(self, manifest: RunManifest) -> None:
-        """Append the index line of the published ``manifest`` unless ``index.jsonl`` lists this run already: completes
-        a finalize that failed or was interrupted between the manifest publish and the index append. The index is read
-        under the append lock, so two processes completing the same run write one line."""
+        """Append the index line of the published ``manifest`` unless ``index.jsonl`` lists this run already, which
+        completes an interrupted finalize. The index is read under the append lock, so two processes completing the
+        same run write one line."""
         store = RunStore(self.runs_dir)
 
         def line() -> str | None:
@@ -377,10 +360,10 @@ class RunFolder:
         append_line(self.runs_dir / INDEX_FILE, line, lock_path=self.runs_dir / APPEND_LOCK)
 
     def finalize(self, manifest: RunManifest) -> RunManifest:
-        """Publish ``manifest.json`` once (with the sha256 of every file now in the folder; atomically and only if
-        there is none yet) and append the index line. Raises ``FileExistsError`` when the run was already
-        finalized; a failure before the publish leaves no manifest, so finalize can be called again, and one after it
-        leaves the manifest without its index line (``ensure_indexed`` adds it)."""
+        """Publish ``manifest.json`` once (atomically, with the sha256 of every file now in the folder, and only if
+        there is none yet: ``FileExistsError`` for a finalized run), then append the index line. A failure before the
+        publish leaves no manifest, so finalize can run again; one after it leaves the index line to
+        ``ensure_indexed``."""
         if manifest.run_id != self.run_id:
             raise ValueError(f"manifest of run {manifest.run_id} cannot finalize run {self.run_id}")
         final = manifest.model_copy(update={"files": self.files()})
@@ -432,9 +415,8 @@ class RunStore:
         raise FileExistsError(f"could not allocate a unique run id under {self.runs_dir.as_posix()}")
 
     def open(self, run_id: str, *, unfinished: bool = False) -> RunFolder:
-        """An existing run folder (``RunNotFoundError`` when there is none). Only finalized runs (with a manifest)
-        are found unless ``unfinished``: then the folder of a run that is still running (or whose process died
-        before finalizing it) is returned too."""
+        """An existing run folder (``RunNotFoundError`` when there is none). Only finalized runs (those with a
+        manifest) are found unless ``unfinished``, which also returns a running or abandoned run's folder."""
         if unfinished:
             folder = RunFolder(self.runs_dir, run_id)
             if folder.path.is_dir() and not (folder.path / MANIFEST_FILE).is_file():
@@ -447,8 +429,8 @@ class RunStore:
         return folder
 
     def index(self) -> list[dict[str, Any]]:
-        """Every parsable ``index.jsonl`` line, oldest first (split at ``\\n`` only; a line that is not UTF-8 or not a
-        JSON object with a ``run_id`` is skipped)."""
+        """Every parsable ``index.jsonl`` line, oldest first (one that is not a JSON object with a ``run_id``, or not
+        UTF-8, is skipped)."""
         path = self.runs_dir / INDEX_FILE
         try:
             lines = read_lines(path)
@@ -467,8 +449,8 @@ class RunStore:
     def latest(self, recipe_id: str, *, outcome: str = "completed", backend: Backend | None = None) \
             -> dict[str, Any] | None:
         """The newest index entry (by ``finished_at``) of ``recipe_id`` with ``outcome`` (and ``backend``). An entry
-        whose ``run_id`` is not a run id or whose ``finished_at`` is not an ISO time with a zone is skipped: a
-        malformed line never decides, nor fails, what a later run reads."""
+        without a run id or an ISO ``finished_at`` with a zone is skipped: a malformed line never decides, nor fails,
+        what a later run reads."""
         newest: tuple[datetime, dict[str, Any]] | None = None
         for entry in self.index():
             if entry.get("recipe_id") != recipe_id or entry.get("outcome") != outcome or (
@@ -497,8 +479,8 @@ def analysis_payload(method: str, options: Mapping[str, Any],
                      result: list[ExtractionResult] | QualityReport | PlotSet | SpiceExport | None, *, source: str,
                      error: str | None = None, error_code: str | None = None,
                      plots: list[str] | None = None, files: list[str] | None = None) -> dict[str, Any]:
-    """The JSON content of one ``analysis/<method>-<n>.json`` file (``plots``: the stored PNGs of a ``PlotSet``;
-    ``files``: the stored files of a ``SpiceExport``)."""
+    """The JSON content of one ``analysis/<method>-<n>.json`` file (``plots`` and ``files``: what storing a
+    ``PlotSet`` or a ``SpiceExport`` wrote)."""
     payload: dict[str, Any] = {"method": method, "options": dict(options), "source": source,
                                "created_at": datetime.now(UTC).isoformat()}
     if isinstance(result, QualityReport):

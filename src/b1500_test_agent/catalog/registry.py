@@ -2,12 +2,10 @@
 
 ``recipes/<group>/<name>.yaml`` holds recipe ``<group>.<name>``; ``recipes/waveforms/`` is the waveform library of
 ``file`` parameters. ``problems()`` lists everything wrong with the tree, one line each (``b1500 dev recipe-check``
-exits 0 iff it is empty); recipes with schema errors are left out, the others load. ``entry(recipe_id)`` keeps the
-file's parsed mapping and its definition digest (what a hardware validation record pins), taken from the file, not
-the model. ``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for the backend
-(R-REC-01 blocks the plan otherwise). An ``hw_validated`` status counts only with its evidence: ``hw_record`` reads
-``validation/hw/<recipe_id>.yaml`` and says why it does not count; R-REC-01 then treats the recipe as
-``sim_validated`` and warns. The records are part of the fingerprint ``reload_if_changed`` watches.
+exits 0 iff it is empty); recipes with schema errors are left out, the others load. An ``hw_validated`` status counts
+only with its evidence: ``hw_record`` reads ``validation/hw/<recipe_id>.yaml`` and says why it does not count; R-REC-01
+then treats the recipe as ``sim_validated`` and warns. The records are part of the fingerprint ``reload_if_changed``
+watches.
 """
 
 from __future__ import annotations
@@ -46,8 +44,8 @@ class UnknownRecipeError(InvalidInputError):
 
 @dataclass(frozen=True)
 class RecipeEntry:
-    """A loaded recipe and its file (``source`` is repository-relative, POSIX separators); ``definition`` is the
-    file's parsed YAML mapping as loaded (read-only)."""
+    """A loaded recipe, its file (``source``: repository-relative, POSIX separators) and ``definition``, the file's
+    parsed YAML mapping as loaded (read-only)."""
 
     recipe: Recipe
     path: Path
@@ -56,8 +54,7 @@ class RecipeEntry:
 
     @property
     def definition_sha256(self) -> str:
-        """The recipe's definition digest (``recipe_definition_sha256`` of ``definition``): what a hardware
-        validation record pins."""
+        """The digest of ``definition`` a hardware validation record pins (``recipe_definition_sha256``)."""
         return recipe_definition_sha256(self.definition)
 
 
@@ -70,10 +67,9 @@ def display_path(path: Path, repo_root: Path) -> str:
 
 
 def read_record(path: Path) -> tuple[ValidationRecord | None, list[str]]:
-    """A file of ``validation/hw/`` read as a reviewed record: ``(record, problems)``. ``record`` is ``None`` when the
-    file cannot be read or is no validation record (the reason in ``problems``); otherwise ``problems`` are those of
-    ``reviewed_record_problems`` (empty = a valid reviewed record: reviewed, passing, named after its key, a recipe
-    record with hardware runs)."""
+    """A file of ``validation/hw/`` read as a reviewed record: ``(record, problems)``, ``record`` ``None`` when it
+    cannot be read or is no validation record. Empty ``problems`` (``reviewed_record_problems``) = a valid reviewed
+    record: reviewed, passing, named after its key, a recipe record with hardware runs."""
     try:
         record = ValidationRecord.model_validate(load_yaml(path.read_bytes()))
     except FileNotFoundError:
@@ -118,7 +114,7 @@ class RecipeRegistry:
     def load(cls, root: Path, kinds: Mapping[str, MeasurementKind] | None = None, *,
              repo_root: Path | None = None) -> RecipeRegistry:
         """Load every ``*.yaml`` under ``root`` (default kinds: ``default_kinds()``; card paths resolve against
-        ``repo_root``, default ``root.parent``). Never raises for bad recipe files: see ``problems()``."""
+        ``repo_root``, default ``root.parent``). Never raises for a bad recipe file: see ``problems()``."""
         root = Path(root)
         kinds = default_kinds() if kinds is None else kinds
         repo_root = Path(repo_root) if repo_root is not None else root.parent
@@ -145,8 +141,7 @@ class RecipeRegistry:
         return cls(root, kinds, repo_root, entries, problems, _fingerprint(root, repo_root))
 
     def reload_if_changed(self) -> RecipeRegistry:
-        """This registry, or a freshly loaded one when any recipe file or hardware record was added, removed or
-        edited."""
+        """This registry, or a fresh one when a recipe file or hardware record was added, removed or edited."""
         if _fingerprint(self.root, self.repo_root) == self._fingerprint:
             return self
         return RecipeRegistry.load(self.root, self.kinds, repo_root=self.repo_root)
@@ -179,9 +174,8 @@ class RecipeRegistry:
         return self.kinds.get(self.get(recipe_id).kind)
 
     def hw_record(self, recipe_id: str) -> HwRecordEvidence:
-        """The evidence behind an ``hw_validated`` status (module docstring): ``validation/hw/<recipe_id>.yaml``
-        and, when it does not count, why; read from the file on every call (the registry reloads when a record
-        changes)."""
+        """The evidence behind an ``hw_validated`` status: ``validation/hw/<recipe_id>.yaml`` and, when it does not
+        count, why; read from the file on every call."""
         entry = self.entry(recipe_id)
         shown = f"{'/'.join(VALIDATION_DIR)}/{recipe_id}.yaml"
         record, problems = read_record(records_dir(self.repo_root) / f"{recipe_id}.yaml")
@@ -192,13 +186,12 @@ class RecipeRegistry:
         return HwRecordEvidence(path=shown, problem="; ".join(problems) if problems else None)
 
     def runnable(self, recipe_id: str, backend: Backend) -> bool:
-        """True when the recipe's kind is registered and has a code path for ``backend`` (R-REC-01 blocks the plans
-        of a recipe that is not)."""
+        """The recipe's kind is registered and has a code path for ``backend`` (R-REC-01 blocks the plan if not)."""
         return implemented_on(self.kinds.get(self.get(recipe_id).kind), backend)
 
     def list(self, *, device_type: str | None = None) -> list[RecipeSummary]:
-        """Index entries sorted by id; ``device_type`` filters recipes that name it (recipes without device types,
-        e.g. ``generic.*`` and ``system.*``, always match)."""
+        """Index entries sorted by id; ``device_type`` keeps the recipes that name it and those with no device type
+        (``generic.*``, ``system.*``), which always match."""
         out = []
         for recipe_id in self.ids():
             recipe = self.get(recipe_id)

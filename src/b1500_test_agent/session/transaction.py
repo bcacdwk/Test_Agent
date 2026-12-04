@@ -1,13 +1,12 @@
 """``Transaction``: one locked, audited instrument transaction with guaranteed cleanup.
 
-Enter: fault-latch check (a sourcing transaction refuses with ``fault_latched``, zero I/O), instrument lock, bus open
-and lock (``BusLocked``: zero I/O), this resource's in-flight marker (a stale one is recovered first), baseline
-``ERRX?`` drain. The body drives ``tx.driver`` behind an ``OutputGuard`` of the plan's envelope (no envelope: every
-source operation refuses); with a ``RunHandle`` events go to the run's audit and every read is saved raw first.
-Exit, for ANY exit: the cleanup (``session/cleanup.py``), the latch when it stays unverified, then the release; each
-step runs to its end and an interrupt is deferred until the release. The marker goes only after a verified cleanup or
-a latch on disk (an unwritable latch is held by this process, ``latch_error``, and the marker stays). The body's
-exception is never suppressed; after a clean body an unverified cleanup raises ``CleanupUnverified``.
+Enter (no I/O before both locks are held): fault-latch check (a sourcing transaction refuses with ``fault_latched``),
+instrument lock, bus open and lock, this resource's in-flight marker (a stale one is recovered first), baseline
+``ERRX?`` drain. The body drives ``tx.driver`` behind an ``OutputGuard`` of the plan's envelope; without one every
+source operation refuses. ANY exit runs the cleanup (``session/cleanup.py``), latches the fault if it stays unverified,
+then releases; each step runs to its end and an interrupt waits for the release. The marker goes only after a verified
+cleanup or a latch on disk (unwritable: the latch is held by this process, ``latch_error``, and the marker stays). The
+body's exception is never suppressed; an unverified cleanup after a clean body raises ``CleanupUnverified``.
 """
 
 from __future__ import annotations
@@ -70,8 +69,7 @@ _T = TypeVar("_T")
 @runtime_checkable
 class RunHandle(Protocol):
     """What a transaction needs from a run folder (``archive.store.RunFolder``): ``run_id`` stamps every audit event,
-    ``audit`` (``<run>/audit.jsonl``) receives the I/O and lifecycle events, ``save_raw`` keeps every measurement read
-    before it is parsed."""
+    ``audit`` takes the I/O and lifecycle events, ``save_raw`` keeps every measurement read before it is parsed."""
 
     run_id: str
     audit: AuditSink
@@ -89,7 +87,7 @@ def read_live_state(driver: B1500Driver, *, backend: Backend, resource: str,
                     set_selector_control: bool = False) -> LiveState:
     """Snapshot through ``driver``: ``*IDN?``, ``UNT?``, ``ERRX?`` drain (after ``earlier_errors``), ``*STB?``,
     ``LOP?`` and the declared switches' readable states. Read-only unless ``set_selector_control``, which sends
-    ``ERMOD 1`` first when a declared selector's control mode is off (``ERSSP?`` needs it; R-ROUTE-01 pre)."""
+    ``ERMOD 1`` first when a declared selector's control mode is off (``ERSSP?`` needs it)."""
     identity = driver.identify()
     inventory = driver.modules()
     errors = [*(earlier_errors or []), *driver.errors(drain=True)]
@@ -107,8 +105,8 @@ def read_live_state(driver: B1500Driver, *, backend: Backend, resource: str,
 
 
 def read_persistent_settings(driver: B1500Driver) -> dict[str, str]:
-    """``*LRN?`` of every ``flex.PERSISTENT_LRN_TYPES`` type (the settings that outlive a transaction), keyed by query.
-    Queries only; a link error propagates (a missing answer must not shift the later ones)."""
+    """``*LRN?`` of every ``flex.PERSISTENT_LRN_TYPES`` type (the settings that outlive a transaction), keyed by
+    query. Queries only; a link error propagates, so a missing answer never shifts the later ones."""
     return {flex.lrn_q(kind): driver.learn(kind) for kind in flex.PERSISTENT_LRN_TYPES}
 
 
@@ -136,9 +134,8 @@ def _scalar(value: object) -> JsonScalar:
 
 class Transaction:
     """One instrument transaction, single use (``Session.transaction``). ``shutdown`` mode (``Session.safe_shutdown``):
-    no latch check, a found marker recovered in the exit, ``AB`` always when ``abort``, never ``CleanupUnverified``;
-    ``after_cleanup`` gets the report under the lock unless an interrupt arrived. ``on_cleanup`` gets the report of
-    every cleanup that ran, under the lock."""
+    no latch check, a found marker recovered in the exit, ``AB`` always when ``abort``, never ``CleanupUnverified``.
+    Under the lock, ``after_cleanup`` gets the report unless an interrupt arrived, ``on_cleanup`` always."""
 
     driver: B1500Driver
     cleanup: CleanupReport | None
@@ -320,7 +317,7 @@ class Transaction:
 
     def _recover(self, previous: InflightMarker) -> None:
         """Recover a crashed transaction's marker: cleanup (``AB`` first), its auto-calibration restore and
-        ``Session.on_recovery``, each run to its end. Unverified: the fault latches, ``CleanupUnverified`` raised."""
+        ``Session.on_recovery``, each to its end. Unverified: the fault latches and ``CleanupUnverified`` is raised."""
         self._deferring = True
         try:
             failure = self._recover_steps(previous)
@@ -397,14 +394,14 @@ class Transaction:
 
     def checkpoint(self, done: int, total: int, phase: str = "", rows: RowsSource = None) -> None:
         """A segment ended (``done`` of ``total`` checkpoint units): audit it and, with a ``RunControl``, record
-        progress and the segment's ``rows`` (or a callable building them), then raise ``RunCancelled`` on an abort."""
+        progress and the segment's ``rows`` (or a callable building them), then ``RunCancelled`` on an abort."""
         self._emit("checkpoint", {"label": "progress", "done": done, "total": total, "phase": phase})
         if self.control is not None:
             self._save_state_now()
             self.control.checkpoint(done, total, phase, rows, warn=self._warn)
 
     def _save_state_now(self) -> None:
-        """Persist the simulator state mid-run (throttled; no-op on hardware), so other processes see the outputs a
+        """Persist the simulator state mid-run (throttled, no-op on hardware), so other processes see the outputs a
         killed run leaves on until the recovery; never raises."""
         hooks = state_hooks(self._transport) if self._transport is not None else None
         if hooks is None:
@@ -425,12 +422,9 @@ class Transaction:
 
     def lop_positive_control(self, channels: Sequence[int]) -> PositiveControl | None:
         """The hardware ``LOP?`` positive control: call right after ``CN`` of ``channels`` (SMU or MFCMU; Table 4-26
-        has no code for SPGU/WGFMU slots) and before any source level. ``None`` on the simulator (no I/O); the first
-        result again when called twice.
-
-        Raises:
-            PositiveControlFailed: If a slot of ``channels`` reads ``00``; the cleanup then stays unverified (latch).
-        """
+        has no code for SPGU/WGFMU slots) and before any source level; ``None`` on the simulator (no I/O), the first
+        result again when called twice. ``PositiveControlFailed`` when a slot of ``channels`` reads ``00``, which
+        leaves the cleanup unverified (latch)."""
         if self.positive_control is not None:
             return self.positive_control
         if sim_instrument(self.driver.transport) is not None or not channels:
@@ -455,8 +449,8 @@ class Transaction:
         self._emit("checkpoint", {"label": what}, error=f"{type(exc).__name__}: {exc}")
 
     def suspend_auto_calibration(self, before: bool | None) -> None:
-        """R-CAL-02 (asynchronous runs): send ``CM 0`` now and restore ``before`` (``None`` = unknown, left off) after a
-        verified cleanup. The marker records ``before`` first, so a recovery after a crash restores it too."""
+        """R-CAL-02 (asynchronous runs): send ``CM 0`` now and restore ``before`` (``None`` = unknown, left off) after
+        a verified cleanup. The marker records ``before`` first, so a recovery after a crash restores it too."""
         self.auto_calibration_before = before
         self._auto_calibration_suspended = True
         if self._marker_written and self._holder is not None:
@@ -474,7 +468,7 @@ class Transaction:
     def _restore_auto_calibration(self, report: CleanupReport, before: bool | None = None, *,
                                   source: str | None = None) -> CleanupReport:
         """The ``restore`` step: auto-calibration back as before the run, only after a verified cleanup (else it stays
-        off). ``source`` names a crashed transaction whose ``before`` this is; it prefixes the detail."""
+        off). ``source`` names the crashed transaction whose ``before`` this is and prefixes the detail."""
         if source is None:
             before = self.auto_calibration_before
         attempt = max((s.attempt for s in report.steps), default=1)
@@ -502,9 +496,8 @@ class Transaction:
 
     def snapshot(self, *, wgfmu: bool = False) -> LiveState:
         """Live state under this transaction's lock for the pre-execute rules: the persistent settings first (what an
-        earlier run or program left), then ``read_live_state`` (errors after the baseline drain; ``ERMOD 1`` when a
-        declared selector's control mode is off). On visa it carries the WGFMU library probe; ``wgfmu=True`` also reads
-        the library's channel ids and the declared RSUs' rest states with the FLEX link released (R-WG-01)."""
+        earlier run or program left), then ``read_live_state``. On visa it carries the WGFMU library probe;
+        ``wgfmu=True`` also reads the library's channel ids and the declared RSUs' rest states (R-WG-01)."""
         session = self._session
         settings = read_persistent_settings(self.driver)
         live = read_live_state(self.driver, backend=session.backend, resource=session.transport.resource,
@@ -525,13 +518,8 @@ class Transaction:
 
     def apply_routes(self, routes: Sequence[Route], *, phase: str) -> dict[str, SwitchState]:
         """Switch one phase of the plan's routes through the guarded driver, wait the selector settle time and verify
-        the read-back (``routes.apply_phase``); audited as checkpoint ``routes``; returns the states read back.
-
-        Raises:
-            EnvelopeViolation: If a route is neither one of the plan's nor a rest state (nothing of the phase sent).
-            RouteNotVerified: If an output does not read the state just set.
-            ValueError: If a route names an undeclared switch or output, an RSU, or one output twice.
-        """
+        the read-back (``routes.apply_phase``), audited as checkpoint ``routes``; returns the states read back. A route
+        that is neither one of the plan's nor a rest state raises ``EnvelopeViolation`` before anything is sent."""
         listed = ", ".join(str(r) for r in routes)
         try:
             states = apply_phase(self.driver, routes, {s.id: s for s in self._session.switches})
@@ -558,12 +546,9 @@ class Transaction:
     def wgfmu_phase(self, *, flex_io: bool = False) -> WgfmuPhase:
         """``with tx.wgfmu_phase() as wg:`` FLEX lock released (or the link closed with ``wgfmu.flex_during_phase:
         close`` unless ``flex_io``: a kind that sends FLEX inside the phase), library session opened and initialized,
-        the guarded ``WgfmuDriver`` yielded; the exit always runs the safe-state step and relocks.
-
-        Raises:
-            WgfmuError: If no library is available (nothing was released) or the library fails on entry.
-            WgfmuSafeStateFailed: At the exit of a successful body when the safe state could not be confirmed.
-        """
+        the guarded ``WgfmuDriver`` yielded; the exit always runs the safe-state step and relocks. ``WgfmuError``
+        without an available library (nothing was released), ``WgfmuSafeStateFailed`` when the exit of a successful
+        body cannot confirm the safe state."""
         how = self._session.settings.wgfmu.flex_during_phase
         return WgfmuPhase(self.wgfmu_link, self.driver.guard, how=how, flex_io=flex_io)
 

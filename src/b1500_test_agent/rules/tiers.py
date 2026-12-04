@@ -1,21 +1,13 @@
 """The canonical plan summary (the one line a human approves) and ``with_rules``.
 
 ``run_confirmed_plan`` must echo the summary, recomputed from the stored plan and a fresh plan-phase evaluation: the
-echo is the whole consent binding, so plans that differ in what reaches the DUT never share a summary (except in the
-fields ``tests/unit/test_summary_information.py`` lists). Built only from hashed plan content and config-only
-plan-phase findings (flags, R-SPGU-01 short-circuit bounds, R-CORR-01 correction ages), never labels, messages,
-timestamps or live state; printable ASCII of at most ``SUMMARY_MAX_CHARS``; fields separated by `` | ``::
+echo is the whole consent binding, so plans that differ in what reaches the DUT never share a summary (the fields that
+do not enter it: ``tests/unit/test_summary_information.py``). It is built only from hashed plan content and
+config-only plan-phase findings (flags, R-SPGU-01 bounds, R-CORR-01 correction ages), never from labels, messages,
+timestamps or live state; printable ASCII of at most ``SUMMARY_MAX_CHARS``, fields separated by `` | ``::
 
     mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU5(MPSMU) sweep -1..3 V Icomp 1 uA |
     DUT nmos-generic | pins mosfet-4t | sim | ~5.04 s 101 pts | R-PIN-02 unverified_pin_map
-
-Other channel forms::
-
-    gate=SPGU1:101 via SEL1.OUT1 pulse 0->-4..4 V 2.4 us x100 @44.64 kHz SER 1 MOhm Isc<=0.08 A residual
-    gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h; bulk=CMU1:L low
-    top=WGFMU1:201 via RSU201.OUT dc_sample 0.5 V 504000 pts @100 ns
-    force=SMU3(HRSMU) bias I 1 mA Vcomp 5 V
-    gate=SMU4(HRSMU) sweep -0.2..1.5 V (max 2 V) stress 2 V Icomp 1 uA
 """
 
 from __future__ import annotations
@@ -107,8 +99,8 @@ def _about(seconds: float) -> str:
 
 
 def _size(plan: PlanRecord) -> str:
-    """The run-size field: ``async ~42 min`` for an asynchronous plan; for a synchronous one its estimated duration
-    and measured points, ``~5.04 s 101 pts`` (``~120 s`` for a plan that measures nothing)."""
+    """The run-size field: ``async ~42 min``, else the estimated duration and measured points (``~5.04 s 101 pts``,
+    ``~120 s`` for a plan that measures nothing)."""
     estimate = plan.estimate
     if plan.mode == "async":
         return f"async ~{_duration(estimate.duration_s)}"
@@ -135,8 +127,8 @@ def _levels(entry: ChannelEnvelope, *, compact: bool) -> str:
 
 def _currents(entry: ChannelEnvelope, *, compact: bool) -> str:
     """What a current-forcing channel does: ``I 1 uA..10 mA`` (compact ``I1uA..10mA``), its first and last forced
-    current with their signs, and ``(max 10 mA)`` when neither is the largest; ``I<=10 mA`` when the envelope does not
-    name them."""
+    current with their signs, plus ``(max 10 mA)`` when neither is the largest; ``I<=10 mA`` when it forces no named
+    current."""
     peak = entry.max_abs_i or 0.0
     if entry.i_start is None or entry.i_stop is None:
         return f"I<={_amps(peak, space=not compact)}"
@@ -151,7 +143,7 @@ def _currents(entry: ChannelEnvelope, *, compact: bool) -> str:
 
 class _Context:
     """What the channel texts need besides the envelope: the source plan, the levels of the stored SPGU programs and
-    the config-derived info findings."""
+    the config-derived info findings (R-SPGU-01, R-CORR-01)."""
 
     def __init__(self, plan: PlanRecord, findings: Sequence[RuleFinding]) -> None:
         try:
@@ -387,10 +379,9 @@ def _line(head: str, channels: str, routes: str, tail: Sequence[str], flags: str
 
 def _shortened(head: str, parts: Sequence[str], routes: str, route_count: int, tail: Sequence[str],
                flags: str) -> str:
-    """The line of a plan too long even compact with reasons-only flags: the last channels give way to ``+N ch``,
-    then the unused routes to ``+N routes`` (channels that then fit come back), then the text before the flags is cut
-    (``...``). The flags are never cut: they need at most every confirm reason and ``blocked`` joined, about half of
-    ``SUMMARY_MAX_CHARS``."""
+    """The line of a plan too long even compact with reasons-only flags: the last channels give way to ``+N ch``, then
+    the unused routes to ``+N routes`` (channels that then fit come back), then the text before the flags is cut
+    (``...``). The flags are never cut (at most every confirm reason and ``blocked``: about half the budget)."""
     options = [(routes, len(parts) - 1)]  # every channel with these routes is the compact form that did not fit
     if routes:
         options.append((f"+{route_count} routes", len(parts)))
@@ -407,11 +398,10 @@ def _shortened(head: str, parts: Sequence[str], routes: str, route_count: int, t
 
 
 def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
-    """The canonical one-line summary of ``plan`` with its plan-phase ``findings``: channels by role (a stress channel
-    adds ``rec <V> V`` for a non-zero recovery level), routes no role uses (``routes SEL1.OUT1->smu,pgu``), after the
-    backend the run size (``~5.04 s 101 pts``, ``async ~42 min``) and stress schedule (``stress 30 min x11 reads,
-    recovery 10 min x9 reads``); flags in rule-table order, one per (rule, reason), ``blocked`` for a block. Too long:
-    reasons-only flags, then compact channels (full flags, then reasons), then ``_shortened``."""
+    """The canonical one-line summary of ``plan`` with its plan-phase ``findings`` (module docstring): channels by
+    role, the routes no role uses, DUT, pins, backend, run size, stress schedule, then the flags in rule-table order,
+    one per (rule, reason) and ``blocked`` for a block. Too long: reasons-only flags, then compact channels (full
+    flags, then reasons), then ``_shortened``."""
     head = f"{plan.recipe_id}@{plan.recipe_version}"
     tail = [f"DUT {plan.request.dut_profile or 'none'}", f"pins {plan.binding.pin_map}", plan.backend, _size(plan)]
     schedule = _schedule(plan)
@@ -435,7 +425,7 @@ def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
 
 def with_rules(plan: PlanRecord, report: RulesReport) -> PlanRecord:
     """A validated copy of ``plan`` carrying a plan-phase ``report``, its tier and the matching summary (the rules
-    never read ``rules``, ``tier`` or ``summary``, so a provisional plan can be evaluated first)."""
+    read none of the three, so a provisional plan can be evaluated first)."""
     if report.phase != "plan":
         raise ValueError("a plan record carries the plan-phase report")
     data = plan.model_dump()

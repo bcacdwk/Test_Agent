@@ -1,10 +1,9 @@
 """The WGFMU phase of a transaction and the cleanup's ``wgfmu`` step.
 
 The library opens its own VISA session, which cannot work while the FLEX link holds its exclusive lock. A phase
-releases the FLEX lock (or closes the link with ``flex_during_phase: close`` unless ``flex_io``), opens and initializes
-the library session and yields the guarded ``WgfmuDriver``; its exit ALWAYS runs the safe-state step (``abort`` ->
-``initialize`` -> disconnect -> close -> relock, each part whatever failed before) and never replaces the body's
-exception. The cleanup runs the step again when a phase left it unconfirmed, and in safe shutdown and recovery
+releases that lock (or closes the link with ``flex_during_phase: close`` unless ``flex_io``), opens and initializes the
+library session and yields the guarded ``WgfmuDriver``; its exit ALWAYS runs the safe-state step and never replaces the
+body's exception. The cleanup runs the step again when a phase left it unconfirmed, and in safe shutdown and recovery
 whenever a WGFMU and the library are there. The library cannot read the RSU relays back: its acceptance is the
 evidence. TODO(verify)[L8.P4, L8.A7, L8.A10]: the released lock suffices (else ``close``) and the relock is clean;
 ``initialize`` leaves an SMU bias alone; an accepted ``disconnect`` means the RSU relay opened.
@@ -51,8 +50,8 @@ def wgfmu_installed(inventory: ModuleInventory | None) -> bool | None:
 
 @dataclass(frozen=True)
 class StepOutcome:
-    """One run of the safe-state step: ``ok`` = every part succeeded; ``deferred`` = an interrupt caught meanwhile
-    (re-raised by the caller once its cleanup is complete)."""
+    """One run of the safe-state step: ``ok`` = every part succeeded, ``deferred`` = an interrupt caught meanwhile
+    (the caller re-raises it once its cleanup is complete)."""
 
     ok: bool
     detail: str
@@ -102,9 +101,8 @@ class WgfmuLink:
         return bound(self.api, tx._sink, run=tx.run_id, tx=tx.tx_id, intent=tx.intent)
 
     def host_wait(self, seconds: float) -> None:
-        """Host time between status polls: the FLEX link's clock while it is open (simulator: virtual time; VISA:
-        sleep); with the link closed a real sleep on visa and nothing on the simulator (its library's polls move the
-        virtual clock)."""
+        """Host time between status polls: the FLEX link's clock while it is open, else a real sleep on visa and
+        nothing on the simulator (there its library's own polls move the virtual clock)."""
         tx = self._tx
         if self.released != "close":
             tx.driver.host_wait(seconds)
@@ -128,9 +126,9 @@ class WgfmuLink:
         self.released = how
 
     def restore_flex(self) -> None:
-        """Lock the FLEX link again (reopen and lock it after ``close``); ``BusLocked`` when another client took the bus
-        meanwhile (the link stays released; the cleanup tries again). Before a reopen the simulator saves its state:
-        its link loads the state file on open, as a real instrument keeps what the library did."""
+        """Lock the FLEX link again (reopen and lock it after ``close``); ``BusLocked`` when another client took the
+        bus meanwhile, leaving the link released for the cleanup to try again. Before a reopen the simulator saves its
+        state: its link loads the state file on open, as a real instrument keeps what the library did."""
         how = self.released
         if how is None:
             return
@@ -170,8 +168,8 @@ class WgfmuLink:
 
     def safe_state_step(self, *, all_channels: bool) -> StepOutcome:
         """``abort`` -> ``initialize`` -> disconnect -> ``close_session`` -> relock, each part whatever failed before.
-        ``all_channels`` (cleanup): open a session if none is open and disconnect every channel the library lists;
-        else only what this phase connected. Never raises; sets ``pending`` from the result."""
+        ``all_channels`` (cleanup): open a session if none is open and disconnect every channel the library lists, else
+        only what this phase connected. Never raises; sets ``pending`` from the result."""
         parts: list[str] = []
         failures: list[str] = []
         deferred: list[BaseException] = []

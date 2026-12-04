@@ -95,7 +95,7 @@ def test_tables_follow_the_manual() -> None:
     assert flex.ADJ_MODES == {0: "auto", 1: "manual", 2: "load_adaptive"}
     assert sorted(flex.CORR_RESULTS) == [0, 1, 2]
     assert flex.MEASUREMENT_MODES == {1, 2, 3, 4, 5, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 26, 27,
-                                      28}  # SMU: WP7.2-7.5; 13: QSCV, WP8.5
+                                      28}  # 13: QSCV
 
 
 def test_mm18_takes_the_mfcmu_and_up_to_nine_smus() -> None:

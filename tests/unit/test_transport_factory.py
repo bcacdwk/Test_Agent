@@ -60,7 +60,7 @@ def test_visa_only_when_the_settings_say_so() -> None:
     assert isinstance(transport.inner, VisaTransport) and transport.backend == "visa"
     assert not transport.inner.is_open
     assert state_hooks(transport) is None  # never opened: no hardware is touched here
-    # WP10.2: the WGFMU library binding of the default path, audited, constructed and never loaded here
+    # the WGFMU library binding of the default path, audited, constructed and never loaded here
     assert isinstance(bus.wgfmu, AuditingWgfmu) and bus.wgfmu.backend == "visa"
     library = bus.wgfmu.inner
     assert isinstance(library, WgfmuDll) and not library.loaded

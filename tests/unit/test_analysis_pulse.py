@@ -117,7 +117,7 @@ def test_pulse_plateau_of_a_time_resolved_train() -> None:
 
 
 def test_pulse_plateau_splits_wgfmu_trains_by_cycle() -> None:
-    """WP10.4: a WGFMU pulse train samples only the flat tops, so consecutive pulses touch (same level, one event
+    """A WGFMU pulse train samples only the flat tops, so consecutive pulses touch (same level, one event
     name): the ``cycle`` column (pattern repeat) separates them; a pulsed sweep has one row per cycle."""
     rows = []
     for cycle, current in enumerate((1e-4, 2e-4, 3e-4)):

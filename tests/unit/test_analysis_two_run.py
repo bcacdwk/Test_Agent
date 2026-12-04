@@ -33,8 +33,8 @@ def with_request(data: RunData, **changes: object) -> RunData:
 
 
 def test_a_simulated_reference_of_a_hardware_run_is_refused() -> None:
-    """R4 mixed.py: an HF C-V relabelled ``visa`` against a simulator QSCV of a profile with half the area gave
-    ``dit_mid`` ok 4.0e11, the area taken silently from the reference and nothing SIMULATED in the response."""
+    """An HF C-V relabelled ``visa`` against a simulator QSCV of a profile with half the area must not give an ok
+    ``dit_mid`` with the area taken silently from the reference and nothing SIMULATED in the response."""
     hw = on_hardware(hf_run())
     sim_ref = qscv_run(geometry=DutGeometry(area_um2=5.0e3))
     with pytest.raises(InvalidInputError, match="different backends"):

@@ -1,7 +1,7 @@
 # pyvisa-sim device for the VisaTransport conformance test (tests/unit/test_transport_visa.py), loaded through
 # VisaSettings(library="<this file>@sim"). Not an instrument model: the FLEX behaviour lives in transport/sim/.
 # The B1500 terminates responses with CR/LF^EOI (PG Ed.15, e.g. *IDN? PDF 440), so responses end in "\r\n" here;
-# VisaTransport reads up to "\n" and strips the "\r" (ATV-2).
+# VisaTransport reads up to "\n" and strips the "\r".
 spec: "1.1"
 devices:
   b1500:

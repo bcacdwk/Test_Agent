@@ -2,5 +2,5 @@
 # kind: errx
 # command: ERRX?
 # expect: null
-# note: Success form "0," without a message text (blueprint v2 WP5.5 "0," form): the code alone decides success, whatever follows the comma.
+# note: Success form "0," without a message text: the code alone decides success, whatever follows the comma.
 0,

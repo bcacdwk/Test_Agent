@@ -1,6 +1,6 @@
-"""Driver sweep operations of WP7.2 (blueprint v2 2.5, 2.7): ``StaircaseSetup`` with a current primary (``WI``), a
-synchronous source (``WSV``/``WSI``, MM 2) or multi-channel sources (``WNX``, MM 16), and the guarded ``force_i``
-(``DI``). Every source level and compliance passes the guard before the first byte; a refusal writes nothing."""
+"""Driver sweep operations: ``StaircaseSetup`` with a current primary (``WI``), a synchronous source (``WSV``/``WSI``,
+MM 2) or multi-channel sources (``WNX``, MM 16), and the guarded ``force_i`` (``DI``). Every source level and
+compliance passes the guard before the first byte; a refusal writes nothing."""
 
 from __future__ import annotations
 

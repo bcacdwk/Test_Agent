@@ -19,7 +19,7 @@ from tests.support.repo import assert_roundtrip
 
 pytestmark = pytest.mark.smu
 
-TOL = 5e-3  # V, the WP1.5 acceptance bound
+TOL = 5e-3  # V, the analytic accuracy bound
 VG = np.linspace(-1.0, 3.0, 101)
 INVALID = 199.999e99
 
@@ -38,7 +38,7 @@ def flat_top() -> np.ndarray:
     return measured(linear_region_id(VG), floor_a=1e-20)
 
 
-# -- Analytic accuracy (AC) ------------------------------------------------------------------------------------------
+# -- Analytic accuracy -----------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("vth", [0.42, -0.3, 1.1])
@@ -174,7 +174,7 @@ def test_untrusted_gate_values_also_refuse() -> None:
 
 def test_a_flat_gm_top_gives_the_same_peak_on_every_platform() -> None:
     """Constant gm above threshold (the analytic curve) differs only by rounding between the numpy builds of macOS
-    and Windows; the peak is the first of equal maxima, not the one rounding made largest (WP6.5)."""
+    and Windows; the peak is the first of equal maxima, not the one rounding made largest."""
     from b1500_test_agent.analysis.common import peak_index
 
     flat = np.array([0.1, 0.5, 1.0, 1.0 + 1e-15, 1.0 - 1e-15, 1.0 + 2e-15])

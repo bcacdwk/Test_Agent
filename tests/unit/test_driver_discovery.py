@@ -131,7 +131,7 @@ def test_errx_forms() -> None:
 
 @pytest.mark.parametrize("text", ['0,"No Error."', '+0,"No Error."', "0,", "+0,", "0", "+0", ' +0 , "No Error." \r'])
 def test_errx_every_success_form_is_success(text: str) -> None:
-    """Blueprint v2 1.1 lab pitfall: the PG prints ``0,"No Error."``, the lab firmware answers ``+0,...``."""
+    """Lab pitfall: the PG prints ``0,"No Error."``, the lab firmware answers ``+0,...``."""
     assert parse_errx(text) is None
 
 

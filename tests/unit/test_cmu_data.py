@@ -110,7 +110,7 @@ def test_mm18_with_an_smu_channel() -> None:
 
 
 def test_degrees_become_radians_in_the_table() -> None:
-    """WP5.7 data contract: theta is stored in radian; IMP 11 answers degrees (Table 4-16, PDF 347)."""
+    """Data contract: theta is stored in radian; IMP 11 answers degrees (Table 4-16, PDF 347)."""
     raw = "NGZ+1.59155E+03,NGP-89.0000E+00"
     [reading] = parse_cmu_blocks(parse_data(raw, 1), CmuLayout(imp=11, mode=17))
     assert reading.table_values() == {"Z": (1591.55, "N"), "theta": (pytest.approx(math.radians(-89.0)), "N")}

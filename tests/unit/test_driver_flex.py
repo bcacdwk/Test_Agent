@@ -245,7 +245,7 @@ def test_builder_matches_the_golden_string(family: str, case: dict[str, Any]) ->
         lambda: flex.fmt(2, 0),  # only FMT 1 and 5
         lambda: flex.fmt(1, 11),
         lambda: flex.mm(6, [1]),  # no such measurement mode (PG Table 4-28)
-        lambda: flex.mm(3, [1, 2]),  # pulsed spot takes one channel (WP7.3)
+        lambda: flex.mm(3, [1, 2]),  # pulsed spot takes one channel
         lambda: flex.mm(17, [7, 3]),  # spot C takes one channel
         lambda: flex.mm(21, [7]),  # not a measurement mode
         lambda: flex.mm(2, []),
@@ -313,7 +313,7 @@ def test_builder_matches_the_golden_string(family: str, case: dict[str, Any]) ->
         lambda: flex.corrst_q(11, "open"),
         lambda: flex.adj_q(7, 2),  # modes 0 and 1 only
         lambda: flex.adj_q(0, 0),
-        lambda: flex.fl(True, list(range(1, 12))),  # at most ten channels (WP7.7)
+        lambda: flex.fl(True, list(range(1, 12))),  # at most ten channels
         lambda: flex.rm(1, 4),
         lambda: flex.rm(1, 1, 50),  # mode 1 takes no rate
         lambda: flex.rm(1, 2, 10),  # rate 11..100
@@ -346,7 +346,7 @@ def test_builders_reject_values_outside_the_manual_domain(call) -> None:
         lambda: flex.di(1, True, 1e-6, 2),
         lambda: flex.dv(1, 0, True, 1e-3),
         lambda: flex.cm(True),
-        lambda: flex.fl(1, [1]),  # mode is a bool (WP7.7)
+        lambda: flex.fl(1, [1]),  # mode is a bool
         lambda: flex.az(0),
         lambda: flex.ssr(1, 1),
         lambda: flex.hss(1),

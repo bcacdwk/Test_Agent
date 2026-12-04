@@ -2,7 +2,7 @@
 # kind: fmt1
 # command: FMT 1,1; MM 2,3; CMM 3,2; WI 3,2,0,1E-06,1E-04,3,0.5; XE
 # terminator: crlf
-# note: assembled field by field from the tables: a log current sweep on SMU3 into 10 kOhm with a 0.5 V compliance (WP7.2): the measured voltage (type V) of the swept channel, then the source current (type I) with W/E status; the last step needs 1 V and reads the compliance value with status C
+# note: assembled field by field from the tables: a log current sweep on SMU3 into 10 kOhm with a 0.5 V compliance: the measured voltage (type V) of the swept channel, then the source current (type I) with W/E status; the last step needs 1 V and reads the compliance value with status C
 # point: N C V +10.0000E-03
 # point: W C I +1.00000E-06
 # point: N C V +100.000E-03

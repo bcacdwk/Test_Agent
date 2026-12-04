@@ -79,7 +79,7 @@ def test_configure_refuses_a_channel_outside_the_allowlist_and_without_a_guard()
     assert caught.value.reason == "no_guard" and fake.calls == []
 
 
-# -- load: the AC spy ------------------------------------------------------------------------------------------------
+# -- load: a spy on the API ------------------------------------------------------------------------------------------
 
 
 def test_load_sends_the_program_in_order_after_every_check() -> None:
@@ -114,7 +114,7 @@ def outside(data: dict[str, Any]) -> None:
 ])
 def test_a_program_outside_the_envelope_raises_before_any_library_call(mutate: Callable[[dict[str, Any]], None],
                                                                      reason: str) -> None:
-    """The AC: a vector (or anything else) outside the envelope raises before ``add_vectors`` (spy on the API)."""
+    """A vector (or anything else) outside the envelope raises before ``add_vectors`` (spy on the API)."""
     data = wave()
     mutate(data)
     wg, fake, _ = make()
@@ -190,7 +190,7 @@ def test_a_failed_connect_still_counts_for_the_safe_state() -> None:
 
 
 def test_a_dc_program_level_outside_the_envelope_raises_before_any_library_call() -> None:
-    """WP10.4: ``WaveformProgram.dc`` levels (builder ``dc_spot``) are checked with the whole program."""
+    """``WaveformProgram.dc`` levels (builder ``dc_spot``) are checked with the whole program."""
     data = wave()
     data["channels"]["201"] = {"mode": "dc", "measure": "current", "current_range": "1ma"}
     data["sequences"].pop("201")
@@ -236,12 +236,12 @@ def test_run_updates_connects_executes_polls_and_reads_in_chunks() -> None:
     trace = block.traces[TOP]
     assert len(trace) == 250_000 and trace.quantity == "V" and trace.time_s[-1] == pytest.approx(249_999e-8)
     assert block.traces[BOTTOM].quantity == "I" and len(block.traces[BOTTOM]) == 0
-    assert names[-1] == "warnings" and block.warnings == ()  # WP10.8: the summary read after the readback
+    assert names[-1] == "warnings" and block.warnings == ()  # the summary read after the readback
 
 
 def test_run_reports_the_library_warnings_and_never_fails_on_them() -> None:
-    """WP10.8 (blueprint v2 1.2 "error/warning queues"): the warning summary read after the run comes back in the
-    block; an unreadable summary is one warning line, never an error of a completed run."""
+    """The warning summary read after the run comes back in the block; an unreadable summary is one warning line,
+    never an error of a completed run."""
     wg, fake, _ = make()
     wg.load(program())
     fake.warning_lines = ["[severe] set_measure_event: event 'm' overwrites 1 overlapping measurement event(s)"]

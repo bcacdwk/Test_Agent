@@ -6,6 +6,9 @@ status (`draft`, `sim_validated`, `hw_validated`; on hardware a recipe needs `fi
 until `hw_validated`). Stage = bring-up stage (skill `b1500-bringup`). No card fits: ask the human; never
 emulate a measurement with another family's recipe.
 
+No card has checked typical values for your devices: compare a result with the human's expectation or with
+earlier runs of the same device; only physics bounds and sign rules are fixed.
+
 Families: [smu](#smu) · [cmu](#cmu) · [spgu](#spgu) · [wgfmu](#wgfmu) · [nvm](#nvm) · [reliability](#reliability) · [system](#system)
 
 ## smu

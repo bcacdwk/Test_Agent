@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools import skills as lint_skills
 from b1500_test_agent.devtools.budget import fallback_counter
-from b1500_test_agent.devtools.skills.budgets import ALWAYS_LOADED_LIMIT
+from b1500_test_agent.devtools.skills.budgets import ALWAYS_LOADED_LIMIT, CARD_MAX_LINES, KNOWLEDGE_MAX_LINES
 from b1500_test_agent.devtools.skills.common import LintReport
 from b1500_test_agent.devtools.skills.markdown import slugify
 from b1500_test_agent.devtools.skills.params import parse_interval, parse_value
@@ -116,13 +116,15 @@ def test_entry_skill_byte_budget(tmp_path: Path) -> None:
 def test_knowledge_and_card_line_budgets(tmp_path: Path) -> None:
     root = tmp_path / "root"
     shutil.copytree(POSITIVE, root)
-    for rel, count in ((".agents/skills/b1500-test/knowledge/06-analysis-extraction.md", 300), (CARD, 150)):
+    knowledge = ".agents/skills/b1500-test/knowledge/06-analysis-extraction.md"
+    for rel, count in ((knowledge, KNOWLEDGE_MAX_LINES), (CARD, CARD_MAX_LINES)):
         path = root / rel
         text = path.read_text(encoding="utf-8")
         filler = count - len(text.splitlines()) + 1
         path.write_text(text + "\n".join(f"filler {i}" for i in range(filler)) + "\n", encoding="utf-8")
     messages = sorted(p.message for p in _lint(root).problems)
-    assert messages == ["card has 151 lines (limit 150)", "knowledge file has 301 lines (limit 300)"]
+    assert messages == [f"card has {CARD_MAX_LINES + 1} lines (limit {CARD_MAX_LINES})",
+                        f"knowledge file has {KNOWLEDGE_MAX_LINES + 1} lines (limit {KNOWLEDGE_MAX_LINES})"]
 
 
 def test_missing_entry_skill_and_skill_root(tmp_path: Path) -> None:

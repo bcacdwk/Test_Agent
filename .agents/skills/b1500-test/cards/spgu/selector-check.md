@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/11-switching-routing.md#the-16440a-selector, knowledge/11-switching-routing.md#selector-check-and-recording-the-wiring, knowledge/11-switching-routing.md#cleanup-and-verification, knowledge/11-switching-routing.md#guard-and-rules, knowledge/03-probe-station-wiring.md#scuu-gswu-and-the-16440a-selector]
 manual: [PG p433 (4-115) "ERSSP", PG p434 (4-116) "connection state", PG p419 (4-101) "ERMOD", PG p154 (2-66) "semiconductor relay", SEL p12 (6) "LEDs"]
-sources: [blueprint v2 3.3 (system.selector_check), 2.6 (cleanup steps 5 and 8), 7.4 (stage L7), lwp SPGU_pulse.m]
+sources: [lwp SPGU_pulse.m]
 ---
 
 # 16440A selector check
@@ -26,7 +26,7 @@ PGU open step: only the semiconductor relay does, SEL p12 (6)) and sees the fron
   cable or a `RouteNotVerified` run failure.
 - Nothing is sourced and no output is switched on: it is safe with any DUT landed or none.
 - Not for: checking an SCUU or ASU (their paths are read back by every run's cleanup); pulsing a device (SPGU pulse
-  cards, WP9.3+); measuring through a selector (cards whose recipes route their roles).
+  cards); measuring through a selector (cards whose recipes route their roles).
 
 ## 2. Wiring, pin map, modules
 
@@ -56,7 +56,7 @@ PGU open step: only the semiconductor relay does, SEL p12 (6)) and sees the fron
 | `pgu_open` | true | - | - | also check the CH 1 semiconductor relay | adds one state on ports 0 and 2 |
 | `dwell_s` | 0.5 s | 0.2..2 s | 0..10 s | time to hear and see each state | longer run; no effect on the read-back |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: system.selector_check
@@ -94,8 +94,6 @@ sim_scenario: lab_station
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | item | expected (source) | red flags |
 |---|---|---|
 | read-back per step | the state just set | any other state; an `ERSSP?` timeout |
@@ -114,12 +112,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | lab_station | none | S20261122T081842Z-4ef0 | tier needs_confirmation (unverified_pin_map, unverified_topology); 14 states read back on 4 outputs; cleanup verified (sim_state), every selector output open | - |
-| hw | pending (bring-up stage L7) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`; that run
-folder was not kept. Hardware record: `validation/hw/system.selector_check.yaml` (reviewed by a human after bring-up
-stage L7, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it
-exists every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/system.selector_check.yaml` (reviewed by a human after bring-up stage L7, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists every
+hardware plan needs `first_hw_run` confirmation.

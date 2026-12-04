@@ -75,6 +75,9 @@ def render_index(cards: list[tuple[str, CardFrontmatter]], registry: RecipeRegis
         "until `hw_validated`). Stage = bring-up stage (skill `b1500-bringup`). No card fits: ask the human; never",
         "emulate a measurement with another family's recipe.",
         "",
+        "No card has checked typical values for your devices: compare a result with the human's expectation or with",
+        "earlier runs of the same device; only physics bounds and sign rules are fixed.",
+        "",
         "Families: " + " · ".join(f"[{family}](#{family})" for family in FAMILIES),
     ]
     carded = {recipe for _rel, front in cards for recipe in front.recipes}

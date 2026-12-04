@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/10-wgfmu-fast-iv-noise.md#random-telegraph-noise-physics, knowledge/10-wgfmu-fast-iv-noise.md#low-frequency-noise-physics, knowledge/10-wgfmu-fast-iv-noise.md#choosing-range-sampling-and-record-length, knowledge/10-wgfmu-fast-iv-noise.md#rtn-analysis-rtn_levels, knowledge/10-wgfmu-fast-iv-noise.md#psd-analysis-psd_welch-and-plot_psd, knowledge/11-switching-routing.md#rsu-of-the-wgfmu]
 manual: [WG p125 (4-55) "setMeasureEvent", WG p126 (4-56) "average", WG p142 (4-72) "6003", WG p16 (1-4) "full scale", AN-RTN p3 (3) "RTN", AN-RTN p5 (5) "400", AN-RTN p7 (7) "2.4 MHz", AN-RTN p8 (8) "RTN"]
-sources: [blueprint v2 2.7.1 builder dc_sample, blueprint v2 2.10 noise.py, blueprint v2 3.4, blueprint v2 4.2 noise targets, Keysight application note 5990-3705 RTN, lwp/1530 LFN_noise_meas.cpp]
+sources: [Keysight application note 5990-3705 RTN, lwp/1530 LFN_noise_meas.cpp]
 ---
 
 # WGFMU random telegraph and low-frequency noise
@@ -68,7 +68,7 @@ Hold a transistor at a constant gate and drain bias and sample the drain current
 | `settle` (wgfmu.rtn) | 10 ms | 1 ms..1 s | 0..10 s | hold before the record | traps in equilibrium |
 | `settle` (wgfmu.lfn) | 1 ms | 1 ms..1 s | 0..10 s | hold before the record | transients gone |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: wgfmu.rtn
@@ -107,8 +107,6 @@ sim_scenario: nmos_rtn
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | item | expected (source) | red flags |
 |---|---|---|
 | `it_statistics` of an RTN record | bimodality > 5/9 (bimodality-coefficient convention); noise_rel device-dependent, no typical value | std at the range floor: no device signal |
@@ -131,13 +129,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | nmos_rtn | nmos-wgfmu | S20261124T100201Z-b6ad | needs_confirmation (unverified_topology); 400,000 N; tau_c 1.06 ms, tau_e 0.51 ms (truth 1, 0.5 ms), dI/I 4.95 % (5 %), 5,108 transitions | - |
-| sim | 2026-11-24 | nmos_rtn | nmos-wgfmu | S20261124T100204Z-12a6 | wgfmu.lfn: 504,000 x 2 N (ch1 V, ch2 I); gamma 1.03 +- 0.03 (truth 1), model power_lorentzian, fc 360 Hz (477 Hz) | - |
-| hw | pending (bring-up stage L8) | - | - | - | - | - |
-
-Sim rows: the example plans run through `B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`
-(`tests/integration/test_recipes_noise.py`); the run folders were not kept. Hardware records:
-`validation/hw/wgfmu.rtn.yaml`, `validation/hw/wgfmu.lfn.yaml` (reviewed by a human after stage L8; drafts only from
-hardware `H...` runs). Until then every hardware plan needs `first_hw_run` confirmation.
+Hardware records: `validation/hw/wgfmu.rtn.yaml`, `validation/hw/wgfmu.lfn.yaml` (reviewed by a human after stage
+L8; drafts only from hardware `H...` runs). Until then every hardware plan needs `first_hw_run` confirmation.

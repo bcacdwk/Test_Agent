@@ -16,10 +16,10 @@ ENTRY_MAX_LINES = 150
 ENTRY_MAX_BYTES = 9_000
 DEBUG_MAX_LINES = 100
 BRINGUP_MAX_LINES = 120
-CARD_MAX_LINES = 150
+CARD_MAX_LINES = 140
 STAGE_MAX_LINES = 150
 KNOWLEDGE_MAX_LINES = 300
-ALWAYS_LOADED_LIMIT = 1_600
+ALWAYS_LOADED_LIMIT = 1_700
 ALWAYS_LOADED_FILES = tuple(profile.instruction_file for profile in PROFILES.values())
 """The harnesses' instruction files (``AGENTS.md``, ``CLAUDE.md``): loaded in every session."""
 

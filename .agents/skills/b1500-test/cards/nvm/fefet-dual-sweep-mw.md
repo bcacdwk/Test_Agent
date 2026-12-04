@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#fefet-memory-window-by-dual-sweep, knowledge/04-ferroelectric-oxide.md#read-disturb-and-sweep-rate-effects, knowledge/06-analysis-extraction.md#memory-window, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/05-reliability-defects.md#ferroelectric-wake-up-imprint-and-fatigue]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-sources: [blueprint 6.4, "deck slide 13, 15 (topics only, illustrative: not evidence)", "MW definition and sign rule: knowledge 04 (physics)"]
+sources: [recipes/fefet/dual_sweep_mw.yaml]
 ---
 
 # FeFET dual sweep and memory window
@@ -59,7 +59,7 @@ MW = Vth_fwd - Vth_rev, and Ion/Ioff per branch. This is the card for "memory wi
 | `icomp_drain` | 1 mA | - | 1 pA..10 mA | room for Ion | above the profile's `max_abs_i`: confirmation |
 | `integration` | `medium` | `medium` | `short`, `medium`, `long` | keep fixed when comparing devices | changes the sweep rate, hence the MW |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: fefet.dual_sweep_mw
@@ -106,8 +106,6 @@ sim_scenario: fefet_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | FeFET, swept upwards first | MW > 0, Vth_fwd > Vth_rev (physics); MW at most about 2·Ec·t_FE (ideal bound, [04](../../knowledge/04-ferroelectric-oxide.md#fefet-memory-window-by-dual-sweep)); size unknown for your films ([04](../../knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps)); similar Ion on both branches | MW ≈ 0 (amplitude below the coercive voltage, or no ferroelectric switching) |
@@ -126,12 +124,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | fefet_basic | fefet-generic | S20261117T174642Z-df3b | tier ok; MW +0.01 % vs model loop truth, both branch Vths reported; with linear extrapolation branch Vths within 2 mV of the loop; N=644 | - |
-| hw | pending (bring-up stage L7) | - | - | - | - | - |
-
-Sim rows: the example plan (or the named damaged scenario) run through `B1500Service` with temporary
-`B1500_CONFIG_DIR`/`B1500_DATA_DIR`; those run folders were not kept. Hardware record: `validation/hw/fefet.dual_sweep_mw.yaml`
-(reviewed by a human after bring-up stage L7, skill `b1500-bringup`; drafts only from hardware `H...` runs,
-never from simulator `S...` runs). Until it exists every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/fefet.dual_sweep_mw.yaml` (reviewed by a human after bring-up stage L7, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists
+every hardware plan needs `first_hw_run` confirmation.

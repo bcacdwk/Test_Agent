@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#igzo-instability-mechanisms, knowledge/05-reliability-defects.md#stress-measure-analysis, knowledge/06b-analysis-time-pulse.md#sampling-summary-and-relaxation-fit]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p568 (4-250) "WV", PG p396 (4-78) "DV"]
-sources: [blueprint v2 3.1 2.7 and 4.2, "deck slide 17 (topics only, illustrative: not evidence)", "stretched-exponential form after Libsch and Kanicki, APL 62, 1286 (1993), an a-Si:H TFT paper, not page-checked (TODO(cite))"]
+sources: ["stretched-exponential form after Libsch and Kanicki, APL 62, 1286 (1993), an a-Si:H TFT paper, not page-checked (TODO(cite))"]
 ---
 
 # IGZO bias stress (PBS/NBS)
@@ -72,7 +72,7 @@ reads Id-Vg at log-spaced cumulative stress times; with `recovery_time` it reads
 | `samples` | 1 | - | 1..100 | spot samples per read | |
 | `integration` | `medium` | `short`, `medium` | `short`, `medium`, `long` | read ADC | |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: igzo.bias_stress
@@ -105,8 +105,6 @@ sim_scenario: igzo_transient
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | IGZO PBS (dark) | dVth > 0 (electron trapping, [05](../../knowledge/05-reliability-defects.md#igzo-instability-mechanisms)); tau, beta and size unknown for your TFTs (same section) | dVth < 0 under PBS: unexpected, causes `TODO(cite)` (light leak, ambient): ask the human |
@@ -126,11 +124,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-20 | igzo_transient | nmos-generic | S20261120T041647Z-1061 | destructive, async; PBS 3 V, 300 s, 15 reads: tau 3.84 s vs 4 s, beta 0.484 vs 0.5, dV_inf 0.150 V | - |
-| hw | pending (bring-up stage L9) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`; that run
-folder was not kept. Hardware record: `validation/hw/igzo.bias_stress.yaml` (reviewed by a human after bring-up stage
-L9, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware record: `validation/hw/igzo.bias_stress.yaml` (reviewed by a human after bring-up stage L9, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

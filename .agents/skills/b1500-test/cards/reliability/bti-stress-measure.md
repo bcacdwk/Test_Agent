@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#bti-stress-measure-stress, knowledge/05-reliability-defects.md#stress-measure-analysis, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/11-switching-routing.md#rsu-of-the-wgfmu]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p396 (4-78) "DV", WG p125 (4-55) "setMeasureEvent", WG p66 (3-26) "Example 10", WG p19 (1-7) "SMU input"]
-sources: [blueprint v2 3.1 3.4 2.7 2.7.1 and 4.2, "deck slide 14 (topics only, illustrative: not evidence)", AN-REL p7, "Kaczer et al. IRPS 2008 (not page-checked, TODO(cite))", "WG Ex. 10 and 11 (SMU bias and SMU sampling with the WGFMU via the RSU SMU path, WG p66 (3-26), WG p68 (3-28); not BTI examples)"]
+sources: [AN-REL p7, "Kaczer et al. IRPS 2008 (not page-checked, TODO(cite))", "WG Ex. 10 and 11 (SMU bias and SMU sampling with the WGFMU via the RSU SMU path, WG p66 (3-26), WG p68 (3-28); not BTI examples)"]
 ---
 
 # BTI stress-measure-stress
@@ -36,7 +36,7 @@ reads at `vg_recovery`. DESTRUCTIVE (part of the shift is permanent). nMOS PBTI 
 
 - SMU: pin map `mosfet-4t`, profile `nmos-generic`; WGFMU: `mosfet-wgfmu` (bulk SMU5: `mosfet-wgfmu-body`),
   `nmos-wgfmu`. With SMU4/SMU3 on the RSUs' "From SMU" inputs (then at most +-25 V, 100 mA: WG p20 (1-8), R-RSU-01)
-  DC Id-Vg on `mosfet-4t` before and after a fast run reaches its device (ATV-32). Never invent pin maps or profiles.
+  DC Id-Vg on `mosfet-4t` before and after a fast run reaches its device. Never invent pin maps or profiles.
 - Routes per phase: WGFMU RSU20x.OUT -> wgfmu (`waveform`), then rest (`unverified_topology` until verified); SMU: none.
 
 ## 3. Pre-run checklist
@@ -77,7 +77,7 @@ reads at `vg_recovery`. DESTRUCTIVE (part of the shift is permanent). nMOS PBTI 
 | `settle` (wgfmu.fast_bti) | 500 ns | 100 ns..5 us | 0..1 ms | left out of each average | |
 | `icomp_gate` (reliability.bti_sms) | 1 uA | - | 1 pA..1 mA | gate limit, every phase | a breakdown stops the run |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: wgfmu.fast_bti
@@ -114,8 +114,6 @@ sim_scenario: nmos_bti
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | nMOS PBTI | dVth > 0 (sign); n unknown for your stack ([05](../../knowledge/05-reliability-defects.md#bti-stress-measure-stress)): report n with r2 | n changing between identical runs, poor r2 (charging, temperature drift) |
@@ -135,11 +133,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-20 | nmos_bti | nmos-generic | S20261120T041646Z-6a34 | bti_sms on mosfet-4t, 2 V, 1800 s, 11 reads: n 0.199 vs 0.2, A 20.2 mV vs 20 mV | - |
-| sim | 2026-11-24 | nmos_bti | nmos-wgfmu | S20261124T103806Z-d763 | fast_bti 2 V, 100 s, 16 reads: n 0.202, A 19.6 mV, dVth(100 s) 50.3 vs 50.2 mV | - |
-| hw | pending (bring-up stage L9) | - | - | - | - | - |
-
-Sim rows: example plans via `B1500Service` (temporary config and data; folders not kept). Hardware records (human-reviewed
-after L9, `b1500-bringup`; only from `H...` runs): `validation/hw/reliability.bti_sms.yaml`, `validation/hw/wgfmu.fast_bti.yaml`.
+Hardware records (human-reviewed after L9, `b1500-bringup`; only from `H...` runs):
+`validation/hw/reliability.bti_sms.yaml`, `validation/hw/wgfmu.fast_bti.yaml`.

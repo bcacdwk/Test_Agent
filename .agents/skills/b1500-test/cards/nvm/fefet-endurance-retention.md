@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#pulse-write-read-endurance-and-retention, knowledge/04-ferroelectric-oxide.md#retention, knowledge/06b-analysis-time-pulse.md#endurance, knowledge/06b-analysis-time-pulse.md#retention, knowledge/09-pulse-spgu-selector.md#program-and-read, knowledge/05-reliability-defects.md#ferroelectric-wake-up-imprint-and-fatigue]
 manual: [PG p433 (4-115) "ERSSP", PG p507 (4-189) "SER", PG p512-513 (4-194) "SPRM", PG p146 (2-58) "3-level", PG p142 (2-54) "SPST"]
-sources: [blueprint v2 2.6 async runs, blueprint v2 2.7 pulse_read, blueprint v2 2.10 nvm.py, blueprint v2 3.3, blueprint v2 4.2 ferro, AN-NVM]
+sources: [AN-NVM]
 ---
 
 # FeFET endurance and retention
@@ -81,7 +81,7 @@ reads; long runs (asynchronous: `running`, poll `get_run`, cancel with `safe_shu
 | `samples` | 1 | - | 1..100 | spot readings per read | - |
 | `integration` | `medium` | `medium` | `short`, `medium`, `long` | read ADC preset | keep fixed between devices |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: fefet.endurance
@@ -115,8 +115,6 @@ sim_scenario: fefet_lab
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | FeFET endurance | MW opens (wake-up), then closes (fatigue) as shapes (physics); sizes and cycle counts unknown ([04](../../knowledge/04-ferroelectric-oxide.md#pulse-write-read-endurance-and-retention)) | MW collapses abruptly (breakdown), Ig rising |
@@ -135,11 +133,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | fefet_lab | fefet-lab | S20261124T094146Z-801e | fefet.endurance: needs_confirmation (dut_envelope, long_run, soft_pulse, unverified_pin_map, unverified_topology), async ~18 min; 10^6 cycles; MW 0.911 -> 0.985 V (wake-up, 464 cycles) -> 0.090 V; cycles to failure 1.01e5; N=3666 | - |
-| sim | 2026-11-24 | fefet_lab | fefet-lab | S20261124T094149Z-0610 | fefet.retention: needs_confirmation (long_run, unverified_pin_map, unverified_topology), async ~5.7 h; slopes 0.01363 / -0.01351 V/dec vs truth 0.01367 / -0.01367 V/dec; N=2538 | - |
-| hw | pending (bring-up stage L9) | - | - | - | - | - |
-
-Sim rows: the example plan and the retention defaults through `B1500Service` (folders not kept). Hardware records:
-`validation/hw/fefet.endurance.yaml`, `validation/hw/fefet.retention.yaml` (human-reviewed after L9).
+Hardware records: `validation/hw/fefet.endurance.yaml`, `validation/hw/fefet.retention.yaml` (human-reviewed
+after L9).

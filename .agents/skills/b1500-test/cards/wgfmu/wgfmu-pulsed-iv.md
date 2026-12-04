@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: always
 knowledge: [knowledge/10-wgfmu-fast-iv-noise.md#fast-i-v-pulses-ramps-and-timing, knowledge/11-switching-routing.md#rsu-of-the-wgfmu, knowledge/06b-analysis-time-pulse.md#pulse-plateau, knowledge/06b-analysis-time-pulse.md#pulsed-versus-dc, knowledge/06-analysis-extraction.md#maximum-transconductance]
 manual: [WG p63 (3-23) "Id-Vg", WG p125 (4-55) "setMeasureEvent", WG p126 (4-56) "average", WG p80 (4-10) "addSequence", WG p142 (4-72) "6003", WG p16 (1-4) "full scale"]
-sources: [blueprint v2 2.7 wgfmu_waveform, blueprint v2 2.7.1 builders pulsed_iv fast_iv_ramp pulse_train, blueprint v2 3.4, WG Ex. 1-3 and 9, 1 us flash I-V application note]
+sources: [WG Ex. 1-3 and 9, 1 us flash I-V application note]
 ---
 
 # WGFMU pulsed and fast I-V
@@ -77,7 +77,7 @@ RSUs (Fast IV mode, current measured on the drain):
 | `samples` | 10 | 1..100 | 1..2000 | points per plateau | contiguous averages |
 | `gate_mode` | fastiv | fastiv, pg | fastiv, pg | gate channel mode | pg: 50 Ohm output, no gate current |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: wgfmu.pulsed_iv
@@ -115,8 +115,6 @@ sim_scenario: nmos_wgfmu
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | item | expected (source) | red flags |
 |---|---|---|
 | pulsed vs DC at low duty, no heating | ratio close to 1 when neither heating nor fast trapping acts (tolerance `TODO(verify)[L8.A4]`) | pulsed far below DC on a Si device: window on an edge or range overflow |
@@ -135,11 +133,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | nmos_wgfmu | nmos-wgfmu | S20261124T052440Z-ebc3 | needs_confirmation (unverified_topology); 21 pulses 0..2 V, 10 us at 1 % duty, 21 N; Id(2 V) = model 2.04e-4 A; vs DC mosfet.idvg S20261124T052440Z-5a5f: pulsed/DC 1.0007, max rel. difference 0.26 % | - |
-| hw | pending (bring-up stage L8) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` (temporary dirs; folder not kept). Hardware records:
-`validation/hw/wgfmu.pulsed_iv.yaml`, `validation/hw/wgfmu.fast_iv.yaml`, `validation/hw/wgfmu.pulse_train.yaml`
-(reviewed by a human after stage L8; drafts only from hardware `H...` runs; until then `first_hw_run` confirmation).
+Hardware records: `validation/hw/wgfmu.pulsed_iv.yaml`, `validation/hw/wgfmu.fast_iv.yaml`,
+`validation/hw/wgfmu.pulse_train.yaml` (reviewed by a human after stage L8; drafts only from hardware `H...`
+runs; until then `first_hw_run` confirmation).

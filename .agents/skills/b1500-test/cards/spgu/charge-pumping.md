@@ -9,7 +9,7 @@ status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/05-reliability-defects.md#charge-pumping, knowledge/05-reliability-defects.md#interface-traps-dit, knowledge/09-pulse-spgu-selector.md#readings-during-a-train, knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [EX p518 (9-12) "Charge Pumping", PG p142 (2-54) "SPST", PG p507 (4-189) "SER", PG p512 (4-194) "SPRM"]
-sources: [blueprint v2 3.3 (mosfet.charge_pumping, nmos_cv), 2.7 (SMU spot during the train), Groeseneken et al. IEEE TED 31 42 (1984; not checked in the repo; TODO(cite))]
+sources: [Groeseneken et al. IEEE TED 31 42 (1984; not checked in the repo; TODO(cite))]
 ---
 
 # MOSFET charge pumping
@@ -65,7 +65,7 @@ accumulation to inversion; the bulk SMU reads the recombination current `Icp = q
 | `integration` | medium | medium, long | short, medium, long | ADC preset | long: lower noise, longer trains |
 | `samples` | 1 | 1..4 | 1..100 | readings per train | longer trains |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.charge_pumping
@@ -100,8 +100,6 @@ sim_scenario: nmos_cv
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | item | expected (source) | red flags |
 |---|---|---|
 | Icp vs f | straight line through about 0 (`Icp = q f A Dit dE`, physics) | offset (leakage), bend at high f (incomplete pumping) |
@@ -119,11 +117,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | nmos_cv | nmos-cv | S20261122T092630Z-d7b5 | needs_confirmation (unverified_pin_map, soft_pulse, unverified_topology); qcp 6.178e-14 C linear vs truth 6.183e-14 C (W/L 100/10 um, Dit 5e10, dE 0.77 eV), selectors open | - |
-| hw | pending (bring-up stage L7) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`; that run
-folder was not kept. Hardware record: `validation/hw/mosfet.charge_pumping.yaml` (reviewed by a human after stage
-L7; drafts only from hardware `H...` runs). Until then every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/mosfet.charge_pumping.yaml` (reviewed by a human after stage L7; drafts only
+from hardware `H...` runs). Until then every hardware plan needs `first_hw_run` confirmation.

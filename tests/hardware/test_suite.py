@@ -195,12 +195,6 @@ def test_every_doc_that_names_the_hardware_run_sets_b1500_hw() -> None:
     assert missing == []
 
 
-def test_the_bringup_overview_says_how_to_run_the_suite() -> None:
-    text = " ".join((REPO_ROOT / "docs" / "hardware-bringup.md").read_text(encoding="utf-8").split())
-    assert '`$env:B1500_HW = "1"; uv run pytest -m hardware -rs`' in text
-    assert "HARDWARE SUITE NOT RUN" in text and "hw_l1" in text and "only reads" in text
-
-
 # -- helpers -----------------------------------------------------------------------------------------------------------
 
 

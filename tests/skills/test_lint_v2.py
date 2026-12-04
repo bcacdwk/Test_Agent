@@ -1,5 +1,5 @@
 """Building blocks of the skill lint: schema constants in step with the models, family-folder placement,
-recipe-qualified parameter rows, the ``b1500`` command walk and scope, and analysis-only cards."""
+recipe-qualified parameter rows and analysis-only cards (the command walk: ``tests/adapters/test_docs.py``)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from pydantic import ValidationError
 
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.cards import analysis_example_problem, card_folder_problem, check_analysis
-from b1500_test_agent.devtools.skills.commands import alternatives, command_files, command_problems, named_commands_at
 from b1500_test_agent.devtools.skills.common import CARDLESS_RECIPES, FAMILIES, STAGES, CardFrontmatter, Lint, StageId
 from b1500_test_agent.devtools.skills.markdown import parse_markdown
 from b1500_test_agent.devtools.skills.params import ParamRow, check_param_row, split_param_cell
@@ -70,30 +69,6 @@ def test_file_parameter_rows_name_the_library_default_and_no_window() -> None:
         "param_table"]
     assert [c for c, _ in check_param_row(row("-"), "r.x", spec)] == ["param_range"]
     assert check_param_row(row("required"), "r.x", ParamSpec(type="file")) == []
-
-
-def test_command_alternatives_and_problems() -> None:
-    assert list(alternatives(["status|recipes", "--json"])) == [["status", "--json"], ["recipes", "--json"]]
-    assert list(alternatives(["harness", "init", "--codex|--claude"])) == [["harness", "init", "--codex|--claude"]]
-    assert command_problems(["status|recipes|plan|runs|show|analyze|note|shutdown", "--json"]) == []
-    assert command_problems(["harness", "init", "--codex|--claude"]) == []
-    assert command_problems(["manual", "search", "<terms>", "--doc", "PG"]) == []
-    assert command_problems(["status|stauts"]) == ["no command `b1500 stauts`"]
-    assert command_problems(["manual", "page", "--printed", "4-115", "--bogus"]) == [
-        "`b1500 manual page` has no option --bogus"]
-
-
-def test_command_extraction_has_line_numbers() -> None:
-    text = "prose b1500 status\n\n`uv run b1500 doctor --probe` and `b1500 dev`\n```bash\nuv run b1500 runs\n```\n"
-    assert named_commands_at(text) == [(3, ["doctor", "--probe"]), (3, ["dev"]), (5, ["runs"])]
-
-
-def test_command_scope_skips_the_plan_and_session_reports() -> None:
-    files = {p.relative_to(ROOT).as_posix() for p in command_files(ROOT)}
-    assert ".agents/skills/b1500-bringup/SKILL.md" in files and "docs/hardware-bringup.md" in files
-    assert "AGENTS.md" in files and "CLAUDE.md" in files and "src/b1500_test_agent/driver/AGENTS.md" in files
-    assert "docs/acceptance/README.md" in files
-    assert not any(f.startswith(("docs/design/", "docs/acceptance/20", ".claude/")) for f in files)
 
 
 # -- analysis-only cards (smu/compact-model-spice) -------------------------------------------------------------------

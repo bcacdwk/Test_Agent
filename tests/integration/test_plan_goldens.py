@@ -1,18 +1,6 @@
-"""Golden FLEX previews of the nine v1 runnable recipes (WP5.2, blueprint 10.1 row 5.2).
-
-Each ``tests/fixtures/plans/v1_<recipe_id>.json`` pins the exact FLEX preview (``PlanRecord.flex_preview``: every
-setup and trigger write ``acquire`` sends, in order) that the v1 code compiled for one request on its v1 simulator
-scenario: the card example plan for the six carded recipes, the recipe defaults for ``generic.smu_staircase`` (on a
-test-written ``generic-3t`` pin map, as in ``test_executor_recipes.py``) and for ``system.self_test``/``self_cal``.
-The test plans each request again in a hermetic world (temporary config and data, simulator only) and asserts that
-the rendered JSON is byte-identical to the committed file, so package splits and later refactors cannot change
-what reaches the instrument unnoticed.
-
-The fixtures were written from the v1 code (base ``e71245e``) before the WP5.2 split; since then the only intended
-change is the settings that outlive a transaction, set to their initial values ahead of the kind's setup, and ``TSC
-0`` after ``FMT``. Regenerate them only for an intended FLEX change, and say why in ``docs/design/progress-v3.md``:
-``uv run python -m tests.integration.test_plan_goldens --write``.
-"""
+"""The FLEX preview of each plan golden (``tests/support/plan_goldens.py``) is byte-identical to
+``tests/fixtures/plans/<recipe_id>.json``: what reaches the instrument cannot change unnoticed. Regenerate only for an
+intended FLEX change: ``uv run python -m tests.integration.test_plan_goldens --write``."""
 
 from __future__ import annotations
 
@@ -56,15 +44,13 @@ def render(document: dict[str, Any]) -> bytes:
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["recipe_id"] for c in CASES])
-def test_flex_preview_is_byte_identical_to_the_v1_golden(case: dict[str, Any], tmp_path: Path) -> None:
+def test_flex_preview_is_byte_identical_to_the_golden(case: dict[str, Any], tmp_path: Path) -> None:
     golden = fixture_path(case["recipe_id"]).read_bytes()
     assert render(compute(case, make_world(tmp_path))) == golden
 
 
-def test_goldens_cover_exactly_the_nine_v1_runnable_recipes() -> None:
-    expected = {fixture_path(c["recipe_id"]).name for c in CASES}
-    assert len(expected) == 9
-    assert {p.name for p in FIXTURES.glob("v1_*.json")} == expected
+def test_every_golden_file_has_its_case() -> None:
+    assert {p.name for p in FIXTURES.glob("*.json")} == {fixture_path(c["recipe_id"]).name for c in CASES}
 
 
 def test_goldens_are_non_trivial() -> None:

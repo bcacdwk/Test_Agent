@@ -1,7 +1,6 @@
-"""The plan goldens: the v1 runnable recipes' card example requests on their scenarios (``CASES``; ``GENERIC_3T`` is
-the test-only pin map and DUT profile of the generic recipe) and their FLEX previews in ``tests/fixtures/plans/``
-(``fixture_path``), compared byte for byte by ``tests/integration/test_plan_goldens.py`` (regenerate them with ``uv
-run python -m tests.integration.test_plan_goldens --write``). The visa-loop suite runs the same cases."""
+"""The plan goldens: the card example (or default) requests of nine recipes on their scenarios (``CASES``;
+``GENERIC_3T`` is the test-only pin map and DUT profile of the generic recipe) and their FLEX previews in
+``tests/fixtures/plans/`` (``fixture_path``); the visa-loop suite runs the same cases."""
 
 from __future__ import annotations
 
@@ -43,4 +42,4 @@ CASES: list[dict[str, Any]] = [
 
 
 def fixture_path(recipe_id: str) -> Path:
-    return FIXTURES / f"v1_{recipe_id}.json"
+    return FIXTURES / f"{recipe_id}.json"

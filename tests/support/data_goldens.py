@@ -1,6 +1,5 @@
-"""The data goldens: the v1 data tables in ``tests/fixtures/tables/`` (``fixture_path``) that
-``tests/integration/test_data_goldens.py`` compares byte for byte (regenerate them with ``uv run python -m
-tests.integration.test_data_goldens --write``)."""
+"""The data goldens ``tests/fixtures/tables/<recipe_id>.csv`` (``fixture_path``) of
+``tests/integration/test_data_goldens.py``."""
 
 from __future__ import annotations
 
@@ -12,4 +11,4 @@ FIXTURES = REPO_ROOT / "tests" / "fixtures" / "tables"
 
 
 def fixture_path(recipe_id: str) -> Path:
-    return FIXTURES / f"v1_{recipe_id}.csv"
+    return FIXTURES / f"{recipe_id}.csv"

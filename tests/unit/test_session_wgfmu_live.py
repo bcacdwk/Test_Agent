@@ -1,8 +1,6 @@
-"""Live WGFMU facts in the session on the simulator (blueprint v2 2.8 R-WG-01 "bound channels within channel_ids()
-(pre)", 7.1 ``--wgfmu-session``, ATV-14/16; WP10.2): a transaction's pre-execute snapshot of a WGFMU plan reads the
-library's channel ids through a short library session while the FLEX exclusive lock is released, then relocks; the
-read-only session check opens the library with the FLEX link closed. The visa path (the real ``VisaTransport`` and
-``WgfmuDll`` over the fake ABI) is ``tests/visa_loop/test_wgfmu_visa.py``."""
+"""Live WGFMU facts in the session on the simulator: a WGFMU plan's pre-execute snapshot reads the library's
+channel ids in a short library session with the FLEX lock released, then relocks; the read-only session check opens
+the library with the FLEX link closed. The visa path is ``tests/visa_loop/test_wgfmu_visa.py``."""
 
 from __future__ import annotations
 
@@ -65,7 +63,7 @@ def test_a_snapshot_without_wgfmu_roles_opens_no_library_session(tmp_path: Path)
 
 
 def test_the_library_refuses_while_the_flex_link_holds_the_exclusive_lock(tmp_path: Path) -> None:
-    """Why the snapshot releases the lock (ATV-14): the simulated library answers like the lab's VISA would."""
+    """Why the snapshot releases the lock: the simulated library answers like the lab's VISA would."""
     session, _ = lab_session(tmp_path)
     with session.transaction(intent="locked", envelope=None, run=None), pytest.raises(WgfmuError) as caught:
         read_channels(session.bus.wgfmu, session.transport.resource)

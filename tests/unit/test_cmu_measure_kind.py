@@ -1,6 +1,6 @@
-"""Kind ``cmu_measure`` compile path (WP8.3): envelope, estimate, FLEX preview and program of the committed recipes,
-the refusals of recipes the kind cannot express, the MFCMU path through an SCUU (routes per phase, no ``CN`` of the
-SCUU's modules) and its binding rules (R-PIN-01 sides of SCUU outputs; correction roles bound through an SCUU)."""
+"""Kind ``cmu_measure`` compile path: envelope, estimate, FLEX preview and program of the committed recipes, the
+refusals of recipes the kind cannot express, the MFCMU path through an SCUU (routes per phase, no ``CN`` of the SCUU's
+modules) and its binding rules (R-PIN-01 sides of SCUU outputs; correction roles bound through an SCUU)."""
 
 from __future__ import annotations
 

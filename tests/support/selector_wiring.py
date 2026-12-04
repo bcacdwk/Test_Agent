@@ -1,4 +1,4 @@
-"""Helpers for the 16440A selector tests (WP9.2): the station switches matching the simulated selector cabling of
+"""Helpers for the 16440A selector tests: the station switches matching the simulated selector cabling of
 ``fefet_lab``/``lab_station`` (port 0: SMU3 + SPGU 101, port 1: SPGU 102, port 2: SMU5, port 3: SMU6), a recorded
 lab station profile for config-level tests, and the sim's selector state."""
 

@@ -1,6 +1,6 @@
-"""Kind ``smu_pulsed`` (``catalog/kinds/smu_pulsed.py``, ``pulsed_roles.py``; WP7.3): mode selection from the roles,
-the compiled envelope (pulse envelope from the source plan), the ``SourcePlan`` in ``program["sources"]``, the
-estimate, the exact FLEX preview, and the requests the kind refuses (``CompileError``)."""
+"""Kind ``smu_pulsed`` (``catalog/kinds/smu_pulsed.py``, ``pulsed_roles.py``): mode selection from the roles, the
+compiled envelope (pulse envelope from the source plan), the ``SourcePlan`` in ``program["sources"]``, the estimate,
+the exact FLEX preview, and the requests the kind refuses (``CompileError``)."""
 
 from __future__ import annotations
 

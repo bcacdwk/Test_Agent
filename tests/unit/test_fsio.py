@@ -1,12 +1,6 @@
-"""File primitives (``fsio``): an atomic JSON write uses a temporary file of its own (two threads of one process once
-shared ``<name>.tmp-<pid>``, and the loser of each ``AbortFile.request`` pair got ``FileNotFoundError``), named so
-that no state glob matches it; Windows sharing violations are retried for ``RETRY_BUDGET_S`` and POSIX permission
-errors are not (the platform is injected), for writes and for every open of a read (a poll of ``progress.json`` once
-died with ``PermissionError`` on Windows while the run replaced the file); a missing or undecodable file fails at
-once; exclusive publication refuses an existing file on both branches and an interrupt before it leaves no file; a
-write that fails half way (a full disk) publishes nothing, also for content streamed by a callable; locked line
-appends, also one that decides under the lock to write nothing; line reads split at ``\\n`` only and skip a line
-that is not UTF-8; file digests; the host name."""
+"""File primitives (``fsio``): atomic and exclusive writes under private temporary names, the Windows
+sharing-violation retry of writes and reads (platform injected), writes that fail half way, locked line appends, line
+reads, file digests and the host name."""
 
 from __future__ import annotations
 
@@ -88,9 +82,8 @@ def entries(folder: Path) -> list[str]:
 
 
 def test_two_threads_requesting_an_abort_at_once_never_fail(tmp_path: Path) -> None:
-    """The MCP shutdown hook and a ``safe_shutdown`` tool thread write the abort file at the same moment: 300 pairs,
-    no exception (the shared temporary name made every pair fail one writer), the last request is readable and no
-    temporary file is left."""
+    """The MCP shutdown hook and a ``safe_shutdown`` tool thread write the abort file at the same moment: 300
+    pairs, no exception, the last request is readable and no temporary file is left."""
     abort = AbortFile(tmp_path, "SIM::nmos_basic")
     errors: Counter[str] = Counter()
     barrier = threading.Barrier(2)
@@ -313,8 +306,8 @@ def test_atomic_write_takes_bytes_or_a_writer(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("exclusive", [False, True])
 def test_a_write_that_fails_half_way_publishes_nothing(tmp_path: Path, exclusive: bool) -> None:
-    """A full disk after part of the content: the target keeps its old content (or does not exist), no temporary file
-    is left; before ``atomic_write`` the archive's table writer left the part in place."""
+    """A full disk after part of the content: the target keeps its old content (or does not exist), no temporary
+    file is left."""
     target = tmp_path / "data.csv"
     if not exclusive:
         target.write_bytes(b"old\n")

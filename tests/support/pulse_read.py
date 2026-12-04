@@ -1,4 +1,4 @@
-"""Helpers for the ``pulse_read`` tests (WP9.4): the card example requests, the test-only SMU-pulse recipe
+"""Helpers for the ``pulse_read`` tests: the card example requests, the test-only SMU-pulse recipe
 (``tests/fixtures/recipes/generic/smu_pulse_read.yaml``), plans compiled against the committed config, a transaction
 harness on ``fefet_lab`` with the recorded selectors (``selector_wiring.SELECTORS``) and the FeFET model truth."""
 

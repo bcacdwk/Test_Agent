@@ -1,5 +1,5 @@
-"""Run-table contract v2 (blueprint v2 2.10, WP5.7): optional columns, MFCMU quantities, ``data.csv`` up to 200,000
-rows else ``data.npz`` + ``preview.csv``, ``load_run`` on both formats, excerpts, and the 1 M-row round trip."""
+"""Run-table contract: optional columns, MFCMU quantities, ``data.csv`` up to 200,000 rows else ``data.npz`` +
+``preview.csv``, ``load_run`` on both formats, excerpts, and the 1 M-row round trip."""
 
 from __future__ import annotations
 

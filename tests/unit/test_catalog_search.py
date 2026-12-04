@@ -1,4 +1,4 @@
-"""Kind ``smu_search`` (``catalog/kinds/smu_search.py``; WP7.5): method selection from the search role, the target's
+"""Kind ``smu_search`` (``catalog/kinds/smu_search.py``): method selection from the search role, the target's
 polarity and scale, the compiled envelope, the estimate (one segment), the exact FLEX preview, the one-row table, and
 the requests the kind refuses (``CompileError``)."""
 

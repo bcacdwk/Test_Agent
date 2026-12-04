@@ -1,6 +1,6 @@
-"""WGFMU waveform builders (``catalog/waveforms.py``; blueprint v2 2.7.1, WP10.4): vector counts, the 10 ns grid,
-channel alignment, event timing, nominal pulse trains, determinism, the lab CSV layout (waveform and events files),
-the range-code semantics, the data layout and the programmed levels, and the requests the builders refuse."""
+"""WGFMU waveform builders (``catalog/waveforms.py``): vector counts, the 10 ns grid, channel alignment, event timing,
+nominal pulse trains, determinism, the lab CSV layout (waveform and events files), the range-code semantics, the data
+layout and the programmed levels, and the requests the builders refuse."""
 
 from __future__ import annotations
 
@@ -288,7 +288,7 @@ def test_builders_never_produce_a_time_off_the_grid() -> None:
         assert math.isfinite(built.program.total_time_s())
 
 
-# -- operation mode of a role (WP11.2: the WGFMU PG mode, blueprint v2 1.2) --------------------------------------------
+# -- operation mode of a role (the WGFMU PG mode) ----------------------------------------------------------------------
 
 
 def test_a_role_in_pg_mode_gets_a_pg_setup_and_the_others_stay_fast_iv() -> None:

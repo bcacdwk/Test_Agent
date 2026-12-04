@@ -1,9 +1,6 @@
-"""The transaction's WGFMU phase and cleanup step 3 on the simulator (blueprint v2 0 #7, 2.6; WP10.3): FLEX unlock ->
-library session -> initialize -> guarded driver -> exit always runs step 3 and relocks; the ATV-14 fallback setting
-(``flex_during_phase: close``) and ``flex_io``; RSU states from the library; step 3 in ``safe_shutdown`` (only with a
-WGFMU and an available library) and in the in-flight recovery after a crash inside a phase; ATV-17 (``initialize``
-leaves an SMU bias alone). The visa path is ``tests/visa_loop/test_wgfmu_phase_visa.py``, the fault matrix
-``tests/safety/test_wgfmu_matrix.py``."""
+"""The transaction's WGFMU phase and cleanup step 3 on the simulator: FLEX unlock, library session,
+initialize, guarded driver, an exit that always runs step 3 and relocks; ``flex_during_phase: close``, ``flex_io``,
+step 3 in ``safe_shutdown`` and in the recovery. Visa path: ``tests/visa_loop/test_wgfmu_phase_visa.py``."""
 
 from __future__ import annotations
 
@@ -78,8 +75,8 @@ def test_a_phase_releases_the_lock_runs_the_program_and_relocks(tmp_path: Path) 
 
 def test_flex_commands_inside_the_phase_go_out_without_the_lock_and_initialize_keeps_the_smu_bias(
         tmp_path: Path) -> None:
-    """WG Ex. 10 combines an SMU bias with the WGFMU (FLEX stays usable in the phase); ATV-17: ``initialize`` (entry
-    and step 3) resets the WGFMU only, the SMU keeps its bias until the cleanup's DZ."""
+    """WG Ex. 10 combines an SMU bias with the WGFMU (FLEX stays usable in the phase); ``initialize`` (entry and
+    step 3) resets the WGFMU only, the SMU keeps its bias until the cleanup's DZ."""
     h = make_wg_harness(tmp_path)
     with h.transaction() as tx:
         tx.driver.enable([SMU])
@@ -97,8 +94,8 @@ def test_flex_commands_inside_the_phase_go_out_without_the_lock_and_initialize_k
 
 
 def test_the_close_fallback_closes_the_flex_link_unless_the_kind_needs_it(tmp_path: Path) -> None:
-    """ATV-14 fallback (``settings.wgfmu.flex_during_phase: close``): the FLEX link is closed for a WGFMU-only phase
-    and reopened and locked at its exit; a kind that sends FLEX commands keeps it open without the lock."""
+    """``settings.wgfmu.flex_during_phase: close``: the FLEX link is closed for a WGFMU-only phase and reopened
+    and locked at its exit; a kind that sends FLEX commands keeps it open without the lock."""
     h = make_wg_harness(tmp_path, settings={"wgfmu": {"flex_during_phase": "close"}})
     with h.transaction() as tx:
         with tx.wgfmu_phase() as wg:

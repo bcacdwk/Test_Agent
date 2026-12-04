@@ -1,8 +1,6 @@
-"""Builder ``fast_bti`` (``catalog/fast_bti.py``; blueprint v2 2.7.1, WP10.7): pure and deterministic; one sequence
-entry per operation on every channel plus the tail; read patterns step through the sense levels (``edge`` +
-``width`` per step, back to the phase level), holds ramp to their level and carry one monitor point at their end; all
-times on the 10 ns grid; the WGFMU executions (``batches``/``slice_program``) cover the program exactly once.
-"""
+"""Builder ``fast_bti`` (``catalog/fast_bti.py``): pure and deterministic; one sequence entry per operation per channel
+plus the tail; reads step through the sense levels, holds ramp to their level with one monitor point at their end; all
+times on the 10 ns grid; the WGFMU executions (``batches``/``slice_program``) cover the program exactly once."""
 
 from __future__ import annotations
 

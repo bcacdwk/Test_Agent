@@ -1,5 +1,5 @@
 """SCUU geometry in the station profile, MFCMU-side wiring targets of simulator scenarios and the CMU fault schemas
-(``models/station.py``, ``models/sim.py``; WP8.1)."""
+(``models/station.py``, ``models/sim.py``)."""
 
 from __future__ import annotations
 

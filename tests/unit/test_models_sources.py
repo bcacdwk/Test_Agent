@@ -1,6 +1,5 @@
-"""``models/sources.py`` (pulse trains, ``pulse_envelope``, WGFMU waveform programs, the source plan) and the v2
-additions WP5.4 makes to shared models (``LiveState`` fields, ``DllProbe``, ``RoleSpec.kelvin``,
-``Estimate.max_segment_s``)."""
+"""``models/sources.py`` (pulse trains, ``pulse_envelope``, WGFMU waveform programs, the source plan) and the
+shared-model fields beside them (``LiveState``, ``DllProbe``, ``RoleSpec.kelvin``, ``Estimate.max_segment_s``)."""
 
 from __future__ import annotations
 
@@ -155,7 +154,7 @@ def test_estimate_segment() -> None:
 
 
 def test_dc_levels_of_a_dc_spot_program() -> None:
-    """WP10.4: ``WaveformProgram.dc``: DC-mode channels only, no sequence, equal step counts, part of ``levels``."""
+    """``WaveformProgram.dc``: DC-mode channels only, no sequence, equal step counts, part of ``levels``."""
     base = {"builder": "dc_spot", "channels": {201: {"mode": "dc", "measure": "current", "current_range": "10ua"},
                                                202: {"mode": "dc"}}}
     program = WaveformProgram.model_validate({**base, "dc": {201: [-0.1, 0.1], 202: [0.0, 0.0]}})

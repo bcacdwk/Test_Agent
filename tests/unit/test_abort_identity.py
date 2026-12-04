@@ -1,20 +1,6 @@
 """A stop request is honoured by identity, never by wall-clock time, and each resource has its own abort file
-(``session/abort.py``; review-v3 T12, T99).
-
-What must hold:
-
-- A run ignores exactly the request that was already in its resource's abort file when it started (a writer that died
-  before withdrawing it) and honours every later request addressed to it or to any run, whatever its time stamp says:
-  a clock stepped back (time synchronisation on an offline lab PC, a human setting the clock) or forward changes
-  nothing. Requests for another run are ignored, never deleted by a reader.
-- An unreadable abort file is a request (fail safe), except the very file the run found at its start while it is
-  unchanged (same modification stamp); a rewrite of it is a new request.
-- One abort file per instrument resource (``abort-<resource slug>.json``, the slug of the lock and the marker): a
-  request for one resource never stops a run of another resource on the same data folder, and two spellings of one
-  GPIB instrument share the file.
-- End to end: with the clock 10 minutes behind, ``safe_shutdown`` in the run's own server still cancels a synchronous
-  and an asynchronous run at their next checkpoint (repro of review report R8: the run completed 5/5).
-"""
+(``session/abort.py``): a run ignores only the request it found at its start, an unreadable file is a request, and a
+clock 10 minutes behind still cancels a run at its next checkpoint."""
 
 from __future__ import annotations
 

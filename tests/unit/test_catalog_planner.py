@@ -1,5 +1,5 @@
-"""Planner and kinds without any I/O (blueprint 2.1, 2.6): parameter resolution, binding, compilation (envelope,
-estimate, FLEX preview, program), plan identity and the plan store's tamper check."""
+"""Planner and kinds without any I/O: parameter resolution, binding, compilation (envelope, estimate, FLEX preview,
+program), plan identity and the plan store's tamper check."""
 
 from __future__ import annotations
 

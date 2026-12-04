@@ -1,18 +1,6 @@
-"""The ``Source_data`` slot after an automatic abort (review-v3 T29, R2-4).
-
-With ``FMT 1,1`` and ``WM 2`` (every staircase recipe) the instrument returns the dummy ``199.999E+99`` "for the data
-after abort" (PG p553 (4-235)), the source value of each later step included, and the manual does not say which status
-letter that element carries: Table 1-7 lists only ``W``/``E`` for source data (PG p52 (1-32)), Table 1-10 gives ``V``
-to the dummy measurement data (p53 (1-33)). The decoder used to accept only ``W``/``E`` there, so a ``V`` turned the
-normal end of a breakdown or leaky-device sweep into a failed run without ``data.csv``; and the dummy was stored as
-``1.99999e+101`` in the source column. Now the slot accepts the dummy with ``V``, ``W`` or ``E`` and the table holds an
-empty cell for it (``TODO(verify)[L3.A6]`` in ``driver/parser.py``).
-
-The repros: the golden fixture ``fmt11_auto_abort_source_v.txt`` through the staircase and QSCV rows, and whole runs
-on backend visa whose instrument puts ``V`` (or ``W``/``E``) on those elements (``LoopBus.abort_source_status``): each
-``completed_with_flags`` with its ``data.csv`` and empty source cells. On the parent commit the ``V`` cases fail with
-"the last element is not the sweep source value" and the ``W``/``E`` ones store ``1.99999e+101``.
-"""
+"""The ``Source_data`` slot after an automatic abort (``FMT 1,1``, ``WM 2``): the dummy ``199.999E+99``
+(PG p553 (4-235)) is accepted with status ``V``, ``W`` or ``E`` and stored as an empty cell, in the golden fixture and
+in whole visa runs ending ``completed_with_flags`` (``TODO(verify)[L3.A6]`` in ``driver/parser.py``)."""
 
 from __future__ import annotations
 

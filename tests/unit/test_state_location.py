@@ -1,19 +1,6 @@
-"""Where the state of an instrument lives, and that every process finds the same place (``paths.py``
-``Paths.relocated_state``, ``config.py`` and rule R-CFG-01, ``session/lock.py`` ``canonical_resource``,
-``deploy/doctor.py`` ``check_data_dir``; review-v3 T13, T14).
-
-The state folder holds the fault latch, the in-flight markers, the instrument lock and the abort files. What must hold:
-
-- **Backend visa refuses an environment that moves it:** ``$B1500_DATA_DIR``, and ``$B1500_HOME`` naming another
-  directory than the clone the package runs from (a stale ``setx`` on the lab PC would give one process another
-  folder: it would not see a latched fault, not recover a crashed run, not wait for the lock). The loader reports
-  ``invalid_config`` (nothing is sent) and R-CFG-01 blocks such a bundle as defence in depth. The simulator keeps both
-  overrides (tests and the M3 runner). ``settings.paths.data_root`` stays a setting, with a doctor WARN on visa when it
-  is not the clone's ``data/``.
-- **One instrument, one name:** the lock, the marker and the abort file are named by the canonical GPIB spelling, so
-  ``GPIB0::17``, ``GPIB::17`` and ``GPIB0::17::INSTR`` share them; a marker written under one spelling is recovered by a
-  session configured with another.
-"""
+"""Every process finds the same state folder (fault latch, in-flight markers, lock, abort files): backend visa refuses
+``$B1500_DATA_DIR`` and a ``$B1500_HOME`` naming another clone (``Paths.relocated_state``, R-CFG-01), and the lock,
+marker and abort file share the canonical GPIB spelling (``session/lock.py``)."""
 
 from __future__ import annotations
 

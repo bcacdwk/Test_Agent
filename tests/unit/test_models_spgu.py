@@ -1,4 +1,4 @@
-"""HV-SPGU programs (``models/spgu.py``, WP9.1): validation, output time, the guard view of two-level, three-level and
+"""HV-SPGU programs (``models/spgu.py``): validation, output time, the guard view of two-level, three-level and
 ALWG channels, and the module-spec checks of a whole program (``driver.modules.SPGU_SPEC.program_problems``)."""
 
 from __future__ import annotations

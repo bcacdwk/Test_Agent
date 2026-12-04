@@ -1,4 +1,4 @@
-"""Helpers for the ``spgu_pulse`` pulse-mode tests (WP9.3): plans of the real recipes compiled against the committed
+"""Helpers for the ``spgu_pulse`` pulse-mode tests: plans of the real recipes compiled against the committed
 config (examples, a temporary ``B1500_CONFIG_DIR`` selecting the scenario and, optionally, a station override) and a
 transaction harness on the same scenario with the recorded selectors (``selector_wiring.SELECTORS``), so a test can
 run the real kind and look at the simulator's SPGU spy (``SimInstrument.spgu_runs``)."""

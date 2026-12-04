@@ -1,8 +1,7 @@
-"""Synthetic Windows DLL images for the ``locate()``/``read_pe`` tests (blueprint v2 7.1 "WGFMU fake-ABI", 8.1
-``wgfmu_abi/``): a minimal, well-formed PE file with a COFF machine, a PE32 or PE32+ optional header, one section
-holding an export directory (the named functions) and a version resource (``VS_FIXEDFILEINFO`` and a
-``FileVersion`` string), laid out as the PE/COFF specification describes. Nothing here can be loaded or executed:
-the "functions" have no code."""
+"""Synthetic Windows DLL images for the ``locate()``/``read_pe`` tests: a minimal, well-formed PE file with a
+COFF machine, a PE32 or PE32+ optional header, one section holding an export directory (the named functions) and a
+version resource (``VS_FIXEDFILEINFO`` and a ``FileVersion`` string), laid out as the PE/COFF specification
+describes. Nothing here can be loaded or executed: the "functions" have no code."""
 
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ E_LFANEW = 0x80
 FILE_ALIGNMENT = 0x200
 SECTION_RVA = 0x1000
 LAB_VERSION = "A.04.00.2440.5403"
-"""The library release the lab installs (blueprint v2 7.5 step 2)."""
+"""The library release the lab installs."""
 LAB_FIXED = (4, 0, 2440, 5403)
 
 

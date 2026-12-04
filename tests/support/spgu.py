@@ -1,8 +1,6 @@
-"""Helpers for the HV-SPGU simulator tests (WP9.1): scenarios on the lab mainframe (SPGU in slot 1: channels 101 and
-102, canonical 1 and 102) with devices wired to the SPGU outputs, and FLEX shortcuts.
-
-Also the lab's configuration B (``lwp_config_b``, the kernel's setup writes ``LWP_B_SETUP``) and a two-level train
-(``two_level``)."""
+"""Helpers for the HV-SPGU simulator tests: scenarios on the lab mainframe (SPGU in slot 1: channels 101 and
+102, canonical 1 and 102) with devices wired to the SPGU outputs, FLEX shortcuts, the lab's configuration B
+(``lwp_config_b``, the kernel's setup writes ``LWP_B_SETUP``) and a two-level train (``two_level``)."""
 
 from __future__ import annotations
 
@@ -19,7 +17,7 @@ LAB_SLOTS = [
     {"slot": 4, "model": "B1517A"}, {"slot": 5, "model": "B1511B"}, {"slot": 6, "model": "B1511B"},
     {"slot": 7, "model": "B1520A"},
 ]  # fmt: skip
-"""The lab mainframe (blueprint v2 1.1): SPGU 1, WGFMU 2, HRSMU 3-4, MPSMU 5-6, MFCMU 7."""
+"""The lab mainframe: SPGU 1, WGFMU 2, HRSMU 3-4, MPSMU 5-6, MFCMU 7."""
 
 FEFET_PARAMS: dict[str, Any] = {
     "polarity": "n", "vth0": 0.6, "k_v": 0.5, "vc_v": 2.8, "delta_v": 0.45, "p_init": -1.0, "slope_factor": 1.3,

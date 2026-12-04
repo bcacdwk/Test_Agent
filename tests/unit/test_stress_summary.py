@@ -1,6 +1,5 @@
-"""The stress-measure parts of the plan summary (WP7.6; blueprint v2 2.9, rules/tiers.py): the stress and recovery
-level of every channel that holds one and the stress schedule, so that the human confirms the stress itself; the
-compact form when the full line is too long; plans of other kinds unchanged (their goldens: test_plan_summary*.py)."""
+"""The stress-measure parts of the plan summary: each channel's stress and recovery level and the stress schedule, so
+the human confirms the stress itself, also in the compact form; plans of other kinds carry none."""
 
 from __future__ import annotations
 

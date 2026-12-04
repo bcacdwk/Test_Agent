@@ -1,6 +1,6 @@
-"""Cleanup step 2 on the hardware path (blueprint v2 2.6: ``SPP`` if an SPGU is installed and ``SPST?`` != 0; verify
-``SPST?`` = 0; WP9.1): order, the inventory decision, the retry with a second ``SPP``, the latch when the output
-never stops, and what the transaction knows about the inventory."""
+"""Cleanup step 2 on the hardware path (``SPP`` if an SPGU is installed and ``SPST?`` != 0; verify ``SPST?`` =
+0): order, the inventory decision, the retry with a second ``SPP``, the latch when the output never stops, and what the
+transaction knows about the inventory."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.spgu
 
 UNT_LAB = ";".join(["B1525A,0", "B1530A,0", "B1517A,0", "B1517A,0", "B1511B,0", "B1511B,0", "B1520A,0"]
                    + ["0,0"] * 3)
-"""``UNT?`` of the lab mainframe: HV-SPGU in slot 1 (blueprint v2 1.1)."""
+"""``UNT?`` of the lab mainframe: HV-SPGU in slot 1."""
 
 
 SETTINGS_ANSWERS = {"*LRN? 30": "FL0", "*LRN? 53": "SSR3,0;SSR4,0;SSR5,0;SSR6,0", "*LRN? 54": "RM3,1;RM4,1;RM5,1;RM6,1",

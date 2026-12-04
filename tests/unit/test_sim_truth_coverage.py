@@ -1,14 +1,6 @@
-"""Every validated recipe is run against the simulator's model truth by an integration test.
-
-A recipe is ``sim_validated`` only when an integration test runs it on the simulator and compares its result with
-what the simulator's model says: the device parameters, a known standard (a 100 kOhm resistor, a 100 pF capacitor)
-or the state of the instrument model (a selector port, a self-test code). That test carries
-``@pytest.mark.sim_truth("<recipe id>", ...)``. This test reads the test sources (AST; nothing is imported or run)
-and fails for a validated recipe that no marker names ("no model-truth test runs <id>"), a marker that names an
-unregistered recipe or a recipe its module never uses, a marker whose arguments are not string literals, and a
-marker outside ``tests/integration/`` or off a test function. ``hw_validated`` recipes keep their marker: a
-promotion adds hardware evidence, it does not retire the simulator check.
-"""
+"""Every validated recipe is run against the simulator's model truth by an integration test marked
+``@pytest.mark.sim_truth("<recipe id>")``; the markers are read from the test sources (AST) and must name registered
+recipes the module uses, with literal arguments, on integration test functions."""
 
 from __future__ import annotations
 

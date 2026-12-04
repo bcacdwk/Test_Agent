@@ -1,6 +1,5 @@
-"""Kind ``smu_qscv`` (``catalog/kinds/smu_qscv.py``; WP8.5): the compiled envelope, the SCUU routes of SMU roles
-(``SSP 7,3``, no ``CN`` for the SCUU's modules), the estimate (one segment), the exact FLEX preview, the program
-(offset measurement prompt), the table rows, the requests the kind refuses (``CompileError``) and the
+"""Kind ``smu_qscv`` (``catalog/kinds/smu_qscv.py``): the compiled envelope, the SCUU routes of SMU roles (``SSP 7,3``,
+no ``CN`` for the SCUU's modules), estimate, exact FLEX preview, program, table rows, refusals and the
 ``physical_setup`` confirmation R-ALWAYS-01 adds for an offset measurement."""
 
 from __future__ import annotations

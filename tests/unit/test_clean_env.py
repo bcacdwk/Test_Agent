@@ -1,9 +1,5 @@
-"""``_clean_env`` of ``tests/conftest.py``: a ``B1500_*`` variable set in the developer's shell reaches no test.
-
-The fixture is autouse at the root, so every folder gets it (before, four folders had a copy and six had none). The
-second test runs the first in a child pytest with the variables set: it passes with the root ``conftest.py`` and fails
-without it (``--noconftest``), so the check is not vacuous.
-"""
+"""``_clean_env`` of ``tests/conftest.py``: a ``B1500_*`` variable set in the developer's shell reaches no test; the
+second test runs the first in a child pytest with and without the root ``conftest.py``, so the check is not vacuous."""
 
 from __future__ import annotations
 

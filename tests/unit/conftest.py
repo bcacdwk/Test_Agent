@@ -1,8 +1,5 @@
-"""Shared fixtures for config and model tests: a hermetic copy of the committed config tree in ``tmp_path``.
-
-Tests never read or write the repository's ``config/local/``; they copy the committed examples into a temporary
-repository root and point ``Paths`` (or ``B1500_HOME``) at it.
-"""
+"""Shared fixtures for config and model tests: a hermetic copy of the committed config tree (without
+``config/local/``) in a temporary repository root."""
 
 from __future__ import annotations
 

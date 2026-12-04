@@ -1,4 +1,4 @@
-"""``config.init_local`` / ``config.adopt`` (the human-only configuration bootstrap, blueprint v2 7.1, WP6.1) on
+"""``config.init_local`` / ``config.adopt`` (the human-only configuration bootstrap) on
 temporary clones; with ``$B1500_CONFIG_DIR`` set they write there, never into the clone's ``config/local/``."""
 
 from __future__ import annotations

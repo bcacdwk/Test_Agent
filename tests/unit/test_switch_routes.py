@@ -1,6 +1,6 @@
-"""Selector routes in the driver and the transaction (blueprint v2 2.5, 2.6 steps 5 and 8; WP9.2): the guarded
-``ERSSP``/``SSP``/``SAP`` routes, the rest-only cleanup guard, the read-back, ``Transaction.apply_routes``, the
-cleanup's ``routes`` step and switch verification, the snapshot's ``switch_states`` and the station status."""
+"""Selector routes in the driver and the transaction: the guarded ``ERSSP``/``SSP``/``SAP`` routes, the rest-only
+cleanup guard, the read-back, ``Transaction.apply_routes``, the cleanup's ``routes`` step and switch verification, the
+snapshot's ``switch_states`` and the station status."""
 
 from __future__ import annotations
 

@@ -1,8 +1,6 @@
-"""Cleanup step 4 v2 on the hardware path (blueprint v2 2.6; WP8.1): ``DCV ch,0`` and ``ACV ch,0`` for the MFCMUs the
-driver drove, whatever ``LOP?`` says (an MFCMU at 0 V DC bias may read ``00`` with its AC level on; review-v3 T28,
-``tests/unit/test_cmu_zero_always.py``), then ``DZ``; a failure of the MFCMU part never skips ``DZ`` and fails the
-step, so the sequence is retried after a device clear (which initialises the MFCMU, PG p175 (2-87)); a driver that
-drove no MFCMU sends exactly the v1 sequence."""
+"""Cleanup step 4 on the hardware path: ``DCV ch,0`` and ``ACV ch,0`` for every MFCMU the driver drove,
+whatever ``LOP?`` says, then ``DZ``; a failing MFCMU part never skips ``DZ`` and is retried after a device clear
+(PG p175 (2-87)); a driver that drove no MFCMU sends no MFCMU step."""
 
 from __future__ import annotations
 
@@ -24,7 +22,7 @@ LOP_OFF = "LOP00,00,00,00,00,00,00,00,00,00"
 NO_ERROR = '0,"No Error."'
 UNT_LAB = ";".join(["B1525A,0", "B1530A,0", "B1517A,0", "B1517A,0", "B1511B,0", "B1511B,0", "B1520A,0"]
                    + ["0,0"] * 3)
-"""The lab mainframe (SPGU 1, MFCMU 7): the cleanup reads ``UNT?`` once and runs its SPGU step too (WP9.1)."""
+"""The lab mainframe (SPGU 1, MFCMU 7): the cleanup reads ``UNT?`` once and runs its SPGU step too."""
 
 
 class HwSpy(SpyTransport):
@@ -65,7 +63,7 @@ def test_the_mfcmu_is_zeroed_before_dz() -> None:
     spy = HwSpy(answers={"LOP?": LOP_OFF, "ERRX?": NO_ERROR})  # read once: the verification
     events = Events()
     report = run_cleanup(driven(spy), always_abort=False, emit=events).report
-    # v2 order: SPGU stop (step 2), then the MFCMU DC/AC 0 (no LOP? first) and DZ (step 4), CL, drain, verify
+    # order: SPGU stop (step 2), then the MFCMU DC/AC 0 (no LOP? first) and DZ (step 4), CL, drain, verify
     assert spy.sent == ["UNT?", "SPST?", "DCV 7,0", "ACV 7,0", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
     assert report.verified == "lop"
     assert events.steps[0][:2] == ("spgu_stop", True)

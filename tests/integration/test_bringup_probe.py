@@ -1,6 +1,6 @@
-"""The read-only probe and the station proposal through ``B1500Service`` on the simulator (blueprint v2 7.1, WP6.1):
-the read-only session refuses every setting command, the probe stops at a non-B1500A, the proposal fits the base
-profile to the live inventory (aliases, unknown models, switches, cables) and never writes ``config/``."""
+"""The read-only probe and the station proposal through ``B1500Service`` on the simulator: the read-only session
+refuses every setting command, the probe stops at a non-B1500A, the proposal fits the base profile to the live
+inventory (aliases, unknown models, switches, cables) and never writes ``config/``."""
 
 from __future__ import annotations
 

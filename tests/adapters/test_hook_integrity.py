@@ -1,15 +1,6 @@
-"""The guard hook is checked, not assumed (review-v3 T22, R9-3; owner decision OD30-7 (1)).
-
-The review planted a five-line ``scripts/hooks/json.py`` beside a copy of the hook: run as the settings ran it (``uv
-run --no-project python <hook>``, no ``-I``), the hook imported that file instead of the standard library and let a
-human-only command through, and nothing noticed the file (``harness init --check`` only checked that the hook
-existed, ``doctor`` had no git check, ``update`` ignores untracked files). Now the hook runs as ``python -I -B -S``
-(the settings, OD30-7) and ``harness init --check`` (so ``doctor`` and ``update``) compares the hook with ``git show
-HEAD:scripts/hooks/b1500_guard.py`` and flags every other file in ``scripts/hooks/``; ``doctor`` also lists changed
-and untracked files of the clone (``clone files``: WARN on backend visa).
-
-Clones here are temporary git repositories of the committed harness files; nothing in the repository is touched.
-"""
+"""The guard hook is checked, not assumed: it runs as ``python -I -B -S`` (a ``json.py`` planted beside it cannot shadow
+the standard library), ``harness init --check`` (so ``doctor`` and ``update``) compares it with the committed hook and
+flags every other file in ``scripts/hooks/``, and ``doctor`` lists changed and untracked clone files."""
 
 from __future__ import annotations
 
@@ -115,9 +106,8 @@ def test_without_a_commit_the_hook_cannot_be_verified(tmp_path: Path) -> None:
 
 
 def test_the_settings_run_the_hook_isolated_so_a_shadow_module_cannot_open_it(tmp_path: Path) -> None:
-    """R9-3: a copy of the hook with the review's ``json.py`` beside it, run exactly as the committed settings run the
-    hook: the human-only command stays blocked. Without ``-I`` (the settings before OD30-7) the shadow lets it
-    through, which is why the flags are checked (``claude_settings_problems``)."""
+    """A copy of the hook with a shadow ``json.py`` beside it, run as the committed settings run the hook: the
+    human-only command stays blocked. Without ``-I`` the shadow lets it through, which is why the flags are checked."""
     folder = tmp_path / "hooks copy"
     folder.mkdir()
     shutil.copy2(ROOT / harness.GUARD_HOOK, folder / "b1500_guard.py")

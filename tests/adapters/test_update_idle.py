@@ -1,13 +1,5 @@
-"""``b1500 update`` waits for an idle instrument (review-v3 T77, R9-7/R8-11; step 1b of ``deploy/update.py``).
-
-Before, ``update`` pulled, ran ``uv sync`` and re-executed itself while a run held the instrument lock, an in-flight
-marker said a run was going on or interrupted, or the fault latch was set: a running server or ``b1500 run`` could
-load modules of the new version during its cleanup or recovery. Now it reads the state folder (file reads only, as
-``b1500 lock status``) right after the guard and stops before anything changes; ``--check`` reports the same
-finding as an action and goes on; ``--continue`` (the second half, after the pull) does not repeat it.
-
-The station is the fake one of ``test_update.py`` (``stations.py``): its state folder is ``<tmp>/state``.
-"""
+"""``b1500 update`` waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before
+anything changes; ``--check`` reports it as an action and goes on; ``--continue`` does not repeat it."""
 
 from __future__ import annotations
 

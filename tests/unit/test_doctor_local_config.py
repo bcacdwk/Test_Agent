@@ -1,9 +1,6 @@
-"""``b1500 doctor`` check ``local config`` (blueprint v2 7.1, WP11.4): the ``config/local`` facts only the human can
-record (switch wiring and presence, DUT pulse/AC envelopes, local pin maps and DUT profiles, the load standard) are
-reported, warned about where plans stay blocked without them, and never block the simulator's committed examples.
-
-Every configuration here is a temporary repository (``repo`` fixture: a copy of the committed ``config/`` tree);
-``config/local/`` files are written the way the owner adopts them on the lab PC."""
+"""``b1500 doctor`` check ``local config``: the facts only the human records (switch wiring and presence, DUT pulse/AC
+envelopes, local pin maps and DUT profiles, the load standard) are reported, warned about where plans stay blocked, and
+never block the simulator's committed examples."""
 
 from __future__ import annotations
 
@@ -90,7 +87,7 @@ def test_visa_null_selector_inputs_behind_a_pin_map_warn_until_recorded(repo: Pa
 
 
 def test_visa_notes_that_unknown_rsu_inputs_block_smus_above_25_v(repo: Path, repo_paths: Paths) -> None:
-    """WP21.13: an RSU's unknown "From SMU" input blocks every SMU plan above +-25 V on hardware (R-RSU-01); the
+    """An RSU's unknown "From SMU" input blocks every SMU plan above +-25 V on hardware (R-RSU-01); the
     check names it until stage L8 records the wiring (an SMU channel, or the smu side deleted), and never on the
     simulator, where the scenario's cabling stands in."""
     note = "RSU From SMU input unknown (RSU201.OUT, RSU202.OUT)"

@@ -144,7 +144,7 @@ def test_rule_patterns_expand_their_alternatives() -> None:
         (["uv", "run", "b1500", "config", "adopt", "x", "--as", "station"], "forbidden"),
         (["uv", "run", "b1500", "config", "check"], None),
         (["uv", "run", "b1500", "manual", "search", "x"], None),
-        # OD30-7 (6): the .exe, `uv run --frozen` and `env` spellings
+        # the .exe, `uv run --frozen` and `env` spellings
         (["b1500.exe", "fault", "clear"], "forbidden"),
         (["uv.exe", "run", "--frozen", "b1500.exe", "run", "--confirm", "P-X"], "forbidden"),
         (["uv", "run", "--frozen", "b1500", "config", "adopt", "x", "--as", "policy"], "forbidden"),

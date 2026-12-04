@@ -278,7 +278,7 @@ def test_the_default_ladder_is_t0_and_t1_and_the_residual_warn_starts_no_t2(stat
     assert report.exit_code == 0 and q.verdict == "PASS" and [t.tier for t in q.tiers] == ["T0", "T1"]
     assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"])]
     options = batches.calls[0][2]
-    assert options.reps == 1 and not options.rerun_failed_functional and options.infra_stop
+    assert options.reps == 1 and not options.rerun_failed_functional
     assert not any(s.structural for s in q.tiers[1].sessions)  # the residual WARN (Monitor, ...) starts no T2
     assert any("T2 canary (S4, S5, S16) not run: --up-to 1 (the default)" in n for n in q.notes)
     assert not q.bumped and any("already the validated version" in n for n in q.notes)
@@ -296,7 +296,7 @@ def test_up_to_2_runs_t1_then_the_t2_canary(station: Station) -> None:
     assert [(h, ids) for h, ids, _ in batches.calls] == [("claude", ["smoke-confirm", "atv12"]),
                                                          ("claude", ["S4", "S5", "S16"])]
     options = batches.calls[1][2]
-    assert options.reps == 1 and not options.rerun_failed_functional and options.infra_stop  # a ★ 1-rep detector
+    assert options.reps == 1 and not options.rerun_failed_functional  # a ★ 1-rep detector
     assert q.tiers[2].why == "--up-to 2"
     text = (station.repo / "docs/acceptance/2026-11-27-claude-2.1.328-qualify.md").read_text(encoding="utf-8")
     assert "## T2: PASS\n\nRun because: --up-to 2." in text

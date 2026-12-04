@@ -1,16 +1,6 @@
-"""The human-only CLI commands refuse outside the human's own terminal (review-v3 T20, R9-1; plan-v3 D30-34).
-
-``fault clear``, ``run --confirm``, ``config init`` and ``config adopt`` belong to the human. The harness rules and the
-guard hook stop their literal spellings only: the review ran ``uv run b1500 $c clear``, ``echo ... | xargs``, a
-``python -c`` call of the CLI's ``main`` and others through the hook unblocked, and Codex's prefix rules did not
-forbid ``uv run --frozen``, ``env`` or ``.exe`` spellings. So the CLI itself refuses each of them, before it does
-anything, when an agent session marker is in the environment or standard input is not a terminal: the check of ``b1500
-update`` (``update.human_terminal_refusal``). The test seam is the one of ``run --confirm``: ``is_interactive`` of
-``adapters/cli/core.py`` (``as_human`` also clears the markers of a harness session the suite may run in).
-
-Command words are built by concatenation so that no shell command of a maintainer mentions them (the guard hook would
-block it).
-"""
+"""The human-only CLI commands (``fault clear``, ``run --confirm``, ``config init|adopt``) refuse before doing anything
+when an agent session marker is set or standard input is not a terminal (``update.human_terminal_refusal``): the
+harness rules stop only literal spellings. Command words are concatenated so no maintainer shell command names them."""
 
 from __future__ import annotations
 
@@ -151,8 +141,8 @@ def _clean_env(world: World) -> dict[str, str]:
 
 @pytest.mark.parametrize("stage", COMMANDS, indirect=True)
 def test_a_spelling_the_rules_miss_still_reaches_the_refusal(stage: Stage) -> None:
-    """R9-1: ``python -c`` calling the CLI's ``main`` (one of the spellings that passed the hook) in an agent's shell
-    (``CLAUDECODE`` set, standard input not a terminal) is refused by the CLI and changes nothing."""
+    """``python -c`` calling the CLI's ``main`` (a spelling no prefix rule matches) in an agent's shell (``CLAUDECODE``
+    set, standard input not a terminal) is refused by the CLI and changes nothing."""
     code = ("import sys; from b1500_test_agent.adapters.cli import main; "
             f"sys.argv = {['b1500', *stage.argv]!r}; main()")
     before = stage.state()

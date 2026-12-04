@@ -38,6 +38,7 @@ they settled is in the plans, the logs and the commits; no tracked file outside 
 | v3 Correctness before M12, layout, docs | Fail-closed and lifecycle fixes before the hardware session, a package layout that tells the truth, one gate command, docs by audience | done (2026-12-03; version 3.0.0; Claude Code 7/7, Codex 8/8, [reports](../acceptance/)); tag `v3` |
 | 3.0.1 Both approval modes | A fully open or a partially open harness both work, neither is a `Not ready`, a FAIL or a launch error (OD30-10) | done (2026-12-03) |
 | 3.1.0 Test tiers | A core tier on every push and the full suite on a release tag, Windows first (OD30-11) | done (2026-12-03) |
+| 3.2.0 Maintainability pass | Unused code, old-format compatibility, duplicated helpers, history and process files removed; comments and docs condensed; behaviour unchanged apart from the agreed removals | done (2026-12-04; from `34b6584`, tag `archive/v3.1-history`, which holds the deleted planning and progress files; about 42,000 lines net removed) |
 | M12 Hardware session | Owner at the lab PC: staged bring-up S0–L10, validation records, then per-module developer work packages | open: the owner's session ([../roadmap.md](../roadmap.md)) |
 
 Nothing has run against a real instrument yet; every result above is from the simulator, the visa loop or a fake

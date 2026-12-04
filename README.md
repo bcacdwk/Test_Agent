@@ -9,9 +9,10 @@ through `validate_plan → run_plan` or, when a human must confirm, `run_confirm
 limits, tiers, per-command output guards and a verified safe shutdown. A simulator of the whole station stands in
 for the instrument, so everything is developed and tested without hardware.
 
-> **Status:** the whole station runs on the simulator, with harness acceptance on Codex and Claude Code. **No code
-> path has run against a real instrument yet:** the lab bring-up M12 is the owner's session
-> ([docs/roadmap.md](docs/roadmap.md)).
+> **Status (3.2.0):** the whole station runs on the simulator, with harness acceptance on Codex and Claude Code.
+> 3.2.0 is a maintainability pass: unused code, old-format compatibility, duplicated helpers and history files
+> removed, docs condensed; behaviour is unchanged apart from the agreed removals. **No code path has run against a
+> real instrument yet:** the lab bring-up M12 is the owner's session ([docs/roadmap.md](docs/roadmap.md)).
 
 ## Where to start
 

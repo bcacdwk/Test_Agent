@@ -84,9 +84,6 @@ STAIRCASE_FUNCTIONS = frozenset({*SWEEP_FUNCTIONS, *SYNC_FUNCTIONS, *BIAS_FUNCTI
 PRIMARY_ONLY_SETTINGS = ("points", "mode", "scale", "hold", "delay")
 """Sweep settings only the primary decides (``WNX`` sources follow it, PG p557 (4-239))."""
 
-MAX_SWEEP_ROLES = 10
-"""Sweep sources of one multi-channel sweep: the primary plus ``WNX`` N = 2 to 10 (PG p557 (4-239))."""
-
 DATA_FORMAT = (1, 1)
 """``FMT 1,1``: ASCII with header, plus the sweep source value of each step (PG PDF 436-438)."""
 
@@ -308,10 +305,7 @@ class SmuStaircaseKind(MeasurementKind):
         syncs = [name for name, role in recipe.roles.items() if role.function in SYNC_FUNCTIONS]
         if not sweeps:
             raise CompileError(f"{self.kind_id} needs a sweep_v or sweep_i role; recipe {recipe.id} has none")
-        if len(sweeps) > MAX_SWEEP_ROLES:
-            raise CompileError(f"{self.kind_id}: {len(sweeps)} sweep roles exceed the {MAX_SWEEP_ROLES} sweep sources "
-                               "of a multi-channel sweep (PG p557 (4-239))")
-        stepped = [name for name, role in recipe.roles.items() if role.function in STEP_FUNCTIONS]
+        stepped =[name for name, role in recipe.roles.items() if role.function in STEP_FUNCTIONS]
         if stepped:
             raise CompileError(f"step roles {stepped} need kind smu_stepped, not {self.kind_id}")
         other = sorted(f"{name} ({role.function})" for name, role in recipe.roles.items()

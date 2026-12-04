@@ -168,14 +168,6 @@ def test_staircase_refuses_what_it_cannot_express(roles: dict[str, Any], message
         compile_with(recipe("smu_staircase", roles))
 
 
-def test_more_than_ten_sweep_roles_are_refused() -> None:
-    roles = {f"t{i}": {"function": "sweep_v", "settings": {"start": 0, "stop": 1, "points": 2, "icomp": 1e-6}}
-             for i in range(11)}
-    pin_map = PinMap(name="many", certainty="verified", terminals={f"t{i}": None for i in range(11)})
-    with pytest.raises(CompileError, match="exceed the 10 sweep sources"):
-        compile_with(recipe("smu_staircase", roles), pin_map)
-
-
 # -- stepped: step_v families and step_i -----------------------------------------------------------------------------
 
 

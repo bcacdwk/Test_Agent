@@ -71,8 +71,7 @@ def search_lines(result: ManualSearchResult) -> list[str]:
     lines = [result.message]
     for hit in result.hits:
         title = f" · {hit.title}" if hit.title else ""
-        where = f" [{hit.ref}]" if hit.source == "extracts" else ""
-        lines.append(f"{hit.cite}{title}{where} · {hit.snippet}")
+        lines.append(f"{hit.cite}{title} · {hit.snippet}")
     return lines
 
 

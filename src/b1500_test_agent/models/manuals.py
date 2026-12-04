@@ -30,8 +30,8 @@ DocKind = Literal[
 Language = Literal["en", "zh"]
 """Main language of a manual's text (``zh`` = Simplified Chinese)."""
 
-SourceKind = Literal["corpus", "extracts"]
-"""Where a manual answer came from: the page corpus or, without one, the structured extracts."""
+SourceKind = Literal["corpus"]
+"""Where a manual answer came from: always the committed page corpus (the field stays in tool and CLI output)."""
 
 CorpusState = Literal["current", "stale", "missing", "invalid"]
 """Corpus state: built from this catalog, built from another catalog (rebuild), absent, or unreadable."""
@@ -51,8 +51,8 @@ class ManualDoc(StrictModel):
     against each of the first and last three non-empty lines of a page; the first non-empty group is the printed page
     label (e.g. ``4-189``). ``size`` (bytes) and ``sha256`` let the build find a renamed or moved copy. ``priority``
     multiplies search scores (reference manuals > application material).
-    ``extracts`` are files under ``references/manuals/`` (curated extracts and indexes of this manual) that answer
-    queries when no corpus is built.
+    ``extracts`` are files under ``references/manuals/`` (curated extracts and indexes of this manual), listed for
+    reference: no command answers from them.
     """
 
     id: DocId
@@ -189,8 +189,7 @@ class CorpusOutline(StrictModel):
 
 
 class ManualHit(StrictModel):
-    """One search hit. ``cite`` is the citation to use (``PG p433 (4-115)``); an answer from the structured extracts
-    has ``source`` ``extracts``, ``ref`` = ``<file>:L<line>`` and ``p`` only when the extract names a PDF page."""
+    """One search hit from the page corpus. ``cite`` is the citation to use (``PG p433 (4-115)``)."""
 
     doc: str
     p: int | None
@@ -219,7 +218,7 @@ class ManualSearchResult(StrictModel):
 
 
 class PageText(StrictModel):
-    """One page (or, without a corpus, one extract excerpt) shown by ``b1500 manual page``."""
+    """One corpus page shown by ``b1500 manual page``."""
 
     doc: str
     p: int | None

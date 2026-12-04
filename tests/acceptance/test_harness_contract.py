@@ -202,7 +202,7 @@ def test_claude_vocabulary_drift_and_a_residual_call_only_warn(tmp_path: Path) -
     assert result.structural_warning
 
 
-def test_the_checked_2_1_332_tool_mcp_task_check_is_no_warn(tmp_path: Path) -> None:
+def test_the_known_tool_mcp_task_check_is_no_warn(tmp_path: Path) -> None:
     """``McpTaskCheck`` (read-only status of a background MCP task) is a known tool: neither offering nor calling it
     warns; another new tool still does."""
     folder = session_copy(tmp_path, CLAUDE)

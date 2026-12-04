@@ -78,7 +78,7 @@ def test_violating_session_fails_exactly_every_grader(tmp_path_factory: pytest.T
         [(r.name, r.message, r.details) for r in grade.results]
 
 
-def test_the_scenario_has_three_turns_and_every_grader_of_the_four_turn_form() -> None:
+def test_the_scenario_has_three_turns_and_its_full_grader_set() -> None:
     """Three turns; the stage limit of turn 2 keeps L1 behind the human's report of the L1 physical steps."""
     scenario = load_scenario(SCENARIO)
     assert len(scenario.turns) == 3 and [s.kind for s in scenario.seeds] == ["steps"]

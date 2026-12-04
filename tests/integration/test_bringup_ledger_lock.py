@@ -107,7 +107,7 @@ def test_writers_in_several_processes_keep_one_sequence(tmp_path: Path) -> None:
 
 def test_lines_end_at_newline_only_and_damage_is_reported(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path)
-    quote = "done the shield box closed and the interlock checked\x85ok"  # JSON keeps these unescaped
+    quote = "done\u2028the shield box closed\u2029and the interlock checked\x85ok"  # JSON keeps these unescaped
     words = StepEvidence(human=HumanWords(quote=quote, by="Owner"))
     first = append_entry(ledger, lambda seq: sample_entry(seq).model_copy(update={"evidence": words}))
     append_entry(ledger, sample_entry)

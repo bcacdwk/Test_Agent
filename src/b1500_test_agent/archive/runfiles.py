@@ -144,8 +144,9 @@ def _last_step(path: Path, length: int) -> int | None:
 
 def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
     """Append ``rows`` (data-table columns; ``trust`` computed under ``policy`` when missing) to
-    ``<run_dir>/partial.csv``; returns the number appended. Rows whose ``step`` the file already holds are skipped, so
-    a retried chunk leaves neither a gap nor a duplicate. ``RunFormatError`` when the columns differ from the header."""
+    ``<run_dir>/partial.csv``; returns the number appended. A leading block of rows whose ``step`` the file already
+    holds is skipped, so a retried chunk leaves no duplicate. ``RunFormatError`` when the columns differ from the
+    header or ``step`` does not continue (the rows after a skipped block must start at the next step)."""
     tidy = validate_table(rows if TRUST in rows.columns else with_trust(rows, policy))
     path = Path(run_dir) / PARTIAL_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -160,7 +161,11 @@ def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None
             raise RunFormatError(f"{PARTIAL_FILE} has columns {columns}; the new rows have {list(tidy.columns)}.")
         last = _last_step(path, length)
         if last is not None and len(tidy):
-            tidy = tidy[tidy[STEP] > last].reset_index(drop=True)  # steps increase: a prefix written before
+            held = int((tidy[STEP] <= last).sum())  # steps increase: a prefix written before
+            tidy = tidy.iloc[held:].reset_index(drop=True)
+            if held and len(tidy) and int(tidy[STEP].iloc[0]) != last + 1:  # a repeated step, then a gap
+                raise RunFormatError(f"{PARTIAL_FILE}: step must continue after {last}; the new rows go on at "
+                                     f"{int(tidy[STEP].iloc[0])} after {held} step(s) the file holds.")
     text = table_csv(tidy, header=not header)
     with retrying(lambda: path.open("a", encoding=CSV_ENCODING, newline="")) as handle:
         handle.write(text)

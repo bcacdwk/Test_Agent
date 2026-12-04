@@ -88,11 +88,13 @@ def test_partial_rows_append_in_the_data_csv_format(tmp_path: Path) -> None:
     assert list(table.columns) == ["step", "t_s", "phase", "drain_I", "drain_I_status", "trust"]
 
 
-def test_partial_rows_keep_their_columns_and_skip_steps_the_file_holds(tmp_path: Path) -> None:
+def test_partial_rows_keep_their_columns_skip_steps_the_file_holds_and_continue(tmp_path: Path) -> None:
     append_partial(tmp_path, rows(0, 3))
     with pytest.raises(RunFormatError, match="columns"):
         append_partial(tmp_path, rows(3, 2).drop(columns=["t_s"]))
     assert append_partial(tmp_path, rows(1, 2)) == 0  # a retried chunk a failed append wrote: nothing twice
+    with pytest.raises(RunFormatError, match="continue after 2"):  # a step the file holds, then a gap
+        append_partial(tmp_path, pd.concat([rows(2, 1), rows(4, 1)], ignore_index=True))
     with pytest.raises(RunFormatError):
         append_partial(tmp_path, rows(5, 2).assign(phase="bake"))
     assert append_partial(tmp_path, rows(5, 0)) == 0
@@ -127,6 +129,8 @@ def test_partial_of_a_long_run_reads_its_last_step(tmp_path: Path) -> None:
     for start in range(0, 20_000, 5_000):
         append_partial(tmp_path, rows(start, 5_000))
     assert append_partial(tmp_path, rows(19_999, 1)) == 0  # the last step is found
+    with pytest.raises(RunFormatError, match="continue after 19999"):
+        append_partial(tmp_path, pd.concat([rows(19_999, 1), rows(20_001, 1)], ignore_index=True))
     table = read_partial(tmp_path)
     assert table is not None and len(table) == 20_000
 

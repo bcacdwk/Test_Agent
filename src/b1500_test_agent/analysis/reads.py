@@ -93,7 +93,7 @@ def read_current(d: RunData, read: Read, *, x: str, y: str, at_v: float | None, 
         return ReadValue(float(np.mean(r.ys)), forced=forced, points=int(r.size), samples=[float(v) for v in r.ys],
                          warnings=warnings)
     if at_v is None:
-        raise InvalidInputError(f"{where} sweeps {x}: pass at_v=<volts> for the {y} value")
+        raise InvalidInputError(f"{where} is a sweep of {x}: pass at_v=<volts> for the {y} value")
     found = interpolate(r.xs, r.ys, at_v)
     if found is None:
         return ReadValue(None, why=f"{where}: {x} = {at_v:g} V lies outside its trusted points")

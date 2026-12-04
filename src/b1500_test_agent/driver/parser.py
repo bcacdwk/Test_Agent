@@ -27,8 +27,8 @@ class MeasurementStatus(StrEnum):
     """One-character status ``A`` of measurement data (Table 1-10).
 
     Reported by the ASCII formats with a letter header: FMT 1, 5, 11, and 15.
-    FMT 21 and 25 report a three-digit summed code instead; see ``SmuStatus`` and
-    ``CmuStatus``. ``W``/``E`` mark source data, not measurement data; see
+    FMT 21 and 25 report a three-digit summed code instead (the CMU's: ``CmuStatus``).
+    ``W``/``E`` mark source data, not measurement data; see
     ``SourceDataStatus``.
     """
 

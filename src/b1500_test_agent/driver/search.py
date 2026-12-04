@@ -10,8 +10,7 @@ result (Table 1-10, PG p53, printed 1-33; ``EEE`` 16 and 32 of Table 1-8, p52, i
   ``S`` (search stopped by the automatic abort: see ``Data_sense``'s status, ``C``/``T``/``V``/``X``);
 - quasi-pulsed ``C`` (the source reached its compliance: the breakdown condition of the device), ``N`` (the source
   reached the stop value), ``S`` (slew rate too slow for settling detection, or compliance before a 10 V change from
-  start), ``G`` (detection time over 3 s short / 12 s long); severity N<T<C<V<X<G|S
-  (``parser.QUASI_PULSED_SPOT_STATUS_SEVERITY``).
+  start), ``G`` (detection time over 3 s short / 12 s long); severity N<T<C<V<X<G|S.
 
 What the manual does not print (TODO(verify)[L5.A4, L5.A9], real blocks): the channel letter and the
 data type letter of ``Data_search`` (assumed: the search source's channel and the quantity it forces, ``V``/``I``,

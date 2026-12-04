@@ -305,7 +305,7 @@ class SmuStaircaseKind(MeasurementKind):
         syncs = [name for name, role in recipe.roles.items() if role.function in SYNC_FUNCTIONS]
         if not sweeps:
             raise CompileError(f"{self.kind_id} needs a sweep_v or sweep_i role; recipe {recipe.id} has none")
-        stepped =[name for name, role in recipe.roles.items() if role.function in STEP_FUNCTIONS]
+        stepped = [name for name, role in recipe.roles.items() if role.function in STEP_FUNCTIONS]
         if stepped:
             raise CompileError(f"step roles {stepped} need kind smu_stepped, not {self.kind_id}")
         other = sorted(f"{name} ({role.function})" for name, role in recipe.roles.items()

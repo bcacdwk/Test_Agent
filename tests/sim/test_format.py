@@ -4,7 +4,7 @@ The Programming Guide prints no raw ASCII data strings, so each fixture builds t
 definition (Table 1-6, PDF 50) and cites every table it relies on in its ``source:`` key; one fixture also checks
 the character positions read by the manual's own program example (Table 3-7, PDF 206). Kinds: ``data`` (elements →
 wire text), ``values`` (number → 12-character D field), ``channels`` (channel number → Table 1-11 letter). The
-driver parser keeps its own, independent fixtures at the top level of ``tests/fixtures/flex/`` (blueprint 3).
+driver parser keeps its own, independent fixtures at the top level of ``tests/fixtures/flex/``.
 """
 
 from __future__ import annotations
@@ -39,12 +39,12 @@ def test_golden_fixture(path: Path) -> None:
     if fixture["kind"] == "data":
         elements = [fmt.Element(str(s), c if isinstance(c, int) else str(c), str(t), float(v))
                     for s, c, t, v in fixture["elements"]]
-        wire = fmt.format_elements(elements, fixture["fmt"])
+        wire = fmt.frame([e.text() for e in elements], fixture["fmt"])
         assert wire == fixture["wire"]
         for start, length, expected in fixture.get("slices", []):
             assert wire[start - 1:start - 1 + length] == expected
         body = wire.removesuffix(fmt.terminator(fixture["fmt"]))
-        assert all(len(e) == fmt.ELEMENT_WIDTH for e in body.split(","))
+        assert all(len(e) == 15 for e in body.split(","))  # 3 header characters + the 12-character value
     elif fixture["kind"] == "values":
         for value, field in fixture["cases"]:
             assert fmt.format_value(float(value)) == field

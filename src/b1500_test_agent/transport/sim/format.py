@@ -40,10 +40,6 @@ STATUS_SEVERITY = "NGSTCVX"
 TERMINATORS = {1: "\r\n", 5: ","}
 """Terminator per supported format (Table 4-24, PDF 437)."""
 
-ELEMENT_WIDTH = 15
-"""Characters per FMT 1/5 element: 3 header characters plus the 12-character value (Table 1-6, PDF 50)."""
-
-
 def worst_status(statuses: Sequence[str]) -> str:
     """The most severe of ``statuses`` (``N`` when empty)."""
     return max(statuses, key=STATUS_SEVERITY.index, default="N")
@@ -117,8 +113,3 @@ def terminator(fmt: int) -> str:
 def frame(texts: Sequence[str], fmt: int) -> str:
     """Wire text of a measurement-data message: elements joined by ``,`` plus the format's terminator."""
     return ",".join(texts) + terminator(fmt)
-
-
-def format_elements(elements: Sequence[Element], fmt: int) -> str:
-    """Wire text of ``elements`` (blocks already flattened in output order) in format ``fmt``."""
-    return frame([e.text() for e in elements], fmt)

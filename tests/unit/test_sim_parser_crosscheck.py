@@ -74,7 +74,7 @@ element_strategy = st.builds(
 @settings(max_examples=300, deadline=None)
 @given(elements=st.lists(element_strategy, min_size=1, max_size=40), fmt=st.sampled_from([1, 5]))
 def test_formatter_output_parses_back(elements: list[simfmt.Element], fmt: int) -> None:
-    points = parse_data(on_the_wire(simfmt.format_elements(elements, fmt)), fmt)
+    points = parse_data(on_the_wire(simfmt.frame([e.text() for e in elements], fmt)), fmt)
     assert len(points) == len(elements)
     for element, point in zip(elements, points, strict=True):
         assert point.status.value == element.status

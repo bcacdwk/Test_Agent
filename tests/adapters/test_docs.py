@@ -23,8 +23,8 @@ BRINGUP = ROOT / "docs" / "hardware-bringup.md"
 DEPLOYMENT = ROOT / "docs" / "deployment-windows.md"
 
 WORK_PACKAGE_TAG = re.compile(r"\bWP\d+\.\d+")
-EXEMPT = {"docs/roadmap.md", card_index.QUESTIONS_REL}
-"""The roadmap's milestone table names work packages; generated pages are written from their sources."""
+EXEMPT = {card_index.QUESTIONS_REL}
+"""Generated pages are written from their sources."""
 PATH = re.compile(r"`([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)+/?)`")
 """A path in backticks: two or more parts, no placeholder, wildcard, space or URL."""
 RUNTIME = ("config/local/", "data/", "work/", ".venv/", ".codex/config.toml", "tests/fixtures/hw/")

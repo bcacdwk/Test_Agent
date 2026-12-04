@@ -1,10 +1,9 @@
-# Core tier: what CI runs on every push and pull request (`uv run b1500 dev gate`, devtools/gate.py), on macOS and
-# Windows. Budget (owner decision OD30-11): the whole CI job about 100 s or less per OS. Core = the fastest, most
-# important and most revealing tests that fit; nothing is here because it must be. A test not listed runs only in the
-# full tier (release tag, manual CI run, `uv run b1500 dev gate --tier full`); `@pytest.mark.full` keeps a slow test
-# of a file listed whole out of the core.
+# Which tests the core tier runs, how the list splits per OS and what each part may cost (the tiers themselves:
+# docs/maintainer.md §"The gate and the generated files"). Budget (owner decision OD30-11): the whole CI job about
+# 100 s or less per OS. Core = the fastest, most important and most revealing tests that fit; nothing is here
+# because it must be.
 #
-# Two parts, one list (owner, 2026-12-03: Windows, the lab OS, first; "如果哪里跑得快而且一样可以用快的,win跑必要的"):
+# Two parts, one list (owner, 2026-12-03: Windows, the lab OS, first):
 # - the lines above `[macos]` run on every OS: what the OS can break (files and their Windows retries, locks and
 #   markers, paths and the state folder, processes and console encoding, the WGFMU binding, the guard hook and the
 #   harness wiring on this OS's paths, the instrument transports, the CLI) plus a thin cross-platform smoke. This is

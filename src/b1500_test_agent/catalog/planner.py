@@ -41,7 +41,6 @@ from b1500_test_agent.models.plan import (
     PlanRecord,
     PlanRequest,
     RulesReport,
-    check_label,
 )
 from b1500_test_agent.models.policy import DutProfile, Policy
 from b1500_test_agent.models.recipe import FILE_PARAM_PATTERN, FUNCTION_INPUT, ParamSpec, Recipe
@@ -384,11 +383,7 @@ class Planner:
     def plan(self, req: PlanRequest, bundle: ConfigBundle, engine: RulesEngine, *, live: LiveState | None = None,
              fault: FaultRecord | None = None, inflight_unrecovered: bool = False) -> PlanRecord:
         """A rule-checked plan (not stored). Raises ``UnknownRecipeError``/``InvalidInputError`` for requests that
-        cannot become a plan at all, a label that is not printable text included (``check_label``)."""
-        try:
-            check_label(req.label)
-        except ValueError as exc:
-            raise InvalidInputError(str(exc)) from None
+        cannot become a plan at all (a label that is not printable text is refused by ``PlanRequest`` itself)."""
         draft, error = self.draft(req, bundle)
         ctx = self.context(draft, bundle, live=live, fault=fault, inflight_unrecovered=inflight_unrecovered)
         report = engine.evaluate(ctx, "plan")

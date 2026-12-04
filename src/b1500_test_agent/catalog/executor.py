@@ -1,13 +1,12 @@
 """``Executor``: validate → plan id → run, for one process.
 
-``plan`` resolves, binds, compiles and rule-checks a request and stores the frozen plan (``catalog/planner.py``).
-``run``: the admission (``catalog/admission.py``, ZERO transport I/O) reloads the plan by id, re-runs the plan-phase
-rules (never the stored tier) and binds consent to the fresh summary; then ``run.json``, the transaction (snapshot and
-``pre_execute`` rules under the lock: ``blocked`` sources nothing), ``kind.acquire`` through the guarded driver and,
-after the cleanup, the archive (``catalog/finishing.py``). ``run`` never raises to adapters (an interrupt is re-raised
-once the run is archived as ``aborted``). An asynchronous plan runs on a worker thread with auto-calibration off
-(R-CAL-02) and returns ``outcome: running``. One run at a time per process and instrument; a run whose process died
-is archived by the transaction that recovers its marker.
+``plan`` rule-checks a request and stores the frozen plan (``catalog/planner.py``). ``run``: the admission
+(``catalog/admission.py``, ZERO transport I/O) reloads the plan by id, re-runs the plan-phase rules (never the stored
+tier) and binds consent to the fresh summary; then ``run.json``, the transaction (snapshot and ``pre_execute`` rules
+under the lock: ``blocked`` sources nothing), ``kind.acquire`` through the guarded driver and, after the cleanup, the
+archive (``catalog/finishing.py``). It never raises to adapters; an interrupt is re-raised once the run is archived as
+``aborted``. One run at a time per process and instrument; a dead process's run is recovered by the next transaction.
+An asynchronous plan runs on a worker thread with auto-calibration off (R-CAL-02) and returns ``outcome: running``.
 """
 
 from __future__ import annotations
@@ -36,7 +35,7 @@ from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend, ResultStatus
-from b1500_test_agent.models.plan import PlanRecord, PlanRequest
+from b1500_test_agent.models.plan import PlanRecord, PlanRequest, printable_problem
 from b1500_test_agent.models.run import Adapter, CleanupReport, ClientInfo, RunSummary
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
 from b1500_test_agent.models.station import LiveState
@@ -61,7 +60,6 @@ from b1500_test_agent.transport.factory import make_bus
 BusFactory = Callable[[ConfigBundle, AuditSink], Bus | Transport]
 """Builds the instrument bus of a config bundle (default ``make_bus``; tests inject e.g. the visa-loop)."""
 SELF_CAL_RECIPE = "system.self_cal"
-DUT_INSTANCE_MAX = 200
 START_MARGIN_S = 120.0
 """How long ``run`` waits, beyond the lock timeout, for an asynchronous run to start (recovery, snapshot, rules)."""
 _PLAN_ID = re.compile(r"^P-[A-Z2-7]{10}$")
@@ -220,11 +218,10 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
             return RunSummary(ok=False, status="error", backend=backend, simulated=backend == "sim",
                               message=str(exc), error_code="invalid_config", plan_id=None, outcome="refused",
                               next_steps=["ask the human to fix config/local/ (b1500 config check)"])
-        if dut_instance is not None and (not dut_instance.isprintable() or len(dut_instance) > DUT_INSTANCE_MAX):
+        problem = printable_problem("dut_instance", dut_instance)
+        if problem is not None:
             return self._summary(bundle, plan_id, ok=False, status="refused", outcome="refused",
-                                 error_code="invalid_input",
-                                 message=f"dut_instance must be printable text of at most {DUT_INSTANCE_MAX} "
-                                         "characters")
+                                 error_code="invalid_input", message=problem)
         try:
             checked = self._check(plan_id, bundle, confirmed_summary)
         except _Refusal as refusal:

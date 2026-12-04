@@ -2,9 +2,9 @@
 
 ``PlanRecord`` is stored as ``<state_dir>/plans/<plan_id>.json`` and re-verified on every load; ``plan_id`` is
 ``"P-" + base32(plan_hash)[:10]``; the hash covers the request, binding, envelope, program and the sha256 of every
-``file`` parameter. Free text that agents and humans read is printable text (``str.isprintable``): a new ``label`` that
-is not is refused where a plan is made (``check_label``); a ``safe_shutdown`` reason is never refused but shown escaped
-(``printable_text``).
+``file`` parameter. Free text that agents and humans read is printable text (``str.isprintable``): a ``label`` or a
+``dut_instance`` that is not is refused (``printable_problem``); a ``safe_shutdown`` reason is never refused but shown
+escaped (``printable_text``).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pydantic import (
     JsonValue,
     SerializerFunctionWrapHandler,
     field_serializer,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -46,21 +47,17 @@ RuleId = Annotated[str, Field(pattern=r"^R-[A-Z]+-(\d{2}|\*)$")]
 ParamInput = float | int | str | bool | list[float]
 """A parameter value as submitted by the agent (``PlanRequest.params``)."""
 
-LABEL_MAX = 200
-"""Longest ``PlanRequest.label`` in characters."""
+PRINTABLE_MAX = 200
+"""Longest free text of a request in characters: ``PlanRequest.label`` and a run's ``dut_instance``."""
 
 
-def check_label(label: str | None) -> str | None:
-    """``label`` when it is printable text (module docstring) of at most ``LABEL_MAX`` characters, or ``None``.
-
-    Raises:
-        ValueError: The label holds a character that is not printable (a line break, a tab, U+2028, a bidi control
-            such as U+202E) or is longer.
-    """
-    if label is not None and (not label.isprintable() or len(label) > LABEL_MAX):
-        raise ValueError(f"label must be printable text of at most {LABEL_MAX} characters: no line break, tab, "
-                         "control, format (bidi) or separator character other than the space")
-    return label
+def printable_problem(field: str, text: str | None) -> str | None:
+    """Why ``text`` cannot serve as ``field`` (a character that is not printable: a line break, a tab, U+2028, a bidi
+    control such as U+202E; or more than ``PRINTABLE_MAX`` characters), or ``None`` when it can."""
+    if text is None or (text.isprintable() and len(text) <= PRINTABLE_MAX):
+        return None
+    return (f"{field} must be printable text of at most {PRINTABLE_MAX} characters: no line break, tab, "
+            "control, format (bidi) or separator character other than the space")
 
 
 def printable_text(text: str) -> str:
@@ -79,17 +76,24 @@ class PlanRequest(StrictModel):
     params: dict[str, ParamInput] = Field(default_factory=dict)
     pin_map: ConfigName
     dut_profile: ConfigName | None = None
-    label: str | None = Field(default=None, max_length=LABEL_MAX)
-    """Audit text; a new one must be printable (``check_label``, applied where a plan is made)."""
+    label: str | None = Field(default=None, max_length=PRINTABLE_MAX)
+    """Audit text; printable text of at most ``PRINTABLE_MAX`` characters (module docstring)."""
+
+    @field_validator("label")
+    @classmethod
+    def _printable_label(cls, label: str | None) -> str | None:
+        problem = printable_problem("label", label)
+        if problem is not None:
+            raise ValueError(problem)
+        return label
 
 
 class BoundChannel(StrictModel):
     """One recipe role bound through the pin map: the terminal, and the channel/module or the GNDU behind it.
 
-    ``cmu_side`` is set when the terminal is an MFCMU side (``"7H"``/``"7L"``). ``via`` is set when the terminal is
-    wired through a switch output: the route (switch, output, state for the role's resource) the role needs; its
-    ``channel`` is then the channel wired to that input of the switch port, or ``None`` when the wiring is unknown
-    (R-PIN-01/R-ROUTE-01 block such a plan).
+    ``cmu_side`` is the side of an MFCMU terminal (``"7H"``/``"7L"``); ``via`` the route (switch, output, state for
+    the role's resource) a terminal wired through a switch output needs, with ``channel`` the channel on that switch
+    input, or ``None`` when the wiring is unknown (R-PIN-01/R-ROUTE-01 block such a plan).
     """
 
     role: str
@@ -126,7 +130,7 @@ class PulseEnvelope(StrictModel):
 
     ``max_abs_v_dut`` is the worst case at the DUT including the ``SER`` divider / open-load doubling of a 50 Ohm
     source; ``max_on_time_s`` the total time at pulse level; ``max_short_circuit_a`` = ``V_open / (R_source +
-    min_series_ohm)`` (R-SPGU-01; a ``high_z`` terminal makes it a residual shown in the summary).
+    min_series_ohm)`` (R-SPGU-01; with a ``high_z`` terminal a residual shown in the summary).
     """
 
     max_abs_v_dut: float = Field(ge=0)
@@ -172,13 +176,11 @@ class WaveformLimits(StrictModel):
 class ChannelEnvelope(StrictModel):
     """Largest |V| and |I| (level or compliance) the plan may apply on one channel.
 
-    ``function``, ``v_start`` and ``v_stop`` describe what the role does on the channel (first and last forced
-    voltage; equal for a bias) so that the canonical plan summary can show it. They are optional and
-    must lie inside ``max_abs_v``, which stays the enforced limit. ``i_start`` and ``i_stop`` do the same for a
-    current-forcing role (first and last forced current, signed, inside ``max_abs_i``; left out of the stored plan
-    when not set). ``max_abs_i`` is ``None`` only for sources without a compliance (``pgu``/``wgfmu`` roles), which
-    the pulse and waveform envelopes bound instead. ``pulse`` and ``ac`` are the pulse and AC envelopes of pulse and
-    MFCMU roles.
+    ``function`` and the optional ``v_start``/``v_stop`` (``i_start``/``i_stop``, signed, for a current-forcing role;
+    first and last forced value, equal for a bias, left out of the stored plan when not set) describe the role for
+    the canonical plan summary and must lie inside ``max_abs_v``/``max_abs_i``, which stay the enforced limits.
+    ``max_abs_i`` is ``None`` only for sources without a compliance (``pgu``/``wgfmu`` roles), bounded by the
+    ``pulse`` and waveform envelopes instead; ``ac`` is the AC envelope of an MFCMU role.
     """
 
     role: str
@@ -222,11 +224,9 @@ class ChannelEnvelope(StrictModel):
 
 
 class CompiledEnvelope(StrictModel):
-    """Per-channel allowlist enforced by the ``OutputGuard`` on every source command.
-
-    ``routes`` are the switch routes the plan may set (a route to a switch's ``rest`` state is always allowed);
-    ``waveform`` the WGFMU waveform limits per channel. Routes serialise sorted, so the plan hash is deterministic.
-    """
+    """Per-channel allowlist enforced by the ``OutputGuard`` on every source command: ``routes`` are the switch routes
+    the plan may set (a route to a switch's ``rest`` state is always allowed, and they serialise sorted so the plan
+    hash is deterministic), ``waveform`` the WGFMU waveform limits per channel."""
 
     channels: dict[Channel, ChannelEnvelope]
     routes: frozenset[Route] = frozenset()
@@ -251,8 +251,8 @@ class Estimate(StrictModel):
     """Size of a run: measurement points and expected duration.
 
     ``max_segment_s`` is the longest stretch between two checkpoints of the run (``tx.checkpoint``), i.e. the worst
-    cancel latency; ``None`` means the kind has no checkpoints (the whole run is one segment). R-RUN-02 bounds it by
-    ``policy.run_limits.segment_max_s`` for asynchronous runs.
+    cancel latency, ``None`` when the kind has no checkpoints (the whole run is one segment); R-RUN-02 bounds it
+    by ``policy.run_limits.segment_max_s`` for asynchronous runs.
     """
 
     points: int = Field(ge=0)
@@ -265,10 +265,9 @@ class Estimate(StrictModel):
 class ParamFile(StrictModel):
     """A ``file`` parameter's CSV as the planner found it (hashed into the plan).
 
-    ``path`` is the parameter value (``recipes/waveforms/...`` or ``work/waveforms/...``), ``origin`` the folder
-    kind (``work`` = ad-hoc, confirmed as ``adhoc_recipe``). ``sha256`` and ``size_bytes`` describe the file content;
-    ``problem`` says why it could not be used (missing, too large, outside the allowed folders) and blocks the plan
-    (R-PARAM-01).
+    ``path`` is the parameter value (``recipes/waveforms/...`` or ``work/waveforms/...``), ``origin`` the folder kind
+    (``work`` = ad-hoc, confirmed as ``adhoc_recipe``), ``sha256``/``size_bytes`` the content; ``problem`` says why
+    the file could not be used (missing, too large, outside the allowed folders) and blocks the plan (R-PARAM-01).
     """
 
     path: str = Field(min_length=1)
@@ -387,11 +386,10 @@ class MainframeSettings(StrictModel):
 
 
 class PlanRecord(StrictModel):
-    """A validated, frozen plan. ``plan_hash`` covers recipe id/version/sha, resolved params,
-    binding, envelope, estimate, FLEX preview, kind program, settings, config hashes and backend, but not the label,
-    rule reports, tier, summary or timestamps (``catalog.planner.plan_hash_of``). ``hashes`` holds
-    the sha256 of the ``station``, ``policy``, ``pin_map`` and ``dut_profile`` files; ``summary`` is the canonical
-    one-line ``plan_summary`` (ASCII, at most 400 characters)."""
+    """A validated, frozen plan. ``plan_hash`` covers recipe id/version/sha, resolved params, binding, envelope,
+    estimate, FLEX preview, kind program, settings, config hashes and backend, but not the label, rule reports, tier,
+    summary or timestamps (``catalog.planner.plan_hash_of``); ``hashes`` holds the sha256 of the ``station``,
+    ``policy``, ``pin_map`` and ``dut_profile`` files, ``summary`` the canonical one-line ``plan_summary``."""
 
     plan_id: PlanId
     plan_hash: Sha256Hex
@@ -447,12 +445,9 @@ class PlanRecord(StrictModel):
 
 
 class RunProgress(StrictModel):
-    """Progress of a run (``progress.json`` in the run folder; ``get_run include=progress``).
-
-    ``done``/``total`` count the kind's checkpoint units (points, segments, cycles); ``phase`` names the current
-    phase; ``last_values`` holds the latest measured values by column for a live glance; ``eta_s`` is ``None`` when
-    unknown.
-    """
+    """Progress of a run (``progress.json`` in the run folder; ``get_run include=progress``): ``done``/``total``
+    count the kind's checkpoint units (points, segments, cycles), ``last_values`` holds the latest measured values by
+    column for a live glance, and ``eta_s`` is ``None`` when unknown."""
 
     state: Literal["running", "completed", "cancelled", "failed"]
     done: int = Field(ge=0)

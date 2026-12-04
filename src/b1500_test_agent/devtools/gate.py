@@ -48,6 +48,7 @@ WALL_CLOCK_FILES: Final = (
     "tests/integration/test_recipes_nvm_schedules.py", "tests/integration/test_recipes_pund.py",
     "tests/integration/test_recipes_sampling.py", "tests/integration/test_recipes_stress.py",
     "tests/sim/test_async_support.py", "tests/sim/test_spgu_kinetics.py", "tests/unit/test_data_contract.py",
+    "tests/unit/test_manuals_search.py",
 )
 """The files with ``wall_clock`` tests, which the wall-clock step collects alone (``test_ci_workflow.py`` keeps the
 list equal to the marked files)."""

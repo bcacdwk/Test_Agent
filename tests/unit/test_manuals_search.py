@@ -298,6 +298,7 @@ def _manuals_dir() -> Path:
 
 @pytest.mark.skipif(not (_manuals_dir() / "B1500A Programming Guide.pdf").is_file(),
                     reason="Keysight PDFs not available (set B1500_MANUALS_DIR)")
+@pytest.mark.wall_clock  # the rebuild must stay under 10 s; under the parallel step's load it may not
 def test_real_corpus_rebuilds_byte_for_byte_from_the_pdfs() -> None:
     paths = ManualPaths(references=REAL.references, manuals_dir=_manuals_dir(), repo_root=REPO)
     report = build_corpus(paths, check=True)

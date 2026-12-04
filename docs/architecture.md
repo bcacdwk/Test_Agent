@@ -66,20 +66,19 @@ Top of the dependency line first. "Extend" names where a change lands; its steps
 | `rules/` | The rule registry and engine, the built-in rules, tiers, the code ceiling and the plan summary the human approves | `rules/engine.py` (`RulesEngine`, `rule`), `tiers.py` (`plan_summary`), `builtin/` (`core`, `limits`, `run`, `pulse`, `route`, `cmu`, imported in this order = finding order) | a rule is a decorated function in `rules/builtin/` plus its row in [safety-model.md](safety-model.md) |
 | `archive/` | Run folders: manifest (with the table's row count), `audit.jsonl`, `index.jsonl`, notes, the sha256 of every file; the MFCMU correction store | `archive/store.py`, `runfiles.py` (`run.json`, `progress.json`, `partial.csv`, raw WGFMU blocks), `audit.py`, `corrections.py` | a run file gets its writer in `runfiles.py` (atomic, through `fsio`) |
 | `analysis/` | `load_run`, quality classification, extraction methods, two-run methods, plots (matplotlib imported by the first figure) | `analysis/registry.py` (`ANALYSIS_METHODS`, the recipe lists per method), `dataset.py`, `quality.py`, `common.py` (shared fit rules, among them `max_limited_fraction_in_fit`), one module per method family, `plots.py`; nested `AGENTS.md` | a method is a function plus an `AnalysisMethod` entry; a new recipe served by existing methods is its id in the method's recipe list |
-| `manuals/` | The manual corpus: catalog, build, search, page, toc, status; the extract fallback | `manuals/catalog.py`, `build.py`, `search.py`; data `references/manuals/` ([manuals.md](manuals.md)) | a new edition: catalog entry, rebuild |
+| `manuals/` | The manual corpus: catalog, build, search, page, toc, status | `manuals/catalog.py`, `build.py`, `search.py`; data `references/manuals/` ([manuals.md](manuals.md)) | a new edition: catalog entry, rebuild |
 | `session/` | The safety core of a run: lock, transaction, cleanup, fault latch, in-flight marker, abort file, run control | `session/session.py` (bus per transaction and snapshot), `transaction.py` (lifecycle), `cleanup.py` (`run_cleanup`), `inflight.py` (one marker per resource, the finalize record), `fault.py` (`FaultLatch`), `lock.py`, `abort.py`, `runner.py` (`RunControl`, `Runner`), `routes.py`, `raw_capture.py`, `wgfmu_phase.py`, `wgfmu_live.py` | a family's stop, zero and verification step in `cleanup.py`; never pluggable |
 | `driver/` | FLEX builders (the only FLEX text), the guarded `B1500Driver`, `WgfmuDriver`, `OutputGuard`, parsers, discovery, error decoding, module specs | `driver/flex/` (per family), `ops/` (per-family mixins of `B1500Driver` in `b1500.py`), `guard.py`, `parser.py`, `cmu_data.py`, `sampling.py`, `search.py`, `qscv.py`, `discovery.py`, `errors.py`, `modules.py`, `wgfmu.py`; nested `AGENTS.md` | a FLEX command is a builder in `driver/flex/` citing its PG page plus an `ops/` method that passes the guard |
 | `transport/` | Byte transport per transaction (open, exclusive lock, close), audit of every I/O, the bus factory (never visa implicitly), the read-only link of the probe; the WGFMU library protocol and its only `ctypes` binding | `transport/base.py`, `audit.py`, `visa.py`, `factory.py` (`make_bus`), `readonly.py`, `wgfmu/api.py`, `wgfmu/audit.py`, `wgfmu/dll.py`; nested `AGENTS.md` in `wgfmu/` | a vendor library: a protocol, an audited wrapper, its binding (module family step 6) |
-| `transport/sim/` | The simulator of the whole station: a FLEX state machine over per-family units, device models, the WGFMU library on the same instrument, faults, one mainframe per resource across scenarios | `transport/sim/instrument.py` (dispatcher), `units/`, `devices/` (`circuit.py`: `build_device`), `wgfmu.py` (+ `wgfmu_engine.py`, `wgfmu_checks.py`, `wgfmu_extras.py`, `wgfmu_bulk.py`), `state.py`, `faults.py`, `flex.py`, `format.py` | a device model in `transport/sim/devices/`; a fault in `models.sim.FAULT_KINDS` and `faults.py`; a scenario in `config/sim/scenarios/` |
+| `transport/sim/` | The simulator of the whole station: a FLEX state machine over per-family units, device models, the WGFMU library on the same instrument, faults, one mainframe per resource across scenarios | `transport/sim/instrument.py` (dispatcher), `units/`, `devices/` (`circuit.py`: `build_device`), `wgfmu.py` (+ `wgfmu_engine.py`, `wgfmu_checks.py`, `wgfmu_bulk.py`), `state.py`, `faults.py`, `flex.py`, `format.py` | a device model in `transport/sim/devices/`; a fault in `models.sim.FAULT_KINDS` and `faults.py`; a scenario in `config/sim/scenarios/` |
 | `models/` | Pydantic models of every data object | `models/common.py`, `station.py`, `routing.py`, `pads.py`, `policy.py`, `recipe.py`, `plan.py`, `run.py`, `sources.py`, `results.py`, `validation.py`, `sim.py`, `sim_devices.py` | a data object is a model here (leaf: imports no package module) |
 | root modules | Configuration loading and resolution, YAML reading, file primitives, paths, errors | `config.py` (`ConfigLoader`, `ConfigBundle`), `config_yaml.py`, `fsio.py`, `paths.py`, `errors.py` | a configuration file is a model plus a loader entry |
 
 Outside the package: `recipes/` ([recipes/README.md](../recipes/README.md)), `config/`
 ([config/README.md](../config/README.md)), `.agents/skills/` (canonical skills, copied to `.claude/skills/`),
-`references/manuals/` (manual catalog, committed page corpus, structured extracts; read-only), `references/driver-map/`
-(frozen legacy taxonomy mapped onto the driver), `validation/hw/` (reviewed hardware records, the only evidence for
-`hw_validated`), `scripts/` (WGFMU signature table generator, the Claude Code guard hook) and `tests/`
-([tests/README.md](../tests/README.md)).
+`references/manuals/` (manual catalog, committed page corpus, structured extracts; read-only), `validation/hw/`
+(reviewed hardware records, the only evidence for `hw_validated`), `scripts/` (WGFMU signature table generator, the
+Claude Code guard hook) and `tests/` ([tests/README.md](../tests/README.md)).
 
 ## Adding a module family
 
@@ -102,8 +101,8 @@ A new family is a scope decision first ([design/](design/README.md)).
    the probe and the cleanup need.
 5. **Simulator.** `transport/sim/units/<family>.py`: `@handles("<MNEMONIC>")` handlers (and `@learns(<type>)` for its
    `*LRN?` groups) and a settings reset; added to the bases of `SimInstrument`, its reset called from
-   `_reset_settings`, its mnemonics in `flex.SUPPORTED`, its unsafe states in `SimInstrument.unsafe_reasons` (the
-   simulator's cleanup verification). Device physics in `transport/sim/devices/` and `build_device`; faults in
+   `_reset_settings`, its unsafe states in `SimInstrument.unsafe_reasons` (the simulator's cleanup verification).
+   Device physics in `transport/sim/devices/` and `build_device`; faults in
    `models.sim.FAULT_KINDS` and `transport/sim/faults.py`; a scenario in `config/sim/scenarios/`.
 6. **A module reached through a vendor library** (as the WGFMU): a protocol in `transport/<family>/api.py`, an
    audited wrapper, the simulator's implementation on the same instrument, the binding (the only `ctypes` module),

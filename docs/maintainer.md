@@ -49,7 +49,7 @@ with `-m "not acceptance"`.
 `uv run b1500 dev regen` runs the first three rows in dependency order. A generated file is never edited by hand:
 change its source (card frontmatter, a recipe, an owner marker, a skill, a template) and regenerate. The
 machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are gitignored, written by
-`uv run b1500 harness init` on each clone. `references/driver-map/flex-driver-map.yaml` is frozen, not generated.
+`uv run b1500 harness init` on each clone.
 
 ## How we work
 

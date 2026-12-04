@@ -372,7 +372,7 @@ class CmuOverload(StrictModel):
 
 class SpguNoStop(StrictModel):
     """The HV-SPGU output does not stop: ``SPST?`` keeps answering 1 through the end of its count or
-    duration, a closed output switch, ``SIM``/``SPRM``/``SPUPD``/``SRP``/``CORRSER?``, ``*RST`` and a device clear,
+    duration, a closed output switch, ``SIM``/``SPRM``/``SPUPD``/``SRP``, ``*RST`` and a device clear,
     and the first ``spp_ignored`` ``SPP`` commands are ignored too (null = every one: the output never stops). The
     ``SPP`` after those stops it and ends the fault, so a cleanup whose ``SPP`` retry is honoured verifies, and one
     that never gets there latches the fault (``cleanup_unverified``)."""
@@ -385,7 +385,8 @@ class SpguLoadMismatch(StrictModel):
     """The HV-SPGU channel ``channel`` (null = every SPGU channel) drives a load of ``load_ohm`` (to ground) instead of
     the scenario's wiring: the level reaching it is the open-load level ``|V| (SER + 50) / SER``
     divided by ``(load + 50) / load``, so a declared ``SER`` that differs from the real load delivers more or less
-    than the set level (never more than the open-load level the guard checks); ``CORRSER?`` reads ``load_ohm``."""
+    than the set level (never more than the open-load level the guard checks). The simulator's SPGU unit reads
+    ``load_ohm`` through ``Faults.spgu_load``."""
 
     kind: Literal["spgu_load_mismatch"] = "spgu_load_mismatch"
     channel: Channel | None = None

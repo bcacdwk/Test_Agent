@@ -66,7 +66,7 @@ tests/unit/test_rules_engine.py
 
 [macos]
 # == macOS only: results that cannot differ by OS ==
-# Safety: rules and tiers (every rule row, both rule tables)
+# Safety: rules and tiers (every rule row)
 tests/unit/test_rules_builtin.py
 tests/unit/test_rules_route_alias.py
 tests/unit/test_tiers.py

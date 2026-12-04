@@ -1,18 +1,6 @@
-"""The C-V variants of kind ``cmu_measure`` on the simulator (blueprint v2 10.4 row 8.4 AC, per-recipe AC; WP8.4):
-``moscap.cf`` (MM 22) and ``moscap.ct`` (MM 26) on ``moscap_dit``, ``moscap.cv_ac_level`` (MM 23) and
-``moscap.pulsed_cv`` (MM 20, MM 19 for one point) on ``moscap_basic``, ``fecap.cv_butterfly`` (MM 18 double) on
-``fecap_basic``, each through ``B1500Service`` after the phase/open/short corrections of its pin map (R-CORR-01).
-
-Fidelity against the model truth of the scenario's device (built from the committed scenario; blueprint v2 4.2):
-C-f: Dit at the bias within 25 % (the "Dit peak +-25 %" target), the trap time constant within 10 %; C-t: the
-inversion-layer formation time within 10 %, the equilibrium capacitance within 1 %, the deep-depletion capacitance
-within 2 %; C-ACV: the small-signal capacitance within 0.5 % and the curvature of the model's C-V within 25 %; pulsed
-C-V: Cox +-1 %, Vfb +-20 mV of the model and of a DC C-V swept from the same (accumulation) state, deep depletion in
-inversion; FeCap butterfly: peaks at +-Vc (= +-Ec x t) within 5 %. The C-f list must be covered by the corrections
-at every frequency (the default correction list does not hold its 4-per-decade points). WP8.5: ``moscap_dit`` lands
-the device through the SCUU of CMU1 (one landing for QSCV and C-V), so its runs use pin map ``moscap-scuu``
-(``DIT``): the MFCMU is connected by ``SSP 7,4`` and the plans add ``unverified_topology``.
-"""
+"""The C-V variants of kind ``cmu_measure`` against the model truth, each after the corrections of its pin map:
+``moscap.cf`` and ``moscap.ct`` on ``moscap_dit`` (through SCUU1, pin map ``moscap-scuu``), ``moscap.cv_ac_level``
+and ``moscap.pulsed_cv`` on ``moscap_basic``, ``fecap.cv_butterfly`` on ``fecap_basic``."""
 
 from __future__ import annotations
 
@@ -39,7 +27,7 @@ pytestmark = pytest.mark.cmu
 CORRECTIONS = ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short")
 MOSCAP = {"pin_map": "moscap-cmu", "dut_profile": "moscap-generic"}
 DIT = {"pin_map": "moscap-scuu", "dut_profile": "moscap-generic"}
-"""The ``moscap_dit`` landing: through SCUU1 (WP8.5)."""
+"""The ``moscap_dit`` landing: through SCUU1."""
 FECAP = {"recipe_id": "fecap.cv_butterfly", "pin_map": "fecap-cmu", "dut_profile": "fecap-generic"}
 CF_LIST = [1e3, 1778.279, 3162.278, 5623.413, 1e4, 17782.79, 31622.78, 56234.13, 1e5, 177827.9, 316227.8, 562341.3,
            1e6]

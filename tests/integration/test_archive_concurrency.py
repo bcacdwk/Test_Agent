@@ -1,8 +1,6 @@
-"""Run archive writes under concurrency and crashes: two processes annotate one run and finalize runs at the same
-time (every ``notes.jsonl`` and ``index.jsonl`` line well formed, note ids unique: they come from the highest id
-under the append lock, not from a line count); the manifest is published atomically and exclusively (an interrupt
-before the publish leaves no manifest and finalize can run again, on both platform branches; of two finalizers of
-one run exactly one wins); temporary files a killed writer left behind are not run files."""
+"""Run archive writes under concurrency and crashes: concurrent annotate and finalize keep every line well formed
+and note ids unique; the manifest is published atomically and exclusively; a killed writer's temporary files are
+not run files."""
 
 from __future__ import annotations
 

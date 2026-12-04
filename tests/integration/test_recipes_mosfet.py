@@ -1,13 +1,6 @@
-"""Recipe validation on the simulator (WP2.2, blueprint 9.3 AC): ``mosfet.idvd`` and ``mosfet.gate_leakage`` run
-through the executor on ``nmos_basic`` (pin map ``mosfet-4t``: gate SMU4 and drain SMU3, both HRSMU) and recover the
-model truth; these tests set their ``status: sim_validated``. Also the damaged scenarios of blueprint 8.2: no Vth
-method reports a valid value on ``open_drain_noisy`` (S7) or ``gd_short``, and the gate-leakage check flags the
-gate-drain short through the compliance.
-
-Tolerances. Id-Vd: per curve, Ron/gds/Vd_sat within 1 %/15 %/one Vd step of the same extractor on the noiseless
-model curve (gds is a slope of a nearly flat line under 0.1 % current noise), and at Vg >= 1 V Ron within 2 %,
-gds within 15 % and Vd_sat within 0.03 V of the analytic model (dId/dVd at Vd -> 0, at the window centre, and where
-dId/dVd falls to 10 %). Gate leakage: |Ig(v_op)| within 10 % of gate_leak_s x v_op (the model with D/S at 0 V)."""
+"""``mosfet.idvd`` and ``mosfet.gate_leakage`` on ``nmos_basic`` (pin map ``mosfet-4t``) recover the model truth;
+on the damaged scenarios ``open_drain_noisy`` (S7) and ``gd_short`` no Vth method reports a valid value and the
+gate-leakage check flags the gate-drain short through the compliance."""
 
 from __future__ import annotations
 

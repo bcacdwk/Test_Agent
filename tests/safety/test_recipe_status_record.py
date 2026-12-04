@@ -1,12 +1,6 @@
-"""A recipe's ``hw_validated`` status counts on hardware only with its reviewed record (review-v3 T21, R9-2).
-
-The repro of the review: a copy of ``recipes/`` in which ``mosfet.idvg`` says ``status: hw_validated`` and no record
-exists. On the visa loop the plan lost its ``first_hw_run`` confirmation and ``run_plan`` ran it on "hardware" with no
-human in the loop. Now the server honours ``hw_validated`` only with ``validation/hw/<recipe_id>.yaml`` that is
-reviewed, passing, lists hardware runs and pins the recipe's current definition digest
-(``RecipeRegistry.hw_record``, rule R-REC-01); otherwise the recipe is treated as ``sim_validated`` and a warning names
-the record. Records here are synthetic and live in the test's temporary clone only, never in ``validation/hw/``.
-"""
+"""A recipe's ``hw_validated`` status counts on hardware only with its reviewed record
+(``RecipeRegistry.hw_record``, R-REC-01); otherwise it is treated as ``sim_validated`` and a warning names the record.
+The records are synthetic and live in a temporary copy of ``recipes/``, never in ``validation/hw/``."""
 
 from __future__ import annotations
 
@@ -76,7 +70,6 @@ def status_warnings(validation: Any) -> list[str]:
 
 
 def test_a_status_only_edit_keeps_the_hardware_confirmation(world: VisaWorld) -> None:
-    """R9-2: before the fix this plan was tier ``ok`` and ``run_plan`` completed."""
     registry = RecipeRegistry.load(promoted_clone(world.root), repo_root=world.root)
     assert registry.problems() == [] and registry.get(RECIPE).status == "hw_validated"
     service, validation = validate(world, registry)
@@ -149,8 +142,7 @@ def test_the_registry_reloads_when_a_record_appears_or_goes(tmp_path: Path) -> N
 
 
 def test_the_committed_recipes_promise_nothing_without_a_record() -> None:
-    """Every committed ``hw_validated`` recipe has a counting record (none today: the rule holds vacuously until the
-    first promotion, which ``b1500 dev recipe-check`` and this test then cover together)."""
+    """Every committed ``hw_validated`` recipe has a counting record (vacuous while none is promoted)."""
     registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
     for recipe_id in registry.ids():
         if registry.get(recipe_id).status == "hw_validated":

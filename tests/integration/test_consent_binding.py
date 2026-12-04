@@ -1,14 +1,6 @@
-"""The consent binds a plan through its summary (``catalog/admission.py``; the line ``rules/tiers.py`` builds).
-
-``run_confirmed_plan`` must echo the summary the server computes afresh, and that line states what makes plans differ,
-so a plan that differs from the approved one in what reaches the DUT never runs on the approved text (review-v3 T07,
-T08). Regression test of repro r1b of review report R5: plan A (101 points, about 5 s) and plan B (1001 points, a
-0.2 s delay per step and a 30 s hold, about 271 s) had the same summary, and ``run_confirmed_plan(B, summary of A)``
-completed. The same for SMU pulse levels: -0.9 V alone and -0.9 V then +0.5 V read ``pulse 0->-0.9 V`` alike.
-
-What the owner decided stays: the echo is not single-use (one plan serves a die batch; the harness asks the human to
-approve every ``run_confirmed_plan`` call).
-"""
+"""The consent binds a plan through its summary (``catalog/admission.py``, the line ``rules/tiers.py`` builds): a
+plan that differs from the approved one in what reaches the DUT never runs on the approved text; the echo is not
+single-use (one plan serves a die batch; the harness asks the human to approve every call)."""
 
 from __future__ import annotations
 
@@ -59,7 +51,7 @@ def test_a_second_pulse_level_of_the_other_sign_needs_its_own_consent(world: Wor
 
 
 def test_one_plan_still_serves_a_die_batch_on_its_own_summary(world: World) -> None:
-    """Not one confirmation per run: the same plan runs again on the same text (each call approved in the harness)."""
+    """Not one confirmation per run: the same plan runs again on the same text."""
     service = world.service(adapter="mcp")
     plan = validate(service, IDVG, vg_stop=4.0)
     for die in ("D1", "D2"):

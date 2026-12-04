@@ -1,26 +1,6 @@
-"""The emergency stop does not depend on a valid configuration (``config.ShutdownConfig``, ``service/shutdown.py``
-``shutdown_invalid``, ``service/status.py`` ``status_invalid``; review-v3 T01).
-
-What must hold, from a fresh process (a CLI call, or an MCP server that a harness restarted after a hard kill):
-
-- **An unrelated broken file never leaves outputs on.** The policy or the station profile that does not load:
-  ``safe_shutdown`` still runs on the files that do (settings; the station profile when it loads; on the simulator its
-  scenario), runs the in-flight recovery of a crashed run (outputs off and verified, the marker gone, the run archived
-  ``aborted``) and says which files it used. Every other tool stays refused (``invalid_config``). A draft pin map with
-  a typo or a broken DUT profile no longer invalidates the configuration at all (it disables that name only, WP30.30):
-  the shutdown and the recovery run on the full configuration and measurements stay possible.
-- **``station_status`` on an invalid configuration still tells the truth about the state folder:** the fault latch,
-  this resource's in-flight marker of an interrupted run ("outputs may be on", ``safe_shutdown`` first), the lock
-  holder; file reads only, nothing reaches the instrument.
-- **Only settings that do not load leave nothing to talk to:** the refusal says outputs may still be on and the human
-  must fix the settings; nothing is sent. The same holds on the simulator for a scenario that does not load.
-- On **backend visa** (visa-loop) the same shutdown runs on the local settings; a station profile that is not a
-  ``config/local/`` file is not used (the instrument-wide steps run).
-
-Repro r3 of the review (report R5): a killed asynchronous run plus a broken ``pinmaps/draft.yaml`` made the next
-process's ``safe_shutdown`` a no-op (0 commands, marker kept) and ``station_status`` report ``inflight_marker: false``.
-The same crash beside a broken policy keeps the invalid-configuration path covered.
-"""
+"""The emergency stop does not depend on a valid configuration (``config.ShutdownConfig``,
+``service/shutdown.py``, ``service/status.py``): a fresh process's ``safe_shutdown`` runs on the files that load and
+recovers a crashed run, ``station_status`` still reports the state folder, and settings that do not load refuse."""
 
 from __future__ import annotations
 
@@ -91,12 +71,12 @@ def stale_marker(state_dir: Path, resource: str, run: str | None = None) -> Path
     return path
 
 
-# -- r3: a crashed run and an unrelated broken file ------------------------------------------------------------------
+# -- a crashed run and an unrelated broken file ----------------------------------------------------------------------
 
 
 def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_pin_map(world: World) -> None:
-    """Repro r3 as reported: the broken draft pin map is disabled by name, so the fresh process sees a valid
-    configuration, reports the interrupted run and recovers it on the full configuration."""
+    """The broken draft pin map is disabled by name, so the fresh process sees a valid configuration, reports the
+    interrupted run and recovers it on the full configuration."""
     timed_world(world, timing="scaled(0.05)")
     run_id = crash_inside_an_async_run(world)
     assert sim_state_safe(world)  # the dead run left its outputs on
@@ -154,9 +134,9 @@ def test_a_fresh_process_recovers_a_crashed_run_beside_a_broken_policy(world: Wo
 
 @pytest.mark.parametrize("broken", ["pin map", "DUT profile", "policy"])
 def test_a_fresh_process_shuts_down_with_an_unrelated_file_broken(world: World, broken: str) -> None:
-    """Repro r2: no crash, one broken file; the shutdown reaches the instrument and verifies the safe state. A broken
-    pin map or DUT profile only disables its name (the configuration stays valid; a plan naming the broken
-    ``nmos-generic`` is blocked by R-DUT-01); a broken policy invalidates the configuration."""
+    """No crash, one broken file: the shutdown reaches the instrument and verifies the safe state. A broken pin
+    map or DUT profile only disables its name (a plan naming the broken ``nmos-generic`` is blocked by R-DUT-01); a
+    broken policy invalidates the configuration."""
     if broken == "pin map":
         draft_pin_map(world.cfg)
     elif broken == "DUT profile":

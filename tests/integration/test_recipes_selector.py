@@ -1,8 +1,6 @@
-"""``system.selector_check`` and the live route rules through ``B1500Service`` on the simulator (blueprint v2 3.3,
-2.8 R-ROUTE-01/02, 2.6 steps 5 and 8; WP9.2 per-recipe AC): tier as the card says, the confirmed run steps every
-declared output through its states with each read back, the cleanup verifies every selector at rest; a stuck selector
-fails the run and latches the fault (``cleanup_unverified``); a selector left switched blocks the plan before the run;
-``pgu_open`` on a CH 2 port and a Kelvin role through a selector are blocked."""
+"""``system.selector_check`` and the live route rules through ``B1500Service``: the confirmed run steps every output
+with read-back and verifies every selector at rest; a stuck selector latches ``cleanup_unverified``; a switched
+selector, ``pgu_open`` on a CH 2 port and a Kelvin role through a selector are blocked."""
 
 from __future__ import annotations
 
@@ -22,8 +20,7 @@ from tests.support.world import REPO_ROOT, World
 
 RECIPE = "system.selector_check"
 pytestmark = [pytest.mark.spgu, pytest.mark.parametrize("recipe_id", [RECIPE])]
-"""Every test carries the recipe id, so ``pytest tests/integration -k system.selector_check`` selects them (per-recipe
-AC of blueprint v2 10)."""
+"""Every test carries the recipe id, so ``pytest tests/integration -k system.selector_check`` selects them."""
 
 REQUEST: dict[str, Any] = {"recipe_id": RECIPE, "params": {}, "pin_map": "fefet-sel"}  # the card's example plan
 SEQUENCE = ("SEL1.OUT1 smu,pgu,pgu_open,open; SEL1.OUT2 smu,pgu,open; SEL2.OUT1 smu,pgu,pgu_open,open; "

@@ -1,13 +1,6 @@
-"""Recipe validation on the simulator for the WP7.1 spot recipes (blueprint v2 10.3 row 7.1 AC, per-recipe AC): the
-kind ``smu_spot`` recipes ``generic.smu_spot``, ``resistor.kelvin_4w`` and ``system.zero_check`` and the ASU option
-``asu_1pa`` of ``mosfet.gate_leakage`` run through the executor on their scenarios (tier, run, default analysis vs
-the model truth); these tests set their ``status: sim_validated``.
-
-Tolerances: spot two-wire R ±1 % of the 100 kOhm truth (simulator noise 0.1 % relative, as the contact check);
-four-wire R ±0.5 % of the 1 Ohm truth (row 7.1 AC); zero-check floor per SMU and range = the scenario floor ±20 %
-(row 7.1 AC; the simulator floor is ``noise.floor_a`` of the module type times the ADC noise multiplier, the same on
-every range).
-"""
+"""The ``smu_spot`` recipes ``generic.smu_spot``, ``resistor.kelvin_4w``, ``system.zero_check`` and the ``asu_1pa``
+option of ``mosfet.gate_leakage`` against the model truth: two-wire R within 1 % of 100 kOhm, four-wire R within
+0.5 % of 1 Ohm, the zero-check floor per SMU and range within 20 % of the scenario floor."""
 
 from __future__ import annotations
 
@@ -35,8 +28,7 @@ MPSMU_RANGES = ["1nA", "1nA", "100nA", "10uA", "1mA"]  # no 10 pA range without 
 
 
 def recipe(recipe_id: str) -> pytest.MarkDecorator:
-    """Parametrize a test with its recipe id, so ``pytest tests/integration -k <recipe id>`` selects it (per-recipe AC
-    of blueprint v2 10)."""
+    """Parametrize a test with its recipe id, so ``pytest tests/integration -k <recipe id>`` selects it."""
     return pytest.mark.parametrize("recipe_id", [recipe_id])
 
 

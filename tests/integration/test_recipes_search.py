@@ -1,17 +1,6 @@
-"""Recipe validation of the search kind on the simulator (WP7.5; blueprint v2 10.3 row 7.5, per-recipe AC: tier, run,
-default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of ``mosfet.vth_search``,
-``basic.breakdown_search`` and ``dielectric.bdv``.
-
-- ``mosfet.vth_search`` (scenario ``nmos_basic``, MM 15 binary search): Vth within 5 mV of the constant-current Vth
-  (``vth_constant_current``) of an Id-Vg run at the same criterion and drain bias (row 7.5 AC), and within the search
-  tolerance of the model's Vth at that current; tier ``ok``; ``G`` when the target lies outside the range.
-- ``basic.breakdown_search`` (``diode_basic``, MM 14 linear search): the anode voltage where the reverse current reaches
-  1 uA within one step of the model's soft breakdown; no breakdown up to stop -> a lower bound.
-- ``dielectric.bdv`` (blueprint 4.2 ``dielectric``: BDV +-2 %): method ``linear`` on ``dielectric_tddb`` (5 nm, BDV 6 V)
-  and method ``quasi_pulsed`` (MM 9) on ``dielectric_thick`` (20 nm, BDV 24 V); the quasi-pulse on the 6 V film reads
-  status ``S`` (compliance before a 10 V change from start, PG p53 (1-33)) and the analysis refuses with the hint.
-- Destructive recipes always need confirmation (``destructive``), even inside every envelope; ``run_plan`` refuses them.
-"""
+"""The search kind: ``mosfet.vth_search`` within 5 mV of the constant-current Vth of an Id-Vg run,
+``basic.breakdown_search`` within one step of the model's breakdown, ``dielectric.bdv`` (linear, quasi-pulsed) within
+2 %, and destructive recipes always needing confirmation."""
 
 from __future__ import annotations
 
@@ -79,7 +68,6 @@ def preview(world: World, request: dict[str, Any], **params: Any) -> list[str]:
 @pytest.mark.parametrize("recipe_id", ["mosfet.vth_search"])
 @pytest.mark.sim_truth("mosfet.vth_search")
 def test_vth_search_is_within_5_mv_of_the_constant_current_vth(recipe_id: str, world: World) -> None:
-    """AC: Vth(search) within 5 mV of the constant-current Vth (blueprint 10.3 row 7.5)."""
     world.use_scenario("nmos_basic")
     service = world.service()
     validation = service.validate_plan(**{**VTH, "recipe_id": recipe_id})
@@ -100,7 +88,7 @@ def test_vth_search_is_within_5_mv_of_the_constant_current_vth(recipe_id: str, w
     assert cc.ok, cc.message
     vth_cc = cc.results[0].value
     assert vth.value is not None and vth_cc is not None
-    assert abs(vth.value - vth_cc) <= 5e-3  # AC: within 5 mV
+    assert abs(vth.value - vth_cc) <= 5e-3  # within 5 mV
 
     device = truth_device(world)
     model = bisect(lambda vg: device.terminal_currents(
@@ -175,7 +163,7 @@ def test_breakdown_search_without_breakdown_reports_a_lower_bound(world: World) 
 @pytest.mark.parametrize("recipe_id", ["dielectric.bdv"])
 @pytest.mark.sim_truth("dielectric.bdv")
 def test_bdv_linear_ramp_on_the_tddb_film_within_two_percent(recipe_id: str, world: World) -> None:
-    """Blueprint 4.2 ``dielectric``: BDV +-2 % (method linear on the 5 nm film of ``dielectric_tddb``)."""
+    """BDV +-2 % (method linear on the 5 nm film of ``dielectric_tddb``)."""
     world.use_scenario("dielectric_tddb")
     service = world.service()
     _, result = confirmed_run(service, {**BDV_THIN, "recipe_id": recipe_id}, ["destructive", "dut_envelope"],
@@ -192,7 +180,7 @@ def test_bdv_linear_ramp_on_the_tddb_film_within_two_percent(recipe_id: str, wor
 
 @pytest.mark.parametrize("recipe_id", ["dielectric.bdv"])
 def test_bdv_quasi_pulsed_on_a_thick_film_within_two_percent(recipe_id: str, world: World) -> None:
-    """Blueprint 4.2 ``dielectric``: BDV +-2 % (method quasi_pulsed, MM 9, on the 20 nm film)."""
+    """BDV +-2 % (method quasi_pulsed, MM 9, on the 20 nm film)."""
     world.use_scenario("dielectric_thick")
     service = world.service()
     _, result = confirmed_run(service, {**BDV_THICK, "recipe_id": recipe_id}, ["destructive", "soft_limit"],
@@ -226,7 +214,7 @@ def test_bdv_quasi_pulsed_on_the_thin_film_reads_status_s_and_refuses(world: Wor
     {**BDV_THICK, "params": {"v_stop": 10.0}},
 ], ids=["basic.breakdown_search", "dielectric.bdv-linear", "dielectric.bdv-quasi"])
 def test_destructive_recipes_always_need_confirmation(request_: dict[str, Any], world: World) -> None:
-    """AC: destructive -> always confirm, even with every level inside the DUT profile and the soft limits."""
+    """Destructive -> always confirm, even with every level inside the DUT profile and the soft limits."""
     world.use_scenario("dielectric_thick" if request_["dut_profile"] == "dielectric-thick" else "nmos_basic")
     service = world.service()
     validation = service.validate_plan(**request_)

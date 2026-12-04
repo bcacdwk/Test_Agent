@@ -1,10 +1,5 @@
-"""GNDU budget rows (blueprint v2 2.8 R-GNDU-01, 10.4 row 8.5 AC; WP8.5): real recipes compiled by the real planner on
-pin maps that land a pad on the GNDU run through ``B1500Service`` on the simulator; for each, the rule's bound
-(``rules.builtin.limits.gndu_return_a``: the compliances plus the expected currents of the sources without
-compliance) stays within the GNDU's 4.2 A (UG p58 (2-18)), the plan carries no R-GNDU-01 block, and the current the
-simulator accounted as returning through the GNDU (``gndu_peak_a``, persisted in its state) never exceeds the bound.
-A pin map without a GNDU pad (the SCUU landing of ``moscap.qscv``) owes the GNDU nothing and the simulator sees nothing
-return there. The rule's ok/block rows on synthetic plans are ``tests/unit/test_rules_v2.py`` (``gndu-*``)."""
+"""GNDU budget (R-GNDU-01) on the simulator: real plans with a GNDU pad stay within its 4.2 A (UG p58 (2-18)), also
+in what the simulator sees return. Synthetic ok/block rows: ``tests/unit/rule_rows.py``."""
 
 from __future__ import annotations
 

@@ -1,9 +1,6 @@
-"""Recipe validation on the simulator (WP2.2, blueprint 9.3 AC): ``basic.contact_resistor`` and ``basic.diode_iv``
-run through the executor on their scenarios and recover the model truth; these tests are what sets their
-``status: sim_validated``. Also the S7 gate-keeper reading: the contact check reads ``open`` on ``open_drain_noisy``.
-
-Tolerances: resistor R ±1 % (simulator noise 0.1 % relative); diode n ±2 %, Is ±15 %, Rs ±5 % (the WP2.1 model-truth
-bounds), reverse leakage at -5 V ±10 % of the model current."""
+"""``basic.contact_resistor`` and ``basic.diode_iv`` on the simulator recover the model truth: R +-1 % (noise 0.1 %
+relative); diode n +-2 %, Is +-15 %, Rs +-5 %, reverse leakage at -5 V +-10 % of the model current. Also S7: the
+contact check reads ``open`` on ``open_drain_noisy``."""
 
 from __future__ import annotations
 

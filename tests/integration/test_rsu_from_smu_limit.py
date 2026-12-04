@@ -1,15 +1,6 @@
-"""The RSU "From SMU" input limit on the simulator (WP21.13; WG p20 (1-8) "Or the RSU will be damaged" above +-25 V
-at the From SMU input; WG p16 (1-4) "Maximum current: 100 mA").
-
-- ``ConfigBundle.planning_station`` (simulator only): an RSU input recorded ``null`` takes the scenario's ``rsu_smu``
-  cabling (``nmos_wgfmu``: SMU4 -> RSU201, SMU3 -> RSU202), as a null selector input takes the scenario's selector
-  cabling; recorded inputs are never replaced, and the station profile itself is untouched.
-- ``validate_plan`` on the lab example station: an SMU plan above +-25 V on SMU3 is blocked by R-RSU-01 on that
-  scenario (SMU3 feeds RSU202), and only needs the usual confirmations on a scenario without RSU cabling; a plan
-  within the limit runs, and the executor's session (whose ``OutputGuard`` holds the switches) sees the same cabling.
-- The ``OutputGuard`` at run time: a body that leaves a wide (stale or buggy) envelope's level on SMU3 beyond 25 V
-  never reaches the simulator; the cleanup verifies and the global invariant holds.
-"""
+"""The RSU "From SMU" input limit (WG p20 (1-8) "Or the RSU will be damaged" above +-25 V; WG p16 (1-4) "Maximum
+current: 100 mA"): the planning station takes the scenario's RSU cabling for null inputs, R-RSU-01 blocks an SMU
+above 25 V on an RSU input, and the ``OutputGuard`` stops a stale envelope's level at run time."""
 
 from __future__ import annotations
 

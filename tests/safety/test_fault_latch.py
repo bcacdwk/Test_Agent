@@ -1,5 +1,4 @@
-"""Fault latch: refusal while set, ``safe_shutdown`` never gated, ``FaultLatch.clear`` refusals (blueprint 2.4,
-4.3 point 5, 8.1)."""
+"""Fault latch: refusal while set, ``safe_shutdown`` never gated, ``FaultLatch.clear`` refusals."""
 
 from __future__ import annotations
 

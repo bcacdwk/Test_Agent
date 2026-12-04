@@ -1,21 +1,6 @@
-"""``settings.wgfmu.flex_during_phase`` beyond the phase, on backend visa: the real ``VisaTransport`` and the real
-``WgfmuDll`` over the fake ABI (visa-loop; ``LoopWgfmuLibrary`` is ``SimWgfmu`` on the loop's instrument).
-
-The instrument here is the one the ATV-14 fallback exists for: its library refuses a session while ANY FLEX VISA
-session is open, locked or not (``LoopBus.library_needs_closed_link``). With ``close`` the pre-execute read
-(``read_live``), the cleanup's step 3 in ``safe_shutdown``, the in-flight recovery and the cleanup after a failed phase
-close the FLEX link for the library and reopen and lock it afterwards, so the WGFMU plan validates and runs and the
-safe state verifies on the hardware path (``verified: lop``, which needs step 3 complete); with ``unlock`` (the
-control) the same instrument leaves the channels unread, R-WG-01 blocks the plan and the shutdown stays unverified.
-
-The WGFMU safety rows (a run, a failing status poll, a relay that opens on the retry, a stuck relay, Ctrl-C at
-``execute``), the ``safe_shutdown`` row and the recovery row (a process dies inside a phase with both channels
-connected and the sequencer running; the next transaction recovers) run over both ``flex_during_phase`` values and both
-``visa.session`` values (``process``: the ATV-13 fallback, one VISA session for the process): ``close`` on the
-refusing instrument, ``unlock`` on the normal one. Every row asserts where the library ran (lock free; with ``close``
-every FLEX session closed), that the FLEX link was locked again afterwards, and the outcome: verified on the hardware
-path, or the fault latched. The simulator rows of both values are ``test_wgfmu_matrix.py``.
-"""
+"""``settings.wgfmu.flex_during_phase`` on backend visa (real ``VisaTransport`` and ``WgfmuDll`` over the fake
+ABI) with an instrument whose library refuses a session while any FLEX VISA session is open: ``close`` runs and verifies
+every WGFMU path, ``unlock`` (the control) leaves them unverified. Simulator rows: ``test_wgfmu_matrix.py``."""
 
 from __future__ import annotations
 

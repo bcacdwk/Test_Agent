@@ -1,15 +1,6 @@
-"""Run admission checks that no test reached before (review-v3 T44, T52; reports R11 and R1, R5):
-
-- E5: a plan expires ``plans.ttl_h`` after its validation whatever its stored ``expires_at`` says (that field lies
-  outside the plan hash); the check of ``catalog/admission.py`` takes the earlier of the two;
-- E6: a plan validated on the simulator never runs on hardware (``plan_stale``, nothing opened), refused by the
-  admission check itself, not only by a rule that re-reads the configuration;
-- R-IL-01 at run start, end to end: above a lowered ``interlock.required_above_v`` the pre-execute snapshot's
-  interlock signals (``ERRX?`` 202, status byte bit 3) block the run with zero source commands;
-- R-CORR-01 at run time (T52): a capacitance plan validated while its corrections were 7 h old ran 23.9 h later on
-  corrections 30.9 h old (the age was measured from the plan's creation, so ``max_age_h`` 8 h became 8 + 24 h); it is
-  now blocked before anything is sourced.
-"""
+"""Run admission checks (``catalog/admission.py``): the policy TTL bounds a stored plan, a simulator plan never
+runs on hardware, R-IL-01 blocks at run start on an interlock signal, R-CORR-01 measures the correction age at
+run time."""
 
 from __future__ import annotations
 
@@ -42,7 +33,7 @@ def source_commands(world: World, scenario: str) -> list[str]:
     return [r.command for r in world.sim_log(scenario) if r.source]
 
 
-# -- E5: the policy TTL bounds a stored plan ---------------------------------------------------------------------------
+# -- the policy TTL bounds a stored plan -------------------------------------------------------------------------------
 
 
 def test_a_stored_plan_expires_with_the_policy_ttl_whatever_its_expires_at(world: World) -> None:
@@ -62,7 +53,7 @@ def test_a_stored_plan_expires_with_the_policy_ttl_whatever_its_expires_at(world
     assert world.io_marker() == before
 
 
-# -- E6: a simulator plan never runs on hardware -----------------------------------------------------------------------
+# -- a simulator plan never runs on hardware ---------------------------------------------------------------------------
 
 
 def test_a_plan_validated_on_the_simulator_never_runs_on_hardware(tmp_path: Path) -> None:
@@ -159,6 +150,7 @@ def validate(service: B1500Service) -> PlanValidation:
 
 @pytest.mark.cmu
 def test_corrections_too_old_at_run_time_block_the_run(world: World) -> None:
+    """Corrections 7 h old at validation are 30.9 h old when the plan runs 23.9 h later: blocked at run time."""
     world.use_scenario("moscap_basic")
     service = world.service()
     correct(service, "moscap-cmu")

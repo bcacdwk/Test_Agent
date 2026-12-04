@@ -1,25 +1,6 @@
-"""Shutdown paths at the service level (blueprint v2 2.6; ``service/shutdown.py``, ``catalog/running.py``,
-``session/runner.py``, ``session/fault.py``).
-
-What must hold:
-
-- **``safe_shutdown`` in the run's own process stops it, synchronous runs included.** A synchronous ``run_plan`` holds
-  the service for its whole call (the MCP server answers tools from a thread pool), so the stop request is written
-  before the shutdown waits for the service: the run is cancelled at its next checkpoint, then the full shutdown runs
-  and its result names the run (plan-v3 finding A:R-1, repro r1).
-- **The request lands in the run's own state folder** even after ``settings.paths.data_root`` changed while it ran,
-  and the shutdown never runs on the new folder's lock while this process's run still holds the instrument
-  (A:R-6, repro r8).
-- **A run of this process that ends while the shutdown looks at it stays this process's run**: named by its own
-  result (cancelled), with its own stop request only, never waited for as another process's run in the current data
-  folder nor called "not archived yet" (the shutdown reads this process's run once).
-- **``b1500 fault clear`` wipes only the latch it read** (A:K-5): the clear runs in the same hold of the instrument
-  lock as its verified shutdown (no transaction of the resource in between) and removes the latch only while it is
-  the one read first; a latch set or replaced meanwhile survives, and a corrupt latch can still be cleared.
-
-Checkpoint ``k`` of the run is held until the condition the test waits for (an abort request on disk), so "cancels
-within one checkpoint" is checked deterministically: the run stops exactly at ``k`` with ``k`` curves of rows.
-"""
+"""Shutdown paths at the service level: ``safe_shutdown`` in the run's own process stops it (synchronous runs
+included) through a request in the run's own state folder and names it by how it ended; ``b1500 fault clear`` wipes
+only the latch it read. A held checkpoint ``k`` makes "cancels within one checkpoint" deterministic."""
 
 from __future__ import annotations
 
@@ -70,7 +51,7 @@ def requested(world: World) -> list[AuditEvent]:
     return [e for e in world.audit_events() if e.ev == "abort_requested"]
 
 
-# -- R-1: safe_shutdown of the run's own process ----------------------------------------------------------------------
+# -- safe_shutdown of the run's own process ----------------------------------------------------------------------------
 
 
 def test_same_process_safe_shutdown_cancels_a_synchronous_run_within_one_checkpoint(
@@ -107,7 +88,7 @@ def test_a_request_the_synchronous_run_never_honoured_is_withdrawn(world: World,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """The request arrives after the run's last checkpoint: the run completes, its end withdraws the request (no
     request outlives its run), and the shutdown still runs and names the run with its true outcome: never as a
-    cancelled run (``cancelled_run`` stays empty; docs/design/review-v3.md item T68)."""
+    cancelled run (``cancelled_run`` stays empty)."""
     timed_world(world)
     service = world.service(adapter="mcp")
     plan = service.validate_plan(**idvd_long(vg_points=3))
@@ -138,7 +119,7 @@ def test_a_request_the_synchronous_run_never_honoured_is_withdrawn(world: World,
     assert_async_invariant(world, run.run_id or "")
 
 
-# -- R-6: the run's own state folder after a data-root change ---------------------------------------------------------
+# -- the run's own state folder after a data-root change ---------------------------------------------------------------
 
 
 def settings_paths_service(world: World) -> B1500Service:
@@ -320,7 +301,7 @@ def test_a_run_of_this_process_that_ends_while_the_shutdown_looks_is_named_by_it
     assert not abort_files(old / "state") and not abort_files(new / "state")
 
 
-# -- K-5: the fault clear wipes only the latch it read ----------------------------------------------------------------
+# -- the fault clear wipes only the latch it read ----------------------------------------------------------------------
 
 
 def latched(world: World, reason: str) -> FaultLatch:

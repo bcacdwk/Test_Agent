@@ -1,14 +1,6 @@
-"""Recipe validation of the pulsed kind on the simulator (WP7.3; blueprint v2 10.3 row 7.3, per-recipe AC: tier, run,
-default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of ``mosfet.idvg_pulsed``,
-``mosfet.idvd_pulsed``, ``basic.pulsed_spot`` and ``generic.smu_multi_pulsed``.
-
-- Self-heating (scenario ``nmos_selfheat``): pulsed minus DC drain current (``pulsed_vs_dc`` against a DC run of the
-  same bias) equals the model's within +-10 % (blueprint 4.2 ``mosfet`` +selfheat); the model truth replays the pulse
-  train on the device model (``Mosfet.advance``: cold start, one pulse per step, the reading the mean of the current at
-  the start and the end of the measurement window) against its steady self-heated DC current.
-- A pulse narrower than the HR/MP/HPSMU 500 us is blocked by R-PULSE-01 (PG p486 (4-168)).
-- Pulsed spot and multi-channel pulsed sweep on a 100 kOhm resistor: R within 1 % of the truth (MM 3, 27, 28).
-"""
+"""The pulsed kind: on ``nmos_selfheat`` pulsed minus DC drain current equals the model's within 10 %; a pulse
+under the HR/MP/HPSMU 500 us is blocked by R-PULSE-01 (PG p486 (4-168)); pulsed spot and multi-channel pulsed sweep
+on a 100 kOhm resistor give R within 1 % (MM 3, 27, 28)."""
 
 from __future__ import annotations
 
@@ -93,7 +85,7 @@ def test_idvg_pulsed_minus_dc_matches_the_self_heating_model(recipe_id: str, wor
     model_dc = device.selfheat_truth(v_on)["id_dc"]
     model_delta = model_pulsed - model_dc
     assert model_delta > 0.1 * model_dc  # the scenario's self-heating is a large effect (16 %)
-    assert delta.value == pytest.approx(model_delta, rel=0.10)  # blueprint 4.2: pulsed - DC = model +-10 %
+    assert delta.value == pytest.approx(model_delta, rel=0.10)  # pulsed - DC = model +-10 %
     assert found["pulsed_over_dc"].value == pytest.approx(model_pulsed / model_dc, rel=0.02)
     assert found["max_rel_difference"].fit["v_at_max"] == pytest.approx(3.0)
     data = load_run(pulsed.run_id or "", data_root=world.data)
@@ -116,7 +108,7 @@ def test_pulsed_vs_dc_refuses_other_bias_conditions(world: World) -> None:
 
 
 def test_a_pulse_below_500_us_is_blocked_by_r_pulse_01(world: World) -> None:
-    """AC: width < 500 us -> blocked (HR/MP/HPSMU PT table, PG p486 (4-168))."""
+    """Width < 500 us -> blocked (HR/MP/HPSMU PT table, PG p486 (4-168))."""
     world.use_scenario("nmos_selfheat")
     service = world.service()
     validation = service.validate_plan(**IDVG_P, params={"width": 4e-4})

@@ -1,12 +1,6 @@
-"""Safety rows of the ``bus_locked`` fault (blueprint v2 4.3: another client holds the instrument's exclusive bus
-lock) on the simulator; the visa-loop rows are in ``tests/visa_loop/``.
-
-Positions: inside a transaction (no effect on it: it holds the bus; ``test_fault_matrix.py``), then the next
-transaction, a status snapshot, a safe shutdown and the recovery of a crashed transaction. Invariant: a refused
-bus sends nothing, leaves no inflight marker of its own and removes no one else's, releases the instrument lock,
-latches nothing, and the next transaction after the other client let go runs normally; a safe shutdown that cannot
-take the bus cannot verify anything and latches the fault.
-"""
+"""The ``bus_locked`` fault (another client holds the instrument's exclusive bus lock) on the simulator: a refused
+bus sends nothing, keeps every marker, latches nothing and releases the lock; a safe shutdown that cannot take the bus
+latches the fault. The visa-loop rows are in ``tests/visa_loop/``."""
 
 from __future__ import annotations
 

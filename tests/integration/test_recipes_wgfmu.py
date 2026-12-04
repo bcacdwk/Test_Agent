@@ -1,18 +1,6 @@
-"""Recipe validation of kind ``wgfmu_waveform`` on the simulator (WP10.4; blueprint v2 10.6 row 10.4, per-recipe AC:
-tier, run, default analysis vs the 4.2 target). These tests set ``status: sim_validated`` of ``wgfmu.pulsed_iv``,
-``wgfmu.fast_iv``, ``wgfmu.pulse_train``, ``wgfmu.custom_waveform`` and ``wgfmu.dc_spot``.
-
-- Pulsed Id at low duty = DC Id +-2 % (the WP AC): ``wgfmu.pulsed_iv`` (1 % duty) against a DC ``mosfet.idvg`` on pin
-  map ``mosfet-4t``, which reaches the same simulated transistor through the RSUs' SMU inputs (scenario
-  ``nmos_wgfmu``); ``pulsed_vs_dc``; and each plateau against the model's quasi-static current.
-- A lab-shaped table of 1,825 rows with one 504,000-point event (the lab's LFN layout, synthetic levels) from
-  ``work/waveforms/`` runs, needs ``adhoc_recipe``, and is archived as ``data.npz`` + ``preview.csv`` with the raw
-  readback ``raw/wgfmu-<ch>-000.npz`` and ``program.json`` (the WP ACs); a CSV changed after validation makes the
-  run ``plan_stale``.
-- WGFMU engine targets (4.2): event timing exact on the 10 ns grid, point counts exact.
-- The library sample of ``wgfmu.custom_waveform`` on ``nmos_rtn``: every gate plateau reads the model's drain current
-  within the telegraph step and the scenario's noise.
-"""
+"""Kind ``wgfmu_waveform``: pulsed Id at 1 % duty equals the DC Id within 2 %, the lab-shaped 504,000-point table
+(``adhoc_recipe``, ``data.npz`` and the raw readback, ``plan_stale`` after a CSV change), event timing and point counts
+exact on the 10 ns grid, and the ``wgfmu.custom_waveform`` plateaus on ``nmos_rtn`` against the model."""
 
 from __future__ import annotations
 
@@ -81,7 +69,7 @@ def run_dir(world: World, run_id: str | None) -> Path:
 
 @pytest.mark.sim_truth("wgfmu.pulsed_iv")
 def test_pulsed_iv_at_low_duty_equals_the_dc_id(world: World) -> None:
-    """The WP AC: pulsed Id (10 us at 1 % duty) = DC Id +-2 % at every gate level above 1 % of the largest current."""
+    """Pulsed Id (10 us at 1 % duty) = DC Id +-2 % at every gate level above 1 % of the largest current."""
     world.use_scenario("nmos_wgfmu")
     service = world.service()
     dc_plan = validate(service, "mosfet.idvg", {k: v for k, v in DC_IDVG.items() if k != "recipe_id"}, vd=1.0,
@@ -99,7 +87,7 @@ def test_pulsed_iv_at_low_duty_equals_the_dc_id(world: World) -> None:
     compared = service.analyze_run(pulsed.run_id or "", "pulsed_vs_dc", {"reference_run": dc.run_id})
     assert compared.ok, compared.message
     found = by_quantity(compared.results)
-    assert found["max_rel_difference"].value <= 0.02  # blueprint 10.6 row 10.4: +-2 %
+    assert found["max_rel_difference"].value <= 0.02  # +-2 %
     assert found["pulsed_over_dc"].value == pytest.approx(1.0, abs=0.02)
     data = load_run(pulsed.run_id or "", data_root=world.data)
     assert list(data.table.columns) == ["step", "t_s", "cycle", "event", "drain_range", "gate_V", "drain_V", "drain_I",
@@ -188,7 +176,7 @@ def test_pulse_train_reads_every_pulse_plateau(world: World) -> None:
 
 
 def test_pulse_train_in_pg_mode_reads_the_same_plateaus(world: World) -> None:
-    """``gate_mode: pg`` (WP11.2, blueprint v2 1.2 WGFMU "PG mode"): the gate channel runs in PG mode (50 Ohm output,
+    """``gate_mode: pg``: the gate channel runs in PG mode (50 Ohm output,
     no measurement, a 5 V range at most); on the insulated gate the open-load level reaches the DUT, so every plateau
     current is the model's Id at the peak as in Fast IV mode."""
     world.use_scenario("nmos_wgfmu")
@@ -347,7 +335,7 @@ def lab_shaped(work: Path) -> dict[str, str]:
 
 
 def test_custom_waveform_lab_shaped_504000_point_run_is_archived_as_npz(world: World) -> None:
-    """The WP ACs: a lab-shaped 1,825-row table with a 504,000-point event runs and archives as npz; a
+    """A lab-shaped 1,825-row table with a 504,000-point event runs and archives as npz; a
     work/waveforms/ file needs adhoc_recipe."""
     world.use_scenario("nmos_rtn")
     params = lab_shaped(world.paths.work_dir)

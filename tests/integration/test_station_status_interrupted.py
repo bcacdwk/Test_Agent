@@ -1,25 +1,6 @@
-"""What the agent is told when the station may still be sourcing, and the admission checks behind it
-(``service/status.py``, ``rules/builtin/core.py`` ``fault_next_steps``, ``service/shutdown.py``,
-``session/transaction.py``; review-v3 T11, T44, T67, T68).
-
-What must hold:
-
-- **An interrupted transaction is never ``ok``.** This resource's own in-flight marker with nothing holding the lock
-  (a process died inside its transaction: its cleanup never ran), or outputs on in a fresh snapshot while no run holds
-  the instrument (a crash, or another program): ``station_status`` answers ``fault`` / ``interrupted_run`` and its
-  first next step is ``safe_shutdown`` (runbook ``async-run-interrupted``), not "list_recipes". After the shutdown the
-  station is ``ok`` again.
-- **A plan or run blocked by R-FAULT-01 (fault latched, unrecovered marker) leads to ``safe_shutdown``**, then skill
-  ``b1500-debug``, never to "offer an in-envelope alternative"; other blocks keep that advice.
-- **The shutdown names a run by how it ended**: ``cancelled_run`` and "cancelled run" only for a cancelled one.
-- **``safe_shutdown`` is never gated by its own arguments:** the MCP call without a reason returns the shutdown's
-  result envelope and is audited.
-- **A fault latched between a run's plan-phase checks and its lock refuses the run** (the latch is re-checked under the
-  instrument lock): ``fault_latched``, nothing sent; the run is archived ``refused`` with only its lock events.
-
-Repro r3b of the review (report R5): after a killed asynchronous run the next process's ``station_status`` said
-``ok`` with "list_recipes, then validate_plan" while its own marker was stale and outputs 3 and 4 were on.
-"""
+"""What the agent is told when the station may still be sourcing: an interrupted transaction is never ``ok`` (first
+step ``safe_shutdown``), an R-FAULT-01 block leads to ``safe_shutdown`` then ``b1500-debug``, the shutdown names a run
+by how it ended, and a fault latched between the plan checks and the lock refuses the run."""
 
 from __future__ import annotations
 
@@ -65,7 +46,7 @@ def stale_marker(world: World, run: str | None = None) -> None:
                                   since=datetime.now(UTC)))
 
 
-# -- r3b: station_status after a crash ---------------------------------------------------------------------------------
+# -- station_status after a crash --------------------------------------------------------------------------------------
 
 
 def test_station_status_after_a_crashed_run_is_interrupted_run_until_safe_shutdown(world: World) -> None:
@@ -127,7 +108,7 @@ def test_a_held_lock_is_no_interrupted_run(world: World) -> None:
     assert status.error_code != "interrupted_run" and status.inflight_marker
 
 
-# -- R-FAULT-01 blocks lead to safe_shutdown --------------------------------------------------------------------------
+# -- R-FAULT-01 blocks lead to safe_shutdown ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("cause", ["marker", "latch"])
@@ -154,7 +135,7 @@ def test_other_blocks_keep_the_alternative_advice(world: World) -> None:
     assert blocked.next_steps[0].startswith("explain the blocking findings")
 
 
-# -- the shutdown result by outcome, the MCP call without a reason -------------------------------------------------
+# -- the shutdown result by outcome, the MCP call without a reason -----------------------------------------------------
 
 
 def test_the_shutdown_names_a_run_cancelled_only_when_it_was() -> None:

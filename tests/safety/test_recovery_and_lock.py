@@ -1,8 +1,5 @@
-"""Inflight-marker recovery after a crash and two-process lock contention (blueprint 2.4, 8.1).
-
-The child processes use the ``spawn`` start method (the only one on Windows), so their targets live in
-``tests/support/safety_harness.py``.
-"""
+"""Inflight-marker recovery after a crash and two-process lock contention. The children use the ``spawn``
+start method (the only one on Windows), so their targets live in ``tests/support/safety_harness.py``."""
 
 from __future__ import annotations
 

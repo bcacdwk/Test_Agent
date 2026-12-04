@@ -1,6 +1,6 @@
-"""Service-level integration (blueprint 2.9, 8.1 ``integration/``): the vertical path through ``B1500Service``,
-``tool_call`` audit events, config reload and ``invalid_config``, ``b1500 fault clear`` refusing while the
-cleanup is unverified, and the recipe index (overview by family, family listings) within the response budget."""
+"""Service-level integration: the vertical path through ``B1500Service``, ``tool_call`` audit events, config reload
+and ``invalid_config``, ``b1500 fault clear`` refusing while the cleanup is unverified, and the recipe index (overview
+by family, family listings) within the response budget."""
 
 from __future__ import annotations
 
@@ -43,12 +43,12 @@ def test_vertical_path_status_validate_run_get_analyze(world: World, monkeypatch
                                "mosfet-3t-lab": "unverified", "fefet-sel": "unverified", "fecap-wgfmu": "unverified",
                                "moscap-cmu": "unverified", "mosfet-4t-body": "verified", "resistor-4w": "verified",
                                "open-smus": "verified", "capacitor-cmu": "unverified", "mosfet-cp": "unverified",
-                               "moscap-scuu": "unverified", "mosfet-split-cv": "unverified",  # WP8.3
-                               "fecap-cmu": "unverified",  # WP8.4
+                               "moscap-scuu": "unverified", "mosfet-split-cv": "unverified",
+                               "fecap-cmu": "unverified",
                                "mosfet-wgfmu": "verified", "mosfet-wgfmu-body": "verified",
-                               "resistor-wgfmu": "verified",  # WP10.4 (through the unverified RSUs)
-                               "fefet-wgfmu": "unverified",  # WP10.6
-                               "mosfet-gd-2t": "verified"}  # WP21.4
+                               "resistor-wgfmu": "verified",  # through the unverified RSUs
+                               "fefet-wgfmu": "unverified",
+                               "mosfet-gd-2t": "verified"}
     assert "nmos-generic" in status.dut_profiles
     assert status.config is not None and status.config.ok and status.limits is not None
 
@@ -110,7 +110,7 @@ def test_needs_confirmation_flow_and_summary_echo(world: World) -> None:
 
 
 def test_blocked_and_unrunnable_plans(world: World, tmp_path: Path) -> None:
-    unrunnable_id = with_unrunnable_recipe(world, tmp_path)  # WP11.2: no reserved slot is left
+    unrunnable_id = with_unrunnable_recipe(world, tmp_path)  # no reserved slot is left
     service = world.service()
     blocked = service.validate_plan(**IDVG, params={"vg_stop": 60.0})
     assert not blocked.ok and (blocked.status, blocked.error_code) == ("blocked", "blocked_by_rules")
@@ -170,9 +170,9 @@ def test_invalid_config_refuses_execution_but_status_answers(world: World) -> No
 
 
 def test_safe_shutdown_without_any_valid_config_recovers_a_crashed_run(world: World) -> None:
-    """Turned around (it pinned the refusal, review-v3 T01): a process that never loaded a valid configuration (a
-    fresh CLI or MCP server after a hard kill) still shuts down: on the settings, station and scenario that load, the
-    in-flight recovery of the crashed run included, while every other tool stays refused."""
+    """A process that never loaded a valid configuration (a fresh CLI or MCP server after a hard kill) still shuts
+    down: on the settings, station and scenario that load, the in-flight recovery of the crashed run included, while
+    every other tool stays refused."""
     timed_world(world, timing="scaled(0.05)")
     run_id = crash_inside_an_async_run(world)
     assert marker_files(world.state_dir) and sim_state_safe(world)  # the dead run left its outputs on
@@ -238,7 +238,7 @@ def test_admin_lock_status(world: World) -> None:
 
 
 def test_recipe_overview_lists_every_family_within_the_budget(world: World) -> None:
-    """The default index (blueprint v2 2.9, WP7.3): every family with its runnable ids, within the response budget;
+    """The default index: every family with its runnable ids, within the response budget;
     ``family`` lists that family's entries (card ids), ``device_type`` filters both; an unknown family is invalid
     input."""
     service = world.service()
@@ -249,7 +249,7 @@ def test_recipe_overview_lists_every_family_within_the_budget(world: World) -> N
     for name, family in index.families.items():
         members = [r for r in every if r.family == name]
         assert family.recipes == len(members)
-        assert family.runnable == [r.id for r in members]  # every shipped kind runs on sim (WP11.2)
+        assert family.runnable == [r.id for r in members]  # every shipped kind runs on sim
     assert index.message.startswith(f"{len(every)} recipes in {len(index.families)} families, ")
     assert index.next_steps[0].startswith("list_recipes(family=")
     smu = service.list_recipes(family="smu")
@@ -259,7 +259,7 @@ def test_recipe_overview_lists_every_family_within_the_budget(world: World) -> N
     assert cards["mosfet.idvg"] == "smu/mosfet-idvg" and cards["mosfet.idvg_pulsed"] == "smu/smu-pulsed-iv"
     assert service.list_recipes(recipe_id="mosfet.idvg").recipe.card.endswith("cards/smu/mosfet-idvg.md")
     nvm = service.list_recipes(device_type="fefet").families["nvm"]
-    assert {"fefet.dual_sweep_mw", "fefet.pulse_write_read"} <= set(nvm.runnable)  # WP9.4: pulse_read
+    assert {"fefet.dual_sweep_mw", "fefet.pulse_write_read"} <= set(nvm.runnable)  # the pulse_read kind
     fefet = service.list_recipes(family="nvm", device_type="fefet")
     assert {r.id for r in fefet.recipes} >= {"fefet.dual_sweep_mw", "fefet.pulse_write_read", "spgu.program_smu_read"}
     assert all(r.family == "nvm" for r in fefet.recipes)

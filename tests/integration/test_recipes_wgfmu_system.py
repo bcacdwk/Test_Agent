@@ -1,13 +1,6 @@
-"""Recipe validation of ``system.wgfmu_self_test`` and ``system.wgfmu_self_cal`` (kind ``system`` through the WGFMU
-instrument library; WP10.7, blueprint v2 3.4) on the simulator. These tests set their ``status: sim_validated``.
-
-- Tier: ``needs_confirmation`` with the v1 system reasons (open terminals and RSU outputs); no FLEX command, an empty
-  envelope; the plan says ``library: true`` so the pre-execute snapshot reads the library's channel ids.
-- Run: a WGFMU phase (FLEX lock released, open_session, initialize, the library's self-test or self-calibration,
-  abort, initialize, close_session, FLEX relocked); ``kind_result`` names the result and the library path; no table.
-- A library failure during the self-test fails the run with the WGFMU safe state verified; a scenario without a
-  WGFMU (no channel listed) is blocked before execution (R-WG-01).
-"""
+"""``system.wgfmu_self_test`` and ``system.wgfmu_self_cal`` (kind ``system`` through the WGFMU library): tier
+``needs_confirmation`` with no FLEX command, a WGFMU phase between FLEX unlock and relock, a library failure failing
+the run with the WGFMU safe state verified, and a scenario without a WGFMU blocked (R-WG-01)."""
 
 from __future__ import annotations
 

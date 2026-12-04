@@ -1,10 +1,6 @@
-"""WGFMU library warnings in a run (WP10.8; blueprint v2 1.2 "error/warning queues", the orchestrator's decision on the
-closure): every WGFMU run reads the library's warning summary after its readback (``WgfmuDriver.warnings``, WG p119
-(4-49)); the run's ``kind_result`` carries ``wgfmu_warnings`` (count) and ``wgfmu_warning_text`` (the lines), the
-audit keeps the ``WGFMU_getWarningSummary`` call with its lines, and a warning never stops or flags a run (the library
-defaults stay: warnings reported at level normal, none turned into an error; WG p133 (4-63), p138 (4-68) Table 4-4).
-The three WGFMU paths are covered: kind ``wgfmu_waveform`` (sequencer and DC mode), the WGFMU source of ``pulse_read``
-and the WGFMU path of ``stress_measure``."""
+"""WGFMU library warnings in a run (WG p119 (4-49)): every WGFMU path (``wgfmu_waveform``, ``pulse_read``,
+``stress_measure``) reads the warning summary after its readback into ``kind_result`` and the audit; a warning never
+stops or flags a run (WG p133 (4-63), p138 (4-68) Table 4-4)."""
 
 from __future__ import annotations
 

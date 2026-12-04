@@ -1,23 +1,6 @@
-"""Every long-run family under the asynchronous run machinery (blueprint v2 2.6, 7.4 stage L9, 8.1 ``safety/`` "async";
-WP11.1).
-
-1. Cancel at a boundary, one async plan per long-run recipe of every family and kind (the L9 recipes plus the long
-   plans of the sampling, spot, C-t, RTN/LFN, pulse-train and program/read recipes): an abort request seen at the
-   first checkpoint cancels there; the global invariant v2 holds on every bus - SMU outputs off, the HV-SPGU stopped,
-   every 16440A output at rest, every WGFMU channel disconnected and idle with the library session closed, the MFCMU
-   at DC 0 and AC off, all by the simulator's own reading (``SimInstrument.unsafe_reasons``) of the persisted state -
-   plus auto-calibration restored (R-CAL-02), no lock, in-flight marker or abort request left, the rows labelled
-   PARTIAL and refused by ``analyze_run``.
-2. The Codex-style kill (WP7.7 finding: codex-cli 0.170.0 ends the MCP server at every headless turn end without its
-   shutdown hook), per bus family (SMU stress, HV-SPGU endurance through the selector, WGFMU endurance PUND through the
-   RSUs): ``b1500-mcp`` started the confirmed run and is killed (SIGKILL / TerminateProcess) after its first
-   checkpoint. The next process sees the in-flight marker, refuses new runs with zero instrument I/O (R-FAULT-01),
-   and ``safe_shutdown`` runs the recovery cleanup: every bus safe and verified, auto-calibration restored from the
-   marker, the run archived ``aborted`` with its consent record and partial rows.
-
-Scenarios are copies of the committed ones with ``auto_calibration: true`` (so the restore is visible) and, for the
-kill drills, ``timing: scaled(f)`` (the run lasts long enough to be killed mid-way).
-"""
+"""Long-run recipes of every family under the asynchronous run machinery: an abort cancels at the first
+checkpoint, and a ``b1500-mcp`` killed without its shutdown hook is recovered by ``safe_shutdown``; every bus ends safe
+and verified, auto-calibration restored (R-CAL-02), new runs refused meanwhile (R-FAULT-01)."""
 
 from __future__ import annotations
 
@@ -144,10 +127,10 @@ def every_bus_problem(world: World, base: str) -> list[str]:
 
 
 def assert_long_run_invariant(world: World, run_id: str, base: str) -> Any:
-    """The global invariant v2 after an asynchronous run (blueprint v2 2.6): finalized with a verified cleanup, every
-    bus safe (``every_bus_problem``), DZ after the last level command and CL after the last source command (the SCUU
-    ``SSP`` back to rest is step 5, between DZ and CL), no in-flight marker, abort request or lock sidecar left, the
-    progress record final."""
+    """The global invariant after an asynchronous run: finalized with a verified cleanup, every bus safe
+    (``every_bus_problem``), DZ after the last level command and CL after the last source command (the SCUU ``SSP``
+    back to rest is step 5, between DZ and CL), no in-flight marker, abort request or lock sidecar left, the progress
+    record final."""
     manifest = manifest_of(world, run_id)
     assert manifest is not None and manifest.cleanup is not None, "the run was not finalized"
     assert manifest.cleanup.verified == "sim_state" and not manifest.cleanup.latched_fault, manifest.cleanup
@@ -261,7 +244,7 @@ def test_codex_style_kill_of_the_mcp_server_is_recovered_with_every_bus_safe(run
     assert marker is not None and marker.run == run_id and marker.adapter == "mcp"
     assert marker.auto_calibration_before == "on"  # recorded before CM 0 went out
     assert manifest_of(world, run_id) is None
-    residual = every_bus_problem(world, run.scenario)  # blueprint v2 2.6 residual: left on until the recovery
+    residual = every_bus_problem(world, run.scenario)  # residual: left on until the recovery
     assert "auto-calibration still off (CM 0)" in residual
     assert any(text in problem for problem in residual for text in RESIDUAL_SIGNS[run.bus]), residual
     # the next turn's server process: the marker blocks new runs with zero instrument I/O until the recovery

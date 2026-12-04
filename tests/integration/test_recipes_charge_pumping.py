@@ -1,8 +1,6 @@
-"""``mosfet.charge_pumping`` through ``B1500Service`` on the simulator (blueprint v2 3.3, scenario ``nmos_cv``; WP9.3
-per-recipe AC and "Icp proportional to f within +-10 % of the model"): tier as the card says, every bulk reading taken
-while its gate train runs (SEL1.OUT1 on PGU), the default analysis ``charge_pumping`` against the device truth
-(``Mosfet.charge_pumping_truth``: Qcp, every Icp/f), Nit and Dit with the geometry, the base-level plateau, and a
-train too short for its reading refused at compile time."""
+"""``mosfet.charge_pumping`` on the simulator (scenario ``nmos_cv``): tier, every bulk reading taken while its gate
+train runs, the default analysis against the device truth (Qcp, Icp/f), Nit and Dit with the geometry, the
+base-level plateau, and a train too short for its reading refused at compile time."""
 
 from __future__ import annotations
 
@@ -61,7 +59,6 @@ def test_card_example_needs_the_pulse_and_topology_confirmations(recipe_id: str,
 
 @pytest.mark.sim_truth("mosfet.charge_pumping")
 def test_icp_is_proportional_to_f_within_ten_percent_of_the_model(recipe_id: str, world: World) -> None:
-    """The WP9.3 AC: Icp proportional to f within +-10 % of the model, reported by the default analysis."""
     _, result, table = run(world)
     assert list(table.columns) == ["step", "freq_hz", "gate_V", "drain_V", "source_V", "bulk_I", "bulk_I_status",
                                    "trust"]  # gate: the base level; drain/source: the reverse bias

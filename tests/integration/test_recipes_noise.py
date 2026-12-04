@@ -1,16 +1,6 @@
-"""Recipe validation of ``wgfmu.rtn`` and ``wgfmu.lfn`` (kind ``wgfmu_waveform``, builder ``dc_sample``) on the
-simulator (WP10.5; blueprint v2 10.6 row 10.5, per-recipe AC: tier, run, default analysis vs the 4.2 ``noise``
-target). These tests set ``status: sim_validated`` of both recipes.
-
-- ``wgfmu.rtn`` on ``nmos_rtn``: ``rtn_levels`` gives tau_c and tau_e within +-20 % of the trap's truth with at least
-  200 transitions and dI/I within +-10 %; the 400,000-row record is archived as ``data.npz`` + ``preview.csv``; the
-  frequency-domain view of the same record (``psd_welch``) finds the trap's Lorentzian corner.
-- ``wgfmu.lfn`` on ``nmos_rtn``: the lab's channel layout (lwp/1530 ``LFN_noise_meas.cpp``: Fast IV and the 5 V range
-  on both channels, channel 1 measures its voltage, channel 2 its current on 100 uA, one event of 504,000 points at
-  100 ns averaged over 100 ns on both, readback in 100,000-value chunks) is reproduced call by call; ``psd_welch``
-  gives gamma within +-0.1 of the 1/f truth (the trap's Lorentzian is fitted alongside, model ``auto``).
-- Plot, short records (warning below 200 transitions), plan limits and an asynchronous record with checkpoints.
-"""
+"""``wgfmu.rtn`` and ``wgfmu.lfn`` (kind ``wgfmu_waveform``, builder ``dc_sample``) on ``nmos_rtn``: the RTN time
+constants and step, the Lorentzian corner, the lab's LFN channel layout reproduced call by call, gamma of the 1/f
+part, plots, short records, plan limits and an asynchronous record with checkpoints."""
 
 from __future__ import annotations
 
@@ -81,7 +71,7 @@ def wgfmu_calls(folder: Path) -> list[dict[str, Any]]:
 @pytest.mark.parametrize("recipe_id", ["wgfmu.rtn"])  # the recipe id in the node id: -k wgfmu.rtn
 @pytest.mark.sim_truth("wgfmu.rtn")
 def test_rtn_extracts_the_trap_time_constants_and_step_within_the_targets(recipe_id: str, world: World) -> None:
-    """The WP ACs: tau_c, tau_e +-20 % with >= 200 transitions; dI/I +-10 %; the long record archives as npz."""
+    """tau_c, tau_e +-20 % with >= 200 transitions; dI/I +-10 %; the long record archives as npz."""
     world.use_scenario("nmos_rtn")
     service = world.service()
     validation, result = run_confirmed(service, recipe_id)
@@ -92,7 +82,7 @@ def test_rtn_extracts_the_trap_time_constants_and_step_within_the_targets(recipe
     found = by_quantity(result.analyses)
     tau_c, tau_e = found["tau_c"], found["tau_e"]
     assert tau_c.outcome == tau_e.outcome == "ok" and tau_c.unit == "s" and tau_c.derived
-    assert tau_c.value == pytest.approx(true["tau_c_s"], rel=0.2)  # blueprint v2 4.2: +-20 %
+    assert tau_c.value == pytest.approx(true["tau_c_s"], rel=0.2)
     assert tau_e.value == pytest.approx(true["tau_e_s"], rel=0.2)
     assert tau_c.fit["transitions"] >= 200 and tau_c.fit["n"] >= 100 and tau_e.fit["n"] >= 100
     assert found["delta_i_rel"].value == pytest.approx(true["delta_rel"], rel=0.1)  # +-10 %
@@ -162,8 +152,8 @@ def test_a_short_rtn_record_warns_about_its_transitions(recipe_id: str, world: W
 
 @pytest.mark.parametrize("recipe_id", ["wgfmu.lfn"])  # the recipe id in the node id: -k wgfmu.lfn
 def test_lfn_reproduces_the_lab_channel_layout(recipe_id: str, world: World) -> None:
-    """The WP AC "lwp LFN channel layout (ch1 V, ch2 I) reproduced": the library calls of the run are the lab
-    code's ``configure_hw`` + ``build_and_setup`` (with a constant-bias waveform) + chunked export."""
+    """The run's library calls are the lab code's (lwp/1530 ``LFN_noise_meas.cpp``: ch1 V, ch2 I) ``configure_hw``
+    + ``build_and_setup`` (with a constant-bias waveform) + chunked export."""
     world.use_scenario("nmos_rtn")
     service = world.service()
     validation, result = run_confirmed(service, recipe_id)
@@ -196,7 +186,7 @@ def test_lfn_reproduces_the_lab_channel_layout(recipe_id: str, world: World) -> 
 @pytest.mark.parametrize("recipe_id", ["wgfmu.lfn"])  # the recipe id in the node id: -k wgfmu.lfn
 @pytest.mark.sim_truth("wgfmu.lfn")
 def test_lfn_gamma_within_the_target(recipe_id: str, world: World) -> None:
-    """The WP AC gamma +-0.1: the default analysis of the lab-shaped record (20 Hz .. 5 MHz; fit 270 Hz .. 1 MHz)
+    """Gamma +-0.1: the default analysis of the lab-shaped record (20 Hz .. 5 MHz; fit 270 Hz .. 1 MHz)
     separates the trap's Lorentzian from the 1/f part."""
     world.use_scenario("nmos_rtn")
     service = world.service()
@@ -205,7 +195,7 @@ def test_lfn_gamma_within_the_target(recipe_id: str, world: World) -> None:
     true = truth(world)
     gamma = found["gamma"]
     assert gamma.outcome == "ok" and gamma.derived and gamma.method == "psd_welch"
-    assert gamma.value == pytest.approx(true["gamma"], abs=0.1)  # blueprint v2 4.2
+    assert gamma.value == pytest.approx(true["gamma"], abs=0.1)
     assert gamma.classification == "power_lorentzian" and gamma.window is not None and gamma.window.unit == "Hz"
     assert gamma.window.low < 500 and gamma.window.high > 5e5
     mean = found["gamma"].fit["mean"]

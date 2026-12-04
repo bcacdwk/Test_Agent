@@ -1,14 +1,6 @@
-"""The capacitance recipes of kind ``cmu_measure`` on the simulator (blueprint v2 10.4 row 8.3 AC, per-recipe AC;
-WP8.3): ``cmu.spot`` (MM 17), ``moscap.cv`` (MM 18, single/double), ``mosfet.cgc_cv`` and ``mosfet.cgd_cv`` (split
-C-V) through ``B1500Service``, each after the phase/open/short corrections of its pin map (R-CORR-01).
-
-Fidelity (blueprint v2 4.2) against the model truth of the scenario's device (built from the committed scenario):
-``moscap_basic`` Cox +-1 %, Vfb +-20 mV (the forward branch's flatband: border traps charged at the start),
-Nsub +-10 %, hysteresis +-10 mV; ``nmos_cv`` (its split C-V transistor ``cv``) Cgc plateau = Cox*W*L +-2 %, Cgd =
-the model's Cgd over the oscillator swing (the describing function the simulator reports since WP8.4); the 100 pF
-standard within 0.1 %. 0.3 Vrms is blocked (R-CMU-01 and the recipe range). The SCUU path routes both outputs to
-the MFCMU and back to rest (scenario variant with an SCUU, pin map ``moscap-scuu``).
-"""
+"""The capacitance recipes of kind ``cmu_measure`` (``cmu.spot``, ``moscap.cv`` single/double, split C-V
+``mosfet.cgc_cv`` and ``mosfet.cgd_cv``), each after the corrections of its pin map, against the model truth of
+the scenario's device; 0.3 Vrms is blocked; the SCUU path routes both outputs to the MFCMU and back to rest."""
 
 from __future__ import annotations
 

@@ -1,10 +1,6 @@
-"""``smu_stepped`` and the M2 simulator models at the executor level (blueprint 2.6, 3, 8.1 ``integration/``):
-the Id-Vd family of ``mosfet.idvd`` on ``nmos_basic`` against the model truth, the host loop stopping on compliance,
-and the ``fefet_basic`` scenario through ``generic.smu_staircase``: a double sweep whose ``segment`` rows give the
-model's memory window, and the FeFET polarization persisting from one executor (process) to the next.
-
-``mosfet.idvd`` is validated with ``output_metrics`` by ``test_recipes_mosfet.py`` (WP2.2); these tests keep the
-four-step family of WP2.1 by passing ``vg_points=4``."""
+"""``smu_stepped`` and the simulator models at the executor level: the Id-Vd family of ``mosfet.idvd`` on
+``nmos_basic`` against the model truth (``vg_points=4``), the host loop stopping on compliance, and ``fefet_basic``
+through ``generic.smu_staircase`` (the memory window; the polarization persists from one executor to the next)."""
 
 from __future__ import annotations
 
@@ -43,7 +39,7 @@ def test_idvd_family_on_nmos_basic(world: World) -> None:
     assert record.summary == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 1 mA; gate=SMU4(HRSMU) step "
                               "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~18 s 404 pts")
     result = run(executor, record.plan_id)
-    assert result.ok and result.outcome == "completed", result.message  # output_metrics ran (WP2.2)
+    assert result.ok and result.outcome == "completed", result.message  # output_metrics ran
     assert result.quality_verdict == "ok" and result.status_counts == {"N": 808}
     assert result.cleanup_verified == "sim_state"
 
@@ -91,7 +87,7 @@ def test_compliance_stops_the_host_loop(world: World) -> None:
     assert {"DZ", "CL"} <= {r.mnemonic for r in log if r.seq > last_source and r.outcome == "ok"}
 
 
-# -- FeFET through generic.smu_staircase --------------------------------------------------------------------------
+# -- FeFET through generic.smu_staircase -------------------------------------------------------------------------------
 
 
 def use_fefet(world: World) -> FefetDevice:

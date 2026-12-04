@@ -1,23 +1,6 @@
-"""Blocked and unconfirmed plans open neither bus, for every recipe of the registry (WP11.3; blueprint v2 8.1
-``safety/``, 2.6).
-
-Each recipe runs the request of its visa-loop case (``tests/support/visa_cases.py``) on backend visa with spies on both
-buses: the visa-loop resource manager counts every VISA session opened and locked (FLEX), the fake ``wgfmu.dll``
-records every C call and every library load (WGFMU). Every plan must need a human confirmation whatever the recipe's
-status, so the service plans from a copy of ``recipes/`` in which every recipe also lists ``always_confirm:
-destructive`` (``FORCED``) and is otherwise unchanged: a recipe promoted to ``hw_validated`` (no ``first_hw_run``
-any more, rule R-REC-01) keeps its unconfirmed-plan case. The reasons its own status gives (``first_hw_run`` until it
-is promoted) are still expected. After the per-family preparation the suite's own run test does (recorded selector
-wiring, SCUU, load standard; the MFCMU corrections a C-V plan needs, which do use the bus), the refusals must not
-touch either bus again:
-
-- the unconfirmed plan: ``run_plan`` without a summary answers ``needs_confirmation`` and ``run_confirmed_plan``
-  with a summary that is not the plan's own is refused (``summary_mismatch``);
-- with the fault latch set: validation answers ``blocked`` (R-FAULT-01); that plan is refused with or without its
-  summary, and so is the earlier plan even with its exact summary (the human's consent does not outrank the latch).
-
-Zero VISA opens and locks, zero library loads and C calls, no run folder.
-"""
+"""Blocked and unconfirmed plans of every recipe open neither bus on backend visa: zero VISA opens and locks,
+zero WGFMU library loads and C calls, no run folder; with the fault latch set even the plan's exact summary is refused
+(R-FAULT-01)."""
 
 from __future__ import annotations
 

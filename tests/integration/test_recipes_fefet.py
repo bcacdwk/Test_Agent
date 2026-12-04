@@ -1,11 +1,6 @@
-"""Recipe validation on the simulator (WP2.2, blueprint 9.3 AC and scenario S10): ``fefet.dual_sweep_mw`` on
-``fefet_basic`` gives a memory window within 10 % of the model loop truth with both branch thresholds; this test sets
-its ``status: sim_validated``.
-
-Truth: ``FefetDevice.loop_truth(-4, 4)`` of a fresh device (the run starts erased, P = -1); the thresholds of the
-constant-current method sit below the model threshold by the same offset on both branches (the current at the model
-threshold is several times I_crit), so each branch Vth is compared with the same extractor on the noiseless model
-loop (±10 mV) and with the loop truth (±0.1 V), the window with the loop truth (±10 %)."""
+"""``fefet.dual_sweep_mw`` on ``fefet_basic`` (scenario S10): the memory window within 10 % of the loop truth of a
+fresh device; each branch's constant-current Vth within 10 mV of the same extractor on the noiseless model loop
+and within 0.1 V of the loop truth (both branches sit below the model threshold by the same offset)."""
 
 from __future__ import annotations
 

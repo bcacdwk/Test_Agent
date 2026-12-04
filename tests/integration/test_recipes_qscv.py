@@ -1,14 +1,6 @@
-"""QSCV and Dit over the band gap on the simulator (blueprint v2 10.4 row 8.5 AC, per-recipe AC; WP8.5):
-``moscap.qscv`` (kind ``smu_qscv``, MM 13) and ``moscap.cv_multi_freq`` (kind ``cmu_measure``, MM 18 per frequency) on
-``moscap_dit``, whose MOS capacitor is landed through the SCUU of CMU1 (pin map ``moscap-scuu``): the same landing
-serves the SMUs (``SSP 7,3``) and the MFCMU (``SSP 7,4``).
-
-Fidelity against the model truth of the scenario's device (blueprint v2 4.2; WP AC): QSCV Cox within 2 %, Dit within
-30 % (high-low at midgap and over its energy window; conductance at every counted bias), the leakage the instrument
-compensates (the fixture's 1 GOhm path plus the oxide) within 2 %. The offset measurement asks for ``physical_setup``
-and stores the path's guard capacitance; ``offset: cancel`` removes it. The SCUU I-V -> C-V same-landing test routes
-the SMU path, then the MFCMU path, and the cleanup leaves the SCUU at rest after both.
-"""
+"""``moscap.qscv`` (MM 13) and ``moscap.cv_multi_freq`` on ``moscap_dit`` through the SCUU of CMU1 (pin map
+``moscap-scuu``): Cox and the compensated leakage within 2 %, Dit within 30 % of the model truth, the offset
+measurement, and the SCUU I-V -> C-V same-landing routes ending at rest."""
 
 from __future__ import annotations
 
@@ -95,7 +87,7 @@ def test_qscv_meets_the_cox_target_with_its_leakage_compensated(recipe_id: str, 
     assert result.ok and result.outcome == "completed" and result.simulated, result.message
     assert result.cleanup_verified == "sim_state" and result.quality_verdict == "ok"
     truth = device()
-    assert value(result, "cv_cox", "cox") == pytest.approx(truth.cox, rel=0.02)  # WP AC: QSCV Cox +-2 %
+    assert value(result, "cv_cox", "cox") == pytest.approx(truth.cox, rel=0.02)  # QSCV Cox +-2 %
     assert value(result, "cv_cox", "eot") == pytest.approx(5e-9, rel=0.02)
     table = load_run(result.run_id, data_root=world.data).table  # type: ignore[arg-type]
     assert list(table.columns) == ["step", "dc_v", "gate_Cp", "gate_Cp_status", "gate_I", "gate_I_status", "trust"]
@@ -108,7 +100,7 @@ def test_qscv_meets_the_cox_target_with_its_leakage_compensated(recipe_id: str, 
     assert np.allclose(depletion["gate_Cp"] - QSCV_STRAY_F, q, rtol=0.03)
     record = manifest(world, result.run_id)  # type: ignore[arg-type]
     assert record["kind_result"]["measurement_mode"] == 13 and record["kind_result"]["aborted"] is False
-    leak_max = float(np.max(np.abs(table["gate_I"])))  # the L6 QSCV leakage check reads it (WP8.6)
+    leak_max = float(np.max(np.abs(table["gate_I"])))  # the L6 QSCV leakage check reads it
     assert record["kind_result"]["leakage_max_a"] == pytest.approx(leak_max, rel=1e-6) and leak_max < 3e-9  # 1 GOhm
     plots = svc.analyze_run(result.run_id, "plot_cv")  # type: ignore[arg-type]
     assert plots.ok and [p.rsplit("/", 1)[-1] for p in plots.plots] == ["qscv-1.png"], plots.message
@@ -146,7 +138,7 @@ def test_high_low_dit_meets_the_truth_over_the_gap(recipe_id: str, world: World,
     assert analysed.ok, analysed.message
     found = {r.quantity: r for r in analysed.results}
     truth = device()
-    assert found["dit_mid"].value == pytest.approx(truth.es.dit(0.0), rel=0.30)  # WP AC: Dit +-30 %
+    assert found["dit_mid"].value == pytest.approx(truth.es.dit(0.0), rel=0.30)  # Dit +-30 %
     fit = found["dit_mid"].fit
     samples = [k for k in range(40) if f"e{k}" in fit]
     assert len(samples) >= 8 and fit["e_min"] < -0.2 and fit["e_max"] > 0.2
@@ -183,7 +175,7 @@ def test_multi_frequency_cv_gives_dit_by_the_conductance_method(recipe_id: str, 
     for k in counted:
         bias = dit.fit[f"v{k}"]
         expected = truth.interface_trap_truth(bias, 1e5)
-        assert dit.fit[f"dit{k}"] == pytest.approx(expected["dit_cm2_ev"], rel=0.30), bias  # WP AC: Dit +-30 %
+        assert dit.fit[f"dit{k}"] == pytest.approx(expected["dit_cm2_ev"], rel=0.30), bias  # Dit +-30 %
         assert dit.fit[f"e{k}"] == pytest.approx(expected["e_minus_ei_ev"], abs=0.03), bias
     assert value(result, "dit_conductance", "tau_min") < value(result, "dit_conductance", "tau_max")
 

@@ -1,7 +1,6 @@
-"""The five WP2.2 recipes through ``B1500Service`` (the MCP/CLI path): validate → run → analyze on their scenarios,
-run responses within the 2k-token budget of blueprint 5.1 (the default analyses travel in ``run_plan``), the
-``analyze_run`` messages of the classifying methods, and ``plot_iv`` storing PNGs under the run folder's
-``plots/`` through the archive."""
+"""Recipes through ``B1500Service`` (the MCP/CLI path): validate → run → analyze on their scenarios, run responses
+within the 2k-token budget (the default analyses travel in ``run_plan``), the ``analyze_run`` messages of the
+classifying methods, and ``plot_iv`` storing PNGs under the run folder's ``plots/`` through the archive."""
 
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ CASES = [
      "leakage_at"),
     ("fefet_basic", {"recipe_id": "fefet.dual_sweep_mw", "pin_map": "mosfet-4t", "dut_profile": "fefet-generic"},
      "memory_window"),
-    # WP7.1: kind smu_spot
+    # kind smu_spot
     ("resistor_100k", {"recipe_id": "generic.smu_spot", "pin_map": "resistor-2t", "dut_profile": "resistor-generic"},
      "resistance"),
     ("resistor_1r_kelvin", {"recipe_id": "resistor.kelvin_4w", "pin_map": "resistor-4w",

@@ -1,14 +1,6 @@
-"""Recipe validation of the sampling kind on the simulator (WP7.4; blueprint v2 10.3 row 7.4, per-recipe AC: tier,
-run, default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of
-``mosfet.id_t_sampling``, ``generic.smu_sampling`` and ``reliability.tddb_cvs``.
-
-- IGZO transient (scenario ``igzo_transient``): the stretched-exponential tau and beta of Id(t) after the gate step
-  recover the model's Vth drift within tau +-15 %, beta +-0.1 (linear region and the lab's 5 V drain).
-- TDDB (scenario ``dielectric_tddb``): t_bd within one sampling interval of the model's Weibull life; the automatic
-  abort ends the run; a 4 h stress runs asynchronously in less than 3 s of wall time (``timing: instant``) and is
-  cancellable at a block boundary with a verified cleanup.
-- generic sampling on a resistor; index gaps when the measurement is slower than the interval.
-"""
+"""The sampling kind: the IGZO transient's stretched-exponential tau and beta vs the model, TDDB t_bd within one
+interval of the model's Weibull life (a 4 h stress async in seconds, cancellable with a verified cleanup), and
+generic sampling on a resistor with index gaps."""
 
 from __future__ import annotations
 
@@ -83,7 +75,7 @@ def test_tddb_breakdown_time_is_within_one_interval_of_the_model(recipe_id: str,
     assert result.status_counts["C"] == 1  # the breakdown sample itself
     (t_bd,) = result.analyses
     assert t_bd.quantity == "t_bd" and t_bd.classification == "breakdown"
-    assert t_bd.value is not None and 0.0 <= t_bd.value - t_true < 1.0  # within one interval (blueprint 4.2)
+    assert t_bd.value is not None and 0.0 <= t_bd.value - t_true < 1.0  # within one interval
     manifest = manifest_of(world, result.run_id or "")
     assert manifest is not None and manifest.kind_result["aborted"] is True
     assert manifest.kind_result["stopped_early"] is True and manifest.kind_result["blocks_done"] == 5
@@ -99,7 +91,7 @@ def test_tddb_breakdown_time_is_within_one_interval_of_the_model(recipe_id: str,
 @pytest.mark.wall_clock
 @pytest.mark.parametrize("recipe_id", ["reliability.tddb_cvs"])
 def test_a_four_hour_tddb_runs_asynchronously_in_seconds(recipe_id: str, world: World) -> None:
-    """AC: a 4 h TDDB stress (4.5 V, 2 s interval: 601 blocks) runs async in < 3 s of wall time (timing instant)."""
+    """A 4 h TDDB stress (4.5 V, 2 s interval: 601 blocks) runs async in < 3 s of wall time (timing instant)."""
     world.use_scenario("dielectric_tddb")
     service = world.service(adapter="mcp")
     validation = service.validate_plan(**{**TDDB, "recipe_id": recipe_id},

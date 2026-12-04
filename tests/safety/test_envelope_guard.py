@@ -1,4 +1,4 @@
-"""Buggy bodies never get a source command outside the envelope to the instrument (blueprint 3, 8.1)."""
+"""Buggy bodies never get a source command outside the envelope to the instrument."""
 
 from __future__ import annotations
 

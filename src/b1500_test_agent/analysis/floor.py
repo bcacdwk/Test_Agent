@@ -1,22 +1,11 @@
-"""Zero check: offset and noise floor of every SMU per current range (blueprint v2 3.1 ``system.zero_check``, WP7.1;
-card ``zero-check``).
+"""Zero check (``zero_floor``; card ``zero-check``): offset and noise floor of every SMU per current range, from a
+run whose SMUs sat at 0 V with open terminals.
 
-Definition (the source of knowledge file ``02-b1500-instrument.md`` section "Zero check floor"; change both together):
-for every measured current column ``<role>_I`` of a run whose SMUs sat at 0 V with open terminals, the trusted
-readings are grouped by the range label of the role (``<role>_range``: ``10pA``, ``1nA`` ...; one group ``auto``
-without it). Per group the **offset** is their mean and the **floor** their sample standard deviation (n - 1), both in
-A. The method returns one result per role, ``<role>_floor`` = the floor on the role's lowest range (the smallest full
-scale of its groups); its ``fit`` lists the floor of every group under its label (``10pA``, ``1nA`` ...), ``offset`` =
-the offset on the lowest range and ``max_abs_offset`` = the largest |offset| over the groups; ``points_used`` counts
-the trusted readings over all groups. Floors and offsets are statistical estimates (about 7 % uncertainty with 100
-readings), so they are rounded to ``DIGITS`` significant digits; the compact result keeps a five-SMU zero check inside
-the 2k-token response of ``run_plan`` (blueprint 5.1). With option ``max_floor_a`` and/or ``max_offset_a`` the result
-is classified ``pass`` (lowest-range floor at most ``max_floor_a`` and the lowest-range |offset| at most
-``max_offset_a``) or ``fail``.
-
-Trust: as every method (``mosfet.py`` docstring): untrusted rows refuse the call unless ``force``. Limited rows
-(``C``/``T``) are excluded and warned about: a compliance at 0 V means the terminal is not open (something is
-connected or leaking). A group needs ``MIN_POINTS`` trusted readings, else that role ``failed``.
+Definition: knowledge 02b §Zero check floor. Floors and offsets are statistical estimates (about 7 % uncertainty with
+100 readings), rounded to ``DIGITS`` significant digits, which also keeps a five-SMU zero check compact in the
+``run_plan`` response. ``points_used`` counts the trusted readings of all groups; a group needs ``MIN_POINTS`` of
+them, else that role fails. Trust as ``common.py``; limited rows are excluded and warned about (a compliance at 0 V:
+the terminal is not open).
 """
 
 from __future__ import annotations
@@ -67,8 +56,8 @@ def zero_floor(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Offset and noise floor per measured current and range (module docstring): ``<role>_floor`` per role, every
-    range's floor and offset in ``fit``."""
+    """Offset and noise floor per measured current and range: ``<role>_floor`` per role, every range's floor and
+    offset in ``fit``."""
     policy = trust_policy(criteria)
     currents = [c for c in d.measured_columns if c.endswith("_I")]
     if not currents:

@@ -1,21 +1,15 @@
-"""Shared machinery of the extraction methods (blueprint 2.8): the analysed rows with their per-row trust, the
-refusal gate, default column choice, interpolation, the noise-floor test and result assembly.
+"""Shared machinery of the extraction methods: the analysed rows with their per-row trust, the refusal gate, default
+columns, interpolation, the noise-floor test and result assembly, so that every method applies the trust and refusal
+rules (knowledge 06 §Run table and trust classes) identically. ``points_used`` + ``points_excluded`` = the rows of
+the analysed segment.
 
-The rules every method follows are written once, in the ``mosfet.py`` module docstring ("Trust and refusal"); this
-module implements them so that every method applies them identically.
-
-**Limited rows in a fit window** (knowledge ``06``: ``max_limited_fraction_in_fit``, recipe default 0.05). A method
-that fits its value over a window of its analysed rows (a least-squares line or model, a derivative stencil) reports
-that window and warns, through ``Rows.limited_warning``, when more of the rows whose x lies inside it are limited
-(``C``/``T``) than the trust policy's ``max_limited_fraction_in_fit`` allows. The limited rows never entered the fit,
-so the value stands, but it rests on fewer points than the window held (typically a compliance stretch). The window
+**Limited rows in a fit window** (``max_limited_fraction_in_fit``). A method that fits over a window of its rows warns
+(``Rows.limited_warning``) when more of the rows whose x lies inside it are limited (``C``/``T``) than the policy
+allows; the value stands (limited rows never enter a fit) but rests on fewer points. The window
 methods: ``vth_linear_extrapolation``, ``vth_max_gm``, ``subthreshold_swing``, ``gm_max``, ``output_metrics``
-(``ron``, ``gds``), ``resistance`` and ``kelvin_resistance`` (their fitted line), ``diode_fit``, ``charge_pumping``,
-``compact_model_fit``, ``export_spice_netlist`` (a fitted model) and ``sampling_summary`` (``fit: stretched_exp``).
-Interpolated crossings (constant-current Vth, Vf, Vd_sat), spot readings and fits over per-read or per-cycle values
-(stress, NVM, PUND) have no fit window of rows; their per-read values carry the warnings of the method that made them.
-MFCMU readings carry no compliance letter (``C``/``T`` never occur) and the QSCV recipe treats them as untrusted, so
-the capacitance methods have no limited rows to count.
+(``ron``, ``gds``), ``resistance``, ``kelvin_resistance``, ``diode_fit``, ``charge_pumping``, ``compact_model_fit``,
+``export_spice_netlist`` and ``sampling_summary`` (``fit: stretched_exp``). Interpolated crossings, spot readings and
+per-read or per-cycle fits have no window of rows; MFCMU readings carry no ``C``/``T``.
 """
 
 from __future__ import annotations
@@ -57,7 +51,7 @@ from b1500_test_agent.models.analysis import (
 from b1500_test_agent.models.recipe import QualityCriteria
 
 METHOD_VERSION = "1"
-"""Version of the M2 method implementations (recorded in every ``MethodRecord``)."""
+"""Version of the method implementations (recorded in every ``MethodRecord``)."""
 
 REFUSAL_HINT = ("Re-check the data (quality report); force=True extracts from the trusted points anyway and flags "
                 "the result.")
@@ -78,7 +72,7 @@ ROOM_TEMPERATURE_K = 300.0
 """Default device temperature of the temperature-dependent bounds (the usual room-temperature convention)."""
 
 SIGNIFICANT_DIGITS = 7
-"""Derived numbers of the M2 methods are rounded to this many significant digits (keeps results compact)."""
+"""Derived numbers are rounded to this many significant digits, finer than the instrument resolves."""
 
 _TINY = 1e-300
 
@@ -282,9 +276,7 @@ far above floating-point rounding."""
 
 def peak_index(values: np.ndarray) -> int:
     """Index of the maximum of ``values`` (NaN ignored), the first one when several are equal within
-    ``PEAK_TIE_REL``. A flat top (ideal analytic curves: constant gm above threshold) then gives the same index on
-    every platform; a plain ``argmax`` picked whichever value rounding made largest, which differs between the
-    numpy builds of macOS and Windows (WP6.5)."""
+    ``PEAK_TIE_REL``, so a flat top gives the same index on every platform (``argmax`` depends on the numpy build)."""
     finite_values = np.where(np.isfinite(values), values, -np.inf)
     top = float(np.max(finite_values))
     if not np.isfinite(top):

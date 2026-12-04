@@ -1,17 +1,12 @@
 """Analysis method registry ``ANALYSIS_METHODS`` and the uniform runner ``run_method`` used by ``analyze_run``.
 
-``run_method(name, data, options, criteria=...)`` returns ``list[ExtractionResult]``, a ``QualityReport``
-(``quality_report``), a ``PlotSet`` (plot methods) or a ``SpiceExport`` (file methods); the server stores plots and
-files in the run folder. It raises ``InvalidInputError`` for an unknown method, an unknown or invalid option, or a
-method that does not apply to the run's recipe/kind; refusals on untrusted data are results. ``options`` come from
-JSON; the trust policy is not an option (the caller passes the recipe's criteria), so only ``force`` overrides a
-refusal. Every method carries ``families``: the recipe families whose runs it serves (a test checks that a method
-applicable to a runnable recipe lists its family).
-
-Two-run methods take the keyword ``reference`` and are offered the option ``reference_run`` (a run id), loaded with
-``load_reference`` or from the data root of ``data``; a missing reference or one from another backend or DUT geometry
-is ``InvalidInputError`` (``common.reference_check``). ``primary_columns`` names the run's analysed response for the
-quality verdict.
+``run_method(name, data, options, criteria=...)`` returns ``list[ExtractionResult]``, a ``QualityReport``, a
+``PlotSet`` or a ``SpiceExport``; the server stores plots and files in the run folder. It raises
+``InvalidInputError`` for an unknown method, an unknown or invalid option or a method that does not apply to the
+run's recipe or kind; refusals are results. ``options`` come from JSON; the trust policy is the caller's (the recipe's
+criteria), so only ``force`` overrides a refusal. Two-run methods take ``reference`` (option ``reference_run``), a
+run of the same backend and DUT geometry (``common.reference_check``). ``primary_columns`` names the run's analysed
+response for the quality verdict.
 """
 
 from __future__ import annotations
@@ -427,7 +422,7 @@ _METHODS += [
 ]
 
 ANALYSIS_METHODS: Mapping[str, AnalysisMethod] = MappingProxyType({m.name: m for m in _METHODS})
-"""All analysis methods by name (implemented and declared)."""
+"""All analysis methods by name."""
 
 NOISE_GATED = frozenset({
     "vth_linear_extrapolation", "vth_constant_current", "vth_max_gm", "subthreshold_swing", "gm_max", "ion_ioff",

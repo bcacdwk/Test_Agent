@@ -1,17 +1,12 @@
-"""Analysis of archived runs: datasets, quality, extraction methods and plots (registry ``ANALYSIS_METHODS``).
-
-Ad-hoc use from agent scripts in ``work/`` (run folders are written only by the server)::
+"""Analysis of archived runs: datasets, quality, extraction methods and plots (registry ``ANALYSIS_METHODS``); the
+public names are each module's ``__all__``, the exceptions those of ``errors.py``. Ad-hoc use from agent scripts in
+``work/`` (run folders are written only by the server)::
 
     import b1500_test_agent.analysis as a
     d = a.load_run("S20261117T063012Z-7f3a")
     report = a.assess_quality(d, primary=a.primary_columns(d))
     vth = a.vth_linear_extrapolation(d)    # value=None with outcome "refused"/"failed" and an error message
-    pngs = a.plot_iv(d, scale="log")       # PNGs under work/<run_id>/plots/
-    out_dir = a.work_dir_for(d.run_id)
-
-Errors: an exception means the call cannot be served (``RunNotFoundError``, ``RunFormatError``,
-``InvalidInputError``); data without a trustworthy value give an ``ExtractionResult`` with ``outcome`` ``refused``
-or ``failed``. The public names are each module's ``__all__``.
+    pngs = a.plot_iv(d, scale="log")       # PNGs under work/<run_id>/plots/ (a.work_dir_for(d.run_id))
 """
 
 from b1500_test_agent.analysis.cv import *

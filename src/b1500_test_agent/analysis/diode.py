@@ -1,33 +1,10 @@
-"""Diode forward fit and forward voltage (blueprint 2.8 ``diode_fit``; WP7.2 ``forward_voltage``; card ``diode-iv``).
+"""Diode forward fit (``diode_fit``: n, Is, Rs) and forward voltage (``forward_voltage``; card ``diode-iv``).
 
-Definition (the source of knowledge file ``06-analysis-extraction.md``; change both together): on the forward
-branch (``x`` > 0 and ``y`` > 0; defaults: the swept source voltage and the measured current of the same role, e.g.
-``anode_V``/``anode_I``) the Shockley diode with series resistance satisfies
-
-    V = n·U_T·ln(I/Is) + Rs·I        (I ≫ Is; U_T = k·T/q at ``temperature_k``)
-
-which is linear in the unknowns (n·U_T, -n·U_T·ln Is, Rs). One linear least-squares fit of V against
-(ln I, 1, I) over the fit window gives the ideality **n**, the saturation current **Is** and the series resistance
-**Rs** (results ``n`` (1), ``is`` (A), ``rs`` (Ohm)), with r2 and the rms voltage residual in ``fit``.
-
-Fit window: forward points with ``i_min_a`` ≤ I ≤ ``i_max_a``. Default ``i_min_a``: 100 x the larger of the noise
-estimate of the reverse branch and the shunt leakage G·V at that forward voltage (G = median |I/V| of the reverse
-points below -0.1 V), so neither noise nor leakage biases n by more than about 1 %; 1 nA when the run has no reverse
-branch. Default ``i_max_a``: the largest trusted forward current. The window needs at least ``MIN_POINTS`` points
-spanning at least one decade of current. Compliance (``C``/``T``) points are excluded like everywhere; the reverse
-branch (and with it any breakdown) never enters the fit. Trust and refusal as every method (``mosfet.py`` docstring):
-untrusted points or a noise-dominated current refuse the call unless ``force``.
-
-Both methods take the run's I-V columns by default from the sweep: a voltage sweep (``basic.diode_iv``) gives the
-swept source voltage ``x`` and the measured current ``y`` of the same role; a current sweep (``basic.iv_force_i``,
-``WI``) gives the measured voltage ``x`` and the forced source current ``y`` of the swept role. ``x``/``y`` override.
-
-**Forward voltage** (``forward_voltage``, result ``vf`` in V): the voltage at which the forward current reaches
-``i_a`` (default the plan parameter ``i_param`` when given, else 1 mA), interpolated linearly in log10 I between
-the two trusted forward points (I > 0) that bracket it, walking up in current; ``fit`` names the bracketing currents.
-Fails when no trusted forward point lies on each side of ``i_a``. The dummy rows after an automatic abort (``V`` data
-after the first compliance, e.g. a current sweep reaching its voltage compliance) count as ``aborted``, not as
-untrusted, as in ``leakage_at``: a voltage read before the stop stays valid.
+Definitions: knowledge 06 §Diode fit Is n and Rs and §Forward voltage. Default columns (``iv_columns``): a voltage
+sweep (``basic.diode_iv``) gives the swept source voltage ``x`` and the measured current ``y`` of the same role, a
+current sweep (``basic.iv_force_i``) the measured voltage and the forced current. The default lower window edge
+(100 x noise and shunt leakage) keeps either from biasing n by more than about 1 %. ``forward_voltage`` counts the
+dummy rows after a compliance stop as ``aborted`` (a voltage read before the stop stays valid).
 """
 
 from __future__ import annotations
@@ -78,8 +55,8 @@ def diode_fit(
     y: str | None = None,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Ideality n, saturation current Is and series resistance Rs from the forward branch (module docstring).
-    Returns ``n``, ``is`` and ``rs``; one non-ok ``n`` result on refusal or failure."""
+    """Ideality ``n``, saturation current ``is`` and series resistance ``rs`` from the forward branch; one non-ok
+    ``n`` result on refusal or failure."""
     policy = trust_policy(criteria)
     x, y = iv_columns(d, x, y, "diode_fit")
     r = analysed_rows(d, x, y, policy, segment=segment)
@@ -138,7 +115,7 @@ def diode_fit(
 
 
 def _lower_edge(xs: np.ndarray, ys: np.ndarray, reverse: np.ndarray, i_min_a: float | None):
-    """The window's lower current edge as a function of the forward voltage (see the module docstring)."""
+    """The window's lower current edge as a function of the forward voltage."""
     if i_min_a is not None:
         return lambda v: np.full_like(np.asarray(v, dtype=float), i_min_a)
     if int(reverse.sum()) < 3:
@@ -153,9 +130,8 @@ DEFAULT_VF_CURRENT_A = 1e-3
 
 
 def iv_columns(d: RunData, x: str | None, y: str | None, method: str) -> tuple[str, str]:
-    """Voltage ``x`` and current ``y`` columns of a single-terminal I-V (module docstring): the voltage sweep's
-    columns (``sweep_columns``), or, when the run swept a current (a varying ``<role>_I`` source column), that
-    current and the measured voltage of the same role."""
+    """Voltage ``x`` and current ``y`` columns of a single-terminal I-V: ``sweep_columns``, or, when the run swept a
+    current (a varying ``<role>_I`` source column), that current and the measured voltage of the same role."""
     if x is None and y is None:
         forced = [c for c in d.source_columns if c.endswith("_I") and d.table[c].nunique() > 1]
         if forced:
@@ -185,7 +161,7 @@ def forward_voltage(
     y: str | None = None,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Forward voltage at a current (module docstring): one ``ExtractionResult`` ``vf`` (V)."""
+    """Forward voltage at a current: one ``vf`` result (V; ``fit`` names the bracketing currents)."""
     policy = trust_policy(criteria)
     x, y = iv_columns(d, x, y, "forward_voltage")
     target, source = _target_current(d, i_a, i_param)

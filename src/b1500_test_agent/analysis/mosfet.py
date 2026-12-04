@@ -1,81 +1,12 @@
-"""MOSFET extraction (blueprint 2.8; v2 2.10): transconductance, threshold voltage (three methods), subthreshold
-swing, maximum gm, Ion/Ioff of a transfer curve (Id-Vg), the output metrics of an Id-Vd family and the threshold
-families of transfer curves at several drain or body biases (DIBL, body effect).
+"""MOSFET extraction from a transfer curve (Id-Vg): gm, Vth by linear extrapolation, constant current and maximum gm
+change, subthreshold swing, gm_max and Ion/Ioff; and Ron, gds and Vd_sat of an output family (Id-Vd). The threshold
+families (DIBL, body effect) are in ``mosfet_family.py``.
 
-Definitions (the single source of knowledge file ``06-analysis-extraction.md`` of skill ``b1500-test``; change both
-together). Transfer-curve methods default to ``x="gate_V"``, ``y="drain_I"`` and analyse one sweep segment
-(``segment``, default ``fwd``; a single sweep is ``fwd``):
-
-- **gm** = dId/dVg, the slope of a local quadratic least-squares fit over ``smooth`` neighbouring trusted points
-  (Savitzky-Golay equivalent on a uniform grid, exact on a non-uniform one; ``smooth=1`` = central differences).
-- **Vth, linear extrapolation** (``vth_linear_extrapolation``; linear region, small Vd): fit a straight line
-  Id = a + b Vg through the window, take its Vg-axis intercept Vg0 = -a/b and report Vth = Vg0 - Vd/2
-  (``subtract_half_vd``), because the linear-region current is beta (Vg - Vth - Vd/2) Vd. Default window: the
-  ``fit_points`` trusted points centred on the maximum of |gm| (the tangent at maximum gm); or an explicit
-  ``(lo, hi)`` gate-voltage window.
-- **Vth, constant current** (``vth_constant_current``): the gate voltage at which |Id| first reaches the critical
-  current I_crit = ``i_crit_a`` x ``w_over_l`` (``i_crit_a`` alone without ``w_over_l``; default 100 nA, a common
-  convention and an example criterion: set it per device and report it), walking
-  the trusted points in the direction of increasing |Id| (rising Vg for n-type, falling Vg for p-type); log10|Id|
-  is interpolated linearly in Vg between the two bracketing points. More than one crossing → warning.
-- **Vth, maximum gm change** (``vth_max_gm``; the second-derivative or transconductance-change method): the gate
-  voltage where gm rises fastest, i.e. the maximum of s·dgm/dVg (s = +1 when |Id| grows with Vg, -1 otherwise;
-  both derivatives with ``smooth`` points), refined by a parabola through the peak and its two neighbours, minus
-  Vd/2 (``subtract_half_vd``: in the linear region gm turns on between Vth and Vth + Vd). ``fit`` also reports the
-  gate voltage of maximum gm.
-- **Drain bias Vd** for the Vd/2 corrections: the ``vd`` argument if given; else the run plan's resolved parameter
-  named ``vd_param`` (default ``vd``, the parameter the drain role's bias setting references in ``mosfet.idvg``),
-  which must be a scalar in volts. Missing → ``InvalidInputError`` (pass ``vd=`` or ``subtract_half_vd=False``).
-- **Subthreshold swing** (``subthreshold_swing``, mV/dec): SS = 1000 / |d log10|Id| / dVg| from a straight-line fit
-  of log10|Id| against Vg over a sliding window, reported for the window with the smallest SS (the steepest part of
-  the subthreshold region). Window: from each trusted point, the shortest run of at least ``fit_points`` (default 5)
-  consecutive points whose |Id| spans at least ``decades`` (default 1) decades: on a fine sweep the minimum over
-  many short windows of noisy points is biased low (a selection bias), a decade-wide window is not. A window counts
-  only when |Id| is non-zero and strictly monotonic in it, grows in the transfer direction and its fit has r2 >=
-  ``min_r2`` (this rejects the noise floor, where log10|Id| scatters). ``fit`` reports the window's decade span
-  (``decades``) and the thermionic limit ln(10) kT/q at ``temperature_k`` (default 300 K: 59.5 mV/dec); an SS below
-  it is impossible for a conventional MOSFET and is warned about.
-- **Maximum gm** (``gm_max``, S): gm at the trusted point of maximum |gm| (signed value), with its gate voltage and
-  drain current in ``fit``.
-- **Ion/Ioff** (``ion_ioff``): Ion = |Id| at ``v_on``, Ioff = |Id| at ``v_off`` (linear interpolation between the
-  bracketing trusted points), on/off ratio = Ion/Ioff. Defaults: ``v_on`` = the sweep end with the larger |Id|,
-  ``v_off`` = the other end. A bias on the curve's off branch (``common.off_branch``: from the low-current end up to
-  the last point within 3 noise standard deviations of zero, the noise estimated over the whole branch) is at the
-  noise floor: its current is reported as the upper bound max(|Id|, 3 noise standard deviations)
-  (``bound="upper"``; the ratio is then a lower bound), also when the reading there is a settling transient.
-- **Output metrics** (``output_metrics``; Id-Vd family, ``x="drain_V"``, ``y="drain_I"``, curves grouped by the
-  step column ``step``, default the other varying source voltage, e.g. ``gate_V``): per curve, **Ron** = 1/gd at the
-  lowest |Vd| (gd = dId/dVd, local quadratic fit over ``smooth`` points: the deep-linear-region on-resistance incl.
-  series resistance); **gds** = slope of a straight-line fit of Id against Vd over the trusted points in the top
-  ``sat_window`` fraction of the |Vd| span (saturation output conductance); **Vd_sat** = the first |Vd| (walking
-  away from Vd = 0) at which gd falls to ``sat_ratio`` x gd(Vd_min), interpolated linearly (saturation onset).
-  The results are those of one curve (``curve`` = its step level; default the strongest drive, the largest |step|,
-  in ``fit["step_v"]``); each also lists that quantity for every curve of the family in ``fit`` under
-  ``<step>=<level>`` (e.g. ``gate_V=1.5``), and the other curves' refusals or failures as warnings.
-- **Threshold families** (``dibl``, ``body_effect``): transfer curves at several drain or body biases, defined in
-  ``mosfet_family.py`` (constant-current Vth per curve as above).
-
-Trust and refusal (every method; ``criteria``, default ``QualityCriteria()``): a row's level is the worst of its
-measured values. Limited (``C``/``T``) and untrusted rows never enter a derivative, a fit or an interpolation;
-``points_excluded`` counts them by deciding status letter, rows with missing values as ``missing`` and trusted rows
-outside the window as ``outside_window`` (``points_used`` + excluded = rows of the analysed segment). The extraction
-is **refused** (``outcome="refused"``, ``value=None``) when the analysed segment (curve) contains any untrusted row
-or its trusted response is no signal above its noise (``quality.noise_problem``: noise-dominated, range <
-``MIN_SNR`` x noise, or a noise level that is not estimable: a zero estimate or fewer than five distinct readings,
-the pattern of readings quantized coarser than the noise), and, for the transfer-curve methods (Vth, SS, gm_max,
-Ion/Ioff, the threshold families), when |Id| rises less than two decades above its noise floor
-(``common.transfer_checks``: 3 noise standard deviations of the off branch, judged when the curve reaches its floor;
-knowledge 01), unless ``force=True``: then the value is computed from the trusted rows only
-and flagged (``forced_on_untrusted=True`` + warning). A transfer curve whose sweep starts at its off end with |Id|
-decaying monotonically from the first point (a settling transient) gets a warning. A method that fits over a window
-of its rows warns when more limited rows lie inside that window than ``criteria.max_limited_fraction_in_fit`` allows
-(``common.py``, "Limited rows in a fit window"). Data that do not allow the method (too few points, no crossing, no
-subthreshold region) → ``outcome="failed"``. A refused or failed call returns one result for its primary quantity
-(``output_metrics``: its three quantities). Derived numbers (values, windows, ``fit``) of the M2 methods are rounded
-to 7 significant digits (``common.SIGNIFICANT_DIGITS``), finer than the instrument resolves.
-The classifying methods ``resistance`` and ``leakage_at`` (``resistor.py``, ``leakage.py``) apply the same refusal
-rule but read a compliance stop as a result (short, leakage above the compliance) and a noise-dominated response as a
-measurement at the floor.
+Definitions: knowledge 06 §Transconductance gm to §Output metrics Ron and gds; trust and refusal: ``common.py``.
+Transfer-curve methods default to ``x="gate_V"``, ``y="drain_I"`` and one ``segment`` (default ``fwd``). The Vd/2
+corrections take ``vd``, else the plan's scalar parameter ``vd_param`` (default ``vd``), else raise
+``InvalidInputError``. A refused or failed call returns one result for its primary quantity (``output_metrics``: its
+three).
 """
 
 from __future__ import annotations
@@ -263,10 +194,8 @@ def vth_linear_extrapolation(
     fit_points: FitPoints = 5,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Threshold voltage by linear extrapolation of the linear-region transfer curve (see the module docstring for
-    the definition, window rule, Vd source, exclusions and refusal). Returns one ``ExtractionResult``
-    (``quantity="vth"``, unit of ``x``); refusals and failures come back with ``value=None``, never as exceptions.
-    Raises ``InvalidInputError`` for unusable arguments (unknown column, missing Vd, non-monotonic sweep)."""
+    """Threshold voltage by linear extrapolation of the linear-region transfer curve: one ``vth`` result (unit of
+    ``x``). Raises ``InvalidInputError`` for an unknown column, a missing Vd or a non-monotonic sweep."""
     policy = trust_policy(criteria)
     x_unit, y_unit = d.unit(x), d.unit(y)
     if x_unit != "V" or y_unit != "A":
@@ -369,7 +298,7 @@ def vth_linear_extrapolation(
     )
 
 
-# -- M2 transfer-curve methods ---------------------------------------------------------------------------------------
+# -- Transfer-curve methods ------------------------------------------------------------------------------------------
 
 PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Fraction = Annotated[float, Field(gt=0, lt=1)]
@@ -415,8 +344,7 @@ def vth_constant_current(
     y: str = "drain_I",
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Threshold voltage by the constant-current criterion (module docstring). One ``ExtractionResult``
-    (``quantity="vth"``); refusals and failures come back with ``value=None``."""
+    """Threshold voltage by the constant-current criterion: one ``vth`` result."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "vth_constant_current")
     i_crit = i_crit_a * (w_over_l if w_over_l is not None else 1.0)
@@ -438,8 +366,8 @@ def vth_constant_current(
 
 def _cc_crossing(r: Rows, i_crit: float, y: str, where: str
                  ) -> tuple[float, tuple[int, int], dict[str, float], list[str]] | str:
-    """The constant-current crossing of the usable rows (module docstring): ``(Vth, (i0, i1) positions in xs,
-    fit, warnings)``, or why it failed."""
+    """The constant-current crossing of the usable rows: ``(Vth, (i0, i1) positions in xs, fit, warnings)``, or why
+    it failed."""
     xs, ys = r.xs, r.ys
     if xs.size < 2:
         return f"Only {xs.size} trusted point(s) in {where}."
@@ -476,8 +404,7 @@ def vth_max_gm(
     smooth: Smooth = 5,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Threshold voltage at the maximum of the transconductance change dgm/dVg (module docstring). One
-    ``ExtractionResult`` (``quantity="vth"``)."""
+    """Threshold voltage at the maximum of the transconductance change dgm/dVg: one ``vth`` result."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "vth_max_gm")
     bias, bias_source = _drain_bias(d, vd, vd_param) if subtract_half_vd else (None, None)
@@ -542,7 +469,7 @@ def subthreshold_swing(
     y: str = "drain_I",
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Minimum subthreshold swing in mV/dec (module docstring). One ``ExtractionResult`` (``quantity="ss"``)."""
+    """Minimum subthreshold swing: one ``ss`` result (mV/dec)."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "subthreshold_swing")
     limit = thermionic_limit_mv(temperature_k)
@@ -611,7 +538,7 @@ def gm_max(
     smooth: Smooth = 5,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Maximum transconductance (module docstring). One ``ExtractionResult`` (``quantity="gm_max"``, unit S)."""
+    """Maximum transconductance: one ``gm_max`` result (S)."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "gm_max")
     out = Results("gm_max", _base_params(policy, segment=segment, force=force, x=x, y=y, smooth=smooth,
@@ -650,8 +577,7 @@ def ion_ioff(
     y: str = "drain_I",
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """On current, off current and on/off ratio (module docstring): three ``ExtractionResult``s ``ion``, ``ioff``
-    (A) and ``on_off_ratio`` (1); one non-ok ``ion`` result on refusal or failure."""
+    """On current, off current and on/off ratio: ``ion``, ``ioff`` (A) and ``on_off_ratio`` (1)."""
     policy = trust_policy(criteria)
     r = _transfer_rows(d, x, y, segment, policy, "ion_ioff")
     xs, ys = r.xs, r.ys
@@ -735,9 +661,8 @@ def output_metrics(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Ron, gds and Vd_sat of an output family (module docstring): three ``ExtractionResult``s (``ron`` Ohm, ``gds``
-    S, ``vd_sat`` V) of the reported curve (``curve`` = its step level; default the strongest drive, the largest
-    |step|), each with the same quantity of every curve in ``fit`` keyed ``<step>=<level>`` (e.g. ``gate_V=1.5``)."""
+    """``ron`` (Ohm), ``gds`` (S) and ``vd_sat`` (V) of the reported ``curve`` (default the largest |step|), each
+    with every curve's value in ``fit`` keyed ``<step>=<level>``."""
     policy = trust_policy(criteria)
     require_iv(d, x, y, "output_metrics")
     rows = d.rows(segment)
@@ -778,7 +703,7 @@ def output_metrics(
 def _output_curve(d: RunData, curve: pd.DataFrame, x: str, y: str, step: str | None, level: float | None,
                   smooth: int, sat_window: float, sat_ratio: float, force: bool, policy: TrustPolicy, out: Results
                   ) -> dict[str, ExtractionResult]:
-    """Ron, gds and Vd_sat of one curve (module docstring), by quantity; non-ok results say why."""
+    """Ron, gds and Vd_sat of one curve, by quantity; non-ok results say why."""
     tag = {"step_v": level} if level is not None else {}
     where = f"curve {step} = {level:g} V" if level is not None else "the curve"
     r = analysed_rows(d, x, y, policy, rows=curve)

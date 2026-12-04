@@ -1,67 +1,52 @@
-"""Run datasets: the run-table contract (``data.csv`` / ``data.npz``), run lookup and ``RunData`` (blueprint v1 2.7,
-2.8; v2 2.10).
+"""Run datasets: the run-table contract (``data.csv`` / ``data.npz``), run lookup and ``RunData``.
 
-This module is the single definition of the run-table contract; the archive (``archive/store.py``) builds tables
-with ``with_trust``, writes them with ``write_run_table`` and places run folders at ``run_relpath``.
+The single definition of the run-table contract: the archive (``archive/store.py``) builds tables with
+``with_trust``, writes them with ``write_run_table`` and places run folders at ``run_relpath``.
 
-**Run folder.** ``<data_root>/runs/<yyyy>/<mm>/<dd>/<run_id>/`` with ``manifest.json`` (``RunManifest``) and the run
-table: ``data.csv`` for at most ``CSV_MAX_ROWS`` (200,000) rows, otherwise ``data.npz`` plus ``preview.csv`` (at most
-``PREVIEW_MAX_ROWS`` = 2,000 evenly spaced rows, first and last kept, same CSV format). Exactly one of ``data.csv``
-and ``data.npz`` exists. The date folders come from the run id (``S|H`` + UTC ``YYYYMMDDThhmmssZ`` + ``-`` + 4 hex).
-``runs/index.jsonl`` holds one JSON object per finalized run with at least ``run_id`` and ``path`` (the run folder
-relative to ``runs/``, POSIX separators, e.g. ``2026/11/17/S20261117T063012Z-7f3a``); ``load_run`` falls back to it
-when the derived folder has no manifest. Its lines are split at ``\\n`` only and decoded one by one
+**Run folder** ``<data_root>/runs/<yyyy>/<mm>/<dd>/<run_id>/`` (the date from the run id: ``S|H`` + UTC
+``YYYYMMDDThhmmssZ`` + ``-`` + 4 hex) with ``manifest.json`` (``RunManifest``) and exactly one table: ``data.csv``
+up to ``CSV_MAX_ROWS`` (200,000) rows, else ``data.npz`` plus ``preview.csv`` (at most ``PREVIEW_MAX_ROWS`` = 2,000
+evenly spaced rows, first and last kept, same CSV format). ``load_run`` refuses a table whose row count differs
+from the manifest's ``table_rows`` when recorded (a table cut short by a failed write), and falls back to
+``runs/index.jsonl`` when the derived folder has no manifest: one JSON object per finalized run with at least
+``run_id`` and ``path`` (relative to ``runs/``, POSIX separators), lines split at ``\\n`` only and decoded one by one
 (``fsio.read_lines``: a line that is not UTF-8 or not JSON is skipped).
 
-The manifest records the table's row count (``table_rows``; runs archived before it existed have none):
-``load_run`` refuses a table that holds a different number of rows (a table cut short by a failed write).
+**Columns** (one row per measurement point, acquisition order):
 
-**Columns** (one row per measurement point in acquisition order):
+- ``step`` (required): 0-based point index, integers, strictly increasing.
+- ``<role>_<qty>`` (role: a lower-case identifier, may contain ``_``): ``V`` (V), ``I`` (A) and the MFCMU quantities
+  of the IMP model ``Cp``, ``Cs`` (F), ``G`` (S), ``Rs``, ``Z`` (Ohm), ``D`` (1), ``theta`` (rad). With a status
+  column it is measured; a ``V``/``I`` column without one is the programmed source value; MFCMU quantities are always
+  measured. ``Cp`` also holds a QSCV run's quasi-static capacitance (kind ``smu_qscv``: ``dc_v`` the step voltage,
+  ``<role>_I`` the leakage, no ``freq_hz``); WGFMU points use ``V``/``I`` like SMU points. Empty cells are missing
+  values; ``199.999E+99`` stays as read in measured columns, while a source value returned as that dummy (the steps
+  after an automatic abort) is an empty cell.
+- ``<role>_<qty>_status``: exactly one upper-case letter (``N`` normal, ``C``/``T`` compliance, ``V X F D G S U``
+  invalid, any other letter untrusted); WGFMU flags map to ``V`` (range overflow) and ``X`` (error).
+- ``trust`` (required): ``ok``, ``limited`` or ``untrusted``, the worst level of the row's measured values under the
+  recipe's trust policy (``with_trust``), for readers and filters; analysis recomputes it with its own policy.
+- Optional context (programmed or time-base values, never measured): ``t_s`` s since the run's time origin (finite,
+  >= 0, or empty); ``cycle`` 0-based index (integer >= 0, every row); ``segment`` ``fwd``/``rev`` of a double sweep
+  (every row); ``phase`` one of ``stress read program erase recovery correction`` (every row); ``event`` the WGFMU
+  measure event; ``range`` (one channel) or ``<role>_range`` range labels (letters, digits, ``_ . + -``, at most 32
+  characters, or empty); ``freq_hz`` (> 0 or empty), ``ac_vrms`` (>= 0 or empty), ``dc_v`` (finite or empty).
 
-- ``step`` (required): 0-based point index in acquisition order; integers, strictly increasing.
-- ``<role>_<qty>``: a value of recipe role ``<role>`` (lower-case identifier, may contain ``_``). ``<qty>`` and unit:
-  ``V`` (V), ``I`` (A); MFCMU quantities by the IMP model ``Cp`` (F), ``G`` (S), ``Cs`` (F), ``Rs`` (Ohm), ``D`` (1),
-  ``Z`` (Ohm), ``theta`` (rad). With a status column it is a measured value; a ``V``/``I`` column without one is the
-  programmed source value (e.g. ``gate_V`` of a swept gate whose voltage is not measured); MFCMU quantities are
-  always measured. ``Cp`` also holds the SMU's quasi-static capacitance of a QSCV run (kind ``smu_qscv``, WP8.5:
-  ``dc_v`` the step voltage, ``<role>_I`` the leakage current, no ``freq_hz``). WGFMU points use
-  ``<role>_V``/``<role>_I`` like SMU points. Empty cells are missing values; the invalid-data value ``199.999E+99`` is
-  kept as read in measured columns, while a source value the instrument returned as that dummy (the steps after an
-  automatic abort) is an empty cell.
-- ``<role>_<qty>_status``: the single-letter status of that value (``N`` normal, ``C``/``T`` compliance,
-  ``V X F D G S U`` invalid; any other letter is untrusted), exactly one upper-case letter. WGFMU flags map to
-  letters (range overflow ``V``, error ``X``).
-- ``trust`` (required): ``ok``, ``limited`` or ``untrusted``: the worst level over the row's measured values under
-  the recipe's trust policy (``with_trust``). Analysis recomputes trust from the status letters with the policy it
-  is given; the column is for readers and quick filters.
-- Optional context columns (programmed or time-base values; never measured values):
-  ``t_s`` time in seconds since the run's time origin (finite, >= 0, or empty); ``cycle`` 0-based cycle index
-  (integer >= 0 in every row); ``segment`` sweep branch ``fwd``/``rev`` of a double sweep (every row); ``phase`` one
-  of ``stress read program erase recovery correction`` (every row); ``event`` WGFMU measure-event name and
-  ``range`` / ``<role>_range`` measurement-range label (``range`` when one channel's range is recorded,
-  ``<role>_range`` per role; tokens of letters, digits, ``_ . + -``, at most 32 characters, or empty);
-  ``freq_hz`` MFCMU frequency (> 0 or empty), ``ac_vrms`` AC level (>= 0 or empty), ``dc_v`` DC bias (finite or
-  empty).
+Canonical order (``validate_table``): ``step``, ``t_s``, ``cycle``, ``segment``, ``phase``, ``event``, ``freq_hz``,
+``ac_vrms``, ``dc_v``, ``range``, the ``<role>_range`` columns, each value column (input order) followed by its status
+column, ``trust``. No other columns are allowed; a table needs at least one value column.
 
-Canonical column order (``validate_table``): ``step``, ``t_s``, ``cycle``, ``segment``, ``phase``, ``event``,
-``freq_hz``, ``ac_vrms``, ``dc_v``, ``range``, the ``<role>_range`` columns, each value column (input order) followed
-by its status column, ``trust``. No other columns are allowed, and a table needs at least one value column. A v1
-table (``step``, ``segment``, ``V``/``I`` values, ``trust``) keeps its v1 bytes.
+**CSV files** (``data.csv``, ``preview.csv``, ``partial.csv``): UTF-8 without BOM, ``\\n`` line ends (``newline=""``),
+one header row, floats in Python's shortest round-trip form. **data.npz** (``numpy.savez`` uncompressed: floats
+compress poorly and 4 M points load in well under a second; read with ``read_table``, no pickle): ``schema`` = JSON
+``{"format": "b1500-run-table", "version": 1, "rows": n, "columns": [...]}`` (canonical order); ``col.<name>`` = the
+values (``int64`` for ``step``/``cycle``, ``float64`` for numbers, unsigned integer codes for text columns);
+``lev.<name>`` = the levels of a text column.
 
-**CSV files** (``data.csv``, ``preview.csv``, ``partial.csv``): UTF-8 without BOM, ``\\n`` line ends, written with
-``newline=""``, one header row, floats in Python's shortest round-trip form.
-
-**Writes are atomic** (``fsio.atomic_write``: a temporary file, then a replace): ``data.csv``, ``preview.csv`` and
-``data.npz`` exist complete or not at all, so a write that fails half way (a full disk, an I/O error, a kill) never
-leaves a truncated table that a later finalize would hash. ``partial.csv`` is appended chunk by chunk instead
-(``archive/runfiles.py``). Reads open the files through ``fsio`` (``open_read``, ``read_text``): on Windows an open
-that meets the writer publishing the file (a ``get_run`` of a run that is finishing) is retried.
-
-**data.npz** (``numpy.savez``, uncompressed: a 4 M-point table loads in well under a second; floats compress poorly):
-``schema`` = JSON text ``{"format": "b1500-run-table", "version": 1, "rows": n, "columns": [...]}`` (canonical
-order); ``col.<name>`` = the column's values (``int64`` for ``step``/``cycle``, ``float64`` for numbers, an unsigned
-integer code array for text columns); ``lev.<name>`` = the levels of a text column (``codes`` index them). Read it
-with ``read_table`` (no pickle).
+**Writes are atomic** (``fsio.atomic_write``): ``data.csv``, ``preview.csv`` and ``data.npz`` exist complete or not at
+all, so a failed write never leaves a truncated table for a later finalize to hash; ``partial.csv`` is appended chunk
+by chunk (``archive/runfiles.py``). Reads go through ``fsio`` (``open_read``, ``read_text``), which on Windows retries
+an open that meets the writer publishing the file.
 """
 
 from __future__ import annotations
@@ -398,7 +383,7 @@ def read_csv_table(path: Path) -> pd.DataFrame:
 
 
 def write_npz_table(table: pd.DataFrame, path: Path) -> Path:
-    """Validate ``table`` and write it as ``data.npz`` (module docstring) at ``path`` (atomically)."""
+    """Validate ``table`` and write it as ``data.npz`` at ``path`` (atomically)."""
     return _write_npz(validate_table(table), path)
 
 
@@ -607,10 +592,8 @@ class RunData:
         return f"RunData(run_id={self.run_id!r}, points={len(self.table)}, columns={list(self.table.columns)})"
 
     def subset(self, rows: pd.DataFrame) -> RunData:
-        """This run restricted to ``rows``, a selection of rows of ``self.table`` in table order (index renumbered).
-        Not validated again: rows of a validated table keep its columns, types and increasing ``step``, so
-        ``validate_table`` would return the same table (per-read analyses of a long stress run validated every read
-        again).
+        """This run restricted to ``rows``, a selection of rows of ``self.table`` in table order (index renumbered),
+        not validated again: rows of a validated table keep its columns, types and increasing ``step``.
 
         Raises:
             ValueError: If ``rows`` does not have exactly the columns of ``self.table``.

@@ -1,34 +1,12 @@
-"""MOSFET threshold families (blueprint v2 2.10 ``dibl``; WP7.2): transfer curves (Id-Vg) at several drain biases
-(DIBL) or body biases (body effect), as recorded by kind ``smu_stepped`` (``mosfet.idvg_family``,
-``mosfet.body_effect``).
+"""MOSFET threshold families: transfer curves (Id-Vg) at several drain biases (``dibl``) or body biases
+(``body_effect``), as recorded by kind ``smu_stepped`` (``mosfet.idvg_family``, ``mosfet.body_effect``).
 
-Definitions (the single source of knowledge file ``06-analysis-extraction.md`` of skill ``b1500-test``; change both
-together; trust, refusal and the constant-current criterion as in ``mosfet.py``):
-
-- **Curves**: the rows grouped by the step column (default: the one varying source voltage column other than
-  ``x``, e.g. ``drain_V`` or ``bulk_V``; with a single curve the one other source voltage column), in acquisition
-  order; per curve the constant-current Vth of ``mosfet.py``
-  (``i_crit_a`` x ``w_over_l``, default 100 nA: the ``mosfet.py`` convention, set it per device; interpolated in
-  log10|Id|).
-- **DIBL** (``dibl``, mV/V; the step is the drain bias): ``s·(Vth(Vd_lo) - Vth(Vd_hi)) / (|Vd_hi| - |Vd_lo|)``
-  between the curves of the lowest and the highest |Vd| (s = +1 for n-type, -1 for p-type curves, so a barrier
-  lowering is positive for both), plus ``vth_lin``/``vth_sat`` (V), the Vth of those two curves; ``fit`` adds every
-  curve's Vth and, with three or more curves, the least-squares slope ``slope_mv_per_v``. The weak-inversion current
-  carries the drain factor ``1 - exp(-|Vd|/U_T)`` (it raises Vth by ``-n U_T ln(1 - exp(-|Vd|/U_T))``: about 0.7 mV
-  at Vd = 0.1 V and 5 mV at 50 mV for n ≈ 1.3 at 300 K) and channel-length modulation; this standard two-point
-  definition counts both as DIBL, so a linear curve at Vd >= 0.1 V keeps them below a few mV/V.
-- **Body effect** (``body_effect``, V/V; the step is the bulk bias): the least-squares slope dVth/dVsb over the
-  curves, Vsb = V_source - V_bulk (``source_v``; default 0 V, the source on the GNDU; a constant ``source_V``
-  column is used when the run has one), positive for an n- or p-channel device under reverse body bias, plus
-  ``vth_vsb0`` (V), the fitted Vth at Vsb = 0; ``fit`` adds every curve's Vth, the Vsb range and r2 (r2 < 0.99 with
-  three or more curves: a warning that the square-root law bends over the range).
-- **Refusal**: a curve with untrusted rows, a current that is no signal above its noise or that rises less than two
-  decades above its noise floor (the transfer gate of ``mosfet.py``) has no Vth (refused, unless ``force``); a
-  curve without a crossing has none either (failed). Such curves are left out with a warning; each method needs two
-  curves with a Vth (two different |Vd| for DIBL), and a DIBL end curve without one refuses or fails the result.
-
-Both methods default to ``x="gate_V"``, ``y="drain_I"`` and analyse one sweep segment (``segment``, default ``fwd``)
-of every curve; the curves are grouped by the step column in acquisition order (``table.groupby(step, sort=False)``).
+Definitions: knowledge 06 §DIBL and body effect (the weak-inversion drain factor at small Vd: knowledge 01). Both
+default to ``x="gate_V"``, ``y="drain_I"`` and one ``segment`` (default ``fwd``) of every curve; the curves are the
+rows grouped by the step column in acquisition order, each with the constant-current Vth of ``mosfet.py``. A curve
+that the transfer gate refuses or that has no crossing is left out with a warning; each method needs two curves with
+a Vth (two different |Vd| for DIBL). Vsb = V_source - V_bulk takes a constant ``source_V`` column when the run has
+one, else ``source_v`` (default 0 V).
 """
 
 from __future__ import annotations
@@ -161,7 +139,7 @@ def dibl(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Drain-induced barrier lowering of a transfer family (module docstring): ``dibl`` (mV/V), ``vth_lin`` and
+    """Drain-induced barrier lowering of a transfer family: ``dibl`` (mV/V), ``vth_lin`` and
     ``vth_sat`` (V) of the lowest- and highest-|Vd| curves; a refused or failed end curve makes all three non-ok."""
     policy = trust_policy(criteria)
     require_iv(d, x, y, "dibl")
@@ -219,8 +197,8 @@ def body_effect(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Body-effect coefficient of a transfer family over body biases (module docstring): ``body_effect`` = dVth/dVsb
-    (V/V, least squares over the curves) and ``vth_vsb0`` (V), the fitted Vth at Vsb = 0."""
+    """Body-effect coefficient of a transfer family over body biases: ``body_effect`` = dVth/dVsb (V/V, least
+    squares over the curves) and ``vth_vsb0`` (V), the fitted Vth at Vsb = 0."""
     policy = trust_policy(criteria)
     require_iv(d, x, y, "body_effect")
     rows = d.rows(segment)

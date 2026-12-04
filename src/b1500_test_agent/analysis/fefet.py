@@ -1,25 +1,7 @@
-"""FeFET memory window from a double gate sweep (blueprint 2.8 ``memory_window``; card ``fefet-dual-sweep-mw``).
+"""FeFET memory window from a double gate sweep (``memory_window``; card ``fefet-dual-sweep-mw``).
 
-Definition (the source of knowledge file ``06-analysis-extraction.md``; change both together): the threshold voltage
-of each branch of a double sweep is extracted with one of the transfer-curve methods of ``mosfet.py``
-(``vth_method``: ``vth_constant_current`` (default, I_crit = ``i_crit_a`` x ``w_over_l``), ``vth_linear_extrapolation``
-or ``vth_max_gm``) on segment ``fwd`` (the first branch in acquisition order, start → stop) and ``rev`` (stop →
-start), and
-
-    MW = Vth_fwd - Vth_rev
-
-which is positive for the counter-clockwise ferroelectric loop of a FeFET swept upwards first (the positive excursion
-leaves polarization charge at the channel that lowers Vth for the way down), for n- and p-channel devices alike: the
-sign follows the sweep direction, not the channel type. A negative MW gets a warning (a downward-first sweep, or
-charge trapping dominating). Any method offset (e.g.
-(n - 1)·Vd/2 of linear extrapolation, or I_crit below the model threshold current) is the same on both branches and
-cancels in MW. Per branch, Ion and Ioff come from ``ion_ioff`` (``v_on``/``v_off``, default the sweep ends).
-
-Results: ``memory_window`` (V), ``vth_fwd``, ``vth_rev`` (V), ``ion_fwd``, ``ioff_fwd``, ``ion_rev``, ``ioff_rev``
-(A; the on/off ratio of each branch in the Ion result's ``fit``); the branch results carry a short record (branch
-method and segment), the call's options are in the ``memory_window`` result's record. Trust and refusal as every
-method (``mosfet.py`` docstring), per branch: when a branch's Vth is refused or fails, the call returns ``vth_fwd``,
-``vth_rev`` (with their outcomes) and a non-ok ``memory_window``.
+Definition: knowledge 06 §Memory window (the sign: knowledge 04). Each branch's Vth comes from one ``mosfet.py``
+method (``vth_method``) and its Ion/Ioff from ``ion_ioff``; trust and refusal apply per branch.
 """
 
 from __future__ import annotations
@@ -77,8 +59,7 @@ def memory_window(
     smooth: Smooth = 5,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Memory window MW = Vth_fwd - Vth_rev of a double sweep with per-branch Vth, Ion and Ioff (module
-    docstring)."""
+    """Memory window MW = Vth_fwd - Vth_rev of a double sweep with per-branch Vth, Ion and Ioff."""
     policy = trust_policy(criteria)
     if not d.has_segments or set(d.segments()) != set(SEGMENTS):
         raise InvalidInputError(f"memory_window needs a double sweep (segment column with fwd and rev); run "

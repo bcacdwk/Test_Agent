@@ -1,23 +1,9 @@
-"""Leakage at a bias against a limit (blueprint 2.8 ``leakage_at``; cards ``gate-leakage`` and ``diode-iv``).
+"""Leakage at a bias against a limit (``leakage_at``; cards ``gate-leakage`` and ``diode-iv``).
 
-Definition (the source of knowledge file ``06-analysis-extraction.md``; change both together): the **leakage**
-|I(v)| of the measured current ``y`` at the forced voltage ``x`` = ``v`` (defaults: the swept source voltage and the
-measured current of the same role, e.g. ``gate_V``/``gate_I``), linearly interpolated between the bracketing
-trusted points, compared with ``limit_a``: ``classification`` ``pass`` when |I(v)| ≤ limit, else ``fail``.
-``v`` and ``limit_a`` default to the run plan's resolved parameters named ``v_param`` (default ``v_op``, volts) and
-``limit_param`` (default ``leak_limit_a``, amperes); without a limit no classification is made.
-
-- **Compliance stop**: when ``y`` reached its compliance (status ``C``) at a voltage between 0 and ``v`` (inclusive),
-  the leakage at ``v`` is at least the compliance current (leakage grows with |V|): the result is that lower bound
-  (``bound="lower"``) and ``fail`` when the limit is at most that current (a limit above the compliance cannot be
-  decided → ``failed``: raise the compliance within the card's limits). The dummy rows after the automatic abort
-  count as ``aborted`` (no data); a compliance stop beyond ``v`` leaves the value at ``v`` exact.
-- **Noise floor**: when log10|I| is rough around ``v`` (``common.floor_limit``) the current is below the detection
-  limit; the result is the upper bound of 3 noise standard deviations (``bound="upper"``), ``pass`` when that bound
-  is within the limit. A noise-dominated leakage is a measurement result, not a refusal.
-
-Trust otherwise as every method (``mosfet.py`` docstring): any other untrusted point refuses the call unless
-``force``.
+Definition: knowledge 06 §Leakage at bias. A compliance stop between 0 V and ``v`` gives a lower bound (leakage grows
+with |V|) and a current at the noise floor (``common.floor_limit``) an upper bound: both are measurement results, not
+refusals; the dummy rows after the abort count as ``aborted``. Any other untrusted point refuses the call unless
+``force`` (``common.py``).
 """
 
 from __future__ import annotations
@@ -76,8 +62,8 @@ def leakage_at(
     y: str | None = None,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """|I| at bias ``v`` against ``limit_a`` (module docstring). One ``ExtractionResult`` (``quantity="leakage"``,
-    unit A, ``classification`` pass/fail when a limit is known)."""
+    """|I| at bias ``v`` against ``limit_a``: one ``leakage`` result (A; ``classification`` pass/fail when a limit
+    is known)."""
     policy = trust_policy(criteria)
     x, y = sweep_columns(d, x, y, "leakage_at")
     v_source = "argument"

@@ -1,26 +1,12 @@
-"""Data-quality classification of a run (blueprint 2.8 ``assess_quality``; rules R-QUAL-*).
+"""Data-quality classification of a run (``assess_quality``; rules R-QUAL-*): status counts, row trust, noise and
+the verdict.
 
-Status letters decide trust (``TrustPolicy``): ``N`` ok; ``C``/``T`` limited (excluded from fits); ``V X F D G S U``
-and unknown letters untrusted (extraction refused unless forced). The verdict is the worst row level, with two
-refinements:
-
-- **Compliance stop**: the rows after the first compliance row (``C``/``T`` on any measured column) whose measured
-  values are all ``V`` are the dummy data (``199.999E+99``) of the automatic abort (``WM 2``): they are counted as
-  ``aborted`` (no data), not as untrusted, and make the verdict ``limited`` ("compliance stop").
-- **Analysed response at the noise floor**: ``primary`` names the measured columns the run's analyses read as their
-  response (``registry.primary_columns``: the response columns of the methods that refuse a noise-dominated
-  response); when one of them is noise-dominated or its noise is not estimable, the verdict is at least ``limited``.
-
-Noise: ``noise_sigma`` is a robust white-noise estimate from second differences in acquisition order,
-``sigma = 1.4826 * median(|y[i+1] - 2 y[i] + y[i-1]|) / sqrt(6)`` (a smooth curve has near-zero second differences,
-white noise of standard deviation sigma gives second differences of standard deviation sqrt(6) sigma). The
-signal-to-noise ratio is the value range over that sigma; below ``MIN_SNR`` a column is at its noise floor. With
-fewer than ``MIN_NOISE_POINTS`` points the estimate is not made (curvature would dominate it). On a curve that is not
-constant the noise is **not estimable** when the estimate is zero (more than half of the second differences are
-exactly zero) or the curve takes fewer than ``MIN_LEVELS`` distinct values: measured readings are then quantized
-coarser than their noise (a fixed range far above the signal reads exact zeros and single-digit flickers), so a zero
-estimate means "no information", never "noise-free". ``signal_to_noise`` returns 0 for such a curve, so every
-noise gate refuses it like a noise-dominated one (``noise_problem`` says which of the two).
+Definitions: knowledge 06 §Run table and trust classes and §Quality gate and noise. The verdict is the worst row
+level, except that the dummy rows after a compliance stop (all ``V`` after the first ``C``/``T`` row, ``WM 2``)
+count as ``aborted`` and make it ``limited``, and a ``primary`` response column (``registry.primary_columns``) at
+its noise floor or with a noise that is not estimable makes it at least ``limited``. ``noise_sigma``: white noise of
+standard deviation sigma gives second differences of standard deviation sqrt(6) sigma, a smooth curve nearly none.
+``signal_to_noise`` is 0 when the noise is not estimable, so every noise gate refuses such a curve.
 """
 
 from __future__ import annotations
@@ -78,8 +64,8 @@ def _finite(values: np.ndarray) -> np.ndarray:
 
 
 def not_estimable(values: np.ndarray, sigma: float | None) -> str | None:
-    """Why the noise of the varying curve ``values`` cannot be estimated (module docstring), else ``None``; also
-    ``None`` for a constant curve or one with fewer than ``MIN_NOISE_POINTS`` finite points (nothing to judge)."""
+    """Why the noise of the varying curve ``values`` cannot be estimated (a zero estimate, or fewer than
+    ``MIN_LEVELS`` distinct readings), else ``None``; also ``None`` for a constant curve or too few points."""
     finite = _finite(values)
     if finite.size < MIN_NOISE_POINTS or float(np.ptp(finite)) == 0.0:
         return None
@@ -156,11 +142,9 @@ _MEANING = {"limited": "limited, excluded from fits", "untrusted": "untrusted, e
 @validate_call(config=_CALL_CONFIG)
 def assess_quality(d: RunData, criteria: TrustPolicy | None = None, *,
                    primary: Sequence[str] = ()) -> QualityReport:
-    """Classify every point of ``d`` under ``criteria`` (a recipe's ``QualityCriteria`` or any ``TrustPolicy``;
-    default ``TrustPolicy()``, the recipe default classes): status counts overall and per measured column, row
-    trust fractions (the dummy rows of a compliance stop count as ``limited`` and in ``aborted``), noise and SNR per
-    measured column, verdict = worst row level (no points → ``untrusted``), at least ``limited`` when a ``primary``
-    column (the analysed response) is at its noise floor (module docstring)."""
+    """Classify every point of ``d`` under ``criteria`` (default ``TrustPolicy()``): status counts overall and per
+    measured column, row trust fractions, noise and SNR per measured column and the verdict (no points →
+    ``untrusted``)."""
     policy = criteria if criteria is not None else TrustPolicy()
     table = d.table
     measured = d.measured_columns

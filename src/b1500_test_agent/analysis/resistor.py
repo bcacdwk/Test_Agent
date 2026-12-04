@@ -1,49 +1,11 @@
-"""Two-terminal resistance and contact classification (blueprint 2.8 ``resistance``; card ``contact-resistor-check``)
-and the four-wire resistance (blueprint v2 2.10 ``kelvin_resistance``; card ``smu-spot-kelvin``).
+"""Two-terminal resistance with contact classification (``resistance``; card ``contact-resistor-check``) and the
+four-wire resistance (``kelvin_resistance``; card ``smu-spot-kelvin``).
 
-Definition (the source of knowledge file ``06-analysis-extraction.md``; change both together): a straight-line
-least-squares fit I = G·V + I0 of the measured current ``y`` against the forced voltage ``x`` (defaults: the source
-voltage column that varies most and the measured current of the same role, e.g. ``a_V``/``a_I``) over the trusted
-points of ``segment`` gives **R = 1/G** (``resistance``, Ohm), the **linearity** r2 of the fit (``linearity_r2``)
-and the **offset current** I0 at 0 V (``offset_current``, A; ``fit["v_offset"]`` = -I0/G). Classification
-(``classification`` of the ``resistance`` result) against two fixed thresholds, options of this method (defaults
-``r_short_ohm`` 100 Ohm and ``r_open_ohm`` 1 GOhm, also the ``basic.contact_resistor`` analysis defaults), never the
-DUT profile's expected value: compare R with that value yourself. With the recipe's ±0.1 V and 1 mA compliance any
-structure below 100 Ohm (a metal line, two probes on one pad) reaches the compliance and always reads ``short``:
-
-- ``short``: the forced terminal reached its compliance (status ``C`` on ``y``): R ≤ |V|/|I| at the first compliance
-  point, reported as that upper bound (``bound="upper"``) and nothing is fitted (the sweep was aborted there), when
-  that bound is at most ``r_short_ohm``; or a fitted R ≤ ``r_short_ohm``. A compliance stop with a bound above
-  ``r_short_ohm`` cannot be classified → ``failed`` (raise the compliance or lower |V| within the card's limits).
-- ``open``: the current is noise-dominated (range < ``MIN_SNR`` x noise; the probe measures only the noise floor) →
-  R ≥ ΔV / (``MIN_SNR`` x noise), reported as that lower bound (``bound="lower"``); or, when no noise estimate can be
-  made (fewer than ``quality.MIN_NOISE_POINTS`` points, or readings quantized so that the noise is not estimable),
-  the fitted conductance is not resolved: |G| ≤ ``MIN_SNR`` x its standard error (from the fit residual, n - 2
-  degrees of freedom) → R ≥ 1 / (``MIN_SNR`` x standard error), the same lower bound; or a fitted R ≥
-  ``r_open_ohm``. Readings that do not change at all over the sweep resolve no conductance → ``failed`` (open, or a
-  range far above the current).
-- ``in_range``: otherwise.
-
-Trust: as every method (``mosfet.py`` docstring), except that the dummy rows after a compliance abort count as
-``aborted`` (they carry no data), the compliance point itself is the evidence for ``short`` and a noise-dominated
-current is the evidence for ``open`` (not a refusal). Any other untrusted point refuses the call unless ``force``.
-A non-positive fitted conductance with a clean signal (resolved above its noise or its standard error) →
-``failed`` (not a resistor: check the wiring).
-
-**Four-wire resistance** (``kelvin_resistance``; force current, sense voltage, ``resistor.kelvin_4w``; the source
-of knowledge file ``03-probe-station-wiring.md`` section "Four-wire resistance", change both together): a
-straight-line least-squares fit V = R·I + V0 of the sensed voltage ``y`` against the forced current ``x``
-(defaults: the source current column that varies most, e.g. ``a_I``, and the measured voltage of the same role,
-``a_V``) over the trusted points gives **R** (``resistance``, Ohm), the **offset voltage** V0 (``offset_voltage``,
-V: thermoelectric and amplifier offsets, which a current reversal ±I cancels from R) and the linearity r2
-(``linearity_r2``); ``fit`` holds the residual standard deviation ``residual_v`` and the points per current. It
-needs at least two distinct currents (the recipe default reverses each current). Classification: ``open`` when a
-point reached the voltage compliance (status ``C`` on ``y``: the current could not be delivered) → R ≥ |V|/|I| at
-the first such point, reported as that lower bound (``bound="lower"``; nothing is fitted); otherwise ``in_range``, or
-``short`` when the sensed voltage span is noise-dominated (below ``MIN_SNR`` x the residual) → R ≤ ``MIN_SNR`` x
-residual / current span (``bound="upper"``). A non-positive R with a clean signal → ``failed`` (sense lines swapped
-or not landed). Four-wire sensing removes the leads and contacts from R only when Sense is landed at the pads: a
-two-wire landing reads the leads too (the card's check).
+Definitions: knowledge 06 §Resistance fit and 03 §Four-wire resistance (how to read a contact check: 03 §Contact
+checks). ``r_short_ohm``/``r_open_ohm`` are method thresholds, never the DUT profile's expected value: compare R with
+that value yourself. Trust as ``common.py``, except that a compliance point is the evidence for ``short``
+(``kelvin_resistance``: ``open``), a noise-dominated signal the evidence for ``open`` (``short``), and the dummy rows
+after a compliance abort count as ``aborted``; any other untrusted point refuses the call unless ``force``.
 """
 
 from __future__ import annotations
@@ -92,9 +54,8 @@ def resistance(
     y: str | None = None,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Resistance, linearity and offset of an I-V line with an open/short/in_range classification (module
-    docstring). Returns ``resistance`` (+ ``linearity_r2`` and ``offset_current`` when fitted); one non-ok
-    ``resistance`` result on refusal or failure."""
+    """Resistance, linearity and offset of an I-V line with an open/short/in_range classification: ``resistance``
+    (+ ``linearity_r2`` and ``offset_current`` when fitted); one non-ok ``resistance`` result on refusal or failure."""
     policy = trust_policy(criteria)
     x, y = sweep_columns(d, x, y, "resistance")
     r = analysed_rows(d, x, y, policy, segment=segment, abort_aware=True)
@@ -216,9 +177,9 @@ def kelvin_resistance(
     y: str | None = None,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Four-wire resistance R, offset voltage and linearity of a force-current / sense-voltage measurement with an
-    open/short/in_range classification (module docstring). Returns ``resistance`` (+ ``offset_voltage`` and
-    ``linearity_r2`` when fitted); one non-ok ``resistance`` result on refusal or failure."""
+    """Four-wire R of a force-current / sense-voltage measurement with an open/short/in_range classification:
+    ``resistance`` (+ ``offset_voltage``, ``linearity_r2`` when fitted; ``fit`` adds ``residual_v`` and the points
+    per current); one non-ok ``resistance`` result on refusal or failure."""
     policy = trust_policy(criteria)
     x, y = kelvin_columns(d, x, y)
     r = analysed_rows(d, x, y, policy, segment=None)

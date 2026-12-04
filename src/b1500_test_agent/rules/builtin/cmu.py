@@ -1,11 +1,5 @@
-"""Built-in rules of the MFCMU family (blueprint v2 2.8 rows R-CMU-01 and R-CORR-01, in table order).
-
-R-CMU-01 checks the AC envelope of every MFCMU source role (``cmu_high``) against the module (``CMU_SPEC``), the DUT
-terminals' ``ac`` envelopes, the hard |V| limit and the ``policy.cmu`` soft bands. R-CORR-01 checks the correction
-records of the server-written store (``RuleContext.corrections``, filled through ``rules.correction_records`` from a
-``CorrectionRecordSource`` such as ``archive/corrections.py: records_for``) at validation and the live correction
-state (``LiveState.cmu_corrections``: ``CORRST?`` per function, phase compensation) before execution.
-"""
+"""Built-in rules R-CMU-01 and R-CORR-01 (table order): the MFCMU's AC envelope and its correction records (the
+server-written store at validation, the live correction state before execution)."""
 
 from __future__ import annotations
 
@@ -30,7 +24,7 @@ CORRECTION_KINDS_EXEMPT = frozenset({"cmu_correction"})
 """Kinds that measure the corrections themselves and therefore need none."""
 
 CORRECTION_CARD = "cmu/cmu-correction"
-"""The card (skill ``b1500-test``) every R-CORR-01 block points at (blueprint v2 0 #11: block, next step = card)."""
+"""The card (skill ``b1500-test``) every R-CORR-01 block points at as its next step."""
 
 CORRECTION_RECIPES: dict[str, str] = {
     "phase": "cmu.phase_compensation", "open": "cmu.correction_open", "short": "cmu.correction_short",
@@ -53,6 +47,7 @@ def correction_next_steps(findings: Iterable[RuleFinding], *, renew: bool = Fals
 
 def _next(kind: str) -> str:
     return f"next: {CORRECTION_RECIPES.get(kind, 'the correction recipes')} (card {CORRECTION_CARD})"
+
 
 # -- R-CMU-01 --------------------------------------------------------------------------------------------------------
 
@@ -156,16 +151,13 @@ def _frequencies(ctx: RuleContext) -> list[float]:
 
 @rule("R-CORR-01", {"plan", "pre_execute"})
 def cmu_correction(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """Capacitance (MFCMU) plans need, for every MFCMU they use, a correction record of each kind in
-    ``policy.corrections.require`` that covers every plan frequency, is at most ``max_age_h`` old at validation and
-    was measured with this station profile and pin map (records: ``RuleContext.corrections``, i.e. the correction
-    store); the age of the oldest record in use is recorded (info, shown in the summary as ``corr <age>``). Before
-    execution every record in use must still be at most ``max_age_h`` old at the time of the run (``RuleEnv.now``: a
-    plan may run up to ``plans.ttl_h`` after its validation), and (also at validation when a snapshot carries them)
-    the live state must still hold them: ``CORRST?`` on for every required open/short/load correction, phase
-    compensation in effect, the same ``*IDN?`` as the records (a ``*RST``, a device clear or a power cycle loses
-    corrections). Correction recipes themselves are exempt. Every block names the recipe that renews the correction
-    and the card ``cmu/cmu-correction`` (the next step; WP8.2)."""
+    """Every MFCMU a plan uses needs a correction record of each kind in ``policy.corrections.require`` that covers
+    every plan frequency, is at most ``max_age_h`` old at validation and was measured with this station profile and
+    pin map; the oldest record's age is recorded (info, the summary's ``corr <age>``). Before execution every record
+    in use is still at most ``max_age_h`` old (``RuleEnv.now``), and (also at validation when a snapshot carries
+    them) the live state still holds them: ``CORRST?`` on for each required open/short/load, phase compensation in
+    effect, the records' ``*IDN?``. Correction recipes are exempt. Every block names the recipe that renews the
+    correction and the card ``cmu/cmu-correction``."""
     if not _uses_cmu(ctx) or ctx.recipe.kind in CORRECTION_KINDS_EXEMPT:
         return
     aliases = _aliases(ctx)

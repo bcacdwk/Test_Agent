@@ -1,14 +1,6 @@
-"""The ``OutputGuard`` holds every command to the 42 V / 100 mA code ceiling whatever the envelope says
-(``driver/guard.py``, module docstring "Code ceiling"; ``models.policy.HARD_CEILING_V``/``HARD_CEILING_A``).
-
-R-LIM-02 blocks every plan envelope above the ceiling at validation and again at run start, so in production the
-envelope is always the tighter bound. This is the defence in depth below it: should a kind, config or envelope bug
-hand the guard a wider envelope, the limit per command is still ``min(envelope, ceiling)`` for the quantities R-LIM-02
-bounds (|V|: an SMU's forced voltage or voltage compliance, a pulse's open-load level at the DUT, an MFCMU DC bias,
-every WGFMU level; |I|: an SMU's compliance or forced current). A value the envelope refuses keeps the envelope's
-reason; a value only the ceiling refuses is ``ceiling_exceeded``; at the ceiling itself is allowed, as R-LIM-02
-allows it. Nothing refused reaches the instrument, and the transaction audits and cleans up as for any violation.
-"""
+"""``OutputGuard`` (``driver/guard.py``) holds every command to the 42 V / 100 mA code ceiling whatever the
+envelope says: the limit is ``min(envelope, ceiling)`` for the quantities R-LIM-02 bounds, a value only the ceiling
+refuses is ``ceiling_exceeded``, the ceiling itself is allowed, and nothing refused reaches the instrument."""
 
 from __future__ import annotations
 
@@ -46,10 +38,10 @@ def refusal(check: Check, guard: OutputGuard | None = None) -> EnvelopeViolation
     return caught.value
 
 
-# -- The repro -------------------------------------------------------------------------------------------------------
+# -- A hand-made wide envelope ---------------------------------------------------------------------------------------
 
 
-def test_r6_the_guard_refuses_100_v_and_half_an_amp_on_a_hand_made_envelope() -> None:
+def test_the_guard_refuses_100_v_and_half_an_amp_on_a_hand_made_envelope() -> None:
     guard = OutputGuard(CompiledEnvelope(channels={4: ChannelEnvelope(role="gate", max_abs_v=100.0, max_abs_i=0.5)}))
     volts = refusal(lambda g: g.check(4, "V", 100.0, 0.5), guard)
     assert (volts.reason, volts.limit, volts.channel, volts.level, volts.compliance) == (

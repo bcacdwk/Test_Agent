@@ -1,5 +1,5 @@
 """Shared constants and helpers of the service facade: response budget, token estimate, argument digest, error-code
-to status mapping and small formatting helpers (blueprint 5.1)."""
+to status mapping and small formatting helpers."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ TOOL_NAMES: Final[tuple[str, ...]] = (
     "station_status", "list_recipes", "validate_plan", "run_plan", "run_confirmed_plan",
     "list_runs", "get_run", "analyze_run", "annotate_run", "safe_shutdown",
 )  # fmt: skip
-"""The ten MCP tools of blueprint 5.1, in table order; ``B1500Service`` has one method per name."""
+"""The ten MCP tools; ``B1500Service`` has one method per name."""
 
 ENV_SESSION_TAG = "B1500_SESSION_TAG"
 RESPONSE_TOKEN_BUDGET: Final = 2000
@@ -57,11 +57,10 @@ def value_text(result: ExtractionResult) -> str:
 
 
 def approx_tokens(text: str) -> int:
-    """Conservative token estimate for budget checks, without a tokenizer download: one token per lower-case or
-    upper-case letter run (upper-case runs longer than two letters count one per two letters), per group of up to
-    three digits, per pair of ASCII punctuation characters and per space before a digit; non-ASCII text counts
-    1.25 tokens per character. For tool-result JSON it counts 3-30 % more than ``o200k_base`` (tests check it);
-    responses are trimmed to ``TRIM_TARGET`` by this estimate, 5 % below ``RESPONSE_TOKEN_BUDGET``."""
+    """Conservative token estimate without a tokenizer download: one token per letter run (upper-case runs longer
+    than two letters one per two letters), per group of up to three digits, per pair of ASCII punctuation characters
+    and per space before a digit; non-ASCII text 1.25 per character. For tool-result JSON it counts 3-30 % more than
+    ``o200k_base`` (tests check it)."""
     count = 0
     for match in _TOKEN_RE.finditer(text):
         piece = match.group()

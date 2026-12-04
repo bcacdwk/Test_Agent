@@ -1,12 +1,13 @@
-"""Built-in rules: configuration, fault latch, recipe status, parameters, pin map and inventory (blueprint 2.8 / v1
-4.2 table rows R-CFG-01, R-FAULT-01, R-REC-01, R-PARAM-01, R-PIN-01, R-PIN-02, R-INV-01, in table order)."""
+"""Built-in rules R-CFG-01, R-FAULT-01, R-REC-01, R-PARAM-01, R-PIN-01, R-PIN-02 and R-INV-01 (table order):
+configuration, fault latch, recipe status, parameters, pin map and inventory."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 
 from b1500_test_agent.config import CORE_ITEMS
-from b1500_test_agent.models.plan import BoundChannel, RuleFinding
+from b1500_test_agent.models.plan import BoundChannel
+from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
 from b1500_test_agent.models.recipe import CMU_SIDES, FUNCTION_INPUT, FUNCTION_MODULE_TYPES, RoleSpec, target_cmu_side
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.station import cmu_side, switch_target
@@ -20,18 +21,14 @@ from b1500_test_agent.rules.builtin.common import (
     scalar,
 )
 from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule, warn
-from b1500_test_agent.rules.tiers import HARD_CEILING_A, HARD_CEILING_V
 
 # -- R-CFG-01 --------------------------------------------------------------------------------------------------------
 
 
-@rule("R-CFG-01", {"plan", "pre_execute"})
+@rule("R-CFG-01", {"plan"})
 def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """The loaded config is valid for this backend and is the config the context was built from.
-
-    The loader already rejects invalid files with ``invalid_config`` (``config_findings`` turns that report into
-    R-CFG-01 findings); this re-checks the invariants that must hold for any bundle that reaches the engine.
-    """
+    """The loaded config is valid for this backend and is the config the context was built from (the loader refuses
+    invalid files first; this re-checks what must hold for any bundle that reaches the engine)."""
     cfg = env.config
     hard = cfg.policy.hard_limits
     for field, value, ceiling, symbol, unit in (
@@ -59,7 +56,7 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
                 )
         if cfg.paths.override_config_dir is not None:
             yield block(
-                "backend visa with B1500_CONFIG_DIR set (tests and the M3 runner only)",
+                "backend visa with B1500_CONFIG_DIR set (tests and the acceptance runner only)",
                 source=env.settings("backend"),
                 observed=cfg.paths.override_config_dir.as_posix(),
                 limit=None,
@@ -67,7 +64,7 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
         for override in cfg.paths.relocated_state():
             yield block(
                 f"backend visa with {override}: the state folder (fault latch, in-flight markers, instrument lock, "
-                "abort files) must be the clone's own (tests and the M3 runner only)",
+                "abort files) must be the clone's own (tests and the acceptance runner only)",
                 source=env.settings("backend"),
                 observed=override,
                 limit=None,
@@ -101,16 +98,10 @@ FAULT_NEXT_STEP = ("call safe_shutdown now (a latched fault or an interrupted tr
 """The first next step of a plan or run that R-FAULT-01 blocks."""
 
 
-def fault_next_steps(findings: Iterable[RuleFinding]) -> list[str]:
-    """``[FAULT_NEXT_STEP]`` when ``findings`` hold an R-FAULT-01 block, else ``[]`` (the caller then gives its usual
-    "explain and offer an alternative" step)."""
-    return [FAULT_NEXT_STEP] if any(f.rule_id == "R-FAULT-01" and f.severity == "block" for f in findings) else []
-
-
-@rule("R-FAULT-01", {"plan", "pre_execute"})
+@rule("R-FAULT-01", {"plan"})
 def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """No latched fault and no unrecovered in-flight marker of the plan's resource (``inflight-<resource
-    slug>.json``)."""
+    """No latched fault and no unrecovered in-flight marker of the plan's resource (plan phase only: under the lock
+    the transaction itself refuses a latched fault and recovers a marker before any I/O)."""
     if ctx.fault is not None:
         yield block(
             f"fault latched ({ctx.fault.reason}); every sourcing path refuses until a human clears it after a "
@@ -133,9 +124,8 @@ def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-REC-01", {"plan"})
 def recipe_status(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """Recipe status for the backend: a recipe whose kind has no code path on the backend blocks; ``hw_validated``
-    counts only with its reviewed hardware record (``ctx.hw_record`` valid: reviewed, passing, the current definition
-    digest), else it is treated as ``sim_validated`` with a warning naming the record; on visa
+    """Recipe status for the backend: a kind with no code path on the backend blocks; ``hw_validated`` counts only
+    with its valid reviewed hardware record, else it is ``sim_validated`` with a warning naming the record; on visa
     ``draft``/``sim_validated``/``generic.*`` need confirmation; on sim ``draft`` warns."""
     recipe, status = ctx.recipe, ctx.recipe.status
     if not ctx.runnable:
@@ -221,15 +211,13 @@ def params_match_spec(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-PIN-01", {"plan"})
 def pin_map_complete(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """The pin map exists (a disabled one, ``ConfigBundle.disabled``, blocks with the reason), maps every
-    non-optional role, uses existing channels once each with an allowed module type (``low_current`` needs an
-    HRSMU), and the plan binding and envelope agree with it. MFCMU roles use an MFCMU
-    side target (``7H`` for ``cmu_high``, ``7L`` for ``cmu_low``) and only they may; a role with ``bind: cmu_side``
-    (correction recipes) uses the pin map's terminal on its MFCMU side, whatever its name; a role with ``terminal``
-    (a second role on one pad, kind ``pulse_read``) uses the terminal it names. A terminal wired through a
-    switch (``SEL1.OUT1``) needs a declared, not absent switch that can connect the role's resource to that output, a
-    known channel on that input, and a plan that applies the route (``envelope.routes``); kinds that route no switch
-    therefore cannot use such a terminal. Presence on hardware, Kelvin paths and rest states are R-ROUTE-01."""
+    """The pin map exists (a disabled one blocks with the reason), maps every non-optional role, uses existing
+    channels once each with an allowed module type (``low_current`` needs an HRSMU), and the plan binding and
+    envelope agree with it. Only MFCMU roles use an MFCMU side target (``7H`` for ``cmu_high``, ``7L`` for
+    ``cmu_low``); a ``bind: cmu_side`` role uses the pin map's terminal on its MFCMU side, a role with ``terminal``
+    the terminal it names. A switch output target (``SEL1.OUT1``) needs a declared, not absent switch that can
+    connect the role's resource, a known channel on that input and a plan that applies the route. Presence on
+    hardware, Kelvin paths and rest states are R-ROUTE-01's."""
     recipe, plan = ctx.recipe, ctx.plan
     name = plan.binding.pin_map
     pin_map = ctx.pin_map
@@ -265,8 +253,8 @@ def _check_role(ctx: RuleContext, env: RuleEnv, role_name: str, spec: RoleSpec, 
                 seen: dict[tuple[int, str], str]) -> Iterator[Finding]:
     assert ctx.pin_map is not None
     pin_map, station, recipe = ctx.pin_map, ctx.station, ctx.recipe
-    terminal = spec.terminal or role_name  # a second role on one pad names its terminal (RoleSpec.terminal, WP9.4)
-    if spec.bind == "cmu_side":  # the terminal on the role's MFCMU side, whatever its name (WP8.2)
+    terminal = spec.terminal or role_name  # a second role on one pad names its terminal
+    if spec.bind == "cmu_side":  # the terminal on the role's MFCMU side, whatever its name
         side = CMU_SIDES[spec.function]
         terminal = spec.pin_terminal(role_name, pin_map.terminals, station) or ""
         if not terminal:
@@ -325,7 +313,7 @@ def _check_role(ctx: RuleContext, env: RuleEnv, role_name: str, spec: RoleSpec, 
             return
         channel = resolved
         expected = CMU_SIDES.get(spec.function)
-        if expected is not None:  # an MFCMU role through an SCUU output (WP8.3): CMUH = output 1, CMUL = output 2
+        if expected is not None:  # an MFCMU role through an SCUU output: CMUH = output 1, CMUL = output 2
             side = target_cmu_side(target, station) or ""
             if side != expected:
                 yield block(f"role {role_name} ({spec.function}) needs the MFCMU {expected} side, but {target} is "

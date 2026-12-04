@@ -34,10 +34,9 @@ tests/safety/test_recovery_and_lock.py::test_recovery_marker_in_process
 tests/safety/test_recovery_and_lock.py::test_two_processes_contend_for_the_lock
 tests/safety/test_recovery_and_lock.py::test_lock_of_a_dead_process_is_released_by_the_os
 tests/safety/test_inflight_per_resource.py::test_marker_path_follows_the_lock_slug
-tests/safety/test_inflight_per_resource.py::test_names_resource_and_the_crashed_chain
-tests/safety/test_inflight_per_resource.py::test_an_unverified_recovery_puts_the_whole_chain_back
-tests/safety/test_inflight_per_resource.py::test_own_and_legacy_markers_of_one_resource_are_recovered_together
-tests/safety/test_inflight_per_resource.py::test_r3_another_resource_never_recovers_finalizes_or_removes_a_live_marker
+tests/safety/test_inflight_per_resource.py::test_names_resource
+tests/safety/test_inflight_per_resource.py::test_an_unverified_recovery_with_an_unwritable_latch_keeps_a_marker
+tests/safety/test_inflight_per_resource.py::test_another_resource_never_recovers_or_removes_a_live_marker
 tests/adapters/test_update_idle.py::test_a_held_lock_stops_the_update
 # Processes, console code pages, every module imported on this OS, the WGFMU binding (ctypes over the fake DLL)
 tests/adapters/test_subprocess_utf8.py
@@ -69,10 +68,8 @@ tests/unit/test_rules_engine.py
 # == macOS only: results that cannot differ by OS ==
 # Safety: rules and tiers (every rule row, both rule tables)
 tests/unit/test_rules_builtin.py
-tests/unit/test_rules_v2.py
 tests/unit/test_rules_route_alias.py
 tests/unit/test_tiers.py
-tests/unit/test_tiers_v2.py
 tests/safety/test_dut_envelope_coverage.py::test_a_defence_branch_blocks
 # Safety: limits, OutputGuard, the policy ceiling
 tests/unit/test_driver_guard.py
@@ -86,7 +83,6 @@ tests/unit/test_models_station_policy.py
 tests/unit/test_config.py::test_hard_limits_above_code_ceiling_are_invalid
 # Safety: the consent summary and its binding to the plan
 tests/unit/test_plan_summary.py
-tests/unit/test_plan_summary_v2.py
 tests/unit/test_summary_flags.py
 tests/unit/test_stress_summary.py
 tests/integration/test_executor_refusals.py::test_blocked_plan_is_refused_with_or_without_summary

@@ -1,6 +1,5 @@
-"""Shared constants and helpers of the built-in rules (blueprint 2.8): role-function classes, envelope access,
-channel, module, DUT-terminal and source-plan lookup, the DUT pads each envelope channel reaches and the current it can
-drive through them, hard limits, parameter-range checks and the code-ceiling symbols used as finding sources."""
+"""Shared constants and helpers of the built-in rules: role-function classes, envelope, channel, module, DUT-pad and
+source-plan lookup, the current a channel can drive, hard limits and parameter checks."""
 
 from __future__ import annotations
 
@@ -22,33 +21,29 @@ from b1500_test_agent.models.station import SMU_TYPES, ModuleSlot
 from b1500_test_agent.rules.engine import RuleContext, RuleEnv
 
 SOURCING_FUNCTIONS = frozenset({"sweep_v", "bias_v", "step_v", "sync_v", "pulse_v"})
-"""Role functions that force a programmed voltage and therefore need an explicit current compliance (R-COMP-01)."""
+"""Role functions that force a voltage and need an explicit current compliance (R-COMP-01)."""
 
 CURRENT_SOURCING_FUNCTIONS = frozenset({"sweep_i", "bias_i", "step_i", "sync_i"})
-"""Role functions that force a programmed current and therefore need an explicit voltage compliance (R-COMP-01);
-their envelope's ``max_abs_i`` is the forced current and ``max_abs_v`` the compliance (R-LIM-01: I-source corners)."""
+"""Role functions that force a current and need an explicit voltage compliance (R-COMP-01); their envelope's
+``max_abs_i`` is the forced current and ``max_abs_v`` the compliance."""
 
 COMPLIANCE_SETTING = "icomp"
-"""Role-settings key that holds a sourcing role's current compliance (blueprint 2.6 recipe example)."""
+"""Role-settings key of a voltage-forcing role's current compliance."""
 
 VOLTAGE_COMPLIANCE_SETTING = "vcomp"
-"""Role-settings key that holds a current-forcing role's voltage compliance."""
+"""Role-settings key of a current-forcing role's voltage compliance."""
 
 MEASURE_RANGE_SETTING = "irange"
-"""Role-settings key with the full scale (A) of a role's fixed or limited-auto current measurement range; a range that
-needs an ASU (1 pA) is allowed only on an SMU with a declared, present ASU (R-ASU-01)."""
+"""Role-settings key with the full scale (A) of a role's fixed or limited-auto current measurement range."""
 
 ASU_1PA_SETTING = "asu_1pa"
-"""Role-settings key (a bool, usually ``$asu_1pa``): when true the role measures its current with limited auto
-ranging down to the 1 pA range (``RI ch,8``), which only an SMU with an ASU has (R-ASU-01); the kinds
-``smu_staircase`` and ``smu_spot`` read it through ``measure_range_a``."""
+"""Role-settings key (a bool): limited auto ranging down to the 1 pA range (``RI ch,8``), which needs an ASU."""
 
 ASU_1PA_FULL_SCALE_A = 1e-12
 """Full scale of the ASU's 1 pA range (PG Table 4-3, PDF 337)."""
 
 PULSE_FUNCTIONS = frozenset({"pulse_v", "pgu"})
-"""Role functions that apply pulse trains (SMU pulse source, HV-SPGU output); WGFMU channels are pulse channels when
-their envelope carries a pulse envelope (R-PULSE-*)."""
+"""Role functions that apply pulse trains; a WGFMU channel is a pulse channel when it carries a pulse envelope."""
 
 CMU_SOURCE_FUNCTION = "cmu_high"
 """The MFCMU role that applies the AC signal and DC bias (the High side); ``cmu_low`` is its virtual-ground side."""
@@ -57,9 +52,8 @@ INTERLOCK_ERRORS: dict[int, str] = {
     202: "Interlock circuit must be closed.",
     203: "Cannot enable channel.",
 }
-"""``ERRX?`` codes that report the interlock refusing a high-voltage state (Programming Guide Ed. 15, PDF 577,
-printed 5-5). R-IL-01 checks them in addition to status-byte bit 3, because bit 3 latches an event and is cleared by
-a serial poll rather than tracking the interlock level (ATV-10 fallback)."""
+"""``ERRX?`` codes of the interlock refusing a high-voltage state (Programming Guide Ed. 15, PDF 577, printed 5-5);
+R-IL-01 checks them besides status-byte bit 3, which latches an event and is cleared by a serial poll."""
 
 OPPOSITE_POLARITY_FRACTION = 0.12
 """An SMU's current compliance for the polarity opposite to its output voltage is larger by 2.5 % to 12 % of the range
@@ -68,8 +62,8 @@ polarity is positive (PG p396 (4-78) "DV"), so a terminal held at 0 V that sinks
 The margin of a real unit has not been measured; the manual's upper end stands until it is: TODO(verify)[L2.A12]
 (``opposite_compliance``: an SMU at +V through 100 kOhm into an SMU at 0 V whose compliance is below the drive)."""
 
-CEILING_V_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_V"
-CEILING_A_SYMBOL = "b1500_test_agent.rules.tiers.HARD_CEILING_A"
+CEILING_V_SYMBOL = "b1500_test_agent.models.policy.HARD_CEILING_V"
+CEILING_A_SYMBOL = "b1500_test_agent.models.policy.HARD_CEILING_A"
 
 
 # -- Helpers ---------------------------------------------------------------------------------------------------------
@@ -295,12 +289,9 @@ def scalar(value: object) -> str | int | float | bool | None:
     return repr(value)
 
 
-
-
 def measure_range_a(role: RoleSpec, params: Mapping[str, Quantity]) -> object:
-    """The current measurement range a role asks for (full scale in A): setting ``irange`` when given, else the 1 pA
-    range when setting ``asu_1pa`` is true, else ``None`` (auto ranging). The value is returned unchecked
-    (R-ASU-01 judges it; a non-bool ``asu_1pa`` comes back as given)."""
+    """The current measurement range a role asks for (full scale in A): ``irange`` when given, else the 1 pA range
+    when ``asu_1pa`` is true, else ``None`` (auto); unchecked (R-ASU-01 judges it)."""
     explicit = setting_value(role, MEASURE_RANGE_SETTING, params)
     if explicit is not None:
         return explicit

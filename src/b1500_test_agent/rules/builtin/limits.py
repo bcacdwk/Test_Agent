@@ -1,7 +1,6 @@
-"""Built-in rules: module, hard, soft and DUT limits, explicit compliance, the interlock and the GNDU budget
-(blueprint 2.8 / v1 4.2 table rows R-LIM-01, R-LIM-02, R-LIM-03, R-DUT-01, R-COMP-01, R-IL-01, R-GNDU-01, in table
-order). ``interlock_errors`` is the shared reading of the ``ERRX?`` interlock codes that measurement kinds call after
-``CN``."""
+"""Built-in rules R-LIM-01, R-LIM-02, R-LIM-03, R-DUT-01, R-COMP-01, R-IL-01 and R-GNDU-01 (table order): module,
+hard, soft and DUT limits, explicit compliance, the interlock and the GNDU budget; ``interlock_errors`` is the reading
+of the ``ERRX?`` interlock codes that measurement kinds call after ``CN``."""
 
 from __future__ import annotations
 
@@ -19,6 +18,7 @@ from b1500_test_agent.driver.modules import (
 )
 from b1500_test_agent.models.pads import GNDU, Node
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
+from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
 from b1500_test_agent.models.recipe import COMPLIANCE_FREE_FUNCTIONS, SMU_FUNCTIONS
 from b1500_test_agent.models.station import InstrumentError, ModuleSlot, StationProfile
 from b1500_test_agent.rules.builtin.common import (
@@ -41,7 +41,6 @@ from b1500_test_agent.rules.builtin.common import (
     who,
 )
 from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, rule
-from b1500_test_agent.rules.tiers import HARD_CEILING_A, HARD_CEILING_V
 
 NON_DC_LIMITS: dict[str, tuple[str, float, str, frozenset[str]]] = {
     "HVSPGU": ("SPGU_SPEC.max_open_v", SPGU_SPEC.max_open_v, "UG p76 (2-36)", frozenset({"pgu"})),
@@ -176,18 +175,14 @@ def soft_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-DUT-01", {"plan"})
 def dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """A recipe with DUT roles needs an existing DUT profile that loads (a disabled one, ``ConfigBundle.disabled``,
-    blocks with the reason) and describes every pad the plan reaches (else block): every bound role's terminal,
-    GNDU and MFCMU Low ones included, every pad on a node an envelope channel drives
-    (co-wired pads, through the plan's routes and an RSU's From SMU input; ``models/pads.py``) and, when the plan
-    drives anything, every pad on the GNDU. Needs confirmation (``dut_envelope``): a pad's |V| above its
-    ``max_abs_v`` (MFCMU High: |DC| + the AC peak; the Low side and the GNDU are 0 V); the worst current a channel
-    drives above its ``max_abs_i`` (``common.current_bound``: an SMU's compliance plus the opposite-polarity margin,
-    a forced current, the MFCMU's nominal AC current); the sum of those currents above the ``max_abs_i`` of a pad on
-    the GNDU (everything can return through one pad); a terminal pair's worst |Va - Vb| (the sum of both pads' |V|)
-    above its ``pairs`` limit, for pairs whose pads the plan both reaches. A device type the recipe is not meant for
-    needs confirmation (``dut_type``). A recipe whose roles all bind by ``cmu_side`` (the MFCMU correction recipes:
-    open terminals, a short or a standard, never the DUT) needs no profile; one given anyway is checked as usual."""
+    """A recipe with DUT roles needs a DUT profile that loads and describes every pad the plan reaches (else block):
+    every bound role's terminal, every pad on a node an envelope channel drives (co-wired pads, through routes and an
+    RSU's From SMU input; ``models/pads.py``) and, when the plan drives anything, every pad on the GNDU. Needs
+    confirmation (``dut_envelope``): a pad's |V| above its ``max_abs_v`` (MFCMU High: |DC| + the AC peak); a channel's
+    worst current (``common.current_bound``) above its ``max_abs_i``; the sum of those currents above the
+    ``max_abs_i`` of a pad on the GNDU; a terminal pair's worst |Va - Vb| above its ``pairs`` limit. A device type the
+    recipe is not meant for needs ``dut_type``. A recipe whose roles all bind by ``cmu_side`` (correction recipes,
+    never the DUT) needs no profile; one given anyway is checked."""
     recipe = ctx.recipe
     if not recipe.roles:
         return
@@ -354,8 +349,8 @@ def explicit_compliance(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 @rule("R-IL-01", {"plan", "pre_execute"})
 def interlock_closed(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """|V| above ``interlock.required_above_v`` needs a working, closed interlock: the station profile records one,
-    status-byte bit 3 is clear and no ``ERRX?`` 202/203 is pending (ATV-10 fallback). Unreachable with the default
-    policy because R-LIM-02 caps |V| at 42 V."""
+    status-byte bit 3 is clear and no ``ERRX?`` 202/203 is pending. Unreachable with the default policy (R-LIM-02 caps
+    |V| at 42 V)."""
     threshold = ctx.policy.interlock.required_above_v
     v_max = ctx.plan.envelope.max_abs_v
     if v_max <= threshold:
@@ -388,12 +383,9 @@ def interlock_closed(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-GNDU-01", {"plan"})
 def gndu_budget(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """When a role uses the GNDU, or the pin map lands any DUT terminal on it (a pad on the GNDU carries return current
-    whether a recipe role names it or not; WP8.5), every current that can return through it stays within its 4.2 A
-    (UG p58 (2-18) "4.2 A"): the compliances of the SMU channels plus the expected currents of the sources without
-    compliance (a pulse channel's short-circuit bound ``pulse.max_short_circuit_a``; without a pulse envelope an
-    HV-SPGU's open-load maximum into its 50 Ohm, a WGFMU's ``WGFMU_SPEC.max_output_a``). The simulator accounts the
-    current that really returns (``Circuit.ground_peak_a``); tests keep it within this bound."""
+    """When a role uses the GNDU, or the pin map lands any DUT terminal on it, every current that can return through
+    it stays within its 4.2 A (UG p58 (2-18) "4.2 A"): the SMU compliances plus the expected currents of the sources
+    without compliance (``gndu_return_a``)."""
     roles = any(b.gndu for b in ctx.plan.binding.roles.values())
     pads = ctx.pin_map is not None and any(target == "GNDU" for target in ctx.pin_map.terminals.values())
     if not (roles or pads):
@@ -409,9 +401,8 @@ def gndu_budget(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 
 def gndu_return_a(envelope: CompiledEnvelope, station: StationProfile) -> tuple[float, float]:
-    """The R-GNDU-01 bound of a compiled envelope: ``(dc, pulsed)`` (A), the compliances of the channels with one and
-    the expected currents of the sources without compliance (rule docstring). Pure; the GNDU table tests compare it
-    with the simulator's accounting."""
+    """The R-GNDU-01 bound ``(dc, pulsed)`` (A): the channels' compliances, and per source without compliance its
+    short-circuit bound, else an HV-SPGU's open-load maximum into 50 Ohm or a WGFMU's ``max_output_a``."""
     dc = pulsed = 0.0
     for channel, entry in sorted(envelope.channels.items()):
         if entry.max_abs_i is not None:
@@ -428,9 +419,7 @@ def gndu_return_a(envelope: CompiledEnvelope, station: StationProfile) -> tuple[
 
 
 def interlock_errors(errors: Iterable[InstrumentError]) -> list[InstrumentError]:
-    """The interlock errors (202, 203) among drained ``ERRX?`` entries, first occurrence of each code.
-
-    Measurement kinds call this after ``CN`` (ATV-10 fallback) and abort on any hit."""
+    """The interlock errors (202, 203) among drained ``ERRX?`` entries, first occurrence of each code."""
     found: dict[int, InstrumentError] = {}
     for error in errors:
         if error.code in INTERLOCK_ERRORS:

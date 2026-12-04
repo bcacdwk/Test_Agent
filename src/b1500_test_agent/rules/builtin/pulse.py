@@ -1,19 +1,12 @@
-"""Built-in rules of the pulse and waveform sources (blueprint v2 2.8 rows R-PULSE-01, R-PULSE-02, R-PULSE-03,
-R-SPGU-01, R-WG-01, R-WG-02, in table order).
+"""Built-in rules R-PULSE-01, R-PULSE-02, R-PULSE-03, R-SPGU-01, R-WG-01 and R-WG-02 (table order): the pulse and
+waveform sources.
 
-A **pulse channel** is an envelope channel whose role applies pulses (``pulse_v`` on an SMU, ``pgu`` on an HV-SPGU)
-or that carries a pulse envelope (a WGFMU pulse builder). The rules read two things the kind compiles: the channel's
-``PulseEnvelope`` (what ``OutputGuard.check_pulse`` enforces: open-load level at the DUT, width span, duty, pulses
-and on-time per start, short-circuit current) and the ``SourcePlan`` in ``plan.program["sources"]`` (the nominal
-pulse trains and the WGFMU waveform program, ``models/sources.py``). Module facts come from ``driver/modules.py``
-(``SPGU_SPEC``, ``SMU_PULSE_SPECS``, ``WGFMU_SPEC``), DUT facts from the DUT profile's terminal ``pulse`` envelope and
-``impedance``, soft bands from ``policy.pulse``.
-
-SPGU arithmetic (R-SPGU-01, decision 9): the HV-SPGU is a 50 Ohm source without compliance whose level is adjusted
-to the declared load ``SER`` (recipe ``load_ohm``), so an open load sees ``|V| (SER + 50) / SER`` (2x at 50 Ohm);
-a short behind the terminal's ``min_series_ohm`` draws ``V_open / (50 + min_series_ohm)``. That current must stay
-within the hard compliance limit unless the human declared the terminal ``high_z``; then it is an accepted residual
-that the plan summary shows as ``Isc<=X A residual``.
+A pulse channel is an envelope channel whose role applies pulses (``pulse_v``, ``pgu``) or that carries a pulse
+envelope (a WGFMU pulse builder). The rules read its ``PulseEnvelope`` (what ``OutputGuard.check_pulse`` enforces) and
+the ``SourcePlan`` in ``plan.program["sources"]`` (nominal trains, WGFMU program). SPGU arithmetic: a 50 Ohm source
+without compliance, level adjusted to the declared load ``SER``, so an open load sees ``|V| (SER + 50) / SER`` and a
+short behind ``min_series_ohm`` draws ``V_open / (50 + min_series_ohm)``, within the hard compliance limit unless the
+human declared the terminal ``high_z`` (an accepted residual, shown as ``Isc<=X A residual``).
 """
 
 from __future__ import annotations
@@ -109,8 +102,8 @@ def pulse_module_spec(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     channel that is not a pulse channel, and a source plan that does not validate, block. Free run cannot be
     expressed (a train has a count or a duration).
 
-    When the kind stores the HV-SPGU programs it starts (``plan.program["spgu_programs"]``, kind ``spgu_pulse``,
-    WP9.3), the HV-SPGU channels are checked program by program instead (``SPGU_SPEC.program_problems``: every pulse
+    When the kind stores the HV-SPGU programs it starts (``plan.program["spgu_programs"]``, kind ``spgu_pulse``),
+    the HV-SPGU channels are checked program by program instead (``SPGU_SPEC.program_problems``: every pulse
     source of a two- or three-level channel, the three-level sum, the open-load level; ALWG levels, vector times and
     counts), every channel a program drives must be a pulse channel, and each program channel's guard train must be
     one of the channel's trains (so the envelope, R-PULSE-02/03, R-SPGU-01 and the summary see what runs)."""
@@ -400,8 +393,8 @@ def wgfmu_access(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     instrument library is loadable (64-bit ``wgfmu.dll``, ``DllProbe.loadable``); the bound channels are among the
     library's ``WGFMU_getChannelIds``. The live parts are required before execution and checked at validation when a
     snapshot carries them: every visa snapshot carries the DLL probe, the pre-execute snapshot of a plan with WGFMU
-    roles also the channel ids (``Transaction.snapshot(wgfmu=True)``, WP10.2). A plan that uses the library without
-    WGFMU roles (``SourcePlan.library``: the WGFMU self-test and self-calibration, WP10.7) needs the same loadable
+    roles also the channel ids (``Transaction.snapshot(wgfmu=True)``). A plan that uses the library without WGFMU
+    roles (``SourcePlan.library``: the WGFMU self-test and self-calibration) needs the same loadable
     library and, before execution, a library that lists at least one WGFMU channel."""
     roles = _wgfmu_roles(ctx)
     sources, problem = source_plan_of(ctx)
@@ -473,11 +466,10 @@ def wgfmu_waveform_limits(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     earlier, WG p138 (4-68) Table 4-4) and adjacent measure events that change the averaging start at least 100 ns
     apart (run-time error 3051, WG p126 (4-56)); stored values per channel within about 4,000,000 per execution (WG
     p125 (4-55)) and ``policy.run_limits.max_points.wgfmu`` over the whole run (``SourcePlan.run_points``: a catalog
-    run in several executions counts each execution); the program
-    within the channel's ``WaveformLimits`` (vectors, values, time, 10 ns grid); DC levels (``dc_spot``) inside the
-    channel's force range in DC mode and its envelope (WG p89 (4-19)); every nominal pulse train of a WGFMU channel
-    at least the minimum pulse width of the channel's mode (PG 100 ns, Fast IV 300 ns; WG p16 (1-4)), which the
-    10 ns vector grid alone would let through."""
+    run in several executions counts each execution); the program within the channel's ``WaveformLimits`` (vectors,
+    values, time, 10 ns grid); DC levels (``dc_spot``) inside the channel's force range in DC mode and its envelope
+    (WG p89 (4-19)); every nominal pulse train of a WGFMU channel at least the minimum pulse width of the channel's
+    mode (PG 100 ns, Fast IV 300 ns; WG p16 (1-4)), which the 10 ns vector grid alone would let through."""
     sources, problem = source_plan_of(ctx)
     if problem is not None:
         return  # R-PULSE-01 reports an invalid source plan

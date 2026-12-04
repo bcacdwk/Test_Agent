@@ -1,6 +1,5 @@
-"""``plan_summary`` (blueprint 2.5, 8.1 ``unit/``): exact format, determinism, ASCII, at most 400 characters, every
-swept/biased channel named with its max |V| and |Icomp|, built only from hashed plan content and plan-phase
-confirm/block findings."""
+"""``plan_summary``: exact forms per channel kind, unit formatting, determinism (only hashed plan content and
+config-derived findings), ASCII, at most 400 characters with every channel named."""
 
 from __future__ import annotations
 
@@ -18,7 +17,19 @@ from b1500_test_agent.models.plan import (
     PlanRecord,
     RuleFinding,
 )
-from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, _amps, _channels, _volts, plan_summary, with_rules
+from b1500_test_agent.models.routing import Route
+from b1500_test_agent.rules.tiers import (
+    SUMMARY_MAX_CHARS,
+    _amps,
+    _channels,
+    _hertz,
+    _ohms,
+    _seconds,
+    _volts,
+    plan_summary,
+    with_rules,
+)
+from tests.support import plans
 from tests.support.plans import (
     FORCE,
     IDVD,
@@ -36,14 +47,16 @@ from tests.support.plans import (
     station,
     wide_dut,
 )
+from tests.unit.rule_rows import train
 
+Ctx = tuple[Any, Any]
 BASE = ("mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU5(MPSMU) sweep -1..3 V Icomp 1 uA | "
         "DUT nmos-generic | pins mosfet-4t | sim | ~1 s 101 pts")
 
 
-def summarize(cfg_ctx: tuple[Any, Any], phase: str = "plan") -> tuple[str, list[RuleFinding]]:
+def summarize(cfg_ctx: Ctx) -> tuple[str, list[RuleFinding]]:
     cfg, ctx = cfg_ctx
-    report = engine(cfg).evaluate(ctx, phase)
+    report = engine(cfg).evaluate(ctx, "plan")
     return plan_summary(ctx.plan, report.findings), report.findings
 
 
@@ -51,15 +64,14 @@ def finding(rule_id: str, severity: str, reason: str | None = None, message: str
     return RuleFinding(rule_id=rule_id, severity=severity, message=message, source="s", reason=reason)
 
 
-# -- Format ----------------------------------------------------------------------------------------------------------
+# -- SMU forms -------------------------------------------------------------------------------------------------------
 
 
 def test_ok_plan_summary_is_exact() -> None:
     assert summarize(context())[0] == BASE
 
 
-def test_blueprint_example_shape() -> None:
-    """Blueprint 2.5 example (drain on SMU3 of the example station instead of SMU2)."""
+def test_idvd_example_shape() -> None:
     text, _ = summarize(context(rec=recipe(IDVD)))
     assert text == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 20 mA; gate=SMU5(MPSMU) step 0..2 V "
                     "Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~1 s 61 pts | R-LIM-03 soft_limit, "
@@ -70,6 +82,13 @@ def test_blocked_and_confirm_flags_follow_the_rule_table_order() -> None:
     text, _ = summarize(context(params={"vg_stop": 12.0}, pm=pin_map(certainty="unverified"), backend="visa"))
     assert text.endswith("| visa | ~1 s 101 pts | R-REC-01 first_hw_run, R-PARAM-01 blocked, "
                          "R-PIN-02 unverified_pin_map, R-LIM-03 soft_limit, R-DUT-01 dut_envelope")
+
+
+def test_module_flags_follow_the_rule_table() -> None:
+    text, _ = summarize(plans.spgu([train(count=20000)], pm_certainty="unverified",
+                                   station_profile=plans.lab_station(sel1={"certainty": "unverified"})))
+    assert text.endswith("| sim | ~1 s 1 pts | R-PIN-02 unverified_pin_map, R-PULSE-03 soft_pulse, "
+                         "R-ROUTE-02 unverified_topology")
 
 
 def test_flags_are_deduplicated_per_rule_and_reason() -> None:
@@ -111,6 +130,119 @@ def test_a_channel_without_compliance_says_so() -> None:
     assert "Icomp" not in plan_summary(plan, [])
 
 
+def test_current_forcing_names_current_and_voltage_compliance() -> None:
+    roles = {"force": {"function": "bias_i", "measure": ["V"], "settings": {"i": "$icomp", "vcomp": "$v"}},
+             "source": {"function": "ground", "allow_gndu": True}}
+    entry = ChannelEnvelope(role="force", max_abs_v=5.0, max_abs_i=1e-3, function="bias_i")
+    text, _ = summarize(context(rec=recipe(FORCE, roles=roles), pm=pin_map(name="force-1", force=5), du=wide_dut(),
+                                extra_envelope={5: entry}))
+    assert "force=SMU5(MPSMU) bias I<=1 mA Vcomp 5 V |" in text
+
+
+def test_async_plans_show_the_estimate() -> None:
+    text, _ = summarize(context(duration_s=2520.0, mode="async", max_segment_s=10.0))
+    assert "| sim | async ~42 min | R-RUN-02 long_run" in text
+    text, _ = summarize(context(duration_s=4 * 3600.0, mode="async", max_segment_s=10.0))
+    assert "async ~4.0 h" in text
+
+
+# -- Pulse, MFCMU, WGFMU and route forms ------------------------------------------------------------------------------
+
+
+@pytest.mark.spgu
+def test_spgu_pulse_through_a_selector_is_exact() -> None:
+    text, _ = summarize(plans.spgu())
+    assert text == ("spgu.pulse_train@1 | gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm "
+                    "Isc<=0.08 A residual | DUT fefet-lab | pins fefet-sel | sim | ~1 s 1 pts")
+
+
+@pytest.mark.spgu
+def test_resistive_terminal_shows_its_bound_without_residual() -> None:
+    text, _ = summarize(plans.spgu(gate=plans.terminal(impedance="resistive", min_series_ohm=1000.0)))
+    assert "SER 1 MOhm Isc<=0.00381 A |" in text and "residual" not in text
+
+
+@pytest.mark.spgu
+def test_pulse_grid_shows_spans_and_total_pulses() -> None:
+    trains = [train(peak_v=p, width_s=w, period_s=1e-4, count=10) for p in (2.0, 3.0, 4.0) for w in (1e-8, 1e-6)]
+    text, _ = summarize(plans.spgu(trains))
+    assert ("gate=SPGU1:101 via SEL1.OUT1 pulse 0->2..4 V 10 ns..1 us x60 @10 kHz SER 1 MOhm Isc<=0.08 A residual"
+            in text)
+
+
+@pytest.mark.spgu
+def test_duration_trains_and_mixed_periods() -> None:
+    trains = [train(count=None, duration_s=1e-3), train(period_s=2e-4, count=5)]
+    text, _ = summarize(plans.spgu(trains))
+    assert "pulse 0->4 V 1 us x15 @5 kHz..10 kHz SER 1 MOhm" in text  # 10 + 5 pulses; two periods: their span
+
+
+def test_smu_pulse_keeps_module_and_compliance() -> None:
+    text, _ = summarize(plans.smu_pulse())
+    assert text == ("mosfet.idvg_pulsed@1 | gate=SMU5(MPSMU) pulse 0->2 V 1 ms x10 @100 Hz Icomp 1 mA | DUT nmos-pulse "
+                    "| pins gate-5 | sim | ~1 s 1 pts")
+
+
+def test_mfcmu_sides_frequency_ac_dc_and_correction_age() -> None:
+    text, _ = summarize(plans.cv())
+    assert text == ("moscap.cv@1 | bulk=CMU1:L low; gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h | "
+                    "DUT moscap-generic | pins moscap-cmu | sim | ~1 s 1 pts")
+
+
+def test_fresh_corrections_read_below_one_hour() -> None:
+    fresh = {"CMU1": [plans.corr(k, age_h=0.25) for k in ("phase", "open", "short")]}
+    assert "corr <1h" in summarize(plans.cv(corrections=fresh))[0]
+
+
+@pytest.mark.wgfmu
+def test_wgfmu_channels_name_builder_levels_points_and_interval() -> None:
+    text, _ = summarize(plans.wgfmu())
+    assert text == ("fecap.pund@1 | bottom=WGFMU1:202 via RSU202.OUT pund 0 V 4000 pts @10 ns; top=WGFMU1:201 via "
+                    "RSU201.OUT pund 0..3 V 4000 pts @10 ns | DUT fecap-generic | pins fecap-wgfmu | sim | ~1 s 1 pts")
+
+
+@pytest.mark.wgfmu
+def test_wgfmu_dc_sample_form() -> None:
+    program = plans.wave(builder="dc_sample",
+                         patterns={"hold": {"v0": 0.5, "vectors": [[0.0504, 0.5]]},
+                                   "sense": {"v0": 0.0, "vectors": [[0.0504, 0.0]]}},
+                         events=[{"kind": "measure", "pattern": "hold", "event": "i", "t": 0.0, "points": 504000,
+                                  "interval": 1e-7, "average": 0.0},
+                                 {"kind": "measure", "pattern": "sense", "event": "i2", "t": 0.0, "points": 504000,
+                                  "interval": 1e-7, "average": 0.0}],
+                         sequences={"201": [["hold", 1]], "202": [["sense", 1]]})
+    cfg, ctx = plans.wgfmu(program)
+    report = engine(cfg).evaluate(ctx, "plan")
+    assert report.tier == "ok", [f.message for f in report.findings if f.severity == "block"]
+    assert "top=WGFMU1:201 via RSU201.OUT dc_sample 0.5 V 504000 pts @100 ns" in plan_summary(ctx.plan,
+                                                                                             report.findings)
+
+
+@pytest.mark.spgu
+def test_routes_no_role_uses_are_listed() -> None:
+    sel = [Route(switch="SEL1", output="OUT1", state=s) for s in ("smu", "pgu", "pgu_open")]
+    _, ctx = context(rec=recipe(FORCE, roles={}, params={}), du=None, dut_profile=None, routes=sel,
+                     station_profile=plans.lab_station(), routes_by_phase={f"p{i}": [r] for i, r in enumerate(sel)})
+    assert plan_summary(ctx.plan, []).split(" | ")[1:3] == ["no outputs", "routes SEL1.OUT1->pgu,pgu_open,smu"]
+
+
+def test_compact_forms() -> None:
+    _, ctx = plans.spgu()
+    _, findings = summarize(plans.spgu())
+    assert _channels(ctx.plan, compact=True, findings=findings) == ("gate=SPGU1:101@SEL1.OUT1 0->4V 1us x1000 "
+                                                                    "Isc<=0.08A res")
+    _, ctx = plans.cv()
+    _, findings = summarize(plans.cv())
+    assert _channels(ctx.plan, compact=True, findings=findings) == ("bulk=CMU1:L low; gate=CMU1:H 1MHz 30mV "
+                                                                    "DC-2..2V corr2h")
+    _, ctx = plans.wgfmu()
+    assert _channels(ctx.plan, compact=True) == ("bottom=WGFMU1:202@RSU202.OUT pund 0V 4000pts; "
+                                                 "top=WGFMU1:201@RSU201.OUT pund 0..3V 4000pts")
+
+
+# -- Unit formatting --------------------------------------------------------------------------------------------------
+
+
 @pytest.mark.parametrize(
     ("amps", "text"),
     [(0.02, "20 mA"), (1e-6, "1 uA"), (1e-12, "1 pA"), (0.1, "100 mA"), (1.0, "1 A"), (2.5e-9, "2.5 nA"),
@@ -123,6 +255,16 @@ def test_current_formatting(amps: float, text: str) -> None:
 @pytest.mark.parametrize(("volts", "text"), [(-0.0, "0"), (0.05, "0.05"), (3.0, "3"), (-1.0, "-1"), (42.0, "42")])
 def test_voltage_formatting(volts: float, text: str) -> None:
     assert _volts(volts) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "fmt", "text"),
+    [(1e-6, _seconds, "1 us"), (5e-7, _seconds, "500 ns"), (2.0, _seconds, "2 s"), (1e-8, _seconds, "10 ns"),
+     (1e4, _hertz, "10 kHz"), (1e6, _hertz, "1 MHz"), (100.0, _hertz, "100 Hz"), (1e6, _ohms, "1 MOhm"),
+     (50.0, _ohms, "50 Ohm"), (1500.0, _ohms, "1.5 kOhm")],
+)
+def test_unit_formatting(value: float, fmt: Any, text: str) -> None:
+    assert fmt(value) == text
 
 
 # -- Canonical: only hashed content and plan-phase confirm/block findings --------------------------------------------
@@ -153,6 +295,11 @@ def test_ignores_info_warn_messages_label_and_timestamps() -> None:
     assert plan_summary(relabeled.plan, [confirm]) == base
 
 
+def test_live_state_and_labels_never_change_the_summary() -> None:
+    base = summarize(plans.spgu())[0]
+    assert summarize(plans.spgu(live=live_state(errors=[(305, "x")]), label="other die"))[0] == base
+
+
 def test_changes_when_the_plan_or_the_confirmations_change() -> None:
     base = summarize(context())[0]
     assert summarize(context(params={"vg_stop": 2.0}))[0] != base
@@ -160,15 +307,18 @@ def test_changes_when_the_plan_or_the_confirmations_change() -> None:
     assert summarize(context(backend="visa", rec=recipe(status="hw_validated")))[0] != base
 
 
-def test_live_state_never_changes_the_summary() -> None:
-    plain = summarize(context())[0]
-    assert summarize(context(live=live_state(errors=[(305, "x")])))[0] == plain
+def test_the_summary_changes_with_the_pulses_the_terminal_or_the_corrections() -> None:
+    base = summarize(plans.spgu())[0]
+    assert summarize(plans.spgu([train(count=999)]))[0] != base
+    assert summarize(plans.spgu(gate=plans.terminal(impedance="unknown")))[0] != base  # no longer a residual
+    assert summarize(plans.cv())[0] != summarize(plans.cv(corrections={
+        "CMU1": [plans.corr(k, age_h=5.5) for k in ("phase", "open", "short")]}))[0]
 
 
 # -- Size, ASCII, channel coverage -----------------------------------------------------------------------------------
 
 
-def _ten_channel_context() -> tuple[Any, Any]:
+def _ten_channel_context() -> Ctx:
     slots = range(1, 11)
     profile = station(modules=[{"slot": s, "model": "B1511B", "type": "MPSMU", "channels": [s], "alias": f"SMU{s}"}
                                for s in slots], switches=[], corrections={})
@@ -194,8 +344,8 @@ def test_long_plans_use_the_compact_form_and_still_name_every_channel() -> None:
 
 
 def test_overlong_content_gives_up_channels_and_keeps_its_flags() -> None:
-    """At most 400 characters: too long even compact with reasons-only flags, the last channels in role order give
-    way to ``+N ch``, never the flags (``test_summary_flags.py``)."""
+    """Too long even compact with reasons-only flags: the last channels in role order give way to ``+N ch``, never
+    the flags (``test_summary_flags.py``)."""
     _, ctx = context()
     roles = {f"{'x' * 60}{c:02d}": c for c in range(1, 11)}
     envelope = CompiledEnvelope(channels={
@@ -212,7 +362,20 @@ def test_overlong_content_gives_up_channels_and_keeps_its_flags() -> None:
     assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
 
 
-def _contexts() -> list[tuple[Any, Any]]:
+def test_overlong_pulse_content_is_compacted_then_gives_up_channels() -> None:
+    _, ctx = plans.spgu()
+    roles = {f"{'p' * 70}{c}": c for c in (101, 102, 201, 202, 301, 401)}
+    entries = {c: ChannelEnvelope(role=r, max_abs_v=4.5, max_abs_i=None, function="pgu",
+                                  pulse=ctx.plan.envelope.channels[101].pulse) for r, c in roles.items()}
+    plan = PlanRecord.model_validate({**ctx.plan.model_dump(), "envelope": CompiledEnvelope(channels=entries)})
+    text = plan_summary(plan, [])
+    p = "p" * 70
+    assert text == (f"spgu.pulse_train@1 | {p}101=ch101 0->4V 1us x1000; {p}102=ch102 pulse<=4V 1us x1000; "
+                    f"{p}201=ch201 pulse<=4V 1us x1000; +3 ch | DUT fefet-lab | pins fefet-sel | sim | ~1 s 1 pts")
+    assert len(text) <= SUMMARY_MAX_CHARS and text.isascii()
+
+
+def _contexts() -> list[Ctx]:
     return [
         context(), context(rec=recipe(IDVD)), force(45.0, 0.2), force(-3.3, 1e-9), _ten_channel_context(),
         context(pm=pin_map(gate=201)), context(du=dut(drain=(0.01, 1e-12))), context(pm=None),
@@ -221,28 +384,40 @@ def _contexts() -> list[tuple[Any, Any]]:
 
 @pytest.mark.parametrize("index", range(8))
 def test_ascii_bounded_and_names_every_channel_with_max_v_and_icomp(index: int) -> None:
-    cfg_ctx = _contexts()[index]
-    text, _ = summarize(cfg_ctx)
+    cfg, ctx = _contexts()[index]
+    report = engine(cfg).evaluate(ctx, "plan")
+    text = plan_summary(ctx.plan, report.findings)
     assert len(text) <= SUMMARY_MAX_CHARS
     assert text.isascii() and text.isprintable()
-    plan = cfg_ctx[1].plan
-    for channel, entry in plan.envelope.channels.items():
-        bound = plan.binding.roles[entry.role]
-        name = bound.alias or f"ch{channel}"
-        assert f"{entry.role}={name}" in text
+    assert with_rules(ctx.plan, report).summary == text
+    for channel, entry in ctx.plan.envelope.channels.items():
+        bound = ctx.plan.binding.roles[entry.role]
+        assert f"{entry.role}={bound.alias or f'ch{channel}'}" in text
         assert _volts(entry.max_abs_v) in text
         assert _amps(entry.max_abs_i, space=" Icomp " in text) in text
 
 
-def test_the_stored_plan_accepts_every_summary() -> None:
-    for cfg, ctx in _contexts():
-        report = engine(cfg).evaluate(ctx, "plan")
-        stored = with_rules(ctx.plan, report)
-        assert stored.summary == plan_summary(ctx.plan, report.findings)
+def _crowded() -> Ctx:
+    trains = [train(peak_v=p, width_s=w, period_s=1e-4 + i * 1e-8, count=10, load_ohm=1e3 + i)
+              for i, (p, w) in enumerate((p, w) for p in (1.0, 2.0, 3.0) for w in (1e-7, 1e-6))]
+    return plans.spgu(trains, pm_certainty="unverified", backend="visa",
+                      station_profile=plans.lab_station(sel1={"certainty": "unverified", "present": None}))
+
+
+@pytest.mark.parametrize("build", [plans.spgu, plans.smu_pulse, plans.wgfmu, plans.cv, _crowded],
+                         ids=lambda b: b.__name__)
+def test_ascii_bounded_and_storable(build: Any) -> None:
+    cfg, ctx = build()
+    report = engine(cfg).evaluate(ctx, "plan")
+    text = plan_summary(ctx.plan, report.findings)
+    assert len(text) <= SUMMARY_MAX_CHARS and text.isascii() and text.isprintable()
+    assert with_rules(ctx.plan, report).summary == text
+    for entry in ctx.plan.envelope.channels.values():
+        assert f"{entry.role}=" in text
 
 
 def test_compile_plan_fixture_matches_the_envelope_contract() -> None:
-    """Guard for the in-test planner: sweep levels are start..stop, bias levels equal, max |V| covers both."""
+    """The in-test planner: sweep levels are start..stop, bias levels equal, max |V| covers both."""
     plan = compile_plan(recipe(), pin_map(), station())
     gate, drain = plan.envelope.channels[5], plan.envelope.channels[3]
     assert (gate.function, gate.v_start, gate.v_stop, gate.max_abs_v, gate.max_abs_i) == ("sweep_v", -1.0, 3.0, 3.0,

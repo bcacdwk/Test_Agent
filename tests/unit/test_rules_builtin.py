@@ -1,18 +1,24 @@
-"""Table test per built-in rule id (blueprint 4.2, 8.1 ``unit/``): ok / confirm / block (and warn) cases with
-severity, reason, observed value, limit and source asserted for every finding of the rule under test."""
+"""Rule table (every finding's severity, reason, observed, limit and source per row, here and in ``rule_rows.py``),
+its coverage, and the rules' helpers: SER arithmetic, correction-record source, R-QUAL-* status letters."""
 
 from __future__ import annotations
 
+import copy
 from functools import partial
-from typing import Any
+from typing import Any, get_args
 from unittest.mock import ANY
 
 import pytest
 
 from b1500_test_agent.config import ConfigBundle
+from b1500_test_agent.driver.modules import SPGU_SPEC
+from b1500_test_agent.driver.parser import CmuStatus
 from b1500_test_agent.models.analysis import Quantity, TrustPolicy
+from b1500_test_agent.models.common import ConfirmReason
 from b1500_test_agent.models.plan import ChannelEnvelope, ParamFile
 from b1500_test_agent.models.policy import (
+    HARD_CEILING_A,
+    HARD_CEILING_V,
     DutProfile,
     DutTerminal,
     HardLimits,
@@ -22,11 +28,14 @@ from b1500_test_agent.models.policy import (
 )
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.run import FaultRecord
-from b1500_test_agent.models.station import InstrumentError
+from b1500_test_agent.models.sources import open_load_voltage, short_circuit_current
+from b1500_test_agent.models.station import CorrectionRecord, InstrumentError
 from b1500_test_agent.paths import Paths
-from b1500_test_agent.rules.builtin import interlock_errors, quality_findings
-from b1500_test_agent.rules.engine import RuleContext, registered_rules
-from b1500_test_agent.rules.tiers import HARD_CEILING_A, HARD_CEILING_V
+from b1500_test_agent.rules import correction_records
+from b1500_test_agent.rules.builtin import cmu_status_letter, interlock_errors, quality_findings, wgfmu_status_letter
+from b1500_test_agent.rules.builtin.common import plan_routes
+from b1500_test_agent.rules.engine import CorrectionRecordSource, RuleContext, registered_rules
+from tests.support import plans
 from tests.support.cmu_correction import cmu, corr
 from tests.support.plans import (
     CALIBRATED,
@@ -50,7 +59,8 @@ from tests.support.plans import (
     wide_dut,
 )
 from tests.support.repo import REPO_ROOT
-from tests.unit.rule_cases import Case, F
+from tests.unit.rule_rows import CASES as MODULE_ROWS
+from tests.unit.rule_rows import Case, F, train
 
 POL = "config/local/policy.yaml#"
 STA = "config/local/station.yaml#"
@@ -119,7 +129,6 @@ def wave(path: str, record: ParamFile | None, **kw: Any) -> tuple[ConfigBundle, 
 CASES: list[Case] = [
     # R-CFG-01
     Case("cfg-ok", "R-CFG-01", context),
-    Case("cfg-ok-pre", "R-CFG-01", partial(context, live=live_state()), phase="pre_execute"),
     Case("cfg-hard-above-ceiling", "R-CFG-01", partial(context, cfg_policy=above_ceiling_policy()),
          (F("block", 60.0, HARD_CEILING_V, POL + "hard_limits.max_abs_voltage_v"),)),
     Case("cfg-visa-from-examples", "R-CFG-01", partial(context, backend="visa", source="example"),
@@ -139,9 +148,6 @@ CASES: list[Case] = [
     Case("fault-latched", "R-FAULT-01",
          partial(context, fault=FaultRecord(reason="cleanup_unverified", set_at=T0)),
          (F("block", "cleanup_unverified", "no latched fault", "data/state/fault.json"),)),
-    Case("fault-latched-pre", "R-FAULT-01",
-         partial(context, live=live_state(), fault=FaultRecord(reason="cleanup_unverified", set_at=T0)),
-         (F("block", "cleanup_unverified", "no latched fault", "data/state/fault.json"),), "pre_execute"),
     Case("fault-inflight", "R-FAULT-01", partial(context, inflight_unrecovered=True),
          (F("block", True, False, "data/state/inflight-*.json"),)),
     # R-REC-01
@@ -234,7 +240,7 @@ CASES: list[Case] = [
     Case("pin-envelope-channel-unbound", "R-PIN-01",
          partial(context, extra_envelope={4: ChannelEnvelope(role="drain", max_abs_v=1.0, max_abs_i=1e-3)}),
          (F("block", 4, None, "plan:envelope.channels.4"),)),
-    # R-PIN-01, v2 targets: switch outputs and MFCMU sides
+    # R-PIN-01, switch outputs and MFCMU sides as targets
     Case("pin-switch-ok-routed", "R-PIN-01",
          partial(context, pm=pin_map(gate="SEL1.OUT1"), station_profile=SEL1_WIRED, routes=[SEL1_SMU])),
     Case("pin-switch-wiring-unknown", "R-PIN-01", partial(context, pm=pin_map(gate="SEL1.OUT1")),
@@ -308,7 +314,7 @@ CASES: list[Case] = [
                                                       soft_limits=SoftLimits(voltage_v=5.0))),
          (F("block", 25.0, 20.0, POL + "hard_limits.max_abs_voltage_v"),)),
     Case("lim2-code-ceiling-holds", "R-LIM-02", partial(force, 45.0, 1e-3, cfg_policy=above_ceiling_policy()),
-         (F("block", 45.0, HARD_CEILING_V, "code:b1500_test_agent.rules.tiers.HARD_CEILING_V"),)),
+         (F("block", 45.0, HARD_CEILING_V, "code:b1500_test_agent.models.policy.HARD_CEILING_V"),)),
     Case("lim2-non-finite-fails-closed", "R-LIM-02",
          partial(context, extra_envelope={3: ChannelEnvelope.model_construct(
              role="drain", max_abs_v=float("nan"), max_abs_i=1e-3, function=None, v_start=None, v_stop=None)}),
@@ -364,7 +370,7 @@ CASES: list[Case] = [
     Case("il-bit3-set", "R-IL-01",
          partial(force, 8.0, 1e-3, cfg_policy=IL_POLICY, station_profile=AVAILABLE, live=live_state(stb=8)),
          (F("block", 8, "bit 3 clear", "live:status_byte.bit3"),), "pre_execute"),
-    Case("il-errx-202-atv10-fallback", "R-IL-01",
+    Case("il-errx-202-fallback", "R-IL-01",
          partial(force, 8.0, 1e-3, cfg_policy=IL_POLICY, station_profile=AVAILABLE,
                  live=live_state(errors=[(202, "Interlock circuit must be closed.")])),
          (F("block", 202, "no error 202/203", "live:errors"),), "pre_execute"),
@@ -381,8 +387,8 @@ CASES: list[Case] = [
     Case("run-family-limit-cmu", "R-RUN-01",
          partial(cmu, points=200, cfg_policy=Policy(run_limits={"max_points": {"cmu": 100}})),
          (F("block", 200, 100, POL + "run_limits.max_points.cmu"),)),
-    Case("run-int-max-points-applies-to-all", "R-RUN-01",
-         partial(context, points=600, cfg_policy=Policy(run_limits={"max_points": 500})),
+    Case("run-family-limit-smu", "R-RUN-01",
+         partial(context, points=600, cfg_policy=Policy(run_limits={"max_points": {"smu": 500}})),
          (F("block", 600, 500, POL + "run_limits.max_points.smu"),)),
     Case("run-duration-is-r-run-02s", "R-RUN-01", partial(context, duration_s=400.0)),
     # R-ALWAYS-01
@@ -391,6 +397,9 @@ CASES: list[Case] = [
          (F("confirm", "destructive", None, REC + "always_confirm", "destructive"),)),
     Case("always-system-self-test", "R-ALWAYS-01", partial(context, rec=recipe(SYSTEM), du=None, dut_profile=None),
          (F("confirm", "system_self_test", None, "recipe:system.self_test@1#always_confirm", "system_self_test"),)),
+    Case("always-system-self-cal", "R-ALWAYS-01",
+         partial(context, rec=recipe(SYSTEM, always_confirm=["system_self_cal"]), du=None, dut_profile=None),
+         (F("confirm", "system_self_cal", None, "recipe:system.self_test@1#always_confirm", "system_self_cal"),)),
     Case("always-library-file-ok", "R-ALWAYS-01", partial(wave, LIB_FILE.path, LIB_FILE)),
     Case("always-adhoc-work-file", "R-ALWAYS-01", partial(wave, WORK_FILE.path, WORK_FILE),
          (F("confirm", "work/waveforms/a.csv", "recipes/waveforms/", "plan:files.wave", "adhoc_recipe"),)),
@@ -434,7 +443,20 @@ CASES: list[Case] = [
 ]
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda c: c.id)
+ROWS = [*CASES, *MODULE_ROWS]
+NEVER_BLOCK = frozenset({"R-PIN-02", "R-LIM-03", "R-PULSE-03", "R-ALWAYS-01", "R-ERRX-01", "R-CAL-01", "R-CAL-02",
+                         "R-ROUTE-02"})
+"""The rules that only confirm, warn or inform; every other rule has a block row."""
+
+
+def _family_marks(case: Case) -> list[pytest.MarkDecorator]:
+    marks = [pytest.mark.spgu] if case.id.startswith(("pulse", "spgu-", "route")) else []
+    if case.rule_id.startswith("R-WG-") or "wgfmu" in case.id or "rsu" in case.id:
+        marks.append(pytest.mark.wgfmu)
+    return marks
+
+
+@pytest.mark.parametrize("case", [pytest.param(c, id=c.id, marks=_family_marks(c)) for c in ROWS])
 def test_rule_table(case: Case) -> None:
     cfg, ctx = case.build()
     report = engine(cfg).evaluate(ctx, case.phase)  # type: ignore[arg-type]
@@ -442,32 +464,31 @@ def test_rule_table(case: Case) -> None:
     assert [F(f.severity, f.observed, f.limit, f.source, f.reason) for f in mine] == list(case.expect)
     for finding in mine:
         assert finding.message and finding.message.isascii()
+    assert not [f for f in report.findings if "failed (" in f.message], "a rule crashed (fail closed)"
 
 
 def test_every_rule_has_ok_and_non_ok_cases() -> None:
-    """Over the v1 rows here and the v2 rows (``rule_rows_v2.py``, run by ``test_rules_v2.py``)."""
-    from tests.unit.rule_rows_v2 import CASES as V2_CASES
+    """Every rule has an ok row, a non-ok row in each of its phases and a block row unless it never blocks; every
+    confirm reason has a row."""
+    ok = {c.rule_id for c in ROWS if not c.expect}
+    flagged = {(c.rule_id, c.phase) for c in ROWS if c.expect}
+    blocks = {c.rule_id for c in ROWS for f in c.expect if f.severity == "block"}
+    for spec in registered_rules():
+        assert spec.rule_id in ok, spec.rule_id
+        assert {(spec.rule_id, phase) for phase in spec.phases} <= flagged, spec.rule_id
+        assert (spec.rule_id in blocks) != (spec.rule_id in NEVER_BLOCK), spec.rule_id
+    reasons = {f.reason for c in ROWS for f in c.expect if f.severity == "confirm"}
+    assert reasons == set(get_args(ConfirmReason))
 
-    cases = [*CASES, *V2_CASES]
-    ok = {c.rule_id for c in cases if not c.expect}
-    flagged = {c.rule_id for c in cases if c.expect}
-    ids = {spec.rule_id for spec in registered_rules()}
-    assert ids <= ok
-    assert ids <= flagged
 
-
-def test_table_outcomes_are_covered() -> None:
-    """Every outcome of the blueprint 4.2 table appears: block, confirm (per reason), warn."""
-    seen = {(c.rule_id, f.severity, f.reason) for c in CASES for f in c.expect}
-    for rule_id, severity, reason in [
-        ("R-REC-01", "block", None), ("R-REC-01", "confirm", "draft_recipe"), ("R-REC-01", "confirm", "first_hw_run"),
-        ("R-REC-01", "confirm", "adhoc_recipe"), ("R-REC-01", "warn", None), ("R-PIN-02", "confirm",
-                                                                             "unverified_pin_map"),
-        ("R-LIM-03", "confirm", "soft_limit"), ("R-DUT-01", "block", None), ("R-DUT-01", "confirm", "dut_envelope"),
-        ("R-ALWAYS-01", "confirm", "destructive"), ("R-ERRX-01", "warn", None), ("R-CAL-01", "warn", None),
-        ("R-ALWAYS-01", "confirm", "adhoc_recipe"), ("R-CORR-01", "block", None), ("R-PIN-01", "block", None),
-    ]:
-        assert (rule_id, severity, reason) in seen
+@pytest.mark.parametrize("build", [pytest.param(plans.spgu, id="spgu", marks=pytest.mark.spgu), plans.smu_pulse,
+                                   pytest.param(plans.wgfmu, id="wgfmu", marks=pytest.mark.wgfmu), plans.cv],
+                         ids=[None, "smu", None, "cv"])
+def test_default_module_plans_are_ok(build: Any) -> None:
+    """Each builder's default plan is in spec and inside every band."""
+    cfg, ctx = build()
+    report = engine(cfg).evaluate(ctx, "plan")
+    assert report.tier == "ok", [(f.rule_id, f.message) for f in report.findings if f.severity != "info"]
 
 
 def test_hard_ceiling_constants() -> None:
@@ -511,3 +532,123 @@ def test_engine_quality_uses_recipe_or_policy_classes() -> None:
     eng = engine(cfg)
     assert {f.source for f in eng.quality({"N": 3, "C": 1}, recipe=ctx.recipe)} == {REC + "quality"}
     assert {f.source for f in eng.quality({"N": 3})} == {POL + "quality"}
+
+
+@pytest.mark.parametrize(
+    ("eee", "letter"),
+    [(0, "N"), (128, "N"), (1, "V"), (2, "U"), (4, "D"), (64, "V"), (2 | 4, "D"), (1 | 2, "V"), (4 | 128, "D")],
+)
+def test_cmu_status_letters(eee: int, letter: str) -> None:
+    assert cmu_status_letter(eee) == letter
+    assert cmu_status_letter(int(CmuStatus(eee))) == letter
+
+
+@pytest.mark.parametrize("eee", [8, 16, 32, 256, -1])
+def test_cmu_status_letters_refuse_unassigned_bits(eee: int) -> None:
+    with pytest.raises(ValueError):
+        cmu_status_letter(eee)
+
+
+@pytest.mark.wgfmu
+def test_wgfmu_flags_map_to_v_and_x() -> None:
+    assert wgfmu_status_letter(range_overflow=False, error=False) == "N"
+    assert wgfmu_status_letter(range_overflow=True, error=False) == "V"
+    assert wgfmu_status_letter(range_overflow=True, error=True) == "X"
+    assert wgfmu_status_letter(range_overflow=False, error=True) == "X"
+
+
+def test_quality_names_cmu_and_wgfmu_meanings() -> None:
+    findings = quality_findings({"N": 10, "U": 2, "D": 1, "V": 3, "X": 1}, TrustPolicy(), source="s")
+    assert [(f.rule_id, f.observed) for f in findings] == [("R-QUAL-01", 17), ("R-QUAL-03", 7)]
+    text = findings[-1].message
+    assert "CMU NULL loop unbalance" in text and "CMU IV amplifier saturation" in text
+    assert "over range or aborted" in text and "oscillation or error" in text
+
+
+# -- SER arithmetic (R-SPGU-01) --------------------------------------------------------------------------------------
+
+
+@pytest.mark.spgu
+@pytest.mark.parametrize(
+    ("v_set", "ser", "open_v"),
+    [(4.0, 50.0, 8.0), (2.0, 50.0, 4.0), (20.0, 50.0, 40.0), (-3.0, 50.0, 6.0), (4.0, 1e6, 4.0002),
+     (2.0, 1000.0, 2.1), (1.0, 0.1, 501.0), (4.0, None, 8.0)],
+)
+def test_ser_open_load_voltage(v_set: float, ser: float | None, open_v: float) -> None:
+    """``|V| (SER + 50) / SER``; without a SER the initial 50 Ohm applies (the 2x worst case)."""
+    assert SPGU_SPEC.open_load_v(abs(v_set), ser) == pytest.approx(open_v, rel=1e-12)
+    assert open_load_voltage(v_set, load_ohm=ser, source_ohm=50.0) == pytest.approx(open_v, rel=1e-12)
+    assert open_load_voltage(v_set, load_ohm=ser, source_ohm=None) == abs(v_set)  # SMU pulse / WGFMU: set level
+
+
+@pytest.mark.spgu
+@pytest.mark.parametrize(
+    ("open_v", "series", "isc"),
+    [(8.0, 0.0, 0.16), (4.0002, 0.0, 0.080004), (4.0002, 1000.0, 4.0002 / 1050), (40.0, 0.0, 0.8),
+     (5.0, 0.0, 0.1)],
+)
+def test_short_circuit_current_table(open_v: float, series: float, isc: float) -> None:
+    assert short_circuit_current(open_v, source_ohm=50.0, series_ohm=series) == pytest.approx(isc, rel=1e-12)
+
+
+@pytest.mark.spgu
+@pytest.mark.parametrize(
+    ("peak", "ser", "impedance", "series", "tier", "blocked"),
+    [
+        (2.0, 50.0, "high_z", None, "blocked", {"R-SPGU-01"}),            # 50 Ohm on high_z: x2 -> blocked
+        (2.0, 1e6, "high_z", None, "ok", set()),                          # residual Isc 0.04 A, shown in the summary
+        (4.0, 1e6, "resistive", 1000.0, "ok", set()),                     # 3.8 mA into the series resistance
+        (6.0, 1e6, "resistive", 0.0, "blocked", {"R-SPGU-01"}),           # 0.12 A into a short
+        (4.0, 1e6, "unknown", None, "ok", set()),                         # 0.08 A <= 0.1 A
+        (6.0, 1e6, "unknown", None, "blocked", {"R-SPGU-01"}),            # unknown = a short: 0.12 A
+        (3.0, 1000.0, "high_z", None, "ok", set()),                       # 3.15 V open load inside 5 V
+        (2.5, 50.0, "unknown", None, "ok", set()),                        # 5 V open, 0.1 A: at the limit
+    ],
+)
+def test_spgu_outcome_table(peak: float, ser: float, impedance: str, series: float | None, tier: str,
+                            blocked: set[str]) -> None:
+    gate = plans.terminal(impedance=impedance, min_series_ohm=series)
+    cfg, ctx = plans.spgu([train(peak_v=peak, load_ohm=ser)], gate=gate)
+    report = engine(cfg).evaluate(ctx, "plan")
+    assert report.tier == tier
+    assert {f.rule_id for f in report.findings if f.severity == "block"} == blocked
+
+
+@pytest.mark.spgu
+def test_plan_routes_are_read_from_every_place() -> None:
+    _, ctx = plans.spgu(routes_by_phase={"main": [plans.SEL1_PGU, plans.SEL1_OPEN]})
+    where = [(str(r.route), r.where) for r in plan_routes(ctx)]
+    assert where == [("SEL1.OUT1->pgu", "envelope.routes"), ("SEL1.OUT1->pgu", "routes_by_phase.main[0]"),
+                     ("SEL1.OUT1->open", "routes_by_phase.main[1]"), ("SEL1.OUT1->pgu", "binding.roles.gate.via")]
+
+
+def test_factory_programs_are_valid_models() -> None:
+    program = plans.program_model()
+    assert program.points(201) == 4000 and program.points(202) == 4000
+    assert program.sequence_time_s(201) == pytest.approx(4e-5)
+    data = copy.deepcopy(plans.wave())
+    assert data["builder"] == "pund"
+
+
+# -- Correction-record source ----------------------------------------------------------------------------------------
+
+
+def test_correction_records_reads_every_mfcmu_from_the_source() -> None:
+    calls: list[str] = []
+
+    def records_for(cmu_alias: str) -> list[CorrectionRecord]:
+        calls.append(cmu_alias)
+        return plans.CORRECTED.get(cmu_alias, [])
+
+    source: CorrectionRecordSource = records_for
+    records = correction_records(plans.lab_station(), source)
+    assert calls == ["CMU1"] and records == {"CMU1": plans.CORRECTED["CMU1"]}
+    assert correction_records(plans.lab_station(), None) == {}
+
+
+def test_store_backed_context_lets_r_corr_01_pass() -> None:
+    cfg, ctx = plans.cv(corrections={})
+    blocked = engine(cfg).evaluate(ctx, "plan")
+    assert {f.rule_id for f in blocked.findings if f.severity == "block"} == {"R-CORR-01"}
+    stored = ctx.model_copy(update={"corrections": correction_records(ctx.station, plans.CORRECTED.__getitem__)})
+    assert engine(cfg).evaluate(stored, "plan").tier == "ok"

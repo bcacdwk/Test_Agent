@@ -1,54 +1,21 @@
-"""Tiers, the hard-limit code ceiling and the canonical plan summary (blueprint v1 2.5, 4.3; v2 2.9).
+"""The canonical plan summary (the one line a human approves) and ``with_rules``.
 
-The ceiling constants live in ``models.policy`` so that the config loader (which validates ``policy.hard_limits``
-against them, rule R-CFG-01) does not depend on ``rules``; they are re-exported here as the rules' public API.
-
-Tier: any ``block`` finding → ``blocked``; else any ``confirm`` → ``needs_confirmation``; else ``ok``.
-
-``plan_summary`` is the one line a human approves: ``run_confirmed_plan`` must echo it and the server recomputes it
-from the stored plan and a fresh plan-phase evaluation. The echo is the whole consent binding, so the line states
-what makes plans differ: two plans that differ in what reaches the DUT (levels and their signs, points, step, hold,
-duration, pulses, compliance, channels, routes) never share a summary, except in the fields a property test lists as
-not shown (``tests/unit/test_summary_information.py``). It is built only from hashed plan content (recipe id and
-version, the per-channel envelope and its role binding, the kind's source plan, routes, mode and estimate, DUT
-profile and pin-map names, backend) and plan-phase findings that depend on config alone: the ``confirm``/``block``
-flags, the short-circuit bound of every HV-SPGU channel (R-SPGU-01 info) and the age of the MFCMU corrections in use
-(R-CORR-01 info); never labels, messages, timestamps or live state. Format (fields separated by `` | ``)::
+``run_confirmed_plan`` must echo the summary, recomputed from the stored plan and a fresh plan-phase evaluation: the
+echo is the whole consent binding, so plans that differ in what reaches the DUT never share a summary (except in the
+fields ``tests/unit/test_summary_information.py`` lists). Built only from hashed plan content and config-only
+plan-phase findings (flags, R-SPGU-01 short-circuit bounds, R-CORR-01 correction ages), never labels, messages,
+timestamps or live state; printable ASCII of at most ``SUMMARY_MAX_CHARS``; fields separated by `` | ``::
 
     mosfet.idvg@1 | drain=SMU3(HRSMU) bias 0.05 V Icomp 1 mA; gate=SMU5(MPSMU) sweep -1..3 V Icomp 1 uA |
     DUT nmos-generic | pins mosfet-4t | sim | ~5.04 s 101 pts | R-PIN-02 unverified_pin_map
 
-The field after the backend is the run's size: for a synchronous plan the estimated duration to three significant
-digits and the points it measures (``~5.04 s 101 pts``; no points part for a plan that measures none), for an
-asynchronous one ``async ~42 min``.
+Other channel forms::
 
-v2 channel forms (blueprint 2.9)::
-
-    gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm Isc<=0.08 A residual
     gate=SPGU1:101 via SEL1.OUT1 pulse 0->-4..4 V 2.4 us x100 @44.64 kHz SER 1 MOhm Isc<=0.08 A residual
-    gate=SMU4(HRSMU) pulse 0->-2.5..2 V 1 ms x61 @50 Hz Icomp 100 uA
-
-(a pulse channel that leaves its base level for several levels lists their span, not only the level of largest
-magnitude: a stored SPGU program, three-level or ALWG, every level it leaves the base for; an SMU pulsed sweep or
-host list of levels, its lowest to highest level; several periods give their frequency span)
     gate=CMU1:H 1 MHz 30 mVrms DC -2..2 V corr 2h; bulk=CMU1:L low
     top=WGFMU1:201 via RSU201.OUT dc_sample 0.5 V 504000 pts @100 ns
     force=SMU3(HRSMU) bias I 1 mA Vcomp 5 V
     gate=SMU4(HRSMU) sweep -0.2..1.5 V (max 2 V) stress 2 V Icomp 1 uA
-    gate=WGFMU1:201 via RSU201.OUT fast_bti 0..2 V stress 2 V
-
-(the stress-measure forms, SMU and WGFMU: the read levels, then the stress level and ``rec <V> V`` for a non-zero
-recovery level),
-followed, when they apply, by ``routes SEL1.OUT1->smu,pgu`` (routes no role uses) and, after the backend, the run's
-size and the stress schedule ``stress 30 min x11 reads`` (``, recovery 10 min x9 reads``). Channels are sorted by role
-name; flags follow the rule-table order, one per (rule, reason) pair, ``blocked`` for a block. The result is printable
-ASCII and at most 400 characters: when the full form is too long the flags are reduced to their distinct reasons
-(every reason stays), then the channels are written compactly (with the full flags, then with the reasons), so that
-channel detail is the last thing a line loses. Only a line still too long then loses detail, channel detail first:
-the last channels in role order give way to ``+N ch``, then the routes no role uses to ``+N routes`` (channels that
-then fit come back); the head, DUT, pin map, backend, run size, schedule and flags stay. Should even that exceed 400
-characters (only names far longer than any shipped one can do it), the text before the flags is cut (``...``); the
-flags are never cut. Every line that fits in one of the first four forms is unchanged by these last steps.
 """
 
 from __future__ import annotations
@@ -60,31 +27,11 @@ from typing import Final
 from pydantic import ValidationError
 
 from b1500_test_agent.driver import flex
-from b1500_test_agent.models.common import ConfirmReason, Tier
-from b1500_test_agent.models.plan import (
-    ChannelEnvelope,
-    PlanRecord,
-    RuleFinding,
-    RulesReport,
-    confirm_reasons_of,
-    tier_from_findings,
-)
-from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
+from b1500_test_agent.models.plan import ChannelEnvelope, PlanRecord, RuleFinding, RulesReport
 from b1500_test_agent.models.routing import Route
 from b1500_test_agent.models.sources import PulseTrain, SourcePlan, source_plan, total_pulses
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.rules.engine import rule_rank
-
-__all__ = [
-    "HARD_CEILING_A",
-    "HARD_CEILING_V",
-    "SUMMARY_MAX_CHARS",
-    "compute_tier",
-    "confirm_reasons",
-    "plan_summary",
-    "summary_flags",
-    "with_rules",
-]
 
 SUMMARY_MAX_CHARS: Final = 400
 
@@ -98,16 +45,6 @@ _CURRENT_PREFIXES = ((1.0, "A"), (1e-3, "mA"), (1e-6, "uA"), (1e-9, "nA"), (1e-1
 _TIME_PREFIXES = ((1.0, "s"), (1e-3, "ms"), (1e-6, "us"), (1e-9, "ns"), (1e-12, "ps"))
 _FREQ_PREFIXES = ((1e6, "MHz"), (1e3, "kHz"), (1.0, "Hz"), (1e-3, "mHz"))
 _OHM_PREFIXES = ((1e6, "MOhm"), (1e3, "kOhm"), (1.0, "Ohm"), (1e-3, "mOhm"))
-
-
-def compute_tier(findings: Iterable[RuleFinding]) -> Tier:
-    """Any ``block`` → ``blocked``; else any ``confirm`` → ``needs_confirmation``; else ``ok`` (blueprint 4.3)."""
-    return tier_from_findings(findings)
-
-
-def confirm_reasons(findings: Iterable[RuleFinding]) -> list[ConfirmReason]:
-    """Distinct confirm reasons in first-seen order."""
-    return confirm_reasons_of(findings)
 
 
 # -- Number formatting -----------------------------------------------------------------------------------------------
@@ -320,7 +257,7 @@ def _channel(plan: PlanRecord, channel: int, entry: ChannelEnvelope, ctx: _Conte
                       away=ctx.away.get(_norm(channel)))
         if function == "wgfmu":
             body += _beyond_pulses(ctx.sources, channel, trains, compact=compact)
-    elif function == "wgfmu":  # a WGFMU stress (WP10.7) also names its stress level, as an SMU stress does
+    elif function == "wgfmu":  # a WGFMU stress also names its stress level, as an SMU stress does
         body = _wgfmu(entry, ctx.sources, channel, compact=compact) + _dc_stress(ctx.sources, channel, compact=compact)
     elif function == "cmu_high":
         corr_alias = alias or f"CH{channel}"
@@ -450,10 +387,10 @@ def _line(head: str, channels: str, routes: str, tail: Sequence[str], flags: str
 
 def _shortened(head: str, parts: Sequence[str], routes: str, route_count: int, tail: Sequence[str],
                flags: str) -> str:
-    """The line of a plan too long even in the compact form with reasons-only flags: the most channels (in role
-    order) that fit, then ``+N ch``; with no channel left, the routes no role uses become ``+N routes`` and as many
-    channels as then fit come back; only then is the text before the flags cut (``...``). The flags are never cut;
-    they need at most every confirm reason and ``blocked`` joined, about half of ``SUMMARY_MAX_CHARS``."""
+    """The line of a plan too long even compact with reasons-only flags: the last channels give way to ``+N ch``,
+    then the unused routes to ``+N routes`` (channels that then fit come back), then the text before the flags is cut
+    (``...``). The flags are never cut: they need at most every confirm reason and ``blocked`` joined, about half of
+    ``SUMMARY_MAX_CHARS``."""
     options = [(routes, len(parts) - 1)]  # every channel with these routes is the compact form that did not fit
     if routes:
         options.append((f"+{route_count} routes", len(parts)))
@@ -470,9 +407,11 @@ def _shortened(head: str, parts: Sequence[str], routes: str, route_count: int, t
 
 
 def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
-    """Canonical one-line summary from hashed plan content + config-derived plan-phase findings; at most 400
-    characters, printable ASCII, deterministic, every confirm/block flag's reason always present (see the module
-    docstring for the format and the order in which a long line is shortened)."""
+    """The canonical one-line summary of ``plan`` with its plan-phase ``findings``: channels by role (a stress channel
+    adds ``rec <V> V`` for a non-zero recovery level), routes no role uses (``routes SEL1.OUT1->smu,pgu``), after the
+    backend the run size (``~5.04 s 101 pts``, ``async ~42 min``) and stress schedule (``stress 30 min x11 reads,
+    recovery 10 min x9 reads``); flags in rule-table order, one per (rule, reason), ``blocked`` for a block. Too long:
+    reasons-only flags, then compact channels (full flags, then reasons), then ``_shortened``."""
     head = f"{plan.recipe_id}@{plan.recipe_version}"
     tail = [f"DUT {plan.request.dut_profile or 'none'}", f"pins {plan.binding.pin_map}", plan.backend, _size(plan)]
     schedule = _schedule(plan)
@@ -495,11 +434,8 @@ def plan_summary(plan: PlanRecord, findings: Sequence[RuleFinding]) -> str:
 
 
 def with_rules(plan: PlanRecord, report: RulesReport) -> PlanRecord:
-    """A validated copy of ``plan`` carrying a plan-phase ``report``, its tier and the matching summary.
-
-    The planner builds the plan with a provisional report, evaluates the rules on it (they never read ``rules``,
-    ``tier`` or ``summary``), then stores ``with_rules(plan, report)``.
-    """
+    """A validated copy of ``plan`` carrying a plan-phase ``report``, its tier and the matching summary (the rules
+    never read ``rules``, ``tier`` or ``summary``, so a provisional plan can be evaluated first)."""
     if report.phase != "plan":
         raise ValueError("a plan record carries the plan-phase report")
     data = plan.model_dump()

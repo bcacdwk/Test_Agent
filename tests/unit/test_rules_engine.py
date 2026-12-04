@@ -1,5 +1,5 @@
-"""Rules engine (blueprint 2.5, 4.1-4.3): registry and decorator, phases, ordering, fail-closed evaluation, report
-fields, finding sources from the resolved config files, the rule context, and R-CFG-01 on an invalid config."""
+"""Rules engine: registry and decorator, phases, ordering, fail-closed evaluation, report fields, finding sources from
+the resolved config files, the rule context, and R-CFG-01 on an invalid config."""
 
 from __future__ import annotations
 
@@ -10,15 +10,16 @@ import pytest
 from pydantic import ValidationError
 
 from b1500_test_agent.config import ConfigLoader, load_config
-from b1500_test_agent.models.policy import Policy
+from b1500_test_agent.models.policy import HardLimits, Policy
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.rules import builtin
+from b1500_test_agent.rules import engine as rules_engine
 from b1500_test_agent.rules.engine import (
     Finding,
     RuleContext,
     RuleEnv,
-    RuleRegistry,
     RulesEngine,
+    RuleSpec,
     block,
     config_findings,
     confirm,
@@ -31,8 +32,8 @@ from tests.support.plans import T0, context, engine, live_state, pin_map, recipe
 from tests.support.repo import write_yaml
 
 TABLE: dict[str, set[str]] = {
-    "R-CFG-01": {"plan", "pre_execute"},
-    "R-FAULT-01": {"plan", "pre_execute"},
+    "R-CFG-01": {"plan"},
+    "R-FAULT-01": {"plan"},
     "R-REC-01": {"plan"},
     "R-PARAM-01": {"plan"},
     "R-PIN-01": {"plan"},
@@ -64,15 +65,13 @@ TABLE: dict[str, set[str]] = {
     "R-CMU-01": {"plan"},
     "R-CORR-01": {"plan", "pre_execute"},
 }
-"""Blueprint v1 4.2 + v2 2.8 in registration order (family modules core, limits, run, pulse, route, cmu), plus the
-v2.1 plan's R-RSU-01 (section 12, WP21.13) in the route family. ``pre`` rules that read live state also run at
-``plan`` when a snapshot exists."""
+"""The rule table in registration order (family modules core, limits, run, pulse, route, cmu)."""
 
 
 # -- Registry --------------------------------------------------------------------------------------------------------
 
 
-def test_builtin_rules_follow_the_blueprint_table() -> None:
+def test_builtin_rules_follow_the_table() -> None:
     specs = registered_rules()
     assert [s.rule_id for s in specs] == list(TABLE)
     assert {s.rule_id: set(s.phases) for s in specs} == TABLE
@@ -94,29 +93,27 @@ def test_rule_rank_is_table_order() -> None:
     [("LIM-03", {"plan"}), ("R-lim-03", {"plan"}), ("R-LIM-3", {"plan"}), ("R-X-01", set()),
      ("R-X-01", {"post"}), ("R-X-01", {"plan", "run"})],
 )
-def test_decorator_rejects_bad_ids_and_phases(rule_id: str, phases: set[str]) -> None:
+def test_decorator_rejects_bad_ids_and_phases(rule_id: str, phases: set[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rules_engine, "RULES", {})
     with pytest.raises(ValueError):
-        RuleRegistry().rule(rule_id, phases)
+        rule(rule_id, phases)
 
 
-def test_decorator_rejects_duplicates_and_builtin_ids() -> None:
-    registry = RuleRegistry()
-    registry.rule("R-X-01", {"plan"})(lambda ctx, env: [])
-    with pytest.raises(ValueError, match="already registered"):
-        registry.rule("R-X-01", {"plan"})
+def test_decorator_rejects_duplicates_and_builtin_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     registered_rules()
     with pytest.raises(ValueError, match="already registered"):
         rule("R-LIM-03", {"plan"})
+    monkeypatch.setattr(rules_engine, "RULES", {})
+    rule("R-X-01", {"plan"})(lambda ctx, env: [])
+    with pytest.raises(ValueError, match="already registered"):
+        rule("R-X-01", {"plan"})
 
 
 # -- Evaluation ------------------------------------------------------------------------------------------------------
 
 
-def _rules(*pairs: tuple[str, set[str], object]) -> list:
-    registry = RuleRegistry()
-    for rule_id, phases, fn in pairs:
-        registry.rule(rule_id, phases)(fn)  # type: ignore[arg-type]
-    return list(registry.rules())
+def _rules(*pairs: tuple[str, set[str], object]) -> list[RuleSpec]:
+    return [RuleSpec(rule_id, frozenset(phases), fn) for rule_id, phases, fn in pairs]  # type: ignore[arg-type]
 
 
 def _const(*findings: Finding):
@@ -153,7 +150,7 @@ def test_rules_run_only_in_their_phases_and_keep_registration_order() -> None:
     eng = RulesEngine(cfg, rules=rules, clock=lambda: T0)
     assert [f.message for f in eng.evaluate(ctx, "plan").findings] == ["b1", "b2", "c"]
     assert [f.message for f in eng.evaluate(ctx, "pre_execute").findings] == ["a", "c"]
-    with pytest.raises(ValueError, match="unknown phase"):
+    with pytest.raises(ValueError):  # the report refuses a phase that is not a ``Phase``
         eng.evaluate(ctx, "post")  # type: ignore[arg-type]
 
 
@@ -287,12 +284,10 @@ def test_context_rejects_foreign_pin_map_and_dut() -> None:
 
 
 def test_context_policy_bypassing_validation_still_hits_the_ceiling_check() -> None:
-    from b1500_test_agent.models.policy import HardLimits
-
     policy = Policy.model_construct(hard_limits=HardLimits.model_construct(max_abs_voltage_v=50.0,
                                                                            max_abs_compliance_a=0.5))
     cfg, ctx = context(cfg_policy=policy)
-    report = engine(cfg).evaluate(ctx, "pre_execute")
+    report = engine(cfg).evaluate(ctx, "plan")
     assert report.tier == "blocked"
     assert [(f.rule_id, f.observed, f.limit) for f in report.findings if f.rule_id == "R-CFG-01"] == [
         ("R-CFG-01", 50.0, 42.0), ("R-CFG-01", 0.5, 0.1)]

@@ -1,7 +1,6 @@
-"""Built-in rules: run size and mode, always-confirm recipes, pre-existing errors and calibration (blueprint 2.8 /
-v1 4.2 table rows R-RUN-01, R-RUN-02, R-ALWAYS-01, R-ERRX-01, R-CAL-01, R-CAL-02, in table order), plus the post-run
-R-QUAL-* classification (``quality_findings``, reached through ``RulesEngine.quality``) and the status letters the
-MFCMU and WGFMU kinds give their points (``cmu_status_letter``, ``wgfmu_status_letter``)."""
+"""Built-in rules R-RUN-01, R-RUN-02, R-ALWAYS-01, R-ERRX-01, R-CAL-01 and R-CAL-02 (table order): run size and mode,
+always-confirm recipes, pre-existing errors and calibration; plus the post-run R-QUAL-* classification
+(``quality_findings``) and the status letters of MFCMU and WGFMU points."""
 
 from __future__ import annotations
 
@@ -16,8 +15,8 @@ from b1500_test_agent.rules.builtin.common import source_plan_of
 from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, confirm, info, rule, warn
 
 PHYSICAL_SETUP_KINDS: Final = frozenset({"cmu_correction"})
-"""Kinds whose runs need the human to change the probe state (open/short/load standards): always ``physical_setup``
-(blueprint v2 decision 11), even if a recipe forgot to declare it."""
+"""Kinds whose runs need the human to change the probe state (open/short/load standards): always ``physical_setup``,
+even if a recipe forgot to declare it."""
 
 # -- R-RUN-01 --------------------------------------------------------------------------------------------------------
 
@@ -95,11 +94,9 @@ def run_mode(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 
 @rule("R-ALWAYS-01", {"plan"})
 def always_confirm(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """Recipe ``always_confirm`` reasons (destructive, system self-test/self-calibration, physical setup); the
-    correction kinds always need ``physical_setup`` (the human sets the probe state), declared or not, and so does any
-    plan whose program carries a probe-state prompt (``program["setup"]``: lift the probes, land them on a short ...;
-    WP8.5: the QSCV offset measurement of kind ``smu_qscv``), the message carrying the prompt; an ad-hoc ``file``
-    parameter from ``work/waveforms/`` (``adhoc_recipe``: a human reviews a waveform no recipe ships)."""
+    """Recipe ``always_confirm`` reasons; ``physical_setup`` for the correction kinds, declared or not, and for a
+    plan whose program carries a probe-state prompt (``program["setup"]``, e.g. the QSCV offset measurement), the
+    message carrying the prompt; ``adhoc_recipe`` for a ``file`` parameter from ``work/waveforms/``."""
     recipe = ctx.recipe
     setup = ctx.plan.program.get("setup")
     prompt = f": the human must first {setup}" if isinstance(setup, str) and setup else ""
@@ -212,14 +209,10 @@ def wgfmu_status_letter(*, range_overflow: bool, error: bool) -> StatusLetter:
     return "V" if range_overflow else "N"
 
 
-
 def quality_findings(counts: Mapping[str, int], trust: TrustPolicy, *, source: str) -> list[RuleFinding]:
-    """R-QUAL-* classification of per-point status counts (letter → number of points) after a run.
-
-    R-QUAL-01 (info) records the per-class counts; R-QUAL-02 (warn) flags ``limited`` points, which fits exclude;
-    R-QUAL-03 (warn) flags ``untrusted`` points, from which extraction is refused unless forced (then flagged).
-    Unknown letters classify as untrusted (``TrustPolicy.classify``). Report only; never changes a tier.
-    """
+    """R-QUAL-* findings of per-point status counts after a run: R-QUAL-01 (info) the per-class counts, R-QUAL-02
+    (warn) ``limited`` points (fits exclude them), R-QUAL-03 (warn) ``untrusted`` ones (extraction refused unless
+    forced; unknown letters count as untrusted). Never changes a tier."""
     by_class: dict[str, dict[str, int]] = {"ok": {}, "limited": {}, "untrusted": {}}
     for letter, count in sorted(counts.items()):
         if count:

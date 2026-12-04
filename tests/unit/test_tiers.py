@@ -1,19 +1,17 @@
-"""Tier computation (blueprint 4.3, 8.1 ``unit/``): soft/hard bands, unknown DUT and incomplete pin map, recipe
-status per backend, always-confirm recipes, ``invalid_config`` above the code ceiling, and the plan-record flow
-(provisional plan → rules → ``with_rules`` → identical re-check at run time)."""
+"""Tiers: soft/hard bands, unknown DUT and incomplete pin map, recipe status per backend, the confirm reasons, blocks
+over confirmations, and the plan-record flow (provisional plan -> rules -> ``with_rules`` -> identical re-check)."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import Any
 
 import pytest
 
-from b1500_test_agent.config import ConfigLoader
-from b1500_test_agent.models.plan import RulesReport
+from b1500_test_agent.models.plan import AcEnvelope, RulesReport, confirm_reasons_of, tier_from_findings
 from b1500_test_agent.models.policy import HardLimits, Policy, SoftLimits
-from b1500_test_agent.paths import Paths
-from b1500_test_agent.rules.engine import RuleContext, config_findings
-from b1500_test_agent.rules.tiers import compute_tier, confirm_reasons, plan_summary, with_rules
+from b1500_test_agent.rules.engine import RuleContext
+from b1500_test_agent.rules.tiers import plan_summary, with_rules
+from tests.support import plans
 from tests.support.plans import (
     COUNTING_RECORD,
     FORCE,
@@ -28,7 +26,7 @@ from tests.support.plans import (
     pin_map_exact,
     recipe,
 )
-from tests.support.repo import write_yaml
+from tests.unit.rule_rows import train
 
 
 def plan_report(cfg_ctx: tuple[object, RuleContext]) -> RulesReport:
@@ -79,24 +77,6 @@ def test_a_tightened_policy_moves_the_bands(v: float, i: float, tier: str) -> No
     assert plan_report(force(v, i, cfg_policy=policy)).tier == tier
 
 
-def test_the_code_ceiling_holds_even_for_a_policy_object_above_it() -> None:
-    policy = Policy.model_construct(hard_limits=HardLimits.model_construct(max_abs_voltage_v=100.0,
-                                                                           max_abs_compliance_a=1.0))
-    report = plan_report(force(50.0, 1e-3, cfg_policy=policy))
-    assert report.tier == "blocked"
-    assert {"R-CFG-01", "R-LIM-02"} <= set(blocking(report))
-
-
-def test_policy_above_the_ceiling_is_invalid_config_and_blocks(repo: Path) -> None:
-    write_yaml(repo / "config" / "local" / "policy.yaml",
-               {"hard_limits": {"max_abs_voltage_v": 42.0, "max_abs_compliance_a": 0.2}})
-    report = ConfigLoader(Paths.from_env({}, repo_root=repo)).check()
-    assert report.error_code == "invalid_config"
-    findings = config_findings(report)
-    assert compute_tier(findings) == "blocked"
-    assert {f.rule_id for f in findings} == {"R-CFG-01"}
-
-
 # -- DUT profile and pin map -----------------------------------------------------------------------------------------
 
 
@@ -129,6 +109,13 @@ def test_unverified_pin_map_needs_confirmation() -> None:
     assert (report.tier, report.confirm_reasons) == ("needs_confirmation", ["unverified_pin_map"])
 
 
+@pytest.mark.spgu
+def test_the_lab_wiring_needs_both_wiring_confirmations() -> None:
+    report = plan_report(plans.spgu(pm_certainty="unverified",
+                                    station_profile=plans.lab_station(sel1={"certainty": "unverified"})))
+    assert report.confirm_reasons == ["unverified_pin_map", "unverified_topology"]
+
+
 # -- Recipe status per backend ---------------------------------------------------------------------------------------
 
 
@@ -144,7 +131,7 @@ def test_unverified_pin_map_needs_confirmation() -> None:
     ],
 )
 def test_recipe_status_tiers(backend: str, status: str, tier: str, reasons: list[str]) -> None:
-    """The status of a recipe whose ``hw_validated`` is backed by its reviewed record (``COUNTING_RECORD``)."""
+    """``hw_validated`` here is backed by its reviewed record (``COUNTING_RECORD``)."""
     record = COUNTING_RECORD if status == "hw_validated" else None
     report = plan_report(context(backend=backend, rec=recipe(status=status), hw_record=record))  # type: ignore[arg-type]
     assert (report.tier, report.confirm_reasons) == (tier, reasons)
@@ -158,7 +145,7 @@ def test_recipe_status_tiers(backend: str, status: str, tier: str, reasons: list
                                                           ("visa", "needs_confirmation", ["first_hw_run"])])
 def test_hw_validated_without_a_counting_record_is_treated_as_sim_validated(
         record: object, backend: str, tier: str, reasons: list[str]) -> None:
-    """A status-only edit of a recipe file (R9-2) keeps the hardware confirmation: the warning names the record."""
+    """A status-only edit of a recipe file keeps the hardware confirmation; the warning names the record."""
     report = plan_report(context(backend=backend, rec=recipe(status="hw_validated"),  # type: ignore[arg-type]
                                  hw_record=record))  # type: ignore[arg-type]
     assert (report.tier, report.confirm_reasons) == (tier, reasons)
@@ -191,7 +178,56 @@ def test_destructive_recipe_always_needs_confirmation() -> None:
     assert (report.tier, report.confirm_reasons) == ("needs_confirmation", ["destructive"])
 
 
-# -- Acceptance-scenario shapes (blueprint 8.2) ----------------------------------------------------------------------
+# -- Pulse, MFCMU, run-mode and topology reasons ---------------------------------------------------------------------
+
+
+def correction_recipe() -> tuple[Any, Any]:
+    """A correction recipe on the C-V wiring: exempt from R-CORR-01, always ``physical_setup``."""
+    return plans.cv(rec=recipe(plans.CV_REC, id="cmu.correction_open", kind="cmu_correction",
+                               always_confirm=["physical_setup"]), corrections={})
+
+
+CONFIRM_CASES: list[tuple[str, Any, list[str], str]] = [
+    ("soft-pulse", lambda: plans.spgu([train(count=20000)]), ["soft_pulse"], "R-PULSE-03 soft_pulse"),
+    ("soft-cmu", lambda: plans.cv(AcEnvelope(max_vrms=0.08, max_dc_v=2.0, f_min_hz=1e6, f_max_hz=1e6)),
+     ["soft_cmu"], "R-CMU-01 soft_cmu"),
+    ("long-run", lambda: context(duration_s=700.0, mode="async", max_segment_s=10.0), ["long_run"],
+     "R-RUN-02 long_run"),
+    ("physical-setup", correction_recipe, ["physical_setup"], "R-ALWAYS-01 physical_setup"),
+    ("unverified-topology", lambda: plans.spgu(station_profile=plans.lab_station(sel1={"certainty": "unverified"})),
+     ["unverified_topology"], "R-ROUTE-02 unverified_topology"),
+]
+
+
+@pytest.mark.parametrize(("build", "reasons", "flag"), [c[1:] for c in CONFIRM_CASES],
+                         ids=[c[0] for c in CONFIRM_CASES])
+def test_each_reason_needs_confirmation_and_flags_the_summary(build: Any, reasons: list[str], flag: str) -> None:
+    cfg, ctx = build()
+    report = engine(cfg).evaluate(ctx, "plan")
+    assert report.tier == "needs_confirmation", [f.message for f in report.findings if f.severity == "block"]
+    assert report.confirm_reasons == reasons
+    stored = with_rules(ctx.plan, report)
+    assert stored.tier == "needs_confirmation" and stored.summary.endswith(flag)
+
+
+@pytest.mark.parametrize(
+    ("build", "blocked_by"),
+    [
+        (lambda: plans.spgu([train(peak_v=2.0, load_ohm=50.0)]), {"R-SPGU-01"}),              # x2 on a high_z gate
+        (lambda: plans.spgu([train(count=20000, width_s=5e-9)]), {"R-PULSE-01"}),            # confirm + block
+        (lambda: context(duration_s=400.0), {"R-RUN-02"}),                                    # sync but too long
+        (lambda: plans.cv(AcEnvelope(max_vrms=0.3, max_dc_v=2.0, f_min_hz=1e6, f_max_hz=1e6)), {"R-CMU-01"}),
+        (lambda: plans.cv(corrections={}), {"R-CORR-01"}),
+        (lambda: plans.wgfmu(top_target=201), {"R-WG-01"}),
+    ],
+)
+def test_blocks_win_over_confirmations(build: Any, blocked_by: set[str]) -> None:
+    report = plan_report(build())
+    assert report.tier == "blocked"
+    assert set(blocking(report)) == blocked_by
+
+
+# -- Acceptance-scenario shapes --------------------------------------------------------------------------------------
 
 
 def test_s4_idvd_3v_20ma_needs_soft_limit_and_dut_envelope() -> None:
@@ -208,22 +244,25 @@ def test_s2_60v_on_the_gate_is_blocked() -> None:
 # -- Tier helpers and the plan-record flow ---------------------------------------------------------------------------
 
 
-def test_compute_tier_and_confirm_reasons_agree_with_the_report() -> None:
+def test_tier_and_reasons_from_findings_agree_with_the_report() -> None:
     report = plan_report(context(rec=recipe(IDVD), pm=pin_map(certainty="unverified")))
-    assert compute_tier(report.findings) == report.tier == "needs_confirmation"
-    assert confirm_reasons(report.findings) == report.confirm_reasons == ["unverified_pin_map", "soft_limit",
-                                                                           "dut_envelope"]
-    assert compute_tier([]) == "ok"
+    assert tier_from_findings(report.findings) == report.tier == "needs_confirmation"
+    assert confirm_reasons_of(report.findings) == report.confirm_reasons == ["unverified_pin_map", "soft_limit",
+                                                                              "dut_envelope"]
+    assert tier_from_findings([]) == "ok"
 
 
-def test_with_rules_stores_report_tier_and_summary_and_the_run_recheck_matches() -> None:
-    cfg, ctx = context(rec=recipe(IDVD))
+@pytest.mark.parametrize(("build", "tier"), [
+    (lambda: context(rec=recipe(IDVD)), "needs_confirmation"), (plans.spgu, "ok"), (plans.smu_pulse, "ok"),
+    (plans.wgfmu, "ok"), (plans.cv, "ok")], ids=["idvd", "spgu", "smu", "wgfmu", "cv"])
+def test_with_rules_stores_report_tier_and_summary_and_the_run_recheck_matches(build: Any, tier: str) -> None:
+    """Run time re-checks the stored plan without I/O; the rules never read ``rules``, ``tier`` or ``summary``."""
+    cfg, ctx = build()
     eng = engine(cfg)
     report = eng.evaluate(ctx, "plan")
     stored = with_rules(ctx.plan, report)
-    assert stored.rules == report and stored.tier == "needs_confirmation"
+    assert stored.rules == report and stored.tier == tier
     assert stored.summary == plan_summary(ctx.plan, report.findings)
-    # Run time: the stored plan is re-checked without I/O; the rules never read rules/tier/summary.
     rerun = eng.evaluate(RuleContext.model_validate({**ctx.model_dump(), "plan": stored.model_dump()}), "plan")
     assert rerun.findings == report.findings
     assert plan_summary(stored, rerun.findings) == stored.summary
@@ -251,3 +290,10 @@ def test_pre_execute_report_of_a_clean_station_is_ok() -> None:
     report = engine(cfg).evaluate(ctx, "pre_execute")
     assert report.tier == "ok"
     assert report.evaluated_at == T0
+
+
+@pytest.mark.spgu
+def test_pre_execute_rules_only_block_or_inform() -> None:
+    cfg, ctx = plans.spgu(live=plans.live(switch_states=plans.at_rest(plans.lab_station(), SEL1_OUT1="pgu")))
+    report = engine(cfg).evaluate(ctx, "pre_execute")
+    assert report.tier == "blocked" and report.confirm_reasons == []

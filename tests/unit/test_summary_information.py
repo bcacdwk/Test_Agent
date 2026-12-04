@@ -1,25 +1,6 @@
-"""What the consent summary shows (``rules.tiers.plan_summary``): the line a human approves states what makes plans
-differ, so the server's echo check (``run_confirmed_plan``) binds the consent to the plan (review-v3 T07, T08; R5-1,
-R1-2, R11-8). Regression tests: before, a 1001-point plan with a 30 s hold shared the summary of a 101-point plan,
-and an SMU pulse list of -0.9 V and +0.5 V read ``pulse 0->-0.9 V``.
-
-1. The forms: a synchronous plan's size (estimated duration to three significant digits and points), an SMU pulse
-   channel's level span with its signs, a current source's signed first and last level, a WGFMU pulse channel's
-   levels beyond its pulses, the frequency span of several pulse periods, and channel detail kept before the rule ids.
-2. The property, over the example request of every recipe (its visa-loop case, ``tests/support/visa_cases.py``, planned
-   on backend visa: no bus I/O at planning). Each parameter is perturbed (its sign, half, double, the far end of its
-   range and a quarter of the way there; a list's first sign and a second level of the other sign; every other
-   choice; the other boolean); for every perturbation that plans:
-
-   - shown: when a fact the summary shows changed, the summary changed. The facts (``shown_facts``): per channel the
-     envelope (largest |V| and |I| or compliance, first and last forced level with their signs, the pulse and AC
-     envelope bounds), the binding and its routes, the pulse trains' base, level, width and frequency spans, their
-     total pulses and loads, the WGFMU waveform's level span, points and shortest interval, the DC stress, the stress
-     schedule and the run's size (synchronous: duration to three significant digits and points; asynchronous: whole
-     minutes);
-   - not shown: when what reaches the instrument changed (``instrument_content``) but the summary did not, the
-     parameter is in ``NOT_SHOWN`` with the reason the summary leaves it out.
-"""
+"""What the consent summary shows, so the echo check of ``run_confirmed_plan`` binds the consent to the plan: the forms,
+and over every recipe's visa-loop example a perturbation that changes a shown fact (``shown_facts``) changes the
+summary, while one that changes only what reaches the instrument has its parameter in ``NOT_SHOWN``."""
 
 from __future__ import annotations
 
@@ -36,7 +17,7 @@ from b1500_test_agent.models.recipe import ParamSpec
 from b1500_test_agent.models.sources import PulseTrain, source_plan
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.rules.tiers import SUMMARY_MAX_CHARS, _about, plan_summary, summary_flags
-from tests.support import plans as v2
+from tests.support import plans
 from tests.support.plans import FORCE, context, engine, pin_map, recipe, wide_dut
 from tests.support.visa_cases import case_of, prepare, registry
 from tests.support.visa_world import make_visa_world
@@ -121,18 +102,18 @@ def test_an_asynchronous_plan_keeps_its_minutes_only() -> None:
 
 
 def test_an_smu_pulse_list_shows_every_sign() -> None:
-    """R1-2: levels -0.9 V and +0.5 V (one train, its extreme -0.9 V) read ``pulse 0->-0.9 V`` before."""
-    train = v2.SMU_TRAIN.model_copy(update={"peak_v": -0.9, "levels": (-0.9, 0.5), "count": 1, "repeat": 2})
-    text, _ = summarize(v2.smu_pulse([train]))
+    """Levels -0.9 V and +0.5 V in one train (its extreme -0.9 V) show both signs."""
+    train = plans.SMU_TRAIN.model_copy(update={"peak_v": -0.9, "levels": (-0.9, 0.5), "count": 1, "repeat": 2})
+    text, _ = summarize(plans.smu_pulse([train]))
     assert "gate=SMU5(MPSMU) pulse 0->-0.9..0.5 V 1 ms x2 @100 Hz Icomp 1 mA |" in text
-    single, _ = summarize(v2.smu_pulse([train.model_copy(update={"levels": ()})]))
+    single, _ = summarize(plans.smu_pulse([train.model_copy(update={"levels": ()})]))
     assert "pulse 0->-0.9 V 1 ms x2" in single and single != text
 
 
 def test_a_pulse_train_with_levels_keeps_its_extreme_as_peak() -> None:
     with pytest.raises(ValueError, match="largest magnitude"):
         PulseTrain(base_v=0.0, peak_v=0.5, width_s=1e-3, period_s=1e-2, count=1, levels=(-0.9, 0.5))
-    stored = v2.SMU_TRAIN.model_dump(mode="json")
+    stored = plans.SMU_TRAIN.model_dump(mode="json")
     assert "levels" not in stored  # a one-level train stores as before (its plans keep their ids)
 
 
@@ -157,8 +138,8 @@ def test_a_current_source_shows_its_signed_levels() -> None:
 
 @pytest.mark.wgfmu
 def test_a_wgfmu_pulse_channel_shows_levels_beyond_its_pulses() -> None:
-    """A WGFMU channel that pulses and also holds a read level: a read beyond the pulses' span is shown (before, a
-    read at -5 V hid behind ``pulse 0->-4..4 V``); a read inside the span adds nothing."""
+    """A WGFMU channel that pulses and also holds a read level: a read beyond the pulses' span is shown, a read
+    inside it adds nothing."""
     trains = [PulseTrain(base_v=0.0, peak_v=level, width_s=1e-6, period_s=1e-5, count=1) for level in (-4.0, 4.0)]
     envelope = PulseEnvelope(max_abs_v_dut=4.0, min_width_s=1e-6, max_width_s=1e-6, max_duty=0.1, max_count=1,
                              max_on_time_s=1e-6, max_short_circuit_a=0.0)
@@ -167,28 +148,27 @@ def test_a_wgfmu_pulse_channel_shows_levels_beyond_its_pulses() -> None:
             data["patterns"]["drive"]["vectors"] = [[1e-6, -4.0], [1e-6, 0.0], [1e-6, 4.0], [1e-6, read],
                                                     [1e-6, 0.0]]
 
-        _, ctx = v2.wgfmu(mutate=edit, top_pulse=envelope, trains=trains, entry_v=max(4.0, abs(read)))
+        _, ctx = plans.wgfmu(mutate=edit, top_pulse=envelope, trains=trains, entry_v=max(4.0, abs(read)))
         top = next(part for part in plan_summary(ctx.plan, []).split(" | ")[1].split("; ") if part.startswith("top="))
         assert top == f"top=WGFMU1:201 via RSU201.OUT pulse 0->-4..4 V 1 us x2 @100 kHz{extra}"
 
 
 @pytest.mark.spgu
 def test_several_pulse_periods_show_their_frequency_span() -> None:
-    trains = [v2.TRAIN.model_copy(update={"period_s": period, "count": 10}) for period in (1e-4, 1e-5, 2e-6)]
-    text, _ = summarize(v2.spgu(trains))
+    trains = [plans.TRAIN.model_copy(update={"period_s": period, "count": 10}) for period in (1e-4, 1e-5, 2e-6)]
+    text, _ = summarize(plans.spgu(trains))
     assert "pulse 0->4 V 1 us x30 @10 kHz..500 kHz SER 1 MOhm" in text
-    one, _ = summarize(v2.spgu([v2.TRAIN]))
+    one, _ = summarize(plans.spgu([plans.TRAIN]))
     assert "pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm" in one
 
 
 def test_channel_detail_stays_before_the_rule_ids() -> None:
-    """A line too long only by its rule ids drops the ids (every reason stays) and keeps the channels' full form
-    (before, the channels went compact first and lost the pulse frequency, the module types and ``SER``)."""
+    """A line too long only by its rule ids drops the ids (every reason stays) and keeps the channels' full form."""
     findings = [RuleFinding(rule_id=rule, severity="confirm", message="m", source="s", reason=reason)
                 for rule, reason in (
         ("R-REC-01", "first_hw_run"), ("R-PIN-02", "unverified_pin_map"), ("R-PULSE-03", "soft_pulse"),
         ("R-ROUTE-02", "unverified_topology"), ("R-ALWAYS-01", "destructive"))]
-    cfg, ctx = v2.spgu()
+    cfg, ctx = plans.spgu()
     full = plan_summary(ctx.plan, findings)
     long_name = ctx.plan.model_copy(update={"binding": ctx.plan.binding.model_copy(update={"pin_map": "p" * 150})})
     text = plan_summary(long_name, findings)
@@ -210,7 +190,8 @@ def summarize(cfg_ctx: tuple[Any, Any]) -> tuple[str, list[Any]]:
 
 
 def perturbations(spec: ParamSpec, value: Any) -> list[tuple[str, Any]]:
-    """Other valid-looking values of one parameter (the module docstring); the planner decides which plan."""
+    """Other valid-looking values of one parameter: its sign, half, double, the far end of its range and a quarter
+    of the way there; a list's first sign and a second level of the other sign; every other choice; the other bool."""
     if spec.type in ("float", "int") and isinstance(value, int | float) and not isinstance(value, bool):
         low, high = spec.range if spec.range is not None else (-math.inf, math.inf)
 
@@ -249,7 +230,9 @@ def _span(values: Any) -> list[str]:
 
 
 def shown_facts(plan: PlanRecord) -> dict[str, Any]:
-    """What the summary claims to show (module docstring), in plain data."""
+    """What the summary claims to show, in plain data: per channel the envelope, the binding and routes, the pulse
+    spans, totals and loads, the WGFMU level span, points and shortest interval, the DC stress, the schedule, the run's
+    size."""
     sources = source_plan(plan.program)
     away: dict[int, set[float]] = {}
     for program in spgu_programs(plan.program):
@@ -352,8 +335,8 @@ def test_a_plan_that_differs_never_shares_the_summary(recipe_id: str, tmp_path: 
 ])
 def test_the_named_fields_change_the_summary(recipe_id: str, changes: dict[str, list[Any]],
                                              expected: dict[str, str], tmp_path: Path) -> None:
-    """The fields review-v3 T07/T08 name (level sign, second level, points, step, hold, duration, compliance): every
-    value given changes the summary; one of them shows the text expected."""
+    """Level sign, second level, points, step, hold, duration and compliance: every value given changes the summary;
+    one of them shows the text expected."""
     (summary, _), others = plan_examples(recipe_id, tmp_path, changes)
     assert sorted({name for name, *_ in others}) == sorted(changes), "a value given did not plan"
     for name, _, value, text, _ in others:

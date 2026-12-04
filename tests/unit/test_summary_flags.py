@@ -1,11 +1,6 @@
-"""The consent summary keeps every confirm/block flag (``rules.tiers.plan_summary``).
-
-A plan too long for the compact form with reasons-only flags gives up channel detail first (the last channels in role
-order become ``+N ch``), then the routes no role uses (``+N routes``, channels that then fit come back); the head,
-DUT, pin map, backend, run size and schedule stay. Only a line still too long then (names far longer than any shipped
-one) is cut, and only before its flags (``...``). Lines that fit one of the first four forms are unchanged: their
-exact forms are pinned in ``test_plan_summary.py``, ``test_plan_summary_v2.py`` and ``test_stress_summary.py``.
-"""
+"""The consent summary keeps every confirm/block flag: a line too long even compact gives up channels (``+N ch``),
+then unused routes (``+N routes``); only a line too long for any detail is cut, before its flags (the order:
+``rules/tiers.py``)."""
 
 from __future__ import annotations
 
@@ -44,8 +39,7 @@ SHORTENED = re.compile(r"(?:^|; | \| )\+\d+ ch(?: \||$)")
 
 
 def word_lines(count: int) -> PlanRecord:
-    """The base ``mosfet.idvg`` plan with ``count`` (at most 10) HV-SPGU channels in place of its own (the repro:
-    ten of them, one per slot)."""
+    """The base ``mosfet.idvg`` plan with ``count`` (at most 10) HV-SPGU channels in place of its own."""
     _, ctx = context()
     channels = {101 + 100 * k: ChannelEnvelope(role=f"word_line_{k}", max_abs_v=8.0, max_abs_i=None, function="pgu",
                                                pulse=PULSE) for k in range(count)}
@@ -71,13 +65,13 @@ def assert_bounded(text: str) -> None:
     assert len(text) <= SUMMARY_MAX_CHARS and text.isascii() and text.isprintable(), text
 
 
-# -- The repro and the flags -----------------------------------------------------------------------------------------
+# -- The flags -------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.spgu
-def test_r5_ten_spgu_channels_keep_the_soft_limit_flag() -> None:
-    """Ten SPGU channels with pulse envelopes overflow even the compact form: the line used to be cut at 400
-    characters, losing ``soft_limit``; now four channels give way and the flag stays."""
+def test_ten_spgu_channels_keep_the_soft_limit_flag() -> None:
+    """Ten SPGU channels with pulse envelopes overflow even the compact form: four channels give way, the flag
+    stays."""
     text = plan_summary(word_lines(10), [SOFT])
     assert text == f"mosfet.idvg@1 | {word_line_texts(6)}; +4 ch{TAIL}soft_limit"
     assert_bounded(text)
@@ -125,7 +119,7 @@ def test_routes_give_way_after_the_channels_and_channels_come_back() -> None:
 @pytest.mark.smu
 def test_mode_schedule_and_every_reason_stay_while_channels_give_way() -> None:
     """A BTI plan whose pin-map name leaves too little room for its channels keeps ``async``, the stress schedule
-    and both reasons (the old cut dropped ``destructive`` and the schedule)."""
+    and both reasons."""
     registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
     cfg = bundle(pin_maps=[pin_map(gate=4, drain=3)], duts=[dut()])
     request = PlanRequest.model_validate({

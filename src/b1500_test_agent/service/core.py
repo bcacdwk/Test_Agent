@@ -1,8 +1,5 @@
 """``B1500Service``: one method per MCP tool, the call plumbing (config reload, error mapping, ``tool_call`` audit),
-``list_recipes`` and ``validate_plan`` (blueprint 2.9, 5.1). The other tool bodies live in ``status.py``
-(``station_status``), ``runs.py`` (``list_runs``, ``get_run``, ``analyze_run``, ``annotate_run``) and ``shutdown.py``
-(``safe_shutdown``); see the package docstring.
-"""
+``list_recipes`` and ``validate_plan``; the other tool bodies live in ``status.py``, ``runs.py`` and ``shutdown.py``."""
 
 from __future__ import annotations
 
@@ -41,8 +38,7 @@ from b1500_test_agent.models.results import (
 )
 from b1500_test_agent.models.run import Adapter, ClientInfo, RunSummary
 from b1500_test_agent.paths import Paths
-from b1500_test_agent.rules.builtin.cmu import correction_next_steps
-from b1500_test_agent.rules.builtin.core import fault_next_steps
+from b1500_test_agent.rules.builtin import refusal_steps
 from b1500_test_agent.service import runs, shutdown, status
 from b1500_test_agent.service.common import (
     CONFIG_STEPS,
@@ -63,32 +59,30 @@ from b1500_test_agent.transport.audit import AuditSink
 R = TypeVar("R", bound=ResultEnvelope)
 
 RECIPE_FAMILIES: tuple[str, ...] = get_args(RecipeFamily)
-"""The recipe families of ``list_recipes(family=...)`` in index order (blueprint v2 2.9)."""
+"""The recipe families of ``list_recipes(family=...)`` in index order."""
 
 
 def card_id(card: str | None) -> str | None:
-    """The card id ``<family>/<name>`` of a card path (``.agents/skills/b1500-test/cards/smu/diode-iv.md`` ->
-    ``smu/diode-iv``); other values unchanged."""
+    """``smu/diode-iv`` of ``.agents/skills/b1500-test/cards/smu/diode-iv.md``; other values unchanged."""
     if card is None or "/cards/" not in card:
         return card
     return card.split("/cards/", 1)[1].removesuffix(".md")
 
 
 SPAN_MIN: Final = 8
-"""A list parameter with more values than this shows as a span (``first..last unit (n values)``) in a ``validate_plan``
-result trimmed to the response budget."""
+"""A list parameter with more values shows as a span in a ``validate_plan`` result trimmed to the budget."""
 SEVERITY_ORDER: Final = {"block": 0, "confirm": 1, "warn": 2, "info": 3}
 """The findings a trimmed ``validate_plan`` result keeps first."""
 
 
 def fits(result: ResultEnvelope) -> bool:
-    """``result`` is within the response budget (``approx_tokens`` of its JSON at most ``TRIM_TARGET``)."""
+    """``approx_tokens`` of the result's JSON is at most ``TRIM_TARGET``."""
     return approx_tokens(result.model_dump_json()) <= TRIM_TARGET
 
 
 def _without(detail: RecipeDetail, part: str, name: str | None, empty: Any) -> RecipeDetail:
-    """``detail`` with field ``name`` of every entry of ``part`` (``params``/``roles``) set to ``empty``, or the whole
-    ``part`` emptied (``name`` ``None``)."""
+    """``detail`` with field ``name`` of every entry of ``part`` set to ``empty`` (``name`` ``None``: ``part``
+    emptied)."""
     items = getattr(detail, part)
     value = {} if name is None else {key: item.model_copy(update={name: empty}) for key, item in items.items()}
     return detail.model_copy(update={part: value})
@@ -101,11 +95,9 @@ DETAIL_TRIMS: Final[tuple[tuple[str, str | None, Any, str], ...]] = (
 
 
 def fit_recipe_detail(result: RecipeList) -> RecipeList:
-    """``list_recipes(recipe_id)`` within the response budget: over it, the parameters' ``doc`` texts are dropped
-    first (the test card's section 4 explains each parameter), then their ``recommended`` windows (the card's
-    recommended column), then the roles' ``settings``, then the roles (the card's section 2 lists them;
-    ``validate_plan`` binds them and shows the resolved channels and values), and the message names what was
-    omitted. Parameter names, types, units, defaults, ranges and choices and the analysis defaults always stay."""
+    """``list_recipes(recipe_id)`` within the budget: drops ``DETAIL_TRIMS`` in order (the test card has them) and
+    names them in the message; parameter names, types, units, defaults, ranges, choices and the analysis defaults
+    always stay."""
     if result.recipe is None or fits(result):
         return result
     detail, dropped, trimmed = result.recipe, [], result
@@ -127,10 +119,9 @@ def span(values: list[Any], unit: str | None) -> str:
 
 
 def fit_plan_validation(result: PlanValidation, spans: Mapping[str, JsonValue]) -> PlanValidation:
-    """``validate_plan`` within the response budget: over it, list parameters of more than ``SPAN_MIN`` values show as
-    spans (``spans``), then the findings are cut to the first N by severity (block, confirm, warn, info; in their
-    order within a severity) and the message counts the ones not shown. The tier, the confirmation reasons and the
-    summary the human approves are never trimmed."""
+    """``validate_plan`` within the budget: long list parameters as ``spans``, then the first findings by
+    ``SEVERITY_ORDER`` with the rest counted in the message. Tier, confirmation reasons and summary are never
+    trimmed."""
     if fits(result):
         return result
     if spans and result.resolved is not None:
@@ -154,12 +145,8 @@ def fit_plan_validation(result: PlanValidation, spans: Mapping[str, JsonValue]) 
 
 
 class B1500Service:
-    """The service facade (see the package docstring).
-
-    ``paths``/``environ`` select the repository and the test overrides (default: ``Paths.from_env()``); ``adapter``
-    is recorded in audit events, lock holders and run manifests (``mcp`` or ``cli``); ``registry``, ``clock``,
-    ``bus_factory`` and ``lock_timeout_s`` are passed to the ``Executor`` (tests).
-    """
+    """The service facade. ``paths``/``environ`` select the repository and the test overrides; ``adapter`` (``mcp``
+    or ``cli``) is recorded in audit events, lock holders and manifests; the rest goes to the ``Executor``."""
 
     def __init__(self, *, paths: Paths | None = None, environ: Mapping[str, str] | None = None,
                  adapter: Adapter = "cli", registry: RecipeRegistry | None = None,
@@ -248,10 +235,9 @@ class B1500Service:
                           lambda bundle: runs.annotate_run(self, bundle, run_id, text, tags))
 
     def safe_shutdown(self, reason: str = "") -> ShutdownResult:
-        """Cancel the running run (any process), then abort, zero, disconnect and verify every output; never gated
-        (also with a latched fault, and on an invalid configuration with the files that load:
-        ``shutdown.shutdown_invalid``). This process's own run is asked to stop before the call waits for the service
-        lock, which a synchronous run's own call holds until the run has ended (``shutdown.stop_own_run``)."""
+        """Cancel the running run (any process), then abort, zero, disconnect and verify every output; never gated (a
+        latched fault, an invalid configuration: ``shutdown.shutdown_invalid``). This process's own run is asked to
+        stop before the call waits for the service lock, which a synchronous run's call holds until it has ended."""
         text = shutdown.clean_reason(reason)
         own = shutdown.stop_own_run(self, text)
         return self._call("safe_shutdown", {"reason": reason}, ShutdownResult,
@@ -304,7 +290,7 @@ class B1500Service:
 
     def _call(self, tool: str, args: dict[str, Any], result_type: type[R], body: Callable[[ConfigBundle], R], *,
               on_invalid_config: Callable[[InvalidConfigError], R] | None = None) -> R:
-        """Run one tool call: config reload, body, error mapping, ``tool_call`` audit (package docstring)."""
+        """Run one tool call: config reload, body, error mapping, ``tool_call`` audit."""
         with self._lock:
             bundle: ConfigBundle | None = None
             try:
@@ -434,10 +420,8 @@ class B1500Service:
 
     def _family_overview(self, recipes: list[RecipeSummary], runnable_ids: set[str], backend: Backend,
                          warning: str) -> RecipeList:
-        """The default index (blueprint v2 2.9): per family the number of recipes and the ids of those runnable on
-        the backend, within the response budget: over it, the runnable id lists of the largest families are dropped
-        first (named in the message: ``list_recipes(family=...)`` lists them), so the call always answers within the
-        budget."""
+        """The default index: per family the number of recipes and the ids runnable on the backend; over the budget
+        the id lists of the largest families go first (named in the message)."""
         families: dict[str, FamilyIndex] = {}
         for name in RECIPE_FAMILIES:
             members = [r for r in recipes if r.family == name]
@@ -454,9 +438,6 @@ class B1500Service:
                 next_steps=["list_recipes(family=<family>) for titles, kinds, status and cards",
                             "list_recipes(recipe_id) for params, roles and the test card"])
 
-        def fits(result: RecipeList) -> bool:
-            return approx_tokens(result.model_dump_json()) <= TRIM_TARGET
-
         index = dict(families)
         result = build(index, "")
         omitted: list[str] = []
@@ -471,10 +452,8 @@ class B1500Service:
 
     def _recipe_index(self, recipes: list[RecipeSummary], runnable_ids: set[str], backend: Backend, warning: str, *,
                       family: str | None = None) -> RecipeList:
-        """The entries of one family within the response budget: every entry while it fits; else every entry without
-        its ``device_types`` (``device_type`` filters them); else the entries are trimmed from the end (``showing N
-        of M``, like ``list_runs``) and named in the message (``not shown: ...``) while the names fit, so every recipe
-        id stays visible. The message counts the recipes runnable on the backend and names those that are not."""
+        """The entries of one family within the budget: all; else without ``device_types``; else cut from the end
+        (``showing N of M``) with the rest named while the names fit. The message names the ones not runnable."""
         runnable = [r for r in recipes if r.id in runnable_ids]
         blocked = [r.id for r in recipes if r.id not in runnable_ids]
         hidden = f"; not runnable on {backend}: {', '.join(blocked)}" if blocked else ""
@@ -488,9 +467,6 @@ class B1500Service:
                               message=(f"{len(recipes)} recipes{scope}, {len(runnable)} runnable on {backend}{note}"
                                        f"{hidden}{warning}"),
                               next_steps=steps)
-
-        def fits(result: RecipeList) -> bool:
-            return approx_tokens(result.model_dump_json()) <= TRIM_TARGET
 
         result = build(recipes, "")
         if fits(result):
@@ -545,10 +521,7 @@ class B1500Service:
         if plan.tier == "blocked":
             ok = False
             result_status, code = "blocked", "blocked_by_rules"
-            first = fault_next_steps(plan.rules.findings) or [("explain the blocking findings and offer an "
-                                                               "in-envelope alternative; only a human edits "
-                                                               "config/local/")]
-            next_steps = [*first, *correction_next_steps(plan.rules.findings)]
+            next_steps = refusal_steps(plan.rules.findings)
             message = f"plan {plan.plan_id} is blocked: {blocks}"
         elif plan.tier == "needs_confirmation":
             ok, result_status = True, "needs_confirmation"

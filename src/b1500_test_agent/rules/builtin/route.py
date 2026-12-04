@@ -1,18 +1,11 @@
-"""Built-in rules of the switch accessories (blueprint v2 2.8 rows R-ROUTE-01, R-ROUTE-02, R-ASU-01, plus R-RSU-01 of
-the v2.1 plan section 12 (WP21.13), in table order).
+"""Built-in rules R-ROUTE-01, R-ROUTE-02, R-ASU-01 and R-RSU-01 (table order): the switch accessories.
 
-The plan's routes are ``envelope.routes`` (what the ``OutputGuard`` admits besides each switch's ``rest`` state),
-``routes_by_phase`` (what the kind applies, phase by phase, in order) and each role's ``via`` (the route its terminal
-needs). R-PIN-01 already checks a role's own switch target against the pin map (declared, not absent, the state its
-resource needs, wiring recorded, route in the envelope); these rules check every route of the plan as a whole, the
-live switch states before execution, the certainty of the topology, the ASU current ranges (and the fixed range a
-sampling interval below 2 ms forces, a warning) and the RSU's "From SMU" input limit.
-
-Facts (``models/routing.py``): ``ERSSP`` 0 = open, 1 = SMU, 2 = PGU, 3 = PGU open; the PGU-open state exists only on
-CH 1 of each 16440A (ports 0 and 2); a selector's SMU path carries Force only (Sense open) (PG p154 (2-66)); after
-``*RST`` or power-on every port is open and ``ERMOD 1`` must precede ``ERSSP`` (PG p433 (4-115) "ERSSP"). The RSU's
-"From SMU" input takes at most +-25 V ("Or the RSU will be damaged", WG p20 (1-8)) and its SMU path 100 mA (WG p16
-(1-4) "SMU mode").
+The plan's routes are ``envelope.routes`` (what the ``OutputGuard`` admits besides each switch's ``rest``),
+``routes_by_phase`` (what the kind applies, in order) and each role's ``via``. R-PIN-01 checks a role's own target;
+these rules check the plan's routes as a whole, the live switch states, the topology's certainty, the ASU ranges and
+the RSU's "From SMU" input limit. Facts: the PGU-open state exists only on CH 1 of each 16440A; a selector's SMU path
+carries Force only (PG p154 (2-66)); ``ERMOD 1`` must precede ``ERSSP`` (PG p433 (4-115) "ERSSP"); the RSU's "From
+SMU" input takes at most +-25 V (WG p20 (1-8)) and its SMU path 100 mA (WG p16 (1-4) "SMU mode").
 """
 
 from __future__ import annotations
@@ -61,7 +54,7 @@ def routes_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     ``envelope.routes`` (or a switch's ``rest``) and name every allowed route; no switch output is driven by two
     sources (two non-rest states) in one phase; Kelvin roles never go through a selector or an RSU (Force only,
     ``FORCE_ONLY_PATHS``). Pre-execute: the live state of every output of the involved switches and of every declared
-    selector port (``ERSSP?`` after ``ERMOD 1``; the transaction's snapshot reads them, WP9.2) was read and is a rest
+    selector port (``ERSSP?`` after ``ERMOD 1``; the transaction's snapshot reads them) was read and is a rest
     state (``SwitchSpec.at_rest``: the ``rest`` state, or both outputs of an SCUU open, its power-on state)."""
     routes = plan_routes(ctx)
     if not routes:
@@ -350,20 +343,13 @@ RSU_RECORD = ("a human records which SMU feeds each RSU's From SMU input, or del
 
 @rule("R-RSU-01", {"plan"})
 def rsu_from_smu_limit(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
-    """An SMU cabled to an RSU's "From SMU" input stays within +-25 V and 100 mA whatever the RSU's state: the input
-    takes at most +-25 V ("Or the RSU will be damaged", WG p20 (1-8)) and the SMU path 100 mA (WG p16 (1-4) "SMU
-    mode"); the kernel's 42 V ceiling does not protect it. The cabling is the station's ``switches[].ports.<out>.
-    inputs.smu`` of every RSU not recorded absent (``routing.rsu_smu_inputs``). Blocked: (1) an envelope channel
-    recorded on such an input whose |V| (the forced voltage or the voltage compliance) or |I| (the compliance or the
-    forced current) exceeds ``WGFMU_SPEC.smu_mode_max_v``/``smu_mode_max_a``, which covers a role bound through the
-    RSU's SMU path (``RSU201.OUT`` -> ``smu``) and a role on the SMU's own channel (``mosfet-4t`` on an RSU landing);
-    (2) a plan route that puts an RSU output on its SMU path (other than its ``rest``) while the SMU on that input is
-    unknown (``null``); (3) on hardware, while any RSU's input is unknown, every SMU channel of the plan above those
-    limits (it may be the one cabled there) until a human records the wiring (bring-up L8); (4) a role bound straight
-    to an SMU recorded on the From SMU input of an RSU the plan routes through (``_rsu_alias``: the SMU's level would
-    land on that RSU's pad as well). On the simulator the scenario's ``rsu_smu`` cabling stands in for a ``null``
-    input (``ConfigBundle.planning_station``). The ``OutputGuard`` refuses the same levels per command
-    (``rsu_input_exceeded``)."""
+    """An SMU cabled to an RSU's "From SMU" input (``routing.rsu_smu_inputs``) stays within +-25 V and 100 mA
+    whatever the RSU's state (WG p20 (1-8), WG p16 (1-4)); the 42 V ceiling does not protect it. Blocked: (1) an
+    envelope channel recorded on such an input whose |V| or |I| (forced value or compliance) exceeds
+    ``WGFMU_SPEC.smu_mode_max_v``/``smu_mode_max_a``; (2) a route that puts an RSU output on its SMU path while the SMU
+    on that input is unknown (``null``); (3) on hardware, while any RSU input is unknown, every SMU channel of the
+    plan above those limits; (4) a role bound straight to an SMU recorded on the From SMU input of an RSU the plan
+    routes through. On the simulator the scenario's ``rsu_smu`` cabling stands in for a ``null`` input."""
     inputs = rsu_smu_inputs(ctx.station.switches)
     if not inputs:
         return

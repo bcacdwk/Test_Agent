@@ -2,8 +2,8 @@
 
 The Keysight manuals are reachable from any clone without the PDFs: a committed page corpus answers
 `b1500 manual search|page|toc|status`, and every manual citation in skills, recipes, source docstrings and docs is
-checked against it. Why it is built this way: [design/blueprint.md](design/blueprint.md) §5 (frozen; owner decision
-OD-1). Code: `src/b1500_test_agent/manuals/` (`catalog`, `build`, `search`), CLI `adapters/cli/manual.py`, lint
+checked against it. Why it is built this way: [design/README.md](design/README.md) (owner decision OD-1). Code:
+`src/b1500_test_agent/manuals/` (`catalog`, `build`, `search`), CLI `adapters/cli/manual.py`, lint
 `devtools/skills/citations.py`.
 
 ## What is committed (and what never is)
@@ -87,49 +87,21 @@ text, never by loosening the lint.
 answers every query without them. A PDF is found at its catalog path, else anywhere up to four folders deep by
 size and sha256 (renamed copies work; hidden folders, `.venv` and the clone itself are skipped).
 
-## Building and checking the corpus (developers)
+## Building the corpus (developers)
 
 ```bash
 uv run b1500 manual build                     # all 16 PDFs needed; writes references/manuals/corpus/ (about 2 s)
 uv run b1500 manual build --check             # rebuild in memory, compare byte for byte, write nothing
 uv run b1500 manual build --src D:/manuals    # PDFs elsewhere (same as B1500_MANUALS_DIR)
-uv run b1500 manual build --accept-edition    # build from PDFs of another edition than the catalog pins
 ```
 
-- A build refuses to write when a catalog PDF is missing. A PDF with another sha256 at the catalog path is an
-  *edition mismatch*: the build refuses it and writes nothing, unless you pass `--accept-edition` (then a warning,
-  and the build uses that file). `manual status` compares each document's stored source sha256 with the catalog and
-  calls such a corpus stale until the catalog entry names that edition.
-- `--check` compares both files byte for byte when every PDF is present, per document otherwise; with no PDF at all
-  it reports "not verified" (exit 0). A gzip stream that differs only because another zlib compressed the same JSON
-  lines is reported as reproduced content.
-- Extraction is PDFium's text layer (`pypdfium2`, pinned by `uv.lock`; no OCR, so the image-only slides of AN-TUT
-  contribute little text). Normalisation: PDFium's hyphenation marks join words; the manuals' Symbol/Wingdings
-  glyphs (U+F0xx) become `µ Ω ± ≤ ≥ × °` … via the catalog `symbols` table (an unlisted one is dropped and reported);
-  table-of-contents leader dots become `...`.
-- **New edition of a manual**: replace the PDF, update its catalog entry (`sha256`, `size`, `pages`, `edition`,
-  `label_rule` if the running header changed), run `uv run b1500 manual build` (no `--accept-edition` needed once the
-  catalog pins the new file), then `uv run b1500 dev lint-skills`
-  and fix the citations whose pages moved. Commit the catalog and both corpus files together (corpus ≤ 1 MB, OD-1).
+A build refuses to write when a catalog PDF is missing or has another sha256 than the catalog pins (an *edition
+mismatch*). How the pages are extracted and normalised is the `manuals/build.py` docstring.
 
-## Without a corpus
+**New edition of a manual**: replace the PDF, update its catalog entry (`sha256`, `size`, `pages`, `edition`,
+`label_rule` if the running header changed), run `uv run b1500 manual build`, then `uv run b1500 dev lint-skills`
+and fix the citations whose pages moved. Commit the catalog and both corpus files together (corpus ≤ 1 MB, OD-1).
 
-If `references/manuals/corpus/` is missing (deleted, or a fixture tree), every command still answers, from the
-structured extracts the catalog lists per document (`extracts:`): search over index-table rows, paragraphs and YAML
-items; `page` shows what the extracts say about that PDF page; `toc` lists their headings and index rows. Each
+Without `references/manuals/corpus/` (deleted, or a fixture tree) every command still answers from the structured
+extracts the catalog lists per document (`extracts:`) and the hand-curated indexes in `references/manuals/`; each
 answer says so and how to build the corpus. WG (Edition 8) has no extract; the WGFMU extracts cite WG5 pages.
-
-## Structured extracts
-
-`references/manuals/` also holds the hand-curated indexes (`b1500a-programming-guide-index.md`,
-`b1530a-wgfmu-index.md`, `keysight-easyexpert-software-index.md`) and `structured/` extracts (FLEX command summary
-and parameters, error codes, initial settings, WGFMU API, timing and examples, EasyEXPERT catalogs). They are
-read-only inputs: their "PDF N" numbers are physical pages of the editions named in each file (WGFMU: Edition 5 =
-WG5). Driver work still reads exact syntax from PG and records `PG PDF N` / `PG pN (X-Y)` in each builder docstring
-(the frozen `references/driver-map/flex-driver-map.yaml` holds the same pages for the builders it names); parser
-and simulator fixtures in `tests/fixtures/flex/` carry the page they were transcribed from.
-
-## Not built (by decision)
-
-Embeddings, a vector database, network fetches and an MCP tool. The reserve is an 11th read-only tool
-`manual_search` (about 130 tokens), only if a harness cannot run the CLI without prompts (OD-5, ATV-25).

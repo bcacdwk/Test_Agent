@@ -33,23 +33,19 @@ your shell reaches a test, `unit/test_clean_env.py`; hardware tests keep theirs)
 | `sim_truth("<recipe id>")` | compares a recipe's results with the model truth; every `sim_validated` recipe needs one |
 | `smu`, `cmu`, `spgu`, `wgfmu`, `manuals` | one family: `uv run pytest -q -m wgfmu` |
 
-**Gate selections** (`src/b1500_test_agent/devtools/gate.py`, what CI runs). Core (every push): the entries of
-`core.txt` with `-m "not hardware and not acceptance and not full" -n auto`, after ruff and four `dev` checks; Windows
-runs the entries above its `[macos]` line (what the OS can break and a thin smoke), macOS all of them. Full (a
-`v*` tag, a manual run): `-m "not hardware and not acceptance and not wall_clock and not rehearsal" -n auto` over the
-whole tree; `-m "wall_clock and not hardware and not acceptance"` over the files with that marker; `-m "rehearsal and
-not hardware and not acceptance"` over the rehearsal's two files; ruff and every `dev` check first. A new test is full
-unless `core.txt` lists it ([maintainer guide](../docs/maintainer.md) §"The gate and the generated files").
+**Gate selections.** Which markers and files each tier runs is `src/b1500_test_agent/devtools/gate.py`; why a test
+belongs to one of them, and the rule that a new test is full unless `core.txt` lists it, is the
+[maintainer guide](../docs/maintainer.md) §"The gate and the generated files".
 
 | Golden (`fixtures/`) | Checked by | Regenerate |
 |---|---|---|
-| `plans/` FLEX previews | `integration/test_plan_goldens.py` | `uv run python -m tests.integration.test_plan_goldens --write`, only for an intended FLEX change (say why in the progress log) |
+| `plans/` FLEX previews | `integration/test_plan_goldens.py` | `uv run python -m tests.integration.test_plan_goldens --write`, only for an intended FLEX change (say why in the commit) |
 | `tables/` data tables | `integration/test_data_goldens.py` | `uv run python -m tests.integration.test_data_goldens --write`, same rule |
 | `flex/`: `*.txt` instrument answers, `<group>/*.yaml` builder strings | parser and simulator format tests (`support/flex_fixtures.py`), `unit/test_driver_flex_*.py` | never from code: written from the manuals, each entry citing its PDF page |
 | `manuals/` corpus | `unit/test_manuals_*.py`, `adapters/test_cli_manual.py` | after editing `fixtures/manuals/make_fixture.py` or `catalog.yaml` (sha256 and size: `fixture_pdf()` prints them): `uv run python -m tests.fixtures.manuals.make_fixture` |
 | `runs/<release>/` stored runs | `integration/test_stored_run_compat.py` | never: each release archives one run with its own CLI into a new folder |
 | `lab/` lab data, lab FLEX sequences | `unit/test_lab_fixtures.py`, `unit/test_analysis_lab_data.py` | never: anonymized copies, traced to the read-only lab code |
-| `transcripts/<harness>-<version>/` real sessions | `acceptance/test_transcripts.py` | never edited: a new version's sessions come from `uv run b1500 dev harness qualify --pin` on a PASS; older ones stay |
+| `transcripts/<harness>-<version>/` real sessions | `acceptance/test_transcripts.py` | never edited: a new version's sessions are captured from a PASS run and described in their `meta.json`; older ones stay |
 | `transcripts/{contract,infra}/` real session lines | `acceptance/test_harness_contract.py`, `acceptance/test_infra_stop.py` | never edited: a new shape is a new file, described in its `meta.json` |
 
 Not goldens: `transcripts/{scenarios,selftest}/` are hand-written agent scripts that `acceptance/fake_agent.py` plays

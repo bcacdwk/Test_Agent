@@ -1,15 +1,11 @@
-"""In-memory plans for the rules, tier and plan-summary tests (the former ``rules_factory`` and ``rules_factory_v2``).
-
-Builds recipes, pin maps, DUT profiles, config bundles, plan records (with a minimal stand-in for the WP1.7 planner:
-bind roles through the pin map, compile a per-channel envelope from ``$param`` role settings) and rule contexts.
-Everything is constructed in memory; nothing is written to ``config/local/``. Bundles name their files as
+"""In-memory plans for the rules, tier and plan-summary tests: recipes, pin maps, DUT profiles, config bundles,
+plan records (a minimal stand-in for the planner: roles bound through the pin map, a per-channel envelope from
+``$param`` role settings) and rule contexts. Nothing is written to ``config/local/``; bundles name their files as
 ``config/local/<key>.yaml`` (or the committed ``*.example.yaml`` paths) so that finding sources can be asserted.
 
-The second part (section "v2 plans") builds the plans of the v2 rules (pulse, SPGU, routes, MFCMU, WGFMU, run mode,
-GNDU, ASU) on the lab-shaped example station: what a v2 kind would compile (channel envelopes with pulse/AC/waveform
-sub-envelopes, routes per phase, the ``SourcePlan`` under ``plan.program["sources"]``), built on ``context``. Its
-defaults are in spec and inside every band, so each builder's default plan is ``ok`` on the simulator; a test changes
-one thing to reach a confirm or block row.
+The second part builds the plans of the pulse, SPGU, route, MFCMU, WGFMU, run-mode, GNDU and ASU rules on the
+lab-shaped example station as a kind would compile them, on top of ``context``; each builder's default plan is ``ok``
+on the simulator, and a test changes one thing to reach a confirm or block row.
 """
 
 from __future__ import annotations
@@ -135,7 +131,7 @@ IDVG: dict[str, Any] = {
                  "settings": {"start": "$vg_start", "stop": "$vg_stop", "points": "$vg_points",
                               "icomp": "$icomp_gate"}},
         "drain": {"function": "bias_v", "measure": ["I"], "module_types": ["MPSMU", "HRSMU", "HPSMU"],
-                  "prefer": "HRSMU", "settings": {"v": "$vd", "icomp": "$icomp_drain"}},
+                  "settings": {"v": "$vd", "icomp": "$icomp_drain"}},
         "source": {"function": "ground", "allow_gndu": True},
     },
     "params": {
@@ -150,9 +146,9 @@ IDVG: dict[str, Any] = {
     "quality": {"limited": ["C", "T"], "untrusted": ["V", "X", "F", "D", "G", "S", "U"],
                 "max_limited_fraction_in_fit": 0.05},
     "analysis_defaults": [{"method": "vth_linear_extrapolation", "options": {"window": "max_gm"}}],
-    "provenance": {"sources": ["deck slide 6"], "validation_runs": []},
+    "provenance": {"sources": ["deck slide 6"]},
 }
-"""The blueprint 2.6 recipe example (``mosfet.idvg``)."""
+"""A full ``mosfet.idvg`` recipe."""
 
 IDVD: dict[str, Any] = {
     **copy.deepcopy(IDVG),
@@ -178,7 +174,7 @@ IDVD: dict[str, Any] = {
         "icomp_gate": {"unit": "A", "default": 1.0e-6, "range": [1.0e-12, 1.0e-3]},
     },
 }
-"""An Id-Vd recipe shaped like the blueprint 2.5 summary example (drain sweep 0..3 V at 20 mA, gate step 0..2 V)."""
+"""An Id-Vd recipe (drain sweep 0..3 V at 20 mA, gate step 0..2 V)."""
 
 FORCE: dict[str, Any] = {
     **copy.deepcopy(IDVG),
@@ -350,7 +346,7 @@ def compile_plan(
         spec = rec.roles[role_name]
         icomp = abs(float(_setting(spec.settings, "icomp", resolved)))
         if spec.function not in ("sweep_v", "step_v", "bias_v", "ground", "measure_only") and icomp == 0:
-            continue  # v2 roles (pulse, WGFMU, MFCMU, current forcing): tests pass their envelope explicitly
+            continue  # pulse, WGFMU, MFCMU and current-forcing roles: tests pass their envelope explicitly
         if spec.function in ("sweep_v", "step_v"):
             start = float(_setting(spec.settings, "start", resolved))
             stop = float(_setting(spec.settings, "stop", resolved))
@@ -513,26 +509,22 @@ def force(v: float, i: float, *, channel: int = 5, **kw: Any) -> tuple[ConfigBun
                    params={"v": v, "icomp": i}, **kw)
 
 
-# -- v2 plans (pulse, SPGU, routes, MFCMU, WGFMU, run mode, GNDU, ASU) -----------------------------------------------
+# -- pulse, SPGU, route, MFCMU, WGFMU, run-mode, GNDU and ASU plans --------------------------------------------------
 
 Ctx = tuple[ConfigBundle, RuleContext]
 
 QUALITY = {"limited": ["C", "T"], "untrusted": ["V", "X", "F", "D", "G", "S", "U"], "max_limited_fraction_in_fit": 0.05}
-PROVENANCE = {"sources": ["WP5.4 rules test"], "validation_runs": []}
+PROVENANCE = {"sources": ["rules test"]}
 
 
 # -- Station ---------------------------------------------------------------------------------------------------------
-
-
-def _switch(switch_id: str) -> dict[str, Any]:
-    return next(s for s in example_station().switches if s.id == switch_id).model_dump(mode="json")
 
 
 def lab_station(*, sel1: Mapping[str, Any] | None = None, rsu: Mapping[str, Any] | None = None,
                 asu3: Mapping[str, Any] | None = None, rsu_smu: Mapping[int, int | None] | None = None
                 ) -> StationProfile:
     """The example station with SEL1 wired (OUT1: SMU5/SPGU 101, OUT2: SMU6/SPGU 102), both RSUs and SEL1 verified
-    and present; ``sel1``/``rsu``/``asu3`` replace fields of those switches. ``rsu_smu`` (WP21.13) records the SMU on
+    and present; ``sel1``/``rsu``/``asu3`` replace fields of those switches. ``rsu_smu`` records the SMU on
     an RSU's "From SMU" input by WGFMU channel (``{202: 3}``; ``None`` = unknown, which makes that RSU unverified);
     an RSU with an SMU recorded there rests on it (``rest: smu``, WG p19 (1-7)); without it the RSUs have no SMU
     input (nothing cabled)."""
@@ -575,7 +567,7 @@ def at_rest(profile: StationProfile, **changes: str) -> dict[str, str]:
 
 
 def live(profile: StationProfile | None = None, **fields: Any) -> LiveState:
-    """``live_state`` plus v2 live fields."""
+    """``live_state`` of ``profile`` (default ``lab_station()``) with ``fields`` replaced."""
     base = live_state(profile or lab_station(), backend=fields.pop("backend", "sim"))
     return base.model_copy(update=fields)
 
@@ -611,7 +603,7 @@ SPGU_REC: dict[str, Any] = {
 }
 
 TRAIN = PulseTrain(base_v=0.0, peak_v=4.0, width_s=1e-6, period_s=1e-4, count=1000, load_ohm=1e6)
-"""The blueprint 2.9 example: 0 -> 4 V, 1 us, x1000 at 10 kHz, SER 1 MOhm."""
+"""A pulse train: 0 -> 4 V, 1 us, x1000 at 10 kHz, SER 1 MOhm."""
 
 FEFET_GATE = DutTerminal(max_abs_v=5.0, max_abs_i=1e-3, impedance="high_z",
                          pulse=TerminalPulse(max_abs_v=5.0, max_width_s=1e-3, max_duty=0.5, max_count=1_000_000))

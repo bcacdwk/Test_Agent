@@ -1,20 +1,11 @@
-"""Switches and routes (blueprint v2 2.3, decision 8): station topology and the compiled, guarded route element.
+"""Switches and routes: station topology and the compiled, guarded route element.
 
-A **switch** is a declared accessory between instrument channels and DUT terminals: the Keysight 16440A SMU/PGU
-selector (up to two, ports 0-3 driven by ``ERMOD 1`` + ``ERSSP port,status``; PG p433-434 (4-115, 4-116)), the SCUU
-(``SSP``; PG p520 (4-202)), the ASU (``SAP``; PG p505 (4-187)) and the WGFMU RSU (``WGFMU_connect``). The station
-profile lists them under ``switches:``; a pin map reaches a DUT terminal through one with the target
-``"<SWITCH>.<OUTPUT>"`` (e.g. ``SEL1.OUT1``, ``RSU201.OUT``).
-
-A **route** is one switch output in one state. Plans carry the routes they need (per phase); the ``OutputGuard``
-refuses any route outside the compiled envelope unless it is the switch's ``rest`` (cleanup) state, and the
-transaction cleanup returns every declared output to ``rest``.
-
-Facts encoded here: ``ERSSP`` status 0 = all open, 1 = SMU, 2 = PGU, 3 = PGU open (semiconductor relay open), port 0/1
-= first selector output 1/2, port 2/3 = second selector output 1/2 (PG p433 (4-115)); the PGU-open state exists only
-on CH 1 of each selector, i.e. ports 0 and 2, and the SMU path carries Force only, Sense stays open (PG p154 (2-66)).
-An RSU's ``smu`` input is its "From SMU" terminal (WG p20 (1-8)): ``rsu_smu_inputs`` lists which SMU is cabled there,
-the channels R-RSU-01 and the ``OutputGuard`` hold to the input's +-25 V and 100 mA whatever the RSU's state.
+A switch sits between channels and DUT terminals: the 16440A selector (``ERMOD 1`` + ``ERSSP``; PG p433-434 (4-115,
+4-116)), the SCUU (``SSP``; PG p520 (4-202)), the ASU (``SAP``; PG p505 (4-187)) or the WGFMU RSU; a pin map reaches a
+terminal through ``"<SWITCH>.<OUTPUT>"``. A route is one output in one state; the ``OutputGuard`` refuses a route
+outside the compiled envelope unless it is the switch's ``rest`` state, to which the cleanup returns every output.
+``ERSSP`` status 0 open, 1 SMU, 2 PGU, 3 PGU open (ports 0 and 2 only); the SMU path carries Force only (PG p154
+(2-66)). An RSU's "From SMU" input (WG p20 (1-8)) is held to +-25 V and 100 mA whatever the RSU's state (R-RSU-01).
 """
 
 from __future__ import annotations
@@ -105,7 +96,7 @@ class SwitchPort(StrictModel):
 
 
 class SwitchSpec(StrictModel):
-    """A switch accessory in ``station.yaml#switches`` (blueprint v2 2.3).
+    """A switch accessory in ``station.yaml#switches``.
 
     ``present``: ``True`` installed, ``False`` declared absent, ``None`` unknown (routes through it are blocked on the
     visa backend, R-ROUTE-01). ``certainty: verified`` only after a human has checked the wiring; then no input may be

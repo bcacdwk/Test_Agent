@@ -1,21 +1,14 @@
-"""What is allowed: the human-owned policy, DUT profiles and the hard-limit code ceiling (blueprint v1 2.5, 4.1-4.2;
-v2 2.3, OD-3).
+"""What is allowed: the human-owned policy, DUT profiles and the hard-limit code ceiling.
 
-Config files: ``policy`` (``Policy``) and ``duts/<name>`` (``DutProfile``). ``Policy()`` equals the defaults of
-``config/policy.example.yaml``, so a section left out of a local policy falls back to the conservative example
-value. ``policy.hard_limits`` may only tighten the code ceiling; a policy above it does not validate, which the
-config loader reports as ``invalid_config`` (rule R-CFG-01).
-
-v2 sections (defaults accepted by the owner as OD-3 on 2026-11-18): ``pulse`` (soft bands for pulse sources,
-R-PULSE-03), ``cmu`` (soft bands for MFCMU DC bias and AC level, R-CMU-01), ``corrections`` (which MFCMU corrections
-a C-V plan needs and how old they may be, R-CORR-01) and per-family ``run_limits`` (R-RUN-01/02). DUT terminals gain
-an impedance class, a minimum series resistance, a pulse envelope and an AC envelope; DUT profiles gain a geometry
-used only by analyses.
+Config files ``policy`` (``Policy``) and ``duts/<name>`` (``DutProfile``). ``Policy()`` equals the defaults of
+``config/policy.example.yaml``, so a section left out of a local policy falls back to the conservative example.
+Safety invariant: ``policy.hard_limits`` may only tighten the 42 V / 0.1 A code ceiling; a policy above it does not
+validate, which the config loader reports as ``invalid_config`` (R-CFG-01).
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import Field, model_validator
 
@@ -23,10 +16,10 @@ from b1500_test_agent.models.analysis import PositiveFloat, Quantity, TrustPolic
 from b1500_test_agent.models.common import ConfigName, StrictModel
 
 HARD_CEILING_V: Final = 42.0
-"""Code ceiling for |V| on any channel in v1 (blueprint 2.5); ``rules.tiers`` re-exports it."""
+"""Code ceiling for |V| on any channel; ``policy.hard_limits`` may only tighten it."""
 
 HARD_CEILING_A: Final = 0.1
-"""Code ceiling for |compliance| in A on any channel in v1 (blueprint 2.5); ``rules.tiers`` re-exports it."""
+"""Code ceiling for |compliance| in A on any channel; ``policy.hard_limits`` may only tighten it."""
 
 
 class HardLimits(StrictModel):
@@ -64,8 +57,8 @@ class InterlockPolicy(StrictModel):
 
 
 class PointLimits(StrictModel):
-    """Largest number of measurement points per run and measuring family (R-RUN-01). ``wgfmu`` counts points per
-    channel; the module stores about 4,000,000 per channel before readback (WG Ed. 8 PDF 125)."""
+    """Largest number of measurement points per run and measuring family (R-RUN-01). ``wgfmu`` counts per channel;
+    the module stores about 4,000,000 per channel before readback (WG Ed. 8 PDF 125)."""
 
     smu: int = Field(default=10001, ge=1)
     cmu: int = Field(default=10001, ge=1)
@@ -79,10 +72,8 @@ class PointLimits(StrictModel):
 class RunLimits(StrictModel):
     """Per-run size and duration limits (R-RUN-01, R-RUN-02).
 
-    ``max_points``: per measuring family; a single integer (the v1 form) is still accepted and applies to every
-    family (the conservative reading of a v1 policy). An estimate above ``max_sync_run_s`` runs asynchronously, above
-    ``long_run_confirm_s`` it needs confirmation (``long_run``), above ``max_async_run_s`` it is blocked; every
-    segment between checkpoints lasts at most ``segment_max_s``.
+    An estimate above ``max_sync_run_s`` runs asynchronously, above ``long_run_confirm_s`` it needs confirmation
+    (``long_run``), above ``max_async_run_s`` it is blocked; a segment between checkpoints lasts ``segment_max_s``.
     """
 
     max_points: PointLimits = Field(default_factory=PointLimits)
@@ -90,15 +81,6 @@ class RunLimits(StrictModel):
     long_run_confirm_s: PositiveFloat = 600
     max_async_run_s: PositiveFloat = 86400
     segment_max_s: PositiveFloat = 30
-
-    @model_validator(mode="before")
-    @classmethod
-    def _int_max_points(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            points = data.get("max_points")
-            if isinstance(points, int) and not isinstance(points, bool):
-                data = {**data, "max_points": {"smu": points, "cmu": points, "wgfmu": points}}
-        return data
 
     @model_validator(mode="after")
     def _ordered(self) -> RunLimits:
@@ -153,7 +135,7 @@ class CorrectionPolicy(StrictModel):
 
 class ConfirmationPolicy(StrictModel):
     """``claude_require_user_interaction``: put ``_meta["anthropic/requiresUserInteraction"]`` on
-    ``run_confirmed_plan`` (blueprint 5.1); read at MCP server start."""
+    ``run_confirmed_plan``; read at MCP server start."""
 
     claude_require_user_interaction: bool = True
 
@@ -177,7 +159,7 @@ class QualityClasses(TrustPolicy):
 
 
 class Policy(StrictModel):
-    """Contents of ``policy.yaml`` (blueprint 4.1); thresholds for the built-in rules."""
+    """Contents of ``policy.yaml``: thresholds for the built-in rules."""
 
     hard_limits: HardLimits = Field(default_factory=HardLimits)
     soft_limits: SoftLimits = Field(default_factory=SoftLimits)
@@ -192,8 +174,7 @@ class Policy(StrictModel):
 
     @model_validator(mode="after")
     def _soft_within_hard(self) -> Policy:
-        """The DC soft limits lie inside the hard limits. The pulse and CMU soft bands are not tied to them: a hard
-        limit below a soft band simply blocks before the band could ask for confirmation."""
+        """The DC soft limits lie inside the hard limits (pulse and CMU soft bands are not tied to them)."""
         if self.soft_limits.voltage_v > self.hard_limits.max_abs_voltage_v:
             raise ValueError("soft_limits.voltage_v must not exceed hard_limits.max_abs_voltage_v.")
         if self.soft_limits.compliance_a > self.hard_limits.max_abs_compliance_a:
@@ -218,17 +199,14 @@ class TerminalAc(StrictModel):
 
 
 class DutTerminal(StrictModel):
-    """Safe electrical envelope of one DUT terminal (blueprint v2 2.3).
+    """Safe electrical envelope of one DUT terminal.
 
-    ``max_abs_v`` (V, to ground) and ``max_abs_i`` (A) bound DC sourcing (R-DUT-01). R-DUT-01 compares ``max_abs_i``
-    with the worst current a channel can drive: an SMU's compliance plus the margin its opposite polarity allows (up
-    to 12 % of the range covering the compliance, EX p354 (4-60)), a forced current, the MFCMU's nominal AC current,
-    and for a pad on the GNDU the sum of everything that can return through it.
-    ``impedance`` is the human's declaration of what the terminal looks like to a source without compliance (SPGU,
-    WGFMU): ``high_z`` (an insulated gate or capacitor plate: the short-circuit current bound of R-SPGU-01 becomes a
-    residual shown in the summary), ``resistive`` (a conducting path whose smallest series resistance is
-    ``min_series_ohm``, used for the short-circuit current ``V_open / (50 Ohm + min_series_ohm)``) or ``unknown``
-    (worst case: a short). ``pulse`` and ``ac`` are the pulse and AC envelopes; ``None`` = no pulse / AC allowed.
+    ``max_abs_v`` (V, to ground) and ``max_abs_i`` (A) bound DC sourcing (R-DUT-01), which compares ``max_abs_i``
+    with the worst current a channel can drive: an SMU's compliance plus the opposite-polarity margin (up to 12 % of
+    the range, EX p354 (4-60)), a forced current, the MFCMU's AC current, and on the GNDU the sum of all returns.
+    ``impedance`` is what the terminal looks like to a source without compliance (SPGU, WGFMU): ``high_z`` (the
+    R-SPGU-01 short-circuit bound becomes a residual in the summary), ``resistive`` (short-circuit current
+    ``V_open / (50 Ohm + min_series_ohm)``) or ``unknown`` (worst case: a short). ``pulse``/``ac`` ``None`` = none.
     """
 
     max_abs_v: float = Field(ge=0)
@@ -247,15 +225,13 @@ PairName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,31}-[a-z][a-z0-9_]{0
 
 
 class TerminalPair(StrictModel):
-    """Largest |Va - Vb| between two DUT terminals (R-DUT-01), e.g. across a thin gate dielectric: a per-terminal
-    envelope to ground allows twice its value between two terminals."""
+    """Largest |Va - Vb| between two DUT terminals (R-DUT-01), e.g. across a thin gate dielectric."""
 
     max_abs_v: float = Field(ge=0)
 
 
 class DutGeometry(StrictModel):
-    """Device geometry for analyses only (normalising currents, Cox from area, doping profiles); never used by the
-    safety rules. Methods that need a field refuse without it and name it."""
+    """Device geometry for analyses only, never for the safety rules; a method that needs a field names it."""
 
     w_um: PositiveFloat | None = None
     l_um: PositiveFloat | None = None
@@ -274,11 +250,9 @@ class DutProfile(StrictModel):
     nominal parameters (R-DUT-01, R-PULSE-02, R-SPGU-01, R-CMU-01).
 
     A plan outside the envelope needs confirmation (``dut_envelope``); a recipe with DUT roles and no profile is
-    blocked. ``pairs`` (optional) limit the voltage between two terminals, ``"gate-drain": {max_abs_v: 4.0}``; the
-    terminals must be described. ``nominal`` holds the owner's device values (e.g. ``vth``) or, in a committed
-    example, simulator example values labelled as such; they are never measurements and never expectations unless the
-    human set them. Device levels (e.g. program, read or stress amplitudes) may be given here. ``geometry`` is used by
-    analyses only. ``name`` is the file name without ``.yaml``.
+    blocked. ``pairs`` limit the voltage between two described terminals (``"gate-drain": {max_abs_v: 4.0}``).
+    ``nominal`` holds the owner's device values (or labelled simulator examples): never measurements, never
+    expectations unless the human set them.
     """
 
     name: ConfigName

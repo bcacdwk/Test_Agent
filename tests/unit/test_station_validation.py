@@ -1,19 +1,6 @@
-"""Station profiles that describe impossible hardware are refused (``models/station.py`` ``ModuleSlot``,
-``StationProfile``; ``models/routing.py`` ``SwitchSpec``; review-v3 T60 from R3-9, R6-9, R7-6).
-
-What must hold:
-
-- **Two-slot modules** (PG p334 (4-16) Table 4-1, note a): an HPSMU, HCSMU or HVSMU occupies its slot and the next
-  one (``ModuleSlot.width`` 2), so it cannot sit in slot 10 and no other module may be listed in its second slot.
-- **One-channel modules** have no subchannel 2: an SMU or MFCMU in slot 3 is channel ``3`` (or ``301``), never
-  ``302`` (only an HV-SPGU or a WGFMU has one).
-- **Switch inventories** (R3-9, repro ``r3_dup``: the example station plus a copy of RSU201 as RSU201B, SMU 4 on
-  every RSU's From SMU input): two RSUs of one WGFMU channel (two ASUs on one SMU) are refused, one SMU recorded on
-  the From SMU inputs of several RSUs is refused, and an RSU that records an SMU there rests on it (``rest: smu``;
-  WG p19 (1-7): with its channel disconnected the RSU makes the SMU path, so ``open`` would report a pad as open that
-  carries the SMU).
-- The committed example station and every profile the tests build stay valid.
-"""
+"""Station profiles that describe impossible hardware are refused: two-slot modules (PG p334 (4-16) Table 4-1), no
+subchannel 2 on one-channel modules, impossible switch inventories, and an RSU with a recorded SMU rests on it (WG p19
+(1-7)); the committed example station stays valid."""
 
 from __future__ import annotations
 
@@ -119,9 +106,8 @@ def test_channel_302_makes_the_configuration_invalid(tmp_path: Path) -> None:
 # -- switches --------------------------------------------------------------------------------------------------------
 
 
-def r3_dup() -> dict[str, Any]:
-    """Repro r3_dup of review report R3: the example station plus a copy of RSU201 as RSU201B, ``inputs.smu = 4``
-    on every RSU (each recorded ``rest: smu``, so only the impossible inventory is left to refuse)."""
+def duplicated_rsu() -> dict[str, Any]:
+    """The example station plus a copy of RSU201 as RSU201B, ``inputs.smu = 4`` and ``rest: smu`` on every RSU."""
     data = example()
     data["switches"].append({**copy.deepcopy(switch(data, "RSU201")), "id": "RSU201B"})
     for item in data["switches"]:
@@ -131,10 +117,9 @@ def r3_dup() -> dict[str, Any]:
     return data
 
 
-def test_r3_dup_is_refused() -> None:
-    """Accepted before WP30.30 (``accepted: RSU201, RSU202, RSU201B``); the first impossibility in declaration order
-    refuses it: SMU 4 on RSU202 after RSU201."""
-    assert "SMU channel 4 is already recorded on the From SMU input of switches.RSU201.OUT" in refusal(r3_dup())
+def test_one_smu_on_the_from_smu_input_of_several_rsus_is_refused() -> None:
+    """The first impossibility in declaration order refuses it: SMU 4 on RSU202 after RSU201."""
+    assert "SMU channel 4 is already recorded on the From SMU input of switches.RSU201.OUT" in refusal(duplicated_rsu())
 
 
 def test_two_rsus_of_one_wgfmu_channel_are_refused() -> None:

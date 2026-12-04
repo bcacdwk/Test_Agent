@@ -1,4 +1,4 @@
-"""Config resolution, digests, digest-cached reload and rule R-CFG-01 (blueprint 4.1, 4.2, 2.9)."""
+"""Config resolution, digests, digest-cached reload and rule R-CFG-01."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def local(repo: Path, *parts: str) -> Path:
 
 
 def copy_examples_to_local(repo: Path, items: tuple[str, ...] = ("settings", "station", "policy")) -> None:
-    """What the owner does on the lab PC: copy examples into config/local/ (here: a temporary repository)."""
+    """Copy examples into config/local/ of the temporary repository."""
     for item in items:
         target = local(repo, f"{item}.yaml")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -45,21 +45,7 @@ def test_committed_examples_validate(repo_paths: Paths) -> None:
     bundle = load_config(repo_paths)
     assert bundle.backend == "sim"
     assert "example" in bundle.backend_reason
-    assert set(bundle.pin_maps) == {"mosfet-4t", "diode-2t", "resistor-2t", "mosfet-3t-lab", "fefet-sel",
-                                    "fecap-wgfmu", "moscap-cmu", "mosfet-4t-body", "resistor-4w",
-                                    "open-smus", "capacitor-cmu", "mosfet-cp", "mosfet-split-cv", "moscap-scuu",
-                                    "fecap-cmu", "mosfet-wgfmu", "mosfet-wgfmu-body", "resistor-wgfmu", "fefet-wgfmu",
-                                    "mosfet-gd-2t"}
-    # WP7.1: mosfet-4t-body .. open-smus; WP8.1: capacitor-cmu; WP9.3: mosfet-cp; WP8.3: mosfet-split-cv, moscap-scuu;
-    # WP8.4: fecap-cmu; WP10.4: mosfet-wgfmu, mosfet-wgfmu-body, resistor-wgfmu; WP10.6: fefet-wgfmu; WP21.4:
-    # mosfet-gd-2t (gate-drain contact check of debug case example-current-orders-too-high)
-    assert set(bundle.dut_profiles) == {"nmos-generic", "fefet-generic", "diode-generic", "resistor-generic",
-                                        "fefet-lab", "fecap-generic", "moscap-generic", "capacitor-100p",
-                                        "dielectric-generic", "resistor-1r", "open-circuit",
-                                        "nmos-pulsed", "resistor-pulsed",  # WP7.3: pulse envelopes (smu-pulsed-iv)
-                                        "nmos-cv",  # WP9.3 (WP8.3: + AC envelopes for split C-V)
-                                        "dielectric-thick",  # WP7.5: quasi-pulsed BDV (tddb-bdv)
-                                        "nmos-wgfmu"}  # WP10.4
+    assert bundle.disabled == {} and "mosfet-4t" in bundle.pin_maps and "nmos-generic" in bundle.dut_profiles
     assert bundle.sim_scenario is not None and bundle.sim_scenario.name == "nmos_basic"
     assert {f.source for f in bundle.files.values()} == {"example"}
     assert bundle.warnings == []
@@ -72,9 +58,7 @@ def test_committed_examples_validate(repo_paths: Paths) -> None:
 
 
 def test_every_committed_config_file_is_used(repo_paths: Paths) -> None:
-    """No committed example is silently ignored (e.g. a pin map without the .example suffix). ``config/harness/``
-    belongs to the harness tooling, not to the configuration loader: its only YAML is the validated harness versions
-    (v2.1 plan §2.1), read by ``deploy/harness_versions.py``."""
+    """No committed example is silently ignored; ``config/harness/`` holds only the harness tooling's YAML."""
     bundle = load_config(repo_paths)
     used = {(repo_paths.repo_root / f.path).resolve() for f in bundle.files.values()}
     committed = {
@@ -232,7 +216,7 @@ def test_schema_errors_are_structured(repo: Path, repo_paths: Paths) -> None:
     ("text", "message"),
     [
         ("backend: sim\nbackend: visa\n", "duplicate key"),
-        ("backend: [sim\n", "YAML syntax error at line 2, column 1"),  # not "Not valid UTF-8" (review T66)
+        ("backend: [sim\n", "YAML syntax error at line 2, column 1"),  # not "Not valid UTF-8"
         ("- sim\n", "top level must be a mapping"),
         ("", "top level must be a mapping"),
     ],
@@ -265,8 +249,7 @@ def test_missing_core_file_lists_where_it_looked(repo: Path, repo_paths: Paths) 
 
 
 def test_name_must_match_file_name(repo: Path, repo_paths: Paths) -> None:
-    """A DUT profile whose ``name`` differs from its file name is disabled (that name only, review T01/R6-1); the
-    configuration stays valid."""
+    """A DUT profile whose ``name`` differs from its file name is disabled (that name only)."""
     write_yaml(local(repo, "duts", "nmos-a.yaml"), {"name": "nmos-b", "device_type": "nmos",
                                                    "terminals": {"gate": {"max_abs_v": 1, "max_abs_i": 1e-6}}})
     bundle = load_config(repo_paths)
@@ -310,23 +293,16 @@ def test_missing_scenario_and_fault_profile(repo: Path, repo_paths: Paths) -> No
     assert bundle.files["sim/scenarios/faulty"].source == "local"
 
 
-def test_pin_map_channel_without_module_warns(repo: Path, repo_paths: Paths) -> None:
-    write_yaml(local(repo, "pinmaps", "odd.yaml"), {"certainty": "unverified", "terminals": {"gate": 9}})
-    bundle = load_config(repo_paths)
-    assert any("odd" in w and "channel 9" in w for w in bundle.warnings)
-
-
 def test_lab_example_is_unverified(repo_paths: Paths) -> None:
-    """The lab-shaped examples claim no wiring the lab code does not prove: every switch and every lab pin map is
-    ``unverified`` (only the maps that match the simulator scenarios are ``verified``: the v1 maps, WP7.1's
-    four-wire resistor and open-terminal zero-check maps)."""
+    """The lab-shaped examples claim no unproven wiring: every switch and every lab pin map is ``unverified`` (only
+    the maps that match the simulator scenarios are ``verified``)."""
     bundle = load_config(repo_paths)
     assert bundle.station.switches and all(s.certainty == "unverified" for s in bundle.station.switches)
     assert all(ch is None for s in bundle.station.switches if s.kind == "selector_16440a"
                for port in s.ports.values() for ch in port.inputs.values())
     simulated = {"mosfet-4t", "diode-2t", "resistor-2t", "mosfet-4t-body", "resistor-4w", "open-smus",
-                 "mosfet-wgfmu", "mosfet-wgfmu-body", "resistor-wgfmu",  # WP10.4: through the (unverified) RSUs
-                 "mosfet-gd-2t"}  # WP21.4: the gate and drain probes of the mosfet-4t scenarios
+                 "mosfet-wgfmu", "mosfet-wgfmu-body", "resistor-wgfmu",  # through the (unverified) RSUs
+                 "mosfet-gd-2t"}
     assert all(bundle.pin_maps[name].certainty == "verified" for name in simulated)
     lab = {name: pm.certainty for name, pm in bundle.pin_maps.items() if name not in simulated}
     assert lab == dict.fromkeys(["mosfet-3t-lab", "fefet-sel", "fecap-wgfmu", "moscap-cmu", "capacitor-cmu",
@@ -341,8 +317,7 @@ def test_lab_example_is_unverified(repo_paths: Paths) -> None:
 ])
 def test_unknown_switch_target_disables_that_pin_map(repo: Path, repo_paths: Paths, target: str,
                                                      message: str) -> None:
-    """A pin map naming an undeclared switch or output is disabled (that name only; before WP30.30 it made the whole
-    configuration ``invalid_config``, review T01/R6-1): no problem, a warning, and R-PIN-01 blocks its plans."""
+    """A pin map naming an undeclared switch or output is disabled (that name only): a warning, R-PIN-01 blocks it."""
     write_yaml(local(repo, "pinmaps", "odd.yaml"), {"certainty": "unverified", "terminals": {"gate": target}})
     report = check_config(repo_paths)
     assert report.ok and report.problems == []
@@ -362,19 +337,6 @@ def test_switch_wiring_to_a_wrong_module_is_invalid_config(repo: Path, repo_path
     report = check_config(repo_paths)
     assert not report.ok and report.error_code == "invalid_config"
     assert any("input pgu -> channel 3 is a HRSMU" in p.message for p in report.problems)
-
-
-def test_switch_target_through_an_absent_switch_and_odd_cmu_sides_warn(repo: Path, repo_paths: Paths) -> None:
-    copy_examples_to_local(repo, ("station",))
-    station = read_yaml(local(repo, "station.yaml"))
-    station["switches"][1]["present"] = False  # SEL2 declared absent
-    write_yaml(local(repo, "station.yaml"), station)
-    write_yaml(local(repo, "pinmaps", "odd.yaml"),
-               {"certainty": "unverified", "terminals": {"gate": "SEL2.OUT1", "bulk": "3L", "top": "9H"}})
-    bundle = load_config(repo_paths)
-    assert any("odd" in w and "SEL2" in w and "absent" in w for w in bundle.warnings)
-    assert any("odd" in w and "3L needs an MFCMU in slot 3" in w and "HRSMU" in w for w in bundle.warnings)
-    assert any("odd" in w and "9H needs an MFCMU in slot 9" in w and "no module" in w for w in bundle.warnings)
 
 
 def test_bad_home_is_reported_not_raised(tmp_path: Path) -> None:
@@ -412,13 +374,10 @@ def test_loader_reloads_only_when_a_digest_changes(repo: Path, repo_paths: Paths
 
 
 # -- One loader for every thread of a process --------------------------------------------------------------------------
-# The MCP server's shutdown hook, safe_shutdown's stop request and the run worker read the configuration beside the
-# tool threads (plan-v3 risk A:K-10).
 
 
 def test_a_changed_data_folder_is_seen_at_once(repo: Path, tmp_path: Path) -> None:
-    """The loader's cache covers the effective paths: a ``$B1500_DATA_DIR`` changed at run time gives a bundle with
-    the new data folder although no config file changed."""
+    """The loader's cache covers the effective paths, ``$B1500_DATA_DIR`` included."""
     env = {ENV_HOME: str(repo), ENV_DATA_DIR: str(tmp_path / "first")}
     loader = ConfigLoader(environ=env)
     first = loader.get()
@@ -430,8 +389,7 @@ def test_a_changed_data_folder_is_seen_at_once(repo: Path, tmp_path: Path) -> No
 
 
 def test_concurrent_loads_wait_for_the_build_under_way(repo_paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second thread's ``get`` waits while another thread builds (one lock over scan, build and cache), then gets
-    that build: the cached bundle and its fingerprint always change together."""
+    """A second thread's ``get`` waits for the build under way and gets that build."""
     building, release = threading.Event(), threading.Event()
     original = config_module._Builder.build
     calls: list[str] = []

@@ -1,13 +1,13 @@
-"""Salvaged SMU setup models: FLEX parameter domains from the Programming Guide Ed. 15 (see module docstring)."""
+"""SMU setup models: FLEX parameter domains from PG Ed. 15."""
 
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from b1500_test_agent.models.measurement import (
     CHANNEL_NUMBERS,
-    BiasChannel,
+    Channel,
     Integration,
     Ranging,
     SweepTiming,
@@ -21,41 +21,14 @@ def test_channel_numbers_match_table_4_1() -> None:
 
 
 @pytest.mark.parametrize("channel", [1, 7, 10, 101, 302, 1002])
-def test_bias_channel_accepts_table_4_1_channels(channel: int) -> None:
-    assert BiasChannel(channel=channel, level=0.1, compliance=1e-3).channel == channel
+def test_channel_accepts_table_4_1_channels(channel: int) -> None:
+    assert TypeAdapter(Channel).validate_python(channel) == channel
 
 
 @pytest.mark.parametrize("channel", [0, -1, 11, 100, 103, 1003])
-def test_bias_channel_rejects_other_channels(channel: int) -> None:
+def test_channel_rejects_other_channels(channel: int) -> None:
     with pytest.raises(ValidationError):
-        BiasChannel(channel=channel, level=0.1, compliance=1e-3)
-
-
-def test_bias_channel_never_defaults_level_or_compliance() -> None:
-    with pytest.raises(ValidationError):
-        BiasChannel(channel=1, level=0.1)  # type: ignore[call-arg]
-    with pytest.raises(ValidationError):
-        BiasChannel(channel=1, compliance=1e-3)  # type: ignore[call-arg]
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "ok"),
-    [
-        ({"compliance": 0.0}, False),  # 0 A/V compliance is not allowed (DV/DI)
-        ({"compliance": -1e-3}, False),  # auto polarity takes the magnitude only
-        ({"compliance": -1e-3, "compliance_polarity": "manual"}, True),
-        ({"compliance": 1e-3, "output_range": -1.0}, False),
-        ({"compliance": 1e-3, "level": float("nan")}, False),
-        ({"compliance": 1e-3, "level": -2.0, "source": "I"}, True),
-    ],
-)
-def test_bias_channel_compliance_rules(kwargs: dict[str, object], ok: bool) -> None:
-    data = {"channel": 2, "level": 1.0, **kwargs}
-    if ok:
-        BiasChannel.model_validate(data)
-    else:
-        with pytest.raises(ValidationError):
-            BiasChannel.model_validate(data)
+        TypeAdapter(Channel).validate_python(channel)
 
 
 def test_integration_defaults_are_instrument_initial_settings() -> None:
@@ -119,6 +92,7 @@ def test_sweep_timing_follows_wt_domains() -> None:
         {"step_delay_s": 1.1},
         {"measure_delay_s": 70.0},
         {"hold_s": -0.01},
+        {"hold_s": float("nan")},
         {"delay_s": 0.1, "trigger_delay_s": 0.2},  # Tdelay is 0 to delay
     ):
         with pytest.raises(ValidationError):
@@ -138,7 +112,6 @@ def test_json_round_trip_is_lossless() -> None:
         Integration(adc="high_resolution", mode="plc", n=16),
         Ranging(mode="limited_auto", range_value=1e-8),
         SweepTiming(hold_s=0.5, delay_s=0.01, trigger_delay_s=0.005),
-        BiasChannel(channel=3, level=0.05, compliance=1e-2, compliance_range=1e-3),
     ]
     for model in models:
         assert type(model).model_validate_json(model.model_dump_json()) == model

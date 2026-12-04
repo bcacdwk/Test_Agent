@@ -1,4 +1,4 @@
-"""Recipe, plan, rule-report and run models (blueprint 2.1, 2.4-2.8): validation and JSON/YAML round-trips."""
+"""Recipe, plan, rule-report and run models: validation and JSON/YAML round-trips."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ from tests.support.repo import assert_roundtrip
 T0 = datetime(2026, 11, 17, 6, 30, 12, tzinfo=UTC)
 SHA = "0" * 64
 
-# Blueprint 2.6 recipe example (abridged there), verbatim apart from the card path being null until WP2.5.
+# A full recipe (``mosfet.idvg``) with a null card path.
 IDVG_YAML = """
 id: mosfet.idvg
 version: 1
@@ -72,7 +72,7 @@ device_types: [nmos, pmos, igzo_tft]
 roles:
   gate:   {function: sweep_v, measure: [I], module_types: [MPSMU, HRSMU, HPSMU],
            settings: {start: $vg_start, stop: $vg_stop, points: $vg_points, icomp: $icomp_gate}}
-  drain:  {function: bias_v, measure: [I], module_types: [MPSMU, HRSMU, HPSMU], prefer: HRSMU,
+  drain:  {function: bias_v, measure: [I], module_types: [MPSMU, HRSMU, HPSMU],
            settings: {v: $vd, icomp: $icomp_drain}}
   source: {function: ground, allow_gndu: true}
 params:
@@ -85,7 +85,7 @@ params:
   integration: {type: enum, choices: [short, medium, long], default: medium}
 quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}
 analysis_defaults: [{method: vth_linear_extrapolation, options: {window: max_gm, subtract_half_vd: true}}]
-provenance: {sources: ["deck slide 6", "Programming Guide WV/FMT pages"], validation_runs: []}
+provenance: {sources: ["deck slide 6", "Programming Guide WV/FMT pages"]}
 """
 
 
@@ -139,9 +139,8 @@ def plan_record(**changes: Any) -> PlanRecord:
 # -- Recipes ---------------------------------------------------------------------------------------------------------
 
 
-def test_blueprint_recipe_example_validates() -> None:
+def test_the_idvg_recipe_example_validates() -> None:
     recipe = Recipe.model_validate(idvg_data())
-    assert recipe.roles["drain"].prefer == "HRSMU"
     assert recipe.roles["gate"].param_refs() == {"vg_start", "vg_stop", "vg_points", "icomp_gate"}
     assert recipe.params["vg_points"].default == 101 and recipe.params["vg_start"].unit == "V"
     assert recipe.quality.max_limited_fraction_in_fit == 0.05
@@ -162,7 +161,6 @@ def test_blueprint_recipe_example_validates() -> None:
         {"roles": {"gate": {"function": "cmu_high", "module_types": ["HRSMU"]}}},  # MFCMU function on an SMU
         {"roles": {"gate": {"function": "sweep_x"}}},
         {"family": "fefet"},
-        {"roles": {"gate": {"function": "sweep_v", "module_types": ["MPSMU"], "prefer": "HRSMU"}}},
         {"id": "idvg"},
         {"version": 0},
         {"status": "validated"},
@@ -238,7 +236,7 @@ def test_role_settings_keep_literal_values() -> None:
     ("pulse_v", ["HRSMU", "MPSMU"], "smu"), ("pgu", ["HVSPGU"], "pgu"), ("wgfmu", ["WGFMU"], "wgfmu"),
     ("cmu_high", ["MFCMU"], "cmu"), ("cmu_low", ["MFCMU"], "cmu"),
 ])
-def test_v2_role_functions_and_their_resources(function: str, types: list[str], resource: str) -> None:
+def test_role_functions_and_their_resources(function: str, types: list[str], resource: str) -> None:
     role = RoleSpec(function=function, module_types=types)
     assert role.resource == resource == FUNCTION_INPUT[function]
     assert set(types) <= FUNCTION_MODULE_TYPES[function]
@@ -366,7 +364,7 @@ def test_bound_channel_is_a_channel_or_the_gndu() -> None:
         assert_roundtrip(bound)
 
 
-# -- Routing (blueprint v2 2.3) --------------------------------------------------------------------------------------
+# -- Routing ---------------------------------------------------------------------------------------------------------
 
 
 def selector(**changes: Any) -> SwitchSpec:
@@ -424,7 +422,7 @@ def test_switch_spec_rejects_inconsistent_specs(changes: dict[str, Any]) -> None
         selector(**changes)
 
 
-# -- Envelope v2 ------------------------------------------------------------------------------------------------------
+# -- Pulse, AC and waveform envelopes ---------------------------------------------------------------------------------
 
 
 PULSE = PulseEnvelope(max_abs_v_dut=4.0, min_width_s=1e-6, max_width_s=1e-6, max_duty=0.1, max_count=1000,
@@ -432,7 +430,7 @@ PULSE = PulseEnvelope(max_abs_v_dut=4.0, min_width_s=1e-6, max_width_s=1e-6, max
 AC = AcEnvelope(max_vrms=0.03, max_dc_v=2.0, f_min_hz=1e3, f_max_hz=1e6)
 
 
-def test_v2_envelopes_roundtrip_and_check_their_bounds() -> None:
+def test_envelopes_roundtrip_and_check_their_bounds() -> None:
     pgu = ChannelEnvelope(role="gate", max_abs_v=4.0, max_abs_i=None, function="pgu", pulse=PULSE)
     cmu = ChannelEnvelope(role="gate", max_abs_v=2.0, max_abs_i=1e-3, function="cmu_high", ac=AC)
     waveform = WaveformLimits(max_vectors=1825, max_points=504000, total_time_s=0.06)
@@ -467,15 +465,15 @@ def test_route_sets_serialise_sorted_so_the_plan_hash_is_deterministic() -> None
                                                                    ("SEL2", "OUT1")]
 
 
-def test_plan_record_v2_fields() -> None:
+def test_plan_record_mode_routes_and_files() -> None:
     plan = plan_record()
     assert (plan.mode, plan.routes_by_phase, plan.files, plan.est_s) == ("sync", {}, {}, 2.5)
     route = Route(switch="SEL1", output="OUT1", state="pgu")
     record = ParamFile(path="work/waveforms/a.csv", origin="work", sha256="c" * 64, size_bytes=12)
-    v2 = plan_record(mode="async", routes_by_phase={"program": [route], "read": [route.model_copy(
+    routed = plan_record(mode="async", routes_by_phase={"program": [route], "read": [route.model_copy(
         update={"state": "smu"})]}, files={"wave": record})
-    assert v2.routes_by_phase["read"][0].state == "smu" and v2.files["wave"].origin == "work"
-    assert_roundtrip(v2)
+    assert routed.routes_by_phase["read"][0].state == "smu" and routed.files["wave"].origin == "work"
+    assert_roundtrip(routed)
     with pytest.raises(ValidationError):
         plan_record(mode="background")
 

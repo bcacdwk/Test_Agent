@@ -1,6 +1,6 @@
-"""Simulator device-model parameters added in v2 (blueprint 4.2): truth parameters of ``moscap``, ``capacitor``,
-``fixture``, ``dielectric``, ``fecap`` and ``noise``, and the parameter groups that extend v1 models (FeFET pulse
-switching, retention and endurance; the dynamic ``mosfet``).
+"""Simulator device-model parameters: truth parameters of ``moscap``, ``capacitor``, ``fixture``, ``dielectric``,
+``fecap`` and ``noise``, and the parameter groups that extend the base models (FeFET pulse switching, retention and
+endurance; the dynamic ``mosfet``).
 
 ``models/sim.py`` registers them in ``DEVICE_PARAMS``/``DEVICE_TERMINALS``; this module imports only ``models``.
 Units follow the device literature: areas in µm², thicknesses in nm, doping in cm⁻³, interface-trap density in
@@ -17,7 +17,7 @@ from pydantic import Field, model_validator
 from b1500_test_agent.models.analysis import PositiveFloat
 from b1500_test_agent.models.common import StrictModel
 
-# -- parameter groups shared with v1 models --------------------------------------------------------------------------
+# -- parameter groups that extend the base models ----------------------------------------------------------------
 
 
 class EnduranceParams(StrictModel):
@@ -35,7 +35,7 @@ class EnduranceParams(StrictModel):
 
 
 class FerroKineticsParams(EnduranceParams):
-    """FeFET pulse switching (nucleation-limited switching, NLS), retention and endurance (blueprint 4.2).
+    """FeFET pulse switching (nucleation-limited switching, NLS), retention and endurance.
 
     A gate pulse of amplitude ``V`` and width ``w`` switches the fraction ``S = 1 - exp(-(w/τ(V))^beta_sw)`` of the
     way to the quasi-static (DC loop) target, with ``τ(V) = tau0_s·exp((va_v/|V|)^alpha)`` (Tagantsev et al., Phys.
@@ -52,7 +52,7 @@ class FerroKineticsParams(EnduranceParams):
 
 
 class MosfetDynamicsParams(StrictModel):
-    """Physics the v2 ``mosfet`` model adds to ``mosfet_ekv`` (every effect is off at its default).
+    """Physics the ``mosfet`` model adds to ``mosfet_ekv`` (every effect is off at its default).
 
     - **Geometry** (gate capacitances for split C-V): ``w_um``, ``l_um``, ``tox_nm`` (all or none), relative oxide
       permittivity ``eps_ox``, substrate doping ``nsub_cm3`` and gate-overlap capacitance per edge ``cov_f_per_m``
@@ -67,7 +67,7 @@ class MosfetDynamicsParams(StrictModel):
     - **IGZO bias-stress drift** (stretched exponential, Libsch & Kanicki, APL 62, 1286, 1993): under gate bias ``V``
       the threshold approaches ``igzo_dvth_per_v·V`` as ``ΔV∞·(1 - exp(-(t/igzo_tau_s)^igzo_beta))`` and recovers with
       ``igzo_recovery_tau_s`` (default: ``igzo_tau_s``) when the bias is lowered.
-    - **DC sweeps as stress** (``sweep_stress``, v2.1 debug case ``example-igzo-vth-drift``): each step of a DC
+    - **DC sweeps as stress** (``sweep_stress``, debug case ``example-igzo-vth-drift``): each step of a DC
       staircase or spot measurement also ages the device (BTI, HCI, IGZO drift) for the step's duration at its
       applied voltages, so a repeated Id-Vg is itself a bias stress; off (default), a DC measurement is a quasi-static
       read that never ages the device (the fitted stress-measure and sampling scenarios assume short reads).
@@ -118,7 +118,7 @@ class MosfetDynamicsParams(StrictModel):
         return self
 
 
-# -- v2 device models ------------------------------------------------------------------------------------------------
+# -- device models -------------------------------------------------------------------------------------------------
 
 
 class MoscapParams(StrictModel):
@@ -161,7 +161,7 @@ class MoscapParams(StrictModel):
 class CapacitorParams(StrictModel):
     """``capacitor``: ``c_f`` in parallel with ``g_s``, both in series with ``esr_ohm`` (terminals ``a``/``b``).
 
-    The CMU reference standard of blueprint 4.2 (``capacitor_100p``: ``c_f = 100e-12``)."""
+    The CMU reference standard of scenario ``capacitor_100p`` has ``c_f = 100e-12``."""
 
     c_f: float = Field(gt=0.0, le=1.0e-3)
     g_s: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -174,8 +174,8 @@ class FixtureParams(StrictModel):
     Measured impedance ``Zm = Zs + 1/(Yo + 1/Zdut)`` with the open admittance ``Yo = 1/r_open_ohm + jω·c_open_f``
     and the short impedance ``Zs = r_short_ohm + jω·l_short_h``, rotated by the phase error ``phase_deg_per_mhz·f``
     until phase compensation (``ADJ``). Open and short corrections remove ``Yo`` and ``Zs`` (Keysight Impedance
-    Measurement Handbook, 6th ed., section 4). The defaults are blueprint 4.2 values; the real station's parasitics
-    and phase error are measured at bring-up (blueprint 7.6 item 7): TODO(verify)[L6.A2].
+    Measurement Handbook, 6th ed., section 4). The defaults are simulator examples; the real station's parasitics
+    and phase error are measured at bring-up: TODO(verify)[L6.A2].
     """
 
     c_open_f: float = Field(default=0.3e-12, ge=0.0, le=1.0e-9)

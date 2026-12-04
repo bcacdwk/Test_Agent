@@ -1,16 +1,11 @@
 """What is physically there and how to reach it: runtime settings, station profile, pin maps, simulator scenarios
-and the live instrument state read back from the mainframe (blueprint v1 2.2, 2.4, 3, 4.1; v2 2.3, 7.3).
+and the live instrument state read back from the mainframe.
 
-Config files: ``settings`` (``Settings``), ``station`` (``StationProfile``), ``pinmaps/<name>`` (``PinMap``) and
-``sim/scenarios/<name>`` (``SimScenario``). Module models and channel numbers follow the Keysight B1500 Series
-Programming Guide, Edition 15 ("PG"): Table 4-1 (PDF 334) for channel numbers, ``UNT?`` (PDF 545) for the inventory,
-the status byte table (PDF 76) for bit 3 = interlock open (an event, not the circuit state).
-
-v2 (blueprint 2.3): the station declares its switches (``switches``: 16440A selectors, SCUU, ASU, RSU; see
-``models/routing.py``) instead of the v1 ``topology.switching`` booleans; a pin-map terminal may target a channel,
-the GNDU, an MFCMU side (``"7H"``/``"7L"``) or a switch output (``"SEL1.OUT1"``); MFCMU correction *records* are
-server state (``CorrectionRecord``, written to ``data/state/corrections/<cmu alias>.json`` by the correction
-recipes) and only the static reference values of the load standard stay in ``station.yaml#corrections``.
+Config files ``settings``, ``station``, ``pinmaps/<name>`` and ``sim/scenarios/<name>``. Channel numbers follow PG
+Table 4-1 (PDF 334), the inventory ``UNT?`` (PDF 545), the status byte (PDF 76: bit 3 = interlock open, an event).
+A pin-map terminal targets a channel, the GNDU, an MFCMU side (``"7H"``) or a switch output (``"SEL1.OUT1"``,
+``models/routing.py``). MFCMU correction records are server state (``CorrectionRecord``); only the load standard's
+reference values stay in ``station.yaml#corrections``.
 """
 
 from __future__ import annotations
@@ -93,7 +88,7 @@ outputs ``SEL1.OUT1`` etc.; the scenario describes the hardware, so it uses the 
 
 PinTarget = Channel | Literal["GNDU"] | CmuSideTarget | SelectorTarget | None
 """Physical wiring target of a simulated DUT terminal (``SimScenario.wiring``): a channel number, the mainframe
-ground unit, an MFCMU side (``"7H"``/``"7L"``, WP8.1), a 16440A selector output (``"SELPORT0"``, WP9.2) or ``None``
+ground unit, an MFCMU side (``"7H"``/``"7L"``), a 16440A selector output (``"SELPORT0"``) or ``None``
 (not connected). Pin maps use the wider ``TerminalTarget``. Electrically the High side carries the DC bias and the
 AC drive, the Low side is the virtual ground (0 V DC) the current is measured at; with an SCUU on that MFCMU
 (``SimScenario.scuu``) ``"7H"``/``"7L"`` are the SCUU outputs CMUH/Force1 and CMUL/Force2, which ``SSP`` connects to
@@ -110,8 +105,8 @@ def selector_port(target: object) -> int | None:
     return None
 
 TerminalTarget = Channel | Literal["GNDU"] | CmuSideTarget | SwitchTarget | None
-"""Where a pin-map terminal is wired (blueprint v2 2.3): a channel number, the GNDU, an MFCMU side (``"7H"``,
-``"7L"``), a switch output (``"SEL1.OUT1"``, resolved through ``StationProfile.switches``), or ``None``."""
+"""Where a pin-map terminal is wired: a channel number, the GNDU, an MFCMU side (``"7H"``, ``"7L"``), a switch output
+(``"SEL1.OUT1"``, resolved through ``StationProfile.switches``), or ``None``."""
 
 
 def cmu_side(target: object) -> tuple[int, Literal["H", "L"]] | None:
@@ -158,21 +153,14 @@ def _check_model(model: str) -> ModuleType:
 
 
 class VisaSettings(StrictModel):
-    """VISA connection of the real instrument; used only when ``backend`` is ``visa`` (blueprint 2.2, ATV-2).
+    """VISA connection of the real instrument; used only when ``backend`` is ``visa``.
 
-    ``library`` is passed to ``pyvisa.ResourceManager`` (empty = PyVISA default, i.e. the vendor ``@ivi`` stack);
-    set it when two VISA stacks are installed. ``timeout_ms`` is the default I/O timeout; reads after a measurement
-    trigger use ``2 x estimate + 10 s`` instead (blueprint 7).
-
-    Bus lifecycle (blueprint v2 2.4): with ``session: transaction`` (default) every transaction and status snapshot
-    opens the VISA session, takes the exclusive lock (``exclusive_lock``), and unlocks and closes it at the end, so
-    no process holds the instrument between calls. ``session: process`` is the ATV-13 fallback for a slow or
-    unstable open: the session stays open for the process, the lock is still taken and released per transaction.
-    ``lock_timeout_ms`` is how long a lock request waits for another VISA client on this PC (a second program)
-    before the call is refused as ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here; what a
-    FLEX client sees while it runs is TODO(verify)[L0.A8]).
-    ``resource`` names the instrument's lock, in-flight marker and abort file by its canonical spelling
-    (``session/lock.py``: ``GPIB0::17`` and ``GPIB0::17::INSTR`` are one instrument).
+    ``library`` is passed to ``pyvisa.ResourceManager`` (empty = the vendor ``@ivi`` stack). Reads after a
+    measurement trigger wait ``2 x estimate + 10 s`` instead of ``timeout_ms``. ``session: transaction`` (default)
+    opens, locks and closes the session per transaction and snapshot; ``process`` keeps it open (lock still per
+    transaction). ``lock_timeout_ms``: how long a lock request waits for another VISA client on this PC before
+    ``instrument_busy`` (EasyEXPERT on the B1500A itself takes no lock here; what a FLEX client sees while it runs
+    is TODO(verify)[L0.A8]). ``resource`` names the lock, in-flight marker and abort file (canonical spelling).
     """
 
     resource: str = Field(default="GPIB0::17::INSTR", min_length=1)
@@ -192,11 +180,10 @@ class SimSettings(StrictModel):
 
 
 class PathSettings(StrictModel):
-    """Runtime directories; relative paths resolve against the repository root (owner decision D1).
+    """Runtime directories relative to the repository root: ``data_root`` (``runs/``, ``state/``) and ``work_dir``.
 
-    ``data_root`` holds ``runs/`` and ``state/``; ``work_dir`` is the agent scratch area for ad-hoc analysis. The
-    environment variable ``B1500_DATA_DIR`` (tests and the M3 runner only; backend visa refuses it) overrides
-    ``data_root``; on visa ``b1500 doctor`` warns when ``data_root`` is not the clone's ``data/``.
+    ``B1500_DATA_DIR`` (tests only; backend visa refuses it) overrides ``data_root``; on visa ``b1500 doctor`` warns
+    when ``data_root`` is not the clone's ``data/``.
     """
 
     data_root: str = Field(default="data", min_length=1)
@@ -204,16 +191,15 @@ class PathSettings(StrictModel):
 
 
 class WgfmuSettings(StrictModel):
-    """Keysight B1530A WGFMU instrument library (blueprint v2 2.4, decision 6).
+    """Keysight B1530A WGFMU instrument library.
 
     ``library`` is the path of ``wgfmu.dll``; empty = the library installer's default, the 64-bit
     ``%SystemRoot%\\System32\\wgfmu.dll`` of library A.03.00 or later. Only ``transport/wgfmu/dll.py`` loads it, and
     only with ``backend: visa`` on Windows.
 
-    ``flex_during_phase`` (blueprint v2 2.6, ATV-14): how a transaction's WGFMU phase makes room for the library's own
-    VISA session: ``unlock`` (default: the FLEX link stays open without its exclusive lock) or ``close`` (the ATV-14
-    fallback if bring-up L8 shows that releasing the lock is not enough: the FLEX link is closed during the phase;
-    a kind that sends FLEX commands inside the phase keeps it open without the lock, recorded in the audit).
+    ``flex_during_phase``: how a transaction's WGFMU phase makes room for the library's own VISA session: ``unlock``
+    (default: the FLEX link stays open without its exclusive lock) or ``close`` (the fallback if bring-up L8 shows
+    that releasing the lock is not enough; a kind that sends FLEX inside the phase keeps it open, audited).
     """
 
     library: str = ""
@@ -235,7 +221,7 @@ class Settings(StrictModel):
     manuals_dir: str = Field(default="..", min_length=1)
     """Folder with the Keysight manual PDFs (``references/manuals/catalog.yaml`` paths are relative to it); relative
     to the repository root, default its parent. ``B1500_MANUALS_DIR`` overrides it. Optional: the committed corpus
-    answers ``b1500 manual`` queries without the PDFs (blueprint 5.2)."""
+    answers ``b1500 manual`` queries without the PDFs."""
 
 
 # -- Station profile (config/station*.yaml) --------------------------------------------------------------------------
@@ -298,7 +284,7 @@ class ModuleSlot(StrictModel):
 
 
 class InterlockInfo(StrictModel):
-    """Interlock circuit of the station; ``available`` is ``None`` until it has been wired and tested (M4 Stage 0).
+    """Interlock circuit of the station; ``available`` is ``None`` until it has been wired and tested.
 
     Outputs above ``policy.interlock.required_above_v`` need a closed interlock (rule R-IL-01).
     """
@@ -318,8 +304,7 @@ class CablePath(StrictModel):
 
 
 class Topology(StrictModel):
-    """Shielding and cabling around the mainframe; ``cables`` is keyed by module alias. Switching accessories are
-    declared in ``StationProfile.switches`` (v2; replaces the v1 ``topology.switching`` booleans)."""
+    """Shielding and cabling around the mainframe; ``cables`` is keyed by module alias (switches: ``switches``)."""
 
     shield_box: bool | None = None
     guard: bool | None = None
@@ -353,7 +338,7 @@ class CmuStandards(StrictModel):
 
 
 class CorrectionRecord(StrictModel):
-    """One completed MFCMU correction (blueprint v2 2.6), written by the executor after a successful correction run
+    """One completed MFCMU correction, written by the executor after a successful correction run
     to ``data/state/corrections/<cmu alias>.json`` (a list of records; never edited by hand).
 
     ``freqs_hz``: the frequencies the correction data were measured at (empty only for ``phase``, which ``ADJ``
@@ -437,8 +422,7 @@ class CorrectionFreshness(StrictModel):
 
 
 class StationProfile(StrictModel):
-    """Contents of ``station.yaml``: inventory, interlock, topology, switches and correction standards (blueprint v1
-    4.1, v2 2.3).
+    """Contents of ``station.yaml``: inventory, interlock, topology, switches and correction standards.
 
     The inventory must match the live ``*IDN?``/``UNT?`` answers for every bound channel (rule R-INV-01); pin maps
     and rules resolve channels to module types through it. ``switches`` declares the switch accessories; every
@@ -611,10 +595,9 @@ class PinMap(StrictModel):
     """Where each DUT terminal is wired; recipe roles bind to terminals of the same name (R-PIN-01).
 
     A target is a channel number, ``GNDU``, an MFCMU side (``"7H"``/``"7L"``, for ``cmu_high``/``cmu_low`` roles)
-    or a switch output ``"<switch>.<output>"`` declared in the station profile (an unknown switch or output makes
-    the configuration invalid). ``certainty: unverified`` makes every plan using this map need confirmation
-    (``unverified_pin_map``, R-PIN-02); set ``verified`` only after a human has checked the wiring. ``name`` is the
-    file name without ``.yaml``.
+    or a switch output ``"<switch>.<output>"`` declared in the station profile (an unknown one disables the map).
+    ``certainty: unverified`` makes every plan using this map need confirmation (``unverified_pin_map``, R-PIN-02);
+    set ``verified`` only after a human has checked the wiring.
     """
 
     name: ConfigName
@@ -634,7 +617,7 @@ class PinMap(StrictModel):
 class SimSlot(StrictModel):
     """One module the simulated mainframe reports in ``UNT?``.
 
-    ``asu``: an atto sense and switch unit is connected to this SMU (WP7.1): only a B1517A HRSMU or a B1511B MPSMU
+    ``asu``: an atto sense and switch unit is connected to this SMU: only a B1517A HRSMU or a B1511B MPSMU
     can carry one (PG Tables 4-3/4-5 footnotes); it adds the 1 pA range (B1511B also 10 and 100 pA) and the ``SAP``,
     ``SAR`` and ``SAL`` commands. ``UNT?`` does not report it.
     """
@@ -662,12 +645,8 @@ class SimSelectorPort(StrictModel):
 
 
 class SimDeviceModel(StrictModel):
-    """A device model instance (``open``, ``resistor``, ``short``, ``mosfet_ekv`` in M1) with its truth parameters.
-
-    The simulator (WP1.2) owns the parameter schema of each model; here only ``mosfet_ekv`` must state its threshold
-    voltage ``vth0`` (V) explicitly, because tests compare extracted Vth against it. ``params`` must also validate
-    against the model's typed schema in ``models/sim.py`` (``DEVICE_PARAMS``); unknown models are rejected.
-    """
+    """A device model instance with its truth parameters, validated by ``models/sim.py`` (``DEVICE_PARAMS``);
+    ``mosfet_ekv`` states ``vth0`` (V) explicitly because tests compare extracted Vth against it."""
 
     model: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     params: dict[str, float | int | bool | str] = Field(default_factory=dict)
@@ -714,22 +693,14 @@ def timing_scale(timing: str) -> float:
 
 
 class SimScenario(StrictModel):
-    """A simulated station and DUT (blueprint 3); consumed by the simulator from WP1.2 on.
+    """A simulated station and DUT, consumed by the simulator.
 
-    ``wiring`` is the physical wiring of the simulated prober (device name -> terminal -> channel/GNDU) and is
-    independent of the agent's pin map, so a wrong pin map behaves like mis-wiring. ``models`` maps the same device
-    names to device models. ``faults`` names a file in ``config/sim/faults/`` (schema
-    ``models.sim.SimFaultProfile``).
-
-    ``timing`` (blueprint v2 4.1): time is virtual and advances only when the host waits; ``instant`` never sleeps
-    (tests: a 4 h run takes seconds), ``scaled(f)`` additionally sleeps ``f`` real seconds per virtual second
-    (``scaled`` = ``scaled(0.01)``) so that polling a running run is observable (harness acceptance, smoke tests).
-    ``auto_calibration`` is the instrument's auto-calibration switch (``CM``) when the simulator starts, as a human
-    may have left it; ``*RST`` and a device clear turn it off (its initial setting, PG p379 (4-61)).
-
-    MFCMU sides (WP8.1): a wiring target ``"7H"``/``"7L"`` is the High/Low terminal pair of the MFCMU in slot 7.
-    ``scuu`` lists the MFCMU slots with an SCUU attached (its SMUs in the two slots below feed Force1/Force2, so no
-    terminal may be wired to them directly); there ``"7H"``/``"7L"`` are the SCUU outputs, routed by ``SSP``.
+    ``wiring`` (device -> terminal -> target) is independent of the agent's pin map, so a wrong pin map behaves like
+    mis-wiring; ``models`` maps the same device names to device models; ``faults`` names a fault profile. ``timing``:
+    virtual time advancing only when the host waits; ``instant`` never sleeps, ``scaled(f)`` sleeps ``f`` real
+    seconds per virtual second. ``auto_calibration`` is ``CM`` at start; ``*RST`` and a device clear turn it off
+    (PG p379 (4-61)). ``scuu`` lists MFCMU slots with an SCUU (its SMUs in the two slots below feed Force1/Force2 and
+    take no direct wiring); there ``"7H"``/``"7L"`` are the SCUU outputs, routed by ``SSP``.
     """
 
     name: ConfigName
@@ -745,14 +716,14 @@ class SimScenario(StrictModel):
     auto_calibration: bool = False
     scuu: list[Slot] = Field(default_factory=list)
     selectors: dict[Annotated[int, Field(ge=0, le=3)], SimSelectorPort] = Field(default_factory=dict)
-    """16440A selector cabling (WP9.2): ``ERSSP`` port -> the SMU and SPGU channels on its inputs. A DUT terminal wired
+    """16440A selector cabling: ``ERSSP`` port -> the SMU and SPGU channels on its inputs. A DUT terminal wired
     to ``"SELPORT<port>"`` sees the input the port's ``ERSSP`` state connects (``smu``, ``pgu``), floats when it is
     open or PGU-open, and floats during the relay settle time after a change (``routing.SELECTOR_SETTLE_S``). A channel
     on a selector input is cabled there only, so no terminal may be wired to it directly."""
     rsu_smu: dict[Channel, Channel] = Field(default_factory=dict)
     """WGFMU channel (``201``) -> the SMU whose Force is cabled to that channel's RSU "From SMU" input (WG p20 (1-8)):
-    while the RSU is not on the WGFMU path, a DUT terminal wired to the WGFMU channel sees that SMU (blueprint v2
-    4.2 "Switches", ATV-32). Empty: the RSU's SMU input is not cabled (the terminal floats)."""
+    while the RSU is not on the WGFMU path, a DUT terminal wired to the WGFMU channel sees that SMU. Empty: the RSU's
+    SMU input is not cabled (the terminal floats)."""
 
     def _selector_inputs(self, models: dict[int, str]) -> set[int]:
         """Canonical channels on selector inputs, each checked to be an SMU (smu side) or HV-SPGU channel (pgu
@@ -834,7 +805,7 @@ class SimScenario(StrictModel):
         return self
 
 
-# -- Live instrument state (read back by the driver; blueprint 2.3, 2.4) ---------------------------------------------
+# -- Live instrument state (read back by the driver) -----------------------------------------------------------------
 
 
 class Identity(StrictModel):
@@ -874,10 +845,10 @@ class InstrumentError(StrictModel):
 
 
 class StatusByte(StrictModel):
-    """Status byte from ``*STB?`` or a serial poll; bit 3 (value 8) = "Interlock open" (PG p76 (1-56); ATV-10): an
+    """Status byte from ``*STB?`` or a serial poll; bit 3 (value 8) = "Interlock open" (PG p76 (1-56)): an
     event, set when a voltage output or voltage compliance above the interlock-open limit (42 V) was requested with the
     interlock circuit open, cleared by a serial poll, ``*RST`` or a device clear (``*STB?`` does not clear it). A clear
-    bit says nothing about the circuit; the simulator follows the same rule (WP11.1)."""
+    bit says nothing about the circuit; the simulator follows the same rule."""
 
     value: int = Field(ge=0, le=255)
 
@@ -888,8 +859,7 @@ class StatusByte(StrictModel):
 
 
 class ChannelOutput(StrictModel):
-    """Output state of one channel (``LOP?`` on hardware, simulator state on sim; ATV-1); ``state`` is the raw
-    code."""
+    """Output state of one channel (``LOP?`` on hardware, simulator state on sim); ``state`` is the raw code."""
 
     channel: Channel
     state: str
@@ -897,7 +867,7 @@ class ChannelOutput(StrictModel):
 
 
 class DllProbe(StrictModel):
-    """Where the WGFMU instrument library is and whether this Python can load it (blueprint v2 2.4; produced by
+    """Where the WGFMU instrument library is and whether this Python can load it (produced by
     ``WgfmuDll.locate`` without loading anything risky, read by R-WG-01 and ``doctor``).
 
     ``machine``: the PE header machine of the DLL (``x64`` = 0x8664, ``x86`` = 0x14c); ``loadable``: a 64-bit
@@ -925,14 +895,13 @@ class CmuCorrectionLive(StrictModel):
 
 
 class LiveState(StrictModel):
-    """Read-only snapshot of the instrument (blueprint 2.4 ``Session.snapshot``): IDN, inventory, drained errors,
-    status byte and per-channel output state. Fields stay ``None``/empty when not read.
+    """Read-only snapshot of the instrument (``Session.snapshot``): IDN, inventory, drained errors, status byte and
+    per-channel output state. Fields stay ``None``/empty when not read.
 
-    v2 (filled by the module WPs' snapshots; ``None`` = not read): ``switch_states`` = the state of every declared
-    switch output read back (``ERSSP?`` after ``ERMOD 1`` for selectors, the ``*LRN? 81``/``62`` SCUU and ASU paths;
-    RSU states come with the WGFMU library), keyed ``"<switch>.<output>"``, outputs that could not be read left out
-    (R-ROUTE-01; filled by every snapshot since WP9.2); ``cmu_corrections`` = correction state per MFCMU alias
-    (R-CORR-01); ``wgfmu_library`` = the WGFMU library probe and ``wgfmu_channels`` = ``WGFMU_getChannelIds`` (R-WG-01).
+    ``switch_states`` = the state of every declared switch output read back (``ERSSP?`` after ``ERMOD 1`` for
+    selectors, the ``*LRN? 81``/``62`` SCUU and ASU paths), keyed ``"<switch>.<output>"``, unreadable outputs left out
+    (R-ROUTE-01); ``cmu_corrections`` = correction state per MFCMU alias (R-CORR-01); ``wgfmu_library`` = the WGFMU
+    library probe and ``wgfmu_channels`` = ``WGFMU_getChannelIds`` (R-WG-01).
     ``persistent_settings`` = the run's pre-execute reading of the settings that outlive a transaction, before the run
     sets them (``*LRN?`` query -> its answer as received; the run manifest keeps it).
     """

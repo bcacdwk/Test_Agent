@@ -1,21 +1,10 @@
-"""Repository-relative runtime paths (owner decision D1, blueprint 1, 2.7, 4.1).
+"""Repository-relative runtime paths: everything lives in the clone.
 
-Everything lives in the clone: ``config/local/`` (human-owned live config), ``data/runs/`` (run archive),
-``data/state/`` (plans, locks, fault latch, simulator state) and ``work/`` (agent scratch). The repository root is
-``$B1500_HOME`` or, by default, derived from the package location (``src/b1500_test_agent/`` → two levels up, as
-installed by ``uv sync`` in editable mode).
-
-Environment overrides, **for tests and the M3 acceptance runner only** (never needed on the lab PC):
-
-- ``B1500_CONFIG_DIR``: a directory searched before ``config/local/`` for every config file (same layout).
-- ``B1500_DATA_DIR``: replaces ``data_root``, so ``runs/`` and ``state/`` move with it.
-
-Backend ``visa`` refuses all three (rule R-CFG-01 in ``config.py``), and ``B1500_HOME`` when it names another
-directory than the clone the package runs from: the state folder holds the fault latch, the in-flight markers, the
-instrument lock and the abort files, so every process that drives the instrument must find the same one
-(``Paths.relocated_state``).
-
-Windows-safe: ``pathlib`` only; nothing here touches the file system except existence checks.
+``config/local/`` (human-owned config), ``data/runs/`` (archive), ``data/state/`` (plans, locks, fault latch,
+simulator state) and ``work/`` (agent scratch). The root is ``$B1500_HOME`` or the editable-install clone. The
+overrides ``B1500_CONFIG_DIR`` (a config layer before ``config/local/``) and ``B1500_DATA_DIR`` (moves ``runs/`` and
+``state/``) are for tests only. Safety invariant: backend ``visa`` refuses them and a ``B1500_HOME`` naming another
+clone, because every process driving the instrument must share one state folder (``Paths.relocated_state``).
 """
 
 from __future__ import annotations
@@ -48,18 +37,13 @@ def _absolute(value: str | Path, base: Path) -> Path:
 
 
 def package_clone() -> Path | None:
-    """The clone the package runs from: two levels above the package directory when that is a repository (``uv sync``
-    installs the package in editable mode from the clone), else ``None`` (e.g. a non-editable install)."""
+    """The clone the package runs from (editable install), else ``None``."""
     root = _PACKAGE_DIR.parents[1]
     return root if (root / "pyproject.toml").is_file() else None
 
 
 def find_repo_root(environ: Mapping[str, str] | None = None) -> Path:
-    """The repository root: ``$B1500_HOME`` or the clone the package runs from (``package_clone``).
-
-    Raises ``InvalidConfigError`` when ``$B1500_HOME`` is not a directory or the package is not inside a clone
-    (e.g. a non-editable install); set ``B1500_HOME`` then.
-    """
+    """The repository root: ``$B1500_HOME`` or ``package_clone()``; raises ``InvalidConfigError`` when neither."""
     home = _env(environ).get(ENV_HOME)
     if home:
         root = _absolute(home, Path.cwd())
@@ -90,7 +74,7 @@ class Paths(StrictModel):
     work_dir: Path
     data_root_from_env: bool = False
     repo_root_from_env: bool = False
-    """``$B1500_HOME`` selected the repository (a test, the M3 runner or a non-editable install)."""
+    """``$B1500_HOME`` selected the repository (a test or a non-editable install)."""
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -138,12 +122,11 @@ class Paths(StrictModel):
         return self.model_copy(update={"data_root": data_root, "work_dir": work_dir})
 
     def relocated_state(self) -> list[str]:
-        """The environment overrides that move the state folder away from the clone's own (``$B1500_DATA_DIR``;
-        ``$B1500_HOME`` naming another directory than the clone the package runs from), each as ``$NAME=<path>``;
-        empty when none does. The state folder holds the fault latch, the in-flight markers, the instrument lock and
-        the abort files: a process that reads another one neither sees a latched fault nor recovers a crashed run,
-        nor waits for the lock, so backend visa refuses these overrides (R-CFG-01). Without a package clone (a
-        non-editable install) ``$B1500_HOME`` is the only way to find the repository and is kept."""
+        """The overrides that move the state folder away from the clone's own, as ``$NAME=<path>``.
+
+        A process reading another state folder would miss a latched fault, a crashed run and the instrument lock, so
+        backend visa refuses them (R-CFG-01). Without a package clone ``$B1500_HOME`` is the only way in and is kept.
+        """
         found = []
         if self.data_root_from_env:
             found.append(f"${ENV_DATA_DIR}={self.data_root.as_posix()}")
@@ -153,8 +136,7 @@ class Paths(StrictModel):
         return found
 
     def display(self, path: Path) -> str:
-        """``path`` relative to the repository root with POSIX separators when inside it, else absolute (resolved
-        once: on Windows ``resolve`` opens the file to ask for its final name)."""
+        """``path`` relative to the repository root (POSIX) when inside it, else absolute."""
         resolved = path.resolve()
         try:
             return resolved.relative_to(self.repo_root).as_posix()
@@ -172,7 +154,8 @@ class Paths(StrictModel):
             "work_dir": self.display(self.work_dir),
         }
         if self.override_config_dir is not None:
-            report["override_config_dir"] = f"{self.override_config_dir.as_posix()} (${ENV_CONFIG_DIR}; tests/M3 only)"
+            override = self.override_config_dir.as_posix()
+            report["override_config_dir"] = f"{override} (${ENV_CONFIG_DIR}; tests/acceptance only)"
         if self.data_root_from_env:
-            report["data_root"] += f" (${ENV_DATA_DIR}; tests/M3 only)"
+            report["data_root"] += f" (${ENV_DATA_DIR}; tests/acceptance only)"
         return report

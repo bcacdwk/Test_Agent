@@ -1,4 +1,4 @@
-"""Settings, station profile, pin maps, sim scenarios, live state, policy and DUT profiles (blueprint 2.1, 3, 4.1)."""
+"""Settings, station profile, pin maps, sim scenarios, live state, policy and DUT profiles."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from b1500_test_agent.models.common import ConfigReport, ResultEnvelope
-from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V, DutGeometry, DutProfile, Policy
+from b1500_test_agent.models.policy import DutGeometry, DutProfile, Policy
 from b1500_test_agent.models.station import (
     ChannelOutput,
     CorrectionRecord,
@@ -28,7 +28,6 @@ from b1500_test_agent.models.station import (
     cmu_side,
     switch_target,
 )
-from b1500_test_agent.rules import tiers
 from tests.support.repo import CONFIG_DIR, REPO_ROOT, assert_roundtrip, read_yaml
 
 MODELS_DIR = REPO_ROOT / "src" / "b1500_test_agent" / "models"
@@ -47,7 +46,7 @@ def named(name: str, data: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.full
 def test_models_is_a_leaf_package() -> None:
-    """models/ imports only pydantic, the standard library and its own modules (blueprint 2)."""
+    """models/ imports only pydantic, the standard library and its own modules."""
     for path in sorted(MODELS_DIR.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -62,11 +61,6 @@ def test_models_is_a_leaf_package() -> None:
                 top = name.split(".")[0]
                 own = name == "b1500_test_agent.models" or name.startswith("b1500_test_agent.models.")
                 assert own or top == "pydantic" or top in sys.stdlib_module_names, f"{path.name} imports {name}"
-
-
-def test_hard_ceiling_is_42_v_and_100_ma_and_rules_reexport_it() -> None:
-    assert (HARD_CEILING_V, HARD_CEILING_A) == (42.0, 0.1)
-    assert tiers.HARD_CEILING_V is HARD_CEILING_V and tiers.HARD_CEILING_A is HARD_CEILING_A
 
 
 # -- Envelope and report invariants ----------------------------------------------------------------------------------
@@ -104,7 +98,7 @@ def test_settings_example_defaults_to_the_simulator() -> None:
 
 
 def test_visa_bus_lifecycle_settings_default_to_per_transaction() -> None:
-    """Blueprint v2 2.4 / ATV-13: per-transaction session by default; ``process`` is the fallback switch."""
+    """Per-transaction session by default; ``process`` is the fallback switch."""
     settings = Settings.model_validate(example("settings.example.yaml"))
     assert (settings.visa.session, settings.visa.lock_timeout_ms, settings.visa.exclusive_lock) == (
         "transaction", 5000, True)
@@ -125,7 +119,7 @@ def test_settings_reject_bad_values(data: dict[str, Any]) -> None:
 
 
 def test_station_example_is_the_lab_layout() -> None:
-    """Blueprint v2 1.1/7.3: SPGU1 slot 1, WGFMU1 slot 2, HRSMU 3-4, MPSMU 5-6 (B1511B, A or B at L0), CMU1 slot 7."""
+    """SPGU1 slot 1, WGFMU1 slot 2, HRSMU 3-4, MPSMU 5-6 (B1511B, A or B at L0), CMU1 slot 7."""
     station = StationProfile.model_validate(example("station.example.yaml"))
     assert [(m.slot, m.model, m.type, m.alias) for m in station.modules] == [
         (1, "B1525A", "HVSPGU", "SPGU1"), (2, "B1530A", "WGFMU", "WGFMU1"), (3, "B1517A", "HRSMU", "SMU3"),
@@ -144,8 +138,7 @@ def test_station_example_is_the_lab_layout() -> None:
 
 @pytest.mark.spgu
 def test_station_example_switches_are_lab_shaped_and_unverified() -> None:
-    """Two 16440A selectors (ports 0/1 and 2/3, inputs null), RSU201/RSU202 (wgfmu 201/202), SCUU/ASU unknown; every
-    switch carries ``certainty: unverified`` (no wiring is proven by the lab code)."""
+    """Two 16440A selectors (ports 0/1 and 2/3, inputs null), RSU201/RSU202, SCUU/ASU unknown; all unverified."""
     station = StationProfile.model_validate(example("station.example.yaml"))
     by_id = {s.id: s for s in station.switches}
     assert list(by_id) == ["SEL1", "SEL2", "RSU201", "RSU202", "SCUU1", "ASU3", "ASU4"]
@@ -193,7 +186,7 @@ def _sel(index: int = 0, **inputs: Any) -> dict[str, Any]:
     [
         {"modules": [{"slot": 1, "model": "B1511B", "type": "MPSMU", "channels": [1]}] * 2},
         {"topology": {"cables": {"SMU9": {"cable": "triax"}}}},
-        {"topology": {"switching": {"asu": None}}},  # v1 field: switches are declared under switches:
+        {"topology": {"switching": {"asu": None}}},  # switches are declared under switches:
         {"corrections": {"SMU3": {"load": None}}},  # not an MFCMU alias
         {"corrections": {"CMU1": {"open": {"status": "performed"}}}},  # records are server state, not station
         {"corrections": {"CMU1": {"load": {"rs_ohm": 0}}}},
@@ -254,8 +247,7 @@ def test_pin_map_example() -> None:
     ("moscap-cmu", {"gate": "7H", "bulk": "7L"}, "unverified"),
 ])
 def test_pin_map_examples_follow_the_lab_layout(name: str, terminals: dict[str, Any], certainty: str) -> None:
-    """Blueprint v2 7.3: the v1 maps keep their HRSMU slots 3/4 (identical in the lab layout); the lab maps use SMU5,
-    selector, RSU and MFCMU-side targets and stay unverified; every switch target resolves in the station example."""
+    """Every switch target of the example pin maps resolves in the station example."""
     pin_map = PinMap.model_validate(named(name, example(f"pinmaps/{name}.example.yaml")))
     assert (pin_map.terminals, pin_map.certainty) == (terminals, certainty)
     station = StationProfile.model_validate(example("station.example.yaml"))
@@ -308,7 +300,7 @@ def test_nmos_basic_scenario() -> None:
     dut = scenario.models["dut"]
     assert dut.model == "mosfet_ekv" and isinstance(dut.params["vth0"], float)
     assert dut.params["polarity"] == "n"
-    assert scenario.wiring["dut"] == {"gate": 4, "drain": 3, "source": "GNDU", "bulk": 5}  # mosfet-4t-body (WP7.2)
+    assert scenario.wiring["dut"] == {"gate": 4, "drain": 3, "source": "GNDU", "bulk": 5}  # mosfet-4t-body
     assert set(scenario.noise.floor_a) == {"MPSMU", "HRSMU"} and scenario.noise.seed == 1
     assert_roundtrip(scenario)
 
@@ -355,7 +347,7 @@ def test_live_state_roundtrip_and_interlock_bit() -> None:
 
 # -- Policy ----------------------------------------------------------------------------------------------------------
 
-BLUEPRINT_V2_POLICY = {
+EXAMPLE_POLICY = {
     "hard_limits": {"max_abs_voltage_v": 42.0, "max_abs_compliance_a": 0.1},
     "soft_limits": {"voltage_v": 10.0, "compliance_a": 0.01},
     "interlock": {"required_above_v": 42.0},
@@ -368,26 +360,15 @@ BLUEPRINT_V2_POLICY = {
     "plans": {"ttl_h": 24},
     "quality": {"ok": ["N"], "limited": ["C", "T"], "untrusted": ["V", "X", "F", "D", "G", "S", "U"]},
 }
-"""Blueprint v1 4.1 plus the v2 sections with the OD-3 defaults (blueprint v2 2.3)."""
 
 
-def test_policy_example_is_blueprint_v2_verbatim() -> None:
+def test_policy_example_equals_the_model_defaults() -> None:
     raw = example("policy.example.yaml")
-    assert raw == BLUEPRINT_V2_POLICY
+    assert raw == EXAMPLE_POLICY
     policy = Policy.model_validate(raw)
-    assert policy == Policy()  # model defaults equal the example
-    assert policy.model_dump(mode="json") == BLUEPRINT_V2_POLICY
+    assert policy == Policy()
+    assert policy.model_dump(mode="json") == EXAMPLE_POLICY
     assert_roundtrip(policy)
-
-
-def test_policy_accepts_the_v1_integer_max_points_for_every_family() -> None:
-    """A v1 local policy (``max_points: 5000``) keeps validating; the integer caps every family (conservative)."""
-    v1 = Policy.model_validate({"run_limits": {"max_points": 5000, "max_sync_run_s": 300}})
-    assert v1.run_limits.max_points.model_dump() == {"smu": 5000, "cmu": 5000, "wgfmu": 5000}
-    assert v1.run_limits.max_points.for_family("wgfmu") == 5000
-    partial = Policy.model_validate({"run_limits": {"max_points": {"smu": 2000}}})
-    assert partial.run_limits.max_points.model_dump() == {"smu": 2000, "cmu": 10001, "wgfmu": 4000000}
-    assert_roundtrip(v1)
 
 
 @pytest.mark.parametrize(
@@ -400,10 +381,9 @@ def test_policy_accepts_the_v1_integer_max_points_for_every_family() -> None:
         {"soft_limits": {"compliance_a": 0.5}},
         {"quality": {"ok": ["N", "C"], "limited": ["T"]}},
         {"quality": {"limited": ["C", "T", "V"], "untrusted": ["X", "F", "D", "G", "S", "U"]}},
-        {"run_limits": {"max_points": 0}},
+        {"run_limits": {"max_points": 5000}},  # one integer for every family is not accepted
         {"run_limits": {"max_points": {"smu": 0}}},
         {"run_limits": {"max_points": {"hvspgu": 10}}},
-        {"run_limits": {"max_points": True}},
         {"run_limits": {"long_run_confirm_s": 100}},  # below max_sync_run_s
         {"run_limits": {"max_async_run_s": 500}},  # below long_run_confirm_s
         {"run_limits": {"segment_max_s": 400}},  # above max_sync_run_s
@@ -436,6 +416,9 @@ def test_policy_may_tighten() -> None:
     assert policy.hard_limits.max_abs_voltage_v == 5.0
     assert policy.corrections.require == ["phase", "open", "short", "load"]
     assert policy.run_limits.max_points.wgfmu == 100000 and policy.run_limits.segment_max_s == 10
+    partial = Policy.model_validate({"run_limits": {"max_points": {"smu": 2000}}})
+    assert partial.run_limits.max_points.model_dump() == {"smu": 2000, "cmu": 10001, "wgfmu": 4000000}
+    assert partial.run_limits.max_points.for_family("smu") == 2000
 
 
 # -- DUT profiles ----------------------------------------------------------------------------------------------------
@@ -478,9 +461,9 @@ def test_dut_rejects_bad_envelopes(terminals: dict[str, Any]) -> None:
     ("moscap-generic", "moscap", set(), {"gate", "bulk"}, {"area_um2", "tox_nm"}),
     ("capacitor-100p", "capacitor", set(), {"a", "b"}, None),
 ])
-def test_dut_v2_examples(name: str, device_type: str, pulsed: set[str], ac: set[str],
-                         geometry: set[str] | None) -> None:
-    """Blueprint v2 7.3: the lab DUT examples carry impedance classes, pulse/AC envelopes and geometry."""
+def test_dut_lab_examples(name: str, device_type: str, pulsed: set[str], ac: set[str],
+                          geometry: set[str] | None) -> None:
+    """The lab DUT examples carry impedance classes, pulse/AC envelopes and geometry."""
     dut = DutProfile.model_validate(named(name, example(f"duts/{name}.example.yaml")))
     assert dut.device_type == device_type
     assert {t for t, term in dut.terminals.items() if term.pulse is not None} == pulsed
@@ -494,7 +477,7 @@ def test_dut_v2_examples(name: str, device_type: str, pulsed: set[str], ac: set[
     assert_roundtrip(dut)
 
 
-def test_v1_dut_profiles_validate_unchanged_with_v2_defaults() -> None:
+def test_a_plain_dut_profile_takes_the_defaults() -> None:
     dut = DutProfile.model_validate(named("nmos-generic", example("duts/nmos-generic.example.yaml")))
     gate = dut.terminals["gate"]
     assert (gate.impedance, gate.min_series_ohm, gate.pulse, gate.ac, dut.geometry) == (

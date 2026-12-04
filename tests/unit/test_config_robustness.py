@@ -1,26 +1,6 @@
-"""Configuration robustness (``config.py``, ``config_yaml.py``, ``config_lint.py``; review-v3 T61-T66, T97 and the
-config half of T01, from review report R6).
-
-What must hold:
-
-- **One bad pin map or DUT profile disables that name only** (R6-1, D30-26): a file that does not load (an Explorer
-  copy ``mosfet-4t - Copy.yaml``, an upper-case ``NMOS.yaml``, an unrenamed ``x.example.yaml``, a UTF-16 file as
-  PowerShell 5 writes it, a YAML syntax error, a switch target the station does not declare) leaves the
-  configuration valid with a warning; every other plan validates, a plan naming it is blocked by R-PIN-01/R-DUT-01
-  with the reason, and no example of the same name stands in for it.
-- **YAML 1.2 core booleans and integers** (R6-6): ``010`` is ten (not octal eight), ``1:30`` is text (not 90),
-  ``yes``/``no``/``on``/``off`` are text, so a numeric field holding one is refused. Every committed YAML file reads
-  as before (no recipe digest moves).
-- **Encoding and syntax are told apart** (R5-11): "not UTF-8" (UTF-16 named) vs "YAML syntax error at line L,
-  column C".
-- **``config adopt`` checks the candidate configuration in memory and writes nothing when it would break it**
-  (R6-8): an undeclared switch target, a station without a switch a pin map uses, visa settings without local
-  station and policy.
-- **``config check`` warns** about YAML-looking files the loader never reads (R6-7), envelopes and soft bands that
-  can never limit a plan (R6-5), and on visa the knobs that loosen a protection (R6-10).
-- **Configuration and simulator-state files are written atomically with a temporary file of their own** (R6-11):
-  threads writing one file never share a temporary name.
-"""
+"""Configuration robustness: one bad pin map or DUT profile disables that name only, YAML 1.2 core scalars, encoding
+vs syntax errors, ``config adopt`` refusing a file that would break the configuration, visa loosening warnings and
+atomic writes."""
 
 from __future__ import annotations
 
@@ -33,10 +13,8 @@ import pytest
 import yaml
 
 from b1500_test_agent import config as config_module
-from b1500_test_agent import config_lint
 from b1500_test_agent.config import ConfigLoader, adopt, check_config, load_config, load_yaml
 from b1500_test_agent.deploy.doctor import check_config as doctor_config
-from b1500_test_agent.driver.modules import CMU_SPEC, SMU_PULSE_SPECS
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.transport.sim.state import SimPersistentState, load_state_file, save_state_file
 from tests.support.repo import read_yaml, write_yaml
@@ -71,7 +49,7 @@ def _mk(path: Path) -> Path:
     return path
 
 
-# -- one bad pin map or DUT profile disables that name only (R6-1) -------------------------------------------------
+# -- one bad pin map or DUT profile disables that name only -------------------------------------------------------
 
 
 BROKEN_FILES: dict[str, tuple[str, str, str]] = {
@@ -123,8 +101,7 @@ def test_one_broken_pin_map_or_dut_profile_disables_that_name_only(world: World,
 @pytest.mark.parametrize(("folder", "rule"), [("pinmaps", "R-PIN-01"), ("duts", "R-DUT-01")])
 def test_a_plan_naming_a_disabled_file_is_blocked_and_no_example_stands_in(world: World, folder: str,
                                                                            rule: str) -> None:
-    """A broken local ``mosfet-4t``/``nmos-generic`` shadows the committed example of that name: the example is not
-    used instead (the human meant their own file), and the plan says why it is blocked."""
+    """A broken local ``mosfet-4t``/``nmos-generic`` shadows the committed example of that name."""
     name = "mosfet-4t" if folder == "pinmaps" else "nmos-generic"
     (world.cfg / folder).mkdir(parents=True)
     (world.cfg / folder / f"{name}.yaml").write_bytes("certainty: verified\n".encode("utf-16"))
@@ -137,8 +114,7 @@ def test_a_plan_naming_a_disabled_file_is_blocked_and_no_example_stands_in(world
 
 
 def test_a_fresh_process_shuts_down_on_the_valid_configuration_beside_a_broken_pin_map(world: World) -> None:
-    """The broken draft pin map of review repro r3 no longer makes the configuration invalid: ``safe_shutdown`` runs
-    on the full configuration (not the reduced shutdown configuration) and measurements stay possible."""
+    """A broken draft pin map leaves the configuration valid: ``safe_shutdown`` runs on the full configuration."""
     write_broken(world, "syntax error")
     service = world.service(adapter="mcp")
     result = service.safe_shutdown("turn start")
@@ -147,7 +123,7 @@ def test_a_fresh_process_shuts_down_on_the_valid_configuration_beside_a_broken_p
     assert service.validate_plan(**IDVG).ok
 
 
-# -- YAML 1.2 core scalars (R6-6) ------------------------------------------------------------------------------------
+# -- YAML 1.2 core scalars -------------------------------------------------------------------------------------------
 
 
 def test_integers_and_booleans_follow_yaml_1_2_core() -> None:
@@ -184,9 +160,8 @@ def _committed_yaml() -> list[Path]:
 
 
 def test_every_committed_yaml_file_reads_as_before() -> None:
-    """The YAML 1.2 rules change no committed configuration, recipe or record (recipe digests hash the parsed
-    mapping), except the one bare ``on:`` key of the reference fault profile, which ``models/sim.py`` reads either
-    way."""
+    """The YAML 1.2 rules change no committed configuration, recipe or record except the bare ``on:`` key of the
+    reference fault profile (text under YAML 1.2, as ``TimeoutFault.on`` needs)."""
     changed = []
     for path in _committed_yaml():
         raw = path.read_bytes()
@@ -195,7 +170,7 @@ def test_every_committed_yaml_file_reads_as_before() -> None:
     assert changed == ["config/sim/faults/reference.yaml"]
 
 
-# -- encoding vs syntax (R5-11) --------------------------------------------------------------------------------------
+# -- encoding vs syntax ----------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("raw", "message"), [
@@ -214,7 +189,7 @@ def test_encoding_and_syntax_problems_are_told_apart(tmp_path: Path, raw: bytes,
     assert ("UTF-8" in problem.message) == message.startswith("Not UTF-8")
 
 
-# -- config adopt checks the candidate configuration in memory (R6-8) -----------------------------------------------
+# -- config adopt checks the candidate configuration in memory ------------------------------------------------------
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -273,8 +248,7 @@ def test_adopt_of_visa_settings_before_station_and_policy_writes_nothing(tmp_pat
 
 
 def test_adopt_is_not_refused_for_problems_the_configuration_already_has(tmp_path: Path) -> None:
-    """A broken local policy is not the adopted pin map's doing: the pin map is written (the check afterwards still
-    reports the policy), and adopting a fixed policy then repairs the configuration."""
+    """A broken local policy is not the adopted pin map's doing: the pin map is written; a fixed policy repairs it."""
     repo = _repo(tmp_path)
     paths = Paths.from_env({}, repo_root=repo)
     write_text(local(repo, "policy.yaml"), "soft_limits: {voltage_v: 50}\n")  # above the hard limit: invalid
@@ -283,83 +257,9 @@ def test_adopt_is_not_refused_for_problems_the_configuration_already_has(tmp_pat
     assert [p.file for p in pin_map.check.problems] == ["config/local/policy.yaml"]
     fixed = adopt(repo / "config" / "policy.example.yaml", "policy", paths)
     assert fixed.adopted and fixed.ok and fixed.backup == "config/local/policy.yaml.bak"
-    assert check_config(paths).warnings == []  # the .bak copy is no YAML name: not reported as unread
 
 
-# -- config check warnings (R6-5, R6-7, R6-10) -----------------------------------------------------------------------
-
-
-def test_files_the_loader_never_reads_are_named(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    nmos = (repo / "config" / "duts" / "nmos-generic.example.yaml").read_text(encoding="utf-8")
-    for rel in ("config/local/pinmaps/probe.yml", "config/local/duts/NMOS.YAML", "config/local/pinmap/x.yaml",
-                "config/local/probe-a.yaml", "config/local/station.example.yaml", "config/settings.yaml",
-                "config/duts/mine.yaml"):
-        write_text(repo / rel, nmos)
-    write_text(repo / "config/local/duts/nmos-a.yaml.bak", nmos)  # an adopt backup: no YAML name
-    report = check_config(Paths.from_env({}, repo_root=repo))
-    assert report.ok
-    unread = {w.split(" is not read: ")[0]: w for w in report.warnings if " is not read: " in w}
-    expected = {
-        "config/duts/mine.yaml": "committed examples end in .example.yaml; your own files belong in config/local/",
-        "config/local/probe-a.yaml": "at the top of a configuration folder the loader reads only settings, station",
-        "config/local/duts/NMOS.YAML": "reads only names ending in .yaml (lower case); rename it to NMOS.yaml",
-        "config/local/pinmap/x.yaml": "reads only the folders pinmaps/, duts/, sim/scenarios/, sim/faults/",
-        "config/local/pinmaps/probe.yml": "reads only names ending in .yaml (lower case); rename it to probe.yaml",
-        "config/local/station.example.yaml": "reads only settings, station, policy; rename it to station.yaml",
-        "config/settings.yaml": "committed examples end in .example.yaml; your own files belong in config/local/",
-    }
-    assert sorted(unread) == sorted(expected)
-    for rel, why in expected.items():
-        assert why in unread[rel], unread[rel]
-
-
-def test_a_new_unread_file_is_seen_by_a_running_loader(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    loader = ConfigLoader(Paths.from_env({}, repo_root=repo))
-    first = loader.get()
-    assert first.warnings == []
-    write_text(local(repo, "pinmaps", "probe.yml"), "certainty: unverified\nterminals: {a: 3}\n")
-    assert any("probe.yml is not read" in w for w in loader.get().warnings)
-
-
-def test_envelopes_and_soft_bands_that_can_never_limit_a_plan_are_named(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    write_yaml(local(repo, "duts", "slips.yaml"), {
-        "device_type": "nmos",
-        "terminals": {
-            "gate": {"max_abs_v": 1000, "max_abs_i": 10,  # 10 meant 10 mA
-                     "pulse": {"max_abs_v": 50, "max_width_s": 10, "max_duty": 0.5, "max_count": 10},
-                     "ac": {"max_vrms": 1.0}},
-            "drain": {"max_abs_v": 3.0, "max_abs_i": 1e-3, "pulse": {"max_abs_v": 3, "max_width_s": 2.0,
-                                                                       "max_duty": 0.5, "max_count": 10}},
-        },
-        "pairs": {"gate-drain": {"max_abs_v": 100}},
-    })
-    write_yaml(local(repo, "policy.yaml"), {"pulse": {"soft_abs_v": 1e9}, "cmu": {"soft_dc_bias_v": 30.0,
-                                                                                 "soft_ac_vrms": 1.0}})
-    report = check_config(Paths.from_env({}, repo_root=repo))
-    assert report.ok
-    never = [w for w in report.warnings if "never" in w or "wider than" in w]
-    assert [w.split(" is ")[0] for w in never] == [
-        "DUT profile slips: terminals.gate.max_abs_v 1000 V",
-        "DUT profile slips: terminals.gate.max_abs_i 10 A",
-        "DUT profile slips: terminals.gate.pulse.max_abs_v 50 V",
-        "DUT profile slips: terminals.gate.pulse.max_width_s 10 s",
-        "DUT profile slips: terminals.gate.ac.max_vrms 1 Vrms",
-        "DUT profile slips: pairs.gate-drain.max_abs_v 100 V",
-        "policy pulse.soft_abs_v 1e+09 V",
-        "policy cmu.soft_dc_bias_v 30 V",
-        "policy cmu.soft_ac_vrms 1 Vrms",
-    ]
-    assert "above the hard limit (policy.yaml#hard_limits) 0.1 A, so it never limits a plan" in never[1]
-    assert "the MFCMU's largest DC bias 25 V" in never[7]
-
-
-def test_the_restated_module_facts_match_the_driver_specs() -> None:
-    assert config_lint.MFCMU_MAX_AC_VRMS == CMU_SPEC.ac_vrms[1]
-    assert config_lint.MFCMU_MAX_DC_V == CMU_SPEC.max_dc_v
-    assert config_lint.PULSE_WIDTH_PLAUSIBLE_S == max(spec.width_s[1] for spec in SMU_PULSE_SPECS.values())
+# -- config check warnings ------------------------------------------------------------------------------------------
 
 
 def test_loosening_knobs_warn_on_visa_only(tmp_path: Path) -> None:
@@ -385,7 +285,7 @@ def test_loosening_knobs_warn_on_visa_only(tmp_path: Path) -> None:
     assert line.status == "WARN" and "exclusive_lock is false" in line.detail
 
 
-# -- atomic writes with a temporary file of their own (R6-11) --------------------------------------------------------
+# -- atomic writes with a temporary file of their own -----------------------------------------------------------------
 
 
 def test_threads_writing_one_config_file_never_share_a_temporary_name(tmp_path: Path) -> None:

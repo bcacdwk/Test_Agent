@@ -1,5 +1,5 @@
-"""Results of the plug-in-and-go kit (blueprint v2 7.1): the read-only probe, the station proposal and the local
-configuration bootstrap (``b1500 doctor --probe``, ``b1500 bringup propose-station``, ``b1500 config init|adopt``).
+"""Results of the plug-in-and-go kit: the read-only probe, the station proposal and the local configuration
+bootstrap (``b1500 doctor --probe``, ``b1500 bringup propose-station``, ``b1500 config init|adopt``).
 
 These are CLI-only results (no MCP tool returns them). ``ProbeReport`` and ``StationProposal`` carry the common
 ``ResultEnvelope`` head (backend, ``simulated``), so simulator answers are never mistaken for hardware.
@@ -42,8 +42,8 @@ class ProbeReport(ResultEnvelope):
     """Result of ``b1500 doctor --probe``: PASS/INFO/WARN/FAIL lines, the parsed identity and inventory, every raw
     exchange in order, and where the raw record was written (``work/bringup/probe-<UTC>.json``). ``ok`` is false
     exactly when a line FAILs. ``wgfmu_library``: the WGFMU DLL probe (backend visa); ``wgfmu_channels``: the channel
-    ids the library reported in the ``--wgfmu-session`` check (WP10.2; the library calls are in the audit, not in
-    ``transcript``, which holds FLEX exchanges only)."""
+    ids the library reported in the ``--wgfmu-session`` check (library calls go to the audit; ``transcript`` holds
+    FLEX exchanges only)."""
 
     resource: str = ""
     taken_at: AwareDatetime | None = None

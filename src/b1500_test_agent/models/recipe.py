@@ -1,14 +1,9 @@
-"""Recipe schema (blueprint v1 2.6, v2 2.3): parameters, roles, quality criteria, default analyses and the recipe.
+"""Recipe schema: parameters, roles, quality criteria, default analyses and the recipe.
 
-A recipe is registry source YAML under ``recipes/``; ``sha256`` is computed by the registry at load (WP1.7) and is
-not written in the file. Role ``settings`` values may reference parameters as ``$name``; there is no other
-expression language.
-
-v2: ``family`` files a recipe under one of seven families (the card folder); role functions cover current forcing,
-synchronous and pulsed SMU roles, SPGU, WGFMU and MFCMU roles; a ``file`` parameter names a CSV waveform/table under
-``recipes/waveforms/`` (committed library) or ``work/waveforms/`` (ad-hoc, always confirmed as ``adhoc_recipe``),
-at most ``FILE_PARAM_MAX_BYTES``; the planner records its sha256 in the plan, so the plan hash changes with the
-file content.
+A recipe is registry source YAML under ``recipes/``; the registry computes ``sha256`` at load. Role ``settings``
+values may reference parameters as ``$name`` (no other expression language). A ``file`` parameter names a CSV under
+``recipes/waveforms/`` (library) or ``work/waveforms/`` (ad-hoc, always confirmed as ``adhoc_recipe``); the planner
+records its sha256 in the plan.
 """
 
 from __future__ import annotations
@@ -35,10 +30,8 @@ RoleFunction = Literal[
     "sweep_v", "bias_v", "step_v", "ground", "measure_only",
     "sweep_i", "bias_i", "step_i", "sync_v", "sync_i", "pulse_v", "pgu", "wgfmu", "cmu_high", "cmu_low",
 ]  # fmt: skip
-"""What a recipe role does on its channel (v1 blueprint 2.6, v2 2.1): voltage sweep, constant voltage bias,
-host-stepped voltage list, 0 V reference, measurement only; v2: current sweep, current bias, host-stepped current
-list, synchronous voltage sweep (``WSV``), synchronous current sweep (``WSI``, after a current primary sweep; WP7.2),
-SMU pulse source, HV-SPGU pulse output, WGFMU channel, MFCMU High and Low side."""
+"""What a recipe role does on its channel: SMU sweep, bias or host-stepped list of V or I, 0 V reference,
+measurement only, synchronous sweep (``WSV``/``WSI``), SMU pulse; HV-SPGU output; WGFMU channel; MFCMU High/Low."""
 
 SMU_FUNCTIONS: Final[frozenset[str]] = frozenset({
     "sweep_v", "bias_v", "step_v", "ground", "measure_only", "sweep_i", "bias_i", "step_i", "sync_v", "sync_i",
@@ -49,8 +42,7 @@ SMU_FUNCTIONS: Final[frozenset[str]] = frozenset({
 FUNCTION_INPUT: Final[dict[str, SwitchInput]] = {
     **{f: "smu" for f in sorted(SMU_FUNCTIONS)}, "pgu": "pgu", "wgfmu": "wgfmu", "cmu_high": "cmu", "cmu_low": "cmu",
 }  # fmt: skip
-"""The instrument resource behind each role function, i.e. the switch input (and route state) a role needs when
-its terminal is wired through a switch."""
+"""The instrument resource behind each role function: the switch input a role needs through a switch."""
 
 FUNCTION_MODULE_TYPES: Final[dict[str, frozenset[str]]] = {
     **{f: SMU_TYPES for f in sorted(SMU_FUNCTIONS)}, "pgu": frozenset({"HVSPGU"}), "wgfmu": frozenset({"WGFMU"}),
@@ -63,15 +55,13 @@ CMU_SIDES: Final[dict[str, Literal["H", "L"]]] = {"cmu_high": "H", "cmu_low": "L
 
 RoleBinding = Literal["terminal", "cmu_side"]
 """How a recipe role finds its pin-map terminal: ``terminal`` = the terminal of the same name (every DUT role);
-``cmu_side`` = the terminal the pin map wires to the role's MFCMU side (``cmu_high`` -> ``<ch>H``, ``cmu_low`` ->
-``<ch>L``), whatever its name (WP8.2: the correction recipes measure the measurement path of the landing a C-V pin map
-describes, ``gate``/``bulk`` or ``a``/``b``, so they run with that same pin map, as rule R-CORR-01 requires)."""
+``cmu_side`` = the terminal wired to the role's MFCMU side, whatever its name (correction recipes run with the C-V
+pin map they correct, R-CORR-01)."""
 
 
 def target_cmu_side(target: object, station: StationProfile | None = None) -> Literal["H", "L"] | None:
-    """The MFCMU side a pin-map target reaches: ``H``/``L`` for ``"7H"``/``"7L"``, and, with the station profile, for
-    an output of a declared SCUU (``"SCUU1.OUT1"``: output 1 is CMUH, output 2 CMUL, PG p520 (4-202); WP8.3);
-    ``None`` for anything else."""
+    """The MFCMU side a pin-map target reaches: ``H``/``L`` for ``"7H"``/``"7L"`` or, with the station profile, an
+    SCUU output (output 1 is CMUH, output 2 CMUL, PG p520 (4-202)); else ``None``."""
     side = cmu_side(target)
     if side is not None:
         return side[1]
@@ -84,35 +74,31 @@ def target_cmu_side(target: object, station: StationProfile | None = None) -> Li
 
 def side_terminals(function: str, terminals: Mapping[str, object],
                    station: StationProfile | None = None) -> list[str]:
-    """The pin-map terminals wired to the MFCMU side of role ``function`` (``cmu_high`` -> ``H``, ``cmu_low`` ->
-    ``L``), directly or, with the station profile, through an SCUU output (``target_cmu_side``), sorted by name;
-    ``[]`` for any other function. A role bound by ``cmu_side`` uses the first one (several terminals on one side are
-    tied to the same MFCMU terminal pair, so the measured path is the same)."""
+    """The pin-map terminals (sorted) wired to the MFCMU side of role ``function``; ``[]`` for a non-MFCMU role."""
     side = CMU_SIDES.get(function)
     if side is None:
         return []
     return sorted(name for name, target in terminals.items() if target_cmu_side(target, station) == side)
 
+
 COMPLIANCE_FREE_FUNCTIONS: Final[frozenset[str]] = frozenset({"pgu", "wgfmu"})
-"""Sources without a compliance (50 Ohm outputs): their envelope has no current limit; R-PULSE-*/R-SPGU-01/R-WG-*
-bound them instead (blueprint v2 decision 9)."""
+"""Sources without a compliance (50 Ohm outputs): no current limit in their envelope; R-PULSE-*/R-SPGU-01/R-WG-*
+bound them instead."""
 
 RecipeFamily = Literal["smu", "cmu", "spgu", "wgfmu", "nvm", "reliability", "system"]
-"""Recipe family = card folder (blueprint v2 6.3); ``list_recipes`` filters by it."""
+"""Recipe family = card folder; ``list_recipes`` filters by it."""
 
 FILE_PARAM_DIRS: Final[dict[str, Literal["library", "work"]]] = {
     "recipes/waveforms/": "library", "work/waveforms/": "work",
 }  # fmt: skip
-"""Allowed homes of a ``file`` parameter's CSV: the committed waveform library (next to the recipes) and the agent's
-ad-hoc folder (under the configured ``paths.work_dir``)."""
+"""Allowed homes of a ``file`` parameter's CSV: the committed library and the agent's ad-hoc folder."""
 
 FILE_PARAM_MAX_BYTES: Final = 1_048_576
 """Largest ``file`` parameter CSV (1 MiB)."""
 
 _FILE_SEGMENT = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
 FILE_PARAM_PATTERN = re.compile(rf"^(recipes|work)/waveforms/({_FILE_SEGMENT}/)*{_FILE_SEGMENT}\.csv$")
-"""A ``file`` parameter value: ``recipes/waveforms/<name>.csv`` or ``work/waveforms/<name>.csv`` (sub-folders allowed,
-POSIX separators, no ``..``, no absolute paths)."""
+"""A ``file`` parameter value: ``{recipes,work}/waveforms/[<dir>/]<name>.csv`` (POSIX, no ``..``, not absolute)."""
 
 
 def file_param_origin(value: object) -> Literal["library", "work"] | None:
@@ -127,10 +113,8 @@ def _is_real(value: object) -> bool:
 
 
 class ParamSpec(StrictModel):
-    """One recipe parameter. ``range`` is the hard recipe envelope (R-PARAM-01); ``recommended`` is an example window
-    of the recipe, shown to the agent, not a device recommendation (device levels come from the request or the DUT
-    profile). ``default`` ``None`` means the parameter is required. A ``file`` parameter is a CSV path
-    (``FILE_PARAM_PATTERN``); its default may only name a committed library file under ``recipes/waveforms/``."""
+    """One recipe parameter. ``range`` is the hard recipe envelope (R-PARAM-01); ``recommended`` an example window,
+    not a device recommendation; ``default`` ``None`` = required. A ``file`` default names a library CSV only."""
 
     type: Literal["float", "int", "bool", "enum", "float_list", "file"] = "float"
     unit: Unit | None = None
@@ -189,17 +173,15 @@ class ParamSpec(StrictModel):
 
 
 class RoleSpec(StrictModel):
-    """One DUT role of a recipe (``gate``, ``drain`` ...); bound to the pin-map terminal of the same name, or, with
-    ``bind: cmu_side`` (MFCMU roles only), to the terminal on the role's MFCMU side (``RoleBinding``).
+    """One DUT role of a recipe (``gate``, ``drain`` ...), bound to a pin-map terminal (``RoleBinding``).
 
-    ``module_types`` must fit the function (SMU functions on SMUs, ``pgu`` on an HV-SPGU, ``wgfmu`` on a WGFMU,
-    ``cmu_high``/``cmu_low`` on an MFCMU); R-PIN-01 refuses the GNDU for anything but a plain ``ground`` role.
+    ``module_types`` must fit the function (``FUNCTION_MODULE_TYPES``); R-PIN-01 refuses the GNDU for anything but a
+    plain ``ground`` role.
     """
 
     function: RoleFunction
     measure: list[Literal["I", "V"]] = Field(default_factory=list)
     module_types: list[ModuleType] = Field(default_factory=list)
-    prefer: ModuleType | None = None
     allow_gndu: bool = False
     optional: bool = False
     low_current: bool = False
@@ -208,15 +190,12 @@ class RoleSpec(StrictModel):
     open, PG p154 (2-66)), so a Kelvin role never reaches its terminal through a selector (R-ROUTE-01)."""
     settings: dict[str, str | float] = Field(default_factory=dict)
     bind: RoleBinding = "terminal"
-    """``cmu_side``: the role drives no DUT terminal of its own name but the MFCMU measurement path the pin map lands
-    (correction recipes); R-DUT-01 then needs no DUT profile for it (the probes are lifted, shorted or on a
-    standard)."""
+    """``cmu_side``: the role drives the MFCMU path the pin map lands (correction recipes); R-DUT-01 needs no DUT
+    profile for it (the probes are lifted, shorted or on a standard)."""
     terminal: Identifier | None = None
-    """The pin-map terminal a ``bind: terminal`` role binds to when it is not the terminal of the role's own name: a
-    second role on one pad (kind ``pulse_read``, WP9.4: the SMU read role ``gate_read`` of a gate that an HV-SPGU pulses
-    through a 16440A selector output declares ``terminal: gate``; the pin map's switch target then gives each role
-    the route to its own resource, ``SEL1.OUT1 -> pgu`` and ``-> smu``). The DUT profile's envelope of that terminal
-    bounds both roles; R-PIN-01 still allows one role per channel."""
+    """The pin-map terminal of a second role on one pad (e.g. ``gate_read: {terminal: gate}`` beside an HV-SPGU
+    pulse through a selector; each role gets the route to its own resource). That terminal's DUT envelope bounds
+    both roles; R-PIN-01 still allows one role per channel."""
 
     @model_validator(mode="after")
     def _consistent(self) -> RoleSpec:
@@ -229,8 +208,6 @@ class RoleSpec(StrictModel):
                              "terminal by its MFCMU side.")
         if self.kelvin and self.function not in SMU_FUNCTIONS:
             raise ValueError(f"only SMU roles can be Kelvin roles, not {self.function}.")
-        if self.prefer is not None and self.module_types and self.prefer not in self.module_types:
-            raise ValueError("prefer must be one of module_types.")
         fitting = FUNCTION_MODULE_TYPES[self.function]
         wrong = sorted(set(self.module_types) - fitting)
         if wrong:
@@ -242,9 +219,7 @@ class RoleSpec(StrictModel):
 
     def pin_terminal(self, name: str, terminals: Mapping[str, object],
                      station: StationProfile | None = None) -> str | None:
-        """The pin-map terminal role ``name`` binds to (``None`` when the pin map has none): the terminal of the same
-        name (or the one ``terminal`` names), or the first terminal on the role's MFCMU side for ``bind: cmu_side`` (an
-        SCUU output counts with the station profile)."""
+        """The pin-map terminal role ``name`` binds to (first one on its MFCMU side for ``cmu_side``), else ``None``."""
         if self.bind == "cmu_side":
             found = side_terminals(self.function, terminals, station)
             return found[0] if found else None
@@ -267,8 +242,7 @@ class RoleSpec(StrictModel):
 
 
 class QualityCriteria(TrustPolicy):
-    """Recipe ``quality`` block: status-letter classes plus the largest tolerated share of ``limited`` points inside
-    an extraction's fit window."""
+    """Recipe ``quality`` block: status-letter classes and the tolerated ``limited`` share in a fit window."""
 
     max_limited_fraction_in_fit: float = Field(default=0.05, ge=0, le=1)
 
@@ -281,8 +255,7 @@ class AnalysisSpec(StrictModel):
 
 
 class Recipe(StrictModel):
-    """A recipe (blueprint v1 2.6, v2 2.3). Every executable action, including self-test and self-calibration, is
-    one. ``family`` is the card family folder it belongs to."""
+    """A recipe; every executable action, self-test and self-calibration included, is one."""
 
     id: RecipeId
     version: int = Field(ge=1)
@@ -312,8 +285,7 @@ class Recipe(StrictModel):
 
 
 class RecipeSummary(StrictModel):
-    """One ``list_recipes`` index entry; ``status`` is the recipe's validation status (the index message counts the
-    recipes runnable on the active backend)."""
+    """One ``list_recipes`` index entry."""
 
     id: RecipeId
     title: str

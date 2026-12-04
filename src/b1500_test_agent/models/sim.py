@@ -1,12 +1,9 @@
-"""Simulator schemas: typed device-model parameters and the fault profile (blueprint 3).
+"""Simulator schemas: typed device-model parameters and the fault profile.
 
-``SimScenario`` (``models/station.py``) names device models by string; ``DEVICE_PARAMS`` types their ``params``
-and ``DEVICE_TERMINALS`` lists the terminal names a scenario may wire. Faults come from a fault profile
-(``config/sim/faults/<name>.yaml``, schema ``SimFaultProfile``, named by ``SimScenario.faults``) or are injected at
-run time with ``SimInstrument.inject()``; both use the ``SimFault`` discriminated union (key ``kind``).
-
-Step indices are 0-based positions in the measurement (a spot measurement has the single step 0). Counters such as
-``nth`` start when the fault becomes active (instrument creation for profile faults, ``inject()`` otherwise).
+``SimScenario`` (``models/station.py``) names device models by string; ``DEVICE_PARAMS`` types their ``params``,
+``DEVICE_TERMINALS`` the terminals a scenario may wire. Faults come from a profile (``config/sim/faults/<name>.yaml``)
+or ``SimInstrument.inject()``; both use the ``SimFault`` union (key ``kind``). Steps are 0-based positions in the
+measurement; counters such as ``nth`` start when the fault becomes active.
 """
 
 from __future__ import annotations
@@ -40,12 +37,9 @@ class OpenParams(StrictModel):
 class ResistorParams(StrictModel):
     """``resistor``: ``I = (V_a - V_b) / r_ohm`` between terminals ``a`` and ``b`` as seen at the pads.
 
-    v2 (WP7.1, four-wire sensing): ``lead_ohm`` is the force-path resistance of each terminal (cable, probe and
-    contact); ``kelvin`` names the terminals whose Sense line is landed at the pad as well (``none``, ``a``, ``b``,
-    ``both``). An instrument channel regulates and measures the voltage at its sense point, so a Kelvin terminal's
-    lead drop is outside the reading and a two-wire terminal's is inside it: the channel sees
-    ``r_ohm + lead_ohm x (two-wire terminals)``. Truth for a four-wire measurement is ``r_ohm``; with the defaults
-    (no lead resistance) the model is the v1 resistor.
+    ``lead_ohm`` is the force-path resistance of each terminal; ``kelvin`` names the terminals whose Sense line is
+    landed at the pad too. A channel regulates at its sense point, so it sees ``r_ohm + lead_ohm x (two-wire
+    terminals)``; the four-wire truth is ``r_ohm``.
     """
 
     r_ohm: PositiveFloat
@@ -53,7 +47,7 @@ class ResistorParams(StrictModel):
     kelvin: Literal["none", "a", "b", "both"] = "none"
 
     def seen_ohm(self) -> float:
-        """The resistance the instrument channels see (``r_ohm`` plus the lead of every two-wire terminal)."""
+        """The resistance the instrument channels see."""
         two_wire = {"none": 2, "a": 1, "b": 1, "both": 0}[self.kelvin]
         return self.r_ohm + self.lead_ohm * two_wire
 
@@ -71,9 +65,8 @@ class MosfetEkvParams(StrictModel):
     p-channel). ``slope_factor`` n sets the subthreshold swing ``n·ln10·kT/q``; ``beta`` = µ·Cox·W/L (A/V²);
     ``theta`` (1/V) degrades mobility with gate overdrive so gm peaks; ``lambda`` (1/V) is channel-length
     modulation; ``rs_ohm`` is the series resistance at the source and at the drain (each); ``gate_leak_s`` is the
-    gate leakage conductance, split equally between gate-source and gate-drain; ``dibl`` (V/V, default 0 = long
-    channel) is the drain-induced barrier lowering: the threshold falls by ``dibl·|V_DS|`` (the truth of the
-    ``dibl`` analysis, WP7.2).
+    gate leakage conductance, split equally between gate-source and gate-drain; ``dibl`` (V/V) lowers the threshold
+    by ``dibl·|V_DS|``.
     """
 
     polarity: Literal["n", "p"] = "n"
@@ -122,8 +115,8 @@ class FefetParams(FerroKineticsParams, MosfetEkvParams):
     operator). It starts at ``p_init`` and is persisted with the simulator state, so it survives transactions and
     processes. A full loop gives the memory window ``Vth_fwd - Vth_rev`` of about ``2·k_v``.
 
-    Timed gate pulses (``advance``) switch with NLS kinetics, and retention and endurance follow
-    ``FerroKineticsParams`` (``models/sim_devices.py``, v2); their defaults leave the v1 DC behaviour unchanged.
+    Timed gate pulses (``advance``) switch with NLS kinetics; retention and endurance follow ``FerroKineticsParams``
+    (``models/sim_devices.py``), whose defaults leave the DC behaviour unchanged.
     """
 
     k_v: float = Field(default=0.5, ge=0.0, le=10.0)
@@ -147,8 +140,8 @@ class MosfetDamagedParams(MosfetEkvParams):
 
 
 class MosfetParams(MosfetDynamicsParams, MosfetEkvParams):
-    """``mosfet`` (v2): ``mosfet_ekv`` plus self-heating, BTI, HCI, IGZO bias-stress drift and gate capacitances
-    (``MosfetDynamicsParams`` in ``models/sim_devices.py``); with every effect off it equals ``mosfet_ekv``."""
+    """``mosfet``: ``mosfet_ekv`` plus self-heating, BTI, HCI, IGZO bias-stress drift and gate capacitances
+    (``MosfetDynamicsParams``); with every effect off it equals ``mosfet_ekv``."""
 
 
 DEVICE_PARAMS: dict[str, type[StrictModel]] = {
@@ -167,8 +160,7 @@ DEVICE_PARAMS: dict[str, type[StrictModel]] = {
     "fecap": FecapParams,
     "noise": NoiseParams,
 }
-"""Device models the simulator implements (M1: open, resistor, short, mosfet_ekv; M2: diode, fefet, damaged; v2
-WP5.9: mosfet, moscap, capacitor, fixture, dielectric, fecap, noise)."""
+"""Device models the simulator implements."""
 
 _MOSFET_TERMINALS = frozenset({"gate", "drain", "source", "bulk"})
 
@@ -244,15 +236,6 @@ class TimeoutFault(StrictModel):
     kind: Literal["timeout"] = "timeout"
     on: Annotated[str, Field(pattern=r"^(read|query:\*?[A-Z]{1,12}\?|\*?[A-Z]{1,12}\??)$")]
     nth: int = Field(default=1, ge=1)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _yaml_on_key(cls, data: object) -> object:
-        """A YAML 1.1 reader (PyYAML's ``yaml.safe_load``) reads a bare ``on:`` key as boolean true; accept it as the
-        ``on`` field (``config.load_yaml`` reads it as text, YAML 1.2 core)."""
-        if isinstance(data, dict) and True in data and "on" not in data:
-            data = {("on" if key is True else key): value for key, value in data.items()}
-        return data
 
 
 class GarbageData(StrictModel):
@@ -335,7 +318,7 @@ class RunInterrupt(StrictModel):
     """The host is interrupted while measurement ``segment`` runs (0-based count of ``XE`` triggers since the fault
     became active; one per segment of a stepped run): the read of that measurement raises ``SimulatedInterrupt`` (a
     ``KeyboardInterrupt``, as a Ctrl-C or a signal stopping the server would) with the measurement still pending, so
-    the transaction cleanup must abort it, zero, disconnect and verify (blueprint v2 4.3). One-shot."""
+    the transaction cleanup must abort it, zero, disconnect and verify. One-shot."""
 
     kind: Literal["run_interrupt"] = "run_interrupt"
     segment: int = Field(ge=0, le=100_000)
@@ -343,8 +326,8 @@ class RunInterrupt(StrictModel):
 
 class AbortIgnored(StrictModel):
     """``AB`` has no effect from its ``nth`` execution on (``count`` executions; null = every later one): a running
-    measurement keeps running, so commands sent after the ``AB`` wait behind it (blueprint v2 4.3). The cleanup must
-    still verify the safe state (device clear and retry) or latch the fault."""
+    measurement keeps running, so commands sent after the ``AB`` wait behind it. The cleanup must still verify the
+    safe state (device clear and retry) or latch the fault."""
 
     kind: Literal["abort_ignored"] = "abort_ignored"
     nth: int = Field(default=1, ge=1)
@@ -352,12 +335,10 @@ class AbortIgnored(StrictModel):
 
 
 class BusLockedFault(StrictModel):
-    """Another VISA client on the controlling PC (a second program) holds the instrument's exclusive bus lock
-    (blueprint v2 4.3): starting with the ``nth`` bus-lock request, ``count`` requests (null = every later one) are
-    refused (``BusLocked``, result ``instrument_busy``) and nothing reaches the instrument. A request is
-    ``SimTransport.lock()`` on the simulator and the VISA ``lock_excl`` on visa-loop, i.e. one per transaction or
-    status snapshot (more inside a WGFMU phase, which relocks). A transaction already holding the lock is never
-    interrupted."""
+    """Another VISA client on the controlling PC holds the instrument's exclusive bus lock: from the ``nth`` bus-lock
+    request (one per transaction or status snapshot, more inside a WGFMU phase), ``count`` requests (null = every
+    later one) are refused (``BusLocked``, ``instrument_busy``) and nothing reaches the instrument. A transaction
+    already holding the lock is never interrupted."""
 
     kind: Literal["bus_locked"] = "bus_locked"
     nth: int = Field(default=1, ge=1)
@@ -365,7 +346,7 @@ class BusLockedFault(StrictModel):
 
 
 class BreakdownAt(StrictModel):
-    """Forced dielectric breakdown (blueprint v2 4.3): every ``dielectric`` device of the scenario (or only
+    """Forced dielectric breakdown: every ``dielectric`` device of the scenario (or only
     ``device``) breaks down at the first sampled point (``MM 10``) taken ``t_s`` seconds or more after the first
     sampled point since the fault became active, whatever its accumulated damage; afterwards its ohmic breakdown path
     conducts (``r_bd_ohm``), so the stress source runs into compliance. One-shot."""
@@ -378,8 +359,8 @@ class BreakdownAt(StrictModel):
 class CmuCorrectionLost(StrictModel):
     """After the ``nth`` execution of ``after_cmd`` (a mnemonic such as ``UNT?`` or ``XE``) every MFCMU loses its
     corrections and phase compensation as a power cycle of the module would: correction functions OFF, correction
-    data, frequency list and standard references cleared, compensation result 3 and mode auto (blueprint v2 4.3;
-    R-CORR-01 must then refuse a C-V run before it starts). One-shot."""
+    data, frequency list and standard references cleared, compensation result 3 and mode auto (R-CORR-01 must then
+    refuse a C-V run before it starts). One-shot."""
 
     kind: Literal["cmu_correction_lost"] = "cmu_correction_lost"
     after_cmd: Mnemonic
@@ -387,7 +368,7 @@ class CmuCorrectionLost(StrictModel):
 
 
 class CmuOverload(StrictModel):
-    """At measurement step ``at_step`` of every MFCMU measurement the module overloads (blueprint v2 4.3):
+    """At measurement step ``at_step`` of every MFCMU measurement the module overloads:
     ``saturation`` reports status ``D`` (IV amplifier saturation), ``unbalance`` status ``U`` (NULL loop unbalance;
     PG Table 1-10, PDF 53), ``excess_current`` queues error 320 and switches the MFCMU output OFF (PG PDF 583), the
     step and the rest of the measurement reading ``199.999E+99``. With the automatic abort on, ``D``/``U`` end the
@@ -399,7 +380,7 @@ class CmuOverload(StrictModel):
 
 
 class SpguNoStop(StrictModel):
-    """The HV-SPGU output does not stop (blueprint v2 4.3): ``SPST?`` keeps answering 1 through the end of its count or
+    """The HV-SPGU output does not stop: ``SPST?`` keeps answering 1 through the end of its count or
     duration, a closed output switch, ``SIM``/``SPRM``/``SPUPD``/``SRP``/``CORRSER?``, ``*RST`` and a device clear,
     and the first ``spp_ignored`` ``SPP`` commands are ignored too (null = every one: the output never stops). The
     ``SPP`` after those stops it and ends the fault, so a cleanup whose ``SPP`` retry is honoured verifies, and one
@@ -411,7 +392,7 @@ class SpguNoStop(StrictModel):
 
 class SpguLoadMismatch(StrictModel):
     """The HV-SPGU channel ``channel`` (null = every SPGU channel) drives a load of ``load_ohm`` (to ground) instead of
-    the scenario's wiring (blueprint v2 4.3): the level reaching it is the open-load level ``|V| (SER + 50) / SER``
+    the scenario's wiring: the level reaching it is the open-load level ``|V| (SER + 50) / SER``
     divided by ``(load + 50) / load``, so a declared ``SER`` that differs from the real load delivers more or less
     than the set level (never more than the open-load level the guard checks); ``CORRSER?`` reads ``load_ohm``."""
 
@@ -421,7 +402,7 @@ class SpguLoadMismatch(StrictModel):
 
 
 class SelectorStuck(StrictModel):
-    """A 16440A selector output that does not follow ``ERSSP`` (blueprint v2 4.3): ``port`` (0-3, PG p433 (4-115))
+    """A 16440A selector output that does not follow ``ERSSP``: ``port`` (0-3, PG p433 (4-115))
     stays in ``state`` through every ``ERSSP``, ``ERMOD``, ``*RST`` and device clear, ``ERSSP?`` reports that state
     and the DUT terminal behind it stays on that path (a welded relay or a selector whose control the B1500A lost).
     The transaction cannot return it to rest, so its cleanup verification fails and the fault latches
@@ -480,8 +461,8 @@ LIBRARY_FUNCTIONS: tuple[str, ...] = (
     "measure_value_size", "measure_values", "dc_force_voltage", "dc_measure_value", "self_test", "self_calibration",
     "errors", "set_warning_level", "warning_level", "treat_warnings_as_errors", "warnings",
 )  # fmt: skip
-"""The methods of the WGFMU instrument-library protocol (``transport.wgfmu.api.WgfmuApi``, blueprint v2 2.4) that
-the WGFMU faults can target (test: equal to the protocol's methods; the warning queue since WP10.8)."""
+"""The methods of the WGFMU instrument-library protocol (``transport.wgfmu.api.WgfmuApi``) that the WGFMU faults can
+target (a test keeps it equal to the protocol's methods)."""
 
 LibraryFunction = Annotated[str, Field(pattern=r"^[a-z][a-z_]{1,39}$")]
 
@@ -494,7 +475,7 @@ def _known_function(fn: str) -> str:
 
 class WgfmuErrorFault(StrictModel):
     """The ``nth`` call of library function ``fn`` (a ``WgfmuApi`` method such as ``execute``) fails with ``code``
-    and has no effect (blueprint v2 4.3): a library error (-15 .. -1) or a firmware error (3000-3999, e.g. 3001 RSU
+    and has no effect: a library error (-15 .. -1) or a firmware error (3000-3999, e.g. 3001 RSU
     not connected, 3050 memory overflow; the call returns the firmware-error code). One-shot."""
 
     kind: Literal["wgfmu_error"] = "wgfmu_error"
@@ -513,8 +494,7 @@ class WgfmuErrorFault(StrictModel):
 class WgfmuHang(StrictModel):
     """The ``nth`` call of library function ``fn`` never completes: it blocks for the session timeout
     (``set_timeout``, default 100 s, virtual time) and then fails with a communication error; on ``execute`` or
-    ``wait_until_completed`` the sequencer also stays running until ``abort`` or ``initialize`` (blueprint v2 4.3).
-    One-shot."""
+    ``wait_until_completed`` the sequencer also stays running until ``abort`` or ``initialize``. One-shot."""
 
     kind: Literal["wgfmu_hang"] = "wgfmu_hang"
     fn: LibraryFunction
@@ -529,7 +509,7 @@ class WgfmuHang(StrictModel):
 class WgfmuDisconnectFails(StrictModel):
     """Stuck RSU relay: ``disconnect`` of the listed WGFMU channels (null = all) fails with a firmware error and the
     channel stays connected to the DUT, also through ``initialize`` (``count`` failing ``disconnect`` calls; null =
-    always), so the cleanup cannot verify the WGFMU part of the safe state (blueprint v2 4.3)."""
+    always), so the cleanup cannot verify the WGFMU part of the safe state."""
 
     kind: Literal["wgfmu_disconnect_fails"] = "wgfmu_disconnect_fails"
     channels: list[Channel] | None = None
@@ -537,7 +517,7 @@ class WgfmuDisconnectFails(StrictModel):
 
 
 class WgfmuDllMissing(StrictModel):
-    """The WGFMU instrument library cannot be loaded (blueprint v2 4.3): the simulated bus has no library session
+    """The WGFMU instrument library cannot be loaded: the simulated bus has no library session
     (``Bus.wgfmu`` is ``None``); injected later, ``open_session`` fails with a library error."""
 
     kind: Literal["wgfmu_dll_missing"] = "wgfmu_dll_missing"
@@ -568,7 +548,7 @@ SimFault = Annotated[
     | WgfmuStatusFault,
     Field(discriminator="kind"),
 ]
-"""One simulator fault (blueprint 3, v2 4.3); the ``kind`` key selects the type."""
+"""One simulator fault; the ``kind`` key selects the type."""
 
 FAULT_KINDS: tuple[str, ...] = (
     "compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
@@ -577,8 +557,7 @@ FAULT_KINDS: tuple[str, ...] = (
     "wgfmu_error", "wgfmu_hang", "wgfmu_disconnect_fails", "wgfmu_dll_missing", "selector_stuck", "dirty_mainframe",
     "wgfmu_status",
 )  # fmt: skip
-"""Every ``SimFault`` kind, in blueprint order (v1 kinds, then the v2 additions of blueprint 4.3, then
-``dirty_mainframe`` and ``wgfmu_status``)."""
+"""Every ``SimFault`` kind."""
 
 
 class SimFaultProfile(StrictModel):

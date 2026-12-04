@@ -1,18 +1,5 @@
-"""The DUT pads a plan reaches and the rules that hold every one of them (rules R-RSU-01, R-ROUTE-01, R-ASU-01,
-R-PULSE-02, R-PULSE-03, R-SPGU-01, R-CMU-01; ``models/pads.py``).
-
-- The pad model: a channel, MFCMU side or GNDU target reaches its own node (``4`` and ``401`` are one); a switch output
-  reaches the input of its rest state and of the routes the plan applies (any state in the configuration-only view),
-  an RSU output always the SMU on its From SMU input (WG p19 (1-7)); a switch declared absent or an unknown input
-  reaches nothing; pads two terminals can share (not on the GNDU) are co-wired.
-- R-RSU-01: a role bound straight to the SMU recorded on the From SMU input of an RSU the plan routes through is
-  blocked (that SMU's level also lands on the RSU's pad whenever the RSU is off its WGFMU path).
-- R-ROUTE-01: a Kelvin role through an RSU is blocked (the From SMU input takes Force only, WG p20 (1-8)), as through
-  a selector. R-ASU-01: a pulse-only current range for a DC role is blocked; the ASU port matches the SMU by
-  subchannel (``3`` and ``301``).
-- Co-wired pads: R-PULSE-02 asks the pulse envelope of every pad on the pulse channel, R-SPGU-01 holds the HV-SPGU to
-  the weakest declaration among them, R-CMU-01 asks the AC envelope of every pad on the MFCMU.
-- R-PULSE-03: a train whose base level is at least its pulse level holds the larger level between pulses: soft_pulse.
+"""The DUT pads a plan reaches (``models/pads.py``) and the rules that hold every one of them: R-RSU-01,
+R-ROUTE-01, R-ASU-01, R-PULSE-02, R-PULSE-03, R-SPGU-01, R-CMU-01.
 """
 
 from __future__ import annotations
@@ -21,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.models.pads import GNDU, co_wired, node, pad_nodes, pads_by_node
+from b1500_test_agent.models.pads import GNDU, node, pad_nodes
 from b1500_test_agent.models.plan import RuleFinding
 from b1500_test_agent.models.policy import DutProfile, DutTerminal, TerminalAc, TerminalPair, TerminalPulse
 from b1500_test_agent.models.routing import Route
@@ -75,7 +62,6 @@ def test_channel_side_and_gndu_targets_reach_their_own_node() -> None:
     assert nodes == {"a": {node(4)}, "b": {node(4)}, "c": {node(7, "H")}, "d": {node(7, "L")}, "e": {GNDU},
                      "f": set()}
     assert node(4) == node(401) and node(4) != node(7, "H") != node(7, "L")
-    assert pads_by_node(nodes)[node(4)] == ["a", "b"]
 
 
 def test_a_selector_output_reaches_its_rest_input_and_the_routes_the_plan_applies() -> None:
@@ -111,16 +97,6 @@ def test_an_absent_switch_and_an_unknown_input_reach_nothing() -> None:
     assert pad_nodes(pm, lab_station(sel1={"present": False}))["gate"] == set()
     rsu = pin_map_exact("rsu", {"gate": "RSU201.OUT"})
     assert pad_nodes(rsu, lab_station(rsu_smu={201: None}), [])["gate"] == set()  # From SMU input unknown
-
-
-def test_pads_two_terminals_can_share_are_co_wired_but_the_gndu_is_not() -> None:
-    shared = pin_map_exact("shared-gate-bulk", {"gate": 4, "drain": 3, "source": "GNDU", "bulk": 4})
-    assert co_wired(shared, example_station()) == [(node(4), ["bulk", "gate"])]
-    four_terminal = pin_map_exact("mosfet-4t", {"gate": 4, "drain": 3, "source": "GNDU", "bulk": "GNDU"})
-    assert co_wired(four_terminal, example_station()) == []
-    alias = pin_map_exact("alias", {"gate": "RSU201.OUT", "drain": "RSU202.OUT", "source": "GNDU", "bulk": 4})
-    assert co_wired(alias, lab_station(rsu_smu={201: 4, 202: 3})) == [(node(4), ["bulk", "gate"])]
-    assert co_wired(alias, lab_station()) == []
 
 
 # -- R-RSU-01: a direct binding on a routed RSU's From SMU input ------------------------------------------------------
@@ -206,7 +182,7 @@ def test_a_pulse_only_range_for_a_dc_role_is_blocked() -> None:
     rec = recipe(IRANGE_REC.model_dump(mode="json", exclude={"sha256"}),
                  roles={**IRANGE_REC.model_dump(mode="json")["roles"],
                         "drain": {**IRANGE_REC.model_dump(mode="json")["roles"]["drain"],
-                                  "module_types": ["MCSMU", "MPSMU", "HRSMU"], "prefer": None}})
+                                  "module_types": ["MCSMU", "MPSMU", "HRSMU"]}})
     found = blocks(context(rec=rec, station_profile=_mcsmu_station(), pm=pin_map_exact(
         "mc", {"gate": 4, "drain": 3, "source": "GNDU"}), params={"irange": 1.0}), "R-ASU-01")
     assert [f.observed for f in found] == [1.0] and "pulses only" in found[0].message

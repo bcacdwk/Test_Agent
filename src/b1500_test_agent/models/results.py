@@ -1,10 +1,8 @@
-"""Result models of the service facade: one per MCP tool (blueprint 5.1) plus the human-only CLI operations.
+"""Result models of the service facade: one per MCP tool plus the human-only CLI operations.
 
-Every model inherits ``ResultEnvelope`` (``ok``, ``status``, ``backend``, ``simulated``, ``message``,
-``error_code``, ``next_steps``); every other field has a default so that a refusal or an error can always be
-expressed with the same model. ``run_plan`` and ``run_confirmed_plan`` return ``models.run.RunSummary``.
-Responses stay small (blueprint 5.1: at most 2k tokens): digests are shortened, data rows downsampled, audit lines
-trimmed; the full files are in the run folder (``paths``).
+Every model inherits ``ResultEnvelope``; every other field has a default, so a refusal or an error fits the same
+model. ``run_plan`` and ``run_confirmed_plan`` return ``models.run.RunSummary``. Responses stay small (at most about
+2k tokens): digests are shortened, data rows downsampled, audit lines trimmed; the full files are in the run folder.
 """
 
 from __future__ import annotations
@@ -34,8 +32,8 @@ ShortDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]
 """First 12 hex digits of a sha256 (enough to spot a change; the full digest is in plans and manifests)."""
 
 GetRunSection = Literal["summary", "quality", "data", "audit", "notes", "progress"]
-"""Sections ``get_run`` can include (``include``); ``progress`` (v2 2.6) is the ``progress.json`` of an asynchronous
-run, also while it is running."""
+"""Sections ``get_run`` can include; ``progress`` is the ``progress.json`` of an asynchronous run, also while it
+runs."""
 
 LiveSource = Literal["fresh", "cached", "not_read", "unavailable"]
 """Where ``station_status`` live fields come from: a snapshot just taken, the process's last snapshot, none
@@ -49,7 +47,7 @@ class ConfigFileBrief(StrictModel):
     """One config file in use: item key, layer, path and the first 12 hex digits of its sha256. ``path`` is ``None``
     when the file sits at its layer's conventional place (``config/<key>.example.yaml`` for an example,
     ``config/local/<key>.yaml`` for a local file; simulator scenarios and fault profiles ``config/<key>.yaml``), which
-    keeps ``station_status`` within its response budget as the example set grows (WP9.3)."""
+    keeps ``station_status`` within its response budget."""
 
     key: str
     source: ConfigSource
@@ -84,7 +82,7 @@ class ModuleCheck(StrictModel):
 
 
 class LimitsStatus(StrictModel):
-    """Policy limits and how they map to tiers (blueprint 4.1, 4.3)."""
+    """Policy limits and how they map to tiers."""
 
     hard_max_abs_voltage_v: float
     hard_max_abs_compliance_a: float
@@ -104,7 +102,7 @@ class LimitsStatus(StrictModel):
 
 
 class ActiveRunStatus(StrictModel):
-    """The run holding the instrument right now (``station_status``, v2 2.9): who started it and, for an asynchronous
+    """The run holding the instrument right now (``station_status``): who started it and, for an asynchronous
     run, its progress (``done``/``total`` checkpoint units, ``phase``, ``eta_s``); ``None`` fields are unknown."""
 
     run_id: RunId
@@ -132,7 +130,7 @@ class StationStatus(ResultEnvelope):
     interlock: str | None = None
     """What the interlock reading means on this backend (``service.status.interlock_label``): status-byte bit 3 only
     flags a refused >42 V request (hardware and simulator, PG p76 (1-56)); the simulator names its scenario's circuit
-    state; the station never uses the interlock (v2 WP6.2 label, WP11.1)."""
+    state; the station never uses the interlock."""
     instrument_errors: list[InstrumentError] = Field(default_factory=list)
     outputs_on: list[int] = Field(default_factory=list)
     live: LiveSource = "not_read"
@@ -150,14 +148,13 @@ class StationStatus(ResultEnvelope):
     """The run holding the instrument (this or another process); while it runs ``status`` is ``busy`` and the live
     fields come from the last snapshot (``live: cached``)."""
     corrections: dict[str, str] = Field(default_factory=dict)
-    """MFCMU alias -> correction freshness from the correction store under ``policy.corrections`` (blueprint v2 2.9;
-    WP8.2), e.g. ``fresh: phase 0.2 h, open 0.1 h, short 0.1 h`` or ``not fresh: phase fresh 0.2 h; open stale 9.1 h;
+    """MFCMU alias -> correction freshness from the correction store under ``policy.corrections``, e.g.
+    ``fresh: phase 0.2 h, open 0.1 h, short 0.1 h`` or ``not fresh: phase fresh 0.2 h; open stale 9.1 h;
     short missing``. The store only knows what correction runs wrote and the last live check discarded; the live
     ``CORRST?``/``ADJ?`` state is checked before every capacitance run (R-CORR-01)."""
     switches: dict[str, str] = Field(default_factory=dict)
-    """Declared 16440A selector, SCUU or ASU output (``SEL1.OUT1``) -> its live state from the snapshot when at rest
-    (blueprint v2 2.9; WP9.2), ``off rest: <state> (rest <rest>)`` when not, or ``not read`` (a selector whose control
-    mode is off: the snapshot sends no setting, so ``ERSSP?`` is not asked; an SCUU/ASU that does not answer)."""
+    """Declared selector, SCUU or ASU output (``SEL1.OUT1``) -> its live state when at rest, ``off rest: <state>
+    (rest <rest>)`` when not, or ``not read`` (selector control mode off, or an SCUU/ASU that does not answer)."""
 
 
 # -- list_recipes ----------------------------------------------------------------------------------------------------
@@ -184,7 +181,7 @@ class RecipeDetail(StrictModel):
 
 
 class FamilyIndex(StrictModel):
-    """One family of the default ``list_recipes`` overview (blueprint v2 2.9): how many recipes it has and the ids of
+    """One family of the default ``list_recipes`` overview: how many recipes it has and the ids of
     those runnable on the backend (their kind has a code path there; every shipped kind runs on sim and visa)."""
 
     recipes: int = Field(ge=0)
@@ -213,9 +210,9 @@ class ResolvedPlan(StrictModel):
     points: int = 0
     est_s: float = 0.0
     mode: Literal["sync", "async"] = "sync"
-    """``async``: ``run_plan`` returns ``running`` at once; follow with ``get_run`` (v2 2.6, R-RUN-02)."""
+    """``async``: ``run_plan`` returns ``running`` at once; follow with ``get_run`` (R-RUN-02)."""
     routes: dict[str, list[str]] = Field(default_factory=dict)
-    """Switch routes per phase in the order the plan lists them (``routes_by_phase``, v2 2.9; WP9.4), e.g.
+    """Switch routes per phase in the order the plan lists them (``routes_by_phase``), e.g.
     ``{"program": ["SEL1.OUT1->pgu"], "read": ["SEL1.OUT1->smu"], "rest": ["SEL1.OUT1->open"]}``; empty when the plan
     routes no switch."""
     params: dict[str, JsonValue] = Field(default_factory=dict)
@@ -365,7 +362,7 @@ class NoteResult(ResultEnvelope):
 
 class ShutdownResult(ResultEnvelope):
     """Result of ``safe_shutdown``: the cleanup report and the fault latch afterwards; ``cancelled_run`` names the run
-    it stopped first (v2 2.6; ``get_run`` shows its outcome and partial data)."""
+    it stopped first (``get_run`` shows its outcome and partial data)."""
 
     cleanup: CleanupReport | None = None
     fault: FaultRecord | None = None

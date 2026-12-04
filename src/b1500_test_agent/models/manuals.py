@@ -1,4 +1,4 @@
-"""Manual corpus models (blueprint 5.2): the committed catalog of Keysight PDFs, the page corpus built from them and
+"""Manual corpus models: the committed catalog of Keysight PDFs, the page corpus built from them and
 the results of the read-only ``b1500 manual`` commands.
 
 The catalog (``references/manuals/catalog.yaml``) names every indexed PDF by a short id (``PG``, ``WG``,
@@ -135,7 +135,7 @@ class ManualCatalog(StrictModel):
 
 class Synonyms(StrictModel):
     """``references/manuals/synonyms.yaml``: a query word (any case) → extra search terms, used only when a search
-    finds nothing with its own terms (blueprint 5.2: "zero hits → OR-relax, then synonyms")."""
+    finds nothing with its own terms (zero hits: OR-relax, then synonyms)."""
 
     synonyms: dict[str, list[str]] = Field(default_factory=dict)
 

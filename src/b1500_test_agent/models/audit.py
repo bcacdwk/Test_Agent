@@ -1,13 +1,12 @@
-"""Audit event: one line of an audit JSONL file (blueprint 2.7).
+"""Audit event: one line of an audit JSONL file.
 
 Line shape (UTF-8 JSONL, ``\\n``, ISO-8601 UTC with milliseconds), keys in this order::
 
     {"ts":"2026-11-17T06:30:12.123Z","seq":17,"run":"S…","tx":"T…","ev":"write",
      "cmd":"WV 1,1,0,-1.0,3.0,101,1E-6","resp":null,"dur_ms":1.2,"intent":"gate sweep","backend":"sim"}
 
-The ten keys above are always present. ``error`` (the exception text of a failed I/O) and ``data`` (structured
-payload of lifecycle events such as ``cleanup_step``) are appended only when set, so plain I/O lines keep exactly
-the blueprint shape. ``seq`` is assigned by the sink that records the event (one counter per sink).
+The ten keys above are always present; ``error`` (a failed I/O) and ``data`` (structured payload, e.g.
+``cleanup_step``) are appended only when set. ``seq`` is assigned by the sink that records the event.
 """
 
 from __future__ import annotations
@@ -29,13 +28,9 @@ AuditEventName = Literal[
     "cleanup_step", "cleanup_verified", "cleanup_unverified", "lock_released", "run_status", "tool_call",
     "bus_open", "bus_lock", "bus_unlock", "bus_close", "abort_requested", "run_cancelled", "probe", "wgfmu_call",
 ]  # fmt: skip
-"""Event names of blueprint 2.7 plus ``device_clear`` (the transport-level SDC, which 2.7 does not name), the bus
-lifecycle events of blueprint v2 2.4 (``bus_*``: open, exclusive lock, unlock, close of the instrument link per
-transaction; ``dur_ms`` measures the per-transaction overhead, ATV-13) and the async-run events of v2 2.6
-(``abort_requested``: an abort file was written; ``run_cancelled``: a run honoured it at a checkpoint) and the
-read-only bring-up probe of v2 7.1 (``probe``: the verdict of every probe line and where its raw record went) and
-the WGFMU instrument-library calls of v2 2.4 (``wgfmu_call``: one per library call; ``cmd`` = the C function, ``data``
-= the Python method, scalar arguments, vector lengths and the return code ``rc``)."""
+"""Audit event names (``device_clear``: the transport-level SDC; ``bus_*``: the instrument link per transaction;
+``abort_requested``/``run_cancelled``: an abort file and its checkpoint; ``probe``: a bring-up probe line;
+``wgfmu_call``: one WGFMU library call, ``cmd`` = the C function, ``data`` = arguments and return code ``rc``)."""
 
 TRANSPORT_EVENTS: frozenset[str] = frozenset({"write", "read", "query", "poll", "device_clear"})
 """Events emitted by ``AuditingTransport`` for instrument I/O (one per I/O call)."""
@@ -52,8 +47,7 @@ _encode_str = json.encoder.encode_basestring  # the string encoder of json.dumps
 
 
 def _json_value(value: object) -> str:
-    """``value`` as ``json.dumps(value, ensure_ascii=False, separators=(",", ":"))`` writes it (exact types take a
-    fast path; anything else goes through ``json.dumps``)."""
+    """``value`` as ``json.dumps(value, ensure_ascii=False, separators=(",", ":"))`` writes it, fast for exact types."""
     if value is None:
         return "null"
     if value is True:
@@ -107,7 +101,7 @@ class AuditEvent(StrictModel):
         return cls(ts=datetime.now(UTC), ev=ev, backend=backend, **fields)
 
     def to_record(self) -> dict[str, Any]:
-        """The JSON object of the audit line, keys in blueprint order (``error``/``data`` only when set)."""
+        """The JSON object of the audit line, keys in line order (``error``/``data`` only when set)."""
         record: dict[str, Any] = {
             "ts": format_ts(self.ts),
             "seq": self.seq,
@@ -127,9 +121,8 @@ class AuditEvent(StrictModel):
         return record
 
     def to_json_line(self) -> str:
-        """One JSONL line without the trailing newline (compact separators, UTF-8 text kept as is): exactly
-        ``json.dumps(self.to_record(), ensure_ascii=False, separators=(",", ":"))``, built key by key (every
-        instrument I/O writes one line, thousands in a long run, and the generic encoder took most of the time)."""
+        """One JSONL line, exactly ``json.dumps(self.to_record(), ensure_ascii=False, separators=(",", ":"))``
+        but built key by key (one line per instrument I/O: the generic encoder was the hot spot)."""
         dur_ms = None if self.dur_ms is None else round(self.dur_ms, 3)
         line = (f'{{"ts":"{format_ts(self.ts)}","seq":{_json_value(self.seq)},"run":{_json_value(self.run)},'
                 f'"tx":{_json_value(self.tx)},"ev":{_json_value(self.ev)},"cmd":{_json_value(self.cmd)},'

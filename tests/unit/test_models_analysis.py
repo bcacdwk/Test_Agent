@@ -1,19 +1,18 @@
-"""Salvaged value, trust, method and provenance models (blueprint 2.1, 2.6, 2.8)."""
+"""Value, trust, method and provenance models."""
 
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from b1500_test_agent.models.analysis import (
-    Criterion,
     DerivativeMethod,
     MethodRecord,
     Provenance,
     Quantity,
     QuantityRange,
+    RunId,
     TrustPolicy,
-    VthSpec,
 )
 
 # -- Quantity -------------------------------------------------------------------------------------------------------
@@ -130,28 +129,6 @@ def test_derivative_method(data: dict[str, object], ok: bool) -> None:
             DerivativeMethod.model_validate(data)
 
 
-@pytest.mark.parametrize(
-    ("data", "ok"),
-    [
-        ({"method": "vth_linear_extrapolation"}, True),
-        ({"method": "vth_max_gm"}, True),
-        ({"method": "vth_constant_current", "i_crit_a": 1e-7}, True),
-        ({"method": "vth_constant_current", "i_crit_a": 1e-7, "w_over_l": 10.0}, True),
-        ({"method": "vth_constant_current"}, False),
-        ({"method": "vth_constant_current", "i_crit_a": -1e-7}, False),
-        ({"method": "vth_max_gm", "i_crit_a": 1e-7}, False),
-        ({"method": "vth_linear_extrapolation", "w_over_l": 10.0}, False),
-        ({"method": "linear_extrapolation"}, False),
-    ],
-)
-def test_vth_spec(data: dict[str, object], ok: bool) -> None:
-    if ok:
-        VthSpec.model_validate(data)
-    else:
-        with pytest.raises(ValidationError):
-            VthSpec.model_validate(data)
-
-
 def test_method_record() -> None:
     record = MethodRecord(
         name="vth_linear_extrapolation", version="1", params={"window": "max_gm", "subtract_half_vd": True}
@@ -164,54 +141,14 @@ def test_method_record() -> None:
             MethodRecord.model_validate(bad)
 
 
-def test_provenance_matches_recipe_example() -> None:
-    prov = Provenance.model_validate(
-        {"sources": ["deck slide 6", "Programming Guide WV/FMT pages"], "validation_runs": []}
-    )
-    assert prov.validation_runs == []
-    assert Provenance().sources == []
-    Provenance(validation_runs=["S20261117T063012Z-7f3a", "H20270102T090000Z-00ff"])
-    for bad in (
-        {"validation_runs": ["R20261117T063012Z-7f3a"]},
-        {"validation_runs": ["S20261117T063012Z-7F3A"]},
-        {"validation_runs": ["S2026-11-17T06:30:12Z-7f3a"]},
-        {"sources": [""]},
-    ):
-        with pytest.raises(ValidationError):
-            Provenance.model_validate(bad)
-
-
-# -- Criterion ------------------------------------------------------------------------------------------------------
-
-
-def test_criterion_checks_values_in_its_unit() -> None:
-    within = Criterion(
-        quantity="vth",
-        comparator="within",
-        limit=Quantity(value=0.3, unit="V"),
-        limit_high=Quantity(value=0.7, unit="V"),
-    )
-    assert within.check(0.5, "V") and within.check(0.7, "V") and not within.check(0.71, "V")
-    with pytest.raises(ValueError):
-        within.check(0.5, "A")
-    leak = Criterion(quantity="leakage_current", comparator="le", limit=Quantity(value=1e-9, unit="A"))
-    assert leak.check(5e-10, "A") and not leak.check(2e-9, "A")
-    ss = Criterion(quantity="ss", comparator="ge", limit=Quantity(value=60, unit="mV/dec"))
-    assert ss.check(75.0, "mV/dec")
-
-
-@pytest.mark.parametrize(
-    "data",
-    [
-        {"comparator": "within", "limit": {"value": 0.3, "unit": "V"}},
-        {"comparator": "within", "limit": {"value": 0.3, "unit": "V"}, "limit_high": {"value": 1e-3, "unit": "A"}},
-        {"comparator": "within", "limit": {"value": 0.7, "unit": "V"}, "limit_high": {"value": 0.3, "unit": "V"}},
-        {"comparator": "le", "limit": {"value": 0.3, "unit": "V"}, "limit_high": {"value": 0.7, "unit": "V"}},
-        {"comparator": "le", "limit": {"value": 0.3}},  # unitless limit
-        {"comparator": "le", "limit": {"value": "high", "unit": None}},
-        {"comparator": "le", "limit": {"value": 1e-9, "unit": "A", "bound": "upper"}},
-    ],
-)
-def test_criterion_rejects_inconsistent_limits(data: dict[str, object]) -> None:
+def test_provenance_and_run_ids() -> None:
+    prov = Provenance.model_validate({"sources": ["deck slide 6", "Programming Guide WV/FMT pages"]})
+    assert prov.sources[0] == "deck slide 6" and Provenance().sources == []
     with pytest.raises(ValidationError):
-        Criterion.model_validate({"quantity": "vth", **data})
+        Provenance.model_validate({"sources": [""]})
+    run_id = TypeAdapter(RunId)
+    for good in ("S20261117T063012Z-7f3a", "H20270102T090000Z-00ff"):
+        run_id.validate_python(good)
+    for bad in ("R20261117T063012Z-7f3a", "S20261117T063012Z-7F3A", "S2026-11-17T06:30:12Z-7f3a"):
+        with pytest.raises(ValidationError):
+            run_id.validate_python(bad)

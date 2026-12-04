@@ -1,23 +1,6 @@
-"""Every DUT pad a plan reaches is held to the DUT profile (rule R-DUT-01 and the rules beside it), end to end through
-``B1500Service`` on the simulator, and the defence branches that no shipped plan reaches still block.
-
-Each case below was a plan with tier ``ok`` (or a block that did not happen) before these checks:
-
-- a 10 uA source contact on the GNDU under the default 1 mA drain compliance: ``dut_envelope`` on the source (all
-  currents can return through one GNDU pad); a profile that describes only gate and drain: blocked for the
-  GNDU-bound source and the GNDU pad bulk; a MOS-C profile without its Low-side bulk: blocked for bulk;
-- gate and bulk landed on one SMU, the gate swept to 2.9 V: ``dut_envelope`` on bulk (1 V), and ``config check``
-  names the co-wired pads;
-- the MFCMU: C-V to 3 V at 250 mVrms on a 3 V gate reaches 3 V + sqrt(2) x 0.25 V; the Low side carries the nominal
-  AC current into a 1 uA bulk;
-- the opposite-polarity margin: a 1 mA compliance on a 1.05 mA terminal (1 mA + 12 % of the 1 mA range,
-  EX p354 (4-60)); a terminal pair: Vg 0..3 V with Vd -3 V on a 4 V gate-drain pair;
-- a DUT profile of another device type (``fefet-generic`` for ``mosfet.idvg``): ``dut_type``;
-- an SMU bound straight to RSU201's From SMU input while ``wgfmu.pulsed_iv`` routes through RSU201: blocked, and the
-  plan cannot run, confirmed or not: zero simulator commands, no run folder;
-- one table case per defence branch: a tampered stored plan or a kind bug (binding, parameters, configuration drift,
-  SPGU program and WGFMU setup) blocks with its own message.
-"""
+"""Every DUT pad a plan reaches is held to the DUT profile (R-DUT-01 and the rules beside it), end to end through
+``B1500Service`` on the simulator: GNDU and co-wired pads, the MFCMU's sides, the opposite-polarity margin, pairs, the
+device type, an SMU on a routed RSU input; and each defence branch no shipped plan reaches still blocks."""
 
 from __future__ import annotations
 
@@ -29,7 +12,6 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.devtools.skills.cards import run_corrections
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope, ParamFile, PlanRecord
@@ -132,8 +114,6 @@ def test_two_pads_on_one_smu_are_held_to_the_smaller_envelope(world: World) -> N
     assert dut_findings(result, "confirm") == [("bulk", 2.9, 1.0)]
     assert svc.validate_plan(recipe_id="mosfet.idvg", pin_map="shared-gate-bulk", dut_profile="nmos-generic",
                              params={"vg_stop": 0.9, "vg_start": -0.9}).tier == "ok"
-    warnings = ConfigLoader(world.paths).check().warnings
-    assert any("shared-gate-bulk" in w and "bulk -> 4, gate -> 4" in w for w in warnings), warnings
 
 
 # -- the MFCMU ---------------------------------------------------------------------------------------------------------

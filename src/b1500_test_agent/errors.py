@@ -1,7 +1,6 @@
-"""Shared exception types. Each carries the ``ErrorCode`` that service results report (blueprint 2.1).
+"""Shared exception types; each carries the ``ErrorCode`` that service results report.
 
-Layer-specific errors stay in their layer (``transport.TransportError``, ``driver.guard.EnvelopeViolation``);
-services translate every exception into a ``ResultEnvelope`` and never raise to adapters.
+Layer-specific errors stay in their layer; services translate every exception into a ``ResultEnvelope``.
 """
 
 from __future__ import annotations

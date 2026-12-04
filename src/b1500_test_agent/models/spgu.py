@@ -1,34 +1,12 @@
 """HV-SPGU output programs: what a kind asks the SPGU to output, and the one pulse train per channel the guard and
-the plan rules see (blueprint v2 2.5, 2.7 ``spgu_pulse``, 2.8 R-PULSE-01/R-SPGU-01).
+the plan rules see (kind ``spgu_pulse``, R-PULSE-01, R-SPGU-01).
 
-Two programs, one per SPGU operation mode (the mode applies to every SPGU of the mainframe):
-
-- ``SpguPulseProgram`` (PG mode): one pulse period for all channels, a run bounded by a pulse ``count`` or an output
-  ``duration_s`` (free run cannot be expressed), and per channel a ``SpguChannel``: the ``SER`` load the output level
-  is adjusted to, one pulse source (two-level pulse) or both (three-level pulse: the channel outputs the sum of the
-  two sources, PG p146 (2-58) "3-level"), the pulse switch and the trigger output.
-- ``AlwgProgram`` (ALWG mode, PG p147-151 (2-59)): per channel up to 512 patterns of linear vectors (incremental time,
-  level, pulse-switch state), one sequence of ``(pattern number, repeat)`` cycles shared by every channel, a run
-  bounded by a sequence ``count`` or a ``duration_s``.
-
-The guard view (``guard_train``) reduces a channel to the single ``PulseTrain`` that ``OutputGuard.check_pulse``
-checks at every configure, start and load change, and that a kind puts into its ``SourcePlan`` (so
-``models.sources.pulse_envelope`` admits exactly it):
-
-- ``base_v``: the level the channel holds when no pulse runs (PG: ``base1 + base2``; ALWG: the initial level of the
-  first pattern of the sequence, which the channel outputs after ``SPUPD`` and ``SPP``);
-- ``peak_v``: the set level of largest magnitude the channel can output (three-level: the largest sum of one level
-  of each source, the overlap of both pulses included even when their timing excludes it; ALWG: every pattern's
-  initial level and every vector level);
-- ``width_s``: the time per period away from ``base_v`` (three-level: the union of both pulse windows; ALWG: every
-  segment not at ``base_v``, including the 50 ns setup delays that hold such a level);
-- ``period_s``: the pulse period (ALWG: the sequence repetition period); ``count``/``duration_s``: the run bound
-  (ALWG: sequences); ``load_ohm``: the ``SER`` load.
-
-``source_trains`` lists one ``PulseTrain`` per pulse source with its own delay, width and transition times, for the
-module-spec checks (``driver.modules.SPGU_SPEC.train_problems``). The arithmetic of the output time lives here, once:
-``output_time_s`` is what ``SPST?`` reads 1 for (count x period, the duration, or count x sequence time + the setup
-delays between sequences).
+``SpguPulseProgram`` (PG mode): one period, a ``count`` or ``duration_s`` bound, per channel the ``SER`` load and one or
+two pulse sources (three-level: their sum, PG p146 (2-58)). ``AlwgProgram`` (ALWG mode, PG p147-151 (2-59)): per
+channel up to 512 vector patterns, one shared sequence. ``guard_train`` reduces a channel to the single ``PulseTrain``
+``OutputGuard.check_pulse`` checks (base, largest peak including overlaps, time away from base, period, bound,
+load); ``source_trains`` gives one train per source for the module-spec checks; ``output_time_s`` is what ``SPST?``
+reads 1 for.
 """
 
 from __future__ import annotations

@@ -1,27 +1,15 @@
-"""Which instrument node reaches each DUT pad of a pin map: the pads rules R-DUT-01, R-PULSE-02, R-SPGU-01 and
-R-CMU-01 hold to the DUT profile, and the co-wired pads ``b1500 config check`` warns about.
+"""Which instrument node reaches each DUT pad of a pin map, for R-DUT-01, R-PULSE-02, R-SPGU-01 and R-CMU-01.
 
-A **node** is what drives a pad: an instrument channel (``n`` and ``n*100+1`` address one subchannel, PG Table 4-1),
-an MFCMU side (High carries the DC bias and the AC signal; Low is the auto-balancing bridge's virtual ground, EX p319
-(4-25)) or the GNDU. A pad reaches:
-
-- the channel or MFCMU side its pin-map target names; ``GNDU`` the GNDU;
-- through a switch output (``SEL1.OUT1``, ``SCUU1.OUT2``, ``ASU3.OUT``, ``RSU201.OUT``) the channel on every input the
-  output can connect while the plan runs: the input of the switch's ``rest`` state, of every route the plan applies
-  (``routes``; ``None`` = any state the output can take, the configuration-only view) and, for an RSU, its "From
-  SMU" input always: the RSU makes that path whenever its WGFMU channel is not connected (WG p19 (1-7)), whatever
-  ``rest`` the station records. An SCUU's MFCMU input reaches the side of that output (output 1 CMUH, output 2 CMUL,
-  PG p520 (4-202)), an ASU's AUX input both sides (no side is recorded). A switch declared absent and an unknown
-  (``null``) input reach nothing: the routing rules block plans through them.
-
-Pads on one node other than the GNDU are **co-wired**: whatever drives the node drives every one of them, so a plan
-is held to the smallest envelope of those pads. Pads on the GNDU share it by design (the common return); R-DUT-01
-holds each of them to the current that can return through it instead.
+A node is a channel (``n`` and ``n*100+1`` are one subchannel, PG Table 4-1), an MFCMU side (EX p319 (4-25)) or the
+GNDU. A pad reaches its target's node or, through a switch output, the input of the ``rest`` state, of every route
+the plan applies (``None``: any state) and, for an RSU, always its "From SMU" input (WG p19 (1-7)); an SCUU's MFCMU
+input reaches that output's side (PG p520 (4-202)), an ASU's AUX both sides. An absent switch or unknown input
+reaches nothing. Pads on one node other than the GNDU are co-wired: a plan is held to their smallest envelope.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from typing import Final, NamedTuple
 
 from b1500_test_agent.models.routing import STATE_INPUT, Route, SwitchSpec
@@ -52,22 +40,6 @@ def pad_nodes(pin_map: PinMap, station: StationProfile,
     applied = None if routes is None else {(r.switch, r.output, r.state) for r in routes}
     return {terminal: frozenset(_target_nodes(target, station, applied))
             for terminal, target in pin_map.terminals.items()}
-
-
-def pads_by_node(nodes: Mapping[str, frozenset[Node]]) -> dict[Node, list[str]]:
-    """Node -> the terminals ``pad_nodes`` puts on it, sorted by name."""
-    found: dict[Node, list[str]] = {}
-    for terminal in sorted(nodes):
-        for item in nodes[terminal]:
-            found.setdefault(item, []).append(terminal)
-    return found
-
-
-def co_wired(pin_map: PinMap, station: StationProfile) -> list[tuple[Node, list[str]]]:
-    """Nodes other than the GNDU that two or more pads of ``pin_map`` can share, in node order (the warning of
-    ``b1500 config check``; any switch state counts)."""
-    shared = pads_by_node(pad_nodes(pin_map, station))
-    return [(item, terminals) for item, terminals in sorted(shared.items()) if item != GNDU and len(terminals) > 1]
 
 
 def _target_nodes(target: object, station: StationProfile,

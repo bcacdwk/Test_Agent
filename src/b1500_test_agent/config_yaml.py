@@ -1,20 +1,9 @@
-"""YAML 1.2 core scalars for the package's YAML reader (``config.load_yaml``: configuration, recipes, cards, stage
-front matter), and the wording of a file it refuses.
+"""YAML 1.2 core scalars for ``config.load_yaml`` (configuration, recipes, cards, stage front matter).
 
-PyYAML resolves plain scalars by the YAML 1.1 rules, which surprise in a configuration: ``010`` is octal 8 (a
-zero-padded channel lands elsewhere), ``1:30`` is the base-60 number 90 (a time ``h:mm`` becomes a number of hours),
-and ``yes``/``no``/``on``/``off``/``y``/``n`` are booleans (``voltage_v: yes`` reads as 1.0). ``core_resolvers``
-replaces the boolean, integer and float patterns of a loader class:
-
-- **booleans** (YAML 1.2 core): ``true``/``false`` in the spellings ``true``, ``True``, ``TRUE``; every other word is
-  text, so a numeric field holding one is refused;
-- **integers** (YAML 1.2 core): decimal ``[-+]?[0-9]+`` (leading zeros allowed: ``010`` is ten), ``0o`` octal,
-  ``0x`` hexadecimal (``construct_int``); ``0b``, ``_`` separators and base 60 are text;
-- **floats**: PyYAML's YAML 1.1 pattern without its base-60 branch (``1.0e-3``, ``.5``, ``.inf``, ``.nan``), so the
-  committed files read exactly as before (``1e-3`` and ``1.0e4`` stay text, which a numeric field still reads as a
-  number; YAML 1.2's own float pattern would change the recipe digests of such values).
-
-Timestamps, nulls, merge keys and every other PyYAML rule are unchanged.
+PyYAML's YAML 1.1 rules surprise in a configuration: ``010`` is octal 8, ``1:30`` is 90 and ``yes``/``on`` are
+booleans. ``core_resolvers`` makes only ``true``/``false`` booleans, reads decimal integers with leading zeros as
+decimal (``0o``/``0x`` allowed), and keeps PyYAML's float pattern without base 60, so committed floats and recipe
+digests read as PyYAML reads them. ``yaml_problem`` words a refused file for a human.
 """
 
 from __future__ import annotations
@@ -43,9 +32,7 @@ _UTF16_BOMS: Final[dict[bytes, str]] = {b"\xff\xfe": "UTF-16 LE", b"\xfe\xff": "
 
 
 def core_resolvers(base: type[yaml.SafeLoader]) -> dict[Any, list[tuple[str, re.Pattern[str]]]]:
-    """A copy of ``base``'s implicit-resolver table with the boolean, integer and float patterns replaced by the ones
-    of the module docstring; assign it to a loader subclass's ``yaml_implicit_resolvers`` and register
-    ``construct_int`` for ``INT_TAG``. ``base`` itself is not changed."""
+    """A copy of ``base``'s implicit-resolver table with the core patterns (register ``construct_int`` too)."""
     table = {first: [(tag, regexp) for tag, regexp in resolvers if tag not in _REPLACED]
              for first, resolvers in base.yaml_implicit_resolvers.items()}
     for tag, regexp, first in _CORE:
@@ -65,9 +52,7 @@ def construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
 
 
 def yaml_problem(exc: UnicodeDecodeError | yaml.YAMLError, raw: bytes) -> str:
-    """What is wrong with a file the YAML reader refused, for a human: an encoding problem (not UTF-8: a UTF-16 file,
-    as Windows PowerShell 5 ``Out-File`` and ``>`` write, or the first byte that does not decode) is told apart from a
-    YAML syntax error, which names its line and column (1-based)."""
+    """Why the YAML reader refused a file: not UTF-8 (UTF-16 named) or a syntax error with its line and column."""
     if isinstance(exc, UnicodeDecodeError):
         encoding = next((name for bom, name in _UTF16_BOMS.items() if raw.startswith(bom)), None)
         if encoding is not None:

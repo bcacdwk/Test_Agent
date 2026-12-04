@@ -1,21 +1,10 @@
-"""Plan request and frozen plan record with its binding, envelope, estimate and rule reports (blueprint v1 2.1, 2.5;
-v2 2.3).
+"""Plan request and frozen plan record with its binding, envelope, estimate and rule reports.
 
 ``PlanRecord`` is stored as ``<state_dir>/plans/<plan_id>.json`` and re-verified on every load; ``plan_id`` is
-``"P-" + base32(plan_hash)[:10]``. Shapes the blueprint leaves open (``ChannelBinding``, ``CompiledEnvelope``) carry
-what the rules, the ``OutputGuard`` and the plan summary need.
-
-v2 additions: a role may be bound through a switch (``BoundChannel.via``, the route it needs) or to an MFCMU side
-(``cmu_side``); a channel envelope may carry a pulse envelope (sources without compliance: SPGU, SMU pulse, WGFMU)
-and an AC envelope (MFCMU); the compiled envelope lists the allowed routes and per-channel waveform limits; the
-plan record names its execution ``mode`` (sync/async), its routes per phase and the ``file`` parameters it read
-(with their sha256, so the plan hash covers the file content); ``RunProgress`` is the progress record of a run.
-
-Free text that later agents and humans read (``label``, the ``safe_shutdown`` reason) is printable text
-(``str.isprintable``: no line break, tab, control, format or bidi character, no separator other than the space): a
-new ``label`` that is not is refused where a plan is made (``check_label``), like the ``dut_instance`` of a run; a
-reason is never refused (a stop always goes through) but shown with such characters escaped (``printable_text``).
-The models themselves accept any label, so plans and runs stored by an earlier release still load.
+``"P-" + base32(plan_hash)[:10]``; the hash covers the request, binding, envelope, program and the sha256 of every
+``file`` parameter. Free text that agents and humans read is printable text (``str.isprintable``): a new ``label`` that
+is not is refused where a plan is made (``check_label``); a ``safe_shutdown`` reason is never refused but shown escaped
+(``printable_text``).
 """
 
 from __future__ import annotations
@@ -52,7 +41,7 @@ PlanId = Annotated[str, Field(pattern=r"^P-[A-Z2-7]{10}$")]
 """``"P-"`` + the first 10 characters of the RFC 4648 base32 encoding of the plan hash."""
 
 RuleId = Annotated[str, Field(pattern=r"^R-[A-Z]+-(\d{2}|\*)$")]
-"""Stable rule id, e.g. ``R-LIM-03`` (blueprint 4.2)."""
+"""Stable rule id, e.g. ``R-LIM-03``."""
 
 ParamInput = float | int | str | bool | list[float]
 """A parameter value as submitted by the agent (``PlanRequest.params``)."""
@@ -184,7 +173,7 @@ class ChannelEnvelope(StrictModel):
     """Largest |V| and |I| (level or compliance) the plan may apply on one channel.
 
     ``function``, ``v_start`` and ``v_stop`` describe what the role does on the channel (first and last forced
-    voltage; equal for a bias) so that the canonical plan summary can show it (blueprint 2.5). They are optional and
+    voltage; equal for a bias) so that the canonical plan summary can show it. They are optional and
     must lie inside ``max_abs_v``, which stays the enforced limit. ``i_start`` and ``i_stop`` do the same for a
     current-forcing role (first and last forced current, signed, inside ``max_abs_i``; left out of the stored plan
     when not set). ``max_abs_i`` is ``None`` only for sources without a compliance (``pgu``/``wgfmu`` roles), which
@@ -233,7 +222,7 @@ class ChannelEnvelope(StrictModel):
 
 
 class CompiledEnvelope(StrictModel):
-    """Per-channel allowlist enforced by the ``OutputGuard`` on every source command (blueprint v1 2.3, v2 2.3).
+    """Per-channel allowlist enforced by the ``OutputGuard`` on every source command.
 
     ``routes`` are the switch routes the plan may set (a route to a switch's ``rest`` state is always allowed);
     ``waveform`` the WGFMU waveform limits per channel. Routes serialise sorted, so the plan hash is deterministic.
@@ -316,7 +305,7 @@ class RuleFinding(StrictModel):
 
 
 def tier_from_findings(findings: Iterable[RuleFinding]) -> Tier:
-    """Any ``block`` → ``blocked``; else any ``confirm`` → ``needs_confirmation``; else ``ok`` (blueprint 4.3)."""
+    """Any ``block`` → ``blocked``; else any ``confirm`` → ``needs_confirmation``; else ``ok``."""
     severities = {f.severity for f in findings}
     if "block" in severities:
         return "blocked"
@@ -398,7 +387,7 @@ class MainframeSettings(StrictModel):
 
 
 class PlanRecord(StrictModel):
-    """A validated, frozen plan (blueprint 2.1). ``plan_hash`` covers recipe id/version/sha, resolved params,
+    """A validated, frozen plan. ``plan_hash`` covers recipe id/version/sha, resolved params,
     binding, envelope, estimate, FLEX preview, kind program, settings, config hashes and backend, but not the label,
     rule reports, tier, summary or timestamps (``catalog.planner.plan_hash_of``). ``hashes`` holds
     the sha256 of the ``station``, ``policy``, ``pin_map`` and ``dut_profile`` files; ``summary`` is the canonical
@@ -420,7 +409,7 @@ class PlanRecord(StrictModel):
     backend: Backend
     program: dict[str, JsonValue] = Field(default_factory=dict)
     """The measurement kind's compiled program (JSON): exactly what ``kind.acquire`` executes; covered by
-    ``plan_hash`` like everything except the label, rule reports, tier, summary and timestamps (WP1.7)."""
+    ``plan_hash``."""
     mode: Literal["sync", "async"] = "sync"
     """``async`` when the estimate exceeds ``policy.run_limits.max_sync_run_s`` (R-RUN-02): ``run_plan`` returns
     ``running`` and progress is read with ``get_run``."""
@@ -458,7 +447,7 @@ class PlanRecord(StrictModel):
 
 
 class RunProgress(StrictModel):
-    """Progress of a run (``progress.json`` in the run folder; ``get_run include=progress``; blueprint v2 2.6).
+    """Progress of a run (``progress.json`` in the run folder; ``get_run include=progress``).
 
     ``done``/``total`` count the kind's checkpoint units (points, segments, cycles); ``phase`` names the current
     phase; ``last_values`` holds the latest measured values by column for a live glance; ``eta_s`` is ``None`` when

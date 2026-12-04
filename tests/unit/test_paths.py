@@ -1,4 +1,4 @@
-"""Repository-relative default paths and the test-only environment overrides (blueprint 2.7, 4.1, decision D1)."""
+"""Repository-relative default paths and the test-only environment overrides."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_config_and_data_overrides_are_honored(monkeypatch: pytest.MonkeyPatch, 
     assert paths.runs_dir == (tmp_path / "dat" / "runs").resolve()
     assert paths.state_dir == (tmp_path / "dat" / "state").resolve()
     assert paths.local_config_dir == REPO_ROOT.resolve() / "config" / "local"  # unchanged
-    assert "tests/M3 only" in paths.report()["data_root"]
+    assert "tests/acceptance only" in paths.report()["data_root"]
 
 
 def test_relative_overrides_resolve_against_cwd(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -1,31 +1,12 @@
-"""Pulse trains and WGFMU waveform programs: the typed part of a kind's compiled program that the plan rules, the
-``OutputGuard`` and the plan summary read (blueprint v2 2.3, 2.5, 2.7.1, 2.8, 2.9).
+"""Pulse trains and WGFMU waveform programs: the typed ``SourcePlan`` a kind stores in its compiled program
+(``plan.program["sources"]``, hashed with it) for the plan rules, the ``OutputGuard`` and the plan summary.
 
-A kind that drives a pulse source (HV-SPGU, SMU pulse) or a WGFMU stores a ``SourcePlan`` in its compiled program
-under ``SOURCE_PLAN_KEY`` (``plan.program["sources"]``, hashed with the rest of the program; ``source_plan()`` reads
-it back):
-
-- ``pulses``: per channel, the nominal pulse trains the kind starts (``PulseTrain``: base and peak level, width,
-  period, transition times, count or duration, the SPGU ``SER`` load, how often the plan repeats the train).
-  R-PULSE-01 checks their timing against the module spec, R-PULSE-02/03 and R-SPGU-01 their levels and totals
-  against the DUT profile and the policy; ``pulse_envelope()`` derives the ``PulseEnvelope`` the guard enforces.
-- ``waveform``: the WGFMU ``WaveformProgram`` (channel setups, patterns of ``(dt, v)`` vectors, measure and range
-  events, per-channel sequences) that R-WG-02 checks against the module limits and the policy and that the WGFMU
-  driver loads (the builders of ``catalog/waveforms.py`` produce it).
-- ``stress``/``schedule`` (WP7.6, kind ``stress_measure``): the DC level each channel holds during the stress and the
-  recovery (``DcStress``) and the stress schedule (``StressSchedule``: total stress and recovery hold times, number of
-  reads). The levels lie inside the channel envelope already (the guard enforces it); the plan summary shows them so
-  that the human confirms the stress itself, not only the envelope.
-
-Arithmetic shared by the rules, the guard and the kinds (one function each, so they can never disagree):
-
-- ``open_load_voltage``: a source with output resistance ``R`` whose level is adjusted to a declared load (HV-SPGU
-  ``SER``) puts ``|V| (load + R) / load`` on an open load, i.e. twice the set level at ``SER`` = 50 Ohm (UG p76
-  (2-36) "50", PG p507 (4-189) "SER"); a source whose set level is the open-load level (SMU pulse, WGFMU) puts ``|V|``.
-- WGFMU program timing: a channel repeats a pattern without delay, but 50 ns pass between different sequences (WG
-  p80 (4-10) "50 ns"); a measurement event ends at ``t + interval (points - 1) + average`` (+10 ns when the average
-  is 0; WG p125 (4-55) "eventEndTime"); RAW events return ``points (1 + int(average / 5 ns))`` values, AVERAGED events
-  ``points``.
+``pulses`` (R-PULSE-01..03, R-SPGU-01; ``pulse_envelope()`` gives the guard's ``PulseEnvelope``), ``waveform`` (R-WG-02,
+loaded by the WGFMU driver), ``stress``/``schedule`` (the DC stress the human confirms). Shared arithmetic, one
+function each: ``open_load_voltage`` (a source adjusted to a declared load puts ``|V| (load + R) / load`` on an open
+load, twice the set level at ``SER`` = 50 Ohm; UG p76 (2-36), PG p507 (4-189)); WGFMU timing: 50 ns between
+sequences (WG p80 (4-10)), a measure event ends at ``t + interval (points - 1) + average`` (+10 ns when the average
+is 0; WG p125 (4-55)), RAW events return ``points (1 + int(average / 5 ns))`` values.
 """
 
 from __future__ import annotations
@@ -99,7 +80,7 @@ class PulseTrain(StrictModel):
     points). ``load_ohm``: the HV-SPGU ``SER`` load the output level is adjusted to (R-SPGU-01). ``levels``: the
     pulse levels of a train that steps through several (an SMU pulsed sweep's first and last level, or its list of
     levels, in order), of which ``peak_v`` is the one of largest magnitude; empty when the train has the one pulse
-    level ``peak_v`` (and then left out of the stored program, so such a train stores as before).
+    level ``peak_v`` (and then left out of the stored program).
     """
 
     base_v: float
@@ -295,12 +276,12 @@ WaveformEvent = Annotated[MeasureEvent | RangeEvent, Field(discriminator="kind")
 
 
 class WaveformProgram(StrictModel):
-    """One WGFMU waveform program (blueprint v2 2.7.1): what ``WgfmuDriver.load`` sets up and ``run`` executes.
+    """One WGFMU waveform program: what ``WgfmuDriver.load`` sets up and ``run`` executes.
 
     ``builder``: the builder that produced it (``pulse_train``, ``dc_sample``, ``table`` ...; shown in the summary).
     ``channels``: setup per WGFMU channel. ``patterns``: by name. ``events``: measure and range events, each naming
     its pattern. ``sequences``: per channel, ``(pattern, count)`` in output order. ``dc``: per DC-mode channel, the
-    levels it forces one after the other with ``WGFMU_dcforceVoltage`` (WG p89 (4-19); builder ``dc_spot``, WP10.4):
+    levels it forces one after the other with ``WGFMU_dcforceVoltage`` (WG p89 (4-19); builder ``dc_spot``):
     every list has the same length (one DC step per index), a DC channel has a ``dc`` setup and no sequence (the
     sequencer runs only Fast IV/PG channels). Every sequence channel has a setup, every sequence and event names an
     existing pattern, a program has at least one pattern or DC channel; the limits (vectors, sequences, points, grid,
@@ -430,7 +411,7 @@ class StressSchedule(StrictModel):
 class SourcePlan(StrictModel):
     """The typed source part of a kind's program (``plan.program["sources"]``): pulse trains per channel, the
     WGFMU waveform program and the DC stress of a stress-measure plan. ``library``: the plan opens a WGFMU
-    instrument-library session without WGFMU roles (kind ``system``'s WGFMU self-test and self-calibration, WP10.7),
+    instrument-library session without WGFMU roles (kind ``system``'s WGFMU self-test and self-calibration),
     so R-WG-01 checks the library as for a WGFMU role. ``runs``: when ``waveform`` is a catalog that the run executes
     in parts (each distinct sequence entry once, ``pulse_read`` on the WGFMU), how many executions output each of its
     patterns (a pattern not listed: once); empty for a program that runs as a whole, and then left out of the stored

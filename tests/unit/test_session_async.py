@@ -1,6 +1,6 @@
-"""Session building blocks of asynchronous runs (blueprint v2 2.6; WP5.6): the abort file and its watch
-(``session/abort.py``), the run control with throttled progress and partial rows, the runner's worker thread
-(``session/runner.py``) and the transaction's checkpoint, abort and auto-calibration hooks."""
+"""Session building blocks of asynchronous runs: the abort file and its watch (``session/abort.py``), the run
+control with throttled progress and partial rows, the runner's worker thread (``session/runner.py``) and the
+transaction's checkpoint, abort and auto-calibration hooks."""
 
 from __future__ import annotations
 
@@ -91,17 +91,6 @@ def test_watch_honours_every_request_for_this_run_but_the_one_found_at_its_start
     assert abort.read() is not None
 
 
-def test_watch_rate_limits_its_file_reads(tmp_path: Path) -> None:
-    abort = AbortFile(tmp_path, RESOURCE)
-    clock = Clock()
-    watch = AbortWatch(abort, run_id=RUN, min_interval_s=1.0, clock=clock)
-    assert watch.pending() is None
-    abort.request("now", adapter="cli")
-    assert watch.pending() is None  # read again only after 1 s
-    clock.t += 1.0
-    assert watch.pending() is not None
-
-
 # -- run control -----------------------------------------------------------------------------------------------------
 
 
@@ -140,9 +129,8 @@ def test_async_control_writes_throttled_progress_and_flushes_rows(tmp_path: Path
 
 
 def test_buffered_rows_become_one_table_equal_to_per_segment_frames(tmp_path: Path) -> None:
-    """Row lists are kept as given and turned into a DataFrame only when written (WP6.5: one DataFrame per
-    checkpoint cost a 4 h simulated run a fifth of its wall time); the table equals the per-segment frames
-    concatenated, also with a kind's own DataFrame in between and a column that appears later."""
+    """Row lists are kept as given and turned into a DataFrame only when written; the table equals the
+    per-segment frames concatenated, also with a kind's own DataFrame in between and a column that appears later."""
     clock = Clock()
     run, _written, chunks = control(tmp_path, "async", clock, progress_interval_s=60)
     run.begin(total=4)

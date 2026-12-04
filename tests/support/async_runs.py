@@ -1,22 +1,10 @@
-"""Helpers of the asynchronous-run tests (WP5.6, blueprint v2 2.6, 8.1): worlds with a timed simulator scenario,
-the test-only long stepped recipe and the plans built from it, and small waiting/inspection helpers.
-
-Plans (pin map ``mosfet-4t``, DUT ``nmos-generic``, scenario ``nmos_basic`` wiring):
-
-- ``IDVD_LONG``: the v1 recipe ``mosfet.idvd`` as a long run (21 gate steps of 40 points at long integration,
-  ~9 min, asynchronous, tier ok);
-- ``stepped_long(steps, ...)``: ``generic.stepped_long`` (``tests/fixtures/recipes/generic/stepped_long.yaml``) with
-  ``steps`` gate levels; with the defaults each sweep (one segment) takes ~27 s, so 46 steps are a ~20 min plan and
-  504 steps of 2 points with ``delay=13.7`` (~29.9 s segments) a 4 h plan; above 600 s they need ``long_run``
-  confirmation.
-
-Also ``abort_at``: an abort request that lands at a chosen checkpoint.
-"""
+"""Helpers of the asynchronous-run tests: worlds with a timed simulator scenario, the test-only long stepped
+recipe and the plans built from it (pin map ``mosfet-4t``, DUT ``nmos-generic``, scenario ``nmos_basic`` wiring),
+crash children, an abort at a chosen checkpoint and small waiting/inspection helpers."""
 
 from __future__ import annotations
 
 import dataclasses
-import json
 import multiprocessing
 import os
 import pickle
@@ -38,7 +26,9 @@ from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import ClientInfo, RunManifest, RunStart, RunSummary
 from b1500_test_agent.session import AbortFile, Transaction
 from b1500_test_agent.session.inflight import marker_files
+from b1500_test_agent.transport.base import state_hooks
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
+from tests.support.safety_harness import DRAIN, GATE, make_harness
 from tests.support.world import REPO_ROOT, World, abort_files
 
 FIXTURE_RECIPE = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic" / "stepped_long.yaml"
@@ -57,7 +47,9 @@ def idvd_long(**params: Any) -> dict[str, Any]:
 
 def stepped_long(steps: int, *, vd_points: int = 10, delay: float = 2.0, integration: str = "long",
                  **params: Any) -> dict[str, Any]:
-    """A ``generic.stepped_long`` request with ``steps`` distinct gate levels between 0.5 and 1.5 V."""
+    """A ``generic.stepped_long`` request with ``steps`` distinct gate levels between 0.5 and 1.5 V; with the
+    defaults a sweep (one segment) takes ~27 s, so 46 steps are a ~20 min plan; above 600 s a plan needs ``long_run``
+    confirmation."""
     levels = [round(0.5 + i / max(steps - 1, 1), 6) for i in range(steps)] if steps > 1 else [0.5]
     return {"recipe_id": "generic.stepped_long", **BASE,
             "params": {"vd_points": vd_points, "delay": delay, "integration": integration, "vg_values": levels,
@@ -137,7 +129,7 @@ def start_record(world: World, plan_id: str, run_id: str, *, confirmed: bool = F
     the stored plan, the consent (``confirmed``: the plan summary echoed through ``adapter``), the client and the
     configuration files of ``world``."""
     service = world.service()
-    plan = service.executor.load_plan(plan_id)
+    plan = world.stored_plan(plan_id)
     bundle = service.config.get()
     status = service.executor.registry(bundle).get(plan.recipe_id).status
     via = ("run_confirmed_plan" if adapter == "mcp" else "cli --confirm") if confirmed else None
@@ -177,9 +169,9 @@ def sim_state_safe(world: World, scenario: str = SCENARIO) -> list[str]:
 
 
 def assert_async_invariant(world: World, run_id: str, scenario: str = SCENARIO) -> RunManifest:
-    """The global invariant after an asynchronous run ended (blueprint v2 2.6, 8.1): finalized with a cleanup that is
-    verified (and the simulator safe) or the fault latch set with ``cleanup_unverified`` audited; DZ and CL after the
-    last source command; no lock, no in-flight marker, no abort request left; a final progress record."""
+    """The global invariant after an asynchronous run ended: finalized with a cleanup that is verified (and the
+    simulator safe) or the fault latch set with ``cleanup_unverified`` audited; DZ and CL after the last source
+    command; no lock, no in-flight marker, no abort request left; a final progress record."""
     manifest = manifest_of(world, run_id)
     assert manifest is not None, "the run was not finalized"
     fault = world.state_dir / "fault.json"
@@ -214,12 +206,44 @@ def partial_rows(world: World, run_id: str) -> int:
     return max(0, len(path.read_text(encoding="utf-8").splitlines()) - 1)
 
 
-def json_lines(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
 SPAWN = multiprocessing.get_context("spawn")
 CRASH_EXIT = 9
+
+
+def crash_in_a_run_transaction(state_dir: str, ready: Any, before: bool = True) -> None:
+    """Child (spawn): a harness run's transaction that suspended auto-calibration (``before`` as read, then
+    ``CM 0``), drove the drain to 0.1 V and the gate to 1.2 V, saved the simulator state and died without any cleanup
+    (exit 4)."""
+    h = make_harness(Path(state_dir))
+    tx = h.transaction(intent="crashing run")
+    tx.__enter__()
+    tx.driver.set_auto_calibration(before)
+    tx.suspend_auto_calibration(tx.driver.auto_calibration())
+    tx.driver.enable([GATE, DRAIN])
+    tx.driver.force_v(DRAIN, 0.1, icomp=1e-3)
+    tx.driver.force_v(GATE, 1.2, icomp=1e-5)
+    hooks = state_hooks(h.session.transport)
+    assert hooks is not None
+    hooks.save_state()
+    ready.set()
+    os._exit(4)
+
+
+def spawn_child(target: Callable[..., None], state_dir: Path, *args: Any, code: int = 4) -> None:
+    """Run ``target(str(state_dir), ready, *args)`` in a ``spawn`` child (as on Windows); it must set ``ready`` and exit
+    with ``code``."""
+    ready = SPAWN.Event()
+    child = SPAWN.Process(target=target, args=(str(state_dir), ready, *args))
+    child.start()
+    child.join(60)
+    assert ready.is_set() and child.exitcode == code
+
+
+def sim_auto_calibration(state_dir: Path, scenario: str) -> bool:
+    """The auto-calibration switch of the persisted simulator state of ``scenario``."""
+    state = load_state_file(sim_state_file(state_dir, scenario))
+    assert state is not None
+    return state.auto_calibration
 
 
 def _crash_child(pickled: str, request: dict[str, Any], checkpoints: int, report: str) -> None:

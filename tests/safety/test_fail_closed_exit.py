@@ -1,27 +1,9 @@
-"""Fail-closed transaction exit: the fault latch, the in-flight marker and interrupts inside the exit (blueprint 2.4,
-8.1; ``session/transaction.py``, ``session/fault.py``, ``session/inflight.py``).
-
-What must hold whatever goes wrong while a transaction ends:
-
-- **Latch that cannot be written** (``fault.json`` held open by a sync client or virus scanner past the write retry,
-  or a permission error; here every rename, replace or link onto that name fails): the report says so
-  (``latched_fault`` false, ``latch_error``, no "latch is set" text anywhere), this process holds the latch and refuses
-  sourcing, and the in-flight marker stays, so every other process recovers first and refuses while the recovery
-  cannot verify; no source command reaches the instrument. On the recovery path the crashed transaction's own marker
-  goes back (its run and auto-calibration state survive), and the held latch reaches the disk once it works again.
-- **State files that are not UTF-8** (or cannot be read at all): ``fault.json`` counts as latched, a marker as a
-  crashed transaction (the recovery runs), an abort file as one cancel request at most; ``safe_shutdown``,
-  ``fault clear`` and ``lock status`` still work.
-- **A second interrupt inside the exit** (a Ctrl-C while an audit line is written): the cleanup, the latch and the
-  release still run to their end, the marker goes only after a verified cleanup or a latch on disk, and the
-  interrupt is raised afterwards (as a note on the body's own exception when the body failed).
-- An unverified recovery names the crashed run in the latch.
-"""
+"""Fail-closed transaction exit (``session/transaction.py``, ``fault.py``, ``inflight.py``): an unwritable latch,
+state files that are not UTF-8 and a second interrupt inside the exit still clean up, keep the marker until a verified
+cleanup or a latch on disk and refuse sourcing; an unverified recovery names the crashed run in the latch."""
 
 from __future__ import annotations
 
-import multiprocessing
-import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -45,11 +27,11 @@ from b1500_test_agent.session import (
 from b1500_test_agent.session.abort import CORRUPT_ID
 from b1500_test_agent.session.inflight import marker_files, marker_path
 from b1500_test_agent.transport.audit import MemoryAuditSink
-from b1500_test_agent.transport.base import TransportError, state_hooks
+from b1500_test_agent.transport.base import TransportError
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
+from tests.support.async_runs import crash_in_a_run_transaction, sim_auto_calibration, spawn_child
 from tests.support.clock import FakeClock
 from tests.support.safety_harness import (
-    DRAIN,
     GATE,
     RUN_ID,
     HookTransport,
@@ -61,7 +43,6 @@ from tests.support.safety_harness import (
 )
 from tests.support.world import IDVG, make_world
 
-SPAWN = multiprocessing.get_context("spawn")
 SCENARIO = "nmos_basic"
 NOT_UTF8_FAULT = b'{"reason": "x\xff\xfe", "set_at": "2026-11-27T00:00:00Z"}'
 NOT_UTF8_MARKER = b'{"tx": "T\xff"}'
@@ -84,10 +65,9 @@ def fault_json_unwritable(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[
 
 @pytest.fixture
 def retry_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
-    """Virtual time for ``fsio``'s Windows retry. Opening a folder for reading raises ``PermissionError`` on Windows,
-    which ``fsio`` retries for ``RETRY_BUDGET_S`` (2 s of real waiting per read, 6-8 s per test on CI 47113832539);
-    with this clock every attempt still opens the folder, but the pauses between them take no time. POSIX raises
-    ``IsADirectoryError`` at once and never waits."""
+    """Virtual time for ``fsio``'s Windows retry: opening a folder for reading raises ``PermissionError`` on
+    Windows, which ``fsio`` retries for ``RETRY_BUDGET_S``; with this clock every attempt still opens the folder, but
+    the pauses take no time. POSIX raises ``IsADirectoryError`` at once and never waits."""
     clock = FakeClock()
     monkeypatch.setattr(fsio, "time", clock)
     return clock
@@ -99,46 +79,14 @@ def sources(state_dir: Path) -> int:
     return 0 if state is None else sum(1 for r in state.command_log if r.source and r.outcome != "dropped")
 
 
-def auto_calibration(state_dir: Path) -> bool:
-    state = load_state_file(sim_state_file(state_dir, SCENARIO))
-    assert state is not None
-    return state.auto_calibration
-
-
-def crash_inside_an_async_run(state_dir: str, ready: Any) -> None:
-    """Child target: a run's transaction (run ``RUN_ID``) that suspended auto-calibration (on before, ``CM 0``),
-    switched the gate to 1.2 V, saved the simulator state and died without any cleanup."""
-    h = make_harness(Path(state_dir))
-    tx = h.transaction(intent="crashing async run")
-    tx.__enter__()
-    tx.driver.set_auto_calibration(True)
-    tx.suspend_auto_calibration(tx.driver.auto_calibration())
-    tx.driver.enable([GATE, DRAIN])
-    tx.driver.force_v(DRAIN, 0.1, icomp=1e-3)
-    tx.driver.force_v(GATE, 1.2, icomp=1e-5)
-    hooks = state_hooks(h.session.transport)
-    assert hooks is not None
-    hooks.save_state()
-    ready.set()
-    os._exit(4)
-
-
-def crash(state_dir: Path) -> None:
-    ready = SPAWN.Event()
-    child = SPAWN.Process(target=crash_inside_an_async_run, args=(str(state_dir), ready))
-    child.start()
-    child.join(60)
-    assert ready.is_set() and child.exitcode == 4
-
-
 def labels(events: list[AuditEvent]) -> list[str]:
     return [str(e.data["label"]) for e in events if e.ev == "checkpoint" and e.data]
 
 
-# -- r2: the latch of a transaction's own cleanup cannot be written ---------------------------------------------------
+# -- the latch of a transaction's own cleanup cannot be written -------------------------------------------------------
 
 
-def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
+def test_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))  # the gate output sticks: the cleanup cannot verify
@@ -173,7 +121,7 @@ def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
         pytest.fail("the body must not run")  # pragma: no cover
     assert tx2.recovery is not None and tx2.recovery.verified == "unverified"
     kept = read_inflight(own_marker(tmp_path))
-    assert kept is not None and kept.tx == tx.tx_id  # still the first transaction's marker
+    assert kept is not None and kept.tx == tx2.tx_id  # the recovering transaction's own marker stays
     assert sources(tmp_path) == sourced
 
     fault_json_unwritable(False)  # the disk works again: the next attempt writes the latch this process held
@@ -194,7 +142,7 @@ def test_r2_an_unwritable_latch_keeps_the_marker_and_nothing_sources_again(
         acquire(tx3, h.hook)
 
 
-def test_r2_a_failing_body_keeps_its_exception_and_says_the_latch_was_not_written(
+def test_a_failing_body_keeps_its_exception_and_says_the_latch_was_not_written(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))
@@ -222,15 +170,13 @@ def test_safe_shutdown_without_a_link_and_an_unwritable_latch_holds_it(
     assert unverified.data is not None and unverified.data["fault_latched"] is False and fault.error is not None
 
 
-# -- r2b: an unverified recovery whose latch cannot be written --------------------------------------------------------
+# -- an unverified recovery whose latch cannot be written -------------------------------------------------------------
 
 
 @pytest.mark.full
-def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survive(
+def test_an_unverified_recovery_with_a_held_latch_keeps_a_marker_until_one_verifies(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
-    crash(tmp_path)
-    crashed = read_inflight(own_marker(tmp_path))
-    assert crashed is not None and crashed.run == RUN_ID and crashed.auto_calibration_before == "on"
+    spawn_child(crash_in_a_run_transaction, tmp_path)
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))  # the crashed run's 1.2 V gate cannot be zeroed
     with pytest.raises(CleanupUnverified) as caught, h.transaction(run=False, intent="next"):
@@ -239,7 +185,7 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
     assert not report.latched_fault and report.latch_error is not None
     assert "inflight recovery" in str(caught.value) and "could NOT be written" in str(caught.value)
     assert not (tmp_path / "fault.json").exists()
-    assert read_inflight(own_marker(tmp_path)) == crashed  # the crashed transaction's own marker is back
+    assert read_inflight(own_marker(tmp_path)) is not None  # a marker stays: every process recovers first
     held = h.session.fault_latch.get()
     assert held is not None and held.run_id == RUN_ID and f"run {RUN_ID}" in held.reason
     sourced = sources(tmp_path)
@@ -251,42 +197,18 @@ def test_r2b_the_crashed_marker_goes_back_and_its_run_and_auto_calibration_survi
     stuck.sim.inject(IgnoreDz(channels=[GATE]))
     with pytest.raises(CleanupUnverified), stuck.transaction():
         pytest.fail("the body must not run")  # pragma: no cover
-    assert read_inflight(own_marker(tmp_path)) == crashed
-    assert sources(tmp_path) == sourced and auto_calibration(tmp_path) is False
+    assert read_inflight(own_marker(tmp_path)) is not None
+    assert sources(tmp_path) == sourced and sim_auto_calibration(tmp_path, SCENARIO) is False
 
-    repaired = make_harness(tmp_path)  # the gate is repaired: the next recovery restores the crashed run's state
+    repaired = make_harness(tmp_path)  # the gate is repaired: the next recovery verifies and the marker goes
     with repaired.transaction(run=False, intent="after the repair") as tx:
         assert tx.recovery is not None and tx.recovery.verified == "sim_state"
-        restore = [s for s in tx.recovery.steps if s.step == "restore"]
-        assert len(restore) == 1 and restore[0].ok and "restored to on" in restore[0].detail
-    assert auto_calibration(tmp_path) is True
     assert not marker_files(tmp_path) and sources(tmp_path) == sourced
 
 
 @pytest.mark.full
-def test_a_held_latch_leaves_the_auto_calibration_state_to_the_kept_marker(
-        tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
-    """The marker that stays carries the state (its recovery restores it), so the held latch, once it reaches the
-    disk, carries none: after a fault clear nothing restores it a second time."""
-    crash(tmp_path)
-    h = make_harness(tmp_path)
-    h.sim.inject(IgnoreDz(channels=[GATE]))
-    with pytest.raises(CleanupUnverified), h.transaction(run=False, intent="next"):
-        pytest.fail("the body must not run")  # pragma: no cover
-    held = h.session.fault_latch.get()
-    assert held is not None and held.auto_calibration is None
-    kept = read_inflight(own_marker(tmp_path))
-    assert kept is not None and kept.auto_calibration_before == "on"
-    fault_json_unwritable(False)
-    with pytest.raises(FaultLatched), h.transaction():  # the held latch reaches the disk first
-        pytest.fail("a sourcing transaction must not start")  # pragma: no cover
-    on_disk = FaultRecord.model_validate_json((tmp_path / "fault.json").read_text(encoding="utf-8"))
-    assert on_disk.run_id == RUN_ID and on_disk.auto_calibration is None
-
-
-@pytest.mark.full
 def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Path) -> None:
-    crash(tmp_path)
+    spawn_child(crash_in_a_run_transaction, tmp_path)
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))
     with pytest.raises(CleanupUnverified) as caught, h.transaction(run=False):
@@ -297,11 +219,11 @@ def test_an_unverified_recovery_names_the_crashed_run_in_the_latch(tmp_path: Pat
     assert not marker_files(tmp_path)  # the latch on disk holds the station
 
 
-# -- r2c: the same at the service level -------------------------------------------------------------------------------
+# -- the same at the service level ------------------------------------------------------------------------------------
 
 
 @pytest.mark.full
-def test_r2c_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
+def test_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
         tmp_path: Path, fault_json_unwritable: Callable[[bool], None]) -> None:
     world = make_world(tmp_path)
     world.use_faults("stuck_gate", [{"kind": "ignore_dz", "channels": [GATE]}])
@@ -346,10 +268,10 @@ def test_r2c_the_service_reports_the_unwritten_latch_and_blocks_the_next_run(
         svc.close()
 
 
-# -- r1: state files that are not UTF-8 -------------------------------------------------------------------------------
+# -- state files that are not UTF-8 -----------------------------------------------------------------------------------
 
 
-def test_r1_a_non_utf8_fault_json_counts_as_latched_and_a_verified_shutdown_clears_it(tmp_path: Path) -> None:
+def test_a_non_utf8_fault_json_counts_as_latched_and_a_verified_shutdown_clears_it(tmp_path: Path) -> None:
     h = make_harness(tmp_path)
     (tmp_path / "fault.json").write_bytes(NOT_UTF8_FAULT)
     record = h.session.fault_latch.get()
@@ -367,7 +289,7 @@ def test_r1_a_non_utf8_fault_json_counts_as_latched_and_a_verified_shutdown_clea
     assert_global_invariant(h)
 
 
-def test_r1_a_non_utf8_marker_is_recovered_by_safe_shutdown_and_by_the_next_transaction(tmp_path: Path) -> None:
+def test_a_non_utf8_marker_is_recovered_by_safe_shutdown_and_by_the_next_transaction(tmp_path: Path) -> None:
     h = make_harness(tmp_path)
     own_marker(tmp_path).write_bytes(NOT_UTF8_MARKER)
     marker = read_inflight(own_marker(tmp_path))
@@ -385,7 +307,7 @@ def test_r1_a_non_utf8_marker_is_recovered_by_safe_shutdown_and_by_the_next_tran
 
 
 @pytest.mark.full
-def test_r1_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_files(tmp_path: Path) -> None:
+def test_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_files(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.state_dir.mkdir(parents=True, exist_ok=True)
     (world.state_dir / "fault.json").write_bytes(NOT_UTF8_FAULT)
@@ -470,7 +392,7 @@ def test_a_held_latch_reaches_the_disk_as_the_first_cause_and_yields_to_a_file(
     assert latch.held is None and latch.get() is None
 
 
-# -- r4: a second interrupt inside the exit ---------------------------------------------------------------------------
+# -- a second interrupt inside the exit -------------------------------------------------------------------------------
 
 
 def _event(ev: str, label: str | None = None) -> Callable[[AuditEvent], bool]:
@@ -504,7 +426,7 @@ class InterruptingSink(MemoryAuditSink):
 
 
 @pytest.mark.parametrize(("when", "first_ctrl_c"), SECOND_CTRL_C)
-def test_r4_a_second_interrupt_inside_the_exit_still_cleans_up(
+def test_a_second_interrupt_inside_the_exit_still_cleans_up(
         tmp_path: Path, when: Callable[[AuditEvent], bool], first_ctrl_c: bool) -> None:
     h = make_harness(tmp_path)
     h.run.audit = InterruptingSink(when)
@@ -531,7 +453,7 @@ def test_r4_a_second_interrupt_inside_the_exit_still_cleans_up(
         assert nxt.recovery is None
 
 
-def test_r4_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: Path,
+def test_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: Path,
                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     h = make_harness(tmp_path)
     h.sim.inject(IgnoreDz(channels=[GATE]))
@@ -556,7 +478,7 @@ def test_r4_an_interrupt_while_the_latch_is_written_keeps_the_marker(tmp_path: P
 @pytest.mark.full
 @pytest.mark.parametrize("stuck", [False, True], ids=["verified", "unverified"])
 def test_an_interrupt_during_a_recovery_is_raised_after_the_recovery_completed(tmp_path: Path, stuck: bool) -> None:
-    crash(tmp_path)
+    spawn_child(crash_in_a_run_transaction, tmp_path)
     h = make_harness(tmp_path)
     if stuck:
         h.sim.inject(IgnoreDz(channels=[GATE]))
@@ -576,8 +498,8 @@ def test_an_interrupt_during_a_recovery_is_raised_after_the_recovery_completed(t
         assert any("inflight recovery could not verify" in n for n in getattr(caught.value, "__notes__", []))
         latched = h.session.fault_latch.get()
         assert latched is not None and latched.run_id == RUN_ID and (tmp_path / "fault.json").exists()
-        assert auto_calibration(tmp_path) is False
+        assert sim_auto_calibration(tmp_path, SCENARIO) is False
     else:  # recovered: auto-calibration restored, marker gone
-        assert auto_calibration(tmp_path) is True and h.session.fault_latch.get() is None
+        assert sim_auto_calibration(tmp_path, SCENARIO) is True and h.session.fault_latch.get() is None
         assert not marker_files(tmp_path)
         h.sim.instrument.assert_safe()

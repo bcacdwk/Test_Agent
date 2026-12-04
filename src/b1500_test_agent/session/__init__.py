@@ -1,12 +1,9 @@
-"""Instrument session, file lock, transaction with guaranteed cleanup, fault latch, abort file and run control
-(blueprint 2.4; v2 2.6).
+"""Instrument session, file lock, transaction with guaranteed cleanup, fault latch, abort file and run control.
 
-``Session`` (one per process) -> ``Transaction`` (lock, inflight marker, recovery, guarded driver, checkpoints,
-cleanup ``AB -> DZ -> CL -> ERRX? -> verify``) -> ``driver`` -> ``transport``. ``RunHandle`` is the protocol the
-archive (WP1.7) implements so that a run's transport I/O and raw data land in its run folder. ``AbortFile`` /
-``AbortWatch`` / ``RunCancelled`` (``abort.py``) let any process cancel the running run; ``RunControl``, ``Runner``
-and ``RunJob`` (``runner.py``) hold a run's checkpoint state and this process's run (the worker thread of an
-asynchronous run, or a synchronous run while it runs).
+``Session`` (one per process) -> ``Transaction`` (lock, in-flight marker, recovery, guarded driver, checkpoints,
+verified cleanup) -> ``driver`` -> ``transport``. The archive implements ``RunHandle``, so a run's I/O and raw data
+land in its run folder. ``abort.py`` lets any process cancel the running run; ``runner.py`` holds a run's checkpoint
+state and this process's one run.
 """
 
 from b1500_test_agent.session.abort import ABORT_PREFIX, AbortFile, AbortWatch, RunCancelled, abort_path
@@ -22,8 +19,8 @@ from b1500_test_agent.session.fault import (
     latch_not_written,
     outputs_zero,
 )
-from b1500_test_agent.session.inflight import FinalizeRecord, InflightMarker, read_inflight
-from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, RunLock, canonical_resource, resource_slug
+from b1500_test_agent.session.inflight import InflightMarker, read_inflight
+from b1500_test_agent.session.lock import InstrumentBusy, InstrumentLock, canonical_resource, resource_slug
 from b1500_test_agent.session.runner import RunControl, RunJob, Runner, RunnerBusy
 from b1500_test_agent.session.session import DailyAuditSink, Session, state_audit_sink
 from b1500_test_agent.session.transaction import RunHandle, Transaction, read_live_state
@@ -38,7 +35,6 @@ __all__ = [
     "FaultClearRefused",
     "FaultLatch",
     "FaultLatched",
-    "FinalizeRecord",
     "InflightMarker",
     "InstrumentBusy",
     "InstrumentLock",
@@ -47,7 +43,6 @@ __all__ = [
     "RunControl",
     "RunHandle",
     "RunJob",
-    "RunLock",
     "Runner",
     "RunnerBusy",
     "Session",

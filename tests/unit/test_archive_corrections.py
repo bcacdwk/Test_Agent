@@ -1,6 +1,5 @@
-"""MFCMU correction store (blueprint v2 2.6, decision 11; WP5.7): ``<state_dir>/corrections/<alias>.json``, atomic
-writes, readers, pruning, alias safety, corrupt files, the freshness query state by state, and agreement with rule
-R-CORR-01's plan-phase verdict on the same records."""
+"""MFCMU correction store (``<state_dir>/corrections/<alias>.json``): atomic writes, readers, pruning, alias
+safety, corrupt files, the freshness query state by state, and agreement with rule R-CORR-01 on the same records."""
 
 from __future__ import annotations
 
@@ -11,12 +10,10 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.archive import CorrectionStore, CorrectionStoreError, add_record, freshness, records_for
-from b1500_test_agent.archive.corrections import MAX_RECORDS_PER_KIND, freshness_for
+from b1500_test_agent.archive.corrections import MAX_RECORDS_PER_KIND, CorrectionStore, CorrectionStoreError, freshness
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.policy import CorrectionPolicy, Policy
 from b1500_test_agent.models.station import CorrectionFreshness, CorrectionRecord
-from b1500_test_agent.paths import ENV_DATA_DIR
 from tests.support.cmu_correction import cmu, corr
 from tests.support.plans import T0, ZERO_SHA, engine
 
@@ -97,14 +94,11 @@ def test_clear_removes_the_records(tmp_path: Path) -> None:
     assert store.clear("CMU1") == 2 and store.records("CMU1") == [] and store.clear("CMU1") == 0
 
 
-def test_module_functions_default_to_the_configured_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(ENV_DATA_DIR, str(tmp_path))
-    assert records_for("CMU1") == []
-    add_record("CMU1", record("phase"))
-    assert (tmp_path / "state" / "corrections" / "CMU1.json").is_file()
-    assert records_for("CMU1") == [record("phase")]
-    assert records_for("CMU1", state_dir=tmp_path / "elsewhere") == []
-    result = freshness_for("CMU1", POLICY, now=T0)
+def test_the_store_applies_the_policy(tmp_path: Path) -> None:
+    store = CorrectionStore(tmp_path)
+    store.add("CMU1", record("phase"))
+    assert (tmp_path / "corrections" / "CMU1.json").is_file()
+    result = store.freshness("CMU1", POLICY, now=T0)
     assert [c.state for c in result.checks] == ["fresh", "missing", "missing"] and not result.fresh
 
 

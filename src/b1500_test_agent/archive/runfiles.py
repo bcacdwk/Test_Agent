@@ -1,31 +1,13 @@
-"""Run-folder files besides the table and the manifest (blueprint v2 2.6, 2.10): ``run.json`` (the run's start
-record), ``progress.json`` and ``partial.csv`` of running (async) runs, ``program.json`` (the pulse/waveform
-program) and the raw WGFMU blocks ``raw/wgfmu-<ch>-<n>.npz``. Writers are used by the server only (through
-``RunFolder``); readers by the service (``get_run`` on running runs), the archive of a run whose process died
-(``catalog/running.py``) and by tests. Every file present at finalize is listed with its sha256 in the manifest.
+"""Run-folder files besides the table and the manifest, written through ``RunFolder``; every file present at finalize
+is listed with its sha256 in the manifest.
 
-- ``run.json``: ``RunStart`` (``models/run.py``): the plan as approved, the consent, the client, the DUT instance and
-  the configuration files, written atomically (temporary file + ``os.replace``) before the run's transaction and
-  replaced once more with the instrument identity, inventory and the pre-execute report before the kind starts.
-- ``progress.json``: one ``RunProgress`` (``models/plan.py``), replaced atomically at every checkpoint (temporary
-  file + ``os.replace``), so a reader never sees a half-written file; the only run file that is rewritten, and only
-  until the run is finalized (the runner writes the final state before ``finalize``).
-- ``partial.csv``: the rows acquired so far, appended chunk by chunk in the ``data.csv`` format and column contract
-  (``analysis/dataset.py``; ``trust`` computed when the chunk has none). The header comes from the first chunk;
-  every later chunk must have the same columns and continue the strictly increasing ``step``. Each chunk is one
-  write; a torn last line (a writer killed mid-write) is ignored by ``read_partial`` and cut off by the next
-  ``append_partial``. ``data.csv``/``data.npz`` stay the complete table of a finished run.
-- ``program.json``: ``RunProgram`` (``models/run.py``), written once (atomically: complete or not at all).
-- ``raw/wgfmu-<ch>-<n>.npz``: exact WGFMU readback of channel ``<ch>`` (``slot*100+1|2``), ``<n>`` = 0, 1, ... per
-  channel (three digits), one file per readback the kind chooses to keep (recommended: one per channel and
-  execution, the 100,000-point chunks concatenated). ``numpy.savez`` (uncompressed, no pickle) with ``format``,
-  ``channel``, ``index``, ``offset`` (index of the first point in the channel's measurement), ``quantity``
-  (``V``, ``I`` or empty), ``time_s`` and ``value`` (``float64``, equal length). Written atomically, never
-  overwritten.
+- ``run.json`` (``RunStart``): the plan as approved, consent, client, DUT and configuration files; replaced atomically
+  once more with the identity, inventory and pre-execute report before the kind starts.
+- ``progress.json`` (``RunProgress``): replaced atomically at every checkpoint of an asynchronous run.
+- ``partial.csv``: the rows so far in the ``data.csv`` format, one write per chunk; a torn last line is ignored.
+- ``program.json`` (``RunProgram``): written once, atomically; ``raw/wgfmu-<ch>-<nnn>.npz``: exact WGFMU readback.
 
-Readers raise ``RunFormatError`` for a file that cannot be read, is not UTF-8 or does not validate, so a caller can
-show the rest of the run (``get_run`` degrades per section). They open the files with ``fsio``'s readers: on Windows
-an open that meets the writer publishing the file (a sharing violation) is retried.
+Readers raise ``RunFormatError`` for a file that cannot be read or does not validate (``get_run`` degrades per section).
 """
 
 from __future__ import annotations
@@ -52,7 +34,7 @@ from b1500_test_agent.analysis.dataset import (
 )
 from b1500_test_agent.analysis.errors import RunFormatError
 from b1500_test_agent.errors import InvalidInputError
-from b1500_test_agent.fsio import atomic_write, atomic_write_json, open_read, read_text
+from b1500_test_agent.fsio import atomic_write, atomic_write_json, open_read, read_text, retrying
 from b1500_test_agent.models.analysis import TrustPolicy
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import RunProgram, RunStart
@@ -87,8 +69,8 @@ def write_run_start(run_dir: Path, start: RunStart) -> Path:
 
 
 def read_run_start(run_dir: Path) -> RunStart | None:
-    """The run's start record, ``None`` when it has none (a run of an earlier release). Raises ``RunFormatError``
-    when the file cannot be read or is not a start record."""
+    """The run's start record, ``None`` when it has none. Raises ``RunFormatError`` when the file cannot be read or
+    is not a start record."""
     path = Path(run_dir) / START_FILE
     try:
         text = read_text(path)
@@ -162,15 +144,11 @@ def _last_step(path: Path, length: int) -> int | None:
         raise RunFormatError(f"{path.name}: cannot read the step of its last line") from exc
 
 
-def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None, *,
-                   resume: bool = False) -> int:
-    """Append ``rows`` (data-table columns; ``trust`` is computed under ``policy`` when missing) to
-    ``<run_dir>/partial.csv`` and return the number of rows appended. Raises ``RunFormatError`` when the columns
-    differ from the file's header or ``step`` does not continue.
-
-    ``resume``: the rows are a retry of an append that failed, possibly after it had written some of them; the leading
-    rows whose ``step`` the file already holds are skipped (only then: otherwise a ``step`` that does not continue is
-    an error), so a retried chunk leaves neither a gap nor a duplicate."""
+def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
+    """Append ``rows`` (data-table columns; ``trust`` computed under ``policy`` when missing) to
+    ``<run_dir>/partial.csv``; returns the number of rows appended. Rows whose ``step`` the file already holds (a
+    retried chunk a failed append partly wrote) are skipped, so a retry leaves neither a gap nor a duplicate. Raises
+    ``RunFormatError`` when the columns differ from the file's header."""
     tidy = validate_table(rows if TRUST in rows.columns else with_trust(rows, policy))
     path = Path(run_dir) / PARTIAL_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -184,13 +162,10 @@ def append_partial(run_dir: Path, rows: pd.DataFrame, policy: TrustPolicy | None
         if columns != list(tidy.columns):
             raise RunFormatError(f"{PARTIAL_FILE} has columns {columns}; the new rows have {list(tidy.columns)}.")
         last = _last_step(path, length)
-        if resume and last is not None and len(tidy):
+        if last is not None and len(tidy):
             tidy = tidy[tidy[STEP] > last].reset_index(drop=True)  # steps increase: a prefix written before
-        if last is not None and len(tidy) and int(tidy[STEP].iloc[0]) <= last:
-            raise RunFormatError(f"{PARTIAL_FILE}: step must continue after {last}; the new rows start at "
-                                 f"{int(tidy[STEP].iloc[0])}.")
     text = table_csv(tidy, header=not header)
-    with path.open("a", encoding=CSV_ENCODING, newline="") as handle:
+    with retrying(lambda: path.open("a", encoding=CSV_ENCODING, newline="")) as handle:
         handle.write(text)
     return len(tidy)
 
@@ -239,7 +214,9 @@ def read_program(run_dir: Path) -> RunProgram | None:
 
 @dataclass(frozen=True, eq=False)
 class WgfmuRaw:
-    """One raw WGFMU readback block (see the module docstring)."""
+    """One raw WGFMU readback block: an uncompressed ``numpy.savez`` (no pickle) of ``format``, ``channel``
+    (``slot*100+1|2``), ``index``, ``offset`` (its first point in the channel's measurement), ``quantity`` (``V``,
+    ``I`` or empty), ``time_s`` and ``value`` (``float64``, equal length); written atomically, never overwritten."""
 
     channel: int
     index: int

@@ -1,11 +1,6 @@
-"""The interlock label of ``station_status`` (blueprint v2 10.2 row 6.2; standing decision "interlock never used").
-
-Status byte bit 3 is an event on both backends: the B1500A, and since WP11.1 the simulator, set it only for a refused
->42 V request and clear it on a serial poll, ``*RST`` or device clear (PG p76 (1-56); ATV-10). On the simulator the
-label names the scenario's circuit state and adds bit 3 when set; on hardware it says the station never uses the
-interlock plus what bit 3 means. It is a label only (no rule, limit or tier depends on it). The service-level cases run
-``station_status`` on sim and on visa (visa-loop) and the CLI line shows the label.
-"""
+"""The interlock label of ``station_status``: STB bit 3 is an event on both backends (a refused >42 V request, cleared
+by a serial poll; PG p76 (1-56)); the simulator names its scenario's circuit state, hardware says the station never
+uses the interlock. A label only: no rule, limit or tier depends on it."""
 
 from __future__ import annotations
 
@@ -30,7 +25,7 @@ def live(stb: int | None, backend: str = "visa") -> LiveState:
 
 
 NOT_USED = "not used at this station: kept open, the B1500A limits outputs to 42 V (the code ceiling)"
-BIT_CLEAR = "STB bit 3 clear (it flags only a refused >42 V request, not the circuit state; ATV-10)"
+BIT_CLEAR = "STB bit 3 clear (it flags only a refused >42 V request, not the circuit state)"
 BIT_SET = ("STB bit 3 SET: an output or compliance above 42 V was requested with the interlock open and refused (an "
            "event, cleared by a serial poll; see errors 202/203)")
 
@@ -60,14 +55,13 @@ def test_no_status_byte_no_label() -> None:
 
 
 def test_hardware_never_reads_closed_from_a_clear_bit() -> None:
-    """The v1 CLI printed ``interlock closed`` for a clear bit; on hardware that claim is never made."""
     for stb in (0, 8):
         text = interlock_label("visa", station(), live(stb)) or ""
         assert "closed" not in text and "42 V" in text
 
 
 def test_station_status_and_the_cli_carry_the_label_on_visa(tmp_path: Path) -> None:
-    """On the visa path (visa-loop over a scenario whose status byte has bit 3 clear) the label replaces "closed"."""
+    """On the visa path (visa-loop over a scenario whose status byte has bit 3 clear) the label never says "closed"."""
     world = make_visa_world(tmp_path)
     try:
         scenario = load_scenario("lab_station").model_copy(update={"interlock_closed": True})
@@ -95,9 +89,8 @@ def test_station_status_on_the_simulator_says_simulated(tmp_path: Path) -> None:
 
 
 def test_a_refused_high_voltage_request_is_the_bit_3_event_on_the_visa_path(tmp_path: Path) -> None:
-    """WP11.1 (ATV-10, PG p76 (1-56)): a request above 42 V with the interlock open (here sent to the simulated
-    instrument behind the visa-loop, as another program would) sets bit 3; ``station_status`` reads it with ``*STB?``
-    (non-destructive) and labels it; a serial poll clears it."""
+    """A request above 42 V with the interlock open (sent to the simulated instrument behind the visa-loop, as another
+    program would) sets bit 3; ``station_status`` reads it with ``*STB?`` (non-destructive); a serial poll clears it."""
     world = make_visa_world(tmp_path)
     try:
         bus = LoopBus(world.bus_dir, load_scenario("lab_station"))  # interlock open

@@ -1,22 +1,6 @@
-"""Run lifecycle under interrupts and failures (blueprint v2 2.6, 8.1; ``catalog/executor.py``,
-``catalog/finishing.py``, ``catalog/running.py``, ``adapters/cli/core.py``).
-
-What must hold however a run is interrupted:
-
-- **Every started run is archived.** An exception or interrupt anywhere in step 6 (table, default analyses, final
-  progress, audit, manifest publish, index append; a second Ctrl-C included) still leaves a manifest and exactly one
-  index line, and ``progress.json`` of an asynchronous run never stays ``running``. A synchronous run re-raises the
-  interrupt only after its folder is finalized. The MFCMU correction store is written at the end of the transaction,
-  under the instrument lock: an exception there is a note of the run (its table still follows), an interrupt there
-  aborts it as one during the cleanup does (the raw blocks kept), and the run is archived either way.
-- **Ctrl-C while ``b1500 run`` waits for an asynchronous run to start** (lock, recovery, snapshot, ``*LRN? 31``, rules:
-  seconds on hardware) asks the run to stop at once: it ends ``cancelled`` before anything is sourced, and the CLI
-  follows it to that end instead of leaving the non-daemon worker to run the whole plan unattended.
-- **A malformed index line fails no later run**, and a failure before the transaction leaves no empty run folder.
-- **Ctrl-C again in the CLI**: when the first Ctrl-C could not write its abort request (or a second Ctrl-C lands
-  inside that write), the next one writes it instead of only saying "please wait"; a request no run took is
-  withdrawn when the run ends.
-"""
+"""Runs under interrupts and failures: every started run is archived (step 6 and the correction store at the end of
+the transaction included), Ctrl-C while an async run starts cancels it before anything is sourced, a malformed index
+line fails no later run, and more Ctrl-C presses in the CLI retry the abort request or wait."""
 
 from __future__ import annotations
 
@@ -105,7 +89,7 @@ def assert_archived(world: World, run_id: str) -> None:
     assert_async_invariant(world, run_id, SCENARIO)
 
 
-# -- step 6: every started run is archived (r4, r7) --------------------------------------------------------------------
+# -- step 6: every started run is archived -----------------------------------------------------------------------------
 
 
 def _index_append(path: Any, *args: Any, **kwargs: Any) -> bool:
@@ -124,8 +108,8 @@ STEP6: dict[str, tuple[Any, str, Callable[..., bool]]] = {
     "index": (store_module, "append_line", _index_append),
 }
 """Where step 6 fails: the default analysis, the final progress record, the ``run_status`` audit line, the manifest
-publish and the index append (after the manifest is published). The MFCMU correction store (``record_run``) left step 6
-for the end of the transaction: ``test_a_failing_correction_store_at_the_end_of_the_transaction``."""
+publish and the index append (after the manifest is published). The MFCMU correction store (``record_run``) is written
+at the end of the transaction: ``test_a_failing_correction_store_at_the_end_of_the_transaction``."""
 FAILURES = {"interrupt": KeyboardInterrupt("Ctrl-C while the run is finalized"),
             "oserror": PermissionError(13, "The process cannot access the file because it is being used by another "
                                            "process")}
@@ -133,7 +117,7 @@ FAILURES = {"interrupt": KeyboardInterrupt("Ctrl-C while the run is finalized"),
 
 @pytest.mark.parametrize("failure", list(FAILURES))
 @pytest.mark.parametrize("point", list(STEP6))
-def test_r4_a_synchronous_run_interrupted_or_failing_in_step_6_is_still_archived(
+def test_a_synchronous_run_interrupted_or_failing_in_step_6_is_still_archived(
         world: World, monkeypatch: pytest.MonkeyPatch, point: str, failure: str) -> None:
     timed_world(world)
     service = world.service()
@@ -171,7 +155,7 @@ def test_r4_a_synchronous_run_interrupted_or_failing_in_step_6_is_still_archived
 
 @pytest.mark.parametrize("failure", list(FAILURES))
 @pytest.mark.parametrize("point", list(STEP6))
-def test_r7_an_asynchronous_run_failing_in_step_6_is_archived_and_its_progress_ends(
+def test_an_asynchronous_run_failing_in_step_6_is_archived_and_its_progress_ends(
         world: World, monkeypatch: pytest.MonkeyPatch, point: str, failure: str) -> None:
     timed_world(world)
     service = world.service(adapter="mcp")
@@ -191,35 +175,6 @@ def test_r7_an_asynchronous_run_failing_in_step_6_is_archived_and_its_progress_e
     assert progress is not None and progress.state == ("completed" if final.ok else "failed")
     assert service.list_runs().total == 1
     assert service.station_status().status == "ok"
-
-
-def test_r7_the_reproduction_the_correction_store_step_raises_in_an_async_run(world: World,
-                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repro as found: step 6 of an asynchronous run raised (``record_run`` met a Windows sharing violation), the
-    worker died with it, ``progress.json`` stayed ``running 0/21`` and no later transaction finalized the run. The store
-    is now written at the end of the transaction, and its failure is a note of the run: the measured table, the final
-    progress and the archive follow as for any completed run (before, the run was archived ``failed``)."""
-    timed_world(world)
-    service = world.service(adapter="mcp")
-
-    def boom(*args: Any, **kwargs: Any) -> Any:
-        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
-
-    monkeypatch.setattr(finishing_module, "record_run", boom)
-    started = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
-    final = service.follow_run(started.run_id or "")
-    run_id = started.run_id or ""
-    assert final is not None and final.outcome == "completed_with_flags", final.message
-    assert "correction store not updated: PermissionError" in final.message and final.cleanup_verified == "sim_state"
-    assert (run_dir(world, run_id) / "data.csv").is_file()
-    progress = progress_of(world, run_id)
-    assert progress is not None and (progress.state, progress.done, progress.total) == ("completed", 21, 21)
-    assert_archived(world, run_id)
-    assert service.safe_shutdown("later transaction").ok
-    assert service.list_runs().total == 1
-    detail = service.get_run(run_id, include=["summary", "progress"])
-    assert detail.run is not None and detail.run.outcome == "completed_with_flags"
-    assert detail.progress is not None and detail.progress.state == "completed"
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
@@ -263,7 +218,7 @@ def test_a_failing_correction_store_at_the_end_of_the_transaction(world: World, 
     assert after.outcome == "completed", after.message
 
 
-def test_r7_an_oserror_of_the_correction_store_is_a_note_of_the_completed_run(
+def test_an_oserror_of_the_correction_store_is_a_note_of_the_completed_run(
         world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     """``record_run`` turns a store ``OSError`` (here the device clear of the cleanup must clear an MFCMU's correction
     records and the store file is locked) into a note, as it does for a store ``B1500Error``: the run is already
@@ -314,30 +269,7 @@ def test_a_second_interrupt_while_the_failed_run_is_archived_still_archives_it(
     assert manifest is not None and manifest.outcome == "aborted"
 
 
-def test_r4_the_reproduction_ctrl_c_during_the_default_analysis(world: World,
-                                                               monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repro as found: Ctrl-C while the default analyses ran left a run folder with no manifest, no index line and
-    no marker, which no later transaction finalized (``list_runs`` total 0)."""
-    service = world.service()
-    plan = service.validate_plan(**IDVG)
-
-    def interrupted(*args: Any, **kwargs: Any) -> Any:
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(finishing_module, "run_method", interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        service.run_plan(plan.plan_id or "")
-    monkeypatch.undo()
-    (folder,) = run_folders(world)
-    assert (folder / "manifest.json").is_file() and (world.runs_dir / INDEX_FILE).is_file()
-    assert service.safe_shutdown("next transaction").ok
-    assert service.list_runs().total == 1
-    detail = service.get_run(folder.name)
-    assert detail.run is not None and detail.run.outcome == "aborted" and detail.run.cleanup_verified == "sim_state"
-    assert "KeyboardInterrupt" in detail.run.message
-
-
-# -- R-2: Ctrl-C while an asynchronous run starts ----------------------------------------------------------------------
+# -- Ctrl-C while an asynchronous run starts ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -369,7 +301,7 @@ def ctrl_c_while_starting(monkeypatch: pytest.MonkeyPatch, inside: threading.Eve
     monkeypatch.setattr(RunJob, "wait_started", interrupted)
 
 
-def test_r2_ctrl_c_while_an_async_run_starts_cancels_it_before_anything_is_sourced(
+def test_ctrl_c_while_an_async_run_starts_cancels_it_before_anything_is_sourced(
         world: World, monkeypatch: pytest.MonkeyPatch, slow_start: threading.Event) -> None:
     timed_world(world)
     service = world.service()
@@ -395,7 +327,7 @@ def test_r2_ctrl_c_while_an_async_run_starts_cancels_it_before_anything_is_sourc
     assert service.list_runs().runs[0].outcome == "cancelled"
 
 
-def test_r2_the_cli_follows_a_run_interrupted_while_starting_to_its_cancelled_end(
+def test_the_cli_follows_a_run_interrupted_while_starting_to_its_cancelled_end(
         world: World, monkeypatch: pytest.MonkeyPatch, slow_start: threading.Event) -> None:
     timed_world(world)
     service = world.service()
@@ -411,7 +343,7 @@ def test_r2_the_cli_follows_a_run_interrupted_while_starting_to_its_cancelled_en
     assert_async_invariant(world, job.run_id)
 
 
-def test_r2_an_interrupt_before_the_worker_exists_leaves_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_interrupt_before_the_worker_exists_leaves_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     timed_world(world)
     service = world.service()
     plan = service.validate_plan(**IDVD_LONG)
@@ -426,7 +358,7 @@ def test_r2_an_interrupt_before_the_worker_exists_leaves_nothing(world: World, m
     assert world.sim_log(SCENARIO) == []
 
 
-# -- K-8: malformed index lines, failures before the transaction -------------------------------------------------------
+# -- malformed index lines, failures before the transaction ------------------------------------------------------------
 
 
 SELF_CAL = {"recipe_id": "system.self_cal", "outcome": "completed", "backend": "sim", "path": "2026/11/01/x"}
@@ -444,7 +376,7 @@ VALID_SELF_CAL = json.dumps({"run_id": "S20261101T000000Z-0002", **SELF_CAL,
 
 
 @pytest.mark.parametrize("line", list(MALFORMED))
-def test_k8_a_malformed_index_line_fails_no_later_run(world: World, line: str) -> None:
+def test_a_malformed_index_line_fails_no_later_run(world: World, line: str) -> None:
     timed_world(world)
     world.runs_dir.mkdir(parents=True)
     (world.runs_dir / INDEX_FILE).write_text(f"{VALID_SELF_CAL}\n{MALFORMED[line]}\n", encoding="utf-8")
@@ -466,8 +398,8 @@ def test_k8_a_malformed_index_line_fails_no_later_run(world: World, line: str) -
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
-def test_k8_a_failure_before_the_transaction_leaves_no_run_folder(world: World, monkeypatch: pytest.MonkeyPatch,
-                                                                 mode: str) -> None:
+def test_a_failure_before_the_transaction_leaves_no_run_folder(world: World, monkeypatch: pytest.MonkeyPatch,
+                                                              mode: str) -> None:
     timed_world(world)
     service = world.service()
 
@@ -489,7 +421,7 @@ def test_k8_a_failure_before_the_transaction_leaves_no_run_folder(world: World, 
     assert after.outcome == "completed" and service.list_runs().total == 1
 
 
-# -- K-11: Ctrl-C again in the CLI -------------------------------------------------------------------------------------
+# -- Ctrl-C again in the CLI -------------------------------------------------------------------------------------------
 
 
 def presses(world: World, service: Any, monkeypatch: pytest.MonkeyPatch, count: int) -> list[str]:
@@ -511,7 +443,7 @@ def presses(world: World, service: Any, monkeypatch: pytest.MonkeyPatch, count: 
 
 
 @pytest.mark.parametrize("first", ["oserror", "interrupt"])
-def test_k11_the_next_ctrl_c_retries_an_abort_request_the_first_could_not_write(
+def test_the_next_ctrl_c_retries_an_abort_request_the_first_could_not_write(
         world: World, monkeypatch: pytest.MonkeyPatch, first: str) -> None:
     timed_world(world, timing="scaled(0.01)")
     service = world.service()
@@ -529,7 +461,7 @@ def test_k11_the_next_ctrl_c_retries_an_abort_request_the_first_could_not_write(
     assert manifest.outcome == "cancelled" and "operator Ctrl-C (cli)" in manifest.message
 
 
-def test_k11_more_presses_wait_without_writing_again(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_more_presses_wait_without_writing_again(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     timed_world(world, timing="scaled(0.01)")
     service = world.service()
     monkeypatch.setattr(cli, "make_service", lambda: service)
@@ -543,8 +475,8 @@ def test_k11_more_presses_wait_without_writing_again(world: World, monkeypatch: 
     assert_async_invariant(world, calls[0])
 
 
-def test_k11_a_request_the_run_never_took_is_withdrawn_when_it_ends(world: World,
-                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_request_the_run_never_took_is_withdrawn_when_it_ends(world: World,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
     """A Ctrl-C after the run's last checkpoint: the run completes, and the request addressed to it does not stay."""
     timed_world(world)
     service = world.service()

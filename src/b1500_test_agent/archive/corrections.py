@@ -1,31 +1,11 @@
-"""MFCMU correction store (blueprint v2 2.6, decision 11): ``<state_dir>/corrections/<cmu_alias>.json``.
+"""MFCMU correction store: ``<state_dir>/corrections/<cmu_alias>.json``, a JSON array of ``CorrectionRecord``.
 
-Each file is a JSON array of ``CorrectionRecord`` objects (``models/station.py``), oldest first, written only by the
-server: the executor appends a record after a successful correction run (phase compensation ``ADJ``, open/short/load
-data correction; the ``cmu_correction`` kind) and discards the records of corrections the instrument no longer holds
-(``discard``; ``clear`` after a device clear, which initializes the instrument like ``*RST``; WP8.2,
-``catalog/corrections.py``). Nobody edits these files by hand; a correction is renewed by running
-the correction recipe again. Writes are atomic (temporary file + ``os.replace``), so readers in other processes
-never see a half-written file (they read with ``fsio.read_json``, which retries a Windows sharing violation);
-writers are serialized by the instrument lock (only a run writes records). Each kind keeps its newest
-``MAX_RECORDS_PER_KIND`` records.
-
-Queries:
-
-- ``records_for(cmu_alias)``: the stored records of one MFCMU (``[]`` when there are none) - the plain provider
-  that rule R-CORR-01 and ``station_status`` wrap;
-- ``freshness(cmu_alias, records, require=..., max_age_h=..., now=..., freqs_hz=..., idn=..., pin_map_sha=...,
-  station_sha=...)``: for each required kind, whether a usable record exists. The checks run in R-CORR-01's order
-  and stop at the first that leaves no record: ``missing`` (no record of the kind) → ``other_setup`` (the station
-  profile or pin map hash differs; only checked when given) → ``other_instrument`` (the mainframe ``*IDN?``
-  differs; only when given) → ``stale`` (older than ``max_age_h`` at ``now``) → ``uncovered`` (no fresh record of a
-  data-correction kind lists every plan frequency, as R-CORR-01 asks: one correction run must cover the whole plan;
-  ``missing_hz`` = the frequencies the newest fresh record lacks; phase compensation covers every frequency) →
-  ``fresh`` (the newest record that passes every check decides ``run_id``/``age_h``).
-  ``freshness_for`` applies a ``CorrectionPolicy`` (``policy.corrections``) to the stored records.
-
-A corrupt file raises ``CorrectionStoreError`` (code ``invalid_input``) naming the file; it is never read as "no
-records", so a broken store cannot hide a correction problem (R-CORR-01 then blocks with the error message).
+Written only by the server (``catalog/corrections.py``): a record after a successful correction run, records the
+instrument no longer holds discarded, all cleared after a device clear; each kind keeps its newest
+``MAX_RECORDS_PER_KIND``. Writes are atomic; the instrument lock serializes writers. ``freshness`` checks each
+required kind in R-CORR-01's order: ``missing`` → ``other_setup`` (station or pin map hash) → ``other_instrument``
+(``*IDN?``) → ``stale`` → ``uncovered`` (a data correction must cover every plan frequency) → ``fresh``. A corrupt
+file raises ``CorrectionStoreError``, never "no records".
 """
 
 from __future__ import annotations
@@ -36,7 +16,6 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from b1500_test_agent.analysis.dataset import default_paths
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.fsio import atomic_write_json, read_json, remove_file
 from b1500_test_agent.models.common import Alias
@@ -121,7 +100,7 @@ class CorrectionStore:
 
     def discard(self, cmu_alias: str, kinds: Iterable[CorrectionKind]) -> int:
         """Remove the records of ``kinds`` (the instrument no longer holds those corrections: ``CORRST?`` off, phase
-        compensation not in effect, or data cleared by a rewritten correction set-up; WP8.2) and return how many were
+        compensation not in effect, or data cleared by a rewritten correction set-up) and return how many were
         removed; the file is rewritten only when something was removed (deleted when nothing is left)."""
         drop = set(kinds)
         records = self.records(cmu_alias)
@@ -150,29 +129,6 @@ class CorrectionStore:
         """``freshness`` of the stored records under ``policy`` (``require``, ``max_age_h``)."""
         return freshness(cmu_alias, self.records(cmu_alias), require=policy.require, max_age_h=policy.max_age_h,
                          now=now, freqs_hz=freqs_hz, idn=idn, pin_map_sha=pin_map_sha, station_sha=station_sha)
-
-
-def _store(state_dir: Path | None) -> CorrectionStore:
-    return CorrectionStore(state_dir if state_dir is not None else default_paths().state_dir)
-
-
-def records_for(cmu_alias: str, *, state_dir: Path | None = None) -> list[CorrectionRecord]:
-    """The stored correction records of MFCMU ``cmu_alias``, oldest first (``[]`` when there are none).
-    ``state_dir`` defaults to the configured ``<data_root>/state``. Raises ``CorrectionStoreError``."""
-    return _store(state_dir).records(cmu_alias)
-
-
-def add_record(cmu_alias: str, record: CorrectionRecord, *, state_dir: Path | None = None) -> list[CorrectionRecord]:
-    """Append ``record`` to the store of ``cmu_alias`` (``CorrectionStore.add``)."""
-    return _store(state_dir).add(cmu_alias, record)
-
-
-def freshness_for(cmu_alias: str, policy: CorrectionPolicy, *, now: datetime, freqs_hz: Sequence[float] = (),
-                  idn: str | None = None, pin_map_sha: str | None = None, station_sha: str | None = None,
-                  state_dir: Path | None = None) -> CorrectionFreshness:
-    """``freshness`` of the stored records of ``cmu_alias`` under ``policy`` (``policy.corrections``)."""
-    return _store(state_dir).freshness(cmu_alias, policy, now=now, freqs_hz=freqs_hz, idn=idn,
-                                       pin_map_sha=pin_map_sha, station_sha=station_sha)
 
 
 def _newest(records: Iterable[CorrectionRecord]) -> CorrectionRecord | None:

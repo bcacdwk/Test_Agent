@@ -1,42 +1,12 @@
-"""``safe_shutdown`` of the service facade and the human-only CLI operations (blueprint 5.1; v2 2.6, 2.9).
+"""``safe_shutdown`` of the service facade and the human-only CLI operations (``B1500Admin``).
 
-``safe_shutdown`` first cancels the run holding the instrument, whichever process runs it: it writes an abort request
-(audited ``abort_requested``), waits for the run to stop at its next checkpoint and finish its verified cleanup (at
-most one segment, ``policy.run_limits.segment_max_s``, plus ``CANCEL_MARGIN_S``), then runs the full safe shutdown as
-in v1 (``AB`` → ``DZ`` → ``CL`` → ``ERRX?`` → verify under the instrument lock; never gated, also with a latched
-fault). The result names the cancelled run and its outcome.
-
-- This process's own run, synchronous or asynchronous, gets the request in its own abort file
-  (``RunningRuns.request_stop``: the run's state folder, whatever the configuration says now; once per run), written
-  before the service lock (``stop_own_run``): a synchronous run's tool call holds that lock for the whole run, so the
-  shutdown body starts once the request has ended the run. The shutdown never runs while this process's run still
-  holds the instrument (``busy`` after the cancel wait plus the lock timeout); the run withdraws a request it never
-  honoured when it ends. The shutdown reads this process's run once (``Runner.local``) and looks for another
-  process's run only when there is none, so a run of this process that ends meanwhile is still named by its own
-  result (whatever folder it is in).
-- Another process's run gets it in ``<state_dir>/abort-<resource slug>.json`` of the state folder both use; the
-  shutdown withdraws that request when no run took it, unless a run is still running (then the request stays for it).
-
-The result says how the run ended: ``cancelled_run`` names it only when it was cancelled; a run that completed, failed
-or was aborted before the request took effect is named with that outcome. Another process's run archives after it
-released the instrument, so the shutdown waits for its manifest up to ``ARCHIVE_WAIT_S`` (outputs already verified
-off); one still unarchived then is named as "asked to stop". After its cleanup the shutdown archives the runs whose
-process died before writing their archive (``Executor.sweep_unfinalized``; the in-flight recovery inside the shutdown
-already archived a run that died inside its transaction) and names them.
-
-While the configuration is invalid (``shutdown_invalid``) the shutdown still runs, from any process: on this process's
-last valid configuration when it has one (the instrument and state folder its runs used), else on the files that load
-(``ConfigLoader.shutdown_config``: the settings, the station profile when it loads, on the simulator the scenario), so
-an unrelated broken file never leaves outputs on; the in-flight recovery and the orphan finalize run on it too. Only
-settings that do not load, or that R-CFG-01 refuses (an example selecting visa, a test override or a relocated state
-folder on visa), leave nothing to talk to: the result says outputs may be on and the human must fix the settings.
-
-``B1500Admin`` holds the CLI operations that are never MCP tools: the human-only ``b1500 fault clear`` (a safe
-shutdown and, in the same hold of the instrument lock, the clear of the latch it read first, only while that latch is
-unchanged: no transaction of the resource runs in between, and a latch that changed meanwhile stays), and the
-read-only ``b1500 lock status``, ``b1500 doctor --probe`` and the inventory reading of ``b1500 bringup
-propose-station`` (``service/probe.py``, blueprint v2 7.1); ``call`` runs the other bring-up helpers (``b1500
-bringup status | capture | record``, ``bringup/``) through the same plumbing.
+``safe_shutdown`` first cancels the run holding the instrument, whichever process runs it: an audited abort request
+(this process's run: its own abort file, written before the service lock; another process's: ``abort-<resource
+slug>.json``, withdrawn when no run took it), a wait for the run to stop at its next checkpoint and finish its verified
+cleanup (one segment plus ``CANCEL_MARGIN_S``), then the full safe shutdown (``AB`` → ``DZ`` → ``CL`` → ``ERRX?`` →
+verify under the instrument lock; never gated, also with a latched fault). The result names the run and how it ended.
+While the configuration is invalid it still runs, on this process's last valid configuration or the files that load
+(``ConfigLoader.shutdown_config``); settings that do not load or that R-CFG-01 refuses leave nothing to talk to.
 """
 
 from __future__ import annotations
@@ -154,14 +124,14 @@ def stop_own_run(svc: B1500Service, reason: str) -> RunJob | None:
 
 def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own: RunJob | None = None,
                   ) -> ShutdownResult:
-    """Cancel the running run (any process), then the full verified safe shutdown (see the module docstring).
+    """Cancel the running run (any process), then the full verified safe shutdown.
     ``bundle``: the valid configuration or, while it is invalid, the ``ShutdownConfig``. ``own``: this process's run
     that ``stop_own_run`` asked to stop before the service lock (named in the result when it has ended by now, as a
     synchronous one has)."""
     executor = svc.executor
     session = executor.session(bundle)
     # One read of this process's run (its asynchronous one, as a rule); another process's run only without one, so a
-    # run of this process that ends meanwhile is never taken for another process's run (module docstring).
+    # run of this process that ends meanwhile is never taken for another process's run.
     job = executor.runner.local()
     active: ActiveRun | None = None if job is not None else executor.active_run(bundle, include_local=False)
     cancel_wait = _segment_s(bundle) + CANCEL_MARGIN_S
@@ -184,12 +154,6 @@ def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own:
     finally:
         if request is not None and executor.active_run(bundle) is None:
             session.abort_file.withdraw(request.id)
-    swept = executor.sweep_unfinalized(bundle, by="safe_shutdown")
-    if swept:
-        result = result.model_copy(update={
-            "message": clip(f"{result.message}; archived {', '.join(swept)} as aborted (its process ended before "
-                            "writing its archive)"),
-            "next_steps": [*result.next_steps, f"get_run({swept[0]}) shows the archived run and its partial data"]})
     stopped = job
     if stopped is None and active is None and own is not None and own.done:
         stopped = own  # the synchronous run that the request written before the service lock ended
@@ -211,8 +175,8 @@ def safe_shutdown(svc: B1500Service, bundle: SessionConfig, reason: str, *, own:
 
 def shutdown_invalid(svc: B1500Service, exc: InvalidConfigError, reason: str, *,
                      own: RunJob | None = None) -> ShutdownResult:
-    """``safe_shutdown`` while the configuration is invalid (module docstring): this process's last valid
-    configuration, else the ``ShutdownConfig`` of the files that load, else a refusal that says outputs may be on."""
+    """``safe_shutdown`` while the configuration is invalid: this process's last valid configuration, else the
+    ``ShutdownConfig`` of the files that load, else a refusal that says outputs may be on."""
     bundle = svc._last_bundle
     if bundle is not None:
         result = safe_shutdown(svc, bundle, reason, own=own)
@@ -236,7 +200,7 @@ def shutdown_invalid(svc: B1500Service, exc: InvalidConfigError, reason: str, *,
 
 def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason: str, *,
                   lock_timeout_s: float | None = None) -> ShutdownResult:
-    """The v1 safe shutdown under the instrument lock and its result."""
+    """The verified safe shutdown under the instrument lock (no run cancel) and its result."""
     timeout = svc.lock_timeout_s if lock_timeout_s is None else lock_timeout_s
     report = session.safe_shutdown(reason=reason, lock_timeout_s=timeout)
     fault = session.fault_latch.get()
@@ -304,13 +268,9 @@ class B1500Admin:
                                     fault=session.fault_latch.get(), cleanup=report,
                                     next_steps=[("fix the cause on the station (see the reasons), then run "
                                                 "b1500 fault clear again")])
-        restore = record.auto_calibration
-        handed_on = "" if restore is None else (
-            f"; auto-calibration ({restore.before} before the run) is restored by the next transaction on "
-            f"{restore.resource} whose cleanup is verified")
         return FaultClearResult(ok=True, status="ok", **envelope, cleared=True, cleanup=report, fault=None,
                                 message=f"fault latch cleared by {by} after a verified safe shutdown "
-                                        f"({report.verified}); it was: {clip(record.reason, 300)}{handed_on}")
+                                        f"({report.verified}); it was: {clip(record.reason, 300)}")
 
     def lock_status(self) -> LockStatus:
         """The instrument lock holder, this resource's in-flight marker (and the other markers of the data folder),

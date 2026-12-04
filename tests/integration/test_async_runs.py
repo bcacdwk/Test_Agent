@@ -1,10 +1,6 @@
-"""Asynchronous runs through ``B1500Service`` (blueprint v2 2.6, 2.9, 8.1 ``integration/``: async ``running`` →
-``completed``/``cancelled``; WP5.6).
-
-A v1 stepped plan (``mosfet.idvd``, 21 gate steps at long integration, ~9 min) runs as a scaled long run; the
-test-only ``generic.stepped_long`` gives 20 min and 4 h plans. ``timing: instant`` keeps virtual time free (a 4 h run
-in under 2 s of wall time), ``timing: scaled(f)`` makes the run observable while it runs.
-"""
+"""Asynchronous runs through ``B1500Service`` (``running`` -> ``completed``/``cancelled``): ``timing: instant``
+keeps virtual time free (a 4 h run in under 2 s of wall time), ``timing: scaled(f)`` makes a run observable while
+it runs; the test-only ``generic.stepped_long`` recipe gives 20 min and 4 h plans."""
 
 from __future__ import annotations
 
@@ -42,7 +38,7 @@ def test_planner_sets_the_mode_from_the_estimate_and_the_segment_length(world: W
     long = service.validate_plan(**IDVD_LONG)
     assert long.tier == "ok" and long.resolved is not None and long.resolved.mode == "async", long.findings
     assert 300 < long.resolved.est_s < 600
-    plan = world.executor().load_plan(long.plan_id or "")
+    plan = world.stored_plan(long.plan_id or "")
     assert plan.mode == "async" and plan.estimate.max_segment_s is not None
     assert plan.estimate.max_segment_s <= 30 and "async ~" in plan.summary
     info = [f for f in long.findings if f.rule_id == "R-RUN-02"]
@@ -57,7 +53,7 @@ def test_planner_sets_the_mode_from_the_estimate_and_the_segment_length(world: W
 
 def test_stepped_estimate_has_one_segment_per_step(world: World) -> None:
     timed_world(world)
-    plan = world.executor().load_plan(world.service().validate_plan(**IDVD_LONG).plan_id or "")
+    plan = world.stored_plan(world.service().validate_plan(**IDVD_LONG).plan_id or "")
     program = plan.program
     assert plan.estimate.max_segment_s == pytest.approx(program["sweep_estimate_s"] + STEP_OVERHEAD_S)
 
@@ -66,8 +62,8 @@ def test_stepped_estimate_has_one_segment_per_step(world: World) -> None:
 
 
 @pytest.mark.wall_clock
-def test_v1_stepped_plan_runs_as_a_scaled_long_run(world: World) -> None:
-    """``mosfet.idvd`` (a v1 recipe) as a ~9 min asynchronous run on ``timing: scaled(0.005)`` (~3 s wall)."""
+def test_stepped_plan_runs_as_a_scaled_long_run(world: World) -> None:
+    """``mosfet.idvd`` (21 gate steps, long integration time) as a ~9 min async run on ``timing: scaled(0.005)``."""
     timed_world(world, timing="scaled(0.005)")
     service = world.service(adapter="mcp")
     plan = service.validate_plan(**IDVD_LONG)
@@ -120,7 +116,7 @@ def test_v1_stepped_plan_runs_as_a_scaled_long_run(world: World) -> None:
 
 @pytest.mark.wall_clock
 def test_four_hour_run_on_instant_timing_takes_seconds(world: World) -> None:
-    """Blueprint v2 4.1: a 4 h run executes in < 2 s of wall time with ``timing: instant``."""
+    """A 4 h plan finishes in under 2 s of wall time."""
     timed_world(world)
     service = world.service()
     plan = service.validate_plan(**stepped_long(504, vd_points=2, delay=13.7))  # 504 segments of ~29.9 s
@@ -182,13 +178,13 @@ def test_sync_run_reads_but_never_changes_auto_calibration(world: World) -> None
     assert not (run_dir(world, result.run_id or "") / "partial.csv").exists()
 
 
-# -- correction store wiring (WP5.4 handoff) ---------------------------------------------------------------------------
+# -- correction store wiring -------------------------------------------------------------------------------------------
 
 
 def test_planner_reads_the_correction_store(world: World) -> None:
-    """``Executor`` passes ``archive.corrections.records_for`` into ``Planner(corrections=...)``: the store's records
+    """``Executor`` passes the correction store's ``records`` into ``Planner(corrections=...)``: the store's records
     reach R-CORR-01's context (``RuleContext.corrections``)."""
-    from b1500_test_agent.archive.corrections import add_record
+    from b1500_test_agent.archive.corrections import CorrectionStore
     from b1500_test_agent.models.plan import PlanRequest
 
     timed_world(world)
@@ -196,7 +192,7 @@ def test_planner_reads_the_correction_store(world: World) -> None:
     bundle = executor.config.get()
     record = CorrectionRecord(kind="open", freqs_hz=[1e6], run_id="S20261118T010203Z-abcd",
                               ts=executor._clock(), idn="x", pin_map_sha="0" * 64, station_sha="0" * 64)
-    add_record("CMU1", record, state_dir=world.state_dir)
+    CorrectionStore(world.state_dir).add("CMU1", record)
     plan = executor.plan(PlanRequest.model_validate(IDVD_LONG))
     ctx = executor._planner(bundle).context(plan, bundle)
     assert [r.kind for r in ctx.corrections["CMU1"]] == ["open"]

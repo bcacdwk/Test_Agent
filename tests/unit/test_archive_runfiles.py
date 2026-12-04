@@ -1,6 +1,5 @@
-"""Run-folder files of v2 (blueprint v2 2.6, 2.10; WP5.7): ``progress.json``, ``partial.csv``, ``program.json``,
-``raw/wgfmu-<ch>-<n>.npz``, the npz run table through ``RunFolder``, and a manifest whose sha256 list covers them
-all."""
+"""Run-folder files: ``progress.json``, ``partial.csv``, ``program.json``, ``raw/wgfmu-<ch>-<n>.npz``, the npz
+run table through ``RunFolder``, and a manifest whose sha256 list covers them all."""
 
 from __future__ import annotations
 
@@ -13,25 +12,23 @@ import pandas as pd
 import pytest
 
 from b1500_test_agent.analysis import CSV_MAX_ROWS, NPZ_FILE, PREVIEW_FILE, RunFormatError, load_run, validate_table
-from b1500_test_agent.archive import (
+from b1500_test_agent.archive.runfiles import (
     PARTIAL_FILE,
     PROGRAM_FILE,
     PROGRESS_FILE,
-    RunStore,
+    append_partial,
+    check_wgfmu_channel,
     read_partial,
     read_program,
     read_progress,
     read_wgfmu_raw,
     wgfmu_raw_files,
-)
-from b1500_test_agent.archive.runfiles import (
-    append_partial,
-    check_wgfmu_channel,
     wgfmu_raw_name,
     write_program,
     write_progress,
     write_wgfmu_raw,
 )
+from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.plan import ParamFile, RunProgress
 from b1500_test_agent.models.run import ProgramEntry, RunProgram
@@ -91,12 +88,11 @@ def test_partial_rows_append_in_the_data_csv_format(tmp_path: Path) -> None:
     assert list(table.columns) == ["step", "t_s", "phase", "drain_I", "drain_I_status", "trust"]
 
 
-def test_partial_rows_must_keep_columns_and_continue_the_steps(tmp_path: Path) -> None:
+def test_partial_rows_keep_their_columns_and_skip_steps_the_file_holds(tmp_path: Path) -> None:
     append_partial(tmp_path, rows(0, 3))
     with pytest.raises(RunFormatError, match="columns"):
         append_partial(tmp_path, rows(3, 2).drop(columns=["t_s"]))
-    with pytest.raises(RunFormatError, match="continue after 2"):
-        append_partial(tmp_path, rows(2, 2))
+    assert append_partial(tmp_path, rows(1, 2)) == 0  # a retried chunk a failed append wrote: nothing twice
     with pytest.raises(RunFormatError):
         append_partial(tmp_path, rows(5, 2).assign(phase="bake"))
     assert append_partial(tmp_path, rows(5, 0)) == 0
@@ -130,8 +126,7 @@ def test_a_torn_header_starts_the_file_again(tmp_path: Path) -> None:
 def test_partial_of_a_long_run_reads_its_last_step(tmp_path: Path) -> None:
     for start in range(0, 20_000, 5_000):
         append_partial(tmp_path, rows(start, 5_000))
-    with pytest.raises(RunFormatError, match="continue after 19999"):
-        append_partial(tmp_path, rows(19_999, 1))
+    assert append_partial(tmp_path, rows(19_999, 1)) == 0  # the last step is found
     table = read_partial(tmp_path)
     assert table is not None and len(table) == 20_000
 

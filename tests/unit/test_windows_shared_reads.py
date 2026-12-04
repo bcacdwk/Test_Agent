@@ -1,14 +1,6 @@
-"""Readers of the files that another thread or process publishes, replaces or removes atomically retry a Windows
-sharing violation (``fsio``'s readers; the platform branch is injected). On Windows an open of such a file fails with
-``PermissionError`` while a writer is replacing it: a poll of ``progress.json`` once died that way while the run
-published its next record. Every reader of such a file is covered: the run files (start record, progress, program,
-manifest, quality, run tables, raw WGFMU blocks), the state files (in-flight marker, finalize record, fault latch,
-auto-calibration restore, abort request, lock holder, plan store, MFCMU correction store, simulator state and
-mainframe), the configuration files, the bring-up ledger and the evidence of a finished run.
-
-While the violation lasts part of ``fsio.RETRY_BUDGET_S`` the reader returns the file. Past the budget, and at once on
-POSIX, it treats the file as any file it cannot read: a run-file reader raises ``RunFormatError``, an unreadable
-in-flight marker, fault latch or abort request still counts (fail safe), the configuration is invalid."""
+"""Every reader of a file another thread or process replaces atomically (run files, state files, configuration,
+ledger) retries a Windows sharing violation within ``fsio.RETRY_BUDGET_S``; past it the file counts as unreadable
+(a marker, latch or abort request still counts: fail safe). POSIX never retries: ``test_fsio.py``."""
 
 from __future__ import annotations
 
@@ -43,7 +35,6 @@ from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.models.analysis import QualityReport
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.run import (
-    AutoCalibrationRestore,
     ClientInfo,
     LockHolder,
     ProgramEntry,
@@ -54,16 +45,8 @@ from b1500_test_agent.paths import Paths
 from b1500_test_agent.service.evidence import run_facts
 from b1500_test_agent.service.runs import read_quality
 from b1500_test_agent.session.abort import CORRUPT_ID, AbortFile
-from b1500_test_agent.session.fault import FaultLatch, read_restore, restore_path
-from b1500_test_agent.session.inflight import (
-    FinalizeRecord,
-    InflightMarker,
-    marker_path,
-    read_finalizing,
-    read_inflight,
-    write_finalizing,
-    write_inflight,
-)
+from b1500_test_agent.session.fault import FaultLatch
+from b1500_test_agent.session.inflight import InflightMarker, marker_path, read_inflight, write_inflight
 from b1500_test_agent.session.lock import InstrumentLock
 from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.sim.state import (
@@ -221,26 +204,12 @@ def inflight_marker(tmp: Path, request: pytest.FixtureRequest) -> Case:
                 returning(lambda got: got.intent.startswith("unreadable inflight marker")))
 
 
-def finalize_record(tmp: Path, request: pytest.FixtureRequest) -> Case:
-    record = FinalizeRecord(run=RUN_ID, resource=RESOURCE)
-    path = write_finalizing(tmp / "state", record)
-    return Case(path, lambda: read_finalizing(path), lambda got: got == record,
-                returning(lambda got: got.run == RUN_ID and got.note.startswith("unreadable finalize record")))
-
-
 def fault_latch(tmp: Path, request: pytest.FixtureRequest) -> Case:
     reason = "cleanup could not verify the safe state"
     FaultLatch(tmp / "state", audit=MemoryAuditSink(), backend="sim").set(reason, None)
     latch = FaultLatch(tmp / "state", audit=MemoryAuditSink(), backend="sim")  # another process: nothing held
     return Case(latch.path, latch.get, lambda got: got is not None and got.reason == reason,
                 returning(lambda got: got is not None and got.reason.startswith("fault.json unreadable")))
-
-
-def autocal_restore(tmp: Path, request: pytest.FixtureRequest) -> Case:
-    path = restore_path(tmp / "state", RESOURCE)
-    fsio.atomic_write_json(path, AutoCalibrationRestore(resource=RESOURCE, before="on").model_dump(mode="json"))
-    return Case(path, lambda: read_restore(path, RESOURCE), lambda got: got is not None and got.before == "on",
-                returning(lambda got: got is not None and got.before == "unknown"))
 
 
 def abort_request(tmp: Path, request: pytest.FixtureRequest) -> Case:
@@ -319,8 +288,8 @@ def run_evidence(tmp: Path, request: pytest.FixtureRequest) -> Case:
 CASES: dict[str, Callable[[Path, pytest.FixtureRequest], Case]] = {
     "run_start": run_start, "progress": progress, "program": program, "manifest_loaded": manifest_loaded,
     "manifest_published": manifest_published, "quality": quality, "csv_table": csv_table, "npz_table": npz_table,
-    "wgfmu_raw": wgfmu_raw, "inflight_marker": inflight_marker, "finalize_record": finalize_record,
-    "fault_latch": fault_latch, "autocal_restore": autocal_restore, "abort_request": abort_request,
+    "wgfmu_raw": wgfmu_raw, "inflight_marker": inflight_marker,
+    "fault_latch": fault_latch, "abort_request": abort_request,
     "lock_holder": lock_holder, "plan_store": plan_store, "correction_store": correction_store,
     "sim_state": sim_state, "sim_mainframe": sim_mainframe, "configuration": configuration, "ledger": ledger,
     "run_evidence": run_evidence,
@@ -333,8 +302,8 @@ CASES: dict[str, Callable[[Path, pytest.FixtureRequest], Case]] = {
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_windows_reader_retries_a_sharing_violation(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                     request: pytest.FixtureRequest) -> None:
-    """The file refuses ``FAILURES`` opens (a writer is publishing it), then opens: the reader returns its content,
-    where it used to raise, or take the file for an unreadable one (a latched fault, a stop request, a crashed run)."""
+    """The file refuses ``FAILURES`` opens (a writer is publishing it), then opens: the reader returns its
+    content."""
     case = CASES[name](tmp_path, request)
     monkeypatch.setattr(fsio, "_WINDOWS", True)
     calls = refuse_opens(monkeypatch, case.target, FAILURES)
@@ -350,19 +319,9 @@ def test_windows_reader_past_the_budget_treats_the_file_as_unreadable(name: str,
     case = CASES[name](tmp_path, request)
     monkeypatch.setattr(fsio, "_WINDOWS", True)
     monkeypatch.setattr(fsio, "RETRY_BUDGET_S", SHORT_BUDGET_S)
-    clock = FakeClock()  # virtual time: the retry count no longer depends on how fast the machine is (CI 47058218007)
+    clock = FakeClock()  # virtual time: the retry count does not depend on how fast the machine is
     monkeypatch.setattr(fsio, "time", clock)
     calls = refuse_opens(monkeypatch, case.target, None)
     case.unreadable(case.read)
     assert len(calls) > 2  # retried before it gave up
     assert sum(clock.sleeps) == pytest.approx(SHORT_BUDGET_S)  # ... for exactly the budget
-
-
-@pytest.mark.parametrize("name", sorted(CASES))
-def test_posix_reader_does_not_retry(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-                                     request: pytest.FixtureRequest) -> None:
-    case = CASES[name](tmp_path, request)
-    monkeypatch.setattr(fsio, "_WINDOWS", False)
-    calls = refuse_opens(monkeypatch, case.target, None)
-    case.unreadable(case.read)
-    assert len(calls) == 1

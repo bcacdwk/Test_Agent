@@ -1,6 +1,5 @@
-"""Vertical path at the executor level (blueprint 8.1 ``integration/``, M1): plan → run → archive → ``load_run`` →
-``vth_linear_extrapolation`` on ``nmos_basic``, the run folder contract of blueprint 2.7, plan identity and die
-batches. This test validates recipe ``mosfet.idvg`` on the simulator (its ``status: sim_validated``)."""
+"""Vertical path at the executor level: plan -> run -> archive -> ``load_run`` -> ``vth_linear_extrapolation`` on
+``nmos_basic``, the run folder contract, plan identity and die batches."""
 
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ import pytest
 from b1500_test_agent import __version__
 from b1500_test_agent.analysis import load_run, vth_linear_extrapolation, with_trust
 from b1500_test_agent.analysis.dataset import RunData
-from b1500_test_agent.archive import read_audit
+from b1500_test_agent.archive.audit import read_audit
 from b1500_test_agent.config import load_config
 from b1500_test_agent.models.run import RunStart
 from b1500_test_agent.transport.sim.devices import Circuit
@@ -128,7 +127,7 @@ def test_plan_id_is_stable_and_label_independent(world: World) -> None:
     first = plan(executor, label="batch A")
     second = plan(executor, label="batch B")
     assert first.plan_id == second.plan_id and first.plan_hash == second.plan_hash
-    stored = executor.load_plan(first.plan_id)
+    stored = world.stored_plan(first.plan_id)
     assert stored.request.label == "batch B"
     assert plan(executor, params={"vd": 0.1}).plan_id != first.plan_id
     assert plan(executor, dut_profile="fefet-generic").plan_id != first.plan_id
@@ -149,7 +148,7 @@ def test_one_plan_serves_a_die_batch(world: World) -> None:
 
 
 def test_plan_request_shape(world: World) -> None:
-    """The example request validates as the blueprint 2.1 PlanRequest (label excluded from the hash)."""
+    """The example request validates as a ``PlanRequest`` (label excluded from the hash)."""
     executor = world.executor()
     record = plan(executor, params={"vg_points": 101.0, "vg_stop": 3})
     assert record.resolved_params["vg_points"].value == 101 and record.resolved_params["vg_stop"].value == 3.0
@@ -159,8 +158,7 @@ def test_plan_request_shape(world: World) -> None:
 def test_a_run_hashes_the_recipe_tree_once_to_check_and_once_to_finalize(world: World,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     """Each registry refresh reads and hashes every recipe file: the checks of a run share one registry (and its
-    pre-execute rules use it), the finalize refreshes it once (six refreshes per run before; dozens of file reads on
-    the wall time of every run, more on Windows)."""
+    pre-execute rules use it), the finalize refreshes it once."""
     from b1500_test_agent.catalog import registry as registry_module
 
     executor = world.executor()

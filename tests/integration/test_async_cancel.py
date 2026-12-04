@@ -1,10 +1,6 @@
-"""Cancelling runs through the abort file, orphaned runs and the async faults at the executor/service level
-(blueprint v2 2.6, 4.3, 8.1; WP5.6).
-
-The abort request is injected exactly when segment ``k`` ends (as a ``safe_shutdown`` of another process would write
-it), so "cancels within one checkpoint" is checked deterministically: the run stops at checkpoint ``k`` with the rows
-of ``k`` segments in ``partial.csv`` and a verified cleanup.
-"""
+"""Cancelling runs through the abort file, orphaned runs and async faults at the executor/service level. The abort
+request is injected when segment ``k`` ends, so "cancels within one checkpoint" is checked deterministically: the
+run stops at checkpoint ``k`` with ``k`` segments in ``partial.csv`` and a verified cleanup."""
 
 from __future__ import annotations
 
@@ -15,7 +11,6 @@ import pytest
 
 from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.fsio import atomic_write_json
-from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import PlanRequest, RunProgress
 from b1500_test_agent.session import Transaction
 from b1500_test_agent.session.inflight import InflightMarker, marker_path
@@ -173,20 +168,13 @@ def test_safe_shutdown_without_a_run_leaves_no_abort_request(world: World) -> No
 # -- orphaned runs -----------------------------------------------------------------------------------------------------
 
 
-def _orphan(world: World, *, confirmed: bool = False, start: bool = True) -> tuple[str, str]:
-    """A run folder and in-flight marker as a killed async run leaves them: its start record ``run.json`` (``start``;
-    without it, a run of an earlier release), progress running, rows so far, outputs on in the simulator state;
-    ``confirmed``: the human confirmed it (``run_confirmed_plan``: the start record's consent and the run's
-    ``tier_check`` audit event)."""
+def _orphan(world: World) -> tuple[str, str]:
+    """A run folder and in-flight marker as a killed async run leaves them: its start record, progress running,
+    outputs on in the simulator state."""
     service = world.service()
     plan = service.validate_plan(**IDVD_LONG)
     folder = RunStore(world.runs_dir).create("sim")
-    if start:
-        folder.write_start(start_record(world, plan.plan_id or "", folder.run_id, confirmed=confirmed))
-    if confirmed:
-        folder.audit.emit(AuditEvent.now("tier_check", "sim", run=folder.run_id, data={
-            "plan_id": plan.plan_id, "tier": "needs_confirmation", "confirm_reasons": "long_run", "confirmed": True,
-            "mode": "async"}))
+    folder.write_start(start_record(world, plan.plan_id or "", folder.run_id))
     folder.write_progress(RunProgress(state="running", done=3, total=21, phase="sweep", elapsed_s=1.0, eta_s=5.0,
                                       updated_at=datetime.now(UTC)))
     marker = InflightMarker(tx="T20261118T000000Z-dead", run=folder.run_id, intent="run mosfet.idvd",
@@ -205,7 +193,7 @@ def _orphan(world: World, *, confirmed: bool = False, start: bool = True) -> tup
 
 def test_the_next_transaction_recovers_and_finalizes_an_orphaned_run(world: World) -> None:
     """A run of a killed process: R-FAULT-01 refuses new runs with zero I/O until ``safe_shutdown``, whose transaction
-    runs the in-flight recovery (v1 mechanism) and finalizes the orphaned run as ``aborted``."""
+    runs the in-flight recovery and archives the orphaned run as ``aborted``."""
     timed_world(world)
     run_id, _ = _orphan(world)
     service = world.service()
@@ -232,36 +220,7 @@ def test_the_next_transaction_recovers_and_finalizes_an_orphaned_run(world: Worl
     assert manifest.confirmed_summary is None and manifest.confirmed_via is None  # never confirmed
 
 
-def test_an_orphaned_confirmed_run_keeps_its_consent_record(world: World) -> None:
-    """WP7.7 (acceptance S15 on Codex: the harness killed the MCP server mid-run): the recovery finalizes a run the
-    human had confirmed with the consent of its start record: ``confirmed_summary`` = the summary approved at its start
-    and ``confirmed_via`` from the adapter."""
-    timed_world(world)
-    run_id, plan_id = _orphan(world, confirmed=True)
-    service = world.service()
-    assert service.safe_shutdown("after a crash").ok
-    manifest = manifest_of(world, run_id)
-    assert manifest is not None and manifest.outcome == "aborted"
-    assert manifest.confirmed_summary == manifest.plan.summary and manifest.plan.plan_id == plan_id
-    assert manifest.confirmed_via == "run_confirmed_plan"
-
-
-def test_an_orphan_without_a_start_record_never_takes_its_consent_from_the_plan_store(world: World) -> None:
-    """Turned around (it took ``confirmed_summary`` from the stored plan, review-v3 T16): a run of an earlier release
-    has no start record, and the stored plan's summary may be a later validation's, so the consent text is not
-    claimed; the manifest says the ``tier_check`` audit event recorded a confirmation."""
-    timed_world(world)
-    run_id, plan_id = _orphan(world, confirmed=True, start=False)
-    service = world.service()
-    assert service.safe_shutdown("after a crash").ok
-    manifest = manifest_of(world, run_id)
-    assert manifest is not None and manifest.outcome == "aborted" and manifest.plan.plan_id == plan_id
-    assert manifest.confirmed_summary is None and manifest.confirmed_via is None
-    assert manifest.tier == "needs_confirmation"  # from the run's tier_check event
-    assert "consent text is not recorded" in manifest.message and "confirmed it" in manifest.message
-
-
-# -- faults (blueprint v2 4.3) -----------------------------------------------------------------------------------------
+# -- faults ------------------------------------------------------------------------------------------------------------
 
 
 def test_run_interrupt_aborts_the_run_with_a_verified_cleanup(world: World) -> None:
@@ -314,7 +273,7 @@ def test_ignore_dz_during_a_cancelled_run_latches_the_fault(world: World,
     assert manifest.cleanup is not None and manifest.cleanup.latched_fault
     restore = [s for s in manifest.cleanup.steps if s.step == "restore"]
     assert restore and not restore[0].ok and "skipped" in restore[0].detail
-    plan = world.executor().load_plan(started.plan_id or "")
+    plan = world.stored_plan(started.plan_id or "")
     assert plan.mode == "async"
     refused = service.run_plan(service.validate_plan(**IDVD_LONG).plan_id or "")
     assert refused.status in ("blocked", "fault")  # the latch refuses every sourcing plan

@@ -1,11 +1,8 @@
-"""Step 6 of ``Executor.run`` (``catalog/executor.py`` describes it), after the transaction's cleanup: the run table,
-``quality.json``, the recipe's default analyses, the final progress, the manifest (built from the run's start record
-``run.json``) and its index line, and the run's result. The MFCMU correction store is written before, at the end of
-the transaction (``_record_corrections``, the transaction's ``on_cleanup`` hook: under the instrument lock, after the
-cleanup). A step 6 that raises or is interrupted is archived by ``_finish_failed`` (``catalog/running.py``).
-``_RunContext`` and ``_RunState`` carry one run from its transaction to step 6.
-
-``RunFinishing`` is a mixin of ``Executor``. Archive writes only: nothing here talks to the instrument.
+"""The finish of a run after its transaction's cleanup: run table, ``quality.json``, default analyses, final progress,
+the manifest (from the start record ``run.json``) with its index line, and the run's result. The MFCMU correction
+store is written before, by the transaction's ``on_cleanup`` hook (``_record_corrections``, under the lock); a finish
+that raises or is interrupted is archived by ``_finish_failed`` (``catalog/running.py``). ``RunFinishing`` is a mixin
+of ``Executor``; archive writes only, no instrument I/O.
 """
 
 from __future__ import annotations
@@ -64,13 +61,11 @@ class _RunState:
     measuring: bool = False
     """True once the kind started (``kind.acquire``)."""
     outcome: RunOutcome | None = None
-    """The outcome step 6 decided (its final progress state)."""
+    """The outcome the finish decided (its final progress state)."""
     interrupt: BaseException | None = None
-    """The first interrupt of the run or its step 6 (re-raised by a synchronous run once it is archived)."""
+    """The first interrupt of the run or its finish (re-raised by a synchronous run once it is archived)."""
     corrections: CorrectionChanges | None = None
     """What the end of the transaction changed in the MFCMU correction store (``_record_corrections``)."""
-    archived: bool = False
-    """True once the run's manifest and index line exist (its finalize record may go)."""
 
 
 @dataclass
@@ -91,8 +86,8 @@ class _RunContext:
 
 
 class RunFinishing:
-    """Step 6 of ``Executor.run`` (see the module docstring); the executor provides ``registry``, ``_engine`` and its
-    clock, ``RunningRuns`` (``catalog/running.py``) ``_finish_failed`` and ``_final_progress``."""
+    """Mixin of ``Executor``: the finish of a run. The executor provides ``registry``, ``_engine`` and its clock;
+    ``RunningRuns`` provides ``_finish_failed`` and ``_final_progress``."""
 
     _clock: Callable[[], datetime]
     registry: Callable[..., RecipeRegistry]
@@ -115,10 +110,8 @@ class RunFinishing:
 
     def _finish(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None, *,
                 transaction_s: float) -> RunSummary:
-        """Step 6 (``_finish_run``) such that no started run stays unarchived: whatever it raises, an interrupt
-        included, ``_finish_failed`` (``catalog/running.py``) archives the run, and the final progress is recorded
-        in every case, so ``progress.json`` never stays ``running``. ``state.archived`` says whether the manifest and
-        the index line exist."""
+        """``_finish_run`` such that no started run stays unarchived (whatever it raises, ``_finish_failed`` archives
+        the run) and ``progress.json`` never stays ``running``."""
         try:
             run.control.flush()  # an asynchronous run's rows and progress on disk before its archive is written
             if isinstance(state.error, RunCancelled):
@@ -154,12 +147,9 @@ class RunFinishing:
             "persistent_settings": live.persistent_settings if live else None, "pre_execute": pre_report})
 
     def _record_corrections(self, run: _RunContext, state: _RunState, cleanup: CleanupReport) -> None:
-        """The transaction's ``on_cleanup`` hook (under the instrument lock, after the cleanup, whatever ended the
-        body): keep the MFCMU correction store in step with the instrument (``catalog/corrections.py``: the record
-        of a completed correction run, records a device clear in the cleanup invalidated) and audit what changed. A
-        failure is a note of the run, never its end: the run is measured and cleaned up, its table still follows, and
-        the next MFCMU run reads ``CORRST?``/``ADJ?`` and reconciles the store before it runs (an interrupt is
-        deferred by the transaction like any of its steps)."""
+        """The transaction's ``on_cleanup`` hook (under the lock, after the cleanup, however the body ended): keep the
+        MFCMU correction store in step with the instrument (``catalog/corrections.py``) and audit what changed. A
+        failure is a note of the run, never its end (the next MFCMU run reconciles the store first)."""
         raw = state.raw
         completed = state.error is None and not state.refused and raw is not None and raw.ok
         try:
@@ -174,10 +164,9 @@ class RunFinishing:
                                                  data={"label": "corrections_after_run", **changes.audit()}))
 
     def _manifest(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None) -> RunManifest:
-        """The run's manifest from its start record before step 6 decides its outcome (``completed``; no timings
-        yet)."""
+        """The run's manifest from its start record, before the outcome is decided (``completed``; no timings yet)."""
         return run.start.manifest(outcome="completed", cleanup=cleanup, extra_assumptions=[
-            f"WGFMU phase {i}: GPIB link {how} while the WGFMU library had its own session (ATV-14)"
+            f"WGFMU phase {i}: GPIB link {how} while the WGFMU library had its own session"
             for i, how in enumerate(state.wgfmu_phases, 1)])
 
     def _finish_run(self, run: _RunContext, state: _RunState, cleanup: CleanupReport | None, *,
@@ -268,8 +257,7 @@ class RunFinishing:
                         "total_s": round(max(0.0, (finished - started).total_seconds()), 6)},
         })
         final = folder.finalize(manifest)
-        state.archived = True
-        run_dir = bundle.paths.display(folder.path)  # resolved once; files inside are named from it (WP6.5)
+        run_dir = bundle.paths.display(folder.path)  # resolved once; files inside are named from it
         artifacts = {"run_dir": run_dir,
                      "manifest": f"{run_dir}/{MANIFEST_FILE}",
                      "audit": f"{run_dir}/{RUN_AUDIT_FILE}",
@@ -426,9 +414,8 @@ class RunFinishing:
 
 
 RAW_ARTIFACTS_LISTED = 8
-"""Raw measurement files a run result names one by one; a run with more (a spot survey reads one block per spot
-point, a long stepped run one per step) names the folder and the count instead, so ``run_plan`` stays within its
-token budget (blueprint 5.1)."""
+"""Raw measurement files a run result names one by one; with more it names the folder and the count, so ``run_plan``
+stays within its token budget."""
 
 
 def _raw_artifacts(run_dir: str, raw_files: list[str]) -> dict[str, str]:

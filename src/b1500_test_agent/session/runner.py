@@ -1,34 +1,12 @@
-"""Run control and asynchronous runs (blueprint v2 2.6, decision 10).
+"""Run control and this process's run.
 
-``RunControl`` is what a running run consults at its checkpoints. ``Transaction.checkpoint(done, total, phase, rows)``
-hands it every segment boundary (each segment lasts at most ``policy.run_limits.segment_max_s``, R-RUN-02):
-
-- an asynchronous run (``mode == "async"``) records its progress there: ``progress.json`` (``RunProgress``: done/total
-  checkpoint units, phase, elapsed and estimated remaining wall time, the newest measured values) and the rows
-  acquired so far appended to ``partial.csv``. Writes are throttled to one per ``progress_interval_s`` of wall time
-  (rows are buffered meanwhile) and always flushed before a cancel and at the end, so a 4 h simulated run on
-  ``timing: instant`` costs a handful of writes and a real run, whose segments take seconds, writes at every
-  checkpoint. A failed progress write never stops the measurement (it is audited); rows whose ``partial.csv``
-  append failed stay buffered and are written again at the next flush (``resume``: the rows an append wrote before
-  it failed are not written twice), the end of the run tries ``FLUSH_ATTEMPTS`` times, and the run's result names
-  the failures (``write_note``), so ``partial.csv`` never has a silent gap;
-- every run, synchronous or not, polls the abort file there (``AbortWatch``; ``session/abort.py``) and raises
-  ``RunCancelled``, so ``safe_shutdown`` from any process stops it within one segment, with the transaction's
-  verified cleanup;
-- a synchronous run keeps its rows in memory and writes them to ``partial.csv`` only when it does not complete
-  (cancelled, failed, interrupted), so a completed synchronous run folder is exactly the v1 one.
-
-``Runner`` keeps the one asynchronous run of a process on a non-daemon worker thread (``RunJob``): the caller gets
-control back once the run has started (``RunJob.started``: lock taken, pre-execute rules passed) or finished
-(refused, busy, failed before starting); the interpreter waits for the worker at exit, so a started run always
-completes its cleanup unless the process is killed (then the next transaction's in-flight recovery does it). A
-synchronous run is held as a ``RunJob`` too, on its caller's thread, while it runs (``Runner.hold``): ``local`` is
-whichever of the two this process runs, so a stop from another thread of the process (the MCP server's shutdown hook,
-``safe_shutdown`` of the same server) reaches either through ``RunJob.request_stop``. One active run per instrument
-across processes is the instrument lock's job; ``Runner`` refuses a second run of the same process at once
-(``busy``) instead of letting it wait for the lock. The stop request this process wrote for a run
-(``RunJob.stop_request``) is withdrawn when the run ends without having honoured it, so no request outlives the run
-it was addressed to.
+``RunControl`` is what a run consults at its checkpoints (``Transaction.checkpoint``): every run polls its abort file
+and raises ``RunCancelled``; an asynchronous run writes ``progress.json`` and appends its rows to ``partial.csv``
+(throttled, flushed before a cancel and at the end; rows of a failed append stay buffered and the result names the
+failures, ``write_note``); a synchronous run writes its rows only when it does not complete. ``Runner`` keeps the one
+run of a process (asynchronous on a non-daemon worker thread, synchronous on its caller's thread), so a stop from
+another thread reaches either; a second run is refused (``RunnerBusy``) and an unhonoured stop request is withdrawn
+when the run ends.
 """
 
 from __future__ import annotations
@@ -61,10 +39,6 @@ Warn = Callable[[str, BaseException], None]
 
 PROGRESS_INTERVAL_S = 0.5
 """Least wall time between two progress writes (rows are buffered in between; flushed at a cancel and the end)."""
-FLUSH_ATTEMPTS = 3
-"""Attempts to write the kept rows at the end of a run (a file a sync client or Excel holds open for a moment)."""
-FLUSH_PAUSE_S = 0.2
-"""Pause between two of those attempts."""
 LAST_VALUES_MAX = 8
 """Most columns ``RunProgress.last_values`` shows."""
 _NOT_VALUES = frozenset({"step", "trust"})
@@ -73,8 +47,8 @@ log = logging.getLogger("b1500.runner")
 
 
 Buffered = pd.DataFrame | list[Mapping[str, object]]
-"""Rows kept between two writes: a kind's DataFrame as given, or its row mappings as given (made into a DataFrame
-only when written: one ``pandas.DataFrame`` per checkpoint cost a 4 h simulated run a fifth of its wall time, WP6.5)."""
+"""Rows kept between two writes as the kind gave them (made into a DataFrame only when written: one per checkpoint
+cost long simulated runs a fifth of their wall time)."""
 
 
 def _rows_frame(parts: Sequence[Buffered]) -> pd.DataFrame:
@@ -116,14 +90,8 @@ def last_values(rows: pd.DataFrame | Sequence[Mapping[str, object]]) -> dict[str
 
 
 class RunControl:
-    """Checkpoint state of one run (see the module docstring).
-
-    ``progress_sink`` writes a ``RunProgress`` (``RunFolder.write_progress``) and ``partial_sink`` appends rows
-    (``RunFolder.append_partial`` with the recipe's trust policy; after a failed append it is called again with the
-    same rows first and ``resume=True``); the progress sink is used only when ``mode == "async"``, the rows of a
-    synchronous run only when it does not complete. ``estimate_s`` is the plan's duration estimate (the ETA before
-    the first checkpoint).
-    """
+    """Checkpoint state of one run: ``progress_sink`` writes a ``RunProgress`` (asynchronous runs), ``partial_sink``
+    appends rows; ``estimate_s`` is the ETA before the first checkpoint."""
 
     def __init__(self, *, run_id: str, mode: RunMode, abort: AbortWatch,
                  progress_sink: Callable[[RunProgress], object] | None = None,
@@ -146,17 +114,7 @@ class RunControl:
         """The newest progress (read by other threads: ``station_status``, ``get_run`` of this process)."""
         self.checkpoints = 0
         self.write_failures = 0
-        """Failed writes of ``progress.json`` or ``partial.csv`` and segments whose rows could not be built."""
-        self.append_failures = 0
-        """Failed ``partial.csv`` appends (their rows stay buffered for the next flush)."""
-        self.progress_failures = 0
-        """Failed ``progress.json`` writes (the next checkpoint writes a newer record)."""
-        self.rows_dropped = 0
-        """Buffered rows that could not be built into one table (malformed segment rows; never written)."""
-        self.segments_unbuilt = 0
-        """Segments whose rows could not be built at their checkpoint (never kept)."""
-        self._resume = False
-        """The rows at the head of the buffer failed to append; the next append resumes them."""
+        """Failed ``progress.json`` writes and ``partial.csv`` appends, and rows that could not be built."""
         self.finished = False
         """True once ``finish`` has recorded the final progress (the executor finishes a run that skipped it)."""
 
@@ -216,7 +174,6 @@ class RunControl:
                         self._values = last_values(records)
             except Exception as exc:  # noqa: BLE001 - rows are a view; the measurement goes on
                 self.write_failures += 1
-                self.segments_unbuilt += 1
                 if warn is not None:
                     warn("partial rows could not be built", exc)
         self.latest = self._progress("running", done, total, phase)
@@ -242,18 +199,16 @@ class RunControl:
             self.latest = self._progress(state, done, total, phase)
         if self.records_progress:
             self._write(force=True, warn=warn)
-            self._retry_rows(warn)
         elif state != "completed":
-            self._retry_rows(warn)
+            self._flush_rows(warn)
         else:
             self._buffer = []
         self.finished = True
         return self.latest
 
     def flush(self, warn: Warn | None = None) -> bool:
-        """Write the buffered rows and the newest progress now, unthrottled (an asynchronous run right after its
-        transaction, so ``partial.csv`` and ``progress.json`` are complete while its archive is written); True when no
-        row is left buffered. A synchronous run writes nothing here."""
+        """Write the buffered rows and the newest progress now, unthrottled (asynchronous runs, before the archive);
+        True when no row is left buffered."""
         if not self.records_progress:
             return not self._buffer
         self._write(force=True, warn=warn)
@@ -265,66 +220,36 @@ class RunControl:
         return sum(len(part) for part in self._buffer)
 
     def write_note(self, *, completed: bool) -> str | None:
-        """What the run's result says about failed writes (``None`` without any): how many, and the rows that did not
-        reach ``partial.csv``. ``None`` for a synchronous run that ``completed`` (it keeps no partial data)."""
+        """What the run's result says about failed writes (``None`` without any, and for a synchronous run that
+        ``completed``: it keeps no partial data)."""
         if not self.write_failures or (completed and not self.records_progress):
             return None
-        parts = []
-        if self.unwritten_rows and self.records_progress:
-            parts.append(f"{self.unwritten_rows} row(s) are not in partial.csv")
-        elif self.unwritten_rows:
-            parts.append(f"{self.unwritten_rows} row(s) of the partial data could not be written to partial.csv")
-        elif self.append_failures:
-            parts.append(f"the rows of {self.append_failures} failed partial.csv append(s) were kept and written "
-                         "again")
-        if self.rows_dropped:
-            parts.append(f"{self.rows_dropped} row(s) could not be built")
-        if self.segments_unbuilt:
-            parts.append(f"the rows of {self.segments_unbuilt} segment(s) could not be built")
-        if self.progress_failures:
-            parts.append(f"{self.progress_failures} progress.json update(s) not written")
-        return (f"{self.write_failures} progress.json/partial.csv write failure(s) during the run "
-                f"({'; '.join(parts)})")
-
-    def _retry_rows(self, warn: Warn | None) -> None:
-        """The end of the run: write the kept rows, ``FLUSH_ATTEMPTS`` times at most (a short pause in between)."""
-        for attempt in range(FLUSH_ATTEMPTS):
-            if self._flush_rows(warn):
-                return
-            if attempt + 1 < FLUSH_ATTEMPTS:
-                time.sleep(FLUSH_PAUSE_S)
+        unwritten = f"; {self.unwritten_rows} row(s) are not in partial.csv" if self.unwritten_rows else ""
+        return f"{self.write_failures} progress.json/partial.csv write failure(s) during the run{unwritten}"
 
     def _flush_rows(self, warn: Warn | None) -> bool:
-        """Append the buffered rows to ``partial.csv``; True when none is left buffered. Rows whose append failed stay
-        buffered (one table) and are written again at the next flush, resuming after the rows the failed append may
-        have written; rows that cannot be built into a table are dropped (counted)."""
+        """Append the buffered rows to ``partial.csv``; True when none is left. Rows whose append failed stay buffered
+        for the next flush (``append_partial`` skips what a failed append wrote); rows that cannot be built into a
+        table are dropped."""
         if not self._buffer or self._partial_sink is None:
             return True
         try:
             chunk = _rows_frame(self._buffer)
         except Exception as exc:  # noqa: BLE001 - malformed rows are a write failure; the measurement goes on
-            self.rows_dropped += sum(len(part) for part in self._buffer)
             self._buffer = []
-            self._resume = False
             self.write_failures += 1
             if warn is not None:
                 warn("partial rows could not be built", exc)
             return True
         try:
-            if self._resume:
-                self._partial_sink(chunk, resume=True)
-            else:
-                self._partial_sink(chunk)
+            self._partial_sink(chunk)
         except Exception as exc:  # noqa: BLE001 - audited; the rows stay for the next flush; the measurement goes on
             self._buffer = [chunk]
-            self._resume = True
             self.write_failures += 1
-            self.append_failures += 1
             if warn is not None:
                 warn("partial.csv append failed", exc)
             return False
         self._buffer = []
-        self._resume = False
         return True
 
     def _write(self, *, force: bool, warn: Warn | None) -> None:
@@ -338,7 +263,6 @@ class RunControl:
                 self._progress_sink(self.latest)
             except Exception as exc:  # noqa: BLE001 - audited; the measurement goes on
                 self.write_failures += 1
-                self.progress_failures += 1
                 if warn is not None:
                     warn("progress.json write failed", exc)
 
@@ -347,7 +271,7 @@ class RunControl:
 
 
 class RunnerBusy(RuntimeError):
-    """This process already runs an asynchronous run (``job`` is the active one)."""
+    """This process already runs a run (``job`` is the active one)."""
 
     def __init__(self, job: RunJob) -> None:
         self.job = job
@@ -356,7 +280,7 @@ class RunnerBusy(RuntimeError):
 
 @dataclass(eq=False)
 class RunJob:
-    """One asynchronous run on its worker thread (see the module docstring)."""
+    """One run of this process: asynchronous on its worker thread, or synchronous while ``Runner.hold`` holds it."""
 
     run_id: str
     plan_id: str
@@ -399,10 +323,9 @@ class RunJob:
         return self.finished.wait(timeout_s)
 
     def request_stop(self, write: Callable[[], AbortRequest]) -> tuple[AbortRequest | None, bool]:
-        """This process's stop request for the run: written by ``write`` the first time (a failed write raises and is
-        tried again by the next call), then kept (``stop_request``). Returns the request and whether this call wrote
-        it; ``(None, False)`` once the run has ended (nothing is written then). The worker's end withdraws an
-        unhonoured request under the same lock, so a request written while the run ends never stays behind."""
+        """This process's stop request for the run, written by ``write`` once (a failed write raises; the next call
+        tries again): ``(request, written by this call)``, ``(None, False)`` once the run has ended. The run's end
+        withdraws an unhonoured request under the same lock, so none written meanwhile stays behind."""
         with self._stop_lock:
             if self.finished.is_set():
                 return None, False

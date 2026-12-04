@@ -1,32 +1,12 @@
-"""Run tools of the service facade: ``list_runs``, ``get_run``, ``analyze_run`` and ``annotate_run`` (blueprint 5.1,
-v2 2.9, 2.10).
+"""Run tools of the service facade: ``list_runs``, ``get_run``, ``analyze_run`` and ``annotate_run``.
 
-Running runs (v2 2.6) have a folder but no manifest yet: ``list_runs`` lists the run holding the instrument with
-``outcome: running`` (``status=running`` filters them); ``get_run`` shows its summary from its start record
-(``run.json``: the plan, tier and summary as approved), its ``progress.json`` (section ``progress``) and the rows
-acquired so far (``partial.csv``, section ``data``, labelled PARTIAL). A finished run without a run table (cancelled,
-interrupted) shows its ``partial.csv`` the same way. ``analyze_run`` and ``annotate_run`` wait for the manifest.
-
-Simulator and hardware runs share the data folder: every ``list_runs`` entry carries the run's own ``backend`` and
-``simulated`` (from its index line, else its run id), and ``get_run`` of a run without a readable manifest takes them
-from the run id. ``list_runs(status=...)`` accepts only the run outcomes (a typo is refused, naming them).
-
-``get_run`` degrades per section: a run file that cannot be read (a torn ``quality.json``, a table cut short, a
-manifest that does not validate) becomes one line in ``errors`` and the other sections are still shown.
-``analyze_run`` needs the run table the run archived: a run without one is refused naming its outcome, a table whose
-row count differs from the manifest's ``table_rows`` is refused (``load_run``), and a value derived from a run whose
-outcome is not ``completed``/``completed_with_flags`` (an ``aborted`` run archived by a later process, a ``failed``
-one) carries that outcome in the message and in every result's warnings.
-
-``list_runs`` first archives the runs whose process died after their transaction (``Executor.sweep_unfinalized``),
-so such a run is listed, ``aborted``. ``get_run`` of another folder without a manifest says what holds it and what
-will archive it, if anything (``RunningRuns.describe_unfinished``): an interrupted transaction (``safe_shutdown``
-recovers it), an ended run whose archive is pending (``list_runs`` archives it), a starting run, or a folder that
-nothing will archive.
-
-Responses stay at or below ``RESPONSE_TOKEN_BUDGET`` (2k) tokens: ``get_run`` downsamples data rows (at most
-``max_points``; at most ``NPZ_MAX_POINTS`` for runs archived as ``data.npz``) and trims audit lines, ``list_runs``
-trims entries, both measured with ``approx_tokens``.
+A running run has a folder but no manifest: ``list_runs`` lists it with ``outcome: running``; ``get_run`` shows it
+from ``run.json`` (plan, tier and summary as approved), ``progress.json`` and ``partial.csv`` (labelled PARTIAL), as
+for a finished run without a table. ``get_run`` of another folder without a manifest says what holds it
+(``RunningRuns.describe_unfinished``). ``get_run`` degrades per section: an unreadable file becomes one line in
+``errors``. ``analyze_run`` needs the archived run table (row count checked against ``table_rows``); a value derived
+from a run that did not complete carries that outcome. Responses stay within ``RESPONSE_TOKEN_BUDGET`` tokens
+(``get_run`` downsamples rows and trims audit lines, ``list_runs`` trims entries).
 """
 
 from __future__ import annotations
@@ -168,7 +148,6 @@ def list_runs(svc: B1500Service, bundle: ConfigBundle, *, recipe_id: str | None,
     if status and status not in RUN_STATUSES:
         raise InvalidInputError(f"status must be a run outcome: one of {', '.join(RUN_STATUSES)} (got {status!r})")
     start = parse_since(since) if since else None
-    swept = svc.executor.sweep_unfinalized(bundle, by="list_runs")
     entries = RunStore(bundle.paths.runs_dir).index()
     active = svc.executor.active_run(bundle)
     if active is not None and all(e.get("run_id") != active.run_id for e in entries):
@@ -191,14 +170,11 @@ def list_runs(svc: B1500Service, bundle: ConfigBundle, *, recipe_id: str | None,
     rows = [index_row(entry) for entry in matches[:limit]]
     backend = bundle.backend
 
-    archived = (f"; archived {', '.join(swept)} as aborted (its process ended before writing its archive)"
-                if swept else "")
-
     def build(count: int) -> RunList:
         shown = rows[:count]
         more = f"; showing the newest {len(shown)}" if len(shown) < len(matches) else ""
         return RunList(ok=True, status="ok", **svc._envelope(backend), runs=shown, total=len(matches),
-                       message=clip(f"{len(matches)} matching run(s){more}{archived}"),
+                       message=clip(f"{len(matches)} matching run(s){more}"),
                        next_steps=["get_run(run_id) for one run"] if shown else [])
 
     result = build(len(rows))
@@ -471,7 +447,7 @@ def require_finished(svc: B1500Service, bundle: ConfigBundle, run_id: str, actio
 
 def reference_run(svc: B1500Service, bundle: ConfigBundle, run_id: str) -> RunData:
     """The reference run of a two-run analysis (``options.reference_run``): a finished run with a measurement table
-    in this data root (blueprint v2 2.9)."""
+    in this data root."""
     folder = require_finished(svc, bundle, run_id, "compare against")
     if run_table_path(folder.path) is None:
         raise InvalidInputError(f"reference run {run_id} has no complete measurement table (outcome "

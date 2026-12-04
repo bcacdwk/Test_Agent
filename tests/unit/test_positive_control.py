@@ -1,10 +1,6 @@
-"""The ``LOP?`` positive control of a hardware transaction (blueprint v2 10.2 row 6.2; v1 ATV-1, ATV-23).
-
-Unit level: ``run_cleanup`` with a passed or failed control (a spy transport posing as hardware), and
-``Transaction.lop_positive_control`` on the simulator (no I/O: the simulator verifies its own state). The end-to-end
-hardware path (visa-loop: ``CN`` -> ``LOP?`` on -> ... -> ``CL`` -> ``LOP?`` off, and an instrument whose ``LOP?``
-never shows an output on) is in ``tests/visa_loop/test_recipes.py`` and ``tests/visa_loop/test_positive_control.py``.
-"""
+"""The ``LOP?`` positive control of a hardware transaction: ``run_cleanup`` with a passed or failed control (a
+spy transport posing as hardware) and ``Transaction.lop_positive_control`` on the simulator. End to end:
+``tests/visa_loop/test_recipes.py`` and ``tests/visa_loop/test_positive_control.py``."""
 
 from __future__ import annotations
 
@@ -53,10 +49,11 @@ def test_without_a_control_the_cleanup_is_unchanged() -> None:
     assert [s.detail for s in report.steps if s.step == "verify"] == ["all slots report 00"]
 
 
-def test_the_failure_names_the_slots_and_the_atv() -> None:
+def test_the_failure_names_the_slots_and_the_latch() -> None:
     error = PositiveControlFailed(FAILED)
     assert error.code == "cleanup_unverified" and error.control is FAILED
-    assert "slot(s) 4 read 00" in str(error) and "ATV-1" in str(error) and "fault latched" in str(error)
+    text = str(error)
+    assert "slot(s) 4 read 00" in text and "cannot prove that the outputs are off" in text and "fault latched" in text
 
 
 def test_the_simulator_needs_no_control_and_sends_nothing(tmp_path: Path) -> None:

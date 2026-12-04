@@ -1,4 +1,4 @@
-"""``RawCapture``: the raw-data tap of a transaction with a run (blueprint 2.4, 2.7; moved out of ``transaction.py``).
+"""``RawCapture``: the raw-data tap of a transaction with a run.
 
 Every ``read`` (measurement data; queries use ``query``) is stored with ``RunHandle.save_raw`` and audited as
 ``data_block`` before the driver parses it, so raw data survive parser errors and later failures.
@@ -20,8 +20,7 @@ Emit = Callable[..., None]
 
 
 class RawCapture:
-    """Transport wrapper under the transaction driver: every ``read`` (measurement data; queries use ``query``) is
-    stored with ``RunHandle.save_raw`` and audited as ``data_block`` before the driver parses it."""
+    """Transport wrapper under the transaction driver that saves every ``read`` before it is parsed."""
 
     def __init__(self, inner: Transport, run: RunHandle, emit: Emit) -> None:
         self.inner = inner

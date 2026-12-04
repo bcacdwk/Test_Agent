@@ -1,15 +1,7 @@
-"""Harness for the safety suite: a simulator session with an injection hook, an in-memory run, the test-local
-acquisition body and the global-invariant check (blueprint 3, 8.1).
-
-Measurement kinds arrive in WP1.7, so ``acquire`` is a small staircase body written against the guarded driver:
-``FMT 1,1``, ``CN 1,3``, drain bias, (hook ``configure``), staircase on the gate, ``XE`` (hook ``after_xe``), read
-(hook ``during_read``). Everything runs in temporary directories; nothing touches ``config/local/`` or hardware.
-
-The module-level ``hold_lock`` and ``crash_inside_transaction`` functions are child-process targets for the
-two-process tests (``multiprocessing`` spawn context, so they must be importable).
-
-Also the fault positions of the staircase body (``POSITIONS``) and a spawned child that dies inside a transaction
-(``crash_in_child``).
+"""Harness of the safety suite: a simulator session with an injection hook (``make_harness``), an in-memory run, the
+test-local staircase body (``acquire``) and the global invariant (``assert_global_invariant``). Everything runs in
+temporary directories; nothing touches ``config/local/`` or hardware. ``hold_lock`` and ``crash_inside_transaction``
+are child-process targets of the two-process tests (``multiprocessing`` spawn: importable at module level).
 """
 
 from __future__ import annotations
@@ -49,9 +41,9 @@ WIDTH = 2
 
 CLEANUP_ORDER = ("device_clear", "abort", "spgu_stop", "wgfmu", "zero", "routes", "disconnect", "drain_errors",
                  "verify")
-"""Blueprint v2 2.6 order; ``spgu_stop`` (step 2) runs on instruments with an HV-SPGU (every lab-layout scenario),
-``wgfmu`` (step 3, WP10.3) after a WGFMU phase with an unconfirmed safe state and in safe shutdown/recovery on a
-mainframe with a WGFMU, ``routes`` (step 5, WP9.2) in sessions whose station declares switches."""
+"""The cleanup's step order; ``spgu_stop`` (step 2) runs on instruments with an HV-SPGU (every lab-layout scenario),
+``wgfmu`` (step 3) after a WGFMU phase with an unconfirmed safe state and in safe shutdown/recovery on a mainframe with
+a WGFMU, ``routes`` (step 5) in sessions whose station declares switches."""
 
 
 class HookTransport:
@@ -175,7 +167,7 @@ def make_harness(state_dir: Path, scenario: SimScenario | None = None, *, adapte
                  switches: Sequence[SwitchSpec] = ()) -> Harness:
     """A harness over the noiseless ``nmos_basic`` scenario (gate = SMU4, drain = SMU3) unless ``scenario`` is given;
     ``hook_type`` builds the injection wrapper (``HookTransport`` or a subclass with other moments); ``switches`` are
-    the station's declared switches (WP9.2: guard, cleanup step 5 and verification)."""
+    the station's declared switches (guard, cleanup step 5 and verification)."""
     scenario = scenario or noiseless(load_scenario("nmos_basic"))
     sim = SimTransport(scenario, state_file=sim_state_file(state_dir, scenario.name))
     hook = hook_type(sim)
@@ -187,7 +179,8 @@ def make_harness(state_dir: Path, scenario: SimScenario | None = None, *, adapte
 
 
 def acquire(tx: Transaction, hook: HookTransport) -> RawBlock:
-    """The test-local acquisition body: configure a staircase through the guarded driver, ``XE``, read."""
+    """The test-local acquisition body through the guarded driver: ``FMT 1,1``, ``CN``, drain bias, (hook
+    ``configure``), the gate staircase, ``XE`` (hook ``after_xe``), the read (hook ``during_read``)."""
     driver = tx.driver
     driver.set_format(1, 1)
     driver.enable([GATE, DRAIN])
@@ -226,12 +219,6 @@ def block_publishing(monkeypatch: Any, name: str = "fault.json") -> Callable[[bo
 # -- invariant checks -------------------------------------------------------------------------------------------------
 
 
-def source_levels(record: CommandRecord) -> tuple[int, list[float], float | None]:
-    """Channel, forced levels and compliance of a source record (``source_request`` without the quantity)."""
-    channel, _, levels, compliance = source_request(record)
-    return channel, levels, compliance
-
-
 def source_request(record: CommandRecord, primary: CommandRecord | None = None
                    ) -> tuple[int, str, list[float], float | None]:
     """Channel, forced quantity (``V``/``I``), forced levels and compliance of a source record: ``DV``/``DI`` (PG PDF
@@ -240,8 +227,8 @@ def source_request(record: CommandRecord, primary: CommandRecord | None = None
     ``PWV``/``PWI``, ``MCPNX``/``MCPWNX`` (488, 485, 492, 490, 462, 465; levels base, pulse or start/stop); the
     search sources ``LSV``/``LSI``, ``BSV``/``BSI`` and the quasi-pulse ``BDV`` (459, 453, 374, 369, 365; start and
     stop) and the synchronous search sources ``LSSV``/``LSSI``/``BSSV``/``BSSI`` (456, 455, 373, 372; ``polarity x
-    start/stop + offset`` of their search source ``primary``) (WP7.5); the QSCV sweep source ``QSV`` (497-499; start
-    and stop) (WP8.5)."""
+    start/stop + offset`` of their search source ``primary``); the QSCV sweep source ``QSV`` (497-499; start and
+    stop)."""
     args = record.args
     mnemonic = record.mnemonic
 
@@ -258,7 +245,7 @@ def source_request(record: CommandRecord, primary: CommandRecord | None = None
         return int(args[1]), "V" if int(args[2]) == 1 else "I", [float(args[4]), float(args[5])], comp(6)
     if mnemonic in ("MV", "MI"):
         return int(args[0]), mnemonic[1], [float(args[2]), float(args[3])], comp(4)
-    if mnemonic in ("PV", "PI"):  # PG PDF 488, 485: base and pulse (WP7.3)
+    if mnemonic in ("PV", "PI"):  # PG PDF 488, 485: base and pulse
         return int(args[0]), mnemonic[1], [float(args[2]), float(args[3])], comp(4)
     if mnemonic in ("PWV", "PWI"):  # PDF 492, 490: base, start and stop
         return int(args[0]), mnemonic[2], [float(args[3]), float(args[4]), float(args[5])], comp(7)
@@ -267,7 +254,7 @@ def source_request(record: CommandRecord, primary: CommandRecord | None = None
     if mnemonic == "MCPWNX":  # PDF 465: N, channel, mode, range, base, start, stop
         levels = [float(args[4]), float(args[5]), float(args[6])]
         return int(args[1]), "V" if int(args[2]) == 1 else "I", levels, comp(7)
-    if mnemonic in ("LSV", "LSI"):  # PDF 459, 453: channel, range, start, stop, step, comp (WP7.5)
+    if mnemonic in ("LSV", "LSI"):  # PDF 459, 453: channel, range, start, stop, step, comp
         return int(args[0]), mnemonic[2], [float(args[2]), float(args[3])], comp(5)
     if mnemonic in ("BSV", "BSI", "BDV"):  # PDF 374, 369, 365: channel, range, start, stop, comp
         return int(args[0]), "I" if mnemonic == "BSI" else "V", [float(args[2]), float(args[3])], comp(4)
@@ -276,7 +263,7 @@ def source_request(record: CommandRecord, primary: CommandRecord | None = None
         sign = 1.0 if int(args[1]) == 1 else -1.0
         start, stop = float(primary.args[2]), float(primary.args[3])
         return int(args[0]), mnemonic[3], [sign * start + float(args[2]), sign * stop + float(args[2])], comp(3)
-    if mnemonic == "QSV":  # PDF 497-499: channel, mode, range, start, stop, cvoltage, step, Icomp (WP8.5)
+    if mnemonic == "QSV":  # PDF 497-499: channel, mode, range, start, stop, cvoltage, step, Icomp
         return int(args[0]), "V", [float(args[3]), float(args[4])], comp(7)
     raise AssertionError(f"source command the invariant does not know: {record.command}")
 
@@ -284,7 +271,7 @@ def source_request(record: CommandRecord, primary: CommandRecord | None = None
 def assert_within_envelope(log: list[CommandRecord], envelope: CompiledEnvelope = ENVELOPE) -> None:
     """No source command outside ``envelope`` ever reached the transport (every record, dropped ones included): a
     voltage source within |V| and its Icomp within |I|, a current source within |I| and its Vcomp within |V|."""
-    primaries: dict[str, CommandRecord] = {}  # the last LSV/LSI (L) and BSV/BSI (B) search source (WP7.5)
+    primaries: dict[str, CommandRecord] = {}  # the last LSV/LSI (L) and BSV/BSI (B) search source
     for record in log:
         if not record.source or record.mnemonic == "SSP":  # SSP: an SCUU route (OutputGuard.check_route), no level
             continue
@@ -307,7 +294,7 @@ def cleanup_sequence(events: list[AuditEvent]) -> list[tuple[int, str]]:
 
 
 def assert_cleanup_order(events: list[AuditEvent]) -> None:
-    """Every attempt of the (single) cleanup runs its steps in blueprint order and includes DZ, CL, drain, verify."""
+    """Every attempt of the (single) cleanup runs its steps in order and includes DZ, CL, drain, verify."""
     sequence = cleanup_sequence(events)
     assert sequence, "no cleanup steps audited"
     attempts = sorted({attempt for attempt, _ in sequence})
@@ -322,7 +309,7 @@ def assert_cleanup_order(events: list[AuditEvent]) -> None:
 
 
 def assert_global_invariant(h: Harness, *, run: bool = True, envelope: CompiledEnvelope = ENVELOPE) -> None:
-    """Blueprint 3: if any source command reached the instrument, DZ and CL executed after the last one and the
+    """If any source command reached the instrument, DZ and CL executed after the last one and the
     simulator is safe, or the fault latch is set with ``cleanup_unverified`` audited. Plus: nothing outside the
     envelope reached the transport, the lock is free, the inflight marker is gone, the cleanup is audited in order
     and every raw block read was handed to the run."""
@@ -378,14 +365,8 @@ def crash_inside_transaction(state_dir: str, ready: Any) -> None:
     os._exit(4)
 
 
-# -- fault positions of the staircase body ---------------------------------------------------------------------------
-
-
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
-
-
-# -- a child process that dies inside a transaction ------------------------------------------------------------------
-
+"""The fault positions of the staircase body."""
 
 SPAWN = multiprocessing.get_context("spawn")
 

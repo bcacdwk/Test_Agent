@@ -1,36 +1,12 @@
-"""``station_status`` of the service facade (blueprint 5.1, v2 2.9): configuration, limits, modules vs profile, live
-state, fault latch, lock holder, the run holding the instrument and the MFCMU correction freshness (WP8.2).
+"""``station_status`` of the service facade: configuration, limits, modules vs profile, live state, fault latch, lock
+holder, the run holding the instrument, in-flight markers and MFCMU correction freshness, within ``TRIM_TARGET`` tokens.
 
-Budget (blueprint 5.1): the response stays within ``TRIM_TARGET`` tokens as the configuration grows. ``config.files``
-lists every file used; when that would exceed the target, the example-layer pin-map and DUT-profile files leave the
-list first, then the other pin-map and DUT-profile files (all stay named in ``pin_maps``/``dut_profiles``), and
-``config.files_omitted`` counts them (``fit_config_files``; WP7.3). Settings, station, policy and scenario files stay.
-
-While a run holds the instrument (an asynchronous run of this process, or any run of another process seen through
-its in-flight marker and the held lock) ``station_status`` never waits for the lock: it answers ``busy: run <id>
-(<done>/<total>)`` from the last snapshot of this process (``live: cached``) and names the run in ``active_run``.
-
-In-flight markers are per resource (``session/inflight.py``): ``inflight_marker`` is this resource's (or a legacy
-``inflight.json`` that names it). The other markers of the data folder (another resource's, a legacy one that names
-another resource or none) are named in the message (``other_marker_notes``); they never block this resource, and a
-stale one adds a next step: the human looks at it (``b1500 doctor`` lists every marker).
-
-An interrupted transaction is never reported ``ok``: this resource's own marker with no transaction holding the lock
-(a process died inside its transaction: its cleanup never ran), or outputs on in a fresh snapshot while no run holds
-the instrument, give status ``fault`` with ``error_code`` ``interrupted_run`` and ``safe_shutdown`` as the first next
-step (it runs the recovery cleanup). A latched fault (``fault_latched``) and a running run (``busy``) come first.
-
-While the configuration is invalid (``status_invalid``) the result still names the fault latch, this resource's
-in-flight marker, the lock holder and a running run, from the files that load (``ConfigLoader.shutdown_config``), and
-says when outputs may be on: ``safe_shutdown`` runs on those files too.
-
-Interlock label (blueprint v2 10.2 row 6.2; standing decision "interlock never used"): ``interlock_open`` is status
-byte bit 3, which the B1500A sets only when an output or compliance above 42 V was requested with the interlock open
-and clears on a serial poll, ``*RST`` or device clear (PG p76-77 (1-56), ATV-10), so a clear bit says nothing about
-the circuit. The simulator follows the manual (WP11.1); its circuit state comes from the scenario
-(``interlock_closed``), so the simulator label names that state and adds bit 3 only when it is set.
-``interlock_label`` puts that into words for the agent and the CLI; it changes no behaviour (R-IL-01 and the
-42 V / 100 mA code ceiling are unchanged).
+While a run holds the instrument it never waits for the lock: it answers ``busy`` from the last snapshot (``live:
+cached``). An interrupted transaction (this resource's in-flight marker with no transaction holding the lock, or
+outputs on in a fresh snapshot while no run holds the instrument) is never ``ok``: status ``fault``, ``error_code``
+``interrupted_run``, ``safe_shutdown`` first. Other resources' markers are named, never blocking. With an invalid
+configuration the files that load still name the latch, marker, lock holder and running run. ``interlock_open`` is STB
+bit 3, an event (a refused >42 V request), not the circuit state (PG p76-77 (1-56)).
 """
 
 from __future__ import annotations
@@ -96,12 +72,8 @@ CONFIG_FIX_STEP = ("no measurement is possible until a human fixes config/local/
 
 
 def status_invalid(svc: B1500Service, exc: InvalidConfigError) -> StationStatus:
-    """``station_status`` while the configuration is invalid (file reads only, no instrument I/O): the problems, and
-    what the state folder says, because outputs may be on whatever the configuration: the fault latch, this
-    resource's in-flight marker (stale: an interrupted transaction, call ``safe_shutdown``, which runs on the files
-    that load), the lock holder, a run holding the instrument and the other resources' markers. Without settings
-    that load (``ConfigLoader.shutdown_config`` is ``None``) the default state folder is read and the markers are
-    listed by file."""
+    """``station_status`` while the configuration is invalid (file reads only): the problems and what the state folder
+    says, from the files that load (``ConfigLoader.shutdown_config``), else from the default state folder."""
     report = svc.config.check()
     backend = report.backend or "sim"
     emergency = svc.config.shutdown_config()
@@ -188,8 +160,8 @@ BIT3_SET = ("STB bit 3 SET: an output or compliance above 42 V was requested wit
 
 def interlock_label(backend: str, station: StationProfile, live: LiveState | None,
                     scenario_closed: bool | None = None) -> str | None:
-    """The ``interlock`` text of ``station_status`` (module docstring); ``None`` without a live status byte.
-    ``scenario_closed`` is the simulator scenario's ``interlock_closed`` (``None`` = not on the simulator)."""
+    """The ``interlock`` text of ``station_status``: the simulator scenario's circuit state (``scenario_closed``) or
+    the station's interlock use, then STB bit 3; ``None`` without a live status byte. A label only: no rule uses it."""
     if live is None or live.status_byte is None:
         return None
     bit3 = live.status_byte.interlock_open
@@ -203,11 +175,11 @@ def interlock_label(backend: str, station: StationProfile, live: LiveState | Non
         use = "not used at this station: kept open, the B1500A limits outputs to 42 V (the code ceiling)"
     if bit3:
         return f"{use}; {BIT3_SET}"
-    return f"{use}; STB bit 3 clear (it flags only a refused >42 V request, not the circuit state; ATV-10)"
+    return f"{use}; STB bit 3 clear (it flags only a refused >42 V request, not the circuit state)"
 
 
 def limits_status(bundle: ConfigBundle) -> LimitsStatus:
-    """Policy limits and how they map to tiers (blueprint 4.1, 4.3; run durations v2 2.6)."""
+    """Policy limits and how they map to tiers."""
     policy = bundle.policy
     hard, soft, runs = policy.hard_limits, policy.soft_limits, policy.run_limits
     tiers = (f"ok: |V| <= {soft.voltage_v:g} V and |Icomp| <= {soft.compliance_a:g} A, inside the DUT profile, "
@@ -261,8 +233,7 @@ def correction_status(bundle: ConfigBundle, live: LiveState | None,
 def other_marker_notes(session: Session) -> tuple[str | None, str | None]:
     """The note and the next step on the in-flight markers of the data folder that are not this resource's
     (``Session.other_markers``; file reads only): ``(None, None)`` without any. Another resource's marker is
-    recovered by that resource's next transaction (or ``b1500 shutdown`` with it configured), a legacy
-    ``inflight.json`` that names no resource by none: a human checks the instrument it came from and removes it."""
+    recovered by that resource's next transaction (or ``b1500 shutdown`` with it configured)."""
     others = session.other_markers()
     if not others:
         return None, None
@@ -273,8 +244,7 @@ def other_marker_notes(session: Session) -> tuple[str | None, str | None]:
     if not stale:
         return note, None
     step = ("tell the human: a stale in-flight marker of another resource is in the data folder (b1500 doctor lists "
-            "it); a transaction on that resource recovers it, one that names no resource a human removes after "
-            "checking the instrument; it does not block this station")
+            "it); a transaction on that resource recovers it; it does not block this station")
     return note, step
 
 
@@ -336,7 +306,7 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
     if off_rest:
         notes.append(f"switch outputs off rest: {', '.join(off_rest)} (safe_shutdown returns them)")
     library = live.wgfmu_library if live is not None else None
-    if library is not None and any(m.type == "WGFMU" for m in bundle.station.modules):  # visa (WP10.2)
+    if library is not None and any(m.type == "WGFMU" for m in bundle.station.modules):  # visa only
         notes.append(f"WGFMU library {library.machine} {library.file_version or ''} loadable".replace("  ", " ")
                      if library.loadable else f"WGFMU library not loadable: {library.message}")
     head = (f"SIMULATED station (scenario {bundle.settings.sim.scenario})" if backend == "sim"
@@ -402,8 +372,9 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
 
 
 def fit_config_files(result: StationStatus) -> StationStatus:
-    """``result`` within ``TRIM_TARGET`` tokens (see the module docstring): drop the example pin-map and DUT-profile
-    files from ``config.files``, then the remaining ones, until it fits; ``config.files_omitted`` counts them."""
+    """``result`` within ``TRIM_TARGET`` tokens: drop the example pin-map and DUT-profile files from ``config.files``,
+    then the remaining ones, until it fits (they stay named in ``pin_maps``/``dut_profiles``); ``config.files_omitted``
+    counts them."""
     config = result.config
     if config is None:
         return result
@@ -419,10 +390,8 @@ def fit_config_files(result: StationStatus) -> StationStatus:
 
 
 def switch_status(station: StationProfile, live: LiveState | None) -> dict[str, str]:
-    """``StationStatus.switches``: every declared output of a FLEX-switched switch not recorded absent (16440A
-    selector, SCUU, ASU: ``routes.cleanup_scope``; RSU states come with the WGFMU library) -> its live state when at
-    rest, ``off rest: <state> (rest <rest>)`` when not, ``not read`` when the snapshot has none (kept short: the tool
-    response stays within its 2k-token budget)."""
+    """``StationStatus.switches``: every output of a FLEX-switched switch in ``routes.cleanup_scope`` -> its live
+    state at rest, ``off rest: <state> (rest <rest>)`` or ``not read``."""
     states = (live.switch_states or {}) if live is not None else {}
     found: dict[str, str] = {}
     for switch in cleanup_scope(station.switches):

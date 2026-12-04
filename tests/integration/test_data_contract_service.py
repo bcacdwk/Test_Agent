@@ -1,6 +1,6 @@
-"""The v2 data contract through the executor and the service (blueprint v2 2.9, 2.10, 8.1 ``integration/`` "npz";
-WP5.7): a run above the CSV limit is archived as ``data.npz`` + ``preview.csv`` with the same values, ``get_run``
-returns at most 200 rows of an npz run whatever ``max_points`` asks, and ``analyze_run`` reads npz runs."""
+"""The data contract through the executor and the service: a run above the CSV limit is archived as ``data.npz`` +
+``preview.csv`` with the same values, ``get_run`` returns at most 200 rows of an npz run whatever ``max_points``
+asks, and ``analyze_run`` reads npz runs."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 
 from b1500_test_agent.analysis import dataset, load_run, read_table, validate_table, with_trust
 from b1500_test_agent.analysis.dataset import load_manifest
-from b1500_test_agent.archive import RunStore
+from b1500_test_agent.archive.store import RunStore
 from b1500_test_agent.service import NPZ_MAX_POINTS
 from b1500_test_agent.service import runs as service_module
 from tests.support.data_goldens import fixture_path
@@ -39,7 +39,7 @@ def test_a_run_above_the_csv_limit_is_archived_as_npz(world: World, monkeypatch:
     assert data.path is not None and not (data.path / "data.csv").exists()
     manifest = load_manifest(data.path)
     assert {"data.npz", "preview.csv", "quality.json"} <= set(manifest.files)
-    # same values as the v1 CSV archive of the same request (golden), and the preview holds every row
+    # same values as the CSV archive of the same request (golden), and the preview holds every row
     golden = read_table(fixture_path("mosfet.idvg"))
     pd.testing.assert_frame_equal(data.table, golden)
     pd.testing.assert_frame_equal(read_table(data.path / "preview.csv"), golden)

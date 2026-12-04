@@ -1,65 +1,13 @@
-"""``Executor``: validate → plan id → run, with the tier and summary checks of blueprint 2.6 and 4.3.
+"""``Executor``: validate → plan id → run, for one process.
 
-``Executor.plan(req)`` resolves, binds, compiles, evaluates the plan-phase rules and stores the frozen plan
-(``catalog/planner.py``). ``Executor.run(plan_id, confirmed_summary=..., dut_instance=..., client=...)`` follows the
-blueprint 2.6 docstring:
-
-1. load the plan (unknown, or content not hashing to its id → ``unknown_plan``; past its TTL → ``plan_expired``;
-   recipe, config hashes or backend changed → ``plan_stale``);
-2. (merged into 3 since WP11.2: a recipe whose kind has no code path on the backend is blocked by R-REC-01);
-3. re-run the plan-phase rules, never trusting the stored tier: ``blocked`` → ``blocked_by_rules``;
-   ``needs_confirmation`` without a summary → ``confirmation_required``; a summary that differs from the fresh
-   ``plan_summary`` → ``summary_mismatch`` (the fresh summary is returned). Steps 1-3 do ZERO transport I/O (they
-   read only plan, config, recipe and state files);
-4. the run's start record ``run.json`` (``RunStart``: the plan as checked in 3, the consent, the client, the DUT
-   instance, the configuration files) is written, then ``Session.transaction`` (fault-latch check, lock, bus open +
-   lock (``BusLocked`` -> refused, ``busy``, nothing sent), inflight marker, recovery, baseline drain), a live
-   snapshot and the ``pre_execute`` rules under the lock (``blocked`` → refuse; no source command is ever sent);
-   ``run.json`` gets the snapshot's identity, inventory and settings and the pre-execute report before the kind;
-5. ``kind.acquire`` through the guarded driver; every raw read lands in ``raw/block-NNN.txt`` before parsing; at the
-   end of the transaction, after its cleanup and still under the lock, the MFCMU correction store
-   (``catalog/corrections.py``: a record after a successful correction run, records the instrument lost discarded,
-   all cleared after a device clear) and the run's finalize record (``session/inflight.py``) before the marker goes;
-6. after the transaction: table (``data.csv`` or ``data.npz``), ``quality.json``, the recipe's default analyses
-   (``analysis/<method>-<n>.json``), then the manifest (written once, from ``run.json``) and the index line; then the
-   finalize record goes.
-
-``run`` never raises to adapters (except a ``KeyboardInterrupt``/``SystemExit``, re-raised after the run folder is
-finalized as ``aborted``); every outcome is a ``RunSummary``. The run folder is created right before the
-transaction so that the lock, the snapshot and the cleanup I/O are in the run's ``audit.jsonl``; when the
-transaction is refused before anything was recorded (instrument busy, fault latched), or anything fails before the
-transaction, the empty folder is removed. Every run that reached its transaction is archived: when step 6 itself
-raises or is interrupted (a second Ctrl-C included), ``_finish_failed`` (``catalog/running.py``) still writes the
-manifest (``aborted`` for an interrupt, else ``failed`` or ``cancelled``, with the cleanup report and the error), the
-index line and the final progress, and the interrupt is raised only afterwards. A stop requested while the run
-started (the CLI's Ctrl-C, ``safe_shutdown``) cancels it right before its kind, so nothing is sourced.
-
-Asynchronous runs (blueprint v2 2.6; ``plan.mode == "async"``, set by the planner above
-``policy.run_limits.max_sync_run_s``): steps 4-6 run on a non-daemon worker thread (``session.Runner``) and ``run``
-returns ``outcome: running`` with the run id and ``eta_s`` as soon as the transaction holds the instrument and the
-pre-execute rules passed (a refusal before that is returned as for a synchronous run). The run sends ``CM 0`` before the
-kind (R-CAL-02; the cleanup restores the state read by ``*LRN? 31``), records ``progress.json``/``partial.csv`` at the
-kind's checkpoints and stops at the next checkpoint when an abort is requested (``safe_shutdown`` from any process, the
-MCP server's shutdown hook, the CLI's Ctrl-C): outcome ``cancelled`` after the verified cleanup, the rows acquired so
-far in ``partial.csv``. An interrupt while ``run`` waits for the run to start (the CLI's Ctrl-C during the lock wait,
-recovery, snapshot and rules) first asks the run to stop (``RunningRuns._stop_starting``), so the non-daemon worker
-never runs the plan unattended; the CLI then follows it to its ``cancelled`` end. Every run, synchronous too, polls its
-own abort file at its checkpoints and once more right before its kind starts, and is held as this process's run while it
-runs (``Runner.local``): the MCP server's shutdown hook and ``safe_shutdown`` of the same process stop a synchronous run
-as they stop an asynchronous one. One run at a time per process (a second request is ``busy`` at once) and per
-instrument (the lock). A run whose process died is finalized as ``aborted`` by the transaction that recovers its
-in-flight marker (``Session.on_recovery``). Before the pre-execute rules the snapshot reads the settings that outlive a
-transaction (``*LRN?`` 30, 53, 54, 56, 57, 60; kept in the manifest), the auto-calibration state (``*LRN? 31``;
-R-CAL-01, R-CAL-02) and, for an MFCMU plan, its correction state (``CORRST?``, ``ADJ?``; R-CORR-01, WP8.2).
-
-Unfinalized runs: the process running a run holds the run's lock (``RunLock``, ``session/lock.py``) from before its
-transaction until the finalize record is gone. A process that dies after the cleanup (a hard kill while step 6 writes
-the table) leaves the record; the next run of any process, ``safe_shutdown`` and ``list_runs`` archive such a run as
-``aborted`` from its ``run.json`` (``RunningRuns.sweep_unfinalized``), so a run is never left without a manifest, and
-the consent it records is the one the human gave when it started, whatever the plan store says by then.
-
-Steps 1-3 are ``RunAdmission`` (``catalog/admission.py``), step 6 is ``RunFinishing`` (``catalog/finishing.py``) and
-the running runs are ``RunningRuns`` (``catalog/running.py``), the mixins of ``Executor``.
+``plan`` resolves, binds, compiles and rule-checks a request and stores the frozen plan (``catalog/planner.py``).
+``run``: the admission (``catalog/admission.py``, ZERO transport I/O) reloads the plan by id, re-runs the plan-phase
+rules (never the stored tier) and binds consent to the fresh summary; then ``run.json``, the transaction (snapshot and
+``pre_execute`` rules under the lock: ``blocked`` sources nothing), ``kind.acquire`` through the guarded driver and,
+after the cleanup, the archive (``catalog/finishing.py``). ``run`` never raises to adapters (an interrupt is re-raised
+once the run is archived as ``aborted``). An asynchronous plan runs on a worker thread with auto-calibration off
+(R-CAL-02) and returns ``outcome: running``. One run at a time per process and instrument; a run whose process died
+is archived by the transaction that recovers its marker.
 """
 
 from __future__ import annotations
@@ -74,7 +22,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from b1500_test_agent.archive.corrections import CorrectionStore, records_for
+from b1500_test_agent.archive.corrections import CorrectionStore
 from b1500_test_agent.archive.runfiles import PARTIAL_FILE, PROGRESS_FILE
 from b1500_test_agent.archive.store import RunFolder, RunStore
 from b1500_test_agent.catalog.admission import RunAdmission, _Checked, _flags, _Refusal
@@ -100,14 +48,12 @@ from b1500_test_agent.session import (
     InstrumentBusy,
     RunControl,
     RunJob,
-    RunLock,
     Runner,
     RunnerBusy,
     Session,
     Transaction,
     state_audit_sink,
 )
-from b1500_test_agent.session.inflight import remove_finalizing
 from b1500_test_agent.transport.audit import AuditSink
 from b1500_test_agent.transport.base import Bus, Transport
 from b1500_test_agent.transport.factory import make_bus
@@ -133,12 +79,9 @@ def _uses_wgfmu(plan: PlanRecord) -> bool:
 
 
 class Executor(RunAdmission, RunFinishing, RunningRuns):
-    """Plans and runs recipes for one process (blueprint 2.6). ``config`` is re-read on every call (digest cache).
-
-    ``registry`` defaults to ``recipes/`` of the configured repository and is reloaded when a recipe file changes;
-    ``bus_factory`` replaces ``make_bus`` (tests: the visa-loop resource manager); ``clock`` stamps plans and run
-    ids. ``runner`` holds this process's asynchronous run (one at a time).
-    """
+    """Plans and runs recipes for one process; ``config`` is re-read on every call (digest cache). ``registry``
+    defaults to the configured ``recipes/`` (reloaded when a file changes); ``bus_factory`` replaces ``make_bus``;
+    ``clock`` stamps plans and run ids; ``runner`` holds this process's one run."""
 
     def __init__(self, config: ConfigLoader, *, registry: RecipeRegistry | None = None, adapter: Adapter = "cli",
                  clock: Callable[[], datetime] | None = None, bus_factory: BusFactory | None = None,
@@ -219,15 +162,13 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         """A planner over the registry (``registry``, else the current one) with the server-written MFCMU correction
         store (R-CORR-01)."""
         return Planner(registry if registry is not None else self.registry(bundle), clock=self._clock,
-                       corrections=functools.partial(records_for, state_dir=bundle.paths.state_dir))
+                       corrections=CorrectionStore(bundle.paths.state_dir).records)
 
     def _engine(self, bundle: ConfigBundle) -> RulesEngine:
         return RulesEngine(bundle, clock=self._clock)
 
     def _fault_state(self, session: Session) -> tuple[Any, bool]:
-        """Latched fault (one for every resource of the state folder) and whether a stale in-flight marker of this
-        session's resource waits for recovery (R-FAULT-01; another resource's marker is that resource's; file reads
-        only, no I/O)."""
+        """The latched fault and whether this resource's stale in-flight marker waits for recovery (file reads only)."""
         marker = session.inflight()
         unrecovered = marker is not None and not session.lock.is_held()
         return session.fault_latch.get(), unrecovered
@@ -256,13 +197,9 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         PlanStore(bundle.paths.state_dir).save(plan)
         return plan
 
-    def load_plan(self, plan_id: str) -> PlanRecord:
-        """The stored plan, verified against its hash (``UnknownPlanError`` otherwise); rules not re-run."""
-        return PlanStore(self.config.get().paths.state_dir).load(plan_id)
-
     def revalidate(self, plan_id: str) -> PlanRecord:
-        """Steps 1 and 3 without a run: the stored plan with fresh plan-phase rules, tier and summary. Raises
-        ``PlanError`` (``unknown_plan``, ``plan_expired``, ``plan_stale``) or ``InvalidConfigError``."""
+        """The stored plan with fresh plan-phase rules, tier and summary, without a run. Raises ``PlanError``
+        (``unknown_plan``, ``plan_expired``, ``plan_stale``) or ``InvalidConfigError``."""
         bundle = self.config.get()
         registry = self.registry(bundle)
         plan, _, _ = self._load_checked(plan_id, bundle, registry)
@@ -272,13 +209,8 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
 
     def run(self, plan_id: str, *, confirmed_summary: str | None, dut_instance: str | None,
             client: ClientInfo) -> RunSummary:
-        """confirmed_summary: None from run_plan, the echoed argument from run_confirmed_plan.
-        1 load plan (unknown/hash ≠ plan_id → unknown_plan; expired → plan_expired; config hashes changed → plan_stale)
-        2-3 re-run plan-phase rules, never trusting the stored tier (R-REC-01: kind runnable on the backend): blocked →
-          blocked_by_rules; needs_confirmation without summary → confirmation_required; summary ≠ fresh plan_summary →
-          summary_mismatch (returns it). Steps 1–3: ZERO transport I/O  4 Session.transaction: pre_execute rules with
-          live state (block → refuse, zero source commands)  5 archive.create; kind.acquire  6 raw saved even on
-          failure; to_table; quality; analysis_defaults; archive.finalize. Never raises to adapters."""
+        """Run a stored plan; ``confirmed_summary`` is ``None`` from ``run_plan`` and the echoed summary from
+        ``run_confirmed_plan``. Never raises to adapters."""
         started = self._clock()
         try:
             bundle = self.config.get()
@@ -306,7 +238,6 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         busy = self.active_run(bundle, include_foreign=False)
         if busy is not None:
             return self._busy_summary(bundle, checked.plan.plan_id, busy)
-        self.sweep_unfinalized(bundle, by="the next run")  # runs whose process died before their archive
         try:
             return self._execute(checked, bundle, confirmed_summary=confirmed_summary, dut_instance=dut_instance,
                                  client=client, started=started)
@@ -345,8 +276,7 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
         quality = checked.recipe.quality
         control = RunControl(run_id=folder.run_id, mode=plan.mode, abort=watch,
                              progress_sink=folder.write_progress if asynchronous else None,
-                             partial_sink=lambda rows, resume=False: folder.append_partial(rows, quality,
-                                                                                         resume=resume),
+                             partial_sink=lambda rows: folder.append_partial(rows, quality),
                              estimate_s=plan.estimate.duration_s)
         try:
             start = self._run_start(checked, bundle, folder.run_id, confirmed_summary=confirmed_summary,
@@ -419,31 +349,9 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
             return None
 
     def _transact(self, run: _RunContext, *, on_started: Callable[[], None] | None) -> RunSummary:
-        """Steps 4-6 of one run on the calling (synchronous) or worker (asynchronous) thread; ``on_started`` is
-        called once the pre-execute rules passed (and, asynchronously, auto-calibration is off). The run's lock is
-        held throughout, and its finalize record removed once the run is archived (module docstring)."""
+        """The transaction, kind and archive of one run on the calling or worker thread; ``on_started`` is called once
+        the pre-execute rules passed (and, asynchronously, auto-calibration is off)."""
         state = _RunState()
-        claim = RunLock(run.bundle.paths.state_dir, run.folder.run_id)
-        try:
-            if not claim.try_acquire():  # a new run id: nothing else can hold its lock
-                raise RuntimeError(f"the lock of run {run.folder.run_id} is held elsewhere")
-        except BaseException:
-            with contextlib.suppress(OSError):
-                run.folder.discard()  # nothing was recorded or sent
-            raise
-        try:
-            return self._transact_held(run, state, on_started=on_started)
-        finally:
-            try:
-                if state.archived:  # manifest and index line exist: the run needs no sweep
-                    with contextlib.suppress(OSError):
-                        remove_finalizing(run.bundle.paths.state_dir, run.folder.run_id)
-            finally:
-                claim.release()
-
-    def _transact_held(self, run: _RunContext, state: _RunState, *,
-                       on_started: Callable[[], None] | None) -> RunSummary:
-        """``_transact`` with the run's lock held."""
         checked, bundle, session, folder = run.checked, run.bundle, run.session, run.folder
         plan, kind = checked.plan, checked.kind
 

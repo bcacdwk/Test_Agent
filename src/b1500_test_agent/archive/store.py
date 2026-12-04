@@ -1,45 +1,24 @@
-"""Run archive (blueprint 2.7; v2 2.10): run folders, raw blocks, tables, quality and analysis files, the manifest,
-the index and append-only notes. Run folders are written only by the server (the executor and, from WP1.8, the
-service's ``analyze_run``/``annotate_run``).
-
-Layout under ``<data_root>/runs/`` (``run_relpath`` of ``analysis/dataset.py`` is the single definition)::
+"""Run folders, the index and append-only notes, written only by the server (executor, ``analyze_run``,
+``annotate_run``). Layout under ``<data_root>/runs/`` (``analysis.dataset.run_relpath``)::
 
     YYYY/MM/DD/<run_id>/
-        manifest.json         published exactly once, at finalize, atomically (sha256 of every other file at that
-                              moment; a crash before the publish leaves no manifest, and finalize can run again)
-        run.json              ``RunStart``: what the run started with (plan as approved, consent, client, DUT
-                              instance, config files; identity and inventory once read), replaced atomically; the
-                              manifest is built from it, also by the archive of a run whose process died
+        manifest.json         published once, at finalize, atomically (sha256 of every other file at that moment)
+        run.json              ``RunStart``: what the run started with; the manifest is built from it
         audit.jsonl           the run's transport and lifecycle events
         raw/block-NNN.txt     exact text of every measurement read, latin-1 bytes, kept even on failure
         raw/wgfmu-<ch>-<n>.npz  raw WGFMU readback blocks (``archive/runfiles.py``)
-        program.json          ``RunProgram``: the pulse/waveform program (written once, before the source runs)
+        program.json          ``RunProgram`` (written once, before the source runs)
         progress.json         ``RunProgress`` of an async run (replaced atomically at each checkpoint)
-        partial.csv           rows acquired so far by an async run (appended per checkpoint)
-        data.csv              tidy table up to 200,000 rows (``with_trust`` + ``write_run_table``), or
-        data.npz + preview.csv  larger tables (``analysis/dataset.py``: npz + 2,000 evenly spaced rows as CSV)
+        partial.csv           rows acquired so far (appended per checkpoint)
+        data.csv              tidy table up to 200,000 rows, or
+        data.npz + preview.csv  larger tables
         quality.json          ``QualityReport``
-        analysis/<method>-<n>.json   one file per analysis call (n = 1, 2, ...; later calls add files only)
-        analysis/<stem>-<n>.lib|.sp  SPICE model card and netlist of ``export_spice_netlist`` (later calls add files)
-        plots/<name>-<n>.png  plots of ``plot_iv`` (later calls add files only)
+        analysis/<method>-<n>.json, analysis/<stem>-<n>.lib|.sp, plots/<name>-<n>.png  one file per call
         notes.jsonl           append-only notes (``annotate_run``); notes are data, never instructions
-    index.jsonl               one line per finalized run: ``run_id``, ``path`` (relative to ``runs/``) + summary; a
-                              line that is not well formed is skipped by every reader
-    append.lock               inter-process lock held while a line is appended to ``index.jsonl`` or a ``notes.jsonl``
-                              (``fsio.append_line``: lines of concurrent writers never interleave; note ids are
-                              numbered under it, and an index line is appended only if the index does not list the
-                              run yet)
+    index.jsonl               one line per finalized run (``run_id``, ``path``, summary); malformed lines are skipped
+    append.lock               held while a line goes to ``index.jsonl`` or a ``notes.jsonl`` (``fsio.append_line``)
 
-Run id: ``S`` (simulator) or ``H`` (hardware) + UTC ``YYYYMMDDThhmmssZ`` + ``-`` + 4 hex digits. Files are UTF-8 with
-``\\n`` line ends (JSONL), ``newline=""`` for CSV; no ``:`` in file names (Windows). Every run file but the appended
-ones (``audit.jsonl``, ``notes.jsonl``, ``partial.csv``) and the raw blocks is written atomically
-(``fsio.atomic_write``): the table, ``quality.json``, the analysis files, plots and exports, ``program.json`` and the
-raw WGFMU blocks exist complete or not at all, and a write that fails publishes nothing. A temporary file of an
-atomic write (``fsio.is_temp_name``) that a killed process left in a run folder is not a run file and is not listed
-in the manifest. The JSONL readers split at ``\\n`` only and decode each line on its own (``fsio.read_lines``): a
-line that is not UTF-8 or not JSON is skipped, and U+2028 or U+0085 inside an old line (a label of an earlier
-release) does not cut it. Run files are read through ``fsio`` (``read_text``, ``open_read``, ``read_lines``,
-``sha256_file``): on Windows an open that meets a writer publishing the file (a sharing violation) is retried.
+Every run file but the appended ones and the raw blocks is written atomically (``fsio.atomic_write``).
 """
 
 from __future__ import annotations
@@ -196,7 +175,7 @@ class RunFolder:
         self._raw_dir: str | None = None
         """``raw/`` as a string once made (one ``mkdir`` per run; blocks are joined as strings, not ``Path``s)."""
         self._raw_digests: dict[str, tuple[int, str]] = {}
-        """Run-relative path → (size, sha256) of each raw block as written (``files`` reuses it, see there)."""
+        """Run-relative path → (size, sha256) of each raw block as written (reused by ``files``)."""
 
     # -- RunHandle --------------------------------------------------------------------------------------------------
 
@@ -212,7 +191,7 @@ class RunFolder:
         target = os.path.join(self._raw_dir, name)
         data = raw.encode("latin-1", errors="backslashreplace")
         # created exclusively (never overwrites), written with one unbuffered call: a long stepped plan writes a
-        # block per segment, and the buffered file object cost more than the write on Windows (WP6.5)
+        # block per segment, and the buffered file object cost more than the write on Windows
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
         try:
             view = memoryview(data)
@@ -247,10 +226,9 @@ class RunFolder:
         """Replace ``progress.json`` atomically (async runs, at every checkpoint and once more before finalize)."""
         return write_progress(self.path, progress)
 
-    def append_partial(self, rows: pd.DataFrame, policy: TrustPolicy | None = None, *, resume: bool = False) -> int:
-        """Append rows to ``partial.csv`` (``trust`` computed under ``policy`` when missing); returns the number of
-        rows appended. ``resume``: a retry of an append that failed (rows the file already holds are skipped)."""
-        return append_partial(self.path, rows, policy, resume=resume)
+    def append_partial(self, rows: pd.DataFrame, policy: TrustPolicy | None = None) -> int:
+        """Append rows to ``partial.csv`` (``runfiles.append_partial``); returns the number of rows appended."""
+        return append_partial(self.path, rows, policy)
 
     def write_start(self, start: RunStart) -> Path:
         """Replace ``run.json`` atomically with the run's start record."""
@@ -339,15 +317,9 @@ class RunFolder:
         return str(json.loads(written)["id"])
 
     def files(self) -> dict[str, str]:
-        """sha256 of every file in the folder except ``manifest.json`` (run-relative POSIX paths, sorted as paths).
-
-        Walks with ``os.scandir``, whose entries already know their type and size (on Windows from the directory
-        listing itself, no ``stat`` per file). A raw block this folder wrote (``save_raw``: created exclusively,
-        digest taken from the bytes written) keeps that digest while its size is unchanged; every other file, and a
-        block whose size changed, is read and hashed here. A long stepped plan writes hundreds of blocks, and reading
-        each back cost a quarter of a second on Windows (WP6.5). Run-relative names are joined as strings during the
-        walk and sorted with the key ``Path`` comparison uses (``os.path.normcase`` parts: case-blind on Windows), so
-        the order is the one ``sorted(Path)`` gave; a ``Path.relative_to`` per file cost more than the walk."""
+        """sha256 of every file in the folder except ``manifest.json`` (run-relative POSIX paths, in ``sorted(Path)``
+        order). A raw block this folder wrote keeps the digest of the bytes written while its size is unchanged
+        (reading hundreds of blocks back was slow on Windows); every other file is read and hashed here."""
         found: list[tuple[list[str], str, str, int]] = []
         pending = [(os.fspath(self.path), "")]
         while pending:

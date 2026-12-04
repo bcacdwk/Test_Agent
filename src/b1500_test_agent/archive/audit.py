@@ -1,4 +1,4 @@
-"""Run audit log ``<run>/audit.jsonl`` (blueprint 2.7): the run's transport I/O and lifecycle events.
+"""Run audit log ``<run>/audit.jsonl``: the run's transport I/O and lifecycle events.
 
 The transaction routes every event of a run to the run's sink (``RunHandle.audit``); events of actions without a
 run go to the session's daily file ``<state_dir>/audit/YYYY-MM-DD.jsonl``. Line format: ``models/audit.py``.

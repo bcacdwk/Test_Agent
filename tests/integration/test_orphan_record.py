@@ -1,16 +1,6 @@
-"""The run start record ``run.json`` and the consent record of runs whose process died (review-v3 T16: R5-4, R12-5;
-``models/run.py`` ``RunStart``, ``catalog/{executor,finishing,running}.py``).
-
-Every run writes ``run.json`` before its transaction (the plan as the admission checked it: tier, summary, rules,
-plan id, label; the echoed consent and how it came; the client; the DUT instance and geometry; the configuration
-files) and completes it with the snapshot (identity, inventory, persistent settings) and the pre-execute report before
-the kind sources anything. The manifest is built from it, also when the run's process died: a validation of the same
-request after the kill rewrites the stored plan's tier and summary (they are outside its hash), and the archive must
-still say what the human approved (r6: before, the manifest said tier ``blocked`` with a summary nobody saw). A
-running run of another process is shown from it too.
-
-The killed run runs in a ``spawn`` child (as on Windows) that dies with ``os._exit``: no cleanup, no finalize.
-"""
+"""The run start record ``run.json`` (``models/run.py`` ``RunStart``) and the consent record of runs whose process
+died: the manifest, and a running run of another process, say what the human approved even after a later validation
+rewrote the stored plan's tier and summary. The killed run is a ``spawn`` child that dies with ``os._exit``."""
 
 from __future__ import annotations
 
@@ -67,7 +57,7 @@ def _confirm_then_die(pickled: str, report: str) -> None:
     os._exit(KILLED)
 
 
-def test_r6_a_killed_confirmed_run_keeps_the_consent_given_at_its_start(world: World) -> None:
+def test_a_killed_confirmed_run_keeps_the_consent_given_at_its_start(world: World) -> None:
     timed_world(world, timing="scaled(0.05)")
     pickled, report = world.root / "r6-world.pkl", world.root / "r6-run.txt"
     pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
@@ -135,7 +125,7 @@ def test_the_start_record_holds_what_the_run_started_with(world: World, monkeypa
 
 def test_a_running_run_is_shown_as_approved_whatever_the_plan_store_says(world: World,
                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
-    """R5-4's "same root": ``get_run`` and ``list_runs`` of a running run read its start record, not the plan store,
+    """``get_run`` and ``list_runs`` of a running run read its start record, not the plan store,
     whose tier and summary a later validation of the same request rewrites (here: rewritten by hand)."""
     timed_world(world)
     release = threading.Event()

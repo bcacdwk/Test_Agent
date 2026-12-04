@@ -1,38 +1,13 @@
-"""Archive files and readers (review-v3 T18, T19, T45, T46, T69, T75, T87; reports R12, R8, R9, R5; plan-v3 D30-32).
-
-What must hold:
-
-- **A failed table write publishes no table** (R12-1): ``data.csv``, ``preview.csv`` and ``data.npz`` are written to a
-  temporary file and then published, so ``OSError 28`` (a full disk) at 60 % of ``data.csv`` leaves no truncated table
-  for the finalize to hash; the manifest records the rows the run built (``table_rows``) and ``analyze_run`` refuses,
-  naming the outcome. A table whose row count differs from ``table_rows`` is refused too, and a value derived from a
-  run that did not complete (an ``aborted`` run archived by the sweep with its full table) names that outcome in the
-  message and in every result's warnings.
-- **One bad byte never blocks the station** (R12-3): the JSONL readers (index, notes, run audit, the bring-up evidence
-  reader) split at ``\\n`` only and decode each line on its own, skipping a line that is not UTF-8: a torn multi-byte
-  index line leaves the next ``run_plan`` and ``list_runs`` working.
-- **Labels are printable** (R12-4, R9-9): a new label with U+2028, a newline or U+202E is refused like a
-  ``dut_instance``; an index line of an earlier release whose label holds U+2028 still lists (``splitlines`` cut it);
-  a ``safe_shutdown`` reason is never refused but recorded with such characters escaped.
-- **``get_run`` degrades per section** (R12-6): a torn ``quality.json``, a cut table, an unreadable manifest, an
-  undecodable notes or audit line cost that section (an ``errors`` line), never the summary.
-- **``list_runs``** refuses a status typo naming the outcomes (R5-10) and every entry carries its run's own backend
-  (R12-8: simulator and hardware runs share the data folder).
-- **Shared line files are appended under a lock**: the daily audit sink appends through ``fsio.append_line`` (R8-7),
-  which closes a torn last line first, and the index duplicate check of ``ensure_indexed`` runs under the append lock.
-
-Every test here fails on the parent commit (``8c4a789``): by assertion, or at import for the new names.
-"""
+"""Archive files and readers: a failed table write publishes no table and ``analyze_run`` names a run's outcome; one
+bad byte never blocks the station; labels are printable; ``get_run`` degrades per section; ``list_runs`` refuses a
+status typo; shared line files are appended under a lock."""
 
 from __future__ import annotations
 
-import dataclasses
 import errno
 import io
 import json
-import multiprocessing
 import os
-import pickle
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -56,8 +31,6 @@ from tests.support.world import IDVG, World
 METHOD = "vth_linear_extrapolation"
 """The default analysis of ``mosfet.idvg``."""
 IDVG_ROWS = 101
-SPAWN = multiprocessing.get_context("spawn")
-KILLED = 9
 
 
 def folder_of(world: World, run_id: str) -> Path:
@@ -79,19 +52,19 @@ def completed_run(world: World, *, label: str | None = None, dut: str | None = N
 
 
 def rewrite_manifest(world: World, run_id: str, **changes: Any) -> None:
-    """Hand-edit the published manifest (a run of an earlier release, or damage), keeping its JSON layout."""
+    """Hand-edit the published manifest (an older run or damage), keeping its JSON layout."""
     path = folder_of(world, run_id) / MANIFEST_FILE
     data = json.loads(path.read_text(encoding="utf-8"))
     data.update(changes)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-# -- a full disk while the table is written (T18: R12-1) ---------------------------------------------------------------
+# -- a full disk while the table is written ----------------------------------------------------------------------------
 
 
 class _FullDisk:
     """A file object that fails like a full disk once ``limit`` bytes are written: the bytes up to the last line end
-    within the limit reach the file first (R12 cut the table at a line end), then ``OSError(ENOSPC)``."""
+    within the limit reach the file first, then ``OSError(ENOSPC)``."""
 
     def __init__(self, inner: Any, limit: int) -> None:
         self._inner = inner
@@ -163,7 +136,7 @@ def test_a_full_disk_at_60_percent_of_data_csv_publishes_no_table_and_analysis_r
     run_id = ran.run_id or ""
     assert ran.outcome == "failed" and "No space left on device" in ran.message, ran.message
     folder = folder_of(world, run_id)
-    assert not (folder / "data.csv").exists()  # before: 59 of 101 rows, hashed into the manifest
+    assert not (folder / "data.csv").exists()
     assert not [p.name for p in folder.iterdir() if is_temp_name(p.name)]
     manifest = manifest_of(world, run_id)
     assert manifest.outcome == "failed" and "data.csv" not in manifest.files
@@ -193,7 +166,7 @@ def test_a_table_whose_rows_differ_from_the_manifest_is_refused_and_flagged(worl
     rewrite_manifest(world, run_id, files=files)
 
     analysed = service.analyze_run(run_id, METHOD)
-    assert not analysed.ok and analysed.status == "refused", analysed.message  # before: ok from 59 rows
+    assert not analysed.ok and analysed.status == "refused", analysed.message
     assert f"holds 59 rows; its manifest records {IDVG_ROWS}" in analysed.message, analysed.message
     assert manifest_of(world, run_id).table_rows == IDVG_ROWS
     detail = service.get_run(run_id, include=["summary", "data"])
@@ -203,58 +176,47 @@ def test_a_table_whose_rows_differ_from_the_manifest_is_refused_and_flagged(worl
     assert "unreadable: data" in detail.message
 
 
-def _die_in_finalize(pickled: str, request: dict[str, Any], report: str) -> None:
-    """Child (spawn): run ``request`` and die as the run's manifest is about to be published (step 6 wrote the table,
-    quality and analyses): a hard kill in the last moment of a run."""
-    world = pickle.loads(Path(pickled).read_bytes())
+def test_a_value_from_a_run_that_did_not_complete_names_its_outcome(world: World,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run whose manifest publish failed once is archived ``failed`` with its full table; a value derived from it is
+    not refused but carries the outcome in the message, the result's warnings and the archived analysis file."""
+    original = RunFolder.finalize
+    failed: list[str] = []
 
-    def die(self: RunFolder, manifest: Any) -> Any:
-        Path(report).write_text(self.run_id, encoding="utf-8")
-        os._exit(KILLED)
+    def full_disk_once(self: RunFolder, manifest: Any) -> Any:
+        if not failed:
+            failed.append(self.run_id)
+            raise OSError(28, "No space left on device")
+        return original(self, manifest)
 
-    RunFolder.finalize = die  # type: ignore[method-assign]
-    service = world.service(adapter="mcp")
-    service.run_plan(service.validate_plan(**request).plan_id or "")
-    os._exit(3)
-
-
-def test_a_value_from_a_run_that_did_not_complete_names_its_outcome(world: World) -> None:
-    """A run killed after it wrote its full table is archived ``aborted`` by the sweep (no ``table_rows``: its process
-    died); a value derived from it is not refused but carries the outcome in the message, the result's warnings and
-    the archived analysis file."""
-    pickled, report = world.root / "kill-world.pkl", world.root / "kill-run.txt"
-    pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
-    child = SPAWN.Process(target=_die_in_finalize, args=(str(pickled), IDVG, str(report)))
-    child.start()
-    child.join(180)
-    assert child.exitcode == KILLED, child.exitcode
-    run_id = report.read_text(encoding="utf-8")
+    monkeypatch.setattr(RunFolder, "finalize", full_disk_once)
     service = world.service()
-    listed = service.list_runs()
-    assert run_id in [r.run_id for r in listed.runs], listed.message
+    result = service.run_plan(service.validate_plan(**IDVG).plan_id or "")
+    run_id = result.run_id or ""
+    assert result.outcome == "failed" and failed == [run_id], result.message
+    monkeypatch.undo()
     manifest = manifest_of(world, run_id)
-    assert manifest.outcome == "aborted" and "data.csv" in manifest.files
+    assert manifest.outcome == "failed" and "data.csv" in manifest.files
     assert len(load_run(run_id, data_root=world.data).table) == IDVG_ROWS
 
     analysed = service.analyze_run(run_id, METHOD)
     assert analysed.ok and analysed.results and analysed.results[0].value is not None, analysed.message
-    assert "CAUTION run outcome aborted" in analysed.message, analysed.message  # before: a plain value
-    assert manifest.table_rows is None  # archived by the sweep: its process died before it recorded the rows
-    assert all(any(w.startswith("run outcome aborted") for w in r.warnings) for r in analysed.results)
-    assert any("report the run's outcome aborted" in step for step in analysed.next_steps)
+    assert "CAUTION run outcome failed" in analysed.message, analysed.message
+    assert all(any(w.startswith("run outcome failed") for w in r.warnings) for r in analysed.results)
+    assert any("report the run's outcome failed" in step for step in analysed.next_steps)
     written = folder_of(world, run_id) / "analysis" / Path(analysed.artifact or "").name
     stored = json.loads(written.read_text(encoding="utf-8"))
     assert stored["source"] == "analyze_run"
-    assert any(w.startswith("run outcome aborted") for w in stored["results"][0]["warnings"])
+    assert any(w.startswith("run outcome failed") for w in stored["results"][0]["warnings"])
     quality = service.analyze_run(run_id, "quality_report")
     assert quality.ok and quality.quality is not None
-    assert any(w.startswith("run outcome aborted") for w in quality.quality.warnings)
+    assert any(w.startswith("run outcome failed") for w in quality.quality.warnings)
     clean = service.analyze_run(completed_run(world), METHOD)
     assert clean.ok and "CAUTION" not in clean.message
     assert not any(w.startswith("run outcome") for r in clean.results for w in r.warnings)
 
 
-# -- one bad byte (T19: R12-3) -----------------------------------------------------------------------------------------
+# -- one bad byte ------------------------------------------------------------------------------------------------------
 
 
 TORN_LINE = b'{"run_id":"S20261201T000000Z-0000","path":"2026/12/01/S20261201T000000Z-0000","label":"\xe6\x99'
@@ -270,7 +232,7 @@ def test_a_torn_multibyte_index_line_leaves_runs_and_listings_working(world: Wor
     index.write_bytes(good + TORN_LINE if where == "last" else TORN_LINE + b"\n\xff\xfe{}\n" + good)
     service = world.service()
     planned = service.validate_plan(**IDVG)
-    ran = service.run_plan(planned.plan_id or "")  # before: failed, UnicodeDecodeError (R-CAL-01 reads the index)
+    ran = service.run_plan(planned.plan_id or "")  # R-CAL-01 reads the index
     assert ran.ok and ran.outcome == "completed", ran.message
     listed = service.list_runs()
     assert listed.ok, listed.message
@@ -303,16 +265,16 @@ def test_undecodable_and_unicode_boundary_lines_in_run_files_are_read_line_by_li
     sink.emit(AuditEvent.now("checkpoint", "sim", run=run_id, data={"label": "after the bad line"}))
 
     events = read_audit(folder)
-    assert ANSWER in [e.resp for e in events if e.cmd == "*IDN?"]  # before: cut at U+0085 and U+2028, event lost
+    assert ANSWER in [e.resp for e in events if e.cmd == "*IDN?"]
     assert events[-1].ev == "checkpoint"
     assert ANSWER in [x.response for x in audit_facts(folder)[0] if x.command == "*IDN?"]
     detail = service.get_run(run_id, include=["summary", "audit", "notes"])
-    assert detail.ok and detail.errors == [], detail.message  # before: internal UnicodeDecodeError
+    assert detail.ok and detail.errors == [], detail.message
     assert [n.text for n in detail.notes or []] == ["first note", "after the torn note"]
     assert detail.audit and detail.audit[-1].detail == "label=after the bad line"
 
 
-# -- labels (T45: R12-4, R9-9) -----------------------------------------------------------------------------------------
+# -- labels ------------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("label", ["wafer A\u2028die 3", "die 7\nconfirmed via: human operator (signed)",
@@ -323,32 +285,6 @@ def test_a_label_that_is_not_printable_text_is_refused(world: World, label: str)
     assert not planned.ok and planned.status == "refused" and planned.error_code == "invalid_input", planned.message
     assert "label must be printable text" in planned.message
     assert planned.plan_id is None
-
-
-def test_an_index_line_of_an_earlier_release_with_u2028_in_its_label_still_lists(world: World) -> None:
-    """An earlier release accepted any label and wrote it raw (``ensure_ascii=False``): ``splitlines`` cut such a line
-    in two, so the run was missing from ``list_runs`` and ``latest()`` (R12-4)."""
-    run_id = completed_run(world, label="wafer A")
-    old = "wafer A\u2028die 3\u2029lot 7\x85end"
-    index = world.runs_dir / INDEX_FILE
-    entry = json.loads(index.read_text(encoding="utf-8"))
-    entry["label"] = old
-    index.write_text(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    request = manifest_of(world, run_id).plan.request.model_dump(mode="json")
-    plan = manifest_of(world, run_id).plan.model_dump(mode="json")
-    plan["request"] = {**request, "label": old}  # the label is not hashed into the plan
-    rewrite_manifest(world, run_id, plan=plan)
-    assert len(index.read_text(encoding="utf-8").splitlines()) == 4  # what the readers saw before
-
-    service = world.service()
-    listed = service.list_runs()
-    assert listed.total == 1 and listed.runs[0].run_id == run_id and listed.runs[0].label == old
-    latest = RunStore(world.runs_dir).latest("mosfet.idvg")
-    assert latest is not None and latest["run_id"] == run_id
-    detail = service.get_run(run_id)
-    assert detail.ok and detail.run is not None and detail.run.label == old
-    assert service.analyze_run(run_id, METHOD).ok and service.annotate_run(run_id, "old run, still read").ok
-    assert load_run(run_id, data_root=world.data).manifest.plan.request.label == old
 
 
 def test_a_shutdown_reason_is_recorded_printable_and_never_refused(world: World) -> None:
@@ -366,7 +302,7 @@ def test_a_shutdown_reason_is_recorded_printable_and_never_refused(world: World)
     assert intents and all(i == "safe_shutdown: operator stop\\u202eKO\\x07 now line" for i in intents), intents
 
 
-# -- get_run per section (T46: R12-6) ----------------------------------------------------------------------------------
+# -- get_run per section -----------------------------------------------------------------------------------------------
 
 
 def test_a_torn_quality_json_costs_only_its_section(world: World) -> None:
@@ -374,7 +310,7 @@ def test_a_torn_quality_json_costs_only_its_section(world: World) -> None:
     run_id = completed_run(world)
     quality = folder_of(world, run_id) / "quality.json"
     quality.write_bytes(quality.read_bytes()[: quality.stat().st_size // 2])
-    detail = service.get_run(run_id)  # summary + quality; before: internal ValidationError
+    detail = service.get_run(run_id)  # summary + quality
     assert detail.ok and detail.status == "ok" and detail.run is not None and detail.run.outcome == "completed"
     assert detail.quality is None and len(detail.errors) == 1, detail.errors
     assert detail.errors[0].startswith(f"quality: quality.json of {run_id} is unreadable")
@@ -386,9 +322,9 @@ def test_an_unreadable_manifest_and_a_torn_table_cost_only_their_sections(world:
     service = world.service()
     torn_table = completed_run(world)
     table = folder_of(world, torn_table) / "data.csv"
-    table.write_bytes(table.read_bytes()[:-7])  # a run of an earlier release whose table write was cut short
+    table.write_bytes(table.read_bytes()[:-7])  # a table write cut short
     detail = service.get_run(torn_table, include=["summary", "quality", "data"])
-    assert detail.ok and detail.run is not None and detail.quality is not None  # before: refused, summary lost
+    assert detail.ok and detail.run is not None and detail.quality is not None
     assert detail.data is None and [e.split(":", 1)[0] for e in detail.errors] == ["data"]
 
     torn_manifest = completed_run(world)
@@ -401,7 +337,7 @@ def test_an_unreadable_manifest_and_a_torn_table_cost_only_their_sections(world:
     assert "its manifest cannot be read" in detail.message
 
 
-# -- list_runs (T69: R5-10, T87: R12-8) --------------------------------------------------------------------------------
+# -- list_runs ---------------------------------------------------------------------------------------------------------
 
 
 def test_a_status_typo_is_refused_naming_the_outcomes(world: World) -> None:
@@ -430,14 +366,14 @@ def test_every_entry_carries_its_runs_own_backend(world: World) -> None:
     with index.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(hardware) + "\n" + json.dumps(older) + "\n")
     listed = {r.run_id: r.model_dump() for r in service.list_runs().runs}
-    assert listed[run_id].get("backend") == "sim" and listed[run_id].get("simulated") is True  # before: absent
+    assert listed[run_id].get("backend") == "sim" and listed[run_id].get("simulated") is True
     assert listed[run_id]["label"] == PRINTABLE
     assert listed[hardware["run_id"]]["backend"] == "visa" and listed[hardware["run_id"]]["simulated"] is False
     assert listed[older["run_id"]]["backend"] == "visa"  # no backend field: from the run id
     assert service.list_runs().backend == "sim"  # the envelope is the server's backend
 
 
-# -- shared line files (T75: R8-7; the WP30.26 handoff) ----------------------------------------------------------------
+# -- shared line files -------------------------------------------------------------------------------------------------
 
 
 def test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line(
@@ -473,7 +409,7 @@ def test_the_daily_audit_sink_appends_under_its_lock_and_closes_a_torn_line(
         sink.emit(AuditEvent.now("tool_call", "sim", data={"tool": "list_runs"}))
         held_open = sink._handle is not None
     lines = path.read_bytes().split(b"\n")
-    assert lines[-1] == b"" and len(lines) == 4, lines  # before: the first event was glued to the torn line
+    assert lines[-1] == b"" and len(lines) == 4, lines  # the torn line is closed first
     assert [AuditEvent.from_json_line(line.decode()).data for line in lines[1:3]] == [
         {"tool": "station_status"}, {"tool": "list_runs"}]
     assert not held_open

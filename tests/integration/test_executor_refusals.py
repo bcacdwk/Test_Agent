@@ -1,5 +1,5 @@
-"""Executor tier and plan checks (blueprint 2.6 steps 1-4, 3 global invariant, 4.3): every refusal before the
-transaction leaves the instrument untouched (no simulator command, no transport audit event, no run folder)."""
+"""Executor tier and plan checks: every refusal before the transaction leaves the instrument untouched (no
+simulator command, no transport audit event, no run folder)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def assert_refused(world: World, before: tuple[int, int, int, bool], result, *, 
 
 def test_recipes_not_runnable_on_the_backend_never_touch_the_instrument(world: World, tmp_path: Path,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
-    """R-REC-01 (WP11.2): a recipe whose kind no registry knows, and a registered kind without a code path on this
+    """R-REC-01: a recipe whose kind no registry knows, and a registered kind without a code path on this
     backend, are blocked at validation and refused at run time (with or without a summary) with zero I/O."""
     unknown = with_unrunnable_recipe(world, tmp_path)
     executor = world.executor()
@@ -131,7 +131,7 @@ def test_stored_tier_is_never_trusted(world: World) -> None:
     data["rules"] = {**data["rules"], "tier": "ok", "findings": [], "confirm_reasons": []}
     data["tier"] = "ok"
     path.write_text(json.dumps(data), encoding="utf-8")
-    assert executor.load_plan(record.plan_id).tier == "ok"  # the edit does not touch the hash
+    assert world.stored_plan(record.plan_id).tier == "ok"  # the edit does not touch the hash
     before = world.io_marker()
     assert_refused(world, before, run(executor, record.plan_id), status="needs_confirmation",
                    code="confirmation_required", outcome="confirmation_required")

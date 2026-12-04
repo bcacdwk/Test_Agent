@@ -1,1 +1,0 @@
-{"run_id":"S20261202T041634Z-6ac0","path":"2026/12/02/S20261202T041634Z-6ac0","recipe_id":"mosfet.idvg","recipe_version":1,"plan_id":"P-DS3S74G4ED","backend":"sim","outcome":"completed","tier":"ok","quality_verdict":"ok","dut_instance":"W1-D02","label":"fixture v2.1 die 3","started_at":"2026-12-02T04:16:33.795789+00:00","finished_at":"2026-12-02T04:16:34.055755+00:00"}

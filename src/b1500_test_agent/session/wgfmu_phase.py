@@ -1,47 +1,13 @@
-"""The WGFMU phase of a transaction and cleanup step 3 (blueprint v2 0 #7, 2.6; WP10.3).
+"""The WGFMU phase of a transaction and the cleanup's ``wgfmu`` step.
 
-The WGFMU instrument library opens its own VISA session to the B1500A, which cannot work while the transaction's FLEX
-link holds the exclusive lock (ATV-14; the simulated library refuses online calls then, as the lab's VISA would).
-``WgfmuLink`` is the WGFMU side of one transaction: the library (``Bus.wgfmu``), whether its session is open, how
-the FLEX link was released for it and whether the WGFMU safe state is confirmed.
-
-**Phase** (``Transaction.wgfmu_phase()`` -> ``WgfmuPhase``): ``with tx.wgfmu_phase() as wg:`` releases the FLEX link
-(``unlock``; with ``settings.wgfmu.flex_during_phase: close`` the link is closed instead, the ATV-14 fallback, unless
-the kind asks ``flex_io=True`` because it sends FLEX commands inside the phase: then it stays open without the lock,
-recorded as ``flex: unlocked (flex_io)``), opens the library session (``open_session(resource)``), ``initialize``\\ s
-every WGFMU channel and yields the guarded ``WgfmuDriver``. FLEX commands inside the phase stay allowed (SMU bias, WG
-Ex. 10) while the link is open. The exit ALWAYS runs step 3 below (body success, exception, interrupt): the safe
-state, the session closed, the FLEX link locked again. A failed step 3 raises ``WgfmuSafeStateFailed`` (or the
-interrupt it caught) when the body succeeded; the body's own exception is never replaced. The whole phase is
-audited in the transaction's sink (library calls ``wgfmu_call``, checkpoints ``wgfmu_phase`` and
-``wgfmu_phase_end``).
-
-**Step 3** (``WgfmuLink.safe_state_step``): ``abort`` -> ``initialize`` -> ``disconnect`` each connected channel
-(``WgfmuDriver.safe_state``) -> ``close_session`` -> relock (or reopen and lock) the FLEX link. Every part runs
-whatever failed before it. The transaction cleanup (``run_cleanup``, between the SPGU stop and ``DZ``) runs it again
-when a phase left the safe state unconfirmed (``pending``: a failed disconnect, close or relock), opening a new
-library session with the FLEX link released as ``flex_during_phase`` says (lock released, or the link closed and
-reopened afterwards) and disconnecting every channel the library lists; and in ``safe_shutdown`` and the in-flight
-recovery, on a mainframe with a WGFMU, whenever the library is available (on visa: the DLL probe says loadable), since
-a crashed or foreign session may have left a channel connected.
-
-Verification (step 8): the FLEX link must be locked again; on hardware step 3 must also have succeeded completely
-(every channel disconnected, the session closed): the library cannot read the RSU relays back, so its acceptance of
-every call is the evidence. On the simulator the simulated state is checked as well (connected or running channels,
-an open session). The RSU states the library accepted go into ``LiveState.switch_states`` (the pre-execute read,
-``read_live``) and ``CleanupReport.switches_after``.
-
-**Pre-execute read** (``read_live``, used by ``Transaction.snapshot(wgfmu=True)``): FLEX link released as
-``flex_during_phase`` says (lock released, or the link closed) -> ``open_session`` -> ``channel_ids`` ->
-``disconnect`` the channel of every declared RSU (its rest path; the library has no query of the relay, so a
-disconnect it accepts is the reading: a stuck relay or a missing RSU, firmware 3001, leaves the output unread and
-R-ROUTE-01 blocks) -> ``close_session`` -> relock (or reopen and lock). A relock refused by another client propagates
-(``BusLocked``; the cleanup's step 3 tries again).
-
-Hardware facts, TODO(verify)[L8.P4, L8.A7, L8.A10]: releasing the exclusive lock is enough for the library's session
-and the relock is clean (ATV-14; else switch ``flex_during_phase`` to ``close``); ``initialize`` resets the WGFMU only
-and leaves an SMU bias alone (ATV-17; the simulator models it so; the phase initializes at its entry, before the kind
-applies any bias inside the phase); a ``disconnect`` the library accepts means the RSU relay opened.
+The library opens its own VISA session, which cannot work while the FLEX link holds its exclusive lock. A phase
+releases the FLEX lock (or closes the link with ``flex_during_phase: close`` unless ``flex_io``), opens and initializes
+the library session and yields the guarded ``WgfmuDriver``; its exit ALWAYS runs the safe-state step (``abort`` ->
+``initialize`` -> disconnect -> close -> relock, each part whatever failed before) and never replaces the body's
+exception. The cleanup runs the step again when a phase left it unconfirmed, and in safe shutdown and recovery
+whenever a WGFMU and the library are there. The library cannot read the RSU relays back: its acceptance is the
+evidence. TODO(verify)[L8.P4, L8.A7, L8.A10]: the released lock suffices (else ``close``) and the relock is clean;
+``initialize`` leaves an SMU bias alone; an accepted ``disconnect`` means the RSU relay opened.
 """
 
 from __future__ import annotations
@@ -70,7 +36,7 @@ if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
 FlexRelease = Literal["unlock", "close"]
-"""How the FLEX link makes room for the library session: exclusive lock released, or link closed (ATV-14 fallback)."""
+"""How the FLEX link makes room for the library session: exclusive lock released, or link closed."""
 
 WGFMU_MODULE_TYPE = "WGFMU"
 _DETAIL_LIMIT = 500
@@ -85,8 +51,8 @@ def wgfmu_installed(inventory: ModuleInventory | None) -> bool | None:
 
 @dataclass(frozen=True)
 class StepOutcome:
-    """One run of step 3: ``ok`` = every part succeeded; ``detail`` for the audit; ``deferred`` = an interrupt caught
-    meanwhile (re-raised by the caller once its cleanup is complete)."""
+    """One run of the safe-state step: ``ok`` = every part succeeded; ``deferred`` = an interrupt caught meanwhile
+    (re-raised by the caller once its cleanup is complete)."""
 
     ok: bool
     detail: str
@@ -102,7 +68,7 @@ class LiveRead:
 
 
 class WgfmuLink:
-    """The WGFMU side of one transaction (module docstring). Created lazily by the transaction."""
+    """The WGFMU side of one transaction (library, session, FLEX release, safe-state confirmation); made lazily."""
 
     def __init__(self, tx: Transaction) -> None:
         self._tx = tx
@@ -112,7 +78,7 @@ class WgfmuLink:
         self.session_open = False
         self.released: FlexRelease | None = None
         self.pending = False
-        """A phase ran and its safe state is not confirmed yet (cleanup step 3 must run)."""
+        """A phase ran and its safe state is not confirmed yet (the cleanup's ``wgfmu`` step must run)."""
         self.active = False
         self.driver: WgfmuDriver | None = None
         self.last: StepOutcome | None = None
@@ -147,8 +113,7 @@ class WgfmuLink:
 
     @property
     def how(self) -> FlexRelease:
-        """How the FLEX link makes room for the library outside a ``flex_io`` phase (``settings.wgfmu.
-        flex_during_phase``): the phase, the pre-execute read and step 3 all follow it."""
+        """How the FLEX link makes room for the library outside a ``flex_io`` phase (``wgfmu.flex_during_phase``)."""
         return self._tx._session.settings.wgfmu.flex_during_phase
 
     def release_flex(self, how: FlexRelease) -> None:
@@ -163,10 +128,9 @@ class WgfmuLink:
         self.released = how
 
     def restore_flex(self) -> None:
-        """Lock the FLEX link again (reopen and lock it after ``close``); raises ``BusLocked`` when another client took
-        the bus meanwhile (the link then stays released and the cleanup tries again). Before a reopen the simulator
-        saves its state: its link loads the state file when it opens, and a real instrument keeps what the library
-        did while no FLEX link was open."""
+        """Lock the FLEX link again (reopen and lock it after ``close``); ``BusLocked`` when another client took the bus
+        meanwhile (the link stays released; the cleanup tries again). Before a reopen the simulator saves its state:
+        its link loads the state file on open, as a real instrument keeps what the library did."""
         how = self.released
         if how is None:
             return
@@ -190,12 +154,11 @@ class WgfmuLink:
         """The RSU states the library accepted in this transaction (``WgfmuDriver.rsu_states``)."""
         return {} if self.driver is None else self.driver.rsu_states()
 
-    # -- step 3 --------------------------------------------------------------------------------------------------------
+    # -- safe-state step -----------------------------------------------------------------------------------------------
 
     def needed(self, inventory: ModuleInventory | None, *, all_channels: bool) -> bool:
-        """Whether cleanup step 3 runs: a phase left something open or unconfirmed, or (``all_channels``: shutdown,
-        recovery) the mainframe has a WGFMU and the library is available. ``inventory`` is the cleanup driver's
-        ``UNT?`` reading, else the session's last snapshot; an unknown inventory counts as a WGFMU."""
+        """Whether the cleanup's ``wgfmu`` step runs: a phase left something open or unconfirmed, or (``all_channels``:
+        shutdown, recovery) the mainframe has a WGFMU (unknown inventory: assumed) and the library is available."""
         if self.pending or self.session_open or self.released is not None:
             return True
         if not all_channels:
@@ -206,9 +169,9 @@ class WgfmuLink:
         return wgfmu_installed(inventory) is not False and self.available
 
     def safe_state_step(self, *, all_channels: bool) -> StepOutcome:
-        """Step 3 (module docstring). ``all_channels``: open a session if none is open and disconnect every channel
-        the library lists (cleanup); else only what this transaction's phase connected (phase exit). Never raises;
-        sets ``pending`` from the result."""
+        """``abort`` -> ``initialize`` -> disconnect -> ``close_session`` -> relock, each part whatever failed before.
+        ``all_channels`` (cleanup): open a session if none is open and disconnect every channel the library lists;
+        else only what this phase connected. Never raises; sets ``pending`` from the result."""
         parts: list[str] = []
         failures: list[str] = []
         deferred: list[BaseException] = []
@@ -260,15 +223,14 @@ class WgfmuLink:
         return outcome
 
     def cleanup_step(self) -> tuple[bool, str]:
-        """``run_cleanup``'s step 3 (``all_channels``): ``(ok, detail)``; an interrupt it caught is re-raised so that
-        the cleanup defers it like one inside any other step."""
+        """The cleanup's ``wgfmu`` step: ``(ok, detail)``; a caught interrupt is re-raised for the cleanup to defer."""
         outcome = self.safe_state_step(all_channels=True)
         if outcome.deferred is not None:
             raise outcome.deferred
         return outcome.ok, outcome.detail
 
     def verification(self, *, sim: bool) -> tuple[bool, str]:
-        """The WGFMU part of step 8 after step 3 ran: the FLEX link locked again and (hardware) step 3 complete."""
+        """The WGFMU part of the cleanup's verification: FLEX relocked and (hardware) the safe-state step complete."""
         if self.released is not None:
             return False, "the FLEX link is not locked again after the WGFMU session"
         rsu = self.rsu_states()
@@ -284,8 +246,9 @@ class WgfmuLink:
     # -- pre-execute read ----------------------------------------------------------------------------------------------
 
     def read_live(self) -> LiveRead:
-        """The pre-execute read (module docstring); ``channels`` is ``None`` (audited checkpoint
-        ``wgfmu_channels_unread``) without an available library or when the library fails."""
+        """The pre-execute read with the FLEX link released: the channel ids and every declared RSU's rest path (a
+        ``disconnect`` the library accepts; a refused one leaves it unread and R-ROUTE-01 blocks), then the relock
+        (``BusLocked`` propagates). ``channels`` is ``None`` (audited) without an available library or on its error."""
         tx = self._tx
         probe = tx._session.wgfmu_library()
         if self.api is None or (probe is not None and not probe.loadable):
@@ -323,7 +286,8 @@ class WgfmuLink:
 
 
 class WgfmuPhase:
-    """``with tx.wgfmu_phase() as wg:`` (module docstring). Single use."""
+    """``with tx.wgfmu_phase() as wg:``, single use; after a successful body a failed exit step raises
+    ``WgfmuSafeStateFailed`` (or the interrupt it caught)."""
 
     def __init__(self, link: WgfmuLink, guard: OutputGuard | None, *, how: FlexRelease, flex_io: bool) -> None:
         self.link = link

@@ -1,19 +1,6 @@
-"""Stored runs of earlier releases stay readable (review-v3 T104, R12-11): a run archived by every release so far is
-listed, shown, loaded, analysed and annotated by this code.
-
-Fixtures ``tests/fixtures/runs/<release>/runs/``: one simulator run of ``mosfet.idvg`` (pin map ``mosfet-4t``, DUT
-``nmos-generic``) archived by that release's own code through its CLI (``b1500 plan`` then ``b1500 run``, temporary
-configuration and data folders), with its ``index.jsonl``:
-
-- ``v1``: tag ``plan-v1``, label ``fixture v1``, DUT instance ``W1-D01``;
-- ``v2.1``: commit ``8e0992d``, label ``fixture v2.1`` U+2028 ``die 3`` (v2.1 accepted any label and wrote it raw,
-  so ``str.splitlines`` cut its index line in two), DUT instance ``W1-D02``;
-- ``v3``: WP30.27, label ``fixture v3``, DUT instance ``W1-D03``: the first with ``run.json`` and ``table_rows``.
-
-Anonymised after the run: the host name in the lock events of ``audit.jsonl`` is ``lab-pc`` and the data path in the
-R-CAL-01 finding is ``data/runs/index.jsonl``; the manifests' file digests follow those two edits (the test checks
-them). Each later release adds its own folder; a release that cannot read one of these runs breaks this test.
-"""
+"""The stored-run format pin: ``tests/fixtures/runs/v3/runs/`` holds one simulator ``mosfet.idvg`` run (label
+``fixture v3``, DUT instance ``W1-D03``, host and data path anonymised) that this code must list, show, load, analyse
+and annotate."""
 
 from __future__ import annotations
 
@@ -38,8 +25,7 @@ METHOD = "vth_linear_extrapolation"
 
 
 def index_entry(release: str) -> dict[str, Any]:
-    """The one line of the release's ``index.jsonl`` as that release wrote it (split at ``\\n``: a label may hold
-    U+2028)."""
+    """The one line of the release's ``index.jsonl``."""
     lines = (FIXTURES / release / "runs" / INDEX_FILE).read_bytes().split(b"\n")
     assert lines[-1] == b"" and len(lines) == 2, lines
     entry = json.loads(lines[0])
@@ -90,7 +76,7 @@ def test_a_stored_run_lists_shows_loads_analyses_and_annotates(world: World, rel
     assert detail.data is not None and detail.data.rows_total == ROWS and detail.audit
 
     data = load_run(run_id, data_root=world.data)
-    assert len(data.table) == ROWS and data.manifest.table_rows in (None, ROWS)
+    assert len(data.table) == ROWS and data.manifest.table_rows == ROWS
     assert {"step", "trust", "gate_V", "drain_I", "drain_I_status"} <= set(data.table.columns)
 
     analysed = service.analyze_run(run_id, METHOD)

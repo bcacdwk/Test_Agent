@@ -1,6 +1,5 @@
-"""Run archive (blueprint 2.7): run ids, folder layout, raw blocks, manifest written once with file digests, index
-lines, analysis numbering, append-only notes, discarding empty folders, software version without git (and read once
-per process for the manifests)."""
+"""Run archive: run ids, folder layout, raw blocks, manifest written once with file digests, index lines, analysis
+numbering, append-only notes, discarding empty folders, software version without git (read once per process)."""
 
 from __future__ import annotations
 
@@ -16,15 +15,15 @@ import pytest
 
 from b1500_test_agent import __version__
 from b1500_test_agent.analysis import load_run
-from b1500_test_agent.archive import (
+from b1500_test_agent.archive import store as store_module
+from b1500_test_agent.archive.audit import read_audit
+from b1500_test_agent.archive.store import (
     RunStore,
     analysis_payload,
     new_run_id,
     process_software_version,
-    read_audit,
     software_version,
 )
-from b1500_test_agent.archive import store as store_module
 from b1500_test_agent.models.analysis import QualityReport
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.run import RunManifest
@@ -74,8 +73,8 @@ def test_folder_layout_raw_and_finalize(tmp_path: Path) -> None:
 
 
 def test_raw_blocks_keep_their_written_digest_and_changed_ones_are_hashed_again(tmp_path: Path) -> None:
-    """``files`` reuses the digest ``save_raw`` took from the bytes it wrote (no read-back of hundreds of blocks,
-    WP6.5) but hashes a block from disk again once its size differs, and never overwrites a block."""
+    """``files`` reuses the digest ``save_raw`` took from the bytes it wrote (no read-back) but hashes a block from
+    disk again once its size differs, and never overwrites a block."""
     folder = RunStore(tmp_path / "runs").create("sim", now=STAMP)
     for index in range(3):
         folder.save_raw(f"NAI+{index}.00000E-09\r\n")

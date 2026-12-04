@@ -1,21 +1,11 @@
-"""Live WGFMU facts for snapshots, the pre-execute rules and the read-only probe (blueprint v2 2.4, 2.8 R-WG-01, 7.1
-``doctor --probe --wgfmu-session``; WP10.2).
+"""Live WGFMU facts for snapshots, the pre-execute rules (R-WG-01) and the read-only probe.
 
-- ``library_probe(bus.wgfmu)``: the DLL probe of the bus's library binding (``WgfmuDll.probe``: a file read, cached,
-  never a load), ``None`` for the simulated library. It fills ``LiveState.wgfmu_library`` on visa.
-- ``read_channels(wgfmu, resource, then=)``: ``open_session`` -> ``channel_ids`` (-> ``then``) -> ``close_session``,
-  the close always attempted. It fills ``LiveState.wgfmu_channels`` (and, through ``then``, the RSU states; WP10.3)
-  in a transaction's pre-execute snapshot of a plan with WGFMU roles (``session/wgfmu_phase.py``).
-- ``check_session(wgfmu, resource)``: ``open_session`` -> ``channel_ids`` -> ``status`` -> ``close_session`` for the
-  probe's ``--wgfmu-session`` line; never raises a ``WgfmuError``.
-- ``bound(wgfmu, sink, ...)``: library calls in the block go to ``sink`` stamped with the run, transaction and intent
-  (as ``AuditingTransport.bind`` does for the FLEX link).
-
-All of them only read (ATV-16: opening a library session, reading the channel ids and the status changes no output;
-TODO(verify)[L0.A2, L8.A1]). The library needs the B1500A without the FLEX link's exclusive VISA lock: callers
-release it first (``Transaction.snapshot``: the lock, or the whole link with ``wgfmu.flex_during_phase: close``) or
-close the FLEX link (``Session.wgfmu_session``); the simulator refuses online calls while the lock is held, as the
-lab's VISA would (ATV-14).
+``library_probe`` (the DLL probe: a file read, never a load; ``None`` for the simulated library), ``read_channels``
+(``open_session`` -> ``channel_ids`` -> ``close_session``, the close always attempted), ``check_session`` (adds
+``status``; never raises a ``WgfmuError``) and ``bound`` (audits the library calls of a block). All of them only read:
+opening a library session and reading the channel ids and the status change no output, TODO(verify)[L0.A2, L8.A1].
+The library needs the B1500A without the FLEX link's exclusive VISA lock: callers release it or close the FLEX link
+first; the simulator refuses online calls while the lock is held, as the lab's VISA would.
 """
 
 from __future__ import annotations
@@ -89,8 +79,8 @@ class SessionCheck:
 
 
 def check_session(wgfmu: WgfmuApi, resource: str) -> SessionCheck:
-    """``open_session`` -> ``channel_ids`` -> ``status`` -> ``close_session`` (blueprint v2 7.1); never raises a
-    ``WgfmuError``. The close runs whenever the open succeeded."""
+    """``open_session`` -> ``channel_ids`` -> ``status`` -> ``close_session`` (the close whenever the open
+    succeeded); never raises a ``WgfmuError``."""
     try:
         wgfmu.open_session(resource)
     except WgfmuError as exc:

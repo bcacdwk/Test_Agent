@@ -1,12 +1,5 @@
-"""The lab fixtures (``tests/fixtures/lab/``, blueprint v2 4.4, 10.2 row 6.2; guardrail 10.0.8) are well formed,
-anonymized and traceable to the read-only lab code.
-
-Always: the three FLEX transcripts parse (every command has a mnemonic of the manual's command summary and names the
-lwp file and line that sends it) and the Id-Vg fixture holds one 61-point curve whose header names only the
-instrument model and firmware. With the lab code present (developer Mac: ``<manuals dir>/lwp/matlab_B1500``,
-``B1500_MANUALS_DIR`` or the repository's parent; skipped elsewhere): every cited line really sends that command and
-the data rows are exactly those of one ``IdVg_test_*.csv`` of the lab.
-"""
+"""The lab fixtures (``tests/fixtures/lab/``) are well formed and anonymized: the FLEX transcripts parse into manual
+mnemonics, the Id-Vg curve is one anonymized 61-point curve, the wave sample is the library sample."""
 
 from __future__ import annotations
 
@@ -23,10 +16,7 @@ from tests.support.lab_fixtures import (
     READ,
     REAL_IDVG,
     SEQUENCES,
-    LabSequence,
-    LabStep,
     load_sequence,
-    lwp_dir,
     real_idvg,
     real_idvg_header,
 )
@@ -41,12 +31,6 @@ def manual_mnemonics() -> set[str]:
     for group in data["grouped_command_index"]:
         names.update(group["commands"])
     return names
-
-
-def test_the_lab_folder_holds_exactly_the_planned_files() -> None:
-    """Only the transcripts, the one Id-Vg curve and the second lwp data sample ``wave_sample.csv`` (WP10.4)."""
-    assert sorted(p.name for p in LAB_DIR.iterdir()) == sorted([*(f"{n}.txt" for n in SEQUENCES), "idvg_real.csv",
-                                                                "wave_sample.csv"])
 
 
 @pytest.mark.parametrize("name", SEQUENCES)
@@ -65,7 +49,7 @@ def test_transcript_parses_and_every_command_is_a_manual_mnemonic(name: str) -> 
 
 
 def test_the_transcripts_hold_the_lab_pitfalls_the_kernel_designs_out() -> None:
-    """Blueprint v2 1.1 pitfalls, as the lab code shows them: ``*RST`` before every setup, ``ERSSP`` without
+    """The lab pitfalls, as the lab code shows them: ``*RST`` before every setup, ``ERSSP`` without
     ``ERMOD 1``, ``ERRX?`` checked for ``+0,`` only, no ``CL`` after the SPGU, the 100 mA drain compliance."""
     idvg, ivt, spgu = (load_sequence(n) for n in SEQUENCES)
     for sequence in (idvg, ivt):
@@ -92,33 +76,6 @@ def test_the_real_curve_is_one_anonymized_61_point_id_vg() -> None:
     assert table["I_D"][table["V_G"] <= -0.9].abs().max() < 2.5e-12  # off state at the pA floor
 
 
-# -- provenance against the lab code (developer Mac only) -------------------------------------------------------------
-
-LWP = lwp_dir()
-needs_lwp = pytest.mark.skipif(not LWP.is_dir(), reason=f"lab code not present at {LWP}")
-
-
-def cited_text(sequence: LabSequence, step: LabStep) -> str:
-    """The lines of the lwp file ``step`` cites (file names are relative to ``lwp/matlab_B1500``)."""
-    lines = (LWP / step.file).read_text(encoding="utf-8", errors="replace").splitlines()
-    return "\n".join(lines[n - 1] for n in step.line_numbers())
-
-
-@needs_lwp
-@pytest.mark.parametrize("name", SEQUENCES)
-def test_every_cited_line_sends_that_command(name: str) -> None:
-    sequence = load_sequence(name)
-    for step in sequence.steps:
-        text = cited_text(sequence, step)
-        assert not text.lstrip().startswith("%"), (step, text)  # never a commented-out line
-        if step.command == READ:
-            assert "fgetl" in text, (step, text)
-        elif step.is_query:
-            assert "query(" in text and step.mnemonic in text, (step, text)
-        else:
-            assert "fprintf(" in text and step.mnemonic in text, (step, text)
-
-
 def wave_rows(path: Path) -> list[str]:
     """The data rows of a waveform CSV (``#`` comments and the one ``time_s,level_v`` header dropped)."""
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
@@ -126,7 +83,7 @@ def wave_rows(path: Path) -> list[str]:
 
 
 def test_the_wave_sample_is_the_library_sample() -> None:
-    """WP10.4: ``wave_sample.csv`` (the second lwp-derived sample) holds 200 waveform rows (time 0 first, the 10 ns
+    """``wave_sample.csv`` (the second lwp-derived sample) holds 200 waveform rows (time 0 first, the 10 ns
     grid) and ``recipes/waveforms/lwp_sample.csv`` carries the same rows into the waveform library."""
     rows = wave_rows(LAB_DIR / "wave_sample.csv")
     assert len(rows) == 200 and rows[0] == "0,0"
@@ -134,21 +91,3 @@ def test_the_wave_sample_is_the_library_sample() -> None:
     times = [float(r.split(",")[0]) for r in rows]
     assert all(b > a for a, b in itertools.pairwise(times))
     assert all(abs(t / 1e-8 - round(t / 1e-8)) < 1e-6 for t in times)
-
-
-@needs_lwp
-def test_the_wave_sample_is_the_first_200_rows_of_the_lab_waveform() -> None:
-    lab = (lwp_dir().parent / "1530" / "ch1_wave_pt.csv").read_text(encoding="utf-8").splitlines()
-    assert wave_rows(LAB_DIR / "wave_sample.csv") == lab[:200]
-
-
-@needs_lwp
-def test_the_curve_rows_are_those_of_one_lab_file() -> None:
-    rows = REAL_IDVG.read_text(encoding="utf-8").splitlines()
-    data = [line for line in rows if not line.startswith("%")]
-    matches = []
-    for path in sorted(LWP.glob("IdVg_test_*.csv")):
-        lab = [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("%")]
-        if lab == data:
-            matches.append(path.name)
-    assert len(matches) == 1

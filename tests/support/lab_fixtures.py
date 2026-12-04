@@ -1,23 +1,16 @@
-"""Loaders for the lab fixtures in ``tests/fixtures/lab/`` (blueprint v2 4.4, 10.2 row 6.2; guardrail 10.0.8).
+"""Loaders for the lab fixtures in ``tests/fixtures/lab/``, derived from the read-only lab code and data (``lwp/``).
 
-Two kinds of files, both derived from the read-only lab code and data in ``../lwp/``:
+- ``idvg_real.csv``: one 61-point Id-Vg curve of the lab's transistor, data rows unchanged, header reduced to the
+  instrument model and firmware (columns ``V_G,I_D,I_G,V_D,V_S``; no status codes, read as ``N``).
+- ``lwp_<script>.txt``: the FLEX sequence a lab MATLAB script sends, read from its code: ``# key: value`` header lines
+  (``source``, ``kind: lwp_sequence``, ``configuration``, ``note``), then one bus operation per line (``<read>`` = a
+  data read), two blanks, ``#``, the lwp file:line(s) that send it and an optional remark.
 
-- ``idvg_real.csv``: ONE 61-point Id-Vg curve of the lab's transistor, data rows unchanged, header reduced to the
-  instrument model and firmware (``%`` comment lines, then ``V_G,I_D,I_G,V_D,V_S``: programmed gate voltage, measured
-  drain and gate current, programmed drain and source voltage). The lab parser dropped the instrument's status codes,
-  so the rows carry none (they are read as ``N``). One of the only two lwp-derived data samples the plan allows.
-- ``lwp_<script>.txt``: the FLEX command sequence a lab MATLAB script sends, reconstructed by reading its code (no
-  instrument data). A header of ``# key: value`` lines (``source``, ``kind: lwp_sequence``, ``configuration``, any
-  number of ``note``), then one bus operation per line: the command exactly as the script writes it (``<read>`` = a
-  data read without a command), two blanks, ``#``, the lwp file and line(s) that send it and an optional remark.
-
-Also the lab's Id-Vg sequence next to the kernel's plan of it (``LAB_IDVG_REQUEST``, ``kernel_preview``) and the lab
-curve's constant-current criterion (``I_CRIT_A``).
+Also the lab's Id-Vg request next to the kernel's plan of it and the curve's constant-current criterion.
 """
 
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,15 +29,6 @@ LAB_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "lab"
 REAL_IDVG = LAB_DIR / "idvg_real.csv"
 REAL_VD = 0.1
 """Drain bias of the lab curve (V; lwp ``test_IdVg.m`` line 19, column ``V_D``)."""
-
-
-
-def lwp_dir() -> Path:
-    """Where the read-only lab code lives: ``<manuals dir>/lwp/matlab_B1500`` (``B1500_MANUALS_DIR``, default the
-    repository's parent, as for the WGFMU guide ``lwp/matlab_B1500/9018-01706.pdf`` in the manual catalog). Present
-    on the developer Mac only; tests that read it skip elsewhere."""
-    base = os.environ.get("B1500_MANUALS_DIR") or str(Path(__file__).resolve().parents[2].parent)
-    return Path(base) / "lwp" / "matlab_B1500"
 
 READ = "<read>"
 _STEP = re.compile(r"^(?P<command>\S.*?)  # (?P<file>[\w./]+\.m):(?P<lines>[\d,\-]+)(?: (?P<remark>.*))?$")
@@ -173,8 +157,8 @@ SETTINGS_WHY = ("kernel only: the settings that outlive a transaction (trigger m
 
 FLOW_DIFFERENCES: dict[str, str] = {
     "*RST": ("lab only (IV_sweep.m:55, before every setup): it resets the MFCMU corrections, sets the SPGU to "
-             "free-run and resets the switch paths (PG p179-180 (2-91)) and hides what state the instrument was in "
-             "(blueprint v2 1.1 pitfall); the kernel never sends it outside kind system (lint), sets every "
+             "free-run and resets the switch paths (PG p179-180 (2-91)) and hides what state the instrument was in; "
+             "the kernel never sends it outside kind system (lint), sets every "
              "parameter it relies on and starts each transaction from a verified state (in-flight recovery, "
              "baseline ERRX? drain)"),
     "ERSSP": ("lab only (IV_sweep.m:35-38): four ERSSP p,0 without ERMOD 1 (commented out), so the selector "

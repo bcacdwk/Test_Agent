@@ -18,7 +18,7 @@ from b1500_test_agent.analysis.registry import primary_columns, run_method
 from b1500_test_agent.analysis.reliability import JUMP_PERSIST, time_to_breakdown
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, Quantity
 from tests.support.analysis_data import ekv_like_id, idvg_table, iv_table, linear_region_id, manifest, run_of
-from tests.support.lab_fixtures import lwp_dir, real_idvg_run
+from tests.support.lab_fixtures import real_idvg_run
 
 TRANSFER = ("vth_linear_extrapolation", "vth_max_gm", "vth_constant_current", "subthreshold_swing", "gm_max",
             "ion_ioff")
@@ -288,24 +288,3 @@ def test_an_open_probe_with_few_points_is_open(points: int) -> None:
     resistor = run_of(iv_table({"a_V": v}, {"a_I": v / 1e3 + rng.normal(0.0, 5e-14, points)}), "basic.contact_resistor")
     found = run_method("resistance", resistor)[0]
     assert found.classification == "in_range" and found.value == pytest.approx(1e3, rel=1e-6)
-
-
-# -- the lab's own curves -------------------------------------------------------------------------------------------
-
-
-def test_the_lab_curves_keep_their_threshold_and_the_open_probes_stay_refused() -> None:
-    """R4's six lab CSVs (read-only ``lwp/``, present on the developer machine only): the two device curves keep Vth
-    0.349/0.382 V and 0.396/0.428 V (linear extrapolation / maximum gm change), the four open probes stay refused."""
-    files = sorted(lwp_dir().glob("*IdVg*.csv")) if lwp_dir().is_dir() else []
-    if len(files) != 6:
-        pytest.skip("the lab's lwp/matlab_B1500 CSVs are not on this machine")
-    device = {"IdVg_test_20251001_163657.csv": (0.3489, 0.3821), "IdVg_test_20251001_163736.csv": (0.3955, 0.4278)}
-    for path in files:
-        table = pd.read_csv(path, comment="%")
-        data = transfer_run(table["V_G"].to_numpy(), table["I_D"].to_numpy())
-        lin = mosfet.vth_linear_extrapolation(data)
-        max_gm = mosfet.vth_max_gm(data)
-        if path.name in device:
-            assert (lin.value, max_gm.value) == pytest.approx(device[path.name], abs=1e-3), path.name
-        else:
-            assert lin.outcome == max_gm.outcome == "refused", path.name

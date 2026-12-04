@@ -220,6 +220,26 @@ def test_the_next_transaction_recovers_and_finalizes_an_orphaned_run(world: Worl
     assert manifest.confirmed_summary is None and manifest.confirmed_via is None  # never confirmed
 
 
+def test_an_orphan_with_a_torn_start_record_is_cleaned_up_but_not_archived(world: World) -> None:
+    """Without a readable ``run.json`` the recovery has no consent or identity to archive the run with: it cleans up,
+    writes no manifest, audits ``run_not_archivable`` and admits the next run."""
+    timed_world(world)
+    run_id, _ = _orphan(world)
+    start = run_dir(world, run_id) / "run.json"
+    start.write_text(start.read_text(encoding="utf-8")[:40], encoding="utf-8")  # a writer killed mid-write
+    service = world.service()
+    assert service.safe_shutdown("after a crash").ok
+    recovered = [e for e in world.audit_events() if e.ev == "recovery_cleanup"]
+    assert recovered and recovered[0].data and recovered[0].data["previous_run"] == run_id
+    assert recovered[0].data["verified"] == "sim_state"
+    assert manifest_of(world, run_id) is None
+    notes = [e for e in world.audit_events() if e.ev == "checkpoint" and e.run == run_id]
+    assert [e.data["label"] for e in notes if e.data] == ["run_not_archivable"]
+    assert sim_state_safe(world) == []
+    after = service.run_plan(service.validate_plan(**idvd_long(vg_points=2)).plan_id or "")
+    assert after.outcome == "completed"
+
+
 # -- faults ------------------------------------------------------------------------------------------------------------
 
 

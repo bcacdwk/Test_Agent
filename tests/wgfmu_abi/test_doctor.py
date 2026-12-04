@@ -29,6 +29,18 @@ def test_an_x64_library_passes(tmp_path: Path) -> None:
     assert "x64 DLL" in check.detail and "A.04.00.2440.5403" in check.detail and "33/33 exports" in check.detail
 
 
+@pytest.mark.parametrize(("backend", "wgfmu", "status"), [
+    ("visa", True, "FAIL"),  # the lab PC with a WGFMU: WGFMU recipes need the library
+    ("sim", True, "WARN"),  # a Windows PC rehearsing on the simulator
+    ("visa", False, "WARN"),  # a station without a WGFMU
+])
+def test_a_missing_library_is_required_only_on_visa_with_a_wgfmu(tmp_path: Path, backend: str, wgfmu: bool,
+                                                                  status: str) -> None:
+    check = check_wgfmu_library(bundle(str(tmp_path / "absent" / "wgfmu.dll"), backend=backend, wgfmu=wgfmu),
+                                {}, windows=True)  # type: ignore[arg-type]
+    assert check.status == status and "not found: install library >= A.03.00" in check.detail
+
+
 def test_without_a_configuration_the_default_path_is_checked() -> None:
     check = check_wgfmu_library(None, {"SystemRoot": "Q:\\NoWindows"}, windows=True)
     assert check.status == "WARN" and "Q:\\NoWindows\\System32\\wgfmu.dll not found" in check.detail

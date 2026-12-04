@@ -1,13 +1,6 @@
-"""CLI and MCP server coexist (blueprint v2 10.1 row 5.5 AC, 7.1 "Per-transaction VISA; CLI + MCP coexist", 8.1
-``visa_loop/``): an MCP server process that has measured and now sits idle on stdio holds neither the VISA session,
-nor its exclusive lock, nor the instrument lock, so ``b1500 status`` in a second process succeeds against the same
-instrument.
-
-``visa-loop``: both processes run backend visa from ``config/local/`` through the real ``VisaTransport`` over the
-visa-loop bus (``serve.py`` injects only the resource manager); a client that keeps the VISA lock (EasyEXPERT, or
-v1's server, which held its session from the first call until exit) makes both report ``busy``. ``sim``: the real
-``b1500-mcp`` and ``b1500`` console scripts against the shared simulator state.
-"""
+"""CLI and MCP server coexist: an MCP server process that has measured and now sits idle on stdio holds neither the
+VISA session, nor its exclusive lock, nor the instrument lock, so ``b1500 status`` in a second process succeeds against
+the same instrument."""
 
 from __future__ import annotations
 
@@ -103,6 +96,8 @@ async def measure(call: Tool, *, confirm: bool) -> dict[str, Any]:
 
 
 def test_cli_status_succeeds_while_the_mcp_server_is_idle_on_visa_loop(world: VisaWorld) -> None:
+    """Both processes run backend visa from ``config/local/`` through the real ``VisaTransport`` over one visa-loop bus
+    (``serve.py`` injects only the resource manager); a client that keeps the VISA lock makes both report ``busy``."""
     bus = world.bus("nmos_basic")  # this process's view: probes the VISA lock and plays the foreign client
     env = child_env(world.env(bus))
     cli = [sys.executable, *SERVE, "cli"]
@@ -138,6 +133,7 @@ def test_cli_status_succeeds_while_the_mcp_server_is_idle_on_visa_loop(world: Vi
 
 @pytest.mark.skipif(shutil.which("b1500-mcp", path=str(BIN)) is None, reason="console scripts not installed")
 def test_real_entry_points_coexist_on_the_simulator(tmp_path: Path) -> None:
+    """The real ``b1500-mcp`` and ``b1500`` console scripts against the shared simulator state."""
     world = make_world(tmp_path)
     env = child_env(world.env())
     server = shutil.which("b1500-mcp", path=str(BIN))

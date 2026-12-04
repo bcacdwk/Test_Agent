@@ -1,14 +1,6 @@
-"""The RSU "From SMU" input limit on backend visa through the real ``VisaTransport`` (WP21.13; WG p20 (1-8) "Or the
-RSU will be damaged" above +-25 V at the From SMU input; WG p16 (1-4) "Maximum current: 100 mA").
-
-- The lab example station (RSU inputs ``smu: null`` until bring-up L8): any SMU plan above +-25 V is blocked by
-  R-RSU-01 (the unknown input may carry that SMU); within the limit the usual confirmations apply. Nothing reaches
-  the instrument.
-- Recorded wiring (SMU3 on RSU202, nothing on RSU201): only SMU3 stays bounded; SMU4 may use the kernel's limits
-  again (with the usual confirmations); a plan within the input runs to a verified cleanup (``LOP?``).
-- The ``OutputGuard`` over ``VisaTransport``: a body beyond the input (a wide envelope) writes nothing beyond it, the
-  cleanup verifies and the global invariant holds.
-"""
+"""The RSU "From SMU" input limit on backend visa (WG p20 (1-8) "Or the RSU will be damaged" above +-25 V at the From
+SMU input; WG p16 (1-4) "Maximum current: 100 mA"): R-RSU-01 with unknown and recorded wiring, and the ``OutputGuard``
+over the real ``VisaTransport``."""
 
 from __future__ import annotations
 
@@ -60,6 +52,8 @@ def no_source_sent(bus: LoopBus) -> bool:
 
 
 def test_an_unknown_from_smu_input_blocks_smus_above_25_v(world: VisaWorld) -> None:
+    """The lab example station (RSU inputs ``smu: null`` until bring-up L8): the unknown input may carry any SMU;
+    within the limit the usual confirmations apply. Nothing reaches the instrument."""
     bus = world.bus("nmos_basic")
     service = world.service(bus)
     validation = service.validate_plan(**SWEEP, params={"start": 0.0, "stop": 30.0})
@@ -74,6 +68,7 @@ def test_an_unknown_from_smu_input_blocks_smus_above_25_v(world: VisaWorld) -> N
 
 
 def test_recording_the_wiring_bounds_only_the_cabled_smu(world: VisaWorld) -> None:
+    """SMU3 stays bounded; SMU4 may use the kernel's limits again, with the usual confirmations."""
     world.write_local("station.yaml", RECORDED)
     bus = world.bus("nmos_basic")
     service = world.service(bus)
@@ -108,6 +103,7 @@ WIDE = CompiledEnvelope(channels={
 
 
 def test_the_guard_stops_a_body_beyond_the_input_over_visa(tmp_path: Path, world: VisaWorld) -> None:
+    """Nothing beyond the input is written; the cleanup verifies and the global invariant holds."""
     bus = world.bus("nmos_basic")
     settings = Settings.model_validate({"backend": "visa", "visa": {"timeout_ms": 1000, "lock_timeout_ms": 200}})
     daily = MemoryAuditSink()

@@ -1,12 +1,6 @@
-"""Transaction safety over the real ``VisaTransport`` (blueprint 2.4 cleanup, v2 2.4 bus lifecycle, 8.1 safety).
-
-The v1 safety matrix runs on ``SimTransport``; here the same staircase body (``tests.support.safety_harness.acquire``)
-runs through a ``Session`` on backend visa over the visa-loop, so the VISA error translation (VI_ERROR_TMO ->
-``TransportTimeout``, VI_ERROR_CONN_LOST -> ``TransportError``, a refused lock -> ``BusLocked``) is what feeds the
-cleanup: ``AB`` for a hung measurement, device clear and one retry after a failed step, ``LOP?`` verification, the
-fault latch when nothing can be verified. Every case asserts the global invariant and that the bus is closed and its
-lock free afterwards.
-"""
+"""Transaction safety over the real ``VisaTransport``: the safety matrix's staircase body (``safety_harness.acquire``)
+on backend visa, so the VISA error translation feeds the cleanup (``AB``, device clear and retry, ``LOP?``, the fault
+latch); every case holds the global invariant and ends with the bus closed and its lock free."""
 
 from __future__ import annotations
 

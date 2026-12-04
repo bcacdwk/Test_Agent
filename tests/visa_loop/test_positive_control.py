@@ -1,12 +1,6 @@
-"""The ``LOP?`` positive control on backend visa through the real ``VisaTransport`` (blueprint v2 10.2 row 6.2; v1
-ATV-1 "LOP? reports per-channel output state usable for cleanup verification", ATV-23).
-
-The passing control is asserted for every measurement recipe in ``test_recipes.py``. Here the instrument's ``LOP?``
-never reports an output on (``LoopBus.lop_reads_off``: the ATV-1 failure the control exists for). The run must stop
-right after ``CN`` (no level, no trigger), zero and disconnect the outputs, refuse to call that cleanup verified
-(``LOP?`` reading ``00`` proves nothing on such an instrument), latch the fault and say why; a later run is refused
-until a human clears the fault. The simulated outputs really are off afterwards: only ``LOP?`` is blind.
-"""
+"""The ``LOP?`` positive control on backend visa through the real ``VisaTransport``, against an instrument whose
+``LOP?`` never reports an output on (``LoopBus.lop_reads_off``); ``test_recipes.py`` asserts the passing control for
+every measurement recipe."""
 
 from __future__ import annotations
 
@@ -19,6 +13,9 @@ IDVG = next(c for c in DATA_CASES if c["recipe_id"] == "mosfet.idvg")
 
 
 def test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault(world: VisaWorld) -> None:
+    """The run stops right after ``CN`` (no level, no trigger), zeroes and disconnects the outputs, refuses to call
+    that cleanup verified (``00`` proves nothing on such an instrument), latches the fault and says why; a later run
+    is refused until a human clears it. The simulated outputs really are off: only ``LOP?`` is blind."""
     bus = world.bus(IDVG["scenario"])
     bus.lop_reads_off = True
     service = world.service(bus)

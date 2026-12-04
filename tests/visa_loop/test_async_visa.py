@@ -1,8 +1,6 @@
-"""Asynchronous runs on backend visa through the real ``VisaTransport`` (blueprint v2 2.6, 8.1 ``visa_loop/``; WP5.6):
-the v1 stepped plan as a long run completes with the ``LOP?`` cleanup verification, sends ``CM 0`` and restores the
-auto-calibration switch over VISA, writes the same ``data.csv`` as the simulator backend, and stops at a checkpoint
-when an abort request arrives.
-"""
+"""Asynchronous runs on backend visa through the real ``VisaTransport``: a long stepped run completes with the ``LOP?``
+cleanup, sends ``CM 0`` and restores auto-calibration, writes the simulator backend's ``data.csv``, and stops at a
+checkpoint on an abort request."""
 
 from __future__ import annotations
 

@@ -1,22 +1,6 @@
-"""Mainframe settings between runs on backend visa through the real ``VisaTransport`` (review-v3 T03, T15, T55).
-
-The B1500A keeps its data format, time stamps, A/D converter, series resistor, filter, ranging mode, wait times,
-parallel measurement, trigger mode and response mode until power-on, ``*RST`` or a device clear (PG p175 (2-87)), and
-a ``LoopBus`` keeps them the same way: in its in-memory instrument and, per resource, in the mainframe file that a bus
-of any scenario on that resource loads (``tests/support/fake_visa.py``). Every run sets the time stamps its read parses
-and its plan's settings to their initial values before it measures, so:
-
-- R2-1: ``mosfet.id_t_sampling`` then ``mosfet.idvg`` on one bus both complete, the Id-Vg with the data of a mainframe
-  at its initial settings (on the parent commit the Id-Vg swept the DUT, then failed: 505 elements for 303);
-- every kind runs after another kind on one resource (the settings each kind's run leaves on its resource, then the
-  reader's run on a bus of its own scenario there) with the data it reads on a fresh mainframe: each distinct set of
-  leftover settings is dealt to a reader whose own run leaves other settings, so every leftover and every reader
-  runs once (a pair other than the dealt one: the dirty-mainframe test below, every leftover at once);
-- every kind runs on a mainframe that another program left dirty (``dirty_mainframe``, every leftover at once) with
-  the data of a fresh one, sets its plan's settings back and keeps the readback in its manifest;
-- a read that times out leaves the partial data in the output buffer: the cleanup reads it (kept in ``raw/``) before
-  its first query, so its first attempt verifies without a misparsed answer.
-"""
+"""Mainframe settings between runs on backend visa: the B1500A keeps them until power-on, ``*RST`` or device clear
+(PG p175 (2-87)), a ``LoopBus`` per resource; every run sets the time stamps its read parses and its plan's settings
+back before it measures, so it reads the data of a fresh mainframe."""
 
 from __future__ import annotations
 
@@ -113,7 +97,7 @@ def test_the_readers_are_one_recipe_of_every_kind() -> None:
     assert all(REGISTRY.get(recipe_id).kind == kind for kind, recipe_id in READERS.items())
 
 
-# -- R2-1 -------------------------------------------------------------------------------------------------------------
+# -- a sampling run, then an Id-Vg ------------------------------------------------------------------------------------
 
 
 def _sampling_then_idvg(world: VisaWorld, *, power_on_between: bool) -> Outcome:
@@ -131,6 +115,7 @@ def _sampling_then_idvg(world: VisaWorld, *, power_on_between: bool) -> Outcome:
 
 
 def test_idvg_after_a_sampling_run_on_one_bus_completes_with_the_data_of_a_fresh_mainframe(tmp_path: Path) -> None:
+    """The sampling run leaves time stamps on; an Id-Vg that kept them would read 505 elements for 303 and fail."""
     reference = _sampling_then_idvg(make_visa_world(tmp_path / "ref"), power_on_between=True)
     world = make_visa_world(tmp_path / "one")
     outcome = _sampling_then_idvg(world, power_on_between=False)
@@ -170,7 +155,8 @@ def test_the_kinds_leave_different_settings_behind(leftovers: dict[str, bytes]) 
 def _dealt(leftovers: dict[str, bytes]) -> dict[str, tuple[str, bytes]]:
     """``reader -> (setter, mainframe)``: the distinct leftovers (deduplicated by their settings: the reader's bus sees
     only the mainframe file of the resource) dealt to the readers in turn, each reader one that its own run does not
-    leave; a reader after the last unread leftover gets the next foreign one in rotation."""
+    leave; a reader after the last unread leftover gets the next foreign one in rotation. So every leftover and every
+    reader runs once; the dirty-mainframe test covers every leftover at once."""
     distinct: dict[str, tuple[str, bytes]] = {}
     for setter, mainframe in sorted(leftovers.items()):
         distinct.setdefault(_settings(mainframe), (setter, mainframe))
@@ -213,6 +199,8 @@ def test_a_kind_reads_the_same_data_after_another_kind_ran_on_the_mainframe(read
 @pytest.mark.parametrize("name", sorted(DIRTY_CASES))
 def test_a_kind_on_a_dirty_mainframe_reads_the_data_of_a_fresh_one_and_sets_its_settings_back(name: str,
                                                                                              tmp_path: Path) -> None:
+    """Every ``dirty_mainframe`` leftover at once, as another program may leave them; the readback is in the
+    manifest."""
     case = DIRTY_CASES[name]
     recipe_id = case["recipe_id"]
     reference = run_kind(make_visa_world(tmp_path / "fresh"), recipe_id, case=case)

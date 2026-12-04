@@ -1,6 +1,6 @@
-"""The real ``VisaTransport`` over the visa-loop resource (blueprint v2 2.4, 7.1): terminations, chunked reads,
-timeouts, device clear, the exclusive lock across sessions and processes, ``bus_locked``, link loss, the signed
-``ERRX?`` answers of the lab firmware, open failures and a close that never raises."""
+"""The real ``VisaTransport`` over the visa-loop resource: terminations, chunked reads, timeouts, device clear, the
+exclusive lock across sessions and processes, ``bus_locked``, link loss, the signed ``ERRX?`` answers of the lab
+firmware, open failures and a close that never raises."""
 
 from __future__ import annotations
 

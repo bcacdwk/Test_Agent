@@ -1,11 +1,6 @@
-"""The read-only bring-up probe and the station proposal on backend visa (blueprint v2 7.1, 7.4 L0; WP6.1 AC).
-
-The real ``VisaTransport`` runs over the visa-loop resource manager against the ``lab_station`` simulator: the
-probe loads the VISA library, lists the resources, opens and locks the bus, sends queries only, unlocks and closes,
-and records every raw answer in ``work/bringup/probe-<UTC>.json``. The AC "visa-loop probe: audit contains only
-queries" is ``test_probe_passes_and_the_audit_contains_only_queries``; "proposed station validates and equals the
-lab_station inventory" is ``test_proposed_station_validates_and_equals_the_lab_station_inventory``.
-"""
+"""The read-only bring-up probe and the station proposal on backend visa, through the real ``VisaTransport`` against
+the ``lab_station`` simulator: the probe lists the resources, opens and locks the bus, sends queries only, unlocks and
+closes, and records every raw answer in ``work/bringup/probe-<UTC>.json``."""
 
 from __future__ import annotations
 
@@ -53,10 +48,10 @@ def test_probe_passes_and_the_audit_contains_only_queries(world: VisaWorld) -> N
     assert found["visa resources"] == "PASS" and found["identity"] == "PASS" and found["inventory"] == "PASS"
     assert report.identity is not None and report.identity.firmware == "A.06.02.2023.0401"
     assert report.visa_resources == [DEFAULT_RESOURCE] and bus.stats.library == "@ivi"
-    library = report.wgfmu_library  # WP10.2: probed as a file (the world's synthetic x64 DLL), never loaded
+    library = report.wgfmu_library  # probed as a file (the world's synthetic x64 DLL), never loaded
     assert library is not None and library.loadable and library.machine == "x64" and bus.stats.wgfmu_loads == 0
     assert found["wgfmu library"] == "PASS" and report.wgfmu_channels is None
-    # the AC: every instrument I/O of the probe is a single query; nothing else reached the instrument
+    # every instrument I/O of the probe is a single query; nothing else reached the instrument
     events = io_events(world)
     assert events and all(e.ev == "query" and e.cmd is not None and is_query(e.cmd) for e in events), events
     assert {e.cmd for e in events} >= {"*IDN?", "UNT?", "ERRX?", "*STB?", "LOP?", "*LRN? 31", "ERMOD?", "SPST?",
@@ -159,9 +154,9 @@ def test_live_state_findings(world: VisaWorld, seed, check: str, status: str, fr
 
 
 def test_status_byte_bit_3_is_the_refused_high_voltage_event(world: VisaWorld) -> None:
-    """WP11.1 (ATV-10, PG p76 (1-56)): with the interlock open (lab_station) bit 3 stays clear and the line PASSes; a
-    request above 42 V refused earlier by another program sets it: WARN naming the event, nothing else sent; the
-    probe's ``*STB?`` does not clear it, a serial poll does."""
+    """PG p76 (1-56): with the interlock open (lab_station) bit 3 stays clear and the line PASSes; a request above
+    42 V refused earlier by another program sets it: WARN naming the event, nothing else sent; the probe's ``*STB?``
+    does not clear it, a serial poll does."""
     bus = world.bus("lab_station")
     assert bus.instrument.interlock_open()
     clean = next(c for c in probe(world, bus).checks if c.name == "status byte")

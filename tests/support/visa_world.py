@@ -1,22 +1,7 @@
-"""Hermetic worlds for the visa-loop suite (blueprint v2 7.1, 8.1 ``visa_loop/``).
-
-A ``VisaWorld`` is a temporary repository root whose ``config/local/`` selects backend ``visa`` exactly as the lab
-PC's would (settings, station and policy, and every committed example pin map and DUT profile copied as local files;
-the real ``config/local/`` is never read or written), its own ``data/`` inside that root (the default data root, as
-on the lab PC) and a bus directory for the ``LoopBus`` instruments. No ``B1500_CONFIG_DIR`` and no
-``B1500_DATA_DIR`` (backend visa refuses both, rule R-CFG-01): services get the root as their repository
-(``Paths.from_env(..., repo_root=root)``, as a package installed in that clone finds it). A child process (CLI, MCP
-server, the hardware suite) learns the root from ``$B1500_HOME`` and its test entry point turns it into the same
-explicit repository (``loop_paths``), because backend visa refuses a ``$B1500_HOME`` naming another clone than the
-one the package runs from. Services get the real ``make_bus`` with the visa-loop resource manager injected, so the
-whole stack down to ``VisaTransport`` is real.
-The world's ``wgfmu.library`` names a synthetic x64 ``wgfmu.dll`` (``tests/support/pe_builder.py``) and the bus
-factory injects the loop's WGFMU library (``LoopBus.wgfmu_library``: the real ``WgfmuDll`` over the fake ABI), so the
-library probe and session run as on the lab PC (WP10.2).
-
-Also the per-family setup of visa runs (load standard, SCUU station, MFCMU corrections), the fast BTI cases, a
-safety harness on the visa-loop bus (``visa_harness``), the probe's FLEX lines and a WGFMU run on backend visa with
-its checks (``run_wgfmu_on_visa``).
+"""Hermetic backend-visa worlds for the visa-loop suite (``VisaWorld``, ``make_visa_world``), its recipe cases and the
+checks every visa run shares; also the per-family setup of visa runs (load standard, SCUU station, MFCMU corrections),
+the fast BTI cases, a safety harness on the visa-loop bus (``visa_harness``), the probe's FLEX lines and a WGFMU run on
+backend visa with its checks (``run_wgfmu_on_visa``).
 """
 
 from __future__ import annotations
@@ -101,26 +86,26 @@ SPOT_CASES: list[dict[str, Any]] = [
     {"recipe_id": "resistor.kelvin_4w", "scenario": "resistor_1r_kelvin", "source": "card smu-spot-kelvin",
      "chunk": 8, "request": {"params": {}, "pin_map": "resistor-4w", "dut_profile": "resistor-1r"}},
 ]
-"""The kind ``smu_spot`` recipes of WP7.1 with their card example requests and scenarios. A spot read is one
-element per measured channel (16 to 64 bytes), so these cases read through 8-byte VISA chunks to keep the chunked
-path exercised."""
+"""The kind ``smu_spot`` recipes with their card example requests and scenarios. A spot read is one element per
+measured channel (16 to 64 bytes), so these cases read through 8-byte VISA chunks to keep the chunked path
+exercised."""
 
 CORRECTION_CASES: list[dict[str, Any]] = [
     {"recipe_id": recipe_id, "scenario": "capacitor_100p", "source": "card cmu-correction",
      "request": {"params": {}, "pin_map": "capacitor-cmu"}}
     for recipe_id in ("cmu.phase_compensation", "cmu.correction_open", "cmu.correction_short", "cmu.correction_load")
 ]
-"""The WP8.2 MFCMU correction recipes (kind ``cmu_correction``) with the card example request; no run table (like
+"""The MFCMU correction recipes (kind ``cmu_correction``) with the card example request; no run table (like
 ``system.*``), so they are not in ``DATA_CASES``; ``cmu.correction_load`` needs the load standard in the station
 profile (``tests/visa_loop/test_cmu_correction_visa.py`` writes it)."""
 
 CORRECTION_RECIPES = frozenset(c["recipe_id"] for c in CORRECTION_CASES)
 
 MEASUREMENT_CASES: list[dict[str, Any]] = [*CASES, *SWEEP_CASES, *SPOT_CASES, *CORRECTION_CASES]
-"""The nine v1 runnable recipes with their card example requests (or recipe defaults) and v1 scenarios: the seven
-measurement recipes (WP5.5) and ``system.self_test``/``system.self_cal`` (kind ``system`` on visa, WP6.2); plus the
-five WP7.2 sweep recipes (``tests/support/sweep_cases.py`` ``CASES``: WI, WSV, MM 16, the two stepped families), the
-three WP7.1 spot recipes (``SPOT_CASES``) and the four WP8.2 correction recipes (``CORRECTION_CASES``)."""
+"""The recipe cases with their card example requests (or recipe defaults) and scenarios: the plan-golden cases
+(``tests/support/plan_goldens.py`` ``CASES``: seven measurement recipes and ``system.self_test``/``system.self_cal``),
+the sweep cases (``tests/support/sweep_cases.py`` ``CASES``: WI, WSV, MM 16, the two stepped families),
+``SPOT_CASES`` and ``CORRECTION_CASES``."""
 
 SYSTEM_RECIPES = frozenset({"system.self_test", "system.self_cal"})
 """The recipes of kind ``system`` (no output, no run table; ``system.zero_check`` is a measurement)."""
@@ -135,14 +120,15 @@ ROUTE_CASES: list[dict[str, Any]] = [
     {"recipe_id": "system.selector_check", "scenario": "lab_station", "source": "card spgu/selector-check",
      "request": {"params": {"dwell_s": 0.0}, "pin_map": "fefet-sel"}},
 ]
-"""Route-only recipes of WP9.2 (kind ``spgu_pulse`` mode ``route_only``: no output, no run table) with their card
+"""Route-only recipes (kind ``spgu_pulse`` mode ``route_only``: no output, no run table) with their card
 example requests (``dwell_s`` 0: the visa-loop sleeps for real between steps)."""
 
 
 def loop_paths(environ: Mapping[str, str] | None = None) -> Paths:
-    """The paths of a visa-loop child process: the temporary repository that ``$B1500_HOME`` names, given as the
-    repository itself (as when the package is installed in that clone), with the other overrides of the environment
-    (``$B1500_CONFIG_DIR`` still makes backend visa refuse)."""
+    """The paths of a visa-loop child process (CLI, MCP server, the hardware suite): the temporary repository that
+    ``$B1500_HOME`` names, given as the repository itself (as when the package is installed in that clone; backend
+    visa refuses a ``$B1500_HOME`` naming another clone than the package's), with the other overrides of the
+    environment (``$B1500_CONFIG_DIR`` still makes backend visa refuse)."""
     env = os.environ if environ is None else environ
     return Paths.from_env({k: v for k, v in env.items() if k != ENV_HOME}, repo_root=Path(env[ENV_HOME]))
 
@@ -159,6 +145,13 @@ def bus_factory(bus: LoopBus) -> BusFactory:
 
 @dataclass
 class VisaWorld:
+    """A temporary repository ``root`` whose ``config/local/`` selects backend ``visa`` as the lab PC's would (the real
+    ``config/local/`` is never read or written), its ``data/`` (the default data root, as on the lab PC) and a bus
+    directory for the ``LoopBus`` instruments. No ``B1500_CONFIG_DIR`` or ``B1500_DATA_DIR`` (backend visa refuses both,
+    rule R-CFG-01): services get ``root`` as their repository, as a package installed in that clone finds it, and the
+    real ``make_bus`` with the visa-loop resource manager injected, so the whole stack down to ``VisaTransport`` is
+    real."""
+
     root: Path
     data: Path
     bus_dir: Path
@@ -193,7 +186,7 @@ class VisaWorld:
         """Record in ``config/local/station.yaml`` which SMU feeds each RSU's "From SMU" input as committed scenario
         ``scenario`` cables it (``SimScenario.rsu_smu``; no entry: the ``smu`` side deleted, nothing cabled), as the
         human does at bring-up L8; an RSU with an SMU recorded there rests on it (``rest: smu``, WG p19 (1-7)). Until
-        then the inputs are unknown and R-RSU-01 blocks every SMU plan above +-25 V on visa (WP21.13)."""
+        then the inputs are unknown and R-RSU-01 blocks every SMU plan above +-25 V on visa."""
         path = self.local / "station.yaml"
         station = yaml.safe_load(path.read_text(encoding="utf-8"))
         cabling = load_scenario(scenario).rsu_smu
@@ -256,7 +249,10 @@ class VisaWorld:
 
 
 def make_visa_world(tmp_path: Path, **visa: Any) -> VisaWorld:
-    """A world under ``tmp_path`` (module docstring); ``visa`` overrides ``visa:`` settings keys."""
+    """A world under ``tmp_path``: settings, station and policy, and every committed example pin map and DUT profile
+    copied as local files; ``wgfmu.library`` names a synthetic x64 ``wgfmu.dll`` (``tests/support/pe_builder.py``),
+    so with ``LoopBus.wgfmu_library`` the library probe and session run as on the lab PC. ``visa`` overrides
+    ``visa:`` settings keys."""
     root = tmp_path / "repo"
     shutil.copytree(REPO_ROOT / "config", root / "config", ignore=shutil.ignore_patterns("local"))
     (root / "pyproject.toml").write_text("[project]\nname = 'copy'\n", encoding="utf-8")
@@ -291,9 +287,9 @@ def run_case(service: B1500Service, case: dict[str, Any]) -> RunSummary:
 
 SWITCH_MNEMONICS = frozenset({"ERMOD", "ERMOD?", "ERSSP", "ERSSP?"})
 SWITCH_LEARN = frozenset({"*LRN? 81", "*LRN? 62"})
-"""The declared-switch traffic every transaction on the lab station example sends since WP9.2 (blueprint v2 2.6):
-the pre-execute snapshot's ``ERMOD?``/``ERMOD 1``/``ERSSP?`` and SCUU/ASU read-backs, cleanup step 5 (``ERMOD 1`` +
-``ERSSP p,0`` per declared port, the SCUU/ASU read-backs) and step 8 (``ERSSP?`` per port, ``*LRN? 81``/``62``)."""
+"""The declared-switch traffic every transaction on the lab station example sends: the pre-execute snapshot's
+``ERMOD?``/``ERMOD 1``/``ERSSP?`` and SCUU/ASU read-backs, cleanup step 5 (``ERMOD 1`` + ``ERSSP p,0`` per declared
+port, the SCUU/ASU read-backs) and step 8 (``ERSSP?`` per port, ``*LRN? 81``/``62``)."""
 
 
 def ok_commands(log: list[Any]) -> list[str]:
@@ -303,7 +299,7 @@ def ok_commands(log: list[Any]) -> list[str]:
 
 def without_switch_traffic(log: list[Any]) -> list[str]:
     """The mnemonics of the executed commands without the declared-switch traffic (``SWITCH_MNEMONICS``,
-    ``SWITCH_LEARN``), i.e. the v1/v2 measurement and cleanup flow the older assertions describe."""
+    ``SWITCH_LEARN``): the measurement and cleanup flow of a station without declared switches."""
     return [r.mnemonic for r in log if r.outcome == "ok" and r.mnemonic not in SWITCH_MNEMONICS
             and r.command not in SWITCH_LEARN]
 
@@ -431,7 +427,7 @@ def visa_harness(state_dir: Path, bus: LoopBus) -> Harness:
 
 FLEX_PART = ["visa library", "visa resources", "bus", "identity", "inventory", "error queue", "status byte",
              "outputs", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library", "fault latch"]
-"""The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read, WP10.2)."""
+"""The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read)."""
 
 
 # -- running a waveform recipe on backend visa -----------------------------------------------------------------------
@@ -467,7 +463,7 @@ LIBRARY_WORK = frozenset({"WGFMU_execute", "WGFMU_dcforceVoltage", "WGFMU_doSelf
 def check_library_calls(calls: LibraryCalls, bus: LoopBus) -> None:
     """What every WGFMU run on backend visa shows on the fake ABI (``LoopWgfmuLibrary``, the C functions the real
     ``WgfmuDll`` calls through ctypes marshalling): the library was loaded through the binding from the synthetic x64
-    DLL, every C call ran with the FLEX exclusive VISA lock released (ATV-14), each session it opened was closed and
+    DLL, every C call ran with the FLEX exclusive VISA lock released, each session it opened was closed and
     the last call closes one, the recipe's own work (sequencer, DC force, self-test/cal) went through it, and every
     RSU channel it connected was disconnected again."""
     assert bus.stats.wgfmu_loads >= 1, "the WGFMU binding never loaded the (fake) wgfmu.dll"
@@ -496,7 +492,7 @@ def run_wgfmu_on_visa(world: VisaWorld, case: dict[str, Any], lock_state: Librar
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
     assert result.cleanup_verified == "lop"
-    # ATV-14: the library ran with the FLEX lock released; the transaction locked again and released at the end
+    # the library ran with the FLEX lock released; the transaction locked again and released at the end
     check_library_calls(lock_state, bus)
     assert lock_state[0][0] == "WGFMU_openSession"
     events = bus_events(world.run_events(result.run_id or ""))

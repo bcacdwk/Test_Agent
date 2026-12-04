@@ -1,13 +1,6 @@
-"""Bus lifecycle on backend visa through ``B1500Service`` (blueprint v2 2.4, decision 7; ATV-13; v2 4.3
-``bus_locked``).
-
-Per transaction and per status snapshot the session opens the VISA session, takes the exclusive lock, unlocks and
-closes, so nothing is held between calls; ``visa.session: process`` (the ATV-13 fallback) keeps the session open and
-still locks per transaction. A bus held by another VISA client (a second program, the ``bus_locked`` fault) makes a
-status ``busy`` and a run ``refused``/``busy`` with nothing sent, and a ``safe_shutdown`` that cannot reach the
-instrument latches the fault. The ATV-13 measurement reads the ``bus_*`` audit durations (visa-loop numbers only; the
-GPIB numbers are a bring-up item, blueprint 7.6).
-"""
+"""Bus lifecycle on backend visa through ``B1500Service``: per transaction and per snapshot the VISA session opens,
+locks, unlocks and closes (``visa.session: process`` keeps it open, still locking per call); a bus another client holds
+makes a status ``busy`` and a run ``refused`` with nothing sent."""
 
 from __future__ import annotations
 
@@ -68,8 +61,8 @@ def test_two_processes_alternate_without_ever_waiting_for_each_other(world: Visa
 
 
 def test_a_client_holding_the_bus_makes_status_busy_and_refuses_runs_without_sending(world: VisaWorld) -> None:
-    """Another VISA client on this PC (a second program, or v1's MCP server, which kept its session and lock for its
-    whole life) holds the bus. EasyEXPERT runs on the B1500A itself and takes no lock here: the advice says so."""
+    """Another VISA client on this PC (a second program, or a server that keeps its session and lock for its whole
+    life) holds the bus. EasyEXPERT runs on the B1500A itself and takes no lock here: the advice says so."""
     bus = world.bus("nmos_basic")
     service = world.service(bus)
     validation = service.validate_plan(recipe_id=IDVG["recipe_id"], **IDVG["request"])

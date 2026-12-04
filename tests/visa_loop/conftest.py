@@ -1,7 +1,6 @@
-"""Fixtures of the visa-loop suite: a hermetic backend-visa world per test (``tests/support/visa_world.py``
-``make_visa_world``) and ``lock_state``, every WGFMU library call with its arguments and the exclusive VISA lock at
-the time (``LibraryCalls``). A test that requests ``lock_state`` and passes must have run ``check_library_calls`` on
-it (the run helpers do): the registry coverage requires the fixture of every WGFMU recipe's run test."""
+"""Fixtures of the visa-loop suite: a hermetic backend-visa ``world`` per test and ``lock_state`` (``LibraryCalls``).
+A passing test that requested ``lock_state`` must have run ``check_library_calls`` on it (the run helpers do): the
+registry coverage requires the fixture in every WGFMU recipe's run test."""
 
 from __future__ import annotations
 

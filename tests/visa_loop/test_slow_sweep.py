@@ -1,15 +1,6 @@
-"""A sweep slower than its estimate on backend visa through the real ``VisaTransport`` (review-v3 T27, R7-3).
-
-The duration estimate counts integration time only, so the read timeout (``2 x estimate + 10 s``) left out the range
-changes of auto-ranged channels ("cannot be specified", EX p363 (4-69)) and the high-speed ADC's instrument-set
-averaging in auto mode (PG p358 (4-40)). The review's ``slow.py``: ``mosfet.idvg`` with ``integration: short`` and
-1,001 points, estimated 1.3 s (timeout 12.6 s), on an instrument 70 times slower than the estimate (the simulator's
-``slow`` fault: about 22 ms per step, the time of two auto-ranged readings on low ranges) swept the gate, then failed
-with ``transport_error`` and no data. The read timeout now adds ``RANGING_ALLOWANCE_S`` per reading whose time the
-estimate cannot know (``smu_staircase.read_timeout_s``; ``TODO(verify)[L2.A3, L4.A4]`` there), so that run completes
-(on the parent commit it fails). A sweep slower still fails as before, and its cleanup's ``AB`` keeps the steps
-measured before the abort in ``raw/`` (whole steps, read before any query; PG p352 (4-34)): staircase and QSCV.
-"""
+"""A sweep slower than its estimate on backend visa through the real ``VisaTransport``: the read timeout's allowance
+per reading of unknown time, and a sweep slower still whose cleanup's ``AB`` keeps the steps measured before the abort
+in ``raw/`` (whole steps, read before any query; PG p352 (4-34)): staircase and QSCV."""
 
 from __future__ import annotations
 
@@ -39,7 +30,7 @@ pytestmark = pytest.mark.smu
 
 SLOW_IDVG: dict[str, Any] = {"recipe_id": "mosfet.idvg", "request": {
     "params": {"integration": "short", "vg_points": 1001}, "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}}
-"""The review's request: 1,001 points at the shortest integration (high-speed ADC, auto mode, N = 1)."""
+"""1,001 points at the shortest integration (high-speed ADC, auto mode, N = 1)."""
 
 QSCV: dict[str, Any] = {"recipe_id": "moscap.qscv", "request": {
     "params": {}, "pin_map": "moscap-scuu", "dut_profile": "moscap-generic"}}
@@ -52,6 +43,10 @@ QSCV: dict[str, Any] = {"recipe_id": "moscap.qscv", "request": {
     (Integration(adc="high_resolution", mode="auto", n=1), [3, 4], 0),
 ])
 def test_which_readings_get_the_allowance(integration: Integration, fixed: list[int], unknown: int) -> None:
+    """The duration estimate counts integration time only, without the range changes of auto-ranged channels ("cannot
+    be specified", EX p363 (4-69)) and the high-speed ADC's instrument-set averaging in auto mode (PG p358 (4-40)), so
+    the read timeout adds ``RANGING_ALLOWANCE_S`` per such reading (``smu_staircase.read_timeout_s``;
+    ``TODO(verify)[L2.A3, L4.A4]`` there)."""
     assert unknown_time_channels(integration, [3, 4], fixed) == unknown
     assert read_timeout_s(1.5, 10 * unknown) == pytest.approx(13.0 + 10 * unknown * RANGING_ALLOWANCE_S)
     assert RANGING_ALLOWANCE_S == pytest.approx(0.02)  # one line cycle at 50 Hz (a host margin, see its docstring)
@@ -61,7 +56,9 @@ def stored_plan(world: VisaWorld, plan_id: str) -> Any:
     return PlanStore(world.state_dir).load(plan_id)
 
 
-def test_the_slow_1001_point_sweep_of_the_review_completes(world: VisaWorld) -> None:
+def test_a_1001_point_sweep_70_times_slower_than_its_estimate_completes(world: VisaWorld) -> None:
+    """The ``slow`` fault: about 22 ms per step, the time of two auto-ranged readings on low ranges. Without the
+    allowance the read timed out after the gate sweep and the run failed with no data."""
     bus = world.bus("nmos_basic", faults=[Slow(factor=70.0)])
     service = world.service(bus)
     validation, result = run_to_end(service, SLOW_IDVG)

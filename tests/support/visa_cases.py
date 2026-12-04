@@ -1,16 +1,11 @@
-"""The visa-loop recipe cases, collected from the suite's own tests (WP11.3; blueprint v2 8.1 ``visa_loop/``).
+"""The visa-loop recipe cases, collected from the suite's own tests.
 
 Every test of this suite whose name says it runs a recipe ``..._on_backend_visa...`` is parametrized over its cases
 (a ``case`` dict with ``recipe_id``, ``scenario`` and ``request``, or a ``recipe_id`` whose case is a module-level
-dict of the same module). ``collect_cases`` imports the suite's test modules (``tests/visa_loop/test_*.py``) and
-reads those parametrizations, so the registry coverage (``test_registry_coverage``) and the refusal check
-(``tests/safety/test_refusals_open_no_bus``) see exactly the cases the suite runs; nothing is listed by hand. It is
-the one place a test module is read as data, by name at run time; no test imports another test module
-(``tests/unit/test_test_imports.py``).
-
-``prepare`` applies the per-family configuration the suite's tests write before such a run (recorded selector wiring,
-SCUU recorded present, the load standard, extra local files; the RSU "From SMU" inputs as the scenario cables them,
-WP21.13) and ``correct`` the MFCMU corrections a C-V plan needs.
+dict of the same module). ``collect_cases`` imports the suite's test modules and reads those parametrizations, so the
+registry coverage (``test_registry_coverage``) and the refusal check (``tests/safety/test_refusals_open_no_bus``) see
+exactly the cases the suite runs; nothing is listed by hand. It is the one place a test module is read as data, by
+name at run time; no test imports another test module (``tests/unit/test_test_imports.py``).
 """
 
 from __future__ import annotations
@@ -120,7 +115,9 @@ def case_of(recipe_id: str) -> VisaCase:
 
 
 def prepare(world: Any, recipe: Recipe, case: dict[str, Any]) -> None:
-    """Write the configuration the suite's tests write before running ``case`` (module docstring)."""
+    """Write the per-family configuration the suite's tests write before running ``case``: recorded selector wiring,
+    SCUU recorded present or the load standard, extra local files, and the RSU "From SMU" inputs as the scenario
+    cables them."""
     request = case.get("request", {})
     if request.get("pin_map") in SELECTOR_PIN_MAPS or recipe.id == "system.selector_check":
         world.write_local("station.yaml", recorded_station())

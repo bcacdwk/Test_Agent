@@ -1,58 +1,9 @@
-"""visa-loop: a fake VISA layer whose instrument sessions forward to ``SimInstrument`` (blueprint v2 7.1, 8.1).
+"""visa-loop: a fake VISA layer whose sessions forward to ``SimInstrument``, so the REAL ``VisaTransport`` runs on it.
 
-The REAL ``VisaTransport`` runs on top of it: ``make_bus(settings, sink, rm_factory=bus.manager)`` hands the transport
-a ``LoopManager`` in place of PyVISA's resource manager, and ``open_resource`` returns a ``LoopResource`` with the
-attributes and methods of a pyvisa message-based resource that the transport uses (``write_termination``,
-``read_termination``, ``timeout`` in ms, ``encoding``, ``chunk_size``; ``write``, ``read``, ``read_stb``, ``clear``,
-``lock_excl``, ``unlock``, ``close``). Errors are ``LoopVisaError`` with the VISA completion code in ``error_code``
-(the codes come from ``transport.visa.visa_status_codes()``, so they are pyvisa's own); nothing here imports pyvisa
-(import lint) and nothing opens a real VISA resource.
-
-What the wire does here:
-
-- terminations: ``write`` appends the write termination and the instrument takes the line up to LF; answers go on
-  the wire exactly as the simulator frames them (query answers and FMT 1 data end in CR/LF, FMT 5 data in a comma +
-  EOI); ``read`` stops at the last character of the read termination or at the end of the message (EOI) and strips
-  the read termination, so with ``\\n`` the transport still sees (and strips) the ``\\r`` of CR/LF (ATV-2);
-- chunked reads: one VISA read returns at most ``chunk_size`` bytes and ``read`` loops like pyvisa does
-  (``LoopStats.chunks``/``max_chunks``);
-- timeouts: the resource ``timeout`` (ms) is the simulator's virtual wait; an answer not ready in time is
-  VI_ERROR_TMO (``TransportTimeout`` in the transport, which the transaction's cleanup answers with a device clear);
-  ``DZ``/``CL`` writes under the ``cleanup_failure`` fault time out; ``timeout`` on ``read`` as in ``SimTransport``;
-- device clear: ``clear`` initialises the instrument (simulator) and discards a partly read message;
-- exclusive lock: ``lock_excl(timeout)`` takes the cross-process file lock ``<dir>/<resource>.visa-lock`` (other
-  ``LoopBus`` objects, other processes and ``LoopBus.foreign_lock()`` contend for it); not obtained in time ->
-  VI_ERROR_TMO; I/O from a session without the lock while another session holds it -> VI_ERROR_RSRC_LOCKED; the
-  simulated ``bus_locked`` fault refuses ``lock_excl`` requests the same way (one request per ``lock_excl``);
-- link faults: ``disconnect`` -> VI_ERROR_CONN_LOST for every later call (dropped writes logged);
-- binary blocks: ``write_raw(data)`` hands the bytes to the instrument as the data block of the ``ALW``/``ALS`` header
-  written before it (WP9.1);
-- host waits: ``LoopManager.host_wait(seconds)`` lets the simulator's virtual time pass (``VisaTransport.wait`` uses it
-  instead of sleeping, so polling an SPGU output runs at simulation speed);
-- shared instrument: the persistent state lives in ``<dir>/<resource>.<scenario>.state.json`` (outputs, DUT state,
-  command log) and ``<dir>/<resource>.mainframe.json`` (the settings that outlive a transaction, shared by every
-  scenario on that resource, as by every DUT on one B1500A; ``transport/sim/state.py``); a session loads them when it
-  opens or locks (if another process saved since) and saves them when it unlocks or closes (if this process changed
-  them), so several processes share one instrument as they share the real one, and a bus of another scenario on the
-  same resource finds the settings a run on the first one left;
-- ``signed_errx`` (default on): ``ERRX?`` answers carry a ``+`` sign (``+0,"No Error."``), as the lab's firmware
-  does according to the lab code (``lwp/matlab_B1500/lib/*.m`` tests ``startsWith(response, '+0,')``); the simulator
-  itself answers the Programming Guide form ``0,"No Error."`` (PG PDF 432);
-- ``lop_reads_off`` (default off, test switch): every ``LOP?`` answer reports all slots ``00`` whatever the output
-  switches do, i.e. an instrument whose ``LOP?`` cannot verify the cleanup (the v1 ATV-1 failure that the
-  transaction's ``LOP?`` positive control must catch);
-- the WGFMU instrument library (WP10.2): ``LoopBus.wgfmu_library`` is the ``wgfmu_factory`` of ``make_bus``. It
-  returns the REAL ``WgfmuDll`` (platform ``win32`` injected, so its probe reads the synthetic x64 DLL the world wrote)
-  whose loader hands it ``LoopWgfmuLibrary``: the ctypes-shaped fake library of ``tests/support/fake_wgfmu.py`` over a
-  ``SimWgfmu`` on this bus's instrument. Its online calls fail with a communication error while any session holds the
-  exclusive VISA lock (ATV-14); ``openSession`` loads the shared state like a VISA session, every call marks it
-  changed, ``closeSession`` saves it;
-- ``library_needs_closed_link`` (default off, test switch): the library's online calls also fail while any FLEX
-  session of this bus is open, locked or not: the instrument for which releasing the lock is not enough, so only
-  ``settings.wgfmu.flex_during_phase: close`` (the ATV-14 fallback) reaches the library;
-- ``abort_source_status`` (default ``None``, test switch): the status letter the ``Source_data`` dummy
-  (``199.999E+99``) of the steps after an automatic abort carries in FMT 1 data, in place of the simulator's ``W``/``E``
-  (the manual does not give it; ``V`` is the letter of the dummy measurement data, PG p53 (1-33); review-v3 T29).
+``make_bus(settings, sink, rm_factory=bus.manager)`` hands the transport a ``LoopManager`` in place of PyVISA's
+resource manager, whose ``open_resource`` returns a ``LoopResource``. Errors are ``LoopVisaError`` with pyvisa's own
+completion codes. Nothing here imports pyvisa (import lint) or opens a real VISA resource. Every ``LoopBus`` built on
+one directory, in any process, shares one instrument (its state files) and one exclusive lock (its lock file).
 """
 
 from __future__ import annotations
@@ -120,7 +71,7 @@ class LoopVisaError(Exception):
 
 @dataclass
 class LoopStats:
-    """What the sessions of one ``LoopBus`` did (assertions and the ATV-13 measurement)."""
+    """What the sessions of one ``LoopBus`` did (for assertions)."""
 
     opens: int = 0
     closes: int = 0
@@ -147,7 +98,14 @@ def _mnemonic(part: str) -> str:
 
 class LoopBus:
     """One simulated GPIB bus with a B1500A at ``resource``, shared through ``directory`` by every ``LoopBus`` (in
-    any process) built on the same directory. ``manager`` is the ``rm_factory`` of ``make_bus``/``VisaTransport``."""
+    any process) built on the same directory. ``manager`` is the ``rm_factory`` of ``make_bus``/``VisaTransport``.
+
+    The shared state lives in ``<resource>.<scenario>.state.json`` (outputs, DUT state, command log) and
+    ``<resource>.mainframe.json`` (the settings that outlive a transaction, shared by every scenario on the resource
+    as by every DUT on one B1500A; ``transport/sim/state.py``). A session loads them when it opens or locks and saves
+    them when it unlocks or closes (``sync_in``, ``sync_out``), so several processes share one instrument as they share
+    the real one, and a bus of another scenario on the same resource finds the settings a run on the first one left.
+    The answer switches (``signed_errx``, ``lop_reads_off``, ``abort_source_status``) are those of ``quirks``."""
 
     def __init__(self, directory: Path, scenario: SimScenario, *, faults: Iterable[SimFault] = (),
                  resource: str = DEFAULT_RESOURCE, chunk_size: int = DEFAULT_CHUNK_SIZE,
@@ -196,7 +154,8 @@ class LoopBus:
         return LoopManager(self)
 
     def wgfmu_library(self, path: str) -> WgfmuDll:
-        """``wgfmu_factory`` for ``make_bus``: the real binding over ``LoopWgfmuLibrary`` (module docstring)."""
+        """``wgfmu_factory`` for ``make_bus``: the REAL ``WgfmuDll`` (platform ``win32`` injected, so its probe reads
+        the synthetic x64 DLL the world wrote) whose loader hands it a ``LoopWgfmuLibrary`` on this bus."""
 
         def load(library_path: str) -> LoopWgfmuLibrary:
             self.stats.wgfmu_loads += 1
@@ -264,7 +223,9 @@ class LoopBus:
 
     def library_blocked(self) -> bool:
         """True while the FLEX side keeps the library from its session: a session (of any process) holds the
-        exclusive lock, or (``library_needs_closed_link``) a FLEX session of this bus is open at all."""
+        exclusive lock, or (test switch ``library_needs_closed_link``, default off) a FLEX session of this bus is open
+        at all, locked or not: an instrument for which releasing the lock is not enough, so only
+        ``settings.wgfmu.flex_during_phase: close`` reaches the library."""
         if self.library_needs_closed_link and any(not s.closed for s in self.sessions):
             return True
         return not self.lock_is_free()
@@ -290,8 +251,16 @@ class LoopBus:
             lock.release()
 
     def quirks(self, message: str) -> str:
-        """The answer as the lab firmware sends it (``signed_errx``: ``+`` before an ``ERRX?`` code; ``lop_reads_off``:
-        an all-``00`` ``LOP?`` answer; ``abort_source_status``: that letter on the dummy source data of FMT 1 data)."""
+        """The answer as the instrument sends it on the wire.
+
+        ``signed_errx`` (default on): ``ERRX?`` answers carry a ``+`` sign (``+0,"No Error."``), as the lab's firmware
+        does according to the lab code (``lwp/matlab_B1500/lib/*.m`` tests ``startsWith(response, '+0,')``); the
+        simulator itself answers the Programming Guide form ``0,"No Error."`` (PG PDF 432). Test switches:
+        ``lop_reads_off`` (default off) reports all slots ``00`` in every ``LOP?`` answer whatever the outputs do, an
+        instrument whose ``LOP?`` cannot verify the cleanup, which the transaction's positive control must catch;
+        ``abort_source_status`` (default ``None``) is the status letter the ``Source_data`` dummy (``199.999E+99``) of
+        the steps after an automatic abort carries in FMT 1 data, in place of the simulator's ``W``/``E`` (the manual
+        does not give it; ``V`` is the letter of the dummy measurement data, PG p53 (1-33))."""
         if self.signed_errx and _ERRX_ANSWER.match(message):
             self.stats.signed_errx += 1
             return "+" + message
@@ -332,7 +301,8 @@ class LoopManager:
         self.closed = True
 
     def host_wait(self, seconds: float) -> None:
-        """The host waits ``seconds`` (``VisaTransport.wait``): virtual time passes on the bus's instrument."""
+        """The host waits ``seconds`` (``VisaTransport.wait`` uses it instead of sleeping): virtual time passes on the
+        bus's instrument, so polling an SPGU output runs at simulation speed."""
         instrument = self.bus.instrument
         start = instrument.clock
         instrument.advance(seconds)
@@ -341,7 +311,9 @@ class LoopManager:
 
 
 class LoopResource:
-    """One VISA session to the simulated instrument (see the module docstring for the modelled behaviour)."""
+    """One VISA session to the simulated instrument, with the parts of a pyvisa message-based resource the transport
+    uses: ``write_termination``, ``read_termination``, ``timeout`` (ms), ``encoding``, ``chunk_size``; ``write``,
+    ``write_raw``, ``read``, ``read_stb``, ``clear``, ``lock_excl``, ``unlock``, ``close``."""
 
     def __init__(self, bus: LoopBus, resource_name: str) -> None:
         self.bus = bus
@@ -360,7 +332,9 @@ class LoopResource:
         return self._lock is not None
 
     def _enter(self, action: str, line: str | None = None) -> None:
-        """Common checks of every bus operation: open session, no foreign lock, link up."""
+        """Common checks of every bus operation: a closed session or a link down (``disconnect`` fault, the write
+        logged as dropped) is VI_ERROR_CONN_LOST; I/O without the lock while another session holds it is
+        VI_ERROR_RSRC_LOCKED."""
         if self.closed:
             raise LoopVisaError("connection_lost", f"{action} on a closed session")
         if not self.holds_lock and not self.bus.lock_is_free():
@@ -374,6 +348,7 @@ class LoopResource:
     # -- message-based I/O ------------------------------------------------------------------------------------------
 
     def write(self, message: str) -> int:
+        """Append the write termination; ``DZ``/``CL`` under the ``cleanup_failure`` fault time out (VI_ERROR_TMO)."""
         wire = (message + self.write_termination).encode(self.encoding)
         line = wire.decode(self.encoding)
         line = line.removesuffix("\n")  # the B1500 takes the line up to LF (or EOI)
@@ -395,6 +370,9 @@ class LoopResource:
         return len(message)
 
     def read(self) -> str:
+        """One message, framed as the simulator frames it (query answers and FMT 1 data end in CR/LF, FMT 5 data in a
+        comma + EOI). The resource ``timeout`` (ms) is the simulator's virtual wait: an answer not ready in time, or
+        the ``timeout`` fault on ``read`` (as in ``SimTransport``), is VI_ERROR_TMO."""
         self._enter("read")
         instrument = self.bus.instrument
         timeout_s = float(self.timeout) / 1000.0
@@ -416,7 +394,9 @@ class LoopResource:
             self.bus.wait(start)
 
     def _read_chunks(self) -> str:
-        """VISA reads of at most ``chunk_size`` bytes until the termination character or the end of the message."""
+        """VISA reads of at most ``chunk_size`` bytes, looped as pyvisa does, until the last character of the read
+        termination or the end of the message (EOI); the read termination is stripped, so with ``\\n`` the transport
+        still sees (and strips) the ``\\r`` of CR/LF."""
         term = self.read_termination[-1].encode(self.encoding) if self.read_termination else None
         out = bytearray()
         chunks = 0
@@ -446,6 +426,7 @@ class LoopResource:
         return value
 
     def clear(self) -> None:
+        """Device clear: initialises the instrument and discards a partly read message."""
         self._enter("device clear")
         self.bus.instrument.device_clear()
         self._pending.clear()
@@ -454,6 +435,9 @@ class LoopResource:
     # -- locking and closing ----------------------------------------------------------------------------------------
 
     def lock_excl(self, timeout: float | str = "default") -> None:
+        """Take the cross-process lock file ``<resource>.visa-lock`` (other ``LoopBus`` objects, other processes and
+        ``LoopBus.foreign_lock()`` contend for it) within ``timeout`` ms, else VI_ERROR_TMO; the ``bus_locked`` fault
+        refuses one request per call the same way."""
         if self.closed:
             raise LoopVisaError("connection_lost", "lock on a closed session")
         if self._lock is not None:
@@ -494,8 +478,10 @@ class LoopResource:
 
 
 class LoopWgfmuLibrary(FakeWgfmuLibrary):
-    """The fake ``wgfmu.dll`` of a visa-loop bus: ``SimWgfmu`` on the bus's instrument behind the ctypes-shaped fake;
-    the library's session shares the instrument state like a VISA session (module docstring)."""
+    """The fake ``wgfmu.dll`` of a visa-loop bus: the ctypes-shaped fake of ``tests/support/fake_wgfmu.py`` over a
+    ``SimWgfmu`` on the bus's instrument. Its online calls fail with a communication error while
+    ``LoopBus.library_blocked``; ``openSession`` loads the shared state like a VISA session, every call marks it
+    changed, ``closeSession`` saves it."""
 
     def __init__(self, bus: LoopBus, path: str) -> None:
         super().__init__(SimWgfmu(bus.instrument, flex_locked=bus.library_blocked), path=path)

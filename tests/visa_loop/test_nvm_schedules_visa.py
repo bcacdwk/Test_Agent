@@ -23,11 +23,11 @@ from tests.support.visa_world import (
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
-    bus_events,
+    assert_visa_run,
     ok_commands,
     without_switch_traffic,
 )
-from tests.support.world import make_world, run_to_end
+from tests.support.world import run_to_end, sim_data
 
 pytestmark = pytest.mark.spgu
 
@@ -49,20 +49,6 @@ NVM_CASES: list[dict[str, Any]] = [
 """Small versions of the card examples (fewer points, cycles and seconds; the visa path is the same)."""
 
 
-def sim_data(case: dict[str, Any], tmp_path: Path) -> bytes:
-    """``data.csv`` of the same request on backend sim."""
-    world = make_world(tmp_path)
-    world.use_scenario(case["scenario"])
-    service = world.service()
-    try:
-        _, result = run_to_end(service, case)
-    finally:
-        service.close()
-    assert result.ok and result.backend == "sim", result.message
-    folder = next(p for p in world.runs_dir.rglob(str(result.run_id)) if p.is_dir())
-    return (folder / DATA_FILE).read_bytes()
-
-
 @pytest.mark.parametrize("case", NVM_CASES, ids=[c["recipe_id"] for c in NVM_CASES])
 def test_nvm_schedule_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world: VisaWorld,
                                                             tmp_path: Path) -> None:
@@ -72,10 +58,7 @@ def test_nvm_schedule_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any]
     validation, result = run_to_end(service, case)
     assert (validation.backend, validation.simulated) == ("visa", False)
     assert_confirmation(validation, case["recipe_id"], case["reasons"])
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
-    assert bus_events(world.run_events(result.run_id or "")) == [
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
+    run_id = assert_visa_run(world, bus, result, chunks=False)
     log = bus.instrument.command_log
     sent = ok_commands(log)
     cn = next(i for i, c in enumerate(sent) if c.startswith("CN"))
@@ -87,12 +70,11 @@ def test_nvm_schedule_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any]
     assert sum(1 for c in sent if c.startswith("MM 10,")) == case["mm10"]
     assert "SPP" not in sent and without_switch_traffic(log)[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
     assert_selectors_restored(log)
-    folder = world.run_dir(result.run_id or "")
+    folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     facts = manifest["kind_result"]
     assert manifest["cleanup"]["verified"] == "lop" and facts["reads_done"] == case["reads"]
     assert {t: s for t, s in manifest["cleanup"]["switches_after"].items() if t.startswith("SEL")} == AT_REST
     assert facts["routes"].endswith("end rest SEL1.OUT1->open")
     assert all(session.closed for session in bus.sessions) and bus.lock_is_free()
-    bus.instrument.assert_safe()
     assert (folder / DATA_FILE).read_bytes() == sim_data(case, tmp_path / "sim")

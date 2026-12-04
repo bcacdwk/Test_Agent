@@ -27,7 +27,7 @@ from tests.support.visa_world import (
     SWITCH_LEARN,
     SWITCH_MNEMONICS,
     VisaWorld,
-    bus_events,
+    assert_visa_run,
     correct,
     run_case,
     scuu_station,
@@ -98,15 +98,9 @@ def test_cv_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
     assert validation.backend == "visa" and not validation.simulated and validation.tier == "needs_confirmation"
     assert {"unverified_pin_map", *status_reasons(case["recipe_id"])} <= set(validation.confirm_reasons)
     result = run_case(service, case)
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated) == ("visa", False) and result.run_id.startswith("H")  # type: ignore[union-attr]
-    assert result.cleanup_verified == "lop"
-    assert bus_events(world.run_events(result.run_id)) == [  # type: ignore[arg-type]
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
-    assert bus.stats.opens == bus.stats.closes and bus.lock_is_free() and bus.stats.max_chunks > 1
-    bus.instrument.assert_safe()
+    run_id = assert_visa_run(world, bus, result)
 
-    manifest = json.loads((world.run_dir(result.run_id) / "manifest.json").read_text(encoding="utf-8"))  # type: ignore[arg-type]
+    manifest = json.loads((world.run_dir(run_id) / "manifest.json").read_text(encoding="utf-8"))
     cleanup = manifest["cleanup"]
     log = [r for r in bus.instrument.command_log if r.outcome == "ok" and r.mnemonic not in SWITCH_MNEMONICS
            and r.command not in SWITCH_LEARN]
@@ -126,4 +120,4 @@ def test_cv_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
     assert "CORRST?" in sent[:start]  # the live correction check before the run
 
     # same physics, same bytes: the visa path reproduces the simulator path
-    assert (world.run_dir(result.run_id) / DATA_FILE).read_bytes() == sim_data(case, tmp_path / "sim")  # type: ignore[arg-type]
+    assert (world.run_dir(run_id) / DATA_FILE).read_bytes() == sim_data(case, tmp_path / "sim")

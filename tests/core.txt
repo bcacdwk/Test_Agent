@@ -54,7 +54,7 @@ tests/adapters/test_harness.py::test_doctor_harness_check
 # Instrument transports (visa-loop: the real VisaTransport and WgfmuDll, cleanup verified) and the CLI
 tests/visa_loop/test_transport.py
 tests/visa_loop/test_faults_visa.py
-tests/visa_loop/test_recipes.py::test_v1_recipe_completes_on_backend_visa_with_cleanup_verified[mosfet.idvg]
+tests/visa_loop/test_recipes.py::test_recipe_completes_on_backend_visa_with_cleanup_verified[mosfet.idvg]
 tests/visa_loop/test_wgfmu_waveform_visa.py::test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified[wgfmu.dc_spot]
 tests/adapters/test_cli_commands.py::test_status
 tests/adapters/test_cli_commands.py::test_help_lists_every_command

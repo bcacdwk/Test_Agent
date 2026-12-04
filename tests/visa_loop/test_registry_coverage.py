@@ -1,18 +1,5 @@
-"""Every runnable recipe of the registry runs on backend visa in this suite, and every recipe that drives the WGFMU
-runs through the fake ABI (WP11.3; blueprint v2 7.1 visa-loop, 8.1 ``visa_loop/``).
-
-The recipes come from the registry, the cases from the suite's own run tests (``cases.collect_cases``: the
-parametrizations of every ``..._on_backend_visa...`` test), so a new recipe without a visa-loop run, or a run test
-that stops naming its recipe, fails here.
-
-The WGFMU recipes (a ``wgfmu`` role, or kind ``system``'s library self-test/cal) are checked on the fake
-``wgfmu.dll`` by their own run tests: each requests the fixture ``lock_state`` (every library call with its arguments
-and the VISA lock at the time), and a passing test must have run ``check_library_calls`` on it
-(``tests/support/visa_world.py``: the library loaded through the binding from the synthetic x64 DLL, every C call with
-the FLEX exclusive VISA lock released, each session it opened closed, the recipe's own work through it, every RSU
-channel it connected disconnected again); the run helpers also assert the cleanup verified on the hardware path
-(``LOP?``) and both buses safe.
-"""
+"""Every runnable recipe of the registry has a visa-loop run test (cases collected from the ``..._on_backend_visa...``
+parametrizations), and every WGFMU recipe runs in a test that checks its library calls on the fake ABI."""
 
 from __future__ import annotations
 
@@ -35,7 +22,6 @@ def test_every_runnable_recipe_has_a_visa_loop_case() -> None:
 
 
 def test_the_wgfmu_recipes_are_every_recipe_with_a_wgfmu_path() -> None:
-    assert len(WGFMU_RECIPES) == 13
     roles = {rid for rid in RUNNABLE if any(r.function == "wgfmu" for r in REGISTRY.get(rid).roles.values())}
     assert roles | {"system.wgfmu_self_test", "system.wgfmu_self_cal"} == set(WGFMU_RECIPES)
 

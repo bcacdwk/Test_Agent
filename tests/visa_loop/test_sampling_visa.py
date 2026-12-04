@@ -23,7 +23,7 @@ from tests.support.visa_world import (
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
-    bus_events,
+    assert_visa_run,
     without_switch_traffic,
 )
 from tests.support.world import run_to_end, sim_data
@@ -57,13 +57,8 @@ def test_sampling_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
     validation, result = run_to_end(service, case)
     assert (validation.backend, validation.simulated) == ("visa", False)
     assert_confirmation(validation, case["recipe_id"], case["reasons"])
-    assert result.ok and result.outcome in ("completed", "completed_with_flags"), result.message
-    assert (result.backend, result.simulated) == ("visa", False) and (result.run_id or "").startswith("H")
-    assert result.cleanup_verified == "lop"
-    assert bus_events(world.run_events(result.run_id or "")) == [
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
+    run_id = assert_visa_run(world, bus, result, outcomes=("completed", "completed_with_flags"), chunks=False)
     assert bus.stats.max_chunks > 1 and bus.stats.signed_errx > 0
-    bus.instrument.assert_safe()
 
     sent = without_switch_traffic(bus.instrument.command_log)
     # v2 cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive) before DZ, LOP? + SPST? verify;
@@ -73,7 +68,7 @@ def test_sampling_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)
     assert sent[cn + 1:control] == ["ERRX?"] and not {"DV", "MV", "MI", "XE"} & set(sent[:control])
-    folder = world.run_dir(result.run_id or "")
+    folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["cleanup"]["positive_control"]["ok"] is True
     assert manifest["kind_result"]["time_source"] == "timestamp"

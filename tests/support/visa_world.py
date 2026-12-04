@@ -327,6 +327,26 @@ def bus_events(events: list[AuditEvent]) -> list[str]:
     return [e.ev for e in events if e.ev in keep]
 
 
+BUS_LIFE = ["lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
+"""``bus_events`` of one transaction: the bus opened and locked after the instrument lock, released before it."""
+
+
+def assert_visa_run(world: VisaWorld, bus: LoopBus, result: RunSummary, *, outcomes: tuple[str, ...] = ("completed",),
+                    chunks: bool = True) -> str:
+    """The checks every run on backend visa shares; returns the run id: completed on the hardware path (``H`` run id,
+    not simulated), cleanup verified with ``LOP?``, the bus alive exactly as long as the transaction and closed,
+    several VISA chunks per data read (``chunks``), the instrument safe."""
+    assert result.ok and result.outcome in outcomes, result.message
+    run_id = result.run_id or ""
+    assert (result.backend, result.simulated) == ("visa", False) and run_id.startswith("H")
+    assert result.cleanup_verified == "lop"
+    assert bus_events(world.run_events(run_id)) == BUS_LIFE
+    assert bus.stats.opens == bus.stats.closes and bus.lock_is_free()
+    assert not chunks or bus.stats.max_chunks > 1
+    bus.instrument.assert_safe()
+    return run_id
+
+
 def per_transaction_overhead_ms(events: list[AuditEvent]) -> Iterator[float]:
     """ATV-13: open + lock + unlock + close time of each transaction or snapshot (grouped by ``tx``)."""
     totals: dict[str, float] = {}

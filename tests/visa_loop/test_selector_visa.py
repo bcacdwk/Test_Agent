@@ -19,7 +19,7 @@ from tests.support.visa_world import (
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
-    bus_events,
+    assert_visa_run,
     run_case,
     without_switch_traffic,
 )
@@ -35,11 +35,7 @@ def test_route_only_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     assert validation.backend == "visa" and not validation.simulated
     assert_confirmation(validation, case["recipe_id"], ["unverified_pin_map", "unverified_topology"])
     result = run_case(service, case)
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
-    assert result.run_id is not None and result.run_id.startswith("H")
-    assert bus_events(world.run_events(result.run_id)) == [
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
+    run_id = assert_visa_run(world, bus, result, chunks=False)
 
     log = bus.instrument.command_log
     sent = [r.command for r in log if r.outcome == "ok"]
@@ -50,13 +46,12 @@ def test_route_only_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     assert sent[first:first + 3] == ["ERSSP 0,1", "ERSSP? 0", "ERSSP? 1"]  # set, then read back (both SEL1 ports)
     assert without_switch_traffic(log)[-4:] == ["CL", "ERRX?", "LOP?", "SPST?"]
     assert_selectors_restored(log)
-    folder = world.run_dir(result.run_id)
+    folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["kind_result"]["states_verified"] == 14 and manifest["cleanup"]["verified"] == "lop"
     assert {t: s for t, s in manifest["cleanup"]["switches_after"].items() if t.startswith("SEL")} == {
         "SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open", "SEL2.OUT2": "open"}
     assert bus.stats.signed_errx > 0 and all(session.closed for session in bus.sessions) and bus.lock_is_free()
-    bus.instrument.assert_safe()
 
 
 def test_a_selector_of_unknown_presence_is_blocked_on_visa(world: VisaWorld) -> None:

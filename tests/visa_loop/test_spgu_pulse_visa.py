@@ -22,7 +22,7 @@ from tests.support.visa_world import (
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
-    bus_events,
+    assert_visa_run,
     ok_commands,
     without_switch_traffic,
 )
@@ -54,11 +54,7 @@ def test_pulse_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world
     validation, result = run_to_end(service, case)
     assert (validation.backend, validation.simulated) == ("visa", False)
     assert_confirmation(validation, case["recipe_id"], case["reasons"])
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated, result.cleanup_verified) == ("visa", False, "lop")
-    assert (result.run_id or "").startswith("H")
-    assert bus_events(world.run_events(result.run_id or "")) == [
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
+    run_id = assert_visa_run(world, bus, result, chunks=False)
 
     log = bus.instrument.command_log
     sent = ok_commands(log)
@@ -68,13 +64,12 @@ def test_pulse_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world
     assert "SPP" not in sent  # every output ended at its count/duration (SPST? 0), nothing to stop at cleanup
     assert without_switch_traffic(log)[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
     assert_selectors_restored(log)
-    folder = world.run_dir(result.run_id or "")
+    folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["cleanup"]["verified"] == "lop" and manifest["kind_result"]["spp_fallbacks"] == 0
     assert {t: s for t, s in manifest["cleanup"]["switches_after"].items() if t.startswith("SEL")} == {
         "SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open", "SEL2.OUT2": "open"}
     assert all(session.closed for session in bus.sessions) and bus.lock_is_free()
-    bus.instrument.assert_safe()
     if case["recipe_id"] == "mosfet.charge_pumping":
         assert sent.count("XE") == 3 and manifest["cleanup"]["positive_control"]["ok"] is True
         assert {a.quantity: a.outcome for a in result.analyses} == {"qcp": "ok", "icp_max": "ok"}

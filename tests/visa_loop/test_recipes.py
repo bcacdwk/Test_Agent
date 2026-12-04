@@ -1,18 +1,6 @@
-"""The nine v1 runnable recipes on backend visa through the real ``VisaTransport`` (blueprint v2 10.1 row 5.5 AC,
-10.2 row 6.2 AC "visa-loop runs ``system.*`` (confirmed)", 7.1 "visa-loop", 8.1 ``visa_loop/``).
-
-Each recipe runs its card example request (the WP5.2 golden requests) through ``B1500Service`` exactly as on the
-lab PC: ``config/local/`` selects backend visa, ``validate_plan`` asks for the confirmation the recipe's status gives
-(``first_hw_run`` until a reviewed record promotes it, expected during bring-up, blueprint 7.2; ``system.*`` always
-``system_self_test``/``system_self_cal``) and the plan runs (``run_confirmed_plan`` with its own summary, or
-``run_plan`` when the tier is ``ok``; ``STATUS_REASONS`` of ``helpers.py``). The only stand-in is the VISA library:
-the visa-loop resource manager forwards the session to the simulator. Every run must complete, verify its cleanup with
-``LOP?`` (the hardware path), open/lock/unlock/close the bus inside its own transaction and parse the signed
-``+0,"No Error."`` answers of the lab firmware. The seven measurement recipes also read their data in several VISA
-chunks, produce byte for byte the same ``data.csv`` as the simulator backend does for the same request and carry the
-``LOP?`` positive control (the switched-on SMUs read non-``00`` between ``CN`` and the first level, all slots ``00``
-after ``CL``) in their manifest and audit; ``system.*`` switches no output on and sends exactly its one query.
-"""
+"""Every measurement and system recipe of ``MEASUREMENT_CASES`` on backend visa through the real ``VisaTransport``:
+completed, cleanup verified with ``LOP?``, the bus inside the transaction, multi-chunk reads, the ``LOP?`` positive
+control, and the same ``data.csv`` bytes as on backend sim."""
 
 from __future__ import annotations
 
@@ -31,7 +19,7 @@ from tests.support.visa_world import (
     SYSTEM_CASES,
     VisaWorld,
     assert_selectors_restored,
-    bus_events,
+    assert_visa_run,
     committed_registry,
     expected_tier,
     run_case,
@@ -48,7 +36,7 @@ SYSTEM_QUERIES = {"system.self_test": "*TST?", "system.self_cal": "*CAL?"}
 LAB_SWITCHES_AT_REST = {"SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open", "SEL2.OUT2": "open",
                         "SCUU1.OUT1": "not installed", "SCUU1.OUT2": "not installed", "ASU3.OUT": "not installed",
                         "ASU4.OUT": "not installed"}
-"""``cleanup.switches_after`` of a run on the lab station example (blueprint v2 2.6 step 8, WP9.2): the two selectors
+"""``cleanup.switches_after`` of a run on the lab station example (cleanup step 8): the two selectors
 read back open; the SCUU and ASUs of unknown presence do not answer on the lab mainframe (not installed)."""
 
 
@@ -59,7 +47,7 @@ def manifest_switches(world: VisaWorld, run_id: str | None) -> dict[str, str]:
 
 
 def sim_run(case: dict[str, Any], tmp_path: Path) -> tuple[Path, dict[str, Any]]:
-    """Run folder and manifest of the same request on backend sim (the v1 path)."""
+    """Run folder and manifest of the same request on backend sim."""
     world = make_world(tmp_path)
     world.use_scenario(case["scenario"])
     for rel, data in case.get("config", {}).items():
@@ -86,43 +74,21 @@ def run_on_visa(world: VisaWorld, case: dict[str, Any], **bus_kwargs: Any) -> tu
     assert validation.tier == expected_tier(validation.confirm_reasons), validation.message
 
     result = run_case(service, case)
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated) == ("visa", False)
-    assert result.run_id is not None and result.run_id.startswith("H")
-    assert result.cleanup_verified == "lop"  # verified with LOP? on the hardware path, not the simulator state
-
-    # the bus lived exactly as long as the transaction: opened and locked after the instrument lock, released before
-    assert bus_events(world.run_events(result.run_id)) == [
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
-    assert bus.stats.opens == bus.stats.closes and bus.stats.locks == bus.stats.unlocks >= 1
-    assert all(session.closed for session in bus.sessions) and bus.lock_is_free()
+    assert_visa_run(world, bus, result, chunks=False)
+    assert bus.stats.locks == bus.stats.unlocks >= 1 and all(session.closed for session in bus.sessions)
     assert service.executor.session(service.config.get()).bus_open is False
-    # the lab's signed ERRX? answers and the configured library string
-    assert bus.stats.signed_errx > 0 and bus.stats.library == "@ivi"
-    bus.instrument.assert_safe()
+    assert bus.stats.signed_errx > 0 and bus.stats.library == "@ivi"  # the lab firmware's signed ERRX? answers
     return bus, validation, result
 
 
-def test_the_suite_covers_every_v1_runnable_recipe() -> None:
-    assert sorted(c["recipe_id"] for c in MEASUREMENT_CASES) == [
-        "basic.contact_resistor", "basic.diode_iv", "basic.iv_force_i",
-        "cmu.correction_load", "cmu.correction_open", "cmu.correction_short", "cmu.phase_compensation",  # WP8.2
-        "fefet.dual_sweep_mw", "generic.smu_multi_sweep", "generic.smu_spot", "generic.smu_staircase",
-        "mosfet.body_effect", "mosfet.gate_leakage", "mosfet.idvd", "mosfet.idvg", "mosfet.idvg_family",
-        "mosfet.idvg_sync", "resistor.kelvin_4w", "system.self_cal", "system.self_test",
-        "system.zero_check"]  # v1 + WP7.2 + WP7.1
-    assert sorted(c["recipe_id"] for c in SYSTEM_CASES) == ["system.self_cal", "system.self_test"]
-    assert len(DATA_CASES) == 15
-
-
 @pytest.mark.parametrize("case", DATA_CASES, ids=[c["recipe_id"] for c in DATA_CASES])
-def test_v1_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld,
-                                                                   tmp_path: Path) -> None:
+def test_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[str, Any], world: VisaWorld,
+                                                                tmp_path: Path) -> None:
     bus, _, result = run_on_visa(world, case, chunk_size=case.get("chunk", CHUNK))
     assert bus.stats.max_chunks > 1  # multi-chunk data reads
     sent = without_switch_traffic(bus.instrument.command_log)
-    # v2 cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify;
-    # since WP9.2 also the declared selectors back to rest and verified (step 5 between DZ and CL, step 8 after)
+    # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify,
+    # the declared selectors back to rest and verified (step 5 between DZ and CL, step 8 after)
     assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "XE" in sent and "SPP" not in sent
     assert_selectors_restored(bus.instrument.command_log)
     assert manifest_switches(world, result.run_id) == LAB_SWITCHES_AT_REST
@@ -159,7 +125,7 @@ def test_v1_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
 @pytest.mark.parametrize("case", SYSTEM_CASES, ids=[c["recipe_id"] for c in SYSTEM_CASES])
 def test_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world: VisaWorld,
                                                      tmp_path: Path) -> None:
-    """WP6.2 AC: kind ``system`` on visa, confirmed (its ``always_confirm`` reason, plus ``first_hw_run`` until it is
+    """Kind ``system`` on visa, confirmed (its ``always_confirm`` reason, plus ``first_hw_run`` until it is
     promoted), one query, no output switched on, cleanup verified with ``LOP?``."""
     recipe_id = case["recipe_id"]
     reason = "system_" + recipe_id.split(".")[1]

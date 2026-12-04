@@ -23,31 +23,18 @@ from tests.support.visa_world import (
     SWITCH_LEARN,
     SWITCH_MNEMONICS,
     VisaWorld,
-    bus_events,
+    assert_visa_run,
     run_case,
     scuu_station,
     status_reasons,
 )
-from tests.support.world import make_world
+from tests.support.world import sim_data
 
 pytestmark = pytest.mark.cmu
 
 CHUNK = 64
 CASE: dict[str, Any] = {"recipe_id": "moscap.qscv", "scenario": "moscap_dit", "source": "card moscap-dit",
                         "request": {"params": {}, "pin_map": "moscap-scuu", "dut_profile": "moscap-generic"}}
-
-
-def sim_data(tmp_path: Path) -> bytes:
-    world = make_world(tmp_path)
-    world.use_scenario(CASE["scenario"])
-    service = world.service()
-    try:
-        result = run_case(service, CASE)
-    finally:
-        service.close()
-    assert result.ok and result.backend == "sim", result.message
-    folder = next(p for p in world.runs_dir.rglob(str(result.run_id)) if p.is_dir())
-    return (folder / DATA_FILE).read_bytes()
 
 
 @pytest.mark.parametrize("recipe_id", ["moscap.qscv"])  # so that ``-k moscap.qscv`` selects it
@@ -60,15 +47,9 @@ def test_qscv_completes_on_backend_visa_with_cleanup_verified(recipe_id: str, wo
     assert {"unverified_pin_map", "unverified_topology", *status_reasons(recipe_id)} <= set(
         validation.confirm_reasons)
     result = run_case(service, CASE)
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated) == ("visa", False) and result.run_id.startswith("H")  # type: ignore[union-attr]
-    assert result.cleanup_verified == "lop"
-    assert bus_events(world.run_events(result.run_id)) == [  # type: ignore[arg-type]
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
-    assert bus.stats.opens == bus.stats.closes and bus.lock_is_free() and bus.stats.max_chunks > 1
-    bus.instrument.assert_safe()
+    run_id = assert_visa_run(world, bus, result)
 
-    manifest = json.loads((world.run_dir(result.run_id) / "manifest.json").read_text(encoding="utf-8"))  # type: ignore[arg-type]
+    manifest = json.loads((world.run_dir(run_id) / "manifest.json").read_text(encoding="utf-8"))
     cleanup = manifest["cleanup"]
     control = cleanup["positive_control"]
     assert control["ok"] is True and sorted(control["channels"]) == [5, 6]
@@ -82,7 +63,7 @@ def test_qscv_completes_on_backend_visa_with_cleanup_verified(recipe_id: str, wo
     run_part = [r.mnemonic for r in log][start:]
     assert run_part[:5] == ["SSP", "ERRX?", "LOP?", "DV", "MM"] and "XE" in run_part
     assert run_part[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in run_part
-    assert (world.run_dir(result.run_id) / DATA_FILE).read_bytes() == sim_data(tmp_path / "sim")  # type: ignore[arg-type]
+    assert (world.run_dir(run_id) / DATA_FILE).read_bytes() == sim_data(CASE, tmp_path / "sim")
 
 
 @pytest.mark.parametrize("recipe_id", ["moscap.qscv"])
@@ -93,9 +74,7 @@ def test_qscv_offset_measurement_on_backend_visa(recipe_id: str, world: VisaWorl
     case = {**CASE, "request": {**CASE["request"], "params": {"offset": "measure"}}}
     validation = service.validate_plan(recipe_id=case["recipe_id"], **case["request"])
     assert "physical_setup" in validation.confirm_reasons
-    result = run_case(service, case)
-    assert result.ok and result.outcome == "completed" and result.cleanup_verified == "lop", result.message
+    assert_visa_run(world, bus, run_case(service, case), chunks=False)
     commands = [r.command for r in bus.instrument.command_log if r.outcome == "ok"]
     assert "QSZ 2" in commands and "XE" not in commands[commands.index("QSZ 2"):]
     assert bus.instrument.state.qscv_offsets  # stored in the instrument for a later offset: cancel
-    bus.instrument.assert_safe()

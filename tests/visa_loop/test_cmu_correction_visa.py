@@ -21,7 +21,7 @@ from b1500_test_agent.archive.corrections import CorrectionStore
 from tests.support.visa_world import (
     CORRECTION_CASES,
     VisaWorld,
-    bus_events,
+    assert_visa_run,
     run_case,
     status_reasons,
     with_load_standard,
@@ -48,20 +48,14 @@ def test_correction_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
         validation.confirm_reasons)
 
     result = run_case(service, case)
-    assert result.ok and result.outcome == "completed", result.message
-    assert (result.backend, result.simulated) == ("visa", False) and result.run_id.startswith("H")  # type: ignore[union-attr]
-    assert result.cleanup_verified == "lop"
-    assert bus_events(world.run_events(result.run_id)) == [  # type: ignore[arg-type]
-        "lock_acquired", "bus_open", "bus_lock", "bus_unlock", "bus_close", "lock_released"]
-    assert bus.stats.opens == bus.stats.closes and bus.lock_is_free()
-    cleanup = manifest(world, result.run_id)["cleanup"]  # type: ignore[arg-type]
+    run_id = assert_visa_run(world, bus, result, chunks=False)
+    cleanup = manifest(world, run_id)["cleanup"]
     control = cleanup["positive_control"]
     assert control["ok"] is True and control["channels"] == [CMU] and control["codes"][str(CMU)] != "00"
     assert set(cleanup["outputs_after"].values()) == {"00"}
-    bus.instrument.assert_safe()
 
     records = CorrectionStore(world.state_dir).records("CMU1")
-    assert len(records) == 1 and records[0].run_id == result.run_id
+    assert len(records) == 1 and records[0].run_id == run_id
     assert records[0].idn == bus.instrument.scenario.idn and result.artifacts["corrections"].endswith("CMU1.json")
     sent = [r.mnemonic for r in bus.instrument.command_log if r.outcome == "ok"]
     measured = "ADJ?" if case["recipe_id"] == "cmu.phase_compensation" else "CORR?"

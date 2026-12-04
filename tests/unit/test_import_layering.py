@@ -23,7 +23,6 @@ RANKS: dict[str, int] = {
     "config": 1,
     "fsio": 1,
     "config_yaml": 1,
-    "config_lint": 1,
     "transport": 2,
     "driver": 3,
     "session": 4,
@@ -42,7 +41,6 @@ FORBIDDEN: dict[str, frozenset[str]] = {"analysis": frozenset({"session", "drive
                                         "deploy": frozenset({"devtools", "adapters"})}
 ONLY: dict[str, frozenset[str]] = {"fsio": frozenset({"models", "errors"}),
                                    "config_yaml": frozenset(),
-                                   "config_lint": frozenset({"models"}),
                                    "manuals": frozenset({"models", "paths", "fsio"}),
                                    "bringup": frozenset({"service", "models", "fsio"})}
 """Component -> the only other components it may import."""

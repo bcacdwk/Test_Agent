@@ -205,11 +205,13 @@ def test_an_unverified_recovery_with_an_unwritable_latch_keeps_a_marker(tmp_path
     h.sim.inject(IgnoreDz(channels=[GATE]))  # the recovery cannot verify
     notified: list[str | None] = []
     h.session.on_recovery = lambda m, report: notified.append(m.run)
-    with pytest.raises(CleanupUnverified, match="inflight recovery"), h.transaction(run=False):
+    tx = h.transaction(run=False)
+    with pytest.raises(CleanupUnverified, match="inflight recovery"), tx:
         pytest.fail("the body must not run")  # pragma: no cover
     assert not (tmp_path / "fault.json").exists() and h.session.fault_latch.held is not None
     assert notified == [RUN_ID]  # handed over as unverified
-    assert read_inflight(marker_path(tmp_path, NMOS)) is not None
+    kept = read_inflight(marker_path(tmp_path, NMOS))
+    assert kept is not None and kept.tx == tx.tx_id and kept.run is None  # the recovering transaction's own marker
 
 
 # -- reports ----------------------------------------------------------------------------------------------------------

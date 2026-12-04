@@ -1,23 +1,5 @@
-"""FLEX-literal lint (blueprint 2.1): only ``driver/flex/`` spells FLEX commands in string literals.
-
-Detector: every non-docstring string literal under ``src/b1500_test_agent`` (f-strings with each placeholder
-rendered as ``0``, bytes decoded as latin-1) is searched for a mnemonic from the manual's command summary
-(``references/manuals/structured/b1500a-command-summary.yaml``: detailed records and the grouped index), upper case,
-in command position:
-
-- at the start of the literal, of a line, or after ``;``, followed by end of text, ``?``, ``;``, ``,``, a digit, or
-  whitespace plus a number (``DV 1,0,5``, ``AB``, ``*RST``, ``LOP?``, ``f"DV {ch},..."``);
-- anywhere after whitespace when followed by whitespace and a number (``send DV 1,0,5``).
-
-Ordinary words do not match: prose such as ``"DZ failed"`` or ``"AB testing"``, identifiers such as ``"SIM::x"``, and
-response headers that are not mnemonics (``"LOP"``). Docstrings (module, class, function and attribute docstrings,
-i.e. bare string statements) are documentation and are not scanned.
-
-Exemptions (relative to ``src/b1500_test_agent``):
-- ``driver/flex/``: the builders, one module per instrument family, the one place FLEX text is assembled
-  (blueprint 2.5);
-- ``transport/sim/``: the simulator implements the instrument side of FLEX (blueprint 4).
-"""
+"""FLEX-literal lint: only ``driver/flex/`` (the builders) spells FLEX commands in non-docstring string literals of
+the package (f-strings rendered with ``0``); ``transport/sim/``, the instrument side, is exempt."""
 
 from __future__ import annotations
 
@@ -34,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_DIR = ROOT / "src" / "b1500_test_agent"
 SUMMARY = ROOT / "references" / "manuals" / "structured" / "b1500a-command-summary.yaml"
 
-ALLOWED_PREFIXES = {"driver/flex/": "FLEX builders and constants, one module per family (blueprint 2.5)"}
-EXEMPT_PREFIXES = {"transport/sim/": "simulator: the instrument side of FLEX (blueprint 4)"}
+ALLOWED_PREFIXES = {"driver/flex/": "FLEX builders and constants, one module per family"}
+EXEMPT_PREFIXES = {"transport/sim/": "simulator: the instrument side of FLEX"}
 
 
 def flex_mnemonics() -> set[str]:
@@ -57,7 +39,9 @@ PATTERNS = _patterns(flex_mnemonics())
 
 
 def find_flex(text: str) -> list[str]:
-    """Mnemonics found in command position in ``text`` (see the module docstring)."""
+    """Mnemonics of the command summary in command position in ``text``: at the start of the text, a line or after ``;``
+    and followed by end, ``?``, ``;``, ``,``, a digit or a number (``DV 1,0,5``, ``LOP?``), or after whitespace before
+    a number (``send DV 1,0,5``). Prose (``"DZ failed"``), identifiers (``"SIM::x"``) and ``"LOP"`` do not match."""
     command_position, after_space = PATTERNS
     return [m.group(1) for m in command_position.finditer(text)] + [m.group(1) for m in after_space.finditer(text)]
 

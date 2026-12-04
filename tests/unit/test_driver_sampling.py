@@ -1,6 +1,5 @@
-"""SMU sampling in the driver (WP7.4, blueprint v2 2.5): the ``MM 10`` builders and ``TSC``/``TSR`` (exact syntax per
-the Programming Guide, domain checks), the timestamp parser ``driver/sampling.py`` against the golden fixtures, and
-``SamplingOps`` (guard before any write, command order)."""
+"""SMU sampling in the driver: the ``MM 10``, ``TSC``/``TSR`` builders, the timestamp parser
+(``driver/sampling.py``) against the golden fixtures, and ``SamplingOps`` (guard before any write, command order)."""
 
 from __future__ import annotations
 

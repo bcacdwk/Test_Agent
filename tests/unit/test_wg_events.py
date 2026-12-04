@@ -1,18 +1,5 @@
-"""WGFMU events, windows and run totals (R-WG-02, the ``table`` builder, the simulator's saturation):
-
-- R-WG-02 blocks what the library would refuse or silently change after the waveform started: adjacent measure events
-  that change the averaging less than 100 ns apart (run-time error 3051, WG p126 (4-56) NOTE), events of one type that
-  overlap on a pattern (a measure event spans ``t`` to its end, a range event 10 ns; the later overwrites the earlier,
-  WG p138 (4-68) Table 4-4), and range events on a pattern a sequence repeats (the range a repeat starts in is not
-  documented, WG p128 (4-58)). The R3 review repros B (averaging 50 ns apart) and C (overlapping events) are blocked at
-  ``validate_plan`` instead of failing the confirmed run after the waveform was applied.
-- ``policy.run_limits.max_points.wgfmu`` counts the values of the whole run: a ``pulse_read`` plan runs its catalog in
-  several executions, and every execution's values count (``SourcePlan.runs``).
-- ``table`` (``wgfmu.custom_waveform``): a first level other than 0 V gets a lead from 0 V (and a last one a tail back),
-  so the RSU relay connects at 0 V (ramp ``TABLE_EDGE_S``, WG5 p25 (1-15)).
-- The simulator clips each 5 ns sample before averaging: a window that holds a clipped sample reads full scale, and the
-  kinds flag it ``V`` like a fully saturated one (the threshold is unchanged).
-"""
+"""WGFMU events, windows and run totals: R-WG-02 blocks events the library would refuse or overwrite, the run's
+stored values, the ``table`` builder's lead and tail, and the simulator's per-sample saturation."""
 
 from __future__ import annotations
 
@@ -32,7 +19,7 @@ from b1500_test_agent.models.plan import PlanRequest
 from b1500_test_agent.models.policy import Policy
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, WaveformProgram, source_plan
 from b1500_test_agent.rules import RulesEngine
-from tests.support import plans as v2
+from tests.support import plans
 from tests.support.plans import T0, engine, lab_station
 from tests.support.spgu_pulse import REGISTRY, repo_bundle
 from tests.support.wgfmu_harness import ADDRESS, BOTTOM, R_WG_OHM, TOP, WIDE_ENVELOPE, station, wg_scenario
@@ -45,7 +32,7 @@ MOSFET = {"pin_map": "mosfet-wgfmu", "dut_profile": "nmos-wgfmu"}
 
 def wg2(mutate: Callable[[dict[str, Any]], None]) -> list[str]:
     """R-WG-02's block messages for ``plans.wave()`` edited by ``mutate``."""
-    cfg, ctx = v2.wgfmu(mutate=mutate)
+    cfg, ctx = plans.wgfmu(mutate=mutate)
     report = engine(cfg).evaluate(ctx, "plan")
     return [f.message for f in report.findings if f.rule_id == "R-WG-02" and f.severity == "block"]
 
@@ -65,7 +52,7 @@ def point(name: str, t: float, average: float, points: int = 1, interval: float 
     return {"event": name, "t": t, "points": points, "interval": interval, "average": average}
 
 
-# -- R-WG-02: the event rules -----------------------------------------------------------------------------------------
+# -- R-WG-02: averaging changes < 100 ns apart (error 3051, WG p126 (4-56)), overlaps (WG p138 (4-68)) ----------------
 
 
 @pytest.mark.parametrize(("events", "fragment"), [
@@ -105,7 +92,7 @@ def test_range_events_on_a_pattern_a_sequence_repeats_are_blocked() -> None:
                        "starts in is not documented (WG p128 (4-58)): give each range-changing pattern count 1")]
 
 
-# -- the R3 repros at validate_plan -----------------------------------------------------------------------------------
+# -- the same events blocked at validate_plan, before any waveform is applied -----------------------------------------
 
 
 @pytest.fixture
@@ -117,8 +104,7 @@ def world(tmp_path: Path) -> Iterator[World]:
 
 
 def custom(world: World, events: str, *, gate: str | None = None, drain: str | None = None) -> dict[str, str]:
-    """``wgfmu.custom_waveform`` parameters with ``events`` (and the waveforms, default the library sample) written to
-    ``work/waveforms/``."""
+    """``wgfmu.custom_waveform`` parameters: ``events`` and optional waveforms written to ``work/waveforms/``."""
     folder = world.paths.work_dir / "waveforms"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "events.csv").write_text(events, encoding="utf-8")
@@ -131,10 +117,10 @@ def custom(world: World, events: str, *, gate: str | None = None, drain: str | N
 
 
 @pytest.mark.parametrize(("events", "fragment"), [
-    ("1e-05,1,1e-07,2e-08,0,0\n1.005e-05,1,1e-07,4e-08,0,0\n", "change the averaging"),  # repro B
-    ("1e-05,10,1e-07,1e-07,0,0\n1.02e-05,10,1e-07,1e-07,0,0\n", "measure events E1 and E2 overlap"),  # repro C
+    ("1e-05,1,1e-07,2e-08,0,0\n1.005e-05,1,1e-07,4e-08,0,0\n", "change the averaging"),  # 50 ns apart
+    ("1e-05,10,1e-07,1e-07,0,0\n1.02e-05,10,1e-07,1e-07,0,0\n", "measure events E1 and E2 overlap"),  # overlapping windows
 ])  # fmt: skip
-def test_review_repros_b_and_c_are_blocked_at_validation(world: World, events: str, fragment: str) -> None:
+def test_close_and_overlapping_events_are_blocked_at_validation(world: World, events: str, fragment: str) -> None:
     world.use_scenario("nmos_wgfmu")
     service = world.service()
     validation = service.validate_plan(recipe_id="wgfmu.custom_waveform", **MOSFET, params=custom(world, events))
@@ -143,7 +129,7 @@ def test_review_repros_b_and_c_are_blocked_at_validation(world: World, events: s
     assert world.run_dirs() == []
 
 
-# -- the run's stored values (pulse_read on the WGFMU) ----------------------------------------------------------------
+# -- the run's stored values: max_points.wgfmu counts every execution of a catalog (SourcePlan.runs) ------------------
 
 
 def endurance(tmp: Path, max_points: int | None = None) -> Any:
@@ -172,7 +158,7 @@ def test_the_policy_limit_counts_every_execution_of_a_catalog(tmp_path: Path) ->
     assert endurance(tmp_path / "c", max_points=2400).tier != "blocked"
 
 
-def test_a_program_run_as_a_whole_stores_its_source_plan_as_before(tmp_path: Path) -> None:
+def test_a_program_run_as_a_whole_stores_no_run_counts(tmp_path: Path) -> None:
     from tests.support.spgu_pulse import compile_plan
 
     plan = compile_plan(tmp_path, "nmos_wgfmu", {"recipe_id": "wgfmu.pulsed_iv", **MOSFET})
@@ -183,7 +169,7 @@ def test_a_program_run_as_a_whole_stores_its_source_plan_as_before(tmp_path: Pat
     assert all(sources.run_points(ch) == sources.waveform.points(ch) for ch in sources.waveform.sequences)
 
 
-# -- the table builder's lead and tail --------------------------------------------------------------------------------
+# -- the table builder: a lead from 0 V and a tail back, so the RSU connects at 0 V (WG5 p25 (1-15)) ------------------
 
 
 def roles() -> tuple[wf.WgRole, wf.WgRole]:
@@ -242,13 +228,12 @@ def test_the_rsu_connects_at_0_v_when_the_table_starts_at_1_v() -> None:
     st.wg.close_session()
 
 
-# -- saturation per 5 ns sample ---------------------------------------------------------------------------------------
+# -- saturation per 5 ns sample: the simulator clips each sample before averaging -------------------------------------
 
 
 def ramp_run(average: float, start: float) -> float:
-    """201 ramps 0 -> 2 V in 2 us into 10 kOhm to 202 (0 V, 100 uA range): one point of 202's current averaged over
-    ``average`` from ``start``; returns the reading."""
-    data = v2.wave()
+    """202's current (100 uA range) averaged over ``average`` from ``start`` while 201 ramps 0 -> 2 V into 10 kOhm."""
+    data = plans.wave()
     data["channels"]["202"]["current_range"] = "100ua"
     data["patterns"] = {"drive": {"v0": 0.0, "vectors": [[2e-6, 2.0], [2e-6, 2.0]]},
                         "sense": {"v0": 0.0, "vectors": [[4e-6, 0.0]]}}
@@ -275,8 +260,7 @@ def test_a_window_holding_a_clipped_sample_reads_full_scale() -> None:
 
 
 def test_a_partly_clipped_window_is_flagged_v_in_the_run_table(world: World) -> None:
-    """``wgfmu.custom_waveform`` on a 10 kOhm resistor between the WGFMU channels: the drain point whose window
-    reaches beyond 100 uA reads full scale and is flagged ``V``; the one below stays ``N``."""
+    """A drain point whose window reaches beyond 100 uA reads full scale, flagged ``V``; one below stays ``N``."""
     scenario = wg_scenario().model_dump(mode="json") | {"name": "wg_res"}
     world.write_config("sim/scenarios/wg_res.yaml", scenario)
     world.use_scenario("wg_res")
@@ -293,7 +277,7 @@ def test_a_partly_clipped_window_is_flagged_v_in_the_run_table(world: World) -> 
     assert abs(float(table["drain_I"].iloc[0])) == pytest.approx(0.2 / R_WG_OHM, rel=1e-3)
 
 
-def test_the_saturation_threshold_is_unchanged() -> None:
+def test_the_wgfmu_kinds_share_the_saturation_threshold() -> None:
     from b1500_test_agent.catalog.kinds import _wgfmu_common
 
     assert _wgfmu_common.OVERRANGE_FRACTION == 1.0 - 1e-9

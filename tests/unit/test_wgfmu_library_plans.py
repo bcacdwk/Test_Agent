@@ -1,7 +1,5 @@
-"""Plans that open the WGFMU instrument library without WGFMU roles (WP10.7: ``system.wgfmu_self_test``,
-``system.wgfmu_self_cal``): kind ``system`` marks them ``SourcePlan.library``; rule R-WG-01 then needs a loadable
-library (visa) and, before execution, a library that lists a WGFMU channel; the executor's pre-execute snapshot
-reads the channel ids; ``WgfmuDriver.maintenance`` calls the library's self-test or self-calibration."""
+"""Plans that open the WGFMU library without WGFMU roles (``system.wgfmu_self_test``/``self_cal``): kind
+``system`` marks them ``SourcePlan.library``, R-WG-01 needs a library, ``WgfmuDriver.maintenance`` calls it."""
 
 from __future__ import annotations
 

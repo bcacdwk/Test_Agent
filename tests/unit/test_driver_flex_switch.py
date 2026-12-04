@@ -1,7 +1,5 @@
-"""16440A selector FLEX builders (``driver/flex/switch.py``; WP6.1 ``ERSSP?``, WP9.2 ``ERMOD``/``ERSSP``): golden
-strings from the Programming Guide (``tests/fixtures/flex/switch/builders.yaml``), the manual's parameter domains
-(ports 0-3, states 0-3, PGU open only on CH 1 = ports 0 and 2, PG p154 (2-66); control modes of PG p419 (4-101))
-and the state tables the driver and the simulator share."""
+"""16440A selector FLEX builders (``driver/flex/switch.py``): golden strings from the PG, parameter domains (PGU
+open only on CH 1 = ports 0 and 2, PG p154 (2-66)), control modes (PG p419 (4-101)) and the shared state tables."""
 
 from __future__ import annotations
 

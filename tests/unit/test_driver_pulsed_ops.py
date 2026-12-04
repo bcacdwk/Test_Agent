@@ -1,7 +1,5 @@
-"""SMU pulsed driver operations (``driver/ops/pulsed.py``; blueprint v2 2.5, WP7.3): the ``PulsedSetup`` model accepts
-exactly the manual's mode shapes, writes the command sequences of the PG examples, and every pulse and staircase
-source passes ``OutputGuard.check``/``check_pulse`` before anything is written (no guard, a level, a compliance, a
-width, a duty or a pulse count outside the compiled envelope: nothing is sent)."""
+"""SMU pulsed driver operations (``driver/ops/pulsed.py``): ``PulsedSetup`` accepts the manual's mode shapes and
+writes the PG sequences; every source passes ``OutputGuard.check``/``check_pulse`` first, a refusal sends nothing."""
 
 from __future__ import annotations
 

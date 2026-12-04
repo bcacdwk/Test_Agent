@@ -1,7 +1,5 @@
-"""SMU quasi-static C-V FLEX builders (``driver/flex/qscv.py``, WP8.5): golden strings from the Programming Guide
-examples (``tests/fixtures/flex/qscv/builders.yaml``), the ``MM 13[,chnum]`` form, the syntax domains (QSV mode, step
-count, cvoltage, QST integration times and grids, QSR codes, QSZ modes) and what the builders refuse on purpose (a zero
-compliance, a smart operation without its channel)."""
+"""SMU quasi-static C-V FLEX builders (``driver/flex/qscv.py``): golden strings from the PG examples
+(``tests/fixtures/flex/qscv/builders.yaml``), the ``MM 13`` form, syntax domains and deliberate refusals."""
 
 from __future__ import annotations
 

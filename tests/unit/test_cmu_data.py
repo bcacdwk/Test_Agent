@@ -1,6 +1,5 @@
-"""MFCMU data parser (``driver/cmu_data.py``, WP8.1): impedance pairs per ``IMP`` model, monitor values, sampling
-index, time stamps, source data and CMU status codes, against the golden blocks transcribed from the Programming
-Guide's MFCMU examples (``tests/fixtures/flex/fmt1_cmu_*.txt``), plus the small ``CORR?``/``*LRN?`` answers."""
+"""MFCMU data parser (``driver/cmu_data.py``): impedance pairs per ``IMP`` model, monitor values, sampling index,
+time stamps, source data and status codes against the PG's golden blocks, plus the ``CORR?``/``*LRN?`` answers."""
 
 from __future__ import annotations
 

@@ -1,11 +1,5 @@
-"""Search data and the guarded search operations (``driver/search.py``, ``driver/ops/search.py``; WP7.5).
-
-- ``parse_search``/``parse_quasi_pulsed`` on the golden fixtures transcribed from the PG examples (Table 3-10 quasi-
-  pulsed result ``CCV``, Table 3-11 linear search result) and a ``G`` result; wrong element counts, channels, data types
-  and source data are refused.
-- ``SearchSetup``/``QuasiPulseSetup`` command order (the PG example order), their model checks, and the guard: every
-  source level is checked before anything is written; without a guard, nothing is written.
-"""
+"""Search data and the guarded search operations (``driver/search.py``, ``driver/ops/search.py``): the parsers on
+the PG golden fixtures, setup command order and model checks, the guard before any write."""
 
 from __future__ import annotations
 

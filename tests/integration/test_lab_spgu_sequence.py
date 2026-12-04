@@ -1,14 +1,6 @@
-"""The lab's SPGU FLEX sequence vs the kernel's FLEX preview of the same output (blueprint v2 10.5 row 9.1 AC "lwp
-``test_SPGU`` config B reproduced as a FLEX preview"; fixture ``tests/fixtures/lab/lwp_test_spgu.txt`` from WP6.2).
-
-The lab sequence is ``lwp/matlab_B1500/test_SPGU.m`` configuration B through ``lib/SPGU_pulse.m`` (read from the code):
-SPGU 101 and 102, three-level pulses 0 -> +3 V (delay 0, 2 us) and 0 -> -3 V (delay 3 us, 2 us), transitions 100 ns,
-period 10 us, 2 pulses, load 1 MOhm. The kernel's sequence is ``CN`` (the guarded enable) plus
-``SpguOps.spgu_preview(program)`` of the ``SpguPulseProgram`` that states the same output. Both are reduced by a small
-interpreter to what the SPGU holds when ``SRP`` fires (unset fields at their initial settings, PG p179 (2-91) Table
-2-12); the two setups must be identical (numbers compared as values: MATLAB writes ``1e-05`` where the builders write
-``1E-05``). Commands outside the setup are listed in ``FLOW_DIFFERENCES`` with the reason; the visa-loop test
-``tests/visa_loop/test_spgu_visa.py`` runs the kernel's sequence on the wire and checks the cleanup."""
+"""The lab's SPGU sequence (lwp ``test_SPGU.m`` configuration B, ``tests/fixtures/lab/lwp_test_spgu.txt``) vs the
+kernel's guarded ``CN`` plus ``SpguOps.spgu_preview`` of the same output: identical setups at ``SRP``, every other
+command documented with its reason (on the wire: ``tests/visa_loop/test_spgu_visa.py``)."""
 
 from __future__ import annotations
 
@@ -38,9 +30,9 @@ delay 0, width 100 ns, transitions 20 ns, base -0.5 V, peak 0.5 V."""
 SETUP_MNEMONICS = frozenset({"SIM", "SPRM", "SPPER", "CN", "SER", "SPM", "SPT", "SPV", "ODSW", "STGP", "SPUPD", "SRP"})
 
 FLOW_DIFFERENCES: dict[str, str] = {
-    "ERMOD": ("lab only (SPGU_pulse.m:23): the 16440A control mode; selector routes are the switch work package's "
-              "guarded route steps (ERMOD 1, ERSSP per declared port, verified with ERSSP?, rest after the run; "
-              "WP9.2/9.3), not part of the SPGU driver"),
+    "ERMOD": ("lab only (SPGU_pulse.m:23): the 16440A control mode; selector routes are the switch kinds' "
+              "guarded route steps (ERMOD 1, ERSSP per declared port, verified with ERSSP?, rest after the run), "
+              "not part of the SPGU driver"),
     "ERSSP": ("lab only (SPGU_pulse.m:26-29, 106-109): all four selector ports to PGU before and to SMU after, without "
               "reading them back; the kernel routes only the declared ports a plan names (R-ROUTE-01) and returns "
               "them to rest in the cleanup"),
@@ -59,9 +51,9 @@ FLOW_DIFFERENCES: dict[str, str] = {
               "'+0,'"),
     "SPP": ("lab: unconditionally in the script's finally block (test_SPGU.m:121); the kernel's cleanup step 2 sends "
             "it when SPST? reads 1 (and once more on the retry), then DZ, CL, ERRX? and the verification SPST? 0 + "
-            "LOP? (blueprint v2 2.6)"),
+            "LOP?"),
     "cleanup": ("lab: SPP only, no CL (test_SPGU.m:122 fails on an undefined variable, so the SPGU output switches "
-                "stay on: the blueprint v2 1.1 pitfall); kernel: SPST?/SPP, DZ, CL, ERRX? drain, verify, device clear "
+                "stay on); kernel: SPST?/SPP, DZ, CL, ERRX? drain, verify, device clear "
                 "and one retry, else the fault latch"),
 }
 """Commands outside the setup where the flows differ (by mnemonic; ``cleanup`` = the end of the sequence)."""
@@ -72,7 +64,8 @@ def _nums(args: Iterable[str]) -> tuple[float, ...]:
 
 
 def setup_of(commands: Iterable[str]) -> tuple[dict[str, Any], list[str]]:
-    """What the SPGU holds when ``SRP`` fires, as flat ``field -> value``, and the other commands in order."""
+    """What the SPGU holds when ``SRP`` fires, as flat ``field -> value`` (numbers compared as values: MATLAB writes
+    ``1e-05`` where the builders write ``1E-05``), and the other commands in order."""
     state: dict[str, Any] = dict(INITIAL)
     others: list[str] = []
     for command in commands:
@@ -155,8 +148,7 @@ def test_every_command_outside_the_setup_is_documented() -> None:
 
 
 def test_the_kernel_guards_what_the_lab_left_open() -> None:
-    """The lab's configuration B is inside the module spec, never free-running, and its open-load level at SER
-    1 MOhm is 3.00015 V; the same set level at the initial 50 Ohm would double (what the guard checks)."""
+    """Configuration B is inside the spec, never free-running; its open-load level doubles at the initial SER 50 Ohm."""
     from b1500_test_agent.driver.modules import SPGU_SPEC
 
     program = lwp_config_b()

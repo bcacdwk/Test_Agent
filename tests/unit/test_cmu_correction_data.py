@@ -1,6 +1,5 @@
-"""The MFCMU correction data query ``CORRDT?`` (WP8.6, CMU closure; PG p384 (4-66)): builder, parser, simulator,
-driver and the ``cmu_correction`` read-back that turns the data just measured into the plausibility values of the
-human's physical state (``open_cp_f``, ``short_rs_ohm`` ... in ``kind_result``)."""
+"""The MFCMU correction data query ``CORRDT?`` (PG p384 (4-66)): builder, parser, simulator, driver and the
+``cmu_correction`` read-back that turns the data just measured into plausibility values in ``kind_result``."""
 
 from __future__ import annotations
 

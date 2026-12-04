@@ -1,10 +1,6 @@
 """Test doubles for the driver and session tests: a spy transport that records every command and answers from scripts
-(``SpyTransport``), the same spy answering as hardware does to the cleanup's ``LOP?`` verification (``HwSpy``) and a
-recorder of the cleanup's events (``Recorder``).
-
-``SpyTransport`` satisfies the ``Transport`` protocol of blueprint 2.2 structurally, so driver tests need neither
-``transport/`` nor the simulator.
-"""
+(``SpyTransport``), the same spy answering ``LOP?`` as hardware does (``HwSpy``) and a cleanup event recorder
+(``Recorder``)."""
 
 from __future__ import annotations
 
@@ -15,9 +11,9 @@ from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
 
 
 class SpyTransport:
-    """Records writes and queries in ``sent`` (bus order) and ``log`` (with the operation); answers queries from
-    ``answers`` (per command, consumed in order; a plain string is reused forever) and reads from ``reads``.
-    An ``Exception`` instance in either script is raised instead of answered."""
+    """A structural ``Transport`` (no ``transport/``, no simulator): records writes and queries in ``sent`` (bus order)
+    and ``log`` (with the operation); answers queries from ``answers`` (per command, in order; a plain string is reused
+    forever) and reads from ``reads``. An ``Exception`` instance in either script is raised instead of answered."""
 
     backend = "sim"
     resource = "SPY::unit"
@@ -111,7 +107,7 @@ LOP_OFF = "LOP" + ",".join(["00"] * 10)
 NO_ERROR = '0,"No Error."'
 
 UNT_NO_SPGU = ";".join(["B1511B,0", "B1511B,0", "B1517A,0", "B1517A,0"] + ["0,0"] * 6)
-"""``UNT?`` of a mainframe without an HV-SPGU: the cleanup reads it once and skips its SPGU step (v2 step 2)."""
+"""``UNT?`` of a mainframe without an HV-SPGU: the cleanup reads it once and skips its SPGU step."""
 
 
 class Recorder:

@@ -1,8 +1,5 @@
-"""``WgfmuDriver`` (blueprint v2 2.5; WP10.3) over a recording fake of the ``WgfmuApi`` protocol, plus
-``OutputGuard.check_sequence``: every operation that can put a level on the DUT is checked before its first library
-call (a vector outside the envelope raises before ``add_vectors``: spy), the call order of ``load``/``run``, the
-status poll with abort checks, chunked readback, the RSU route and states, and the safe state that runs every step.
-"""
+"""``WgfmuDriver`` over a recording fake of ``WgfmuApi``, plus ``OutputGuard.check_sequence``: every level is checked
+before its first library call; call order, status poll, chunked readback, RSU routes and the safe state."""
 
 from __future__ import annotations
 

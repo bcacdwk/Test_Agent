@@ -1,12 +1,5 @@
-"""The sequencer statuses ``done`` and ``aborted`` (WG p149 (4-79) Table 4-17): 10001 "all sequences are just
-completed" is not "all data is ready to read" (10000), so ``WgfmuDriver.run`` keeps polling after ``done`` until
-``completed`` or every value is counted (WG p111 (4-41): read once ``complete == total``), bounded by the hung-run
-limit; 10004 "just aborted" (an abort the host did not send) fails the run, and the phase exit leaves the WGFMU safe.
-
-The simulator emits both only under the ``wgfmu_status`` fault (``models.sim.WgfmuStatusFault``); a scripted library
-(``Scripted``, any ``WgfmuApi``) shows the driver's handling does not depend on the simulator. The C binding's side
-is ``tests/wgfmu_abi/test_status_codes.py``.
-"""
+"""Sequencer statuses ``done`` and ``aborted`` (WG p149 (4-79) Table 4-17): ``WgfmuDriver.run`` polls after ``done``
+until ``completed`` or every value is counted (WG p111 (4-41)); an abort the host did not send fails the run."""
 
 from __future__ import annotations
 
@@ -56,8 +49,7 @@ VALUES = 4000
 
 
 class Scripted:
-    """A library whose ``status`` answers follow ``codes`` once the run ends (then ``completed``) and whose value
-    count lags by ``late`` while the last answer was ``done``; every other call goes to the simulated library."""
+    """Any ``WgfmuApi``: ``status`` follows ``codes`` once the run ends, the count lags by ``late`` after ``done``."""
 
     def __init__(self, inner: Any, codes: list[int], late: int) -> None:
         self.inner = inner
@@ -104,8 +96,7 @@ def driver(api: Any, waits: list[float] | None = None) -> WgfmuDriver:
 
 
 def test_done_then_completed_with_a_late_count_reads_every_value_on_any_library(st: Station) -> None:
-    """Review finding R3-3 on a library that is not the simulator's fault: ``done`` twice with the last value of
-    each channel still uncounted, then ``completed``."""
+    """A scripted library: ``done`` twice with each channel's last value uncounted, then ``completed``."""
     api = Scripted(st.wg, [STATUS_DONE, STATUS_DONE], late=1)
     wg = driver(api)
     wg.load(program())
@@ -171,7 +162,7 @@ def test_an_abort_the_host_did_not_send_fails_the_run(st: Station, code: int) ->
     wg.safe_state()
 
 
-def test_running_keeps_polling_as_before(st: Station) -> None:
+def test_running_keeps_polling(st: Station) -> None:
     api = Scripted(st.wg, [STATUS_RUNNING, STATUS_RUNNING], late=0)
     wg = driver(api)
     wg.load(program())

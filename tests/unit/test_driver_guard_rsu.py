@@ -1,10 +1,5 @@
-"""OutputGuard: the RSU "From SMU" input limit (WP21.13; WG p20 (1-8) "Or the RSU will be damaged" above +-25 V at
-the From SMU input, WG p16 (1-4) "Maximum current: 100 mA").
-
-An SMU the station records on an RSU's ``smu`` input is held to ``WGFMU_SPEC.smu_mode_max_v``/``smu_mode_max_a`` on top
-of its (wider) compiled envelope, whatever the RSU's state: ``check`` (forced level and compliance, V and I forcing,
-either channel numbering), ``check_pulse`` (SMU pulses) and ``check_route`` (an RSU switched to its SMU path, the WGFMU
-channel in SMU mode). Refusals reach neither the FLEX transport (B1500Driver over a spy) nor the WGFMU library."""
+"""OutputGuard: an SMU on an RSU's ``smu`` input is held to the RSU "From SMU" limits (WG p20 (1-8) +-25 V, WG p16
+(1-4) 100 mA) in ``check``, ``check_pulse`` and ``check_route``; refusals reach neither transport nor library."""
 
 from __future__ import annotations
 

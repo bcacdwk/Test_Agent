@@ -1,6 +1,5 @@
-"""``SpguOps`` (``driver/ops/spgu.py``, WP9.1): the exact setup writes, the guard before every source-like write
-(configure, apply, start, load change, load measurement), nothing written on a refusal, ``SPP`` never gated, the
-``SPST?`` polling with host waits, and the binary-block and host-wait links."""
+"""``SpguOps`` (``driver/ops/spgu.py``): the exact setup writes, the guard before every source-like write, nothing
+written on a refusal, ``SPP`` never gated, ``SPST?`` polling with host waits, binary blocks."""
 
 from __future__ import annotations
 

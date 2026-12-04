@@ -1,15 +1,5 @@
-"""SMU sampling: the host-time fallback on the monotonic clock, and sampling faster than 2 ms (review-v3 T74 R8-6,
-T71 R7-4).
-
-- Without usable time stamps (ATV-22 fallback, ``time_source: host``) ``t_s`` between blocks comes from the host's
-  trigger times. They were wall-clock times, so a clock step during an hours-long chain (time sync, daylight saving,
-  a human setting the clock) shifted every later ``t_s``; each ``RawBlock`` now carries ``xe_monotonic`` and the
-  offsets are monotonic differences. On the parent commit ``RawBlock`` has no such field.
-- Below 2 ms the instrument measures every channel with the high-speed ADC on the smallest range that covers its
-  compliance, fixed (PG p474 (4-156) ``MT`` NOTE). The plan said nothing and the simulator returned auto-ranged fA
-  data; now rule R-ASU-01 warns with the range, and the simulator rounds such readings to that range's resolution
-  (its stand-in: range / 50000, PG p57 (1-37)). On the parent commit neither happens.
-"""
+"""SMU sampling: ``t_s`` between blocks without instrument time stamps comes from monotonic trigger times;
+sampling below 2 ms warns (R-ASU-01) and reads at the forced range (simulator: range / 50000, PG p57 (1-37))."""
 
 from __future__ import annotations
 
@@ -50,13 +40,12 @@ def chain_without_stamps(second_wall_s: float, monotonic: tuple[float | None, fl
     return KIND.to_table(raw, PlanRecord.model_construct(program=program.model_dump(mode="json")))
 
 
-# -- host-time fallback ------------------------------------------------------------------------------------------
+# -- host-time fallback: t_s between blocks from the monotonic trigger times -------------------------------------
 
 
 @pytest.mark.parametrize("clock_step_s", [3600.0, -3600.0, 0.0], ids=["forward-1h", "back-1h", "none"])
 def test_a_clock_step_between_blocks_leaves_t_s(clock_step_s: float) -> None:
-    """The host triggered block 2 24.5 s after block 1 (monotonic clock); the wall clock was set by
-    ``clock_step_s`` in between."""
+    """Block 2 triggered 24.5 s after block 1 (monotonic); a wall-clock step in between changes no ``t_s``."""
     table = chain_without_stamps(24.5 + clock_step_s, (1000.0, 1024.5))
     first_number = chain_program().blocks[0].number
     assert table["t_s"].iloc[1] == pytest.approx(2.0)
@@ -79,7 +68,7 @@ def test_the_driver_records_the_monotonic_time_of_the_trigger() -> None:
     assert raw.xe_monotonic is not None and before <= raw.xe_monotonic <= time.monotonic()
 
 
-# -- below 2 ms ----------------------------------------------------------------------------------------------------
+# -- below 2 ms: high-speed ADC on the smallest range covering the compliance (PG p474 (4-156)) ------------------
 
 
 def fast_case(interval: float, icomp: float) -> dict[str, Any]:

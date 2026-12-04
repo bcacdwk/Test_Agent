@@ -1,8 +1,5 @@
-"""MFCMU and SCUU driver operations (``driver/ops/cmu.py``, ``driver/ops/switch.py``; blueprint v2 2.5, WP8.1):
-every source-like call passes ``OutputGuard.check_ac``/``check_route`` before anything is written, the setups write
-the manual's command sequences, the measurement reads parse into ``CmuReading``s, correction and phase compensation
-work end to end against the simulator, and the cleanup zeroing reaches exactly the MFCMUs the driver drove and has
-not initialised since (``CL``, ``*RST``, device clear), without asking ``LOP?``."""
+"""MFCMU and SCUU driver operations (``driver/ops/cmu.py``, ``driver/ops/switch.py``): ``check_ac``/``check_route``
+before any write, the manual's sequences, ``CmuReading`` parsing, correction end to end, and the cleanup's zeroing."""
 
 from __future__ import annotations
 

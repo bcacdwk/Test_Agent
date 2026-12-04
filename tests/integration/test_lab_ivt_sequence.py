@@ -1,17 +1,6 @@
-"""The lab's Id(t) sampling FLEX sequence vs the ``mosfet.id_t_sampling`` preview on the lab pin map (blueprint v2
-10.3 row 7.4 AC "lwp IVt sequence reproduced"; 1.1 IVt sampling facts).
-
-The lab sequence is ``tests/fixtures/lab/lwp_test_ivt_sampling.txt`` (lwp ``test_IVt_sampling.m`` +
-``lib/IVt_sampling.m``, read from the code, WP6.2). The kernel's sequence is the FLEX preview of
-``mosfet.id_t_sampling`` with its defaults (the lab's gate 0 -> 3 V step, Vd 5 V, ``MT 0.01,0.004,10001,0.1``, 1 PLC)
-on pin map ``mosfet-3t-lab`` (gate SMU3, drain SMU4, source SMU5). Both are reduced by a small FLEX interpreter to
-what the instrument holds when ``XE`` fires (``*RST`` returns to the initial settings, PG p180 (2-92) Table 2-13:
-``ML 1``, ``MT`` 2 ms / 1000 points, ``MSC`` abort off with the bias after the measurement, ``TSC 0``, no sampling
-sources); the two setups agree on every field except those in ``SETUP_DIFFERENCES``, which differ exactly as
-listed, and every command outside the setup is listed in ``FLOW_DIFFERENCES``. Each entry says why the kernel's
-choice is deliberate. Summary for agents: knowledge file ``02-b1500-instrument.md`` section "Lab scripts vs the
-kernel".
-"""
+"""The lab's Id(t) sampling FLEX sequence (``tests/fixtures/lab/lwp_test_ivt_sampling.txt``) vs the
+``mosfet.id_t_sampling`` preview on the lab pin map: reduced to what the instrument holds at ``XE``, the setups differ
+only as documented, each with its reason (summary: knowledge ``02-b1500-instrument.md``)."""
 
 from __future__ import annotations
 
@@ -47,7 +36,7 @@ SETUP_DIFFERENCES: dict[str, Difference] = {
         "like a reading; FMT 1 keeps a status letter per element, and mode 1 adds the sampling index to every "
         "sample, so skipped grid points (measurement longer than the interval, PG p49 (1-29)) are visible")),
     "bias.4.icomp": Difference(0.1, 0.001, (
-        "the 100 mA pitfall (blueprint v2 1.1): the lab's drain compliance is 100 mA for a sub-uA to uA TFT; the "
+        "the 100 mA pitfall: the lab's drain compliance is 100 mA for a sub-uA to uA TFT; the "
         "recipe default is 1 mA (range up to 10 mA), so a drain short stops at 1 mA")),
     "bias.5.icomp": Difference(0.1, 0.001001, (
         "the grounded source SMU gets the sum of the sourcing roles' compliances (it returns at most their "
@@ -109,11 +98,9 @@ def _num(text: str) -> float:
 
 
 def setup_of(commands: Iterable[str]) -> tuple[dict[str, Any], list[str]]:
-    """What the instrument holds when the sampling fires, as flat ``field -> value``, and the other commands.
-
-    Fields: ``format``, ``tsc``, ``adc.<ch>``, ``ait``, ``ml``, ``mt``, ``abort``, ``enabled``,
-    ``bias.<ch>.range|v|icomp``, ``mv.<ch>.range|base|bias|icomp``, ``measure.mode``, ``measure.channels``,
-    ``cmm.<ch>``, ``range.<ch>``, ``triggers``; measured channels default to the high-speed ADC and auto ranging."""
+    """What the instrument holds when ``XE`` fires, as flat ``field -> value`` (``format``, ``tsc``, ``adc.<ch>``,
+    ``ait``, ``ml``, ``mt``, ``abort``, ``enabled``, ``bias.*``, ``mv.*``, ``measure.*``, ``cmm.<ch>``, ``range.<ch>``,
+    ``triggers``; measured channels default to the high-speed ADC and auto ranging), and the other commands."""
     state: dict[str, Any] = dict(INITIAL)
     others: list[str] = []
     for command in commands:
@@ -202,8 +189,7 @@ def test_the_preview_matches_the_lab_setup_except_the_documented_fields(setups: 
 
 
 def test_the_measurement_itself_is_the_lab_one(setups: tuple) -> None:
-    """The fields that define the measurement agree exactly: one MM 10 trigger on the drain with time stamps, the
-    gate step 0 -> 3 V after 0.1 s, the first sample 10 ms later, 10001 samples every 4 ms at 1 PLC, Vd 5 V."""
+    """The measurement fields agree: gate 0 -> 3 V after 0.1 s, 10001 samples every 4 ms at 1 PLC, Vd 5 V."""
     lab, ours, _, _ = setups
     same = {key: lab[key] for key in lab if key not in SETUP_DIFFERENCES}
     assert same == {key: ours[key] for key in same}

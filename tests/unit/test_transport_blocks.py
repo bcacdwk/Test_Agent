@@ -1,7 +1,5 @@
-"""Binary blocks and host waits on the transports (WP9.1; ``transport.base.BlockWriter``/``HostClock``): the audit
-records a block write with its size and digest, the read-only link refuses it, VISA sends the header then the raw
-bytes (and sleeps for a host wait unless the resource manager simulates time), and the simulator's clock moves on a
-host wait."""
+"""Binary blocks and host waits (``transport.base.BlockWriter``/``HostClock``): audited with size and digest,
+refused read-only, VISA header then raw bytes, and the simulator's clock moving on a host wait."""
 
 from __future__ import annotations
 

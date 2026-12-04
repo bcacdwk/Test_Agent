@@ -1,5 +1,5 @@
-"""Driver queries of the read-only probe (``SwitchOps``, ``SpguOps``, ``CmuOps``; blueprint v2 2.5, 7.1) and the
-``ReadOnlyTransport`` that lets only queries reach the instrument."""
+"""Driver queries of the read-only probe (``SwitchOps``, ``SpguOps``, ``CmuOps``) and the ``ReadOnlyTransport``
+that lets only queries reach the instrument."""
 
 from __future__ import annotations
 

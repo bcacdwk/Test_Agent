@@ -1,19 +1,5 @@
-"""WGFMU-symbol lint (blueprint v2 2.1 "Lint ownership"): the instrument library's symbols (``WGFMU_*`` C functions
-and ``wgfmu.h`` constants) appear only in ``transport/wgfmu/`` and ``transport/sim/wgfmu.py``.
-
-Detector: every ``WGFMU_<name>`` token in a non-docstring string literal (f-strings with placeholders rendered as
-``0``) or in an identifier (names, attributes, definitions, arguments, keywords, imports) of a module under
-``src/b1500_test_agent`` is a library symbol when it is
-
-- a C function: ``WGFMU_`` followed by a lower-case letter (``WGFMU_openSession``, ``WGFMU_dcforceVoltage``), or
-- a library constant: a name of ``transport.wgfmu.api.LIBRARY_CONSTANTS`` or of the manual extracts
-  (``references/manuals/structured/b1530a-wgfmu-*.yaml``), or a name of one of the header's constant families
-  (``WGFMU_OPERATION_MODE_*``, ``WGFMU_MEASURE_EVENT_*``, ``WGFMU_STATUS_*``, ``*_ERROR`` ...).
-
-The package's own names that merely start with the module name (``WGFMU_SPEC``, ``WGFMU_GRID_S``,
-``WGFMU_RAW_FORMAT``) are not library symbols. Docstrings are documentation and are not scanned (as in the FLEX
-lint). Code elsewhere reaches the library only through the ``WgfmuApi`` protocol and its Python literals.
-"""
+"""WGFMU-symbol lint: the library's ``WGFMU_*`` C functions and ``wgfmu.h`` constants appear in identifiers and
+non-docstring literals only in ``transport/wgfmu/`` and ``transport/sim/wgfmu.py``."""
 
 from __future__ import annotations
 
@@ -56,6 +42,8 @@ CONSTANTS = frozenset(LIBRARY_CONSTANTS) | frozenset(_extract_names())
 
 
 def is_library_symbol(token: str) -> bool:
+    """A C function (``WGFMU_`` + lower case), a library constant (``LIBRARY_CONSTANTS``, the manual extracts) or a
+    name of the header's constant families; the package's own names such as ``WGFMU_SPEC`` are not."""
     return bool(FUNCTION.match(token)) or token in CONSTANTS or bool(FAMILY.match(token))
 
 

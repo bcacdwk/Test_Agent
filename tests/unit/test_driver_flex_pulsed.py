@@ -1,6 +1,5 @@
-"""SMU pulsed FLEX builders (``driver/flex/pulsed.py``, WP7.3): golden strings from the Programming Guide examples
-(``tests/fixtures/flex/pulsed/builders.yaml``), the syntax domains (PT/MCPT timing, polarity of current pulses, log
-pulsed sweeps), and what the builders refuse on purpose (automatic periods, a missing compliance)."""
+"""SMU pulsed FLEX builders (``driver/flex/pulsed.py``): golden strings from the PG examples
+(``tests/fixtures/flex/pulsed/builders.yaml``), syntax domains, and what the builders refuse on purpose."""
 
 from __future__ import annotations
 

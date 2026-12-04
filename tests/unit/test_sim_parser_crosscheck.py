@@ -1,23 +1,5 @@
-"""Cross-check of the two independent FLEX implementations (blueprint 3, 9.2 WP1.6).
-
-The simulator's formatter (``transport/sim/format.py``) and query handlers were written from the manual without
-sharing code with ``driver/parser.py``, ``driver/discovery.py`` and ``driver/errors.py``; each side has its own golden
-fixtures (``tests/fixtures/flex/format/*.yaml`` for the formatter, ``tests/fixtures/flex/*.txt`` for the parser).
-Here each side is checked against the other side's output and fixtures:
-
-1. formatter output (property test) and live simulator measurements (FMT 1/5, source data, time stamps, status
-   letters) parse with the driver back to the same elements and values;
-2. every simulator query answer parses with the driver's parsers (``*IDN?``, ``UNT?``, ``ERRX?``, ``*STB?``, serial
-   poll, ``LOP?``, ``*TST?``, ``*CAL?``);
-3. the formatter's fixtures parse with the driver parser;
-4. the parser's fixtures are reproduced by the simulator (element headers, values, framing; exact wire text for
-   ``ERRX?`` and ``UNT?``).
-
-Known representational differences that are not disagreements (both are allowed by the manual): the simulator
-writes the 12-digit value in engineering notation (exponent a multiple of 3), while some parser fixtures use other
-``sn.nnnnnEsnn`` forms (PDF 51 lists all three digit layouts); the simulator's ``ERRX?`` message omits the
-``; SLOTn`` suffix of the manual example (PDF 432).
-"""
+"""Cross-check of the two independent FLEX implementations: simulator output and query answers parse with the
+driver's parsers, and each side reproduces the other's golden fixtures (``tests/fixtures/flex/``)."""
 
 from __future__ import annotations
 
@@ -46,7 +28,8 @@ from tests.support.scenarios import load_scenario, noiseless, resistor_scenario
 FORMAT_FIXTURES = sorted((FIXTURE_DIR / "format").glob("*.yaml"))
 R_OHM = 1000.0
 _ENGINEERING = re.compile(r"[+-][1-9]\d{0,2}\.\d+E[+-]\d\d")
-"""A normalized engineering-notation field (non-zero leading digit); the exponent check is done separately."""
+"""A normalized engineering-notation field (non-zero leading digit; exponent checked separately). The simulator always
+writes this layout; parser fixtures may use the other ``sn.nnnnnEsnn`` forms the manual allows (PDF 51)."""
 
 
 def canonical(channel: int) -> int:
@@ -242,7 +225,7 @@ def test_parser_query_fixtures_match_the_simulator() -> None:
     shape = re.compile(r"LOP\s?\d{2}(,\d{2}){9}")
     assert shape.fullmatch(fixtures["lop_hpsmu_voltage_compliance.txt"].body)
     assert shape.fullmatch(transport.query("LOP?"))
-    errx = re.compile(r'\d+,".*"')
+    errx = re.compile(r'\d+,".*"')  # the simulator omits the manual example's "; SLOTn" suffix (PDF 432)
     assert errx.fullmatch(fixtures["errx_excess_current.txt"].body)
     transport.inject(ErrxFault(after_cmd="TSC", code=305))
     transport.write("TSC 0")
@@ -263,8 +246,7 @@ def test_parser_query_fixtures_match_the_simulator() -> None:
 
 
 def test_probe_state_fixtures_match_the_simulator() -> None:
-    """The simulator answers ``ERMOD?``, ``ERSSP?``, ``SPST?``, ``CORRST?`` and ``ADJ? ch,0`` in the fixtures' form
-    (state seeded as the fixtures describe; the setting commands arrive with the family work packages)."""
+    """The simulator answers the probe's state queries in the fixtures' form (state seeded directly)."""
     fixtures = {f.kind: f for f in all_fixtures("ermod", "erssp", "spst", "corrst", "adj")}
     transport = SimTransport(noiseless(load_scenario("lab_station")), state_file=None)
     transport.open()

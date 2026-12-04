@@ -1,17 +1,6 @@
-"""The lab's Id-Vg FLEX sequence vs the ``mosfet.idvg`` preview on the lab pin map (blueprint v2 10.2 row 6.2 AC
-"lwp Id-Vg FLEX sequence matched by the ``mosfet.idvg`` preview modulo documented FMT/range diffs").
-
-The lab sequence is ``tests/fixtures/lab/lwp_test_idvg.txt`` (lwp ``test_IdVg.m`` + ``lib/IV_sweep.m``, read from
-the code). The kernel's sequence is the FLEX preview of ``mosfet.idvg`` for the same measurement: pin map
-``mosfet-3t-lab`` (gate SMU3, drain SMU4, source SMU5), gate -2..2 V in 61 steps, Vd 0.1 V, 1 PLC; every other
-parameter at the recipe default. Both are reduced by a small FLEX interpreter to what the instrument holds when
-``XE`` fires (``*RST`` returns to the initial settings, PG p180 (2-92) Table 2-13), and the two setups must agree
-on every field except the ones listed in ``SETUP_DIFFERENCES``, which must differ exactly as listed. Commands that
-are not part of the setup (``*RST``, selectors, synchronisation, queries, cleanup) are listed in
-``FLOW_DIFFERENCES``; the visa-loop test ``tests/visa_loop/test_lab_idvg.py`` checks them on the wire. Every entry
-says why the kernel's choice is deliberate. Summary for agents: knowledge file ``02-b1500-instrument.md`` section
-"Lab scripts vs the kernel".
-"""
+"""The lab's Id-Vg FLEX sequence (``tests/fixtures/lab/lwp_test_idvg.txt``) vs the ``mosfet.idvg`` preview on the
+lab pin map: reduced to what the instrument holds at ``XE``, the setups differ only as documented, each with its reason
+(summary: knowledge ``02-b1500-instrument.md``; on the wire: ``tests/visa_loop/test_lab_idvg.py``)."""
 
 from __future__ import annotations
 
@@ -53,13 +42,13 @@ SETUP_DIFFERENCES: dict[str, Difference] = {
         "differs (same channels, same CMM 1)")),
     "range.3": Difference(11, 0, (
         "RI 11 = 1 nA limited auto ranging (PG p337 (4-19) Table 4-3): faster, but never below the 1 nA range "
-        "(50 fA steps in the lab data); v1 recipes keep the initial auto ranging, which resolves the +-2e-13 A "
-        "floor of the gate current; a range parameter is a later recipe option")),
+        "(50 fA steps in the lab data); the recipe keeps the initial auto ranging, which resolves the +-2e-13 A "
+        "floor of the gate current")),
     "range.4": Difference(11, 0, (
         "as range.3, for the drain current: the lab's off state (+-2e-13 A) is read on the 1 nA range, the "
         "kernel lets the HRSMU range down (10 pA range, 1 fA resolution, UG PDF 69-70)")),
     "timing.delay_s": Difference(0.01, 0.0, (
-        "the lab waits 10 ms per step (WT 0,0.01); mosfet.idvg's delay_s defaults to 0 (WT 0,0, the v1 sequence): "
+        "the lab waits 10 ms per step (WT 0,0.01); mosfet.idvg's delay_s defaults to 0 (WT 0,0): "
         "at 1 PLC the integration itself is 20 ms, and the displacement current the delay would let settle (about "
         "-0.4 pA in the lab curve's off state) sits at the floor; delay_s: 0.01 reproduces the lab timing "
         "(test_the_lab_delay_is_a_recipe_parameter)")),
@@ -92,12 +81,9 @@ def _num(text: str) -> float:
 
 
 def setup_of(commands: Iterable[str]) -> tuple[dict[str, Any], list[str]]:
-    """What the instrument holds when the sweep fires, as flat ``field -> value``, and the other commands in order.
-
-    Fields: ``format``, ``adc.<ch>``, ``ait``, ``enabled``, ``bias.<ch>.v|icomp``, ``measure.mode``,
-    ``measure.channels``, ``measure.order``, ``cmm.<ch>``, ``range.<ch>``, ``timing.hold_s|delay_s``,
-    ``sweep.<field>``, ``abort``, ``triggers``. Channels in ``adc``/``range`` default to the initial settings
-    (high-speed ADC 0, auto range 0) for every measured channel."""
+    """What the instrument holds when ``XE`` fires, as flat ``field -> value`` (``format``, ``adc.<ch>``, ``ait``,
+    ``enabled``, ``bias.<ch>.v|icomp``, ``measure.*``, ``cmm.<ch>``, ``range.<ch>``, ``timing.*``, ``sweep.*``,
+    ``abort``, ``triggers``; ``adc``/``range`` default to the initial settings), and the other commands in order."""
     state: dict[str, Any] = dict(INITIAL)
     others: list[str] = []
     for command in commands:
@@ -195,8 +181,7 @@ def test_every_command_outside_the_setup_is_documented(setups: tuple) -> None:
 
 
 def test_the_lab_compliances_are_outside_what_the_kernel_would_run_unasked(world: World) -> None:
-    """The 100 mA / 10 mA lab compliances: the gate's 10 mA is outside the recipe range (blocked), the drain's
-    100 mA too (recipe range 10 mA), so an agent cannot reproduce the pitfall through ``mosfet.idvg``."""
+    """The lab's 10 mA gate and 100 mA drain compliances lie outside the recipe ranges: blocked."""
     world.use_scenario("lab_nmos_2025")
     executor = world.executor()
     try:
@@ -210,8 +195,7 @@ def test_the_lab_compliances_are_outside_what_the_kernel_would_run_unasked(world
 
 
 def test_the_lab_delay_is_a_recipe_parameter(world: World) -> None:
-    """WP7.2 (WP6.2 handoff): ``mosfet.idvg`` takes ``hold_s``/``delay_s``; ``delay_s: 0.01`` removes the
-    ``timing.delay_s`` difference and changes nothing else of the setup."""
+    """``delay_s: 0.01`` removes the ``timing.delay_s`` difference and changes nothing else of the setup."""
     world.use_scenario("lab_nmos_2025")
     executor = world.executor()
     try:

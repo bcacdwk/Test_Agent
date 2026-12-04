@@ -1,7 +1,5 @@
-"""SMU search and quasi-pulsed FLEX builders (``driver/flex/search.py``, WP7.5): golden strings from the Programming
-Guide examples (``tests/fixtures/flex/search/builders.yaml``), the ``MM`` forms of modes 9, 14 and 15, the syntax
-domains (BDV's 10 V span, step direction and count, timing grids, repeat counts) and what the builders refuse on
-purpose (a zero compliance, a missing post value)."""
+"""SMU search and quasi-pulsed FLEX builders (``driver/flex/search.py``): golden strings from the PG examples
+(``tests/fixtures/flex/search/builders.yaml``), the ``MM`` forms of modes 9, 14, 15, domains and deliberate refusals."""
 
 from __future__ import annotations
 

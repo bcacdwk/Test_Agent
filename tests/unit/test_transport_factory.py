@@ -1,7 +1,5 @@
-"""``make_bus`` (blueprint v2 2.4, replaces v1's ``make_transport``): sim by default, visa only when the settings say
-so, the FLEX link always audited, ``Bus.wgfmu`` the audited simulated WGFMU library on the same simulated instrument
-(WP10.1) or, on visa, the audited ctypes binding ``WgfmuDll`` of ``settings.wgfmu.library`` (WP10.2), nothing opened
-and nothing loaded."""
+"""``make_bus``: sim by default, visa only when the settings say so, the FLEX link always audited, ``Bus.wgfmu``
+the audited simulated library or, on visa, the audited ``WgfmuDll``; nothing opened and nothing loaded."""
 
 from __future__ import annotations
 

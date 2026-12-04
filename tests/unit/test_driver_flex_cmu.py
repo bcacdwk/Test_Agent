@@ -1,7 +1,5 @@
-"""MFCMU and SCUU FLEX builders (``driver/flex/cmu.py``, ``driver/flex/switch.py``; WP8.1): golden strings from the
-Programming Guide's examples (``tests/fixtures/flex/cmu/builders.yaml``), the manual's parameter domains, the tables
-the builders encode, and their page citations (the generic citation/driver-map checks live in
-``test_driver_flex.py``)."""
+"""MFCMU and SCUU FLEX builders (``driver/flex/cmu.py``, ``driver/flex/switch.py``): golden strings from the PG
+examples (``tests/fixtures/flex/cmu/builders.yaml``), parameter domains, encoded tables and page citations."""
 
 from __future__ import annotations
 

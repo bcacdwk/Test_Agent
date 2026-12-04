@@ -1,11 +1,5 @@
-"""``VisaTransport`` conformance against pyvisa-sim (blueprint 2.2; ATV-2 terminations; v2 2.4 lifecycle).
-
-This module never imports ``pyvisa`` itself (the import lint scans tests too): the simulated VISA library is
-selected through ``VisaSettings.library = "<yaml>@sim"``. pyvisa-sim does not implement serial poll, device clear
-or locking, so those calls surface as ``TransportError`` here; on the vendor ``@ivi`` stack they are real. The full
-behaviour (locking across processes, timeouts, device clear, chunked reads, every recipe) runs against the
-simulator in ``tests/visa_loop/``.
-"""
+"""``VisaTransport`` conformance against pyvisa-sim (``VisaSettings.library = "<yaml>@sim"``; this module never imports
+``pyvisa``, the import lint scans tests too): terminations, lifecycle, locking, audit, ``list_resources``."""
 
 from __future__ import annotations
 
@@ -52,7 +46,7 @@ def test_importing_the_transport_layer_does_not_import_pyvisa() -> None:
 
 
 def test_query_strips_the_carriage_return(visa: VisaTransport) -> None:
-    """Write ``\\n``, read up to ``\\n``, strip the ``\\r`` of CR/LF (ATV-2)."""
+    """Write ``\\n``, read up to ``\\n``, strip the ``\\r`` of CR/LF."""
     assert visa.query("*IDN?") == IDN
     assert visa.query("UNT?").count(";") == 9
 
@@ -83,6 +77,7 @@ def test_open_is_idempotent_and_close_is_final(visa: VisaTransport) -> None:
 
 
 def test_backend_limitations_surface_as_transport_errors(visa: VisaTransport) -> None:
+    """pyvisa-sim has no serial poll, device clear or locking (real on ``@ivi``; the visa-loop suite covers them)."""
     with pytest.raises(TransportError, match="not supported"):
         visa.serial_poll()
     with pytest.raises(TransportError, match="not supported"):
@@ -91,9 +86,7 @@ def test_backend_limitations_surface_as_transport_errors(visa: VisaTransport) ->
 
 @pytest.mark.parametrize("exclusive_lock", [True, False])
 def test_open_never_locks_and_lock_follows_the_exclusive_lock_option(exclusive_lock: bool) -> None:
-    """Blueprint v2 2.4: open (no lock) -> lock_excl only with ``exclusive_lock``; pyvisa-sim has no locking, so a
-    lock request is an unsupported operation there (and leaves the session usable), while ``exclusive_lock: false``
-    never asks for one."""
+    """Open never locks; ``lock_excl`` only with ``exclusive_lock`` (unsupported on pyvisa-sim, session usable)."""
     transport = VisaTransport(settings(exclusive_lock=exclusive_lock))
     transport.open()
     assert not transport.locked and transport.query("*OPC?") == "1"
@@ -130,7 +123,7 @@ def test_auditing_wrapper_records_visa_io() -> None:
     assert sink.events[1].resp == IDN
 
 
-# -- list_resources (b1500 doctor --probe, blueprint v2 7.1) --------------------------------------------------------
+# -- list_resources (b1500 doctor --probe) --------------------------------------------------------------------------
 
 
 def test_list_resources_loads_the_library_and_opens_nothing() -> None:

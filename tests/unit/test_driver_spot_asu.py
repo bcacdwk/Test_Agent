@@ -1,7 +1,5 @@
-"""WP7.1 driver additions (blueprint v2 2.5): the ``DI`` builder and the ASU builders (``SAP``, ``SAR``, ``SAL``)
-against golden strings per family (``tests/fixtures/flex/smu/``, ``tests/fixtures/flex/switch/``), their domain
-checks, the ``*LRN? 62/63`` parsers and the guarded driver operations ``force_i``, ``spot_setup`` and the ASU
-operations (``set_asu_path`` passes ``OutputGuard.check_route``; ``SAR``/``SAL`` change no output)."""
+"""Spot and ASU driver parts: the ``DI``, ``SAP``, ``SAR``, ``SAL`` builders against golden strings, the
+``*LRN? 62/63`` parsers and the guarded ``force_i``, ``spot_setup`` and ``set_asu_path`` (``check_route``)."""
 
 from __future__ import annotations
 

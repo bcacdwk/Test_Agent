@@ -1,7 +1,5 @@
-"""HV-SPGU FLEX builders (``driver/flex/spgu.py``, WP9.1): golden strings from the Programming Guide examples
-(``tests/fixtures/flex/spgu/builders.yaml``), the ALWG data blocks of Tables 2-4/2-5
-(``tests/fixtures/flex/spgu/alwg_blocks.yaml``, shared with the simulator's decoder tests), domain checks, and the
-builders that accept less than the manual on purpose (no free run)."""
+"""HV-SPGU FLEX builders (``driver/flex/spgu.py``): golden strings from the PG examples, the ALWG data blocks of
+Tables 2-4/2-5 (shared with the simulator's decoder tests), domain checks, and no free run on purpose."""
 
 from __future__ import annotations
 

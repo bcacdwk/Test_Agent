@@ -1,13 +1,5 @@
-"""Quasi-static C-V data and the guarded QSCV operations (``driver/qscv.py``, ``driver/ops/qscv.py``; WP8.5).
-
-- ``QscvSource``/``QscvSetup``: the step count (``|stop - start| / step - 1``), the measured step voltages (start and
-  stop excluded, back again for a double sweep), the joined-transition case (step = cvoltage), the nominal duration and
-  the command order of the PG example (Table 3-17, PDF 243); inconsistent setups are refused.
-- The guard: the source at start and stop against its compliance and the measurement channel before anything is
-  written; without a guard nothing is written.
-- ``parse_qscv``/``parse_qscv_offset``: ``[DataL,] DataC, Source_data`` per step (PG p49) and the one offset datum;
-  other shapes, channels and data types are refused.
-"""
+"""Quasi-static C-V data and the guarded QSCV operations (``driver/qscv.py``, ``driver/ops/qscv.py``): setups, step
+voltages and command order, the guard before any write, and ``parse_qscv``/``parse_qscv_offset``."""
 
 from __future__ import annotations
 

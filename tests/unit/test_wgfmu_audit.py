@@ -1,6 +1,5 @@
-"""``AuditingWgfmu`` (blueprint v2 2.4 ``transport/wgfmu/audit.py``): every library call is one ``wgfmu_call`` event
-with the C function, the scalar arguments, vector counts and the return code; failures keep their codes and are
-re-raised unchanged; ``bind`` stamps run, transaction and intent."""
+"""``AuditingWgfmu`` (``transport/wgfmu/audit.py``): one ``wgfmu_call`` event per library call with arguments and
+return code; failures re-raised unchanged; ``bind`` stamps run, transaction and intent."""
 
 from __future__ import annotations
 

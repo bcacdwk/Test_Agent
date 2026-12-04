@@ -1,44 +1,17 @@
-"""WGFMU waveform builder ``fast_bti`` (blueprint v2 2.7.1, 3.4 row ``wgfmu.fast_bti``; WP10.7): stress with interleaved
-microsecond senses, pure and deterministic like the builders of ``catalog/waveforms.py`` (which lists it in
-``BUILDERS``; the module is separate only to keep ``waveforms.py`` small).
+"""WGFMU waveform builder ``fast_bti``: a stress with interleaved microsecond senses; pure and deterministic like
+``waveforms.py``. Inputs: the WGFMU channels (``BtiChannel``) and the operations in time order (``BtiOp``): the
+reference read (cycle 0), then per cycle a hold and the read that ends it; ``t_s`` is the cumulative hold time, as in
+kind ``stress_measure``.
 
-Inputs: the WGFMU channels (``BtiChannel``: role, stress level, recovery level, the sense levels of a staircase read
-and the level of a spot read) and the run's operations in time order (``BtiOp``): the reference read (cycle 0,
-before any stress), then per cycle a hold at the stress (or recovery) level and the read that ends it; ``t_s`` is the
-cumulative hold time (stress, then stress plus recovery) at the end of each operation, as in kind ``stress_measure``.
-
-Program (one sequence entry per operation on every channel, then one ``tail`` entry; every channel has the same
-entries, so they stay aligned and the 50 ns gap between two entries (WG p80 (4-10)) falls at the same level on both
-sides):
-
-- read: pattern ``<role>_ref`` (reference: from 0 V), ``<role>_rs`` (from the stress level) or ``<role>_rr`` (from the
-  recovery level): per sense step ``edge`` to the step's level and ``width`` flat, then ``edge`` back to the level it
-  came from. A swept channel steps through its levels; every other channel holds its one sense level for the whole
-  read (the drain's read bias). Each measuring channel takes one point per step (event ``sense``), averaged over the
-  flat ``width`` minus ``settle`` (the edge and the first ``settle`` of each step are left out). Stress reads are
-  staircases (``read_kind`` ``staircase``) or one step at the spot level (``spot``); the reference read is always the
-  staircase (the curve a spot read is compared with).
-- hold: pattern ``<role>_h<cycle>``: ``edge`` from the level before to the hold level, then the hold level for the rest
-  of the hold (in vectors of at most ``MAX_VECTOR_S``); event ``monitor``: one point averaged over the last
-  ``min(MONITOR_AVERAGE_S, hold / 10)`` of the hold (the stress current of each measuring channel).
-- tail: ``edge`` back to 0 V.
-
-The gate leaves its stress level only for one read, ``read_s`` = steps x (edge + width) + edge (a few microseconds),
-so the shift hardly recovers before it is sensed; the recovery during a read is ``read_s`` long, not the seconds of
-an SMU sweep. Holds are timed by the sequencer; ``t_s`` counts the programmed holds (the edges, ``edge`` at a time,
-and the 50 ns entry gaps around a read add at most ``edge + 100 ns`` of partial stress per read; ``MIN_FIRST_READ_S``
-keeps that below 1 % of the first stress interval with the default 100 ns edges).
-
-Runs (``batches``): the kind runs the program in WGFMU executions of whole operations (``slice_program``: entries
-``[start, stop)`` with the patterns and events they use), each ending after a read, at most ``BATCH_S`` of
-sequencer time unless one hold is longer; the first starts with the reference read, the last ends with the tail. Every
-run starts at the level the previous one ended at (the stress or recovery level, which the WGFMU keeps between runs),
-so a run boundary interrupts nothing; it only adds the host's readback and setup time to the hold
-(TODO(verify)[L9.A9]: duration per boundary, and that ``WGFMU_update`` of the next run leaves the output at its
-level; the level only with the step's optional scope).
-
-Data (``entry_values``): per measuring channel in sequence order, a read stores one value per step and a hold one
-value; the tail stores none.
+Program: one sequence entry per operation on every channel, then a ``tail`` (the entries stay aligned, so the 50 ns gap
+between two entries, WG p80 (4-10), falls at the same level on both sides). A read (``<role>_ref``/``_rs``/``_rr``)
+steps the swept channel through its levels (``edge``, ``width`` flat) while the others hold their sense level; each
+measuring channel takes one point per step averaged over ``width - settle`` (event ``sense``). A hold
+(``<role>_h<cycle>``) is the stress or recovery level with one ``monitor`` point at its end. The gate leaves its stress
+level only for ``read_seconds`` (microseconds), so the shift hardly recovers before it is sensed. ``batches`` cuts the
+run into WGFMU executions; each starts at the level the previous one ended at (TODO(verify)[L9.A9]: duration per
+boundary, and that ``WGFMU_update`` of the next run leaves the output at its level; the level only with the step's
+optional scope).
 """
 
 from __future__ import annotations
@@ -52,12 +25,12 @@ from pydantic import Field
 from b1500_test_agent.catalog.schema import CompileError
 from b1500_test_agent.catalog.waveforms import (
     MAX_AVERAGE_S,
-    TICK_S,
     BuiltWaveform,
     WgRole,
     _program,
     _setup,
-    on_grid_s,
+    grid_ticks,
+    secs,
     ticks,
 )
 from b1500_test_agent.driver.modules import WGFMU_SPEC
@@ -118,26 +91,18 @@ class SenseTiming(StrictModel):
     settle: float = Field(ge=0)
 
 
-def _ticks_of(seconds: float, what: str, *, minimum: int = 1) -> int:
-    return ticks(on_grid_s(seconds, what, minimum=minimum))
-
-
-def _s(count: int) -> float:
-    return count * TICK_S
-
-
 class _Timing:
     """``SenseTiming`` in ticks, checked."""
 
     def __init__(self, timing: SenseTiming) -> None:
-        self.edge = _ticks_of(timing.edge, "edge")
-        self.width = _ticks_of(timing.width, "width")
-        self.settle = _ticks_of(timing.settle, "settle", minimum=0)
+        self.edge = grid_ticks(timing.edge, "edge")
+        self.width = grid_ticks(timing.width, "width")
+        self.settle = grid_ticks(timing.settle, "settle", minimum=0)
         if self.width - self.settle < 1:
-            raise CompileError(f"width {_s(self.width):g} s leaves no averaging window after settle "
-                               f"{_s(self.settle):g} s (need width > settle + 10 ns)")
+            raise CompileError(f"width {secs(self.width):g} s leaves no averaging window after settle "
+                               f"{secs(self.settle):g} s (need width > settle + 10 ns)")
         if self.width - self.settle > ticks(MAX_AVERAGE_S):
-            raise CompileError(f"width - settle = {_s(self.width - self.settle):g} s exceeds the longest averaging "
+            raise CompileError(f"width - settle = {secs(self.width - self.settle):g} s exceeds the longest averaging "
                                f"time {MAX_AVERAGE_S:g} s")
 
     def read_ticks(self, steps: int) -> int:
@@ -146,27 +111,27 @@ class _Timing:
 
 def read_seconds(timing: SenseTiming, steps: int) -> float:
     """Time one read of ``steps`` sense steps keeps the channels off their phase level (s)."""
-    return _s(_Timing(timing).read_ticks(steps))
+    return secs(_Timing(timing).read_ticks(steps))
 
 
 def _read_pattern(level: float, levels: Sequence[float], tm: _Timing) -> Pattern:
     vectors: list[tuple[float, float]] = []
     for value in levels:
-        vectors += [(_s(tm.edge), value), (_s(tm.width), value)]
-    vectors.append((_s(tm.edge), level))
+        vectors += [(secs(tm.edge), value), (secs(tm.width), value)]
+    vectors.append((secs(tm.edge), level))
     return Pattern(v0=level, vectors=vectors)
 
 
 def _hold_pattern(start: float, level: float, seconds: float, tm: _Timing) -> Pattern:
-    total = _ticks_of(seconds, "hold")
+    total = grid_ticks(seconds, "hold")
     if total <= tm.edge:
-        raise CompileError(f"a hold of {seconds:g} s is not longer than the edge {_s(tm.edge):g} s")
-    vectors: list[tuple[float, float]] = [(_s(tm.edge), level)]
+        raise CompileError(f"a hold of {seconds:g} s is not longer than the edge {secs(tm.edge):g} s")
+    vectors: list[tuple[float, float]] = [(secs(tm.edge), level)]
     left = total - tm.edge
     chunk = ticks(MAX_VECTOR_S)
     while left > 0:
         step = min(left, chunk)
-        vectors.append((_s(step), level))
+        vectors.append((secs(step), level))
         left -= step
     return Pattern(v0=start, vectors=vectors)
 
@@ -235,20 +200,21 @@ def fast_bti(channels: Sequence[BtiChannel], ops: Sequence[BtiOp], *, timing: Se
                     if role.measure is not None:
                         points = len(pattern.vectors) // 2
                         events.append(MeasureEvent(pattern=pattern_name, event=READ_EVENT,
-                                                   t=_s(tm.edge + tm.settle), points=points,
-                                                   interval=_s(tm.edge + tm.width), average=_s(tm.width - tm.settle)))
+                                                   t=secs(tm.edge + tm.settle), points=points,
+                                                   interval=secs(tm.edge + tm.width),
+                                                   average=secs(tm.width - tm.settle)))
             else:
                 pattern_name = f"{name}_h{op.cycle}"
                 target = _levels(channel, op.phase)
                 patterns[pattern_name] = _hold_pattern(level, target, op.seconds, tm)
                 if role.measure is not None:
-                    hold = _ticks_of(op.seconds, "hold")
+                    hold = grid_ticks(op.seconds, "hold")
                     average = monitor_average_ticks(hold)
-                    events.append(MeasureEvent(pattern=pattern_name, event=MONITOR_EVENT, t=_s(hold - average),
-                                               points=1, interval=_s(average), average=_s(average)))
+                    events.append(MeasureEvent(pattern=pattern_name, event=MONITOR_EVENT, t=secs(hold - average),
+                                               points=1, interval=secs(average), average=secs(average)))
                 level = target
             entries.append((pattern_name, 1.0))
-        patterns[f"{name}_tail"] = Pattern(v0=level, vectors=[(_s(tm.edge), 0.0)])
+        patterns[f"{name}_tail"] = Pattern(v0=level, vectors=[(secs(tm.edge), 0.0)])
         entries.append((f"{name}_tail", 1.0))
         sequences[role.channel] = entries
         all_levels = [0.0, channel.stress, channel.recovery, *channel.sweep, channel.spot]
@@ -269,7 +235,7 @@ def entry_seconds(program: WaveformProgram, ch: int) -> list[float]:
 
 
 def batches(program: WaveformProgram, ops: Sequence[BtiOp], *, batch_s: float = BATCH_S) -> list[tuple[int, int]]:
-    """Entry ranges ``[start, stop)`` of the WGFMU executions (module docstring): each ends after a read and lasts at
+    """Entry ranges ``[start, stop)`` of the WGFMU executions (``slice_program``): each ends after a read and lasts at
     most ``batch_s`` of sequencer time unless its one hold is longer; the last includes the tail entry."""
     ch = min(program.sequences)
     times = entry_seconds(program, ch)
@@ -303,9 +269,4 @@ def entry_values(program: WaveformProgram, ch: int) -> list[int]:
     """Values channel ``ch`` stores per sequence entry (one per read step, one per hold, none for the tail)."""
     return [round(count) * sum(e.data_points for e in program.measure_events(name))
             for name, count in program.sequences.get(ch, [])]
-
-
-__all__ = ["BATCH_S", "FAST_BTI", "MIN_FIRST_READ_S", "MONITOR_AVERAGE_S", "BtiChannel", "BtiOp", "SenseTiming",
-           "batches", "entry_seconds", "entry_values", "fast_bti", "monitor_average_ticks", "read_seconds",
-           "slice_program"]
 

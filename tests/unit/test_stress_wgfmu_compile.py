@@ -1,9 +1,6 @@
-"""Compile of kind ``stress_measure``'s WGFMU path (``catalog/kinds/stress_wgfmu.py``; WP10.7) through the real planner
-and the committed ``wgfmu.fast_bti`` recipe: envelope (WGFMU channels without compliance, waveform limits, RSU
-routes per phase, the SMU bias), source plan (stress levels, schedule), estimate (segments within 30 s, async when
-long), FLEX preview of the SMU side, checkpoint total, role and parameter errors; kind ``wgfmu_waveform`` builds the
-same program with builder ``fast_bti``; the plan summary names the WGFMU stress level.
-"""
+"""Compile of kind ``stress_measure``'s WGFMU path (``catalog/kinds/stress_wgfmu.py``) with ``wgfmu.fast_bti``:
+envelope, source plan, estimate (async when long), the SMU side's FLEX preview, checkpoints, role and parameter
+errors; kind ``wgfmu_waveform`` builds the same program with ``fast_bti``; the summary names the stress level."""
 
 from __future__ import annotations
 
@@ -69,7 +66,7 @@ def test_the_envelope_routes_and_source_plan() -> None:
 def test_the_estimate_and_the_checkpoints() -> None:
     plan = make_plan()
     program = sw.WgfmuStressProgram.model_validate({k: v for k, v in plan.program.items() if k != "sources"})
-    assert StressMeasureKind.checkpoint_total(plan) == len(program.ops) == 33
+    assert plan.estimate.checkpoints == len(program.ops) == 33
     assert plan.estimate.points == 17 * 17 + 16
     assert plan.estimate.max_segment_s is not None and plan.estimate.max_segment_s <= 30.0
     assert 100.0 < plan.estimate.duration_s < 110.0 and plan.mode == "sync"

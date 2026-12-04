@@ -1,57 +1,21 @@
-"""Pulse sources of kind ``pulse_read`` (blueprint v2 2.7: route -> pulse source (SPGU / SMU pulse / WGFMU) -> route
-back -> read), one class per source family behind one small interface, so a source is added without touching the
-kind's schedules, routes, reads or table (WP9.4 builds the HV-SPGU and SMU pulse sources, WP10.6 the WGFMU source).
+"""Pulse sources of kind ``pulse_read``: one class per source family behind ``PulseSourceKind`` (``family``, the role
+``function`` it serves, a pure ``compile(request)`` with one op per ``OpRequest``, the channel's pulse trains and pulse
+envelope; ``seconds``/``segment_s`` for the estimate), so a source is added without touching the kind's schedules,
+routes, reads or table. The FLEX sources (``FlexSourceKind``) add ``preview`` and ``run`` (one operation through the
+guarded driver); the WGFMU source's operations are patterns the WGFMU path (``pulse_wgfmu.py``) runs.
 
-**Interface** (``PulseSourceKind``): ``family`` (the ``ProgramSource`` it drives: ``spgu``, ``smu``, ``wgfmu``),
-``function`` (the pulse role function it serves: ``pgu``, ``pulse_v``, ``wgfmu``), ``compile(request)`` (pure: one
-compiled ``op`` per ``OpRequest`` of the request, keyed by the request's ``key``; the channel's pulse trains for the
-``SourcePlan``, its pulse envelope, extra program keys) and ``seconds(op)``/``segment_s(op)`` (estimate: the whole
-operation, the longest stretch between two checkpoints). The FLEX sources (``FlexSourceKind``: HV-SPGU, SMU pulse)
-add ``preview(op, programs)`` (the FLEX writes of one operation) and ``run(tx, op, programs, on_chunk, label)`` (one
-operation through the guarded driver: it calls ``on_chunk`` after every intermediate checkpoint unit and returns an
-``OpResult``; the caller records the operation's last unit). The WGFMU source's operations are patterns of WGFMU
-executions that the kind's WGFMU path loads and runs in its library phase (``catalog/kinds/pulse_wgfmu.py``).
+Operations (``OpRequest``, from the schedule): ``program`` or ``erase`` with its peak ``level``, ``width``, ``runs``,
+pulse ``count`` and ``period`` (default: the parameters ``count``, default 1, and ``period``); ``setting_op`` reads one
+from the pulse role's settings. A bipolar cycling burst (``then``) is ``count`` periods of two opposite pulses, the
+second half a period later; every operation is bounded by its pulse count.
 
-**Operations** (``OpRequest``, built by the kind's schedule, WP9.5): ``name`` (``program`` or ``erase``: the table phase
-of the read that follows), the peak set ``level`` and ``width``, how often the plan ``runs`` it, and optionally its own
-pulse ``count`` and ``period`` (default: the recipe parameters ``count``, pulses per operation, default 1, and
-``period``, s). ``setting_op`` reads an operation from the pulse role's settings (``$param`` resolved): ``program`` and
-``erase`` (V, the peak set level of that operation's pulses), ``base`` (V, default 0, the level between pulses),
-``width`` (s, the program width) and ``erase_width`` (s, default ``width``); the amplitude x width grid of the switching
-kinetics gives its operations' levels and widths directly. A **bipolar cycling burst** (``then``: the second pulse's
-level and width) is ``count`` periods of two pulses of opposite operations, the second half a period after the first:
-one program/erase cycle per period (endurance cycling, wake-up pre-cycling); only the HV-SPGU source has one (a
-three-level PG output, the sum of two pulse sources, PG p146 (2-58) "3-level"). Every operation is bounded by its
-pulse count (free run cannot be expressed).
-
-- **HV-SPGU** (role function ``pgu``): settings ``lead``/``trail`` (s, default 20 ns / the leading time) and
-  ``load_ohm`` (the ``SER`` load, required: R-SPGU-01). One ``SpguPulseProgram`` per operation (``SPRM 1,count``,
-  ``SPPER period``) in ``program["spgu_programs"]``: two-level for a pulse operation; three-level for a cycling burst
-  (source 1: the first pulse at delay 0 on the role's ``base``; source 2: the second pulse at half the period on 0 V,
-  its peak offset by the base so that the output reaches the second level), run by ``blocks.spgu_burst`` (setup,
-  ``SPUPD``, ``SRP``, ``SPST?`` polls to the end with abort checks and a checkpoint every ``WAIT_SEGMENT_S`` of waiting,
-  the ATV-19 ``SPP`` fallback). Pulse train per operation: its guard train (``SpguPulseProgram.guard_train``; a burst
-  counts one guard pulse per cycle, spanning both pulse windows) repeated as often as the plan runs the operation;
-  envelope from ``pulse_envelope`` with the SPGU's 50 Ohm output (open-load level, short-circuit current).
-- **SMU pulse** (role function ``pulse_v``): settings ``icomp`` (A, required: R-COMP-01) and ``meas_time`` (s; the
-  pulsed ADC's time at the end of the pulse, default half the width, at most 20 ms, on the 2 us grid). One ``MM 3``
-  ``PulsedSetup`` per operation (``PT 0,width,period``, ``PV ch,0,base,level,icomp``), run by
-  ``blocks.smu_pulse_burst``: ``count`` triggers of one pulse each (an SMU pulses once per ``XE`` in MM 3, PG p93
-  (2-5)), the pulsed channel's current read at each pulse end (``kind_result``: largest |I| and the status letters; a
-  compliance stops the run), a checkpoint every ``chunk`` pulses (at most ``WAIT_SEGMENT_S`` apart). Pulse train per
-  operation: one pulse per start, repeated ``count`` x the operation's runs (the HR/MP/HPSMU ``PT`` table, 500 us to
-  2 s, R-PULSE-01). The SMU stays the pulsed terminal's read source (``pulse_read``), so the kind merges the read's
-  DC envelope into the channel's entry. An SMU has no cycling burst (one trigger per pulse would take hours for 10^6
-  cycles): a plan that needs one is refused at plan time.
-- **WGFMU** (role function ``wgfmu``, WP10.6): settings ``lead``/``trail`` (s, default ``WGFMU_EDGE_S`` / the leading
-  time) and ``base`` (V, default 0). One ``WgfmuOp`` per operation: ``count`` periods of one trapezoid pulse
-  (``ferro_waveforms.op_vectors``: ``lead`` to the level, ``width`` flat, ``trail`` back to the base, the rest of the
-  period at the base) as one sequence entry, the pattern repeated by the sequence count; a **bipolar cycling burst**
-  is ``count`` periods of one cycle pattern (``burst_vectors``: the second pulse half a period after the first; one
-  entry whatever its length). Pulse trains per operation: one per polarity, repeated as often as the plan runs the
-  operation; envelope from ``pulse_envelope`` without a source resistance (Fast IV; the short-circuit bound is the
-  module's ``max_output_a``). No compliance (the WGFMU covers the full scale of its current range): the channel's
-  envelope has none.
+- HV-SPGU (``pgu``; ``lead``, ``trail``, ``load_ohm``: R-SPGU-01): one ``SpguPulseProgram`` per operation, two-level or,
+  for a burst, three-level (PG p146 (2-58)), run by ``blocks.spgu_burst``; envelope with the SPGU's 50 Ohm output.
+- SMU pulse (``pulse_v``; ``icomp``: R-COMP-01, ``meas_time``): one ``MM 3`` ``PulsedSetup`` per operation, run by
+  ``blocks.smu_pulse_burst``; no cycling burst (one trigger per pulse would take hours). The SMU stays its pad's read
+  source.
+- WGFMU (``wgfmu``; ``lead``, ``trail``, ``base``): one ``WgfmuOp`` per operation, one sequence entry; no compliance
+  (Fast IV; the envelope's short-circuit bound is the WGFMU's largest output current).
 """
 
 from __future__ import annotations
@@ -65,9 +29,11 @@ from pydantic import Field, ValidationError
 
 from b1500_test_agent.catalog.blocks import smu_pulse_burst, smu_pulse_s, spgu_burst, spgu_poll_s
 from b1500_test_agent.catalog.ferro_waveforms import PulseShape, burst_vectors, duration_ticks, op_vectors
-from b1500_test_agent.catalog.kinds.pulsed_roles import DEFAULT_MEAS_FRACTION, MAX_MEAS_TIME_S
+from b1500_test_agent.catalog.kinds._wgfmu_common import CHECKPOINT_S, RUN_OVERHEAD_S
+from b1500_test_agent.catalog.kinds.pulsed_roles import default_meas_time
 from b1500_test_agent.catalog.kinds.spgu_train import CONFIGURE_OVERHEAD_S, DEFAULT_LEAD_S, WAIT_SEGMENT_S
-from b1500_test_agent.catalog.schema import CompileError, setting_value
+from b1500_test_agent.catalog.schema import CompileError, finite_number, integer, param_value, setting_value
+from b1500_test_agent.catalog.waveforms import merge_trains
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver, PulsedSetup, RawBlock
 from b1500_test_agent.driver.b1500 import PulseSource as SmuPulse
@@ -83,37 +49,7 @@ from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, SpguChannel, SpguPro
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-__all__ = [
-    "FLEX_SOURCES",
-    "MAX_COUNT",
-    "OP_NAMES",
-    "SOURCES",
-    "WAIT_SEGMENT_S",
-    "WGFMU_CHECKPOINT_S",
-    "WGFMU_EDGE_S",
-    "WGFMU_RUN_OVERHEAD_S",
-    "AnyOp",
-    "CompiledSource",
-    "FlexSourceKind",
-    "OpName",
-    "OpRequest",
-    "OpResult",
-    "PulseOp",
-    "PulseSourceKind",
-    "SmuOp",
-    "SmuPulseSourceKind",
-    "SourceRequest",
-    "SpguOp",
-    "SpguSourceKind",
-    "WgfmuOp",
-    "WgfmuSourceKind",
-    "other_op",
-    "setting_op",
-    "source_for",
-]
-
 OpName = Literal["program", "erase"]
-OP_NAMES: Final[tuple[OpName, ...]] = ("program", "erase")
 """The pulse operations of a program/read sequence (the read rows of each carry its name as ``phase``)."""
 
 
@@ -133,11 +69,6 @@ SMU_SETUP_OVERHEAD_S: Final = 0.05
 WGFMU_EDGE_S: Final = 1e-7
 """Default leading/trailing time of a WGFMU pulse (Fast IV; the WGFMU's 10 ns vectors would allow less)."""
 
-WGFMU_RUN_OVERHEAD_S: Final = 0.5
-"""Estimated host time of one WGFMU execution (load, update, connect, status polls; TODO(verify)[L8.A10, L9.A9])."""
-
-WGFMU_CHECKPOINT_S: Final = 10.0
-"""Sequencer time between two progress checkpoints inside one WGFMU execution (cancel latency is the 1 s poll)."""
 
 
 # -- operations ------------------------------------------------------------------------------------------------------
@@ -147,7 +78,7 @@ class SpguOp(StrictModel):
     """One HV-SPGU operation: ``count`` pulses at ``level`` (set level) of ``width``; ``program`` indexes the stored
     ``SpguPulseProgram``; ``chunks`` = checkpoint units (one per ``WAIT_SEGMENT_S`` of output, at least one).
     ``bipolar``: a cycling burst of ``count`` periods, each this operation's pulse and then the opposite operation's
-    (the stored program is three-level; module docstring)."""
+    (the stored program is three-level, PG p146 (2-58))."""
 
     source: Literal["spgu"] = "spgu"
     name: OpName
@@ -175,9 +106,9 @@ class SmuOp(StrictModel):
 
 
 class WgfmuOp(StrictModel):
-    """One WGFMU operation (module docstring): ``count`` periods of ``period`` from the shape's base, each one pulse at
-    ``level`` of ``width`` (flat) with the shape's edges, or (``then`` = the second pulse's ``(level, width)``) one
-    bipolar cycle; ``output_s`` = ``count x period`` (the period on the 10 ns grid)."""
+    """One WGFMU operation: ``count`` periods of ``period`` from the shape's base, each one pulse at ``level`` of
+    ``width`` (flat) with the shape's edges, or (``then`` = the second pulse's ``(level, width)``) one bipolar cycle;
+    ``output_s`` = ``count x period`` (the period on the 10 ns grid)."""
 
     source: Literal["wgfmu"] = "wgfmu"
     name: OpName
@@ -204,10 +135,10 @@ PulseOp = Annotated[AnyOp, Field(discriminator="source")]
 
 @dataclass(frozen=True)
 class OpRequest:
-    """One operation the plan runs (module docstring): ``key`` in the compiled ``ops``, the operation ``name``, its
-    peak set ``level`` (V) and ``width`` (s), how often the plan ``runs`` it, its pulse ``count`` and ``period``
-    (``None``: the recipe parameters) and, for a bipolar cycling burst, ``then`` = the second pulse's ``(level,
-    width)`` half a period later."""
+    """One operation the plan runs: ``key`` in the compiled ``ops``, the operation ``name``, its peak set ``level``
+    (V) and ``width`` (s), how often the plan ``runs`` it, its pulse ``count`` and ``period`` (``None``: the recipe
+    parameters) and, for a bipolar cycling burst, ``then`` = the second pulse's ``(level, width)`` half a period
+    later."""
 
     key: str
     name: OpName
@@ -233,10 +164,6 @@ class SourceRequest:
     def setting(self, key: str, default: object = None) -> object:
         return setting_value(self.spec, key, self.params, default)
 
-    def param(self, name: str, default: object = None) -> object:
-        quantity = self.params.get(name)
-        return default if quantity is None else quantity.value
-
 
 @dataclass
 class CompiledSource:
@@ -255,7 +182,7 @@ class CompiledSource:
 @dataclass
 class OpResult:
     """What one operation did: pulses applied, the SMU readings (one block per pulse), the host time waited, the
-    ATV-19 ``SPP`` fallback, the checkpoint units reported, and whether a reading stopped it (``reason``)."""
+    ``SPP`` fallback, the checkpoint units reported, and whether a reading stopped it (``reason``)."""
 
     pulses: int = 0
     blocks: list[RawBlock] = field(default_factory=list)
@@ -291,38 +218,23 @@ class FlexSourceKind(PulseSourceKind, Protocol):
 # -- shared resolution -----------------------------------------------------------------------------------------------
 
 
-def _real(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _int_param(request: SourceRequest, name: str, default: int, top: int, what: str) -> int:
-    value = request.param(name, default)
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= top:
-        raise CompileError(f"{name} ({what}) must be an integer 1 to {top}, got {value!r}")
-    return value
-
-
 def _count(request: SourceRequest, op: OpRequest) -> int:
     """Pulses per run of ``op``: its own count or the recipe parameter ``count`` (default 1)."""
     if op.count is not None:
         if not 1 <= op.count <= MAX_COUNT:
             raise CompileError(f"operation {op.key}: {op.count} pulses per start is outside 1 to {MAX_COUNT}")
         return op.count
-    return _int_param(request, COUNT_PARAM, 1, MAX_COUNT, "pulses per operation")
+    return integer(param_value(request.params, COUNT_PARAM, 1), f"{COUNT_PARAM} (pulses per operation)", 1, MAX_COUNT)
 
 
 def _period(request: SourceRequest, op: OpRequest) -> float:
     """The pulse period of ``op``: its own or the recipe parameter ``period`` (required)."""
     if op.period is not None:
         return op.period
-    value = request.param(PERIOD_PARAM)
+    value = param_value(request.params, PERIOD_PARAM)
     if value is None:
         raise CompileError(f"parameter {PERIOD_PARAM} (s) is required: the pulse period of every operation")
-    period = _real(value, PERIOD_PARAM)
+    period = finite_number(value, PERIOD_PARAM)
     if period <= 0:
         raise CompileError(f"{PERIOD_PARAM} must be positive, got {period:g}")
     return period
@@ -330,8 +242,8 @@ def _period(request: SourceRequest, op: OpRequest) -> float:
 
 def setting_op(role: str, spec: RoleSpec, params: dict[str, Quantity], name: OpName, *, key: str | None = None,
                runs: int = 1) -> OpRequest:
-    """The operation ``name`` as the pulse role's settings give it (module docstring): level ``program``/``erase``,
-    width ``width`` (``erase_width`` for an erase, default ``width``).
+    """The operation ``name`` as the pulse role's settings give it: level ``program``/``erase``, width ``width``
+    (``erase_width`` for an erase, default ``width``).
 
     Raises:
         CompileError: If the level or the width is missing or not a positive number.
@@ -341,14 +253,14 @@ def setting_op(role: str, spec: RoleSpec, params: dict[str, Quantity], name: OpN
         width = setting_value(spec, ERASE_WIDTH_SETTING, params, width)
     if width is None:
         raise CompileError(f"role {role}: setting {WIDTH_SETTING} (s) is required")
-    width_s = _real(width, f"{role}.{ERASE_WIDTH_SETTING if name == 'erase' else WIDTH_SETTING}")
+    width_s = finite_number(width, f"{role}.{ERASE_WIDTH_SETTING if name == 'erase' else WIDTH_SETTING}")
     level = setting_value(spec, name, params)
     if level is None:
         raise CompileError(f"role {role}: the plan runs {name} pulses, so setting {name} (V, the pulse level) is "
                            "required")
     if width_s <= 0:
         raise CompileError(f"role {role}: the {name} pulse width must be positive, got {width_s:g}")
-    return OpRequest(key=key or name, name=name, level=_real(level, f"{role}.{name}"), width=width_s, runs=runs)
+    return OpRequest(key=key or name, name=name, level=finite_number(level, f"{role}.{name}"), width=width_s, runs=runs)
 
 
 def _chunks(seconds: float) -> int:
@@ -365,15 +277,15 @@ class SpguSourceKind:
     function = "pgu"
 
     def compile(self, request: SourceRequest) -> CompiledSource:
-        base = _real(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
-        lead = _real(request.setting("lead", DEFAULT_LEAD_S), f"{request.role}.lead")
+        base = finite_number(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
+        lead = finite_number(request.setting("lead", DEFAULT_LEAD_S), f"{request.role}.lead")
         trail_raw = request.setting("trail")
-        trail = None if trail_raw is None else _real(trail_raw, f"{request.role}.trail")
+        trail = None if trail_raw is None else finite_number(trail_raw, f"{request.role}.trail")
         load = request.setting("load_ohm")
         if load is None:
             raise CompileError(f"role {request.role}: setting load_ohm (the SER load, Ohm) is required for an HV-SPGU "
                                "pulse (R-SPGU-01)")
-        load_ohm = _real(load, f"{request.role}.load_ohm")
+        load_ohm = finite_number(load, f"{request.role}.load_ohm")
         ops: dict[str, AnyOp] = {}
         programs: list[SpguPulseProgram] = []
         trains: list[PulseTrain] = []
@@ -396,13 +308,8 @@ class SpguSourceKind:
                                   program=len(programs), output_s=output, chunks=_chunks(output),
                                   bipolar=req.then is not None)
             programs.append(program)
-            train = program.guard_train(request.channel).model_copy(update={"repeat": req.runs})
-            same = next((i for i, t in enumerate(trains) if t.model_copy(update={"repeat": 1})
-                         == train.model_copy(update={"repeat": 1})), None)
-            if same is None:
-                trains.append(train)
-            else:
-                trains[same] = trains[same].model_copy(update={"repeat": trains[same].repeat + train.repeat})
+            trains.append(program.guard_train(request.channel).model_copy(update={"repeat": req.runs}))
+        trains = merge_trains(trains)
         envelope = pulse_envelope(trains, source_ohm=SPGU_SPEC.output_ohm)
         return CompiledSource(ops=ops, trains=trains, pulse=envelope, max_abs_v=envelope.max_abs_v_dut,
                               max_abs_i=None,
@@ -411,8 +318,8 @@ class SpguSourceKind:
     @staticmethod
     def _bipolar_channel(request: SourceRequest, req: OpRequest, first: SpguSource, period: float, load_ohm: float,
                          base: float) -> SpguChannel:
-        """A cycling burst's three-level channel (module docstring): ``first`` at delay 0, the second pulse at half
-        the period; both windows (with the trailing edge) must fit their half period.
+        """A cycling burst's three-level channel: ``first`` at delay 0, the second pulse at half the period; both
+        windows (with the trailing edge) must fit their half period.
 
         Raises:
             CompileError: If a pulse does not fit its half period.
@@ -467,11 +374,11 @@ class SmuPulseSourceKind:
     function = "pulse_v"
 
     def compile(self, request: SourceRequest) -> CompiledSource:
-        base = _real(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
+        base = finite_number(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
         icomp = request.setting("icomp")
         if icomp is None:
             raise CompileError(f"role {request.role}: setting icomp (A) is required for an SMU pulse (R-COMP-01)")
-        comp = _real(icomp, f"{request.role}.icomp")
+        comp = finite_number(icomp, f"{request.role}.icomp")
         ops: dict[str, AnyOp] = {}
         trains: list[PulseTrain] = []
         for req in request.ops:
@@ -480,10 +387,7 @@ class SmuPulseSourceKind:
                                    "pulse role); an SMU pulses once per trigger, far too slow for cycling bursts")
             count, period = _count(request, req), _period(request, req)
             level, width = req.level, req.width
-            default_meas = min(width * DEFAULT_MEAS_FRACTION, MAX_MEAS_TIME_S)
-            default_meas = max(flex.PULSE_WIDTH_GRID_S,
-                               round(default_meas / flex.PULSE_WIDTH_GRID_S) * flex.PULSE_WIDTH_GRID_S)
-            meas = _real(request.setting("meas_time", default_meas), f"{request.role}.meas_time")
+            meas = finite_number(request.setting("meas_time", default_meas_time(width)), f"{request.role}.meas_time")
             try:
                 setup = PulsedSetup(mode=flex.PULSED_SPOT_MODE, measure=(request.channel,),
                                     operation={request.channel: 1}, period=period, meas_time=meas,
@@ -496,14 +400,9 @@ class SmuPulseSourceKind:
             chunk = max(1, int(WAIT_SEGMENT_S // smu_pulse_s(setup)))
             ops[req.key] = SmuOp(name=req.name, level=level, width=width, count=count, setup=setup, chunk=chunk,
                                  chunks=math.ceil(count / chunk))
-            train = PulseTrain(base_v=base, peak_v=level, width_s=width, period_s=period, count=1,
-                               repeat=count * req.runs)
-            same = next((i for i, t in enumerate(trains) if t.model_copy(update={"repeat": 1})
-                         == train.model_copy(update={"repeat": 1})), None)
-            if same is None:
-                trains.append(train)
-            else:
-                trains[same] = trains[same].model_copy(update={"repeat": trains[same].repeat + train.repeat})
+            trains.append(PulseTrain(base_v=base, peak_v=level, width_s=width, period_s=period, count=1,
+                                     repeat=count * req.runs))
+        trains = merge_trains(trains)
         envelope = pulse_envelope(trains, source_ohm=None)
         levels = [abs(base), *(abs(t.peak_v) for t in trains)]
         return CompiledSource(ops=ops, trains=trains, pulse=envelope, max_abs_v=max(levels), max_abs_i=abs(comp))
@@ -546,9 +445,9 @@ class WgfmuSourceKind:
     function = "wgfmu"
 
     def compile(self, request: SourceRequest) -> CompiledSource:
-        base = _real(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
-        lead = _real(request.setting("lead", WGFMU_EDGE_S), f"{request.role}.lead")
-        trail = _real(request.setting("trail", lead), f"{request.role}.trail")
+        base = finite_number(request.setting(BASE_SETTING, 0.0), f"{request.role}.{BASE_SETTING}")
+        lead = finite_number(request.setting("lead", WGFMU_EDGE_S), f"{request.role}.lead")
+        trail = finite_number(request.setting("trail", lead), f"{request.role}.trail")
         if lead <= 0 or trail <= 0:
             raise CompileError(f"role {request.role}: lead and trail must be positive, got {lead:g} / {trail:g} s")
         shape = PulseShape(base=base, lead=lead, trail=trail)
@@ -571,23 +470,19 @@ class WgfmuSourceKind:
                 except ValidationError as exc:
                     raise CompileError(f"role {request.role}: the {req.key} pulse is not a valid pulse train "
                                        f"({exc.errors()[0]['msg']})") from None
-                same = next((i for i, t in enumerate(trains) if t.model_copy(update={"repeat": 1})
-                             == train.model_copy(update={"repeat": 1})), None)
-                if same is None:
-                    trains.append(train)
-                else:
-                    trains[same] = trains[same].model_copy(update={"repeat": trains[same].repeat + train.repeat})
+                trains.append(train)
+        trains = merge_trains(trains)
         envelope = pulse_envelope(trains, source_ohm=None, short_circuit_a=WGFMU_SPEC.max_output_a) if trains else None
         levels = [abs(base), *(abs(t.peak_v) for t in trains)]
         return CompiledSource(ops=ops, trains=trains, pulse=envelope, max_abs_v=max(levels), max_abs_i=None)
 
     def seconds(self, op: AnyOp) -> float:
         assert isinstance(op, WgfmuOp)
-        return WGFMU_RUN_OVERHEAD_S + op.output_s
+        return RUN_OVERHEAD_S + op.output_s
 
     def segment_s(self, op: AnyOp) -> float:
         assert isinstance(op, WgfmuOp)
-        return WGFMU_RUN_OVERHEAD_S + min(op.output_s, WGFMU_CHECKPOINT_S)
+        return RUN_OVERHEAD_S + min(op.output_s, CHECKPOINT_S)
 
 
 # -- registry --------------------------------------------------------------------------------------------------------

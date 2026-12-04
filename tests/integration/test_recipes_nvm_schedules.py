@@ -1,19 +1,6 @@
-"""Recipe validation of the ``pulse_read`` schedules of WP9.5 on the simulator (blueprint v2 10.5 row 9.5; per-recipe
-AC: tier, run, default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of
-``fefet.switching_kinetics``, ``fefet.endurance`` and ``fefet.retention`` (scenario ``fefet_lab``: NLS kinetics,
-retention loss and wake-up/fatigue of the lab FeFET).
-
-- ``fefet.switching_kinetics``: the card example needs confirmation (unverified pin map and topology); the confirmed run
-  wakes the film up (bipolar pre-cycles), resets and pulses the gate once per amplitude x width point through
-  SEL1.OUT1 -> PGU and reads it through -> SMU; ``switching_kinetics_fit`` returns tau0 and beta within 20 % of the
-  model truth (``tau0_s``, ``beta_sw``; 4.2 ``ferro``). ISPP reads follow the cumulative NLS model.
-- ``fefet.endurance``: 10^6 program/erase cycles run asynchronously (bipolar three-level SPGU bursts between log-spaced
-  checkpoints), the memory window of every checkpoint within 10 % of the model's wake-up/fatigue truth, and cancel at
-  a checkpoint inside a burst or after a read leaves the SPGU stopped and the selector at rest.
-- ``fefet.retention``: each state is written once and read at log times while the SMUs hold the gate at 0 V
-  (instrument-timed holds); the retention slope of each state is within 10 % of the model truth ``k_v P_w
-  retention_rate`` (and the window's slope likewise); cancel inside a hold.
-"""
+"""The ``pulse_read`` schedules ``fefet.switching_kinetics``, ``fefet.endurance`` and ``fefet.retention`` on
+``fefet_lab`` (NLS kinetics, wake-up/fatigue, retention loss) against the model truth; ISPP reads; async endurance;
+cancel inside a burst, a read or a hold leaves the SPGU stopped and the selector at rest."""
 
 from __future__ import annotations
 
@@ -32,7 +19,6 @@ from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.support.async_runs import abort_at, assert_async_invariant, manifest_of, partial_rows, progress_of
 from tests.support.pulse_read import AT_REST, BASE, SCENARIO, fresh_fefet
-from tests.support.repo import VALIDATED
 from tests.support.world import World
 
 pytestmark = pytest.mark.spgu
@@ -128,7 +114,7 @@ def test_kinetics_card_example_needs_confirmation_with_its_routes(recipe_id: str
 @pytest.mark.parametrize("recipe_id", ["fefet.switching_kinetics"])
 @pytest.mark.sim_truth("fefet.switching_kinetics")
 def test_switching_kinetics_fit_matches_the_nls_truth(recipe_id: str, world: World) -> None:
-    """The WP9.5 AC: tau0 and beta of the NLS fit within 20 % of the model's tau0_s and beta_sw."""
+    """tau0 and beta of the NLS fit within 20 % of the model's tau0_s and beta_sw."""
     world.use_scenario(SCENARIO)
     _, result = confirmed(world, KINETICS)
     assert result.ok and result.outcome == "completed", result.message
@@ -237,7 +223,7 @@ def test_endurance_card_example_is_a_long_async_plan(recipe_id: str, world: Worl
 @pytest.mark.sim_truth("fefet.endurance")
 def test_a_million_cycles_run_async_and_follow_wake_up_and_fatigue(recipe_id: str, world: World,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    """The WP9.5 AC: 10^6-cycle endurance async with checkpoints; MW of every checkpoint within 10 % of the model.
+    """MW of every checkpoint within 10 % of the model.
     The simulator keeps each level set of the bursts in full once and compares only currents at every other step (the
     cost behind the wall-clock bound of ``test_a_million_cycle_endurance_runs_in_seconds``)."""
     accounting = count_terminal_accounting(monkeypatch)
@@ -334,7 +320,7 @@ def test_retention_card_example_is_a_long_async_plan(recipe_id: str, world: Worl
 @pytest.mark.parametrize("recipe_id", ["fefet.retention"])
 @pytest.mark.sim_truth("fefet.retention")
 def test_retention_slopes_match_the_log_decay_truth(recipe_id: str, world: World) -> None:
-    """The WP9.5 AC: the retention slope of each state within 10 % of k_v P_w retention_rate (V/decade)."""
+    """The retention slope of each state within 10 % of k_v P_w retention_rate (V/decade)."""
     world.use_scenario(SCENARIO)
     _, result = confirmed(world, RETENTION)
     assert result.ok and result.outcome == "completed", result.message
@@ -379,10 +365,3 @@ def test_retention_cancel_inside_a_hold_rests(recipe_id: str, world: World, monk
     manifest_data = manifest_of(world, final.run_id or "")
     assert manifest_data is not None and manifest_data.outcome == "cancelled"
     service.close()
-
-
-def test_the_three_recipes_are_validated(world: World) -> None:
-    listing = world.service().list_recipes(family="nvm")
-    status = {r.id: r.status for r in listing.recipes}
-    assert {status[r] for r in ("fefet.switching_kinetics", "fefet.endurance", "fefet.retention")} <= VALIDATED
-

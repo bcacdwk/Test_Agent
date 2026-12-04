@@ -1,64 +1,26 @@
-"""``stress_measure``: composite stress -> reads at log or list times -> optional recovery reads, built from the shared
-blocks of ``catalog/blocks.py`` (blueprint v2 2.7, decision table row 5; 3.1 rows ``reliability.bti_sms``,
-``igzo.bias_stress``, ``reliability.hci``, ``reliability.silc``; 3.4 row ``wgfmu.fast_bti``). No step language:
-recipes choose the read, the schedule and the levels by parameters only.
+"""``stress_measure``: composite stress -> reads at log or list times -> optional recovery reads, built from
+``catalog/blocks.py``; recipes choose read, schedule and levels by parameters only. ``wgfmu`` roles take the WGFMU path
+(``stress_wgfmu.py``: microsecond senses between WGFMU holds); schedule, table contract and analyses are shared.
 
-Two paths share the schedule, the table contract and the analyses: the SMU path below (holds timed by ``MM 10``
-blocks, SMU reads) and, for a recipe with ``wgfmu`` roles, the WGFMU path of ``stress_wgfmu.py`` (WP10.7: the WGFMU
-holds the stress and senses in microseconds between the holds, builder ``fast_bti``; SMU roles hold a DC bias around
-it, WG Ex. 10). ``compile``, ``acquire``, ``to_table`` and ``checkpoint_total`` hand a WGFMU plan to that module.
+Roles (SMUs forcing voltage, one measured quantity each): at most one ``sweep_v`` (the read sweep of a staircase read,
+single sweeps only, or held at ``v`` in a spot read), ``bias_v`` (read level ``v``), both with ``stress`` (required),
+``recovery`` (default 0) and ``icomp`` in every phase; ``ground``/``measure_only`` at 0 V. Parameters: ``read_kind``
+(``staircase`` or ``spot``, as ``smu_staircase``/``smu_spot`` compile it), those of ``schedule``, ``recovery_time`` (0:
+none), ``integration``, ``samples``; times on the 10 ms hold grid, at most ``MAX_READS`` reads after the reference read.
 
-Roles (bound through the pin map; every role is an SMU forcing voltage, each measured role measures one quantity):
+Acquire: ``apply_routes`` (ASU or selector routes, phase ``setup``), ``open_outputs`` (``TSC 0``, ``AAD``/``AIT``,
+``CN``, ``ERRX?`` gate, ``LOP?`` positive control on hardware), the reference read (cycle 0), then per cycle
+``hold_bias`` at the stress or recovery levels (falling levels first; instrument-timed ``MM 10`` blocks, one monitor
+sample of every measured role each) and the read; one checkpoint per hold block and per read. A ``STOP_STATUSES`` letter
+stops the run (``kind_result.stop_reason``); the outputs never return to 0 V between phases.
 
-- ``sweep_v`` (at most one): the read sweep of a staircase read (settings ``start``, ``stop``, ``points``, ``icomp``,
-  optional ``scale``, ``hold``, ``delay``; single sweeps only: a double sweep's ``segment`` column has no meaning on a
-  stress row) and, for a spot read, the read level ``v``;
-- ``bias_v``: the read level ``v`` and ``icomp``;
-- both: ``stress`` (V, required: the level during the stress holds) and ``recovery`` (V, default 0: the level during
-  the recovery holds); the compliance ``icomp`` holds in every phase;
-- ``ground`` / ``measure_only``: the GNDU or an SMU at 0 V in every phase (compliance ``icomp`` or the sum of the
-  sourcing compliances, as ``smu_staircase``);
-- every other function is refused here (pulse and current-forcing stress arrive with their kinds; ``wgfmu`` roles
-  select the WGFMU path).
-
-Recipe parameters read by name: ``read_kind`` (``staircase``, the default with a ``sweep_v`` role: one Id-Vg-like
-sweep per read, compiled exactly as ``smu_staircase``; ``spot``: ``samples`` spot measurements per read at the read
-levels, compiled as ``smu_spot`` with the sweep role at its ``v``), ``schedule`` (``log``, the default: reads at
-``first_read x 10^(k/reads_per_decade)`` below ``stress_time`` and at ``stress_time``; ``list``: the cumulative stress
-times ``read_times``, plus ``stress_time`` when it is later), ``stress_time`` (s), ``first_read`` (s, at least
-``MIN_READ_S``), ``reads_per_decade``, ``read_times`` (s), ``recovery_time`` (s, 0 = no recovery; recovery reads
-log-spaced from ``first_read`` to it), ``integration`` and ``samples`` (the read kinds' parameters). Times lie on the
-10 ms grid of the instrument's hold timer (the WGFMU path: the 10 ns grid, first reads from 10 us); at most
-``MAX_READS`` reads after the reference read.
-
-Run (one transaction, guarded driver only, blocks of ``catalog/blocks.py``): ``apply_routes`` (the routes of roles
-bound through an ASU or a 16440A selector, one ``setup`` phase: guarded, read back; WP9.2), ``open_outputs``
-(``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, ``LOP?`` positive control on hardware), the reference read
-(cycle 0, before any stress), then per cycle ``k``: ``hold_bias`` at the stress (or
-recovery) levels for the time to the next read (at every phase change the outputs whose level falls are set first:
-``blocks.ordered``), in instrument-timed ``MM 10`` blocks of at most 25 s with one monitor
-sample of every measured role at the end of each block (the stress current: gate leakage under BTI, drain current
-under HCI, the injected current under a SILC stress), and the read ``k``. Checkpoints: one per hold block and one
-per read (``tx.checkpoint``: progress, ``partial.csv``, cancel via ``safe_shutdown``; long stresses run
-asynchronously). The run stops after a hold block or a read that reported compliance, overflow or oscillation
-(``STOP_STATUSES``: a broken gate, a changed device or wrong read compliances; the later cycles would stress a device
-that already failed): ``kind_result`` says why (``stop_reason``, also when the flagged read was the last one;
-``stopped_early`` when reads or hold blocks were left). Cleanup is the transaction's; the outputs never return to
-0 V between phases (the stress is interrupted only by the reads).
-
-Table (``data.csv`` contract): every row has ``step`` (0-based over the run), ``t_s`` (the cumulative hold time in
-seconds at the row: stress time for the stress holds and reads, stress plus recovery time afterwards; the reads
-interrupt this clock, so it is the stress time of a stress-measure-stress test), ``cycle`` (the read index; hold rows
-carry the cycle of the read they lead to; 0 = the reference read), ``phase`` (``read`` for read rows, ``stress`` or
-``recovery`` for the monitor rows of a hold), the programmed source columns ``<role>_V`` (read rows: the read's
-sweep or bias values; hold rows: the hold levels), ``<role>_range`` labels of ranged spot reads (empty on hold rows)
-and every measured ``<role>_<I|V>`` + ``_status``. A read is a stress read or a recovery read by the phase of the hold
-rows of its cycle (``analysis/stress.py``).
+Table: ``step``, ``t_s`` (the cumulative hold time: stress, then stress plus recovery), ``cycle`` (the read index; hold
+rows carry the cycle they lead to), ``phase`` (``read``, ``stress``, ``recovery``), ``<role>_V`` (read or hold levels),
+``<role>_range`` labels and every ``<role>_<I|V>`` + ``_status``.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -70,7 +32,6 @@ from pydantic import Field
 from b1500_test_agent.catalog.blocks import (
     HOLD_GRID_S,
     HOLD_OVERHEAD_S,
-    STOP_STATUSES,
     HoldResult,
     Monitor,
     ReadSpec,
@@ -79,28 +40,36 @@ from b1500_test_agent.catalog.blocks import (
     flagged_statuses,
     hold_bias,
     hold_chunks,
+    hold_grid,
+    hold_lines,
     open_outputs,
     ordered,
     read,
     read_blocks,
+    read_lines,
+    read_spec,
     route_lines,
     route_steps,
 )
-from b1500_test_agent.catalog.kinds._smu_common import (
-    READ_TIMEOUT_MARGIN_S,
-    SETUP_OVERHEAD_S,
-    BiasOutput,
-    apply_plan_settings,
-    bias_command,
-    read_timeout_s,
+from b1500_test_agent.catalog.kinds._smu_common import SETUP_OVERHEAD_S, BiasOutput, apply_plan_settings, bias_command
+from b1500_test_agent.catalog.kinds._wgfmu_common import WGFMU_FUNCTION, is_wgfmu_plan
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
+from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind
+from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    integer,
+    param_value,
+    setting_value,
 )
-from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind, StaircaseProgram
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
@@ -138,9 +107,6 @@ MIN_READ_S = 0.02
 """Shortest time to the first read (s): one hold block of the monitor interval."""
 
 MAX_READS_PER_DECADE = 20
-
-READ_OVERHEAD_S = 0.2
-"""Allowance per read for its level and setup commands and the ``ERRX?`` drain in the duration estimate."""
 
 Phase = Literal["stress", "recovery"]
 
@@ -210,31 +176,16 @@ class Op:
 # -- helpers ---------------------------------------------------------------------------------------------------------
 
 
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _param(params: dict[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _grid(value: float) -> float:
-    return round(round(value / HOLD_GRID_S) * HOLD_GRID_S, 2)
-
-
 def _snap(value: float, grid: float) -> float:
-    """``value`` on ``grid`` (the 10 ms hold grid exactly as ``_grid``; finer grids rounded to 1e-12 s)."""
+    """``value`` on ``grid`` (the 10 ms hold grid as ``hold_grid``; finer grids rounded to 1e-12 s)."""
     if grid == HOLD_GRID_S:
-        return _grid(value)
+        return hold_grid(value)
     return round(round(value / grid) * grid, 12)
 
 
 def _seconds(params: dict[str, Quantity], name: str, default: float | None = None, *, minimum: float,
              grid: float = HOLD_GRID_S) -> float:
-    value = _number(_param(params, name, default), name)
+    value = finite_number(param_value(params, name, default), name)
     if value < minimum:
         raise CompileError(f"{name} must be at least {minimum:g} s, got {value:g}")
     return _snap(value, grid)
@@ -258,25 +209,22 @@ def log_times(first: float, last: float, per_decade: int, *, grid: float = HOLD_
 def schedule(params: dict[str, Quantity], *, grid: float = HOLD_GRID_S,
              min_read: float = MIN_READ_S) -> tuple[list[float], list[float]]:
     """``(stress read times, recovery read times)``: cumulative stress times, then cumulative recovery times (s), on
-    ``grid`` (the SMU hold grid of 10 ms by default; the WGFMU path passes its 10 ns grid and its shortest read)."""
-    mode = _param(params, SCHEDULE_PARAM, "log")
-    if mode not in SCHEDULES:
-        raise CompileError(f"{SCHEDULE_PARAM} must be one of {list(SCHEDULES)}, got {mode!r}")
+    ``grid`` (the SMU hold grid of 10 ms by default; the WGFMU path passes its 10 ns grid and its shortest read).
+    Parameters: ``schedule`` (``log``: ``first_read x 10^(k/reads_per_decade)`` below ``stress_time``, then
+    ``stress_time``; ``list``: ``read_times``), ``stress_time``, ``first_read`` (at least ``min_read``),
+    ``reads_per_decade``, ``read_times`` and ``recovery_time``."""
+    mode = choice(param_value(params, SCHEDULE_PARAM, "log"), SCHEDULES, SCHEDULE_PARAM)
     stress_time = _seconds(params, STRESS_TIME_PARAM, minimum=min_read, grid=grid)
     first = _seconds(params, FIRST_READ_PARAM, 1.0, minimum=min_read, grid=grid)
-    per_decade = _param(params, READS_PER_DECADE_PARAM, 3)
-    if isinstance(per_decade, float) and per_decade.is_integer():
-        per_decade = int(per_decade)
-    if isinstance(per_decade, bool) or not isinstance(per_decade, int) or not 1 <= per_decade <= MAX_READS_PER_DECADE:
-        raise CompileError(f"{READS_PER_DECADE_PARAM} must be an integer 1 to {MAX_READS_PER_DECADE}, got "
-                           f"{per_decade!r}")
+    per_decade = integer(param_value(params, READS_PER_DECADE_PARAM, 3), READS_PER_DECADE_PARAM, 1,
+                         MAX_READS_PER_DECADE)
     if mode == "log":
         stress = log_times(first, stress_time, per_decade, grid=grid)
     else:
-        listed = _param(params, READ_TIMES_PARAM)
+        listed = param_value(params, READ_TIMES_PARAM)
         if not isinstance(listed, list) or not listed:
             raise CompileError(f"{SCHEDULE_PARAM} list needs {READ_TIMES_PARAM} (cumulative stress times, s)")
-        stress = [_snap(_number(v, f"{READ_TIMES_PARAM}[{i}]"), grid) for i, v in enumerate(listed)]
+        stress = [_snap(finite_number(v, f"{READ_TIMES_PARAM}[{i}]"), grid) for i, v in enumerate(listed)]
         if any(t < min_read for t in stress) or any(b <= a for a, b in pairwise(stress)):
             unit = "10 ms" if grid == HOLD_GRID_S else f"{grid:g} s"
             raise CompileError(f"{READ_TIMES_PARAM} must increase strictly from at least {min_read:g} s on the "
@@ -286,7 +234,7 @@ def schedule(params: dict[str, Quantity], *, grid: float = HOLD_GRID_S,
                                f"{stress_time:g} s")
         if stress[-1] < stress_time - 1e-9:
             stress.append(stress_time)
-    recovery_time = _number(_param(params, RECOVERY_TIME_PARAM, 0.0), RECOVERY_TIME_PARAM)
+    recovery_time = finite_number(param_value(params, RECOVERY_TIME_PARAM, 0.0), RECOVERY_TIME_PARAM)
     if recovery_time < 0:
         raise CompileError(f"{RECOVERY_TIME_PARAM} must be >= 0 s, got {recovery_time:g}")
     recovery = log_times(first, _snap(recovery_time, grid), per_decade, grid=grid) if recovery_time > 0 else []
@@ -350,26 +298,20 @@ class _Rows:
 # -- the kind --------------------------------------------------------------------------------------------------------
 
 
-class StressMeasureKind:
-    """Composite stress -> reads -> recovery reads (sim and visa code path; see the module docstring)."""
+class StressMeasureKind(MeasurementKind):
+    """Composite stress -> reads -> recovery reads."""
 
     kind_id = "stress_measure"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope (every phase), estimate, FLEX preview and program; see the module docstring (a recipe with
-        ``wgfmu`` roles: ``stress_wgfmu.compile_plan``)."""
-        if any(role.function == "wgfmu" for role in recipe.roles.values()):
+        if any(role.function == WGFMU_FUNCTION for role in recipe.roles.values()):
             from b1500_test_agent.catalog.kinds import stress_wgfmu
 
             return stress_wgfmu.compile_plan(self.kind_id, recipe, params, binding, station)
         sweeps = self._check_roles(recipe)
-        read_kind = _param(params, READ_KIND_PARAM, "staircase" if sweeps else "spot")
-        if read_kind not in READ_KINDS:
-            raise CompileError(f"{READ_KIND_PARAM} must be one of {list(READ_KINDS)}, got {read_kind!r}")
+        read_kind = choice(param_value(params, READ_KIND_PARAM, "staircase" if sweeps else "spot"), READ_KINDS,
+                           READ_KIND_PARAM)
         levels = self._levels(recipe, params)
         base = self._read_plan(recipe, params, binding, station, read_kind, sweeps)
         channels = dict(base.envelope.channels)
@@ -395,7 +337,9 @@ class StressMeasureKind:
         if not base.program:
             # A read role is not bound to a channel: the plan-phase rules block the plan (R-PIN-01).
             return CompiledKindPlan(envelope=envelope, estimate=Estimate(points=0, duration_s=0.0))
-        spec, integration, read_points, read_s = self._read_spec(read_kind, base)
+        spec, integration, read_points, read_s = read_spec(
+            read_kind, base, "a stress read is a single sweep (mode single): the segment of a double sweep has no "
+                             "meaning on the stress rows")
         stress_times, recovery_times = schedule(params)
         monitor = Monitor.of(spec.measure, integration)
         enable = [b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
@@ -416,7 +360,7 @@ class StressMeasureKind:
         spans = [op.h_bias + monitor.period + HOLD_OVERHEAD_S for op in holds]
         duration = SETUP_OVERHEAD_S + program.reads * read_s + sum(spans)
         estimate = Estimate(points=program.reads * read_points + len(holds), duration_s=round(duration, 6),
-                            max_segment_s=round(max([read_s, *spans]), 6))
+                            max_segment_s=round(max([read_s, *spans]), 6), checkpoints=len(ops))
         routes_by_phase = {"setup": [s.route for s in routes]} if routes else {}
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self.preview(program),
                                 program=program.model_dump(mode="json"), routes_by_phase=routes_by_phase)
@@ -446,10 +390,9 @@ class StressMeasureKind:
             if stress is None:
                 raise CompileError(f"{name}: a {role.function} role needs setting {STRESS_SETTING} (its level during "
                                    "the stress, V)")
-            icomp = _number(setting_value(role, COMPLIANCE_SETTING, params), f"{name}.{COMPLIANCE_SETTING}")
-            levels[name] = (_number(stress, f"{name}.{STRESS_SETTING}"),
-                            _number(setting_value(role, RECOVERY_SETTING, params, 0.0), f"{name}.{RECOVERY_SETTING}"),
-                            icomp)
+            icomp = finite_number(setting_value(role, COMPLIANCE_SETTING, params), f"{name}.{COMPLIANCE_SETTING}")
+            recovery = finite_number(setting_value(role, RECOVERY_SETTING, params, 0.0), f"{name}.{RECOVERY_SETTING}")
+            levels[name] = (finite_number(stress, f"{name}.{STRESS_SETTING}"), recovery, icomp)
         return levels
 
     def _read_plan(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
@@ -473,23 +416,6 @@ class StressMeasureKind:
         return SmuSpotKind().compile(recipe.model_copy(update={"roles": roles}), params, binding, station)
 
     @staticmethod
-    def _read_spec(read_kind: str, base: CompiledKindPlan) -> tuple[ReadSpec, Integration, int, float]:
-        """The read spec, integration, points and estimated duration (s) of one read."""
-        if read_kind == "staircase":
-            staircase = StaircaseProgram.model_validate(base.program)
-            if staircase.sweep.double:
-                raise CompileError("a stress read is a single sweep (mode single): the segment of a double sweep has "
-                                   "no meaning on the stress rows")
-            seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S
-            spec = ReadSpec(kind="staircase", staircase=staircase,
-                            timeout_s=read_timeout_s(base.estimate.duration_s, staircase.unknown_readings))
-            return spec, staircase.integration, staircase.steps, seconds
-        spot = SpotProgram.model_validate(base.program)
-        seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S
-        spec = ReadSpec(kind="spot", spot=spot, timeout_s=2.0 * spot.row_estimate_s + READ_TIMEOUT_MARGIN_S)
-        return spec, spot.integration, spot.rows, seconds
-
-    @staticmethod
     def _columns(spec: ReadSpec, hold_columns: dict[str, dict[str, float]]) -> list[str]:
         """The run's columns: context, range labels (ranged spot reads), source columns, measured values + status."""
         ranges = [f"{r.role}_range" for r in spec.spot.ranges] if spec.spot is not None else []
@@ -510,61 +436,18 @@ class StressMeasureKind:
         lines += [flex.aad(m.channel, adc) for m in measure]
         lines.append(flex.ait(adc, ADC_MODE_CODES[integration.mode], integration.n))
         lines.append(flex.cn(program.enable))
-        monitor = program.monitor
         after_read = program.read.levels_after()
-        lines += StressMeasureKind._read_lines(program.read, None)
+        lines += read_lines(program.read, None)
         for segment in program.segments:
             outputs = program.outputs(segment.phase)
             lines += [bias_command(o) for o in ordered(outputs, after_read)]
-            lines.append(flex.fmt(1, 1))
-            previous: float | None = None
-            for h_bias in hold_chunks(segment.seconds, monitor.period):
-                setup = monitor.setup(h_bias)
-                if previous is None:
-                    lines += [flex.mcc(), flex.ml(setup.mode), flex.mt(h_bias, setup.interval, 1, 0.0),
-                              flex.msc(setup.abort, setup.post), flex.mm(flex.SAMPLING_MODE, setup.measure),
-                              *(flex.cmm(ch, op) for ch, op in setup.operation.items())]
-                elif h_bias != previous:
-                    lines.append(flex.mt(h_bias, setup.interval, 1, 0.0))
-                previous = h_bias
-                lines.append(flex.XE)
-            lines += StressMeasureKind._read_lines(program.read, {o.channel: o.level for o in outputs})
+            lines += hold_lines(program.monitor, segment.seconds)
+            lines += read_lines(program.read, {o.channel: o.level for o in outputs})
         return lines
 
-    @staticmethod
-    def _read_lines(spec: ReadSpec, previous: dict[int, float] | None) -> list[str]:
-        if spec.kind == "staircase":
-            assert spec.staircase is not None
-            staircase = spec.staircase
-            return [flex.fmt(*staircase.data_format), *(bias_command(b) for b in ordered(staircase.biases, previous)),
-                    *staircase.sweep.commands(), *(flex.ri(r.channel, r.code) for r in staircase.ranges), flex.XE]
-        assert spec.spot is not None
-        spot = spec.spot
-        return [flex.fmt(*spot.data_format), *(bias_command(o) for o in ordered(spot.outputs, previous)),
-                flex.mm(1, [m.channel for m in spot.measure]),
-                *(flex.cmm(m.channel, 1 if m.quantity == "I" else 2) for m in spot.measure),
-                *(flex.ri(r.channel, r.code) for r in spot.ranges), *([flex.XE] * spot.samples)]
-
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints ``acquire`` reports: one per read and one per hold block (fewer when the run stops early); a
-        WGFMU plan: its reads and holds (``stress_wgfmu.checkpoint_total``)."""
-        if not plan.program:
-            return 0
-        if _wgfmu_plan(plan):
-            from b1500_test_agent.catalog.kinds import stress_wgfmu
-
-            return stress_wgfmu.checkpoint_total(plan)
-        return len(StressProgram.model_validate(plan.program).timeline())
-
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         apply_plan_settings(tx, plan)
-        if _wgfmu_plan(plan):
+        if is_wgfmu_plan(plan):
             from b1500_test_agent.catalog.kinds import stress_wgfmu
 
             return stress_wgfmu.acquire(self.kind_id, tx, plan)
@@ -630,15 +513,8 @@ class StressMeasureKind:
                 "recovery_s_done": round(max(0.0, recovery_done - stress_end), 9),
                 "stopped_early": len(done) < len(ops), "stop_reason": stop_reason}
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """Tidy table over every read and hold block (module docstring).
-
-        Raises:
-            ValueError: If the blocks do not end at a read or hold boundary or do not hold the programmed elements.
-        """
-        if _wgfmu_plan(plan):
+        if is_wgfmu_plan(plan):
             from b1500_test_agent.catalog.kinds import stress_wgfmu
 
             return stress_wgfmu.to_table(raw, plan)
@@ -655,11 +531,6 @@ class StressMeasureKind:
         if not table:
             raise ValueError(f"{self.kind_id}: no data block")
         return pd.DataFrame(table)
-
-
-def _wgfmu_plan(plan: PlanRecord) -> bool:
-    """Whether ``plan`` holds a program of the WGFMU path (``stress_wgfmu.PATH``)."""
-    return plan.program.get("path") == "wgfmu"
 
 
 def _replay(program: StressProgram, ops: list[Op], blocks: int) -> list[Op]:
@@ -681,7 +552,3 @@ def _replay(program: StressProgram, ops: list[Op], blocks: int) -> list[Op]:
     if left:
         raise ValueError(f"{blocks} blocks exceed the {len(ops)} reads and hold blocks of the plan")
     return done
-
-
-__all__ = ["STOP_STATUSES", "HoldSegment", "Op", "StressMeasureKind", "StressProgram", "log_times", "schedule",
-           "segments_of"]

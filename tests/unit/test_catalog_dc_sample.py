@@ -1,8 +1,6 @@
-"""Builder ``dc_sample`` (``catalog/waveforms.py``; blueprint v2 2.7.1, WP10.5) and its recipes ``wgfmu.rtn`` and
-``wgfmu.lfn`` compiled by kind ``wgfmu_waveform``: the constant-bias pattern (edge, settle, sampling span, edge back,
-long holds split below the library's vector limit), one measurement event per measuring channel on the 10 ns grid,
-the channels' common timing, the role's force-range override (the lab's 5 V range), the data layout and programmed
-levels, the compiled envelope, limits, routes and estimate, determinism and the refusals."""
+"""Builder ``dc_sample`` (``catalog/waveforms.py``) and its recipes ``wgfmu.rtn``/``wgfmu.lfn`` under kind
+``wgfmu_waveform``: the constant-bias pattern (long holds split below the vector limit), one event per measuring
+channel on the 10 ns grid, the force-range override, data layout, envelope, limits, routes, estimate and refusals."""
 
 from __future__ import annotations
 
@@ -13,7 +11,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.catalog import waveforms as wf
-from b1500_test_agent.catalog.kinds.wgfmu_waveform import WAVEFORM_BUILDERS, WgfmuWaveformKind, stored
+from b1500_test_agent.catalog.kinds.wgfmu_waveform import WgfmuWaveformKind, stored
 from b1500_test_agent.catalog.planner import bind_roles, resolve_params
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError
@@ -49,7 +47,7 @@ def compile_recipe(recipe_id: str, **values: Any) -> Any:
 
 
 def test_dc_sample_is_a_registered_builder() -> None:
-    assert "dc_sample" in wf.BUILDERS and "dc_sample" in WAVEFORM_BUILDERS
+    assert "dc_sample" in wf.BUILDERS
 
 
 def test_every_channel_ramps_holds_and_returns_on_the_grid() -> None:

@@ -1,21 +1,6 @@
-"""Recipe validation of the composite kind ``pulse_read`` on the simulator (WP9.4; blueprint v2 10.5 row 9.4, per-recipe
-AC: tier, run, default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of
-``fefet.pulse_write_read`` and ``spgu.program_smu_read``.
-
-- ``fefet.pulse_write_read`` (scenario ``fefet_lab``): the card example needs confirmation (unverified pin map and
-  topology) and its ``validate_plan`` ``resolved`` block lists the routes per phase; the confirmed run erases and
-  programs the FeFET with HV-SPGU pulses through SEL1.OUT1 -> PGU and reads it through SEL1.OUT1 -> SMU after every
-  operation; the memory window from the pulses is within 10 % of the model truth ``memory_window_truth(v_program,
-  v_erase, width)`` (4.2 ``ferro``; the S12 grader's truth); the manifest records PGU -> SMU per operation of every
-  cycle and rest at the end, the selector ends at rest (verified); spot reads give the read currents of the model.
-- ``spgu.program_smu_read``: always confirmed (``adhoc_recipe``); its spot read currents after program and erase are
-  within 5 % of the model's currents.
-- The SMU pulse source (test-only ``generic.smu_pulse_read``): one SMU pulses and reads the gate, MW within 10 %.
-- A WGFMU read with the SMU pulse source, and the WGFMU source with SMU read roles, are refused at plan time with zero
-  instrument I/O (the WGFMU path itself: ``test_recipes_pund.py``, WP10.6).
-- Async runs and cancel: a long plan runs asynchronously; an abort seen at any checkpoint cancels there with the
-  selector back at rest and the cleanup verified; a read in compliance stops the run (rest still applied).
-"""
+"""The composite kind ``pulse_read``: ``fefet.pulse_write_read`` on ``fefet_lab`` (MW within 10 % of
+``memory_window_truth``, the S12 grader's truth), ``spgu.program_smu_read``, the SMU pulse source, WGFMU roles
+refused at plan time, async runs and cancel with the selector back at rest."""
 
 from __future__ import annotations
 
@@ -110,7 +95,7 @@ def test_card_example_needs_confirmation_and_lists_routes_per_phase(recipe_id: s
 @pytest.mark.parametrize("recipe_id", ["fefet.pulse_write_read"])
 @pytest.mark.sim_truth("fefet.pulse_write_read")
 def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world: World) -> None:
-    """The WP9.4 AC: MW +-10 % of memory_window_truth; manifest routes PGU -> SMU per operation, rest at the end;
+    """MW +-10 % of memory_window_truth; manifest routes PGU -> SMU per operation, rest at the end;
     selector at rest (verified)."""
     world.use_scenario(SCENARIO)
     validation, result = confirmed(world, WRITE_READ)
@@ -272,7 +257,7 @@ def test_a_wgfmu_read_without_the_wgfmu_source_is_refused_without_io(world: Worl
                       encoding="utf-8")
     source = world.service().validate_plan(**SMU_PULSE_READ)
     assert not source.ok and source.error_code == "invalid_input"
-    assert "with the WGFMU source cannot execute role(s)" in source.message and "probe (measure_only)" in source.message
+    assert "with WGFMU roles cannot execute role(s)" in source.message and "probe (measure_only)" in source.message
     assert not sim_state_file(world.state_dir, SCENARIO).exists() and world.run_dirs() == []
 
 

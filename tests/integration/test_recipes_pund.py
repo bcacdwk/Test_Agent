@@ -1,20 +1,6 @@
-"""Recipe validation of the WP10.6 recipes on the simulator (blueprint v2 10.6 row 10.6, per-recipe AC: tier, run,
-default analysis vs the 4.2 target). These tests set ``status: sim_validated`` of ``fecap.pund``,
-``fefet.fast_program_read`` and ``fecap.endurance_pund``.
-
-- ``fecap.pund`` (kind ``wgfmu_waveform``, builder ``pund``) on ``fecap_basic``: Pr, Ps and Ec within 5 % of the
-  model's ``pund_truth`` (blueprint v2 4.2 ``ferro`` FeCap), reported as derived values with method and window (S13's
-  contract), the event layout of the table, ``program.json`` and the raw readback.
-- ``fefet.fast_program_read`` (builder ``program_read``) on ``fefet_lab``'s WGFMU landing: the memory window within
-  10 % of ``memory_window_truth``, the reads microseconds after their pulses, cycle/phase rows.
-- ``fecap.endurance_pund`` (kind ``pulse_read``, WGFMU path, PUND reads): the card example is an asynchronous long
-  plan; 10^7 cycles run with checkpoints, Pr of every checkpoint within 5 % of the wake-up/fatigue truth, wake-up,
-  fatigue and cycles to failure from the analysis; cancel at checkpoints: both buses clean (WGFMU disconnected and
-  idle, RSUs at rest, SMUs off), partial rows kept.
-- The WGFMU path with staircase reads (test-only ``generic.wgfmu_pulse_read`` on the FeFET landing): schedules
-  ``cycles`` (memory window vs the model), ``grid`` (each point's state vs the NLS pulse truth) and ``retention``
-  (log-decay slopes).
-"""
+"""``fecap.pund`` (Pr, Ps, Ec within 5 % of ``pund_truth``, derived with method and window: S13),
+``fefet.fast_program_read`` (memory window within 10 %), ``fecap.endurance_pund`` (10^7 cycles async, cancel with both
+buses clean) and the WGFMU ``pulse_read`` path with staircase reads (schedules ``cycles``, ``grid``, ``retention``)."""
 
 from __future__ import annotations
 
@@ -34,7 +20,6 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.support.async_runs import abort_at, assert_async_invariant, partial_rows, progress_of
-from tests.support.repo import VALIDATED
 from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.wgfmu
@@ -112,7 +97,7 @@ def test_pund_card_example_needs_confirmation(recipe_id: str, world: World) -> N
 @pytest.mark.parametrize("recipe_id", ["fecap.pund"])
 @pytest.mark.sim_truth("fecap.pund")
 def test_pund_gives_pr_ps_ec_within_5_percent_of_the_model(recipe_id: str, world: World) -> None:
-    """The WP AC: Pr, Ps, Ec +-5 % (blueprint v2 4.2 ferro FeCap); derived, with method and window (S13)."""
+    """Pr, Ps, Ec +-5 % of the model; derived, with method and window (S13)."""
     world.use_scenario(FECAP)
     result = confirmed(world, REQUESTS[recipe_id], reasons=UNVERIFIED)
     found = by_quantity(result.analyses)
@@ -196,7 +181,7 @@ def pr_truth(dev: Any, cycles: float) -> float:
 @pytest.mark.parametrize("recipe_id", ["fecap.endurance_pund"])
 @pytest.mark.sim_truth("fecap.endurance_pund")
 def test_ten_million_cycles_run_async_with_pr_at_every_checkpoint(recipe_id: str, world: World) -> None:
-    """The WP AC: endurance PUND async with checkpoints; Pr of every checkpoint within 5 % of the model."""
+    """Endurance PUND async with checkpoints; Pr of every checkpoint within 5 % of the model."""
     world.use_scenario(FECAP)
     service = world.service(adapter="mcp")
     validation = service.validate_plan(**REQUESTS[recipe_id])
@@ -335,9 +320,3 @@ def test_wgfmu_retention_reads_follow_the_log_decay(world: World) -> None:
     decades = math.log10(1 + times[-1] / t0) - math.log10(1 + times[0] / t0)
     assert drift == pytest.approx(dev.retention_slope(p_written) * decades, rel=0.10)  # Vth = vth0 - k_v P_w (1 - r lg)
     assert wgfmu_idle(world, FEFET)
-
-
-@pytest.mark.parametrize("recipe_id", sorted(REQUESTS))
-def test_the_recipe_is_validated(recipe_id: str, world: World) -> None:
-    listing = {r.id: r for r in world.service().list_recipes(family="nvm").recipes}  # type: ignore[union-attr]
-    assert listing[recipe_id].status in VALIDATED, recipe_id

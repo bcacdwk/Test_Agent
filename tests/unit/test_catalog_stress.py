@@ -1,7 +1,6 @@
-"""``stress_measure`` and the shared blocks without instrument I/O (WP7.6, blueprint v2 2.7): compile (roles, envelope
-over every phase, read programs, schedule, holds, estimate, preview, program, routes), the parameter checks, the
-timeline, the block helpers and the table replay on synthetic blocks. Acquisition runs in ``tests/safety``,
-``tests/integration`` and ``tests/visa_loop``."""
+"""``stress_measure`` and the shared blocks without instrument I/O: compile (roles, envelope over every phase, read
+programs, schedule, holds, estimate, preview, program, routes), parameter checks, the timeline, the block helpers and
+the table replay on synthetic blocks. Acquisition: ``tests/safety``, ``tests/integration``, ``tests/visa_loop``."""
 
 from __future__ import annotations
 
@@ -69,7 +68,7 @@ def role_settings(recipe_id: str, role: str, **changes: Any) -> Recipe:
 
 def test_registered_for_sim_and_visa_and_the_placeholder_is_gone() -> None:
     kind = default_kinds()["stress_measure"]
-    assert isinstance(kind, StressMeasureKind) and kind.implemented_on == {"sim", "visa"}
+    assert isinstance(kind, StressMeasureKind)
     assert "smu_stress_measure" not in default_kinds()
     for recipe_id in ("reliability.bti_sms", "igzo.bias_stress", "reliability.hci", "reliability.silc"):
         recipe = REGISTRY.get(recipe_id)
@@ -121,12 +120,13 @@ def test_hci_widens_the_drain_envelope_by_its_stress() -> None:
 
 
 def test_the_log_schedule_and_its_holds() -> None:
-    program = program_of(compile_recipe(vg_stress=2.0, stress_time=1800.0))
+    compiled = compile_recipe(vg_stress=2.0, stress_time=1800.0)
+    program = program_of(compiled)
     stress = [s for s in program.segments if s.phase == "stress"]
     assert [s.cycle for s in stress] == list(range(1, 12))
     assert [s.seconds for s in stress] == [1.0, 1.15, 2.49, 5.36, 11.54, 24.88, 53.58, 115.44, 248.72, 535.84, 800.0]
     ops = program.timeline()
-    assert len(ops) == KIND.checkpoint_total(PlanRecord.model_construct(program=program.model_dump(mode="json"))) == 90
+    assert len(ops) == compiled.estimate.checkpoints == 90
     reads = [op for op in ops if op.kind == "read"]
     assert [op.t_s for op in reads] == [0.0, 1.0, 2.15, 4.64, 10.0, 21.54, 46.42, 100.0, 215.44, 464.16, 1000.0,
                                         1800.0]
@@ -248,7 +248,7 @@ def test_asu_and_selector_bound_gates_compile_their_routes_and_an_scuu_is_refuse
         if s.id == "SEL1" else s for s in STATION.switches]})
     selector = pin_map(gate="SEL1.OUT1", drain=3)
     assert bind_roles(rec, selector, wired, "mosfet-4t").roles["gate"].channel == 4
-    via = Route(switch="SEL1", output="OUT1", state="smu")  # WP9.2: the 16440A selector path of the gate SMU
+    via = Route(switch="SEL1", output="OUT1", state="smu")  # the 16440A selector path of the gate SMU
     assert route_steps(bind_roles(rec, selector, wired, "mosfet-4t"), wired, kind_id="stress_measure") == [
         RouteStep(route=via, switch_kind="selector_16440a", index=0)]
     routed = compile_recipe(rec=rec, pm=selector, station=wired, **SMALL)

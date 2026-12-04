@@ -1,7 +1,6 @@
-"""Kind ``wgfmu_waveform`` (``catalog/kinds/wgfmu_waveform.py``; blueprint v2 2.7, WP10.4): builder selection, the
-compiled envelope (WGFMU channels without compliance, the gate's pulse envelope, ``WaveformLimits`` equal to the
-program, RSU routes and phases), SMU bias roles, optional roles, the ``SourcePlan``, estimate and checkpoints, the
-``file`` parameters read through ``ParamFiles`` (sha256 re-verified), the table of a run and the refusals."""
+"""Kind ``wgfmu_waveform`` (``catalog/kinds/wgfmu_waveform.py``): builder selection, the compiled envelope (WGFMU
+channels without compliance, the gate's pulse envelope, ``WaveformLimits``, RSU routes and phases), SMU bias and
+optional roles, ``SourcePlan``, estimate, checkpoints, the ``file`` bytes the plan hashed, the table, refusals."""
 
 from __future__ import annotations
 
@@ -15,8 +14,8 @@ import pytest
 
 from b1500_test_agent.catalog import waveforms as wf
 from b1500_test_agent.catalog.files import FileRoots, ParamFiles, resolve_param_files
+from b1500_test_agent.catalog.kinds._wgfmu_common import CHECKPOINT_S
 from b1500_test_agent.catalog.kinds.wgfmu_waveform import (
-    CHECKPOINT_S,
     WaveformAcquisition,
     WgfmuWaveformKind,
     stored,
@@ -126,7 +125,7 @@ def test_an_optional_wgfmu_role_the_pin_map_does_not_land_is_left_out() -> None:
     assert set(compiled.envelope.channels) == {201} and compiled.envelope.routes == frozenset({RSU201})
     program, waveform, _ = stored(plan_of(compiled))
     assert waveform.dc == {201: [-0.1, -0.05, 0.0, 0.05, 0.1]} and program.rows == 5
-    assert compiled.estimate.points == 5 and KIND.checkpoint_total(plan_of(compiled)) == 5
+    assert compiled.estimate.points == 5 and compiled.estimate.checkpoints == 5
     both = pin_map_exact("two", {**RESISTOR.terminals, "c": "RSU202.OUT"})
     compiled = compile_recipe("wgfmu.dc_spot", both, samples=3)
     assert set(compiled.envelope.channels) == {201, 202} and compiled.estimate.points == 15
@@ -149,7 +148,7 @@ def test_checkpoints_follow_the_sequencer_time() -> None:
     compiled = compile_recipe("wgfmu.pulse_train", count=100000, period=2e-4)
     program, waveform, _ = stored(plan_of(compiled))
     assert waveform.total_time_s() == pytest.approx(20.0, rel=1e-3)
-    assert program.chunks == 3 and KIND.checkpoint_total(plan_of(compiled)) == 4
+    assert program.chunks == 3 and compiled.estimate.checkpoints == 4
     assert compiled.estimate.max_segment_s == pytest.approx(CHECKPOINT_S + 0.5)
 
 

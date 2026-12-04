@@ -1,8 +1,6 @@
-"""Kind ``pulse_read``, WGFMU path (``catalog/kinds/pulse_wgfmu.py``; WP10.6; blueprint v2 2.7): the WGFMU source
-(``WgfmuOp``, ``OpRequest`` incl. bipolar bursts), switching (PUND) reads in schedule ``cycles``, the catalog program
-R-WG-02 checks, one execution per step (lead/tail), the envelope and pulse trains, RSU routes per phase, the estimate
-(async for long plans), the stored program and the refusals (an SMU read with the WGFMU source, a measuring SMU role,
-PUND with another schedule or a reference read or a non-zero rest)."""
+"""Kind ``pulse_read``, WGFMU path (``catalog/kinds/pulse_wgfmu.py``): the WGFMU source (``WgfmuOp``, ``OpRequest``
+with bipolar bursts), PUND reads in schedule ``cycles``, the program R-WG-02 checks, one execution per step, envelope,
+RSU routes per phase, the estimate (async when long), the stored program and the refusals."""
 
 from __future__ import annotations
 
@@ -11,12 +9,12 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.catalog import waveforms as wf
+from b1500_test_agent.catalog.kinds._wgfmu_common import is_wgfmu_plan
 from b1500_test_agent.catalog.kinds.pulse_schedules import parse_schedule
 from b1500_test_agent.catalog.kinds.pulse_sources import MAX_COUNT, SourceRequest, WgfmuOp, WgfmuSourceKind
 from b1500_test_agent.catalog.kinds.pulse_wgfmu import (
     build_catalog,
     execution,
-    is_wgfmu_plan,
     step_keys,
     stored,
 )
@@ -237,7 +235,7 @@ params:
   settle: {unit: s, default: 0.0, range: [0.0, 10.0]}
   initial_read: {type: bool, default: true}
 quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U]}
-provenance: {sources: [test], validation_runs: []}
+provenance: {sources: [test]}
 """
 
 

@@ -1,56 +1,16 @@
-"""WGFMU waveform builders (blueprint v2 2.7.1; WP10.4): pure, deterministic functions that turn the inputs of a
-recipe (levels, times, CSV tables) into the typed ``WaveformProgram`` of ``models/sources.py`` that rule R-WG-02
-checks, the ``OutputGuard`` admits vector by vector and the WGFMU driver loads. No I/O: a ``file`` parameter's bytes
-are the bytes the planner hashed (``catalog.files.ParamFiles``), handed in by the kind.
+"""WGFMU waveform builders: pure, deterministic functions from a recipe's inputs (levels, times, CSV tables) to the
+``WaveformProgram`` of ``models/sources.py`` that R-WG-02 checks, the ``OutputGuard`` admits vector by vector and the
+WGFMU driver loads; a ``file`` parameter's bytes are the bytes the planner hashed (``catalog.files``).
 
-Time: every vector time, event time, interval and average lies on the WGFMU's 10 ns grid (WG p125 (4-55)); the
-builders round to it (the library would round too, WG p126 (4-56)) and refuse a time that rounds to zero. Channels run
-their sequences side by side from the same start; a channel repeats a pattern without delay and spends 50 ns between
-two different sequence entries (10 ns at the last level, 40 ns at the next initial level; WG p80 (4-10)). Ranges: each
-channel gets the smallest force range that holds every level it outputs (3 V, 5 V, -10..0 V, 0..10 V; WG p123
-(4-53)), a voltage-measuring channel the 5 V or 10 V measurement range, a current-measuring channel the recipe's
-range (Table 4-9, WG p142 (4-72)).
+Every vector, event, interval and average lies on the 10 ns grid (WG p125 (4-55)): the builders round to it (WG p126
+(4-56)) and refuse a time that rounds to zero. Channels run side by side from the same start; a channel repeats a
+pattern without delay and spends 50 ns between two different sequence entries (WG p80 (4-10)). Each channel takes the
+finest force range that holds its levels unless its role names one (WG p123 (4-53)); a voltage-measuring channel the
+5 V or 10 V range, a current-measuring one the recipe's range (Table 4-9, WG p142 (4-72)).
 
-Builders (``BUILDERS``; ``fast_bti`` lives in ``catalog/fast_bti.py``, WP10.7; ``pund`` and ``program_read`` in
-``catalog/ferro_waveforms.py``, WP10.6):
-
-- ``pulsed_iv``: one pulse per level on the pulsed channel (base -> level in ``edge``, ``width`` flat top, back to
-  base in ``edge``, rest of the ``period`` at base), the other channels hold their bias; every measuring channel takes
-  one averaged point per pulse over the flat top minus ``settle`` at both ends (WG Ex. 9 timing, pulsed).
-- ``pulse_train``: ``count`` identical pulses (one pattern repeated by the sequence count) with ``samples`` contiguous
-  averaged points per pulse over the flat top minus ``settle``.
-- ``fast_iv_ramp``: the ramped channel ramps start -> stop in ``ramp`` (and back with ``double``) ``cycles`` times;
-  the measuring channels sample every ``interval`` with averaging over the whole interval (events ``up``/``down``).
-- ``dc_spot``: DC mode (no sequencer): every channel forces its level(s) with ``WGFMU_dcforceVoltage`` step by step
-  (``WaveformProgram.dc``; WG p89 (4-19)).
-- ``dc_sample`` (WP10.5; RTN and low-frequency noise): constant bias, long sampling. Every channel ramps from 0 V to
-  its level in ``edge``, holds it for ``settle`` and then for one measurement event of ``points`` points every
-  ``interval`` (each averaged over ``average``; 0 = a single sample per point) on every measuring channel, then
-  returns to 0 V in ``edge``. All channels share the timing, so their values line up row by row (the lab's LFN
-  layout, lwp ``LFN_noise_meas.cpp``: channel 1 measures its voltage, channel 2 the current, both on one event); a
-  hold longer than ``HOLD_VECTOR_MAX_S`` is split into equal vectors (the library's longest vector is about
-  10995 s, WG p82 (4-12)).
-- ``table``: the lab's CSV layout (lwp ``LFN_noise_meas.cpp``): per channel a waveform file of absolute-time rows
-  ``t,level`` (first time 0, strictly increasing; ``#`` comments, blank lines and one header row skipped) giving the
-  initial level and one vector per further row; one events file of rows ``t,points,interval,average,range1,range2,..``
-  (one range column per channel in role order; 0 = no change; 1..5 = 1 uA, 10 uA, 100 uA, 1 mA, 10 mA). Every row
-  with ``points`` > 0 is a measurement event ``E<row>`` on every measuring channel's pattern, averaged when
-  ``average`` > 0, else raw. A range code applies from the row's time: at time 0 it is the channel's initial
-  current range (a range event there would fall inside the first averaging window, which the library forbids, WG
-  p128 (4-58)); later it is a range event ``E<row>r`` (rule R-WG-02 checks it lies outside every averaging window).
-  When a channel's first level is not 0 V, every channel's sequence starts with a lead entry ``<role>_lead`` (0 V ->
-  its first level in ``TABLE_EDGE_S``), so the RSU relay connects at 0 V and the channels stay aligned; likewise a
-  tail entry ``<role>_tail`` (last level -> 0 V) when a last level is not 0 V. The file's times stay those of the
-  role's own pattern: its values carry library time stamps from the run start, ``TABLE_EDGE_S`` + 50 ns later.
-
-Force range: each channel gets the finest range that holds its levels unless its role names one
-(``WgRole.force_range``, e.g. the lab's 5 V range of ``wgfmu.lfn``); a named range that cannot hold a level is refused.
-
-Data layout (``point_layout``): the values a channel stores, in the library's order (every repeat of every sequence
-entry; inside one repeat the events by start time, each event's points in turn; a RAW point gives ``1 + average / 5
-ns`` values every 5 ns), with the event name, the repeat index, the point index inside its event, the start and the
-current range of each value. ``program_levels`` evaluates the programmed output of a channel at any time (the table's
-source columns).
+``BUILDERS``: ``pulsed_iv``, ``pulse_train``, ``fast_iv_ramp``, ``dc_spot``, ``dc_sample`` and ``table`` here,
+``fast_bti`` in ``fast_bti.py``, ``pund`` and ``program_read`` in ``ferro_waveforms.py``. ``point_layout`` maps every
+stored value to its event, repeat, point, start and range; ``program_levels`` evaluates the programmed output.
 """
 
 from __future__ import annotations
@@ -87,8 +47,7 @@ from b1500_test_agent.models.sources import (
 
 BUILDERS: Final = ("pulse_train", "pulsed_iv", "fast_iv_ramp", "dc_spot", "dc_sample", "table", "fast_bti", "pund",
                    "program_read")
-"""The builders of kind ``wgfmu_waveform`` (``fast_bti``: ``catalog/fast_bti.py``, WP10.7; ``pund``,
-``program_read``: ``catalog/ferro_waveforms.py``, WP10.6)."""
+"""The builders of kind ``wgfmu_waveform``."""
 
 TICK_S: Final = WGFMU_GRID_S
 GAP_HOLD_TICKS: Final = 1
@@ -173,7 +132,7 @@ class WgRole(StrictModel):
     force_range: WgfmuForceRange | None = None
     """Force range the role asks for (``None``: the finest range that holds its levels)."""
     mode: Literal["fastiv", "pg"] | None = None
-    """Sequencer operation mode the role asks for (``None``: Fast IV). PG mode (WP11.2): ALWG voltage output through
+    """Sequencer operation mode the role asks for (``None``: Fast IV). PG mode: ALWG voltage output through
     the internal 50 Ohm (set level = open-load level, -5..5 V), voltage measurement only (VFVM), force ranges
     ``3v``/``5v``/``auto`` (WG p16 (1-4), WG p139 (4-69); R-WG-02 checks the range). The DC builders run in DC mode
     and refuse a role that asks for another."""
@@ -237,22 +196,27 @@ def _train(base: float, peak: float, width: float, period: float, edge: float, c
         raise CompileError(f"pulse train not valid: {exc.errors()[0]['msg']}") from None
 
 
-def _merge(trains: Sequence[PulseTrain]) -> list[PulseTrain]:
-    """Identical trains merged into one with ``repeat`` = occurrences (first-seen order)."""
-    found: list[tuple[PulseTrain, int]] = []
+def merge_trains(trains: Iterable[PulseTrain]) -> list[PulseTrain]:
+    """Trains equal but for ``repeat`` merged into one with the summed ``repeat`` (first-seen order)."""
+    found: list[PulseTrain] = []
     for train in trains:
-        for index, (known, times) in enumerate(found):
-            if known == train:
-                found[index] = (known, times + 1)
-                break
+        key = train.model_copy(update={"repeat": 1})
+        index = next((i for i, t in enumerate(found) if t.model_copy(update={"repeat": 1}) == key), None)
+        if index is None:
+            found.append(train)
         else:
-            found.append((train, 1))
-    return [t.model_copy(update={"repeat": times}) if times > 1 else t for t, times in found]
+            found[index] = found[index].model_copy(update={"repeat": found[index].repeat + train.repeat})
+    return found
 
 
-def _s(count: int) -> float:
+def secs(count: int) -> float:
     """``count`` ticks in seconds (exactly a grid value)."""
     return count * TICK_S
+
+
+def grid_ticks(seconds: float, what: str, *, minimum: int = 1) -> int:
+    """``seconds`` in ticks on the 10 ns grid (``on_grid_s``)."""
+    return ticks(on_grid_s(seconds, what, minimum=minimum))
 
 
 @dataclass(frozen=True)
@@ -280,11 +244,12 @@ def _pulse_timing(width: float, period: float, edge: float, settle: float) -> _T
     timing = _Timing(width=ticks(on_grid_s(width, "width")), period=ticks(on_grid_s(period, "period")),
                      edge=ticks(on_grid_s(edge, "edge")), settle=ticks(on_grid_s(settle, "settle", minimum=0)))
     if timing.off < 1:
-        raise CompileError(f"period {_s(timing.period):g} s must exceed width + 2 x edge = "
-                           f"{_s(timing.width + 2 * timing.edge):g} s (the pulse returns to base before the next one)")
+        raise CompileError(f"period {secs(timing.period):g} s must exceed width + 2 x edge = "
+                           f"{secs(timing.width + 2 * timing.edge):g} s (the pulse returns to base before the next "
+                           "one)")
     if timing.window < 1:
-        raise CompileError(f"width {_s(timing.width):g} s leaves no averaging window after settle "
-                           f"{_s(timing.settle):g} s at both ends (need width > 2 x settle + 10 ns)")
+        raise CompileError(f"width {secs(timing.width):g} s leaves no averaging window after settle "
+                           f"{secs(timing.settle):g} s at both ends (need width > 2 x settle + 10 ns)")
     return timing
 
 
@@ -293,7 +258,9 @@ def _pulse_timing(width: float, period: float, edge: float, settle: float) -> _T
 
 def pulsed_iv(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: float, levels: Sequence[float],
               width: float, period: float, edge: float, settle: float) -> BuiltWaveform:
-    """One pulse per level on ``pulsed`` with ``biases`` held, one averaged point per pulse (module docstring).
+    """One pulse per level on ``pulsed`` (base -> level in ``edge``, ``width`` flat, back, the rest of ``period`` at
+    base) with ``biases`` held; one point per pulse averaged over the flat top minus ``settle`` at both ends (WG Ex. 9
+    timing).
 
     Timeline: every channel starts at 0 V and reaches its base/bias in ``edge``; after ``settle`` the first pulse
     rises; after the last pulse every channel returns to 0 V in ``edge``.
@@ -305,27 +272,28 @@ def pulsed_iv(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: f
         raise CompileError("pulsed_iv needs at least one pulse level")
     tm = _pulse_timing(width, period, edge, settle)
     hold = max(tm.settle, 1)
-    vectors: list[tuple[float, float]] = [(_s(tm.edge), base), (_s(hold), base)]
+    vectors: list[tuple[float, float]] = [(secs(tm.edge), base), (secs(hold), base)]
     for level in levels:
-        vectors += [(_s(tm.edge), level), (_s(tm.width), level), (_s(tm.edge), base), (_s(tm.off), base)]
-    vectors.append((_s(tm.edge), 0.0))
+        vectors += [(secs(tm.edge), level), (secs(tm.width), level), (secs(tm.edge), base), (secs(tm.off), base)]
+    vectors.append((secs(tm.edge), 0.0))
     body = hold + len(levels) * tm.period  # ticks between the two 0 V transitions
     patterns = {pulsed.role: Pattern(v0=0.0, vectors=vectors)}
     channels = {pulsed.channel: _setup(pulsed, [0.0, base, *levels])}
     for role, level in biases:
-        patterns[role.role] = Pattern(v0=0.0, vectors=[(_s(tm.edge), level), (_s(body), level), (_s(tm.edge), 0.0)])
+        patterns[role.role] = Pattern(v0=0.0, vectors=[(secs(tm.edge), level), (secs(body), level),
+                                                       (secs(tm.edge), 0.0)])
         channels[role.channel] = _setup(role, [0.0, level])
-    average = _s(min(tm.window, ticks(MAX_AVERAGE_S)))
-    start = _s(tm.edge + hold + tm.edge + tm.settle)
+    average = secs(min(tm.window, ticks(MAX_AVERAGE_S)))
+    start = secs(tm.edge + hold + tm.edge + tm.settle)
     events: list[WaveformEvent] = [
-        MeasureEvent(pattern=r.role, event="plateau", t=start, points=len(levels), interval=_s(tm.period),
+        MeasureEvent(pattern=r.role, event="plateau", t=start, points=len(levels), interval=secs(tm.period),
                      average=average)
         for r in (pulsed, *(b for b, _ in biases)) if r.measure is not None]
     if not events:
         raise CompileError("pulsed_iv: no role measures (give the drain role measure: [I])")
     sequences = {r.channel: [(r.role, 1.0)] for r in (pulsed, *(b for b, _ in biases))}
     program = _program("pulsed_iv", channels=channels, patterns=patterns, events=events, sequences=sequences)
-    trains = _merge([_train(base, level, _s(tm.width), _s(tm.period), _s(tm.edge), 1) for level in levels])
+    trains = merge_trains([_train(base, level, secs(tm.width), secs(tm.period), secs(tm.edge), 1) for level in levels])
     return BuiltWaveform(program=program, pulses={pulsed.channel: trains}, cycle_by="point")
 
 
@@ -334,7 +302,7 @@ def pulsed_iv(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: f
 
 def pulse_train(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: float, peak: float, width: float,
                 period: float, edge: float, count: int, settle: float, samples: int) -> BuiltWaveform:
-    """``count`` identical pulses with ``samples`` averaged points on each flat top (module docstring).
+    """``count`` identical pulses with ``samples`` contiguous averaged points on each flat top.
 
     Sequence per channel: ``lead`` (0 V -> base/bias in ``edge``, held ``settle``), the one-period pattern repeated
     ``count`` times, ``tail`` (back to 0 V in ``edge``); every channel has the same entries, so the 50 ns gaps line up.
@@ -349,10 +317,10 @@ def pulse_train(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base:
     tm = _pulse_timing(width, period, edge, settle)
     step = tm.window // samples
     if step < 1:
-        raise CompileError(f"{samples} points do not fit into the {_s(tm.window):g} s flat top left after settle "
-                           f"{_s(tm.settle):g} s (at least 10 ns each)")
-    interval = _s(step)
-    average = _s(min(step, ticks(MAX_AVERAGE_S)))
+        raise CompileError(f"{samples} points do not fit into the {secs(tm.window):g} s flat top left after settle "
+                           f"{secs(tm.settle):g} s (at least 10 ns each)")
+    interval = secs(step)
+    average = secs(min(step, ticks(MAX_AVERAGE_S)))
     hold = max(tm.settle, 1)
     patterns: dict[str, Pattern] = {}
     channels: dict[int, ChannelSetup] = {}
@@ -360,22 +328,22 @@ def pulse_train(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base:
     events: list[WaveformEvent] = []
     for role, low, high in ((pulsed, base, peak), *((b, v, v) for b, v in biases)):
         name = role.role
-        patterns[f"{name}_lead"] = Pattern(v0=0.0, vectors=[(_s(tm.edge), low), (_s(hold), low)])
+        patterns[f"{name}_lead"] = Pattern(v0=0.0, vectors=[(secs(tm.edge), low), (secs(hold), low)])
         if role is pulsed:
-            body = [(_s(tm.edge), high), (_s(tm.width), high), (_s(tm.edge), low), (_s(tm.off), low)]
+            body = [(secs(tm.edge), high), (secs(tm.width), high), (secs(tm.edge), low), (secs(tm.off), low)]
         else:
-            body = [(_s(tm.period), low)]
+            body = [(secs(tm.period), low)]
         patterns[name] = Pattern(v0=low, vectors=body)
-        patterns[f"{name}_tail"] = Pattern(v0=low, vectors=[(_s(tm.edge), 0.0)])
+        patterns[f"{name}_tail"] = Pattern(v0=low, vectors=[(secs(tm.edge), 0.0)])
         channels[role.channel] = _setup(role, [0.0, low, high])
         sequences[role.channel] = [(f"{name}_lead", 1.0), (name, float(count)), (f"{name}_tail", 1.0)]
         if role.measure is not None:
-            events.append(MeasureEvent(pattern=name, event="pulse", t=_s(tm.edge + tm.settle), points=samples,
+            events.append(MeasureEvent(pattern=name, event="pulse", t=secs(tm.edge + tm.settle), points=samples,
                                        interval=interval, average=average))
     if not events:
         raise CompileError("pulse_train: no role measures (give a role measure: [I] or [V])")
     program = _program("pulse_train", channels=channels, patterns=patterns, events=events, sequences=sequences)
-    trains = [_train(base, peak, _s(tm.width), _s(tm.period), _s(tm.edge), count)]
+    trains = [_train(base, peak, secs(tm.width), secs(tm.period), secs(tm.edge), count)]
     return BuiltWaveform(program=program, pulses={pulsed.channel: trains}, cycle_by="repeat")
 
 
@@ -385,8 +353,8 @@ def pulse_train(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base:
 def fast_iv_ramp(ramped: WgRole, biases: Sequence[tuple[WgRole, float]], *, start: float, stop: float, ramp: float,
                  interval: float, edge: float, settle: float, double: bool, cycles: int) -> BuiltWaveform:
     """Linear ramps start -> stop (-> start with ``double``) of ``ramp`` seconds each, ``cycles`` times, sampled every
-    ``interval`` with averaging over the whole interval (module docstring); events ``up`` (segment ``fwd``) and
-    ``down`` (segment ``rev``).
+    ``interval`` with averaging over the whole interval; events ``up`` (segment ``fwd``) and ``down`` (segment
+    ``rev``).
 
     Raises:
         CompileError: If ``ramp`` is not a whole number (>= 2) of intervals or a value is unusable.
@@ -401,31 +369,32 @@ def fast_iv_ramp(ramped: WgRole, biases: Sequence[tuple[WgRole, float]], *, star
     hold = max(ticks(on_grid_s(settle, "settle", minimum=0)), 1)
     points, rest = divmod(ramp_t, step)
     if rest or points < 2:
-        raise CompileError(f"ramp {_s(ramp_t):g} s must be a whole number (>= 2) of sampling intervals {_s(step):g} s")
+        raise CompileError(f"ramp {secs(ramp_t):g} s must be a whole number (>= 2) of sampling intervals "
+                           f"{secs(step):g} s")
     if step > ticks(MAX_AVERAGE_S):
-        raise CompileError(f"interval {_s(step):g} s exceeds the longest averaging time {MAX_AVERAGE_S:g} s")
+        raise CompileError(f"interval {secs(step):g} s exceeds the longest averaging time {MAX_AVERAGE_S:g} s")
     patterns: dict[str, Pattern] = {}
     channels: dict[int, ChannelSetup] = {}
     sequences: dict[int, list[tuple[str, float]]] = {}
     events: list[WaveformEvent] = []
     for role, low in ((ramped, start), *((b, v) for b, v in biases)):
         name = role.role
-        patterns[f"{name}_lead"] = Pattern(v0=0.0, vectors=[(_s(edge_t), low), (_s(hold), low)])
+        patterns[f"{name}_lead"] = Pattern(v0=0.0, vectors=[(secs(edge_t), low), (secs(hold), low)])
         if role is ramped:
-            body = [(_s(ramp_t), stop), (_s(ramp_t), start)] if double else [(_s(ramp_t), stop)]
+            body = [(secs(ramp_t), stop), (secs(ramp_t), start)] if double else [(secs(ramp_t), stop)]
             end = start if double else stop
         else:
-            body, end = [(_s(ramp_t * (2 if double else 1)), low)], low
+            body, end = [(secs(ramp_t * (2 if double else 1)), low)], low
         patterns[name] = Pattern(v0=low, vectors=body)
-        patterns[f"{name}_tail"] = Pattern(v0=end, vectors=[(_s(edge_t), 0.0)])
+        patterns[f"{name}_tail"] = Pattern(v0=end, vectors=[(secs(edge_t), 0.0)])
         channels[role.channel] = _setup(role, [0.0, low, stop] if role is ramped else [0.0, low])
         sequences[role.channel] = [(f"{name}_lead", 1.0), (name, float(cycles)), (f"{name}_tail", 1.0)]
         if role.measure is not None:
-            events.append(MeasureEvent(pattern=name, event="up", t=0.0, points=points, interval=_s(step),
-                                       average=_s(step)))
+            events.append(MeasureEvent(pattern=name, event="up", t=0.0, points=points, interval=secs(step),
+                                       average=secs(step)))
             if double:
-                events.append(MeasureEvent(pattern=name, event="down", t=_s(ramp_t), points=points,
-                                           interval=_s(step), average=_s(step)))
+                events.append(MeasureEvent(pattern=name, event="down", t=secs(ramp_t), points=points,
+                                           interval=secs(step), average=secs(step)))
     if not events:
         raise CompileError("fast_iv_ramp: no role measures (give the drain role measure: [I])")
     program = _program("fast_iv_ramp", channels=channels, patterns=patterns, events=events, sequences=sequences)
@@ -437,8 +406,8 @@ def fast_iv_ramp(ramped: WgRole, biases: Sequence[tuple[WgRole, float]], *, star
 
 
 def dc_spot(channels: Sequence[tuple[WgRole, Sequence[float]]]) -> BuiltWaveform:
-    """DC mode on every channel (module docstring): each channel's levels, one per DC step; a channel with one level
-    holds it for every step (at most one channel may list several).
+    """DC mode on every channel (``WaveformProgram.dc``, WG p89 (4-19)): each channel's levels, one per DC step; a
+    channel with one level holds it for every step (at most one channel may list several).
 
     Raises:
         CompileError: Without channels, with no level, or with two channels listing several levels of different
@@ -465,13 +434,13 @@ def _hold(level: float, ticks_total: int) -> list[tuple[float, float]]:
     limit = ticks(HOLD_VECTOR_MAX_S)
     pieces = max(1, math.ceil(ticks_total / limit))
     size, rest = divmod(ticks_total, pieces)
-    return [(_s(size + (1 if k < rest else 0)), level) for k in range(pieces)]
+    return [(secs(size + (1 if k < rest else 0)), level) for k in range(pieces)]
 
 
 def dc_sample(channels: Sequence[tuple[WgRole, float]], *, points: int, interval: float, average: float,
               edge: float, settle: float) -> BuiltWaveform:
-    """Constant bias, long sampling (module docstring): every channel of ``channels`` (role, level) ramps 0 V ->
-    level in ``edge``, holds it ``settle`` and through one measurement event ``sample`` (``points`` points every
+    """Constant bias, long sampling (RTN, low-frequency noise): every channel of ``channels`` (role, level) ramps
+    0 V -> level in ``edge``, holds it ``settle`` and through one measurement event ``sample`` (``points`` points every
     ``interval``, averaged over ``average``; 0 = one sample per point) on every measuring channel, then returns to
     0 V in ``edge``. The event's limits (interval, average <= interval, stored values) are rule R-WG-02's.
 
@@ -492,13 +461,13 @@ def dc_sample(channels: Sequence[tuple[WgRole, float]], *, points: int, interval
     sequences: dict[int, list[tuple[str, float]]] = {}
     events: list[WaveformEvent] = []
     for role, level in channels:
-        vectors = [(_s(edge_t), level), *_hold(level, settle_t + span), (_s(edge_t), 0.0)]
+        vectors = [(secs(edge_t), level), *_hold(level, settle_t + span), (secs(edge_t), 0.0)]
         patterns[role.role] = Pattern(v0=0.0, vectors=vectors)
         setups[role.channel] = _setup(role, [0.0, level])
         sequences[role.channel] = [(role.role, 1.0)]
         if role.measure is not None:
-            events.append(MeasureEvent(pattern=role.role, event="sample", t=_s(edge_t + settle_t), points=points,
-                                       interval=_s(step), average=_s(avg)))
+            events.append(MeasureEvent(pattern=role.role, event="sample", t=secs(edge_t + settle_t), points=points,
+                                       interval=secs(step), average=secs(avg)))
     if not events:
         raise CompileError("dc_sample: no role measures (give the drain role measure: [I])")
     program = _program("dc_sample", channels=setups, patterns=patterns, events=events, sequences=sequences)
@@ -546,7 +515,7 @@ def _numbers(cells: Sequence[str]) -> list[float] | None:
 
 
 def parse_wave_csv(data: bytes, *, name: str) -> Pattern:
-    """A waveform file (module docstring) as a pattern: the first row's level is ``v0``, every further row one vector
+    """A waveform file of ``t,level`` rows as a pattern: the first row's level is ``v0``, every further row one vector
     ``(t_i - t_(i-1), level_i)``; times are rounded to the 10 ns grid.
 
     Raises:
@@ -574,7 +543,7 @@ def parse_wave_csv(data: bytes, *, name: str) -> Pattern:
 
 
 def parse_events_csv(data: bytes, *, name: str, channels: int) -> list[EventRow]:
-    """An events file (module docstring): rows ``t,points,interval,average`` plus one range code per channel (missing
+    """An events file: rows ``t,points,interval,average`` plus one range code per channel (``RANGE_CODES``; missing
     trailing codes are 0).
 
     Raises:
@@ -603,8 +572,9 @@ def parse_events_csv(data: bytes, *, name: str, channels: int) -> list[EventRow]
 
 
 def table(waves: Sequence[tuple[WgRole, Pattern]], events: Sequence[EventRow]) -> BuiltWaveform:
-    """The lab layout (module docstring): one pattern per channel (named by its role, sequence count 1), measure and
-    range events from the events rows, and a 0 V lead and tail entry when a first or last level is not 0 V.
+    """The lab's CSV layout: one pattern per channel (named by its role, sequence count 1), measure and range events
+    from the events rows (a code at time 0 is the initial range, a later one a range event outside every averaging
+    window, WG p128 (4-58)), and a 0 V lead and tail entry (``TABLE_EDGE_S``) when a first or last level is not 0 V.
 
     Raises:
         CompileError: For unusable event timing (an interval or average that rounds to 0 where needed).
@@ -642,8 +612,8 @@ def table(waves: Sequence[tuple[WgRole, Pattern]], events: Sequence[EventRow]) -
 def _table_entries(waves: Sequence[tuple[WgRole, Pattern]]) -> tuple[dict[str, Pattern],
                                                                       dict[int, list[tuple[str, float]]]]:
     """Patterns and sequences of ``table``: each role's pattern, with a 0 V lead (tail) entry on every channel when
-    any first (last) level is not 0 V (module docstring)."""
-    edge = _s(ticks(TABLE_EDGE_S))
+    any first (last) level is not 0 V."""
+    edge = secs(ticks(TABLE_EDGE_S))
     lead = any(pattern.v0 != 0.0 for _, pattern in waves)
     tail = any(pattern.levels()[-1] != 0.0 for _, pattern in waves)
     patterns: dict[str, Pattern] = {role.role: pattern for role, pattern in waves}
@@ -669,10 +639,9 @@ def _table_entries(waves: Sequence[tuple[WgRole, Pattern]]) -> tuple[dict[str, P
 
 @dataclass(frozen=True)
 class PointLayout:
-    """Per stored value of one channel, in the library's value order (module docstring): ``event`` name, ``repeat``
-    (sequence repeat of its pattern), ``point`` (index inside its event), ``start_s`` (start of its averaging window
-    or raw sample, s from the run start), ``average_s`` and ``range`` (active current range; ``None`` for a voltage
-    channel)."""
+    """Per stored value of one channel, in the library's value order: ``event`` name, ``repeat`` (sequence repeat of
+    its pattern), ``point`` (index inside its event), ``start_s`` (start of its averaging window or raw sample, s from
+    the run start), ``average_s`` and ``range`` (active current range; ``None`` for a voltage channel)."""
 
     event: np.ndarray
     repeat: np.ndarray
@@ -698,7 +667,7 @@ def _entries(program: WaveformProgram, ch: int) -> list[tuple[str, int, int]]:
 
 
 def point_layout(program: WaveformProgram, ch: int) -> PointLayout:
-    """Where every value channel ``ch`` stores comes from (module docstring); empty when its measurement is off."""
+    """Where every value channel ``ch`` stores comes from; empty when its measurement is off."""
     setup = program.channels.get(ch)
     names: list[np.ndarray] = []
     repeats: list[np.ndarray] = []

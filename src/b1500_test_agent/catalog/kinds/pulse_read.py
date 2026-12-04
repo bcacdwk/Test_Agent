@@ -1,89 +1,31 @@
-"""``pulse_read``: composite program/read kind (blueprint v2 2.7, decision table row 5; 3.3 rows
-``fefet.pulse_write_read``, ``spgu.program_smu_read``; WP9.4; 3.4 row ``fecap.endurance_pund``, WP10.6): route -> pulse
-source -> route back -> read, per cycle, built from the shared blocks of ``catalog/blocks.py`` and the sources of
-``catalog/kinds/pulse_sources.py``. No step language: recipes choose the source (by the pulse role's function), the
-operations, the read and the schedule by parameters only.
+"""``pulse_read``: composite program/read kind, route -> pulse source -> route back -> read per cycle, built from
+``catalog/blocks.py`` and the sources of ``pulse_sources.py``; recipes choose the source (by the pulse role's function),
+the operations, the read and the schedule by parameters only. ``wgfmu`` roles take the WGFMU path (``pulse_wgfmu.py``).
 
-**Two paths.** A recipe with ``wgfmu`` roles takes the WGFMU path of ``catalog/kinds/pulse_wgfmu.py`` (WP10.6: the
-WGFMU source, WGFMU reads ``read_kind: wgfmu`` (a staircase or a PUND), one WGFMU execution per step in one library
-phase); ``compile``, ``acquire``, ``to_table`` and ``checkpoint_total`` hand such a plan to that module. Everything
-below is the FLEX path (HV-SPGU or SMU pulse source, SMU reads); ``read_kind: wgfmu`` needs the WGFMU source (the
-read runs in its library phase) and is refused with the others.
+Roles: one pulse role, ``pgu`` (HV-SPGU) or ``pulse_v`` (SMU pulse; ``start``/``stop``/``points`` also make it the read
+sweep, ``v`` its spot level); read roles ``sweep_v``, ``bias_v`` (``v``; ``pulse_bias`` while pulses run), ``ground``,
+``measure_only``, at least one measuring. A read role on the pulse role's pad declares it (``RoleSpec.terminal``); the
+switch target routes each role to its resource (``SEL1.OUT1`` -> ``pgu`` for pulses, ``smu`` for reads). Parameters:
+``schedule`` (``pulse_schedules.py``), ``read_kind`` (``staircase`` or ``spot``, as ``smu_staircase``/``smu_spot``
+compile it), ``settle``, ``integration``, ``samples``, ``period``, ``count``; route phases: one per operation
+(``cycling`` for HV-SPGU bursts), ``read``, ``rest``.
 
-**Roles.** Exactly one pulse role: ``pgu`` (HV-SPGU source) or ``pulse_v`` (SMU pulse source); its settings give the
-operations
-(``pulse_sources`` docstring: ``program``, ``erase``, ``base``, ``width``, ``erase_width``, and per source ``lead``,
-``trail``, ``load_ohm`` or ``icomp``, ``meas_time``). The read roles are SMU roles ``sweep_v`` (the read sweep:
-``start``, ``stop``, ``points``, ``icomp``, optional ``scale``, ``hold``, ``delay``; a spot read holds it at its ``v``),
-``bias_v`` (read level ``v``, ``icomp``; ``pulse_bias``, V, default 0: its level while the pulses run), ``ground`` and
-``measure_only`` (0 V), at least one of which measures. A read role may sit on the pulse role's pad: it declares that
-terminal (``RoleSpec.terminal``, e.g. ``gate_read`` with ``terminal: gate``) and the pin map's switch target routes
-each role to its own resource (``SEL1.OUT1`` -> ``pgu`` for the pulses, -> ``smu`` for the reads). An SMU pulse role is
-also its pad's read source (an SMU can pulse and read): ``start``/``stop``/``points`` make it the read sweep, ``v``
-its spot read level, ``icomp`` holds for both. Every other function is refused.
-
-**Recipe parameters read by name:** ``schedule`` (``cycles``, ``grid``, ``retention``) and the schedule's own
-parameters (``catalog/kinds/pulse_schedules.py``: ``sequence``, ``cycles``, ``cycle_reads``, ``reads_per_decade``,
-``read_cycles``, ``cycle_period``, ``precycles``, ``amplitudes``, ``widths``, ``grid_mode``, ``reset_read``,
-``retention_time``, ``first_read``, ``initial_read``: a reference read before the first pulse, default true),
-``read_kind`` (``staircase``, the default with a sweep: one single sweep per read, compiled by ``smu_staircase``;
-``spot``: ``samples`` spot measurements per read, compiled by ``smu_spot``; ``wgfmu``: the WGFMU path), ``settle``
-(s, default 0: the wait between the route back and the read, in segments of at most ``WAIT_SEGMENT_S`` with a
-checkpoint after each and abort checks every second; schedule ``retention`` times its reads by holds instead),
-``integration``, ``samples``, and the sources' ``period`` and ``count``.
-
-**Schedules** (WP9.5 adds ``grid`` and ``retention`` and the endurance checkpoints of ``cycles``): ``cycles`` repeats
-the sequence with a read after every operation, or (endurance, ``cycle_reads`` ``log``/``list``) reads at checkpoint
-cycle counts with the cycles in between run as bipolar cycling bursts of the HV-SPGU (three-level programs; ``bursts``
-of at most 1,000,000 periods, ``cycle`` of the checkpoint reads = the cumulative cycle count); ``grid`` resets with the
-sequence's first operation and pulses its second at each amplitude x width point (``reset`` or ``ispp``), the points
-stored as ``grid`` (``GridPoint``; ``cycle`` of a point's reads = its index); ``retention`` writes each state of the
-sequence once and reads it at log-spaced times after the write, holding the read SMUs at their pulse levels in ``MM 10``
-hold blocks between the reads (``blocks.hold_bias``, monitor = the read's measured channels; one checkpoint per block).
-``precycles`` runs cycling bursts before the first read.
-
-**Routes** (``routes_by_phase``, in this order): one phase per operation of the sequence (``erase``, ``program``: the
-pulse role's route, HV-SPGU source only), ``read`` (every read role's route, and an SMU pulse role's), ``rest`` (each
-routed output back to its switch's rest state). The run applies ``read`` before ``CN``, then per operation its phase
-before and ``read`` after the pulses, and ``rest`` at the end; every application is guarded, settled and read back
-(``Transaction.apply_routes``), audited as checkpoint ``routes`` and logged per cycle in ``kind_result.routes``
-(``start read SEL1.OUT1->smu; c1 erase SEL1.OUT1->pgu; c1 read SEL1.OUT1->smu; c1 program SEL1.OUT1->pgu; c1 read
-SEL1.OUT1->smu; ...; end rest SEL1.OUT1->open``: PGU -> SMU per operation, rest at the end). The cleanup returns every
-declared switch to rest and verifies it whatever happens.
-
-**Run** (one transaction, guarded driver only): with an HV-SPGU ``SPST?`` must read 0; phase ``read``; ``TSC 0``,
-``AAD``/``AIT`` of the measured channels, ``CN`` of the SMUs and the pulse channel, ``ERRX?`` drain, on hardware the
-``LOP?`` positive control of the SMUs; then the steps in order (``pulse_schedules.build_steps``). A pulse operation or
-cycling burst: every SMU output to its pulse level (falling first, ``blocks.ordered``: the read role on the pulsed pad
-to 0 V before its relay switches, an SMU pulse role to its base), its phase's routes (an operation's own phase, a burst
-``cycling``), the source's operation (``SpguSourceKind``/``SmuPulseSourceKind`` ``run``), phase ``read``, ``settle``
-(pulse operations only). A read: the read levels, the sweep or spot setup, ``XE`` (``blocks.read``). A retention hold:
-``blocks.hold_bias`` at the pulse levels. Finally phase ``rest``. Checkpoints: one per read, one per ``WAIT_SEGMENT_S``
-of pulse output (at least one per operation or burst) and one per hold block; long plans run asynchronously (R-RUN-02)
-and ``safe_shutdown`` cancels at the next checkpoint. A read, an SMU pulse reading or a hold block that reports
-compliance, overflow or oscillation (``STOP_STATUSES``) stops the run (``kind_result.stop_reason``; the rest phase
-still runs).
-
-**Table** (``data.csv`` contract): one row per read point: ``step`` (0-based over the run), ``t_s`` (schedule
-``retention`` only: the time after the write in seconds, empty for the reference read), ``cycle`` (0 = the reference
-read; ``cycles``: 1..``cycles``, or the cumulative cycle count of an endurance checkpoint; ``grid``: the grid point;
-``retention``: the read's index after its write), ``phase`` (``read`` for the reference read, else the operation the
-read follows: ``program`` or ``erase``), ``<role>_range`` labels of ranged spot reads, the read's source columns (the
-sweep value ``<sweep role>_V``, constant bias levels) and every measured ``<role>_<I|V>`` + ``_status``. The SMU pulse
-readings (the pulsed channel's current at each pulse end) and the hold monitor samples are summarised in
-``kind_result`` (``pulse_i_max_a``, ``pulse_statuses``; ``hold_blocks``, ``hold_i_max_a``), their raw blocks kept in
-the audit log; the grid's amplitude and width per point are the stored program's ``grid`` (``analysis/nvm.py`` reads
-them from the run manifest).
+Acquire: with an HV-SPGU ``SPST?`` must read 0; phase ``read``; ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` gate,
+``LOP?`` positive control (hardware); then the steps (``build_steps``): an operation sets every SMU to its pulse level
+(falling first), its route phase, the source's ``run``, phase ``read``, ``settle``; a read sets the read levels and runs
+``blocks.read``; a retention hold runs ``blocks.hold_bias``; finally phase ``rest``. A ``STOP_STATUSES`` letter in a
+read, pulse reading or hold block stops the run (the rest phase still runs). Table: per read point ``step``, ``t_s``
+(retention), ``cycle`` (0 = reference read), ``phase``, range labels, the read's source columns and ``<role>_<I|V>`` +
+``_status``; pulse readings and hold samples go to ``kind_result``.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import pandas as pd
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from b1500_test_agent.catalog.blocks import (
     HOLD_OVERHEAD_S,
@@ -91,28 +33,31 @@ from b1500_test_agent.catalog.blocks import (
     ReadSpec,
     RouteStep,
     apply_routes,
-    drain_or_raise,
     flagged_statuses,
     hold_bias,
     hold_chunks,
+    hold_lines,
     ordered,
     read,
     read_blocks,
+    read_lines,
+    read_spec,
     route_lines,
     route_steps,
     set_levels,
+    wait,
 )
 from b1500_test_agent.catalog.kinds._smu_common import (
-    READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
     BiasOutput,
     apply_plan_settings,
     bias_command,
-    read_timeout_s,
+    drain_or_raise,
 )
+from b1500_test_agent.catalog.kinds._wgfmu_common import WGFMU_FUNCTION, is_wgfmu_plan
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     CYCLING_PHASE,
-    MAX_CYCLES,
     MAX_STRESS_CYCLES,
     RETENTION_PHASE,
     GridPoint,
@@ -134,46 +79,47 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
     SourceRequest,
     source_for,
 )
-from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind, StaircaseProgram
-from b1500_test_agent.catalog.kinds.stress_measure import StressMeasureKind
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind
+from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    finite_number,
+    load_program,
+    param_value,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
 from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
 from b1500_test_agent.models.routing import SELECTOR_SETTLE_S, Route
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, SourcePlan
-from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, SpguProgram, spgu_programs
+from b1500_test_agent.models.spgu import SpguProgram, spgu_programs
 from b1500_test_agent.models.station import StationProfile
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-__all__ = ["MAX_CYCLES", "MAX_STRESS_CYCLES", "PulseReadKind", "PulseReadProgram", "ReadStep", "stored_program"]
-
 PULSE_FUNCTIONS: Final = frozenset({"pgu", "pulse_v", "wgfmu"})
-"""Role functions of a pulse role (one per plan): HV-SPGU, SMU pulse, WGFMU (WP10.6: the WGFMU path)."""
+"""Role functions of a pulse role (one per plan): HV-SPGU, SMU pulse, WGFMU (the WGFMU path)."""
 
 READ_FUNCTIONS: Final = frozenset({"sweep_v", "bias_v", "ground", "measure_only"})
 """Role functions of the read roles."""
 
 READ_KINDS: Final = ("staircase", "spot", "wgfmu")
 """Read kinds: SMU staircase and spot reads (FLEX path); ``wgfmu``: the WGFMU path's read (``pulse_wgfmu``)."""
-WGFMU_FUNCTION: Final = "wgfmu"
 
 READ_KIND_PARAM, SETTLE_PARAM = "read_kind", "settle"
 PULSE_BIAS_SETTING, READ_LEVEL_SETTING = "pulse_bias", "v"
 
 ROUTE_OVERHEAD_S: Final = 0.05
 """Estimated bus time of one route phase besides the relay settle time (``ERMOD``, ``ERSSP``, read-back)."""
-
-READ_OVERHEAD_S: Final = 0.2
-"""Allowance per read for its level and setup commands and the ``ERRX?`` drain in the duration estimate."""
 
 LEVEL_OVERHEAD_S: Final = 0.05
 """Allowance per operation for setting the SMU outputs to their pulse levels."""
@@ -183,8 +129,7 @@ PHASE_READ, PHASE_PULSE, PHASE_REST = "read", "pulse", "rest"
 
 class PulseReadProgram(StrictModel):
     """The compiled program stored in ``PlanRecord.program`` (hashed; the ``SourcePlan`` and the SPGU programs are
-    stored beside it under their own keys) and executed by ``acquire``. The schedule fields default to WP9.4's
-    every-cycle ``cycles`` schedule, so programs stored before WP9.5 still validate."""
+    stored beside it under their own keys) and executed by ``acquire``."""
 
     source: Literal["spgu", "smu"]
     pulse_role: str
@@ -254,30 +199,11 @@ class PulseReadProgram(StrictModel):
 
 
 def stored_program(plan: PlanRecord) -> tuple[PulseReadProgram, list[SpguProgram]]:
-    """The ``PulseReadProgram`` and the SPGU programs stored in ``plan.program``.
-
-    Raises:
-        CompileError: If the stored program is not a ``pulse_read`` program.
-    """
-    data = {k: v for k, v in plan.program.items() if k not in (SOURCE_PLAN_KEY, SPGU_PROGRAMS_KEY)}
-    try:
-        return PulseReadProgram.model_validate(data), spgu_programs(plan.program)
-    except ValidationError as exc:
-        raise CompileError(f"plan {plan.plan_id} has no valid pulse_read program: {exc}") from None
+    """The ``PulseReadProgram`` and the SPGU programs stored in ``plan.program``."""
+    return load_program(plan, PulseReadProgram, "pulse_read"), spgu_programs(plan.program)
 
 
 # -- helpers ---------------------------------------------------------------------------------------------------------
-
-
-def _param(params: dict[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
 
 
 def _sub_binding(binding: ChannelBinding, names: Sequence[str]) -> ChannelBinding:
@@ -320,26 +246,6 @@ class _Rows:
         return out
 
 
-def _hold_lines(program: PulseReadProgram, seconds: float) -> list[str]:
-    """The writes of one retention hold (the levels are set before): ``FMT 1,1``, the monitor's ``MM 10`` setup, an
-    ``MT`` when a block's length changes, ``XE`` per block (``blocks.hold_bias``)."""
-    monitor = program.monitor
-    assert monitor is not None
-    lines = [flex.fmt(1, 1)]
-    previous: float | None = None
-    for h_bias in hold_chunks(seconds, monitor.period):
-        setup = monitor.setup(h_bias)
-        if previous is None:
-            lines += [flex.mcc(), flex.ml(setup.mode), flex.mt(h_bias, setup.interval, 1, 0.0),
-                      flex.msc(setup.abort, setup.post), flex.mm(flex.SAMPLING_MODE, setup.measure),
-                      *(flex.cmm(ch, op) for ch, op in setup.operation.items())]
-        elif h_bias != previous:
-            lines.append(flex.mt(h_bias, setup.interval, 1, 0.0))
-        previous = h_bias
-        lines.append(flex.XE)
-    return lines
-
-
 def _schedule_fields(plan: Schedule, spec: ReadSpec, integration: Integration) -> dict[str, Any]:
     """The schedule part of a ``PulseReadProgram`` (``pulse_schedules.Schedule``; retention: the hold monitor)."""
     fields: dict[str, Any] = {"schedule": plan.kind, "cycle_reads": plan.cycle_reads, "checkpoints": plan.checkpoints,
@@ -354,18 +260,13 @@ def _schedule_fields(plan: Schedule, spec: ReadSpec, integration: Integration) -
 # -- the kind --------------------------------------------------------------------------------------------------------
 
 
-class PulseReadKind:
-    """Composite route -> pulse source -> route back -> read (sim and visa code path; see the module docstring)."""
+class PulseReadKind(MeasurementKind):
+    """Composite route -> pulse source -> route back -> read."""
 
     kind_id = "pulse_read"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, estimate, FLEX preview, program and routes per phase; see the module docstring (a recipe with
-        ``wgfmu`` roles: ``pulse_wgfmu.compile_plan``)."""
         if any(role.function == WGFMU_FUNCTION for role in recipe.roles.values()):
             from b1500_test_agent.catalog.kinds import pulse_wgfmu
 
@@ -382,7 +283,7 @@ class PulseReadKind:
             raise CompileError(f"{READ_KIND_PARAM} wgfmu reads inside the WGFMU source's library phase: pulse with a "
                                f"wgfmu role (pulse role {pulse_role} is {spec.function}); SMU reads are staircase or "
                                "spot")
-        settle = _number(_param(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
+        settle = finite_number(param_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
         if settle < 0:
             raise CompileError(f"{SETTLE_PARAM} must not be negative, got {settle:g}")
         read_names = [*reads, *([pulse_role] if smu_source else [])]
@@ -399,7 +300,9 @@ class PulseReadKind:
                                     estimate=Estimate(points=0, duration_s=0.0))
         compiled = source.compile(SourceRequest(role=pulse_role, spec=spec, channel=bound.channel, params=params,
                                                 ops=tuple(plan.op_requests(pulse_role, spec, params))))
-        read_spec, integration, read_points, read_s = self._read_spec(read_kind, base)
+        spec, integration, read_points, read_s = read_spec(
+            read_kind, base, "a pulse read is a single sweep (mode single): a double sweep would program the device on "
+                             "its way back")
         channels = self._channels(recipe, params, base.envelope.channels, pulse_role, bound.channel, compiled,
                                   smu_source)
         smu = [b.channel for name in recipe.roles if name in read_names and (b := binding.roles.get(name)) is not None
@@ -407,11 +310,11 @@ class PulseReadKind:
         program = PulseReadProgram(
             source=source.family, pulse_role=pulse_role, pulse_channel=bound.channel,  # type: ignore[arg-type]
             ops=compiled.ops, sequence=plan.sequence, cycles=plan.cycles, initial_read=plan.initial_read,
-            read=read_spec, integration=integration, smu=list(dict.fromkeys(smu)),
-            pulse_levels=self._pulse_levels(recipe, params, read_spec, pulse_role, smu_source, compiled),
+            read=spec, integration=integration, smu=list(dict.fromkeys(smu)),
+            pulse_levels=self._pulse_levels(recipe, params, spec, pulse_role, smu_source, compiled),
             routes={phase: steps for phase, steps in ((PHASE_READ, read_routes), (PHASE_PULSE, pulse_routes),
                                                       (PHASE_REST, _rest_steps(all_steps, station))) if steps},
-            settle_s=settle, read_estimate_s=round(read_s, 6), **_schedule_fields(plan, read_spec, integration))
+            settle_s=settle, read_estimate_s=round(read_s, 6), **_schedule_fields(plan, spec, integration))
         programs = spgu_programs(compiled.extra)
         stored: dict[str, Any] = program.model_dump(mode="json")
         stored.update(compiled.extra)
@@ -485,22 +388,6 @@ class PulseReadKind:
         return SmuSpotKind().compile(sub, params, binding, station)
 
     @staticmethod
-    def _read_spec(read_kind: str, base: CompiledKindPlan) -> tuple[ReadSpec, Integration, int, float]:
-        """The read spec, integration, points and estimated duration (s) of one read."""
-        seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S
-        if read_kind == "staircase":
-            staircase = StaircaseProgram.model_validate(base.program)
-            if staircase.sweep.double:
-                raise CompileError("a pulse read is a single sweep (mode single): a double sweep would program the "
-                                   "device on its way back")
-            spec = ReadSpec(kind="staircase", staircase=staircase,
-                            timeout_s=read_timeout_s(base.estimate.duration_s, staircase.unknown_readings))
-            return spec, staircase.integration, staircase.steps, seconds
-        spot = SpotProgram.model_validate(base.program)
-        spec = ReadSpec(kind="spot", spot=spot, timeout_s=2.0 * spot.row_estimate_s + READ_TIMEOUT_MARGIN_S)
-        return spec, spot.integration, spot.rows, seconds
-
-    @staticmethod
     def _channels(recipe: Recipe, params: dict[str, Quantity], read_channels: dict[int, ChannelEnvelope],
                   pulse_role: str, pulse_channel: int, compiled: CompiledSource,
                   smu_source: bool) -> dict[int, ChannelEnvelope]:
@@ -511,7 +398,7 @@ class PulseReadKind:
         for channel, entry in read_channels.items():
             role = recipe.roles.get(entry.role)
             if role is not None and role.function == "bias_v":
-                level = _number(setting_value(role, PULSE_BIAS_SETTING, params, 0.0),
+                level = finite_number(setting_value(role, PULSE_BIAS_SETTING, params, 0.0),
                                 f"{entry.role}.{PULSE_BIAS_SETTING}")
                 channels[channel] = entry.model_copy(update={"max_abs_v": max(entry.max_abs_v, abs(level))})
         if smu_source:
@@ -543,7 +430,7 @@ class PulseReadKind:
             if smu_source and output.role == pulse_role:
                 level = base
             elif role.function == "bias_v":
-                level = _number(setting_value(role, PULSE_BIAS_SETTING, params, 0.0),
+                level = finite_number(setting_value(role, PULSE_BIAS_SETTING, params, 0.0),
                                 f"{output.role}.{PULSE_BIAS_SETTING}")
             else:
                 level = 0.0
@@ -558,7 +445,8 @@ class PulseReadKind:
         duration = SETUP_OVERHEAD_S + sum(route_s for phase in (PHASE_READ, PHASE_REST) if program.routes.get(phase))
         segment = read_s
         reads = 0
-        for step in program.steps():
+        steps = program.steps()
+        for step in steps:
             if step.action == "read":
                 duration += read_s
                 reads += 1
@@ -576,12 +464,13 @@ class PulseReadKind:
             duration += extra + source.seconds(op) + settle
             segment = max(segment, extra + source.segment_s(op),
                           *(program.settle_segments() if step.action == "pulse" else []))
-        return Estimate(points=reads * read_points, duration_s=round(duration, 6), max_segment_s=round(segment, 6))
+        return Estimate(points=reads * read_points, duration_s=round(duration, 6), max_segment_s=round(segment, 6),
+                        checkpoints=sum(s.chunks for s in steps))
 
     @staticmethod
     def preview(program: PulseReadProgram, programs: Sequence[SpguProgram]) -> list[str]:
         """Every write ``acquire`` sends, in order (``ERRX?``/``SPST?``/``ERSSP?`` queries, the ``LOP?`` control and the
-        ATV-19 ``SPP`` fallback are not listed)."""
+        ``SPP`` fallback are not listed)."""
         source = program.pulse_source
         adc = ADC_TYPE_CODES[program.integration.adc]
         lines = route_lines(program.routes.get(PHASE_READ, []))
@@ -593,13 +482,14 @@ class PulseReadKind:
         pulse_levels = {o.channel: o.level for o in program.pulse_levels}
         for step in program.steps():
             if step.action == "read":
-                lines += StressMeasureKind._read_lines(program.read, previous)
+                lines += read_lines(program.read, previous)
                 previous = program.read.levels_after()
                 continue
             lines += [bias_command(o) for o in ordered(program.pulse_levels, previous)]
             previous = pulse_levels
             if step.action == "hold":
-                lines += _hold_lines(program, step.seconds)
+                assert program.monitor is not None
+                lines += hold_lines(program.monitor, step.seconds)
                 continue
             if program.routes.get(PHASE_PULSE):
                 lines += route_lines(program.routes[PHASE_PULSE])
@@ -608,27 +498,11 @@ class PulseReadKind:
                 lines += route_lines(program.routes.get(PHASE_READ, []))
         return lines + route_lines(program.routes.get(PHASE_REST, []))
 
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints ``acquire`` reports: one per read and one per pulse chunk (fewer when the run stops early)."""
-        if not plan.program:
-            return 0
-        from b1500_test_agent.catalog.kinds import pulse_wgfmu
-
-        if pulse_wgfmu.is_wgfmu_plan(plan):
-            return pulse_wgfmu.checkpoint_total(plan)
-        return sum(s.chunks for s in stored_program(plan)[0].steps())
-
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (module docstring); every source, pulse and route passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
-        from b1500_test_agent.catalog.kinds import pulse_wgfmu
-
         apply_plan_settings(tx, plan)
-        if pulse_wgfmu.is_wgfmu_plan(plan):
+        if is_wgfmu_plan(plan):
+            from b1500_test_agent.catalog.kinds import pulse_wgfmu
+
             return pulse_wgfmu.acquire(self.kind_id, tx, plan)
         program, programs = stored_program(plan)
         driver = tx.driver
@@ -669,17 +543,11 @@ class PulseReadKind:
         tx.mark("data read")
         return RawAcquisition(blocks=run.blocks, kind_result=run.facts(steps), message=run.message())
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:
-        """Tidy table over every read (module docstring); ``None`` when the run stopped before its first read.
+        """The table over every read; ``None`` when the run stopped before its first read."""
+        if is_wgfmu_plan(plan):
+            from b1500_test_agent.catalog.kinds import pulse_wgfmu
 
-        Raises:
-            ValueError: If the blocks are not whole reads of the plan or do not hold the programmed elements.
-        """
-        from b1500_test_agent.catalog.kinds import pulse_wgfmu
-
-        if pulse_wgfmu.is_wgfmu_plan(plan):
             return pulse_wgfmu.to_table(raw, plan)
         program, _ = stored_program(plan)
         reads = [s for s in program.steps() if s.action == "read"]
@@ -694,16 +562,6 @@ class PulseReadKind:
         for index, step in enumerate(reads[:len(raw.blocks) // width]):
             table += rows.of(step, raw.blocks[index * width:(index + 1) * width])
         return pd.DataFrame(table)
-
-
-def _wait(tx: Transaction, seconds: float) -> None:
-    """Host wait of ``seconds`` in pieces of at most one second, each followed by an abort check."""
-    left = seconds
-    while left > 1e-12:
-        piece = min(1.0, left)
-        tx.driver.host_wait(piece)
-        tx.check_abort()
-        left -= piece
 
 
 class _Run:
@@ -772,7 +630,7 @@ class _Run:
         self.done += step.chunks - (0 if burst else program.settle_chunks) - reported
         tx.checkpoint(self.done, self.total, step.phase)
         for seconds in settle:
-            _wait(tx, seconds)
+            wait(tx, seconds, tx.driver.host_wait)
             self.done += 1
             tx.checkpoint(self.done, self.total, step.phase)
         if result.stopped:
@@ -853,7 +711,7 @@ class _Run:
 
     def _cycles_done(self, read_steps: list[ReadStep]) -> int:
         """Cycles applied and accounted for: the precycles run, plus for schedule ``cycles`` the cycles whose reads all
-        ran (every cycle: their number, WP9.4; endurance: the cumulative count of the last such checkpoint)."""
+        ran (every cycle: their number; endurance: the cumulative count of the last such checkpoint)."""
         program = self.program
         if program.schedule != "cycles":
             return self.precycles_done
@@ -870,5 +728,5 @@ class _Run:
         if self.holds:
             text += f"; {self.holds} retention hold block(s), {self.held_s:g} s"
         if self.spp:
-            text += f"; {self.spp} output(s) stopped by SPP after SPST? stayed 1 (ATV-19)"
+            text += f"; {self.spp} output(s) stopped by SPP after SPST? stayed 1"
         return text + (f"; stopped: {self.stop_reason}" if self.stop_reason else "")

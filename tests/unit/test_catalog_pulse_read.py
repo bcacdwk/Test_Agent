@@ -1,8 +1,6 @@
-"""Kind ``pulse_read`` compile (WP9.4; blueprint v2 2.7): roles and binding (a read role on the pulsed pad through
-``RoleSpec.terminal``), the HV-SPGU and SMU pulse sources, routes per phase in the S12 contract order, the source plan
-and SPGU programs R-PULSE-01 checks, the envelope, steps/checkpoints, the FLEX preview, the estimate, and the refusals
-(a WGFMU read without the WGFMU source, the WGFMU source with SMU reads, unknown schedules, unsupported roles; the
-WGFMU path itself: ``tests/unit/test_pulse_wgfmu.py``)."""
+"""Kind ``pulse_read`` compile: roles and binding (``RoleSpec.terminal``), the HV-SPGU and SMU pulse sources, routes
+per phase in the S12 contract order, the source plan and SPGU programs, envelope, checkpoints, FLEX preview, estimate
+and refusals (the WGFMU path: ``tests/unit/test_pulse_wgfmu.py``)."""
 
 from __future__ import annotations
 
@@ -11,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import default_kinds
-from b1500_test_agent.catalog.kinds.pulse_read import MAX_CYCLES, PulseReadKind, PulseReadProgram, stored_program
+from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind, PulseReadProgram, stored_program
+from b1500_test_agent.catalog.kinds.pulse_schedules import MAX_CYCLES
 from b1500_test_agent.catalog.kinds.pulse_sources import (
     FLEX_SOURCES,
     SOURCES,
@@ -97,7 +95,7 @@ def test_steps_checkpoints_and_cycles(tmp_path: Path) -> None:
     assert [(s.action, s.cycle, s.phase) for s in steps[:4]] == [
         ("pulse", 1, "program"), ("read", 1, "program"), ("pulse", 1, "erase"), ("read", 1, "erase")]
     assert len(steps) == 12 and program.reads == 6
-    assert PulseReadKind.checkpoint_total(plan) == 12
+    assert plan.estimate.checkpoints == 12
     assert sorted((t.peak_v, t.repeat) for t in source_plan(plan.program).trains(101)) == [(-4.0, 3), (4.0, 3)]
     assert plan.estimate.points == 6 * 47
     assert list(plan.routes_by_phase)[:2] == ["program", "erase"]  # in the sequence's order
@@ -190,7 +188,7 @@ def test_smu_pulse_outside_the_pt_table_is_blocked(tmp_path: Path) -> None:
 
 
 def test_the_wgfmu_source_serves_wgfmu_roles_and_reads_with_the_wgfmu(tmp_path: Path) -> None:
-    """WP10.6: the WGFMU source is registered (not a FLEX source); a wgfmu pulse role takes the WGFMU path, whose reads
+    """The WGFMU source is registered (not a FLEX source); a wgfmu pulse role takes the WGFMU path, whose reads
     are WGFMU reads: SMU read roles on the same plan are refused at plan time, naming the roles and the reason."""
     assert isinstance(SOURCES["wgfmu"], WgfmuSourceKind) and "wgfmu" not in FLEX_SOURCES
     assert source_for("gate", "wgfmu", "pulse_read") is SOURCES["wgfmu"]
@@ -201,7 +199,7 @@ def test_the_wgfmu_source_serves_wgfmu_roles_and_reads_with_the_wgfmu(tmp_path: 
     text = recipe.read_text(encoding="utf-8").replace("    function: pgu\n    module_types: [HVSPGU]",
                                                       "    function: wgfmu\n    module_types: [WGFMU]")
     recipe.write_text(text, encoding="utf-8")
-    with pytest.raises(InvalidInputError, match=r"WGFMU source cannot execute role\(s\) gate_read \(sweep_v\)"):
+    with pytest.raises(InvalidInputError, match=r"WGFMU roles cannot execute role\(s\) gate_read \(sweep_v\)"):
         pr_plan(tmp_path, WRITE_READ)
 
 
@@ -266,11 +264,6 @@ def test_a_double_read_sweep_is_refused(tmp_path: Path) -> None:
         pr_plan(tmp_path, WRITE_READ)
 
 
-def test_kind_is_registered_on_both_backends() -> None:
-    kind = default_kinds()["pulse_read"]
-    assert isinstance(kind, PulseReadKind) and kind.implemented_on == {"sim", "visa"}
-
-
 def test_stored_program_round_trips(tmp_path: Path) -> None:
     plan = pr_plan(tmp_path, WRITE_READ, cycles=2)
     program, programs = stored_program(plan)
@@ -283,7 +276,7 @@ def test_a_long_settle_is_cut_into_checkpoint_segments(tmp_path: Path) -> None:
     program, _ = stored_program(plan)
     assert program.settle_chunks == 3 and program.settle_segments() == [10.0, 10.0, 5.0]
     assert [s.chunks for s in program.steps() if s.action == "pulse"] == [4, 4]
-    assert PulseReadKind.checkpoint_total(plan) == 3 + 8
+    assert plan.estimate.checkpoints == 3 + 8
     assert plan.estimate.max_segment_s is not None and plan.estimate.max_segment_s <= 10.5
 
 

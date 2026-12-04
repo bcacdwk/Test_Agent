@@ -1,8 +1,6 @@
-"""Schedules of kind ``pulse_read`` (WP9.5; blueprint v2 2.7 "per cycle/amplitude x width grid/retention schedule"):
-parameter parsing and bounds, checkpoint cycle counts and bursts, the steps and checkpoints of every schedule, the
-compiled operations (two-level pulses, three-level bipolar cycling bursts), routes per phase, the source plan the
-rules see, the FLEX preview, the estimate's segments and the refusals (an SMU cannot burst, single-operation
-sequences, too many reads)."""
+"""Schedules of kind ``pulse_read`` (cycles, amplitude x width grid, retention): parameter bounds, checkpoint cycle
+counts and bursts, steps and checkpoints, the compiled operations (two-level pulses, three-level bipolar bursts),
+routes per phase, the source plan, FLEX preview, estimate segments and refusals."""
 
 from __future__ import annotations
 
@@ -11,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind, PulseReadProgram, stored_program
+from b1500_test_agent.catalog.kinds.pulse_read import PulseReadProgram, stored_program
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     MAX_CYCLES,
     MAX_READS,
@@ -145,7 +143,7 @@ def test_kinetics_plan_compiles_resets_grid_pulses_and_precycles(tmp_path: Path)
     steps = program.steps()
     assert [s.action for s in steps[:6]] == ["burst", "read", "pulse", "read", "pulse", "read"]
     assert [(s.cycle, s.phase) for s in steps[2:6]] == [(1, "erase"), (1, "erase"), (1, "program"), (1, "program")]
-    assert program.reads == 111 and PulseReadKind.checkpoint_total(plan) == sum(s.chunks for s in steps)
+    assert program.reads == 111 and plan.estimate.checkpoints == sum(s.chunks for s in steps)
     trains = source_plan(plan.program).trains(101)
     assert sum(t.total_pulses for t in trains) == 1000 + 55 + 55  # the burst counts one guard pulse per cycle
     assert plan.envelope.channels[101].pulse is not None
@@ -230,7 +228,7 @@ def test_retention_plan_holds_between_reads(tmp_path: Path) -> None:
     assert [h.seconds for h in holds[:7]] == [1.0, 1.15, 2.49, 5.36, 11.54, 24.88, 53.58]
     assert sum(h.seconds for h in holds) == pytest.approx(200.0)
     assert [s.t_s for s in steps if s.action == "read"][1:3] == [1.0, 2.15]
-    assert holds[-1].chunks == 3 and PulseReadKind.checkpoint_total(plan) == sum(s.chunks for s in steps)
+    assert holds[-1].chunks == 3 and plan.estimate.checkpoints == sum(s.chunks for s in steps)
     assert plan.flex_preview.count("MM 10,3,4") == 14 and "MSC 2,2" in plan.flex_preview
     assert routes(plan) == {"program": ["SEL1.OUT1->pgu"], "erase": ["SEL1.OUT1->pgu"], "read": ["SEL1.OUT1->smu"],
                             "rest": ["SEL1.OUT1->open"]}

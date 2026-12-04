@@ -1,44 +1,20 @@
-"""Schedules of kind ``pulse_read`` (blueprint v2 2.7 "per cycle/amplitude x width grid/retention schedule"; 3.3 rows
-``fefet.pulse_write_read``, ``fefet.switching_kinetics``, ``fefet.endurance``, ``fefet.retention``): which pulse
-operations a plan runs, in which order, and where its reads, cycling bursts and retention holds go. Pure (no I/O):
-the kind compiles the operations this module requests (``Schedule.op_requests``) and runs the steps it lists
-(``build_steps``). Recipe parameters are read by name; every bound below is a compile error, never a silent clip.
+"""Schedules of kind ``pulse_read``: which pulse operations a plan runs, in which order, and where its reads, cycling
+bursts and retention holds go. Pure: the kind compiles the operations requested here (``Schedule.op_requests``) and
+runs the steps listed here (``build_steps``); every bound is a compile error, never a silent clip.
 
-**Schedules** (parameter ``schedule``):
+- ``cycles``: the ``sequence`` (``erase_program``, ``program_erase``, ``program``, ``erase``) repeated ``cycles``
+  times, a read after every operation. ``cycle_reads`` ``every`` (at most ``MAX_CYCLES``), ``log`` (reads at
+  ``round(10^(k/reads_per_decade))`` cumulative cycles, then ``cycles``) or ``list`` (``read_cycles``): at a checkpoint
+  ``c`` the sequence runs once with its reads; the cycles before it run as bipolar cycling bursts of at most
+  ``MAX_COUNT`` periods (``cycle_period``), so ``cycles`` reaches ``MAX_STRESS_CYCLES``.
+- ``grid`` (switching kinetics): ``amplitudes`` x ``widths`` of the sequence's second operation after a reset by its
+  first; ``grid_mode`` ``reset`` (per point: reset, optional reset read, pulse, read) or ``ispp`` (per width one
+  reset, then the amplitudes cumulatively in increasing magnitude). The reads of a point carry its index as ``cycle``.
+- ``retention``: each operation writes its state once; reads at log-spaced ``read_times`` after the write, the read
+  SMUs held at their pulse levels in ``MM 10`` blocks between reads; read ``k`` carries ``cycle`` = k and ``t_s``.
 
-- ``cycles`` (WP9.4): the ``sequence`` (``erase_program``, ``program_erase``, ``program``, ``erase``) repeated
-  ``cycles`` times, a read after every operation. ``cycle_reads`` (WP9.5, endurance) chooses where the reads go:
-  ``every`` (default: every cycle, ``cycles`` at most ``MAX_CYCLES``), ``log`` (checkpoints at log-spaced cumulative
-  cycle counts ``round(10^(k/reads_per_decade))`` below ``cycles``, then ``cycles``) or ``list`` (the cumulative
-  counts ``read_cycles``, then ``cycles`` when later). At a checkpoint ``c`` the sequence runs once with its reads (that
-  is cycle ``c``); the ``c - c_prev - 1`` cycles before it run as **bipolar cycling bursts** of the HV-SPGU (one
-  period = the sequence's first operation's pulse, then the other operation's pulse half a ``cycle_period`` later;
-  bursts of at most ``MAX_COUNT`` periods each, so ``cycles`` reaches ``MAX_STRESS_CYCLES``). Endurance needs a
-  two-operation sequence.
-- ``grid`` (switching kinetics): ``amplitudes`` (V) x ``widths`` (s) of the sequence's second operation (the grid
-  operation, e.g. ``program`` for ``erase_program``) after a reset by its first operation at the role's settings.
-  ``grid_mode`` ``reset`` (default): per point (amplitude-major, both lists in the given order) reset, optional reset
-  read (``reset_read``, default true), one grid pulse, read; ``ispp`` (incremental step pulse programming): per width
-  one reset (and reset read), then the amplitudes in order (strictly increasing magnitude) cumulatively, a read after
-  each. The grid points are stored with the program (``GridPoint``: ``cycle`` = the point's index from 1, level,
-  width); the reads of a point carry its index as ``cycle``.
-- ``retention``: each operation of the sequence writes its state once; reads follow at ``read_times`` after the write
-  (``first_read`` x 10^(k/reads_per_decade) below ``retention_time``, then ``retention_time``; on the 10 ms grid),
-  the read SMUs holding their pulse levels in instrument-timed ``MM 10`` hold blocks between reads
-  (``blocks.hold_bias``: the simulator ages the device in virtual time exactly as long as the hardware would). Read
-  ``k`` of a state carries ``cycle`` = k and ``t_s`` = its time after the write (the cumulative hold time; the reads
-  interrupt that clock).
-
-``precycles`` (any schedule, default 0): bipolar cycling bursts before the first read (wake-up of a pristine film).
-At most ``MAX_READS`` reads per plan.
-
-**Switching reads** (WP10.6: the WGFMU PUND read of ``fecap.endurance_pund``, ``catalog/kinds/pulse_wgfmu.py``): a
-read that switches the film itself (a preset pulse, then P, U, N, D: one full bipolar cycle) is its cycle. Schedule
-``cycles`` then runs no operation of its own: every cycle is one read (``cycle_reads`` ``every``), or at each
-checkpoint ``c`` the ``c - c_prev - 1`` cycles before it run as cycling bursts (the sequence's first operation, then
-the opposite one) and the read is cycle ``c`` (``log``/``list``; any sequence). The reads carry phase ``read``.
-There is no separate reference read (``initial_read`` false: the first read reads the pristine film and is cycle 1),
-and schedules ``grid`` and ``retention`` are refused (a switching read would erase the state they read).
+``precycles``: cycling bursts before the first read. At most ``MAX_READS`` reads per plan. A *switching read* (the
+WGFMU PUND read) is itself a full bipolar cycle: schedule ``cycles`` only, every read is a cycle, no reference read.
 """
 
 from __future__ import annotations
@@ -52,37 +28,13 @@ from typing import Any, Final, Literal, Protocol
 from pydantic import Field
 
 from b1500_test_agent.catalog.blocks import Monitor, hold_chunks
-from b1500_test_agent.catalog.kinds.pulse_sources import (
-    MAX_COUNT,
-    WAIT_SEGMENT_S,
-    OpName,
-    OpRequest,
-    other_op,
-    setting_op,
-)
+from b1500_test_agent.catalog.kinds.pulse_sources import MAX_COUNT, OpName, OpRequest, other_op, setting_op
+from b1500_test_agent.catalog.kinds.spgu_train import WAIT_SEGMENT_S
 from b1500_test_agent.catalog.kinds.stress_measure import log_times
-from b1500_test_agent.catalog.schema import CompileError
+from b1500_test_agent.catalog.schema import CompileError, choice, finite_number, integer, param_value
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.recipe import RoleSpec
-
-__all__ = [
-    "CYCLE_READS",
-    "GRID_MODES",
-    "MAX_CYCLES",
-    "MAX_READS",
-    "MAX_STRESS_CYCLES",
-    "SCHEDULES",
-    "SEQUENCES",
-    "GridPoint",
-    "ReadStep",
-    "Schedule",
-    "build_steps",
-    "burst_counts",
-    "cycling_key",
-    "log_cycles",
-    "parse_schedule",
-]
 
 SCHEDULES: Final = ("cycles", "grid", "retention")
 CYCLE_READS: Final = ("every", "log", "list")
@@ -130,44 +82,18 @@ RETENTION_PHASE: Final = "retention"
 # -- parameter helpers -----------------------------------------------------------------------------------------------
 
 
-def _value(params: Mapping[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _integer(value: object, what: str, low: int, high: int) -> int:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise CompileError(f"{what} must be an integer {low} to {high}, got {value!r}")
-    return value
-
-
 def param_choice(params: Mapping[str, Quantity], name: str, choices: Sequence[str], default: str) -> str:
-    """The resolved parameter ``name``, one of ``choices`` (``default`` when the plan has none).
-
-    Raises:
-        CompileError: If the value is not one of ``choices``.
-    """
-    value = _value(params, name, default)
-    if value not in choices:
-        raise CompileError(f"{name} must be one of {list(choices)}, got {value!r}")
-    return str(value)
+    """The parameter ``name`` (``default`` when the plan has none), one of ``choices``."""
+    return choice(param_value(params, name, default), choices, name)
 
 
 def _numbers(params: Mapping[str, Quantity], name: str) -> list[float]:
-    raw = _value(params, name)
+    raw = param_value(params, name)
     if not isinstance(raw, list) or not raw:
         raise CompileError(f"parameter {name} (a non-empty list) is required by this schedule")
     if len(raw) > MAX_LIST:
         raise CompileError(f"{name} lists {len(raw)} values; at most {MAX_LIST}")
-    return [_number(v, f"{name}[{i}]") for i, v in enumerate(raw)]
+    return [finite_number(v, f"{name}[{i}]") for i, v in enumerate(raw)]
 
 
 def log_cycles(total: int, per_decade: int) -> list[int]:
@@ -290,18 +216,18 @@ def _sequence(params: Mapping[str, Quantity]) -> list[OpName]:
 
 
 def _cycle_period(params: Mapping[str, Quantity], why: str) -> float:
-    value = _value(params, CYCLE_PERIOD_PARAM)
+    value = param_value(params, CYCLE_PERIOD_PARAM)
     if value is None:
         raise CompileError(f"parameter {CYCLE_PERIOD_PARAM} (s, the period of one bipolar cycle) is required for "
                            f"{why}")
-    period = _number(value, CYCLE_PERIOD_PARAM)
+    period = finite_number(value, CYCLE_PERIOD_PARAM)
     if period <= 0:
         raise CompileError(f"{CYCLE_PERIOD_PARAM} must be positive, got {period:g}")
     return period
 
 
 def _per_decade(params: Mapping[str, Quantity]) -> int:
-    return _integer(_value(params, READS_PER_DECADE_PARAM, 3), READS_PER_DECADE_PARAM, 1, MAX_READS_PER_DECADE)
+    return integer(param_value(params, READS_PER_DECADE_PARAM, 3), READS_PER_DECADE_PARAM, 1, MAX_READS_PER_DECADE)
 
 
 CYCLING_SOURCES: Final = frozenset({"spgu", "wgfmu"})
@@ -320,7 +246,7 @@ def parse_schedule(params: dict[str, Quantity], *, source: str, switching_read: 
     """
     kind = param_choice(params, SCHEDULE_PARAM, SCHEDULES, "cycles")
     sequence = _sequence(params)
-    initial = _value(params, INITIAL_READ_PARAM, not switching_read)
+    initial = param_value(params, INITIAL_READ_PARAM, not switching_read)
     if not isinstance(initial, bool):
         raise CompileError(f"{INITIAL_READ_PARAM} must be a bool, got {initial!r}")
     if switching_read and kind != "cycles":
@@ -329,10 +255,10 @@ def parse_schedule(params: dict[str, Quantity], *, source: str, switching_read: 
     if switching_read and initial:
         raise CompileError(f"a switching read is itself a program/erase cycle: there is no separate reference read "
                            f"({INITIAL_READ_PARAM} must be false; the first read reads the pristine film)")
-    precycles = _integer(_value(params, PRECYCLES_PARAM, 0), PRECYCLES_PARAM, 0, MAX_STRESS_CYCLES)
+    precycles = integer(param_value(params, PRECYCLES_PARAM, 0), PRECYCLES_PARAM, 0, MAX_STRESS_CYCLES)
     out = Schedule(kind=kind, sequence=sequence, precycles=precycles, initial_read=initial,  # type: ignore[arg-type]
                    switching_read=switching_read)
-    cycles = _value(params, CYCLES_PARAM, 1)
+    cycles = param_value(params, CYCLES_PARAM, 1)
     if kind != "cycles" and cycles not in (1, 1.0):
         raise CompileError(f"{CYCLES_PARAM} applies to schedule cycles only (schedule {kind} got {cycles!r})")
     if kind == "cycles":
@@ -358,9 +284,9 @@ def parse_schedule(params: dict[str, Quantity], *, source: str, switching_read: 
 def _cycles(out: Schedule, params: dict[str, Quantity], cycles: object) -> None:
     out.cycle_reads = param_choice(params, CYCLE_READS_PARAM, CYCLE_READS, "every")  # type: ignore[assignment]
     if out.cycle_reads == "every":
-        out.cycles = _integer(cycles, CYCLES_PARAM, 1, MAX_CYCLES)
+        out.cycles = integer(cycles, CYCLES_PARAM, 1, MAX_CYCLES)
         return
-    out.cycles = _integer(cycles, CYCLES_PARAM, 1, MAX_STRESS_CYCLES)
+    out.cycles = integer(cycles, CYCLES_PARAM, 1, MAX_STRESS_CYCLES)
     if len(out.sequence) != 2 and not out.switching_read:
         raise CompileError(f"{CYCLE_READS_PARAM} {out.cycle_reads} (endurance) cycles program and erase: it needs a "
                            f"two-operation sequence (erase_program or program_erase), got {'_'.join(out.sequence)}")
@@ -368,7 +294,7 @@ def _cycles(out: Schedule, params: dict[str, Quantity], cycles: object) -> None:
         out.checkpoints = log_cycles(out.cycles, _per_decade(params))
         return
     listed = _numbers(params, READ_CYCLES_PARAM)
-    counts = [_integer(v, f"{READ_CYCLES_PARAM}[{i}]", 1, out.cycles) for i, v in enumerate(listed)]
+    counts = [integer(v, f"{READ_CYCLES_PARAM}[{i}]", 1, out.cycles) for i, v in enumerate(listed)]
     if any(b <= a for a, b in pairwise(counts)):
         raise CompileError(f"{READ_CYCLES_PARAM} must increase strictly, got {listed}")
     out.checkpoints = counts if counts[-1] == out.cycles else [*counts, out.cycles]
@@ -387,7 +313,7 @@ def _grid(out: Schedule, params: dict[str, Quantity]) -> None:
     if len(amplitudes) * len(widths) > MAX_GRID_POINTS:
         raise CompileError(f"{len(amplitudes)} amplitudes x {len(widths)} widths exceed {MAX_GRID_POINTS} grid points")
     out.grid_mode = param_choice(params, GRID_MODE_PARAM, GRID_MODES, "reset")  # type: ignore[assignment]
-    reset_read = _value(params, RESET_READ_PARAM, True)
+    reset_read = param_value(params, RESET_READ_PARAM, True)
     if not isinstance(reset_read, bool):
         raise CompileError(f"{RESET_READ_PARAM} must be a bool, got {reset_read!r}")
     out.reset_read = reset_read
@@ -402,15 +328,15 @@ def _grid(out: Schedule, params: dict[str, Quantity]) -> None:
 
 
 def _retention(out: Schedule, params: dict[str, Quantity]) -> None:
-    settle = _number(_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
+    settle = finite_number(param_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
     if settle != 0:
         raise CompileError(f"schedule retention times its reads from the write ({FIRST_READ_PARAM}); {SETTLE_PARAM} "
                            f"must be 0, got {settle:g}")
-    raw = _value(params, RETENTION_TIME_PARAM)
+    raw = param_value(params, RETENTION_TIME_PARAM)
     if raw is None:
         raise CompileError(f"parameter {RETENTION_TIME_PARAM} (s, the last read after each write) is required")
-    total = _number(raw, RETENTION_TIME_PARAM)
-    first = _number(_value(params, FIRST_READ_PARAM, 1.0), FIRST_READ_PARAM)
+    total = finite_number(raw, RETENTION_TIME_PARAM)
+    first = finite_number(param_value(params, FIRST_READ_PARAM, 1.0), FIRST_READ_PARAM)
     if first < MIN_READ_S or total < first:
         raise CompileError(f"{FIRST_READ_PARAM} must be at least {MIN_READ_S:g} s and at most {RETENTION_TIME_PARAM} "
                            f"({total:g} s), got {first:g}")

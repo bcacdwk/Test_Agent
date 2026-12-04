@@ -1,16 +1,6 @@
-"""Recipe validation of the composite kind ``stress_measure`` on the simulator (WP7.6; blueprint v2 10.3 row 7.6,
-per-recipe AC: tier, run, default analysis vs the 4.2 fidelity target). These tests set ``status: sim_validated`` of
-``reliability.bti_sms``, ``igzo.bias_stress``, ``reliability.hci`` and ``reliability.silc``.
-
-- BTI (scenario ``nmos_bti``): the power law dVth = A t^n of the model recovers n +-0.02 and A +-10 % (4.2), the
-  recovered fraction follows the log-recovery law; the 30-minute card plan runs asynchronously (S14 shape).
-- IGZO (scenario ``igzo_transient``): PBS and NBS give the stretched-exponential tau +-15 %, beta +-0.1 and dV_inf.
-- HCI (``nmos_bti``): dId/Id0 = b t^m recovers m +-0.03 (4.2) and b within 10 %.
-- SILC (``nmos_bti`` gate oxide): the SILC ratio and exponent of the dielectric's damage law, Ig0 and q_inj; a gate
-  breakdown under the stress stops the run (compliance) with the reads before it analysed.
-- Cancel at every checkpoint (AC): outcome ``cancelled``, outputs zero (cleanup verified), the partial rows up to that
-  checkpoint and no trigger after it; a 4 h BTI runs asynchronously in < 2 s (``timing: instant``, blueprint v2 4.1).
-"""
+"""The composite kind ``stress_measure``: BTI power law (n +-0.02, A +-10 %) and recovery, IGZO PBS/NBS
+stretched-exponential, HCI (m +-0.03), SILC with a gate breakdown stopping the run, cancel at every checkpoint with
+the outputs zero and the partial rows kept, and a 4 h BTI asynchronous in seconds."""
 
 from __future__ import annotations
 
@@ -236,7 +226,7 @@ def test_a_gate_breakdown_under_silc_stress_stops_the_run(recipe_id: str, world:
     service.close()
 
 
-# -- cancel at every checkpoint (AC) ---------------------------------------------------------------------------------
+# -- cancel at every checkpoint --------------------------------------------------------------------------------------
 
 
 def _small_plan(world: World, recipe_id: str = "reliability.bti_sms") -> tuple[Any, StressProgram]:
@@ -244,7 +234,7 @@ def _small_plan(world: World, recipe_id: str = "reliability.bti_sms") -> tuple[A
     service = world.service(adapter="mcp")
     validation = service.validate_plan(**{**BTI, "recipe_id": recipe_id}, params=SMALL)
     assert validation.ok and validation.plan_id is not None, validation.message
-    plan = world.executor().load_plan(validation.plan_id)
+    plan = world.stored_plan(validation.plan_id)
     return validation, StressProgram.model_validate(plan.program)
 
 
@@ -262,7 +252,7 @@ def test_the_small_plan_has_eleven_checkpoints(world: World) -> None:
 @pytest.mark.parametrize("recipe_id", ["reliability.bti_sms"])
 def test_cancel_at_every_checkpoint_zeroes_the_outputs_and_keeps_the_partial_rows(
         recipe_id: str, world: World, monkeypatch: pytest.MonkeyPatch, k: int) -> None:
-    """AC: an abort request seen at checkpoint k cancels there: outcome cancelled, verified cleanup, outputs zero,
+    """An abort request seen at checkpoint k cancels there: outcome cancelled, verified cleanup, outputs zero,
     the rows of the first k checkpoints in partial.csv, no trigger after the cancelling checkpoint."""
     validation, program = _small_plan(world, recipe_id)
     rows_per_op = [program.read.staircase.steps if op.kind == "read" else 1  # type: ignore[union-attr]
@@ -306,8 +296,7 @@ def test_an_async_bti_cancels_at_a_hold_block(recipe_id: str, world: World, monk
 @pytest.mark.wall_clock
 @pytest.mark.parametrize("recipe_id", ["reliability.bti_sms"])
 def test_a_four_hour_bti_runs_asynchronously_in_seconds(recipe_id: str, world: World) -> None:
-    """Blueprint v2 4.1: a 4 h BTI (2 V, 3 reads per decade, 576 hold blocks) runs in < 2 s of wall time (timing
-    instant)."""
+    """A 4 h BTI (2 V, 3 reads per decade, 576 hold blocks) runs in < 2 s of wall time (timing instant)."""
     world.use_scenario("nmos_bti")
     service = world.service(adapter="mcp")
     validation = service.validate_plan(**{**BTI, "recipe_id": recipe_id},

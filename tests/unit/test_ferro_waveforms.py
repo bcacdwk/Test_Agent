@@ -1,6 +1,6 @@
 """WGFMU builders ``pund`` and ``program_read`` and the pattern pieces of the WGFMU ``pulse_read`` path
-(``catalog/ferro_waveforms.py``; WP10.6; blueprint v2 2.7.1): vector counts and levels, the 10 ns grid, event layout
-(points, interval, averaging, offsets), pulse trains, determinism and the refusals."""
+(``catalog/ferro_waveforms.py``): vector counts and levels, the 10 ns grid, event layout (points, interval, averaging,
+offsets), pulse trains, determinism and the refusals."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_pund_without_preset_and_with_a_flat_top() -> None:
     built = fw.pund(TOP, [BOTTOM], timing)
     assert built.program.patterns["top"].vectors[0] == (pytest.approx(1e-5), 3.0)
     assert [e.points for e in built.program.events] == [250] * 4
-    assert built.pulses[201][1].count == 2 and fw.pund_seconds(timing) == pytest.approx(4 * 3.5e-5)
+    assert built.pulses[201][1].count == 2
 
 
 @pytest.mark.parametrize(("change", "message"), [

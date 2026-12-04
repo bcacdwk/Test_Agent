@@ -1,65 +1,27 @@
-"""The WGFMU path of kind ``pulse_read`` (blueprint v2 2.7 "route -> pulse source (SPGU / SMU pulse / WGFMU) -> route
-back -> read (SMU spot/staircase or WGFMU)"; 3.4 row ``fecap.endurance_pund``; WP10.6), and the recipe inputs of
-the WGFMU builders ``pund`` and ``program_read`` (``catalog/ferro_waveforms.py``; kind ``wgfmu_waveform``).
-``PulseReadKind`` hands every recipe with ``wgfmu`` roles to this module; the schedules (``pulse_schedules.py``),
-the operations (``pulse_sources.WgfmuSourceKind``), the table contract and the analyses are the kind's.
+"""The WGFMU path of kind ``pulse_read`` and the recipe inputs of the builders ``pund``/``program_read``
+(``ferro_waveforms.py``). Schedules (``pulse_schedules.py``), operations (``pulse_sources.WgfmuSourceKind``), table and
+analyses are the kind's.
 
-**Roles** (a WGFMU role reaches its terminal only through its RSU, ``RSU<ch>.OUT``):
+Roles (WGFMU ones through their RSU): the *pulse role*, the one ``wgfmu`` role giving ``program``/``erase`` (with
+``width``, ``erase_width``, ``base``, ``lead``, ``trail``; a PUND read also ``amplitude``); every other ``wgfmu`` role
+gives ``v`` (read level), ``pulse_bias`` (level during operations, bursts and holds) and ``range``, and measures
+``[I]``, ``[V]`` or nothing; exactly one with ``start``/``stop``/``points`` is the swept role of a staircase read;
+``bias_v``/``ground`` SMU roles hold a bias (WG Ex. 10) and measure nothing. Reads (``read_kind`` ``wgfmu``;
+``wgfmu_read``): ``sweep`` (one row per step) or ``pund`` (one row per sample, ``event`` P/U/N/D; schedule ``cycles``
+only, no reference read). Each schedule step (read, operation, burst, hold) is one WGFMU execution of a
+``build_catalog`` entry.
 
-- the *pulse role*: the one ``wgfmu`` role whose settings give an operation level (``program`` and/or ``erase``; with
-  ``width``, ``erase_width``, ``base``, ``lead``, ``trail``: ``pulse_sources``); for a PUND read also ``amplitude``
-  (V, the PUND level);
-- every other ``wgfmu`` role: ``v`` (V, its level during a staircase read, default 0), ``pulse_bias`` (V, its level
-  during the operations, cycling bursts and holds, default 0), ``range`` (current range when it measures, default
-  ``1ma``); a role measures ``[I]``, ``[V]`` or nothing (no compliance: a reading at full scale is status ``V``);
-- exactly one WGFMU role with ``start``/``stop``/``points`` is the *swept role* of a staircase read (often the pulse
-  role itself: the FeFET gate);
-- ``bias_v`` (SMU, ``v``, ``icomp``) and ``ground`` (the GNDU, or an SMU at 0 V with ``icomp``): held through the run
-  (WG Ex. 10); they do not measure (the WGFMU reads).
-
-**Reads** (``read_kind`` must be ``wgfmu``: an SMU read through the RSU's SMU input is not a route these kinds set;
-SMU reads belong to the HV-SPGU and SMU pulse sources), ``wgfmu_read``:
-
-- ``sweep`` (default): the swept role steps through its levels (``read_edge`` between levels, ``read_width`` flat,
-  ``read_settle`` left out of each step's average: ``ferro_waveforms.read_vectors``), every other channel at its
-  ``v``; one row per step. Every schedule (``cycles``, ``grid``, ``retention``) applies.
-- ``pund``: a PUND sequence on the pulse role (``amplitude``, parameters ``rise``, ``plateau``, ``delay``, ``interval``,
-  ``preset``; ``ferro_waveforms.pund``) with every other channel at 0 V; one row per sample (``event`` P/U/N/D,
-  ``t_s`` = the sample's time in its read). It switches the film itself: a *switching read*
-  (``pulse_schedules``): schedule ``cycles`` only, the reads are the cycles, no separate reference read.
-
-**Program** (pure): every step of the schedule (``ReadStep``: read, pulse operation, cycling burst, hold) is ONE
-WGFMU execution of one sequence entry per channel, all channels aligned (same duration); the first execution starts
-with a ``lead`` entry (0 V to the rest levels) and the last ends with a ``tail`` entry when a rest level is not 0.
-The *catalog* (``SourcePlan.waveform``: what R-WG-02 checks and the guard admits as a whole before the first
-execution) holds each distinct entry once in this order: ``lead``, the operations (by key; a burst's count is its
-sequence count), ``read``, the holds (``h<n>``, one per distinct length), ``tail``; an execution is the catalog
-restricted to its entries (``execution``), and ``SourcePlan.runs`` counts the executions that output each catalog
-pattern (``catalog_runs``), so R-WG-02 checks the values stored over the whole run against the policy. Every pattern
-starts and ends at its channel's rest level (the pulse role's ``base``, else ``pulse_bias``), which the WGFMU keeps
-between executions. Envelope: per WGFMU channel its
-largest |level|, the pulse role's pulse envelope (operations, bursts and PUND pulses), ``WaveformLimits`` of the
-catalog; RSU routes in phases ``waveform`` and ``rest``.
-
-**Run** (``acquire``): ``program.json``; ``with tx.wgfmu_phase(flex_io=<SMU roles>) as wg:`` the whole catalog
-guard-checked (``check_program``), the SMU roles switched on and set (``CN``, ``ERRX?``, ``LOP?`` on hardware, levels),
-then per step ``wg.load`` + ``wg.run`` (status polls at most 1 s apart with abort checks; a checkpoint every
-``WGFMU_CHECKPOINT_S`` of sequencer time), the measured values archived (``raw/wgfmu-<ch>-<n>.npz``), a checkpoint
-after each step (a read's rows with it) and after each ``settle`` segment (host waits after a pulse operation). A
-read with a saturated value (status ``V``) stops the run (``kind_result.stop_reason``); the phase exit always runs
-the WGFMU safe state (abort, initialize: 0 V, disconnect; close; FLEX relocked). Long plans run asynchronously
-(R-RUN-02) and ``safe_shutdown`` cancels within one status poll.
-
-**Table** (the ``pulse_read`` contract): ``step``, ``t_s`` (retention: the time after the write; PUND: the time in
-the read), ``cycle``, ``phase``, ``event`` (PUND), per WGFMU role ``<role>_V`` (the programmed level: the read level
-of the row, or the PUND level at the sample's time) and, when it measures, ``<role>_<I|V>`` + ``_status``; per SMU
-role ``<role>_V``.
+Acquire: ``program.json``; inside ``tx.wgfmu_phase``: the whole catalog guard-checked, the SMU bias (``wc.smu_bias_on``:
+``CN``, ``ERRX?`` gate, ``LOP?`` positive control on hardware, guarded levels, ``ERRX?`` gate), then per step
+``wg.load`` + ``wg.run`` (status polls at most 1 s apart with abort checks, checkpoints every ``CHECKPOINT_S``), the
+values archived, a checkpoint per step (a read's rows with it) and per ``settle`` segment. A saturated read (status
+``V``) stops the run; the phase exit runs the WGFMU safe state. Table: ``step``, ``t_s`` (retention, PUND), ``cycle``,
+``phase``, ``event`` (PUND), per WGFMU role ``<role>_V`` and its reading + ``_status``, per SMU role ``<role>_V``.
 """
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -69,10 +31,10 @@ from pydantic import Field, ValidationError
 
 from b1500_test_agent.catalog import ferro_waveforms as fw
 from b1500_test_agent.catalog import waveforms as wf
-from b1500_test_agent.catalog.blocks import STOP_STATUSES, drain_or_raise, set_levels
+from b1500_test_agent.catalog.blocks import STOP_STATUSES, wait
 from b1500_test_agent.catalog.fast_bti import SenseTiming
-from b1500_test_agent.catalog.kinds._smu_common import BiasOutput, bias_command
-from b1500_test_agent.catalog.kinds._wgfmu_common import integer, param_value, rest_routes, setting
+from b1500_test_agent.catalog.kinds import _wgfmu_common as wc
+from b1500_test_agent.catalog.kinds._smu_common import BiasOutput, drain_or_raise
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     MAX_STRESS_CYCLES,
     SEQUENCES,
@@ -84,18 +46,24 @@ from b1500_test_agent.catalog.kinds.pulse_schedules import (
     settle_wait_segments,
 )
 from b1500_test_agent.catalog.kinds.pulse_sources import (
-    WGFMU_CHECKPOINT_S,
     WGFMU_EDGE_S,
-    WGFMU_RUN_OVERHEAD_S,
     OpName,
     SourceRequest,
     WgfmuOp,
     WgfmuSourceKind,
     setting_op,
 )
-from b1500_test_agent.catalog.kinds.wgfmu_waveform import _wg_role
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number
-from b1500_test_agent.driver import flex
+from b1500_test_agent.catalog.kinds.wgfmu_waveform import wg_role
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    integer,
+    param_value,
+    setting_value,
+)
 from b1500_test_agent.driver.modules import WGFMU_SPEC
 from b1500_test_agent.driver.wgfmu import WgfmuTrace, warning_facts
 from b1500_test_agent.models.analysis import Quantity
@@ -110,8 +78,6 @@ from b1500_test_agent.models.plan import (
     WaveformLimits,
 )
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
-from b1500_test_agent.models.routing import Route
-from b1500_test_agent.models.run import ProgramEntry, RunProgram
 from b1500_test_agent.models.sources import (
     SOURCE_PLAN_KEY,
     Pattern,
@@ -121,18 +87,11 @@ from b1500_test_agent.models.sources import (
     pulse_envelope,
 )
 from b1500_test_agent.models.station import StationProfile
-from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING, wgfmu_status_letter
 from b1500_test_agent.transport.wgfmu.api import CURRENT_RANGE_A, VOLTAGE_RANGE_V
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
 
-PATH_KEY: Final = "path"
-PATH: Final = "wgfmu"
-"""``plan.program["path"]`` of a WGFMU ``pulse_read`` plan (the FLEX path stores no such key)."""
-
-WGFMU_FUNCTION: Final = "wgfmu"
-SMU_FUNCTIONS: Final = frozenset({"bias_v", "ground"})
 OP_SETTINGS: Final = ("program", "erase")
 SWEEP_SETTINGS: Final = ("start", "stop", "points")
 LEVEL_SETTING, PULSE_BIAS_SETTING, AMPLITUDE_SETTING = "v", "pulse_bias", "amplitude"
@@ -144,16 +103,6 @@ READ_TIMING: Final = {"read_edge": 1e-7, "read_width": 1e-6, "read_settle": 5e-7
 PUND_DEFAULTS: Final[dict[str, Any]] = {"rise": 1e-5, "plateau": 0.0, "delay": 1e-5, "interval": 1e-7, "preset": True}
 """PUND read parameters and their defaults (``ferro_waveforms.PundTiming``)."""
 
-SETUP_OVERHEAD_S: Final = 0.5
-"""Estimated time of the library session (open, initialize) and the SMU setup."""
-READBACK_S_PER_VALUE: Final = 2e-6
-"""Estimated readback time per stored value (same fact as ``kinds/wgfmu_waveform.py`` ``READBACK_S_PER_VALUE``)."""
-OVERRANGE_FRACTION: Final = 1.0 - 1e-9
-"""A WGFMU reading at this fraction of its range's full scale or beyond is saturated (status ``V``). A real WGFMU's
-reading of a point whose averaging window holds an over-range sample, and so whether this threshold holds, is
-TODO(verify)[L8.A12] (``wgfmu_overrange``; the simulator reads such a point at full scale)."""
-SATURATED: Final = wgfmu_status_letter(range_overflow=True, error=False)
-NORMAL: Final = wgfmu_status_letter(range_overflow=False, error=False)
 LEAD, READ, TAIL = "lead", "read", "tail"
 
 
@@ -180,7 +129,7 @@ def sense_timing(params: Mapping[str, Quantity]) -> SenseTiming:
 
 def pund_timing(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw.PundTiming:
     """The PUND sequence of the forcing role ``name`` (its ``amplitude``) and the PUND parameters."""
-    amplitude = setting(spec, params, AMPLITUDE_SETTING)
+    amplitude = setting_value(spec, AMPLITUDE_SETTING, params)
     if amplitude is None:
         raise CompileError(f"role {name}: a PUND needs setting {AMPLITUDE_SETTING} (V, the pulse level)")
     preset = param_value(params, "preset", PUND_DEFAULTS["preset"])
@@ -197,21 +146,19 @@ def pund_timing(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw
 
 
 def _sweep(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> list[float]:
-    start = finite_number(setting(spec, params, "start"), f"{name}.start")
-    stop = finite_number(setting(spec, params, "stop"), f"{name}.stop")
-    points = integer(setting(spec, params, "points"), f"{name}.points")
-    if points < 1:
-        raise CompileError(f"{name}.points must be >= 1, got {points}")
+    start = finite_number(setting_value(spec, "start", params), f"{name}.start")
+    stop = finite_number(setting_value(spec, "stop", params), f"{name}.stop")
+    points = integer(setting_value(spec, "points", params), f"{name}.points", 1)
     if points == 1:
         return [start]
     return [round(start + (stop - start) * i / (points - 1), 12) for i in range(points)]
 
 
 def _shape(name: str, spec: RoleSpec, params: Mapping[str, Quantity]) -> fw.PulseShape:
-    lead = finite_number(setting(spec, params, "lead", WGFMU_EDGE_S), f"{name}.lead")
-    trail = finite_number(setting(spec, params, "trail", lead), f"{name}.trail")
+    lead = finite_number(setting_value(spec, "lead", params, WGFMU_EDGE_S), f"{name}.lead")
+    trail = finite_number(setting_value(spec, "trail", params, lead), f"{name}.trail")
     try:
-        return fw.PulseShape(base=finite_number(setting(spec, params, "base", 0.0), f"{name}.base"), lead=lead,
+        return fw.PulseShape(base=finite_number(setting_value(spec, "base", params, 0.0), f"{name}.base"), lead=lead,
                              trail=trail)
     except ValidationError as exc:
         raise CompileError(f"role {name}: {exc.errors()[0]['msg']}") from None
@@ -229,9 +176,7 @@ def build_waveform(builder: str, roles: Mapping[str, tuple[wf.WgRole, RoleSpec]]
         return fw.pund(role, [r for name, (r, _) in roles.items() if name != force], pund_timing(force, spec, params))
     gate = _one(roles, OP_SETTINGS, "the program/erase pulses")
     role, spec = roles[gate]
-    sequence = param_value(params, "sequence", "erase_program")
-    if sequence not in SEQUENCES:
-        raise CompileError(f"sequence must be one of {list(SEQUENCES)}, got {sequence!r}")
+    sequence = choice(param_value(params, "sequence", "erase_program"), list(SEQUENCES), "sequence")
     ops = []
     for name in SEQUENCES[sequence]:
         req = setting_op(gate, spec, dict(params), name)
@@ -242,8 +187,9 @@ def build_waveform(builder: str, roles: Mapping[str, tuple[wf.WgRole, RoleSpec]]
     initial = param_value(params, "initial_read", True)
     if not isinstance(initial, bool):
         raise CompileError(f"initial_read must be a bool, got {initial!r}")
-    others = [fw.ReadChannel(role=r, read_level=finite_number(setting(s, params, LEVEL_SETTING, 0.0), f"{n}.v"),
-                             pulse_level=finite_number(setting(s, params, PULSE_BIAS_SETTING, 0.0), f"{n}.pulse_bias"))
+    others = [fw.ReadChannel(role=r, read_level=finite_number(setting_value(s, LEVEL_SETTING, params, 0.0), f"{n}.v"),
+                             pulse_level=finite_number(setting_value(s, PULSE_BIAS_SETTING, params, 0.0),
+                                                       f"{n}.pulse_bias"))
               for n, (r, s) in roles.items() if n != gate]
     return fw.program_read(role, others, sweep=_sweep(gate, spec, params), ops=ops, shape=_shape(gate, spec, params),
                            period=finite_number(period, "period"),
@@ -280,7 +226,7 @@ class WgfmuPulseReadProgram(StrictModel):
     the schedule fields are those of the FLEX program (``pulse_schedules.ScheduledProgram``), so the ``nvm.py``
     analyses read both alike."""
 
-    path: Literal["wgfmu"] = PATH
+    path: Literal["wgfmu"] = wc.PATH
     source: Literal["wgfmu"] = "wgfmu"
     pulse_role: str
     pulse_channel: Channel
@@ -303,7 +249,7 @@ class WgfmuPulseReadProgram(StrictModel):
     settle_s: float = Field(default=0.0, ge=0)
     biases: list[BiasOutput] = Field(default_factory=list)
     entries: list[str] = Field(min_length=2)
-    """Catalog entry keys in catalog order (module docstring)."""
+    """Catalog entry keys in catalog order (``build_catalog``)."""
     columns: list[str] = Field(min_length=3)
     monitor: None = None
     """No ``MM 10`` monitor: WGFMU holds are one sequencer entry (one checkpoint unit) each."""
@@ -339,34 +285,17 @@ def hold_key(seconds: float) -> str:
     return f"h{wf.ticks(seconds)}"
 
 
-def is_wgfmu_plan(plan: PlanRecord) -> bool:
-    """Whether ``plan`` holds a WGFMU ``pulse_read`` program."""
-    return plan.program.get(PATH_KEY) == PATH
-
-
 def stored(plan: PlanRecord) -> tuple[WgfmuPulseReadProgram, WaveformProgram, SourcePlan]:
-    """The kind program, the catalog waveform program and the source plan of ``plan``.
-
-    Raises:
-        CompileError: If the plan holds no valid WGFMU ``pulse_read`` program.
-    """
-    data = {k: v for k, v in plan.program.items() if k != SOURCE_PLAN_KEY}
-    try:
-        program = WgfmuPulseReadProgram.model_validate(data)
-        sources = SourcePlan.model_validate(plan.program.get(SOURCE_PLAN_KEY) or {})
-    except ValidationError as exc:
-        raise CompileError(f"plan {plan.plan_id} has no valid WGFMU pulse_read program: {exc}") from None
-    if sources.waveform is None:
-        raise CompileError(f"plan {plan.plan_id} has no waveform program")
-    return program, sources.waveform, sources
+    """The kind program, the catalog waveform program and the source plan of ``plan``."""
+    return wc.stored_waveform(plan, WgfmuPulseReadProgram, "WGFMU pulse_read")
 
 
 # -- the catalog and the executions ----------------------------------------------------------------------------------
 
 
 def _patterns(program: WgfmuPulseReadProgram, channel: WgChannel) -> dict[str, Pattern]:
-    """The channel's pattern per catalog entry (module docstring); every pattern starts and ends at its rest level
-    (``lead``: from 0 V; ``tail``: to 0 V; a PUND read: at 0 V)."""
+    """The channel's pattern per catalog entry; every pattern starts and ends at its rest level (``lead``: from 0 V;
+    ``tail``: to 0 V; a PUND read: at 0 V)."""
     rest, name = channel.rest, channel.role.role
     is_pulse = name == program.pulse_role
     edge = fw.duration_ticks([(WGFMU_EDGE_S, 0.0)]) * wf.TICK_S
@@ -401,7 +330,11 @@ def _count(program: WgfmuPulseReadProgram, key: str) -> float:
 
 
 def build_catalog(program: WgfmuPulseReadProgram) -> WaveformProgram:
-    """The catalog program (module docstring).
+    """The catalog program (``SourcePlan.waveform``: what R-WG-02 checks and the guard admits as a whole before the
+    first execution): each distinct entry once, all channels aligned; the first execution starts with the ``lead``
+    entry (0 V to the rest levels), the last ends with the ``tail`` when a rest level is not 0. ``SourcePlan.runs``
+    counts the executions that output each pattern, so R-WG-02 checks the values stored over the whole run. Every
+    pattern starts and ends at its channel's rest level, which the WGFMU keeps between executions.
 
     Raises:
         CompileError: For unusable timing or levels.
@@ -467,51 +400,6 @@ def catalog_runs(program: WgfmuPulseReadProgram, steps: Sequence[ReadStep]) -> d
 # -- compile ---------------------------------------------------------------------------------------------------------
 
 
-def _wgfmu_roles(recipe: Recipe, params: Mapping[str, Quantity], binding: ChannelBinding
-                 ) -> tuple[dict[str, tuple[wf.WgRole, RoleSpec]], list[Route], bool]:
-    roles: dict[str, tuple[wf.WgRole, RoleSpec]] = {}
-    routes: list[Route] = []
-    wanted = 0
-    for name, spec in recipe.roles.items():
-        if spec.function != WGFMU_FUNCTION:
-            continue
-        bound = binding.roles.get(name)
-        if bound is None and spec.optional:
-            continue
-        wanted += 1
-        if bound is not None and bound.via is not None:
-            routes.append(bound.via)
-        if bound is None or bound.channel is None:
-            continue
-        roles[name] = (_wg_role(name, spec, params, bound.channel), spec)
-    return roles, routes, bool(wanted) and len(roles) == wanted
-
-
-def _smu_roles(recipe: Recipe, params: Mapping[str, Quantity], binding: ChannelBinding
-               ) -> tuple[list[BiasOutput], dict[int, ChannelEnvelope]]:
-    biases: list[BiasOutput] = []
-    envelopes: dict[int, ChannelEnvelope] = {}
-    for name, spec in recipe.roles.items():
-        if spec.function not in SMU_FUNCTIONS:
-            continue
-        if spec.measure:
-            raise CompileError(f"role {name}: an SMU role of a WGFMU pulse read holds a bias and measures nothing "
-                               "(the WGFMU reads)")
-        bound = binding.roles.get(name)
-        if bound is None or bound.channel is None:
-            continue  # GNDU (nothing sent) or unbound: R-PIN-01 decides
-        icomp = setting(spec, params, COMPLIANCE_SETTING)
-        if icomp is None:
-            raise CompileError(f"role {name}: an SMU {spec.function} role needs setting {COMPLIANCE_SETTING}")
-        comp = finite_number(icomp, f"{name}.{COMPLIANCE_SETTING}")
-        level = (finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v") if spec.function == "bias_v"
-                 else 0.0)
-        biases.append(BiasOutput(role=name, channel=bound.channel, level=level, comp=comp))
-        envelopes[bound.channel] = ChannelEnvelope(role=name, max_abs_v=abs(level), max_abs_i=abs(comp),
-                                                   function=spec.function, v_start=level, v_stop=level)
-    return biases, envelopes
-
-
 def _read_spec(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mapping[str, Quantity], kind: str,
                pulse_role: str) -> tuple[WgfmuRead, dict[str, list[float]]]:
     """The read and each role's read levels (sweep: the swept role's staircase, every other role's ``v``)."""
@@ -522,7 +410,7 @@ def _read_spec(roles: Mapping[str, tuple[wf.WgRole, RoleSpec]], params: Mapping[
     swept = _one(roles, SWEEP_SETTINGS, "the read staircase")
     sweep = _sweep(swept, roles[swept][1], params)
     levels = {name: sweep if name == swept else
-              [finite_number(setting(spec, params, LEVEL_SETTING, 0.0), f"{name}.v")] * len(sweep)
+              [finite_number(setting_value(spec, LEVEL_SETTING, params, 0.0), f"{name}.v")] * len(sweep)
               for name, (_, spec) in roles.items()}
     return WgfmuRead(kind="sweep", steps=len(sweep), timing=sense_timing(params)), levels
 
@@ -547,36 +435,33 @@ def _columns(program: WgfmuPulseReadProgram) -> list[str]:
 def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                  station: StationProfile) -> CompiledKindPlan:
     """The WGFMU ``pulse_read`` plan (module docstring)."""
-    other = sorted(f"{n} ({r.function})" for n, r in recipe.roles.items()
-                   if r.function != WGFMU_FUNCTION and r.function not in SMU_FUNCTIONS)
-    if other:
-        raise CompileError(f"{kind_id} with the WGFMU source cannot execute role(s) {', '.join(other)}; it supports "
-                           "wgfmu, bias_v and ground (reads are WGFMU reads)")
+    wc.check_functions(kind_id, recipe)
+    measuring = sorted(n for n, r in recipe.roles.items() if r.function in wc.SMU_FUNCTIONS and r.measure)
+    if measuring:
+        raise CompileError(f"role {measuring[0]}: an SMU role of a WGFMU pulse read holds a bias and measures nothing "
+                           "(the WGFMU reads)")
     read_kind = param_value(params, READ_KIND_PARAM, "wgfmu")
     if read_kind != "wgfmu":
         raise CompileError(f"{kind_id}: the WGFMU source reads with the WGFMU ({READ_KIND_PARAM} wgfmu), got "
                            f"{read_kind!r}: an SMU read through the RSU's SMU input is not a route this kind sets; SMU "
                            "reads go with an HV-SPGU (pgu) or SMU (pulse_v) pulse role")
-    roles, routes, complete = _wgfmu_roles(recipe, params, binding)
+    roles, routes, complete = wc.wgfmu_roles(recipe, params, binding, wg_role)
     if not complete:  # unbound or wiring unknown: R-PIN-01 blocks the plan
-        return CompiledKindPlan(envelope=CompiledEnvelope(channels={}, routes=frozenset(routes)),
-                                estimate=Estimate(points=0, duration_s=0.0))
+        return wc.unbound_plan(routes)
     pulse_role = _one(roles, OP_SETTINGS, "the program/erase pulses")
     role, spec = roles[pulse_role]
-    wgfmu_read = param_value(params, WGFMU_READ_PARAM, "sweep")
-    if wgfmu_read not in WGFMU_READS:
-        raise CompileError(f"{WGFMU_READ_PARAM} must be one of {list(WGFMU_READS)}, got {wgfmu_read!r}")
+    wgfmu_read = choice(param_value(params, WGFMU_READ_PARAM, "sweep"), WGFMU_READS, WGFMU_READ_PARAM)
     plan = parse_schedule(params, source="wgfmu", switching_read=wgfmu_read == "pund")
     compiled = WgfmuSourceKind().compile(SourceRequest(role=pulse_role, spec=spec, channel=role.channel,
                                                        params=params,
                                                        ops=tuple(plan.op_requests(pulse_role, spec, params))))
-    read, read_levels = _read_spec(roles, params, str(wgfmu_read), pulse_role)
-    base = finite_number(setting(spec, params, "base", 0.0), f"{pulse_role}.base")
+    read, read_levels = _read_spec(roles, params, wgfmu_read, pulse_role)
+    base = finite_number(setting_value(spec, "base", params, 0.0), f"{pulse_role}.base")
     channels = []
-    for name, (wg_role, own) in roles.items():
-        rest = base if name == pulse_role else finite_number(setting(own, params, PULSE_BIAS_SETTING, 0.0),
+    for name, (bound_role, own) in roles.items():
+        rest = base if name == pulse_role else finite_number(setting_value(own, PULSE_BIAS_SETTING, params, 0.0),
                                                        f"{name}.{PULSE_BIAS_SETTING}")
-        channels.append(WgChannel(role=wg_role, rest=rest, read=read_levels.get(name, [])))
+        channels.append(WgChannel(role=bound_role, rest=rest, read=read_levels.get(name, [])))
     if read.kind == "pund" and any(c.rest != 0.0 for c in channels):
         raise CompileError("a PUND read starts and ends at 0 V on every WGFMU channel (the bottom electrode is the "
                            "virtual ground of the current measurement): base and pulse_bias must be 0")
@@ -585,7 +470,7 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
     settle = finite_number(param_value(params, SETTLE_PARAM, 0.0), SETTLE_PARAM)
     if settle < 0:
         raise CompileError(f"{SETTLE_PARAM} must not be negative, got {settle:g}")
-    biases, smu_envelopes = _smu_roles(recipe, params, binding)
+    biases, smu_envelopes = wc.smu_bias_roles(recipe, params, binding)
     ops = {k: op for k, op in compiled.ops.items() if isinstance(op, WgfmuOp)}
     fields = {"pulse_role": pulse_role, "pulse_channel": role.channel, "channels": channels, "ops": ops,
               "sequence": plan.sequence, "cycles": plan.cycles, "initial_read": plan.initial_read,
@@ -610,17 +495,15 @@ def compile_plan(kind_id: str, recipe: Recipe, params: dict[str, Quantity], bind
         pulse = pulse_envelope(trains, source_ohm=None, short_circuit_a=WGFMU_SPEC.max_output_a) \
             if channel.role.role == pulse_role else None
         envelopes[ch] = ChannelEnvelope(role=channel.role.role, max_abs_v=max(abs(v) for v in catalog.levels(ch)),
-                                        max_abs_i=None, function=WGFMU_FUNCTION, pulse=pulse)
-        limits[ch] = WaveformLimits(max_vectors=max(1, wf.max_vectors(catalog, ch)), max_points=catalog.points(ch),
-                                    total_time_s=catalog.sequence_time_s(ch))
+                                        max_abs_i=None, function=wc.WGFMU_FUNCTION, pulse=pulse)
+        limits[ch] = wc.limits(catalog, ch)
     data: dict[str, Any] = program.model_dump(mode="json")
     data[SOURCE_PLAN_KEY] = SourcePlan(pulses={role.channel: trains}, waveform=catalog,
                                        runs=catalog_runs(program, steps)).model_dump(mode="json")
-    ordered = sorted(set(routes), key=Route.sort_key)
-    phases = {"waveform": ordered, "rest": rest_routes(ordered, station)} if ordered else {}
+    ordered, phases = wc.route_phases(routes, station)
     return CompiledKindPlan(envelope=CompiledEnvelope(channels=envelopes, routes=frozenset(ordered), waveform=limits),
-                            estimate=_estimate(program, catalog, steps), flex_preview=preview(program), program=data,
-                            routes_by_phase=phases)
+                            estimate=_estimate(program, catalog, steps), flex_preview=wc.bias_preview(program.biases),
+                            program=data, routes_by_phase=phases)
 
 
 def _execution_s(program: WgfmuPulseReadProgram, catalog: WaveformProgram, keys: Sequence[str]) -> float:
@@ -628,38 +511,26 @@ def _execution_s(program: WgfmuPulseReadProgram, catalog: WaveformProgram, keys:
 
 
 def _estimate(program: WgfmuPulseReadProgram, catalog: WaveformProgram, steps: Sequence[ReadStep]) -> Estimate:
-    per_read = sum(read_values(catalog, c.role.channel) for c in program.measuring) * READBACK_S_PER_VALUE
-    duration = SETUP_OVERHEAD_S
+    per_read = sum(read_values(catalog, c.role.channel) for c in program.measuring) * wc.READBACK_S_PER_VALUE
+    duration = wc.SETUP_OVERHEAD_S
     segment = 0.0
     for index, step in enumerate(steps):
         seconds = _execution_s(program, catalog, step_keys(program, steps, index))
         readback = per_read if step.action == "read" else 0.0
-        duration += seconds + WGFMU_RUN_OVERHEAD_S + readback
-        segment = max(segment, min(seconds, WGFMU_CHECKPOINT_S) + WGFMU_RUN_OVERHEAD_S + readback)
+        duration += seconds + wc.RUN_OVERHEAD_S + readback
+        segment = max(segment, min(seconds, wc.CHECKPOINT_S) + wc.RUN_OVERHEAD_S + readback)
         if step.action == "pulse":
             duration += program.settle_s
             segment = max(segment, *program.settle_segments(), 0.0)
     rows = sum(program.read.steps for s in steps if s.action == "read")
-    return Estimate(points=rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6))
+    return Estimate(points=rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6),
+                    checkpoints=sum(s.chunks for s in steps))
 
 
 def read_values(catalog: WaveformProgram, ch: int) -> int:
     """Values channel ``ch`` stores in one read (the catalog's ``read`` pattern)."""
     name = next((n for n, _ in catalog.sequences.get(ch, []) if n.endswith(f"_{READ}")), None)
     return 0 if name is None else sum(e.data_points for e in catalog.measure_events(name))
-
-
-def preview(program: WgfmuPulseReadProgram) -> list[str]:
-    """The FLEX writes of the SMU roles (``CN``, ``DV``); the WGFMU library calls are no FLEX."""
-    if not program.biases:
-        return []
-    return [flex.cn([b.channel for b in program.biases]), *(bias_command(b) for b in program.biases)]
-
-
-def checkpoint_total(plan: PlanRecord) -> int:
-    """Progress units of a WGFMU pulse read: one per step and one per settle segment."""
-    program, _, _ = stored(plan)
-    return sum(s.chunks for s in program.steps())
 
 
 # -- table -----------------------------------------------------------------------------------------------------------
@@ -712,7 +583,7 @@ class _Rows:
                 full = CURRENT_RANGE_A[c.role.current_range] if c.role.measure == "I" else \
                     VOLTAGE_RANGE_V[self.read_program.channels[c.role.channel].voltage_range or "10v"]
                 row[column] = value
-                row[f"{column}_status"] = SATURATED if abs(value) >= full * OVERRANGE_FRACTION else NORMAL
+                row[f"{column}_status"] = wc.status(value, full)
             row["step"] = self.step
             self.step += 1
             rows.append({col: row.get(col, "") for col in program.columns})
@@ -730,11 +601,10 @@ class _Rows:
 
 def stop_reason(rows: Sequence[Mapping[str, object]], step: ReadStep) -> str:
     """Why the run stops after a read (a saturated WGFMU value), or ``""``."""
-    flagged = sorted({str(v) for row in rows for k, v in row.items()
-                      if k.endswith("_status") and str(v) in STOP_STATUSES})
-    if not flagged:
+    flagged, first = wc.flagged(rows, STOP_STATUSES)
+    if first is None:
         return ""
-    return (f"read of cycle {step.cycle} ({step.phase}) reported status {','.join(flagged)}: a saturated WGFMU range "
+    return (f"read of cycle {step.cycle} ({step.phase}) reported status {flagged}: a saturated WGFMU range "
             "(V: a range below the current, a short or a broken film)")
 
 
@@ -766,28 +636,6 @@ def to_table(raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:
 # -- acquire ---------------------------------------------------------------------------------------------------------
 
 
-def _smu_on(tx: Transaction, program: WgfmuPulseReadProgram) -> None:
-    """The SMU roles in WG Ex. 10's order inside the phase: ``CN``, ``ERRX?`` drain, ``LOP?`` (hardware), the
-    guarded levels and an ``ERRX?`` drain."""
-    channels = [b.channel for b in program.biases]
-    tx.driver.enable(channels)
-    drain_or_raise(tx, "enabling the SMU bias")
-    tx.mark("SMU bias outputs enabled")
-    tx.lop_positive_control(channels)
-    set_levels(tx, program.biases)
-    drain_or_raise(tx, "the SMU bias levels")
-
-
-def _wait(tx: Transaction, seconds: float) -> None:
-    """Host wait of ``seconds`` in pieces of at most one second, each followed by an abort check."""
-    left = seconds
-    while left > 1e-12:
-        piece = min(1.0, left)
-        tx.wgfmu_link.host_wait(piece)
-        tx.check_abort()
-        left -= piece
-
-
 class _Facts:
     """What one ``acquire`` did (``kind_result``)."""
 
@@ -801,7 +649,7 @@ class _Facts:
         self.held_s = 0.0
         self.stop_reason = ""
         self.warnings: list[str] = []
-        """The library warnings every execution read (``WgfmuBlock.warnings``; WP10.8)."""
+        """The library warnings every execution read (``WgfmuBlock.warnings``)."""
 
     def add(self, step: ReadStep) -> None:
         self.done.append(step)
@@ -828,7 +676,7 @@ class _Facts:
         reads_done = [s for s in self.done if s.action == "read"]
         bursts = [s for s in self.steps if s.action == "burst"]
         facts: dict[str, Any] = {
-            "source": "wgfmu", "path": PATH, "wgfmu_read": program.read.kind, "schedule": program.schedule,
+            "source": "wgfmu", "path": wc.PATH, "wgfmu_read": program.read.kind, "schedule": program.schedule,
             "sequence": ",".join(program.sequence), "reads_planned": len(reads), "reads_done": len(reads_done),
             "pulse_ops_planned": sum(s.action == "pulse" for s in self.steps),
             "pulse_ops_done": sum(s.action == "pulse" for s in self.done), "pulses_applied": self.pulses,
@@ -854,12 +702,7 @@ def acquire(kind_id: str, tx: Transaction, plan: PlanRecord) -> WgfmuPulseAcquis
     steps = program.steps()
     total = sum(s.chunks for s in steps)
     channels = sorted(c.role.channel for c in program.channels)
-    archive = getattr(tx.run, "save_wgfmu_raw", None)
-    writer = getattr(tx.run, "write_program", None)
-    if writer is not None:
-        writer(RunProgram(kind=kind_id, programs={"waveform": ProgramEntry(
-            source="wgfmu", channels=channels, spec=catalog.model_dump(mode="json"),
-            preview=catalog.preview())}, files=dict(plan.files)))
+    run = wc.write_program(tx, plan, kind_id, "waveform", catalog, channels)
     rows = _Rows(program, catalog)
     facts = _Facts(program, steps)
     result = WgfmuPulseAcquisition()
@@ -868,27 +711,23 @@ def acquire(kind_id: str, tx: Transaction, plan: PlanRecord) -> WgfmuPulseAcquis
     with tx.wgfmu_phase(flex_io=bool(program.biases)) as wg:
         wg.check_program(catalog)  # every pattern of the plan before the first one reaches the library
         if program.biases:
-            _smu_on(tx, program)
+            wc.smu_bias_on(tx, program.biases)
         for index, step in enumerate(steps):
             keys = step_keys(program, steps, index)
             wg.load(execution(program, catalog, keys))
             tx.mark(f"step {index + 1} of {len(steps)}: {step.action} {program.entry(step)} (cycle {step.cycle}, "
                     f"{step.phase})")
-            mark = [WGFMU_CHECKPOINT_S]
+            due = wc.every()
 
-            def on_poll(elapsed: float, _total: float, phase: str = step.phase, mark: list[float] = mark,
+            def on_poll(elapsed: float, _total: float, phase: str = step.phase, due: Callable[[float], bool] = due,
                         at: int = done) -> None:
-                if elapsed >= mark[0]:
-                    mark[0] = (math.floor(elapsed / WGFMU_CHECKPOINT_S) + 1) * WGFMU_CHECKPOINT_S
+                if due(elapsed):
                     tx.checkpoint(at, total, phase)
 
             block = wg.run(check_abort=tx.check_abort, on_poll=on_poll)
             traces = dict(block.traces)
             facts.warnings.extend(block.warnings)
-            if archive is not None:
-                for ch, trace in sorted(traces.items()):
-                    archive(ch, trace.time_s, trace.value, offset=offsets[ch], quantity=trace.quantity)
-                    offsets[ch] += len(trace)
+            wc.archive_traces(run, traces, offsets)
             if program.biases:
                 drain_or_raise(tx, f"the SMU bias after step {index + 1}")
             facts.add(step)
@@ -906,7 +745,7 @@ def acquire(kind_id: str, tx: Transaction, plan: PlanRecord) -> WgfmuPulseAcquis
             tx.checkpoint(done, total, step.phase)
             if step.action == "pulse":
                 for seconds in program.settle_segments():
-                    _wait(tx, seconds)
+                    wait(tx, seconds, tx.wgfmu_link.host_wait)
                     done += 1
                     tx.checkpoint(done, total, step.phase)
     tx.mark("data read")
@@ -915,9 +754,4 @@ def acquire(kind_id: str, tx: Transaction, plan: PlanRecord) -> WgfmuPulseAcquis
                       f"burst cycle(s) and {result.kind_result['reads_done']} WGFMU {program.read.kind} read(s)"
                       + (f"; stopped: {facts.stop_reason}" if facts.stop_reason else ""))
     return result
-
-
-__all__ = ["PATH", "WGFMU_READS", "WgfmuPulseAcquisition", "WgfmuPulseReadProgram", "WgfmuRead", "acquire",
-           "build_catalog", "build_waveform", "checkpoint_total", "compile_plan", "execution", "is_wgfmu_plan",
-           "pund_timing", "sense_timing", "step_keys", "stored", "to_table"]
 

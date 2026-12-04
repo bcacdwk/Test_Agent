@@ -1,22 +1,6 @@
-"""Recipe validation of ``wgfmu.fast_bti`` (kind ``stress_measure``, WGFMU path) on the simulator (WP10.7; blueprint v2
-10.6 row 10.7, per-recipe AC: tier, run, default analysis vs the 4.2 ``mosfet`` + ``bti`` target). These tests set
-``status: sim_validated`` of ``wgfmu.fast_bti``.
-
-- Fast-BTI dVth vs the model with recovery suppressed (the WP AC): every read's shift equals the model's power law
-  A V^gamma t^n (no recovery term) within 3 %, the fit recovers n +-0.02 and A +-10 % (4.2); on a device whose shift
-  recovers within 100 us, the microsecond reads still see >= 95 % of it while millisecond reads (the same recipe with
-  1 ms steps) lose more than 15 %. (The simulator's SMU sweeps are quasi-static: only timed holds and WGFMU
-  executions age a device, so the SMU recipe shows no read-induced recovery there.)
-- Spot reads (one level, ~1 us) give the shift through the reference read's curve; recovery reads follow the
-  log-recovery law; the schedule runs in WGFMU executions of at most 25 s.
-- SMU + WGFMU in one run (WG Ex. 10/11): an SMU body bias held through the WGFMU phase and read between executions;
-  the FLEX and library calls interleave in the run's audit. The RSU's SMU path (ATV-32 on the simulator): a DC Id-Vg
-  on pin map ``mosfet-4t`` reaches the same transistor (same Vth as the fast reference read; after the stress it sees
-  the shift).
-- Long runs are asynchronous and cancel at a checkpoint (after the reference read, or while the sequencer holds the
-  stress) with verified cleanup on both buses and the rows of the completed executions; a saturated reference read
-  stops the run before any stress.
-"""
+"""``wgfmu.fast_bti`` (kind ``stress_measure``, WGFMU path) on the simulator: dVth vs the model with recovery
+suppressed, spot and recovery reads, an SMU body bias between WGFMU executions, the RSU's SMU path, async runs that
+cancel at a checkpoint with verified cleanup on both buses, and a saturated reference read."""
 
 from __future__ import annotations
 
@@ -41,7 +25,6 @@ pytestmark = pytest.mark.wgfmu
 
 FAST = {"recipe_id": "wgfmu.fast_bti", "pin_map": "mosfet-wgfmu", "dut_profile": "nmos-wgfmu"}
 BODY = {**FAST, "pin_map": "mosfet-wgfmu-body"}
-SMU_BTI = {"recipe_id": "reliability.bti_sms", "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}
 EXAMPLE = {"vg_stress": 2.0, "stress_time": 100.0}
 I_CRIT = 1e-6
 COLUMNS = ["step", "t_s", "cycle", "phase", "gate_V", "drain_V", "drain_I", "drain_I_status", "trust"]
@@ -99,14 +82,14 @@ def library_calls(world: World, run_id: str) -> list[str]:
     return [str((e.data or {}).get("fn")) for e in run_events(world, run_id) if e.ev == "wgfmu_call"]
 
 
-# -- the WP AC: dVth vs the model with recovery suppressed -----------------------------------------------------------
+# -- dVth vs the model with recovery suppressed ----------------------------------------------------------------------
 
 
 @pytest.mark.sim_truth("wgfmu.fast_bti")
 def test_fast_bti_reads_the_model_shift_without_recovery(world: World) -> None:
     """The card example (2 V, 100 s, 3 reads per decade from 1 ms): every read's dVth = A V^gamma t^n of the model
     within 3 % (the model's recovery term never enters: the gate leaves the stress for 19 us per read), and the fit
-    recovers n +-0.02, A +-10 % (4.2)."""
+    recovers n +-0.02, A +-10 %."""
     world.use_scenario("nmos_bti")
     service = world.service()
     validation, result = run_request(service, FAST, **EXAMPLE)
@@ -200,7 +183,7 @@ def test_the_schedule_runs_in_executions_of_at_most_25_s(world: World) -> None:
     world.use_scenario("nmos_bti")
     service = world.service()
     validation = service.validate_plan(**FAST, params=EXAMPLE)
-    plan = world.executor().load_plan(validation.plan_id or "")
+    plan = world.stored_plan(validation.plan_id or "")
     program = WgfmuStressProgram.model_validate({k: v for k, v in plan.program.items() if k != "sources"})
     assert program.runs[0] == (0, 1)  # the reference read alone: a saturated reference stops before any stress
     assert [stop for _, stop in program.runs[:-1]] == [start for start, _ in program.runs[1:]]
@@ -215,7 +198,7 @@ def test_the_schedule_runs_in_executions_of_at_most_25_s(world: World) -> None:
     service.close()
 
 
-# -- SMU + WGFMU in one run (WG Ex. 10/11) and the RSU SMU path (ATV-32) ---------------------------------------------
+# -- SMU + WGFMU in one run (WG Ex. 10/11) and the RSU SMU path ------------------------------------------------------
 
 
 def test_an_smu_body_bias_is_held_and_read_between_executions(world: World) -> None:
@@ -260,7 +243,7 @@ def test_an_smu_body_bias_is_held_and_read_between_executions(world: World) -> N
 
 
 def test_the_rsu_smu_path_reaches_the_same_transistor(world: World) -> None:
-    """ATV-32 on the simulator: a DC Id-Vg through the RSUs' SMU inputs (pin map mosfet-4t: SMU4 gate, SMU3 drain)
+    """A DC Id-Vg through the RSUs' SMU inputs (pin map mosfet-4t: SMU4 gate, SMU3 drain)
     reads the fast reference read's Vth (same 1 uA criterion) within 5 mV; after the fast stress the DC read sees the
     shift (a slow read: up to 15 % recovered)."""
     world.use_scenario("nmos_bti")

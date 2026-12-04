@@ -236,4 +236,6 @@ def test_dut_instance_is_validated_before_any_io(world: World) -> None:
     for bad in ("W1\nD2", "x" * 201):
         result = run(executor, record.plan_id, dut=bad)
         assert (result.ok, result.error_code, result.run_id) == (False, "invalid_input", None)
+        assert result.message == ("dut_instance must be printable text of at most 200 characters: no line break, "
+                                  "tab, control, format (bidi) or separator character other than the space")
     assert world.io_marker() == (0, 0, 0, False)

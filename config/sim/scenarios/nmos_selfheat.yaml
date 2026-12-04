@@ -1,7 +1,7 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# An n-channel transistor with strong self-heating (blueprint v2 3.1 rows mosfet.idvg_pulsed and mosfet.idvd_pulsed,
-# 4.2 `mosfet` +selfheat: "pulsed vs DC Id = model +-10 %"), wired like pin map mosfet-4t (gate SMU4, drain SMU3, both
-# HRSMU, source and bulk on the GNDU) on the lab mainframe.
+# An n-channel transistor with strong self-heating (recipes mosfet.idvg_pulsed and mosfet.idvd_pulsed; target: pulsed
+# vs DC Id = model +-10 %), wired like pin map mosfet-4t (gate SMU4, drain SMU3, both HRSMU, source and bulk on the
+# GNDU) on the lab mainframe.
 #
 # Truth (tests/integration/test_recipes_pulsed.py asserts the analyses against it): model `mosfet` (EKV + the
 # self-heating of models/sim_devices.py): the channel temperature rises by Rth x |Id x Vds| (3e4 K/W, a thin-film or

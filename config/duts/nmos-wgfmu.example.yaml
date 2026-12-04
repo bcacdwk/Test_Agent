@@ -1,6 +1,6 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
 # Generic enhancement-mode n-channel transistor for WGFMU fast measurements (cards wgfmu-pulsed-iv,
-# wgfmu-custom-waveform; WP10.4): DC envelopes for the WGFMU levels and the SMU references, pulse envelopes on gate and
+# wgfmu-custom-waveform): DC envelopes for the WGFMU levels and the SMU references, pulse envelopes on gate and
 # drain (R-PULSE-02: a WGFMU pulse role on a terminal without one is blocked; outside it the plan needs confirmation,
 # dut_envelope). The gate takes +-5 V (the lab's LFN waveforms swing the gate to +-4 V, lwp/1530). Example values, not a
 # real device. Per terminal: max |V| (V) and max |I| (A: an SMU's compliance plus the opposite-polarity margin, up to 12

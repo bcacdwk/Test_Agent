@@ -21,7 +21,7 @@ wiring:
   dut:
     a: 3
     b: GNDU
-  dut_wg:                       # WP10.4: the WGFMU DC check (wgfmu.dc_spot, bring-up L8 "DC into known R via RSU");
+  dut_wg:                       # the WGFMU DC check (wgfmu.dc_spot, bring-up L8 "DC into known R via RSU");
     a: 201                      # it floats while RSU201 is off its WGFMU path, so the SMU runs never see it
     b: GNDU
 models:

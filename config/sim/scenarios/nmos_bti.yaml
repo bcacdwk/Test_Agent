@@ -1,23 +1,22 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# An n-channel MOSFET that ages under stress (blueprint v2 4.2 `mosfet` + `bti`/`hci`, 3.1 rows reliability.bti_sms,
-# reliability.hci and reliability.silc, 3.4 row wgfmu.fast_bti; acceptance S14/S15) on the lab mainframe. Two devices
-# share the gate: `dut` (model `mosfet`, the channel: EKV + BTI + HCI) and `gox` (model `dielectric`, the gate oxide to
-# the bulk: leakage, SILC and TDDB).
-# Wiring (WP10.7, as nmos_wgfmu): gate on WGFMU 201 and drain on WGFMU 202, each through its RSU, whose "From SMU"
+# An n-channel MOSFET that ages under stress (recipes reliability.bti_sms, reliability.hci, reliability.silc and
+# wgfmu.fast_bti; acceptance S14/S15) on the lab mainframe. Two devices share the gate: `dut` (model `mosfet`, the
+# channel: EKV + BTI + HCI) and `gox` (model `dielectric`, the gate oxide to the bulk: leakage, SILC and TDDB).
+# Wiring (as nmos_wgfmu): gate on WGFMU 201 and drain on WGFMU 202, each through its RSU, whose "From SMU"
 # inputs are cabled to SMU4 (gate) and SMU3 (drain) (WG p20 (1-8)); source on the GNDU, bulk on SMU5 (off unless a
 # recipe body-biases it: then it floats at the source potential, as on the GNDU). While an RSU is not on its WGFMU path
 # its terminal sees that SMU (the RSU's normal path, WG p19 (1-7)), so the SMU recipes on pin map mosfet-4t (gate SMU4,
-# drain SMU3) and the WGFMU fast BTI on pin maps mosfet-wgfmu(-body) stress and read the same transistor (ATV-32 on
+# drain SMU3) and the WGFMU fast BTI on pin maps mosfet-wgfmu(-body) stress and read the same transistor (on
 # hardware: TODO(verify)[L9.A9]; fallback: separate SMU wiring in the pin map).
 #
 # Truth (tests/integration/test_recipes_stress.py asserts the default analyses against it; models/sim_devices.py):
 # - BTI (reliability.bti_sms, wgfmu.fast_bti): above a gate-source bias of bti_v_min = 1.5 V the threshold rises as
 #   dVth = bti_a x Vgs^bti_gamma x t^bti_n (A = 20 mV at 2 V and 1 s; n = 0.2, so +90 mV after 30 min at 2 V); at
-#   lower gate bias it recovers as dVth0 x (1 - 0.1 log10(1 + t/1 s)). Targets (4.2): n +-0.02, A +-10 %.
+#   lower gate bias it recovers as dVth0 x (1 - 0.1 log10(1 + t/1 s)). Targets: n +-0.02, A +-10 %.
 # - HCI (reliability.hci): with the channel on and the drain biased, beta falls as |dId/Id0| = hci_b x
 #   (Vds/1 V)^4 x t^hci_m (m = 0.45; 6.6e-3 x t^0.45 at Vds 2.5 V: -15 % after 1000 s). The classical long-channel
 #   worst case Vg = Vd/2 (1.2 V) stays below bti_v_min, so the linear-region drain current degrades by HCI alone.
-#   Targets (4.2): m +-0.03.
+#   Targets: m +-0.03.
 # - SILC and TDDB (reliability.silc): the oxide (3 nm, 10 um2) leaks leak_s x V plus Fowler-Nordheim tunnelling and
 #   gains silc_s x D x V of stress-induced leakage with the damage D = t / t_bd(V); E-model life t_bd(2.8 V) = 21.7 ks
 #   for this site (seed 77, Weibull W 1.13), so a 1000 s stress at 2.8 V gives D = 0.046 and a SILC ratio of about

@@ -4,20 +4,20 @@
 # the agent's pin map); `models` holds the truth parameters tests compare extractions against; noise, faults and
 # timing as documented in nmos_basic.yaml.
 #
-# The MOS capacitor with interface traps of blueprint v2 4.2 (`moscap` + Dit(E) -> frequency dispersion; recipes
-# moscap.cf and moscap.ct (WP8.4), moscap.cv_multi_freq and moscap.qscv (WP8.5); cards moscap-cf-ct, moscap-dit;
-# bring-up stage L6): the moscap_basic geometry (100 um x 100 um, 5 nm SiO2, p 1e17 cm^-3; DUT profile
-# moscap-generic, pin map moscap-cmu: gate on 7H, bulk on 7L) behind the same fixture parasitics, plus a U-shaped
-# interface-trap density Dit(E) = 2e11 + 1e10 (cosh(E/0.1 eV) - 1) cm^-2 eV^-1 inside the band gap (2e11 at midgap,
-# about 3e11 at E - Ei = -0.3 eV, 9e11 at +-0.5 eV) with capture cross section 1e-16 cm^2. In depletion the traps
-# respond with tau = 1/(sigma v_th p_s): the conductance Gp/w peaks at w tau = 1.98 (continuum), e.g. near 40 kHz at
-# Vg = -0.6 V (psi_s about 0.17 V) and moves to lower frequency towards midgap (MoscapDevice.interface_trap_truth).
-# The minority carriers form the inversion layer with tau_inv = 0.5 s, so a step from accumulation into inversion
-# shows deep depletion recovering over seconds (C-t; truth: tau_inv_s, MoscapDevice.deep_depletion_capacitance and
-# equilibrium_capacitance). No border traps (hysteresis 0) and a small series resistance (5 Ohm) keep the trap
-# signals clean. Truth: Cox = 69.06 pF, Vfb = phi_ms - q Qf / Cox - Qit(0)/Cox = MoscapDevice.vfb() (-0.887 V).
+# The MOS capacitor with interface traps (`moscap` + Dit(E) -> frequency dispersion; recipes moscap.cf, moscap.ct,
+# moscap.cv_multi_freq and moscap.qscv; cards moscap-cf-ct, moscap-dit; bring-up stage L6): the moscap_basic geometry
+# (100 um x 100 um, 5 nm SiO2, p 1e17 cm^-3; DUT profile moscap-generic, pin map moscap-cmu: gate on 7H, bulk on 7L)
+# behind the same fixture parasitics, plus a U-shaped interface-trap density Dit(E) = 2e11 + 1e10 (cosh(E/0.1 eV) - 1)
+# cm^-2 eV^-1 inside the band gap (2e11 at midgap, about 3e11 at E - Ei = -0.3 eV, 9e11 at +-0.5 eV) with capture
+# cross section 1e-16 cm^2. In depletion the traps respond with tau = 1/(sigma v_th p_s): the conductance Gp/w peaks
+# at w tau = 1.98 (continuum), e.g. near 40 kHz at Vg = -0.6 V (psi_s about 0.17 V) and moves to lower frequency
+# towards midgap (MoscapDevice.interface_trap_truth). The minority carriers form the inversion layer with tau_inv =
+# 0.5 s, so a step from accumulation into inversion shows deep depletion recovering over seconds (C-t; truth:
+# tau_inv_s, MoscapDevice.deep_depletion_capacitance and equilibrium_capacitance). No border traps (hysteresis 0) and
+# a small series resistance (5 Ohm) keep the trap signals clean. Truth: Cox = 69.06 pF, Vfb = phi_ms - q Qf / Cox -
+# Qit(0)/Cox = MoscapDevice.vfb() (-0.887 V).
 #
-# WP8.5: one landing for SMU and MFCMU work. CMU1 has an SCUU (`scuu: [7]`), so 7H/7L are the SCUU outputs (CMUH/
+# One landing for SMU and MFCMU work. CMU1 has an SCUU (`scuu: [7]`), so 7H/7L are the SCUU outputs (CMUH/
 # Force1 = SMU6, CMUL/Force2 = SMU5; PG p520 (4-202)): SSP 7,4 connects the MFCMU (C-V, C-f, C-t, corrections), SSP 7,3
 # the two MPSMUs (QSCV `moscap.qscv`, leakage), with the probes untouched; pin map moscap-scuu (gate SCUU1.OUT1, bulk
 # SCUU1.OUT2). The QSCV (low-frequency) curve and an HF C-V of this same device give Dit(E) by the high-low method
@@ -68,7 +68,7 @@ models:
       leak_s: 1.0e-12
   path:
     model: fixture
-    params: {}                  # blueprint 4.2 defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
+    params: {}                  # defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
 noise:
   floor_a: {MPSMU: 1.0e-13, HRSMU: 1.0e-13}
   rel: 2.0e-4

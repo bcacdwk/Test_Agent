@@ -4,12 +4,12 @@
 # the agent's pin map); `models` holds the truth parameters tests compare extractions against; noise, faults and
 # timing as documented in nmos_basic.yaml.
 #
-# The MFCMU known-capacitance check (blueprint v2 4.2 "fixture + capacitor"; bring-up stage L6, recipes cmu.* and
-# cmu.spot): a 100 pF reference capacitor between the MFCMU sides 7H/7L (pin map capacitor-cmu), seen through the
-# measurement path parasitics of the `fixture` device (open 0.3 pF || 1 GOhm across, short 0.5 Ohm + 50 nH in series,
-# 1 deg/MHz cable phase error until phase compensation). Uncorrected the MFCMU reads about 100.3 pF; with phase
-# compensation and open/short correction at the measurement frequency it reads 100 pF within 0.1 %. The relative
-# noise (2e-4 of |Z| at the initial ACT 0,2 averaging) stays well inside that.
+# The MFCMU known-capacitance check (bring-up stage L6, recipes cmu.* and cmu.spot): a 100 pF reference capacitor
+# between the MFCMU sides 7H/7L (pin map capacitor-cmu), seen through the measurement path parasitics of the `fixture`
+# device (open 0.3 pF || 1 GOhm across, short 0.5 Ohm + 50 nH in series, 1 deg/MHz cable phase error until phase
+# compensation). Uncorrected the MFCMU reads about 100.3 pF; with phase compensation and open/short correction at the
+# measurement frequency it reads 100 pF within 0.1 %. The relative noise (2e-4 of |Z| at the initial ACT 0,2
+# averaging) stays well inside that.
 
 description: >-
   100 pF reference capacitor on CMU1 (a on 7H, b on 7L) behind the fixture parasitics (0.3 pF open, 0.5 Ohm + 50 nH
@@ -38,7 +38,7 @@ models:
       c_f: 1.0e-10              # truth: 100 pF, lossless
   path:
     model: fixture
-    params: {}                  # blueprint 4.2 defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
+    params: {}                  # defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
 noise:
   floor_a: {MPSMU: 1.0e-11, HRSMU: 1.0e-13}
   rel: 2.0e-4

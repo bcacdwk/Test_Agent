@@ -1,13 +1,13 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# The lab's own n-channel transistor (blueprint v2 1.1, 4.4): the device of the anonymized lab Id-Vg curve
-# tests/fixtures/lab/idvg_real.csv (lwp test_IdVg.m: Vd 0.1 V, gate -2..2 V in 61 steps) on the lab mainframe
-# (lab_station identity and slots), wired as pin map mosfet-3t-lab: gate SMU3, drain SMU4 (both HRSMU), source SMU5
-# (MPSMU at 0 V); the bulk is not probed (floating, follows the source).
+# The lab's own n-channel transistor: the device of the anonymized lab Id-Vg curve tests/fixtures/lab/idvg_real.csv
+# (lwp test_IdVg.m: Vd 0.1 V, gate -2..2 V in 61 steps) on the lab mainframe (lab_station identity and slots), wired
+# as pin map mosfet-3t-lab: gate SMU3, drain SMU4 (both HRSMU), source SMU5 (MPSMU at 0 V); the bulk is not probed
+# (floating, follows the source).
 #
 # Calibration (truth fitted to the lab data; tests/integration/test_lab_calibration.py asserts the tolerances):
 # - mosfet_ekv: least squares of log10 Id over the 37 points of the lab curve above 5 pA (Vg >= -0.4 V); residual
 #   0.022 decade rms, 0.08 decade max. theta went to its bound 0: the on-current roll-off is the 77 kOhm series
-#   resistance (a thin-film-like device: SS about 212 mV/dec, gm max 0.36 uS at Vd 0.1 V). Vth by the v1 methods on
+#   resistance (a thin-film-like device: SS about 212 mV/dec, gm max 0.36 uS at Vd 0.1 V). Vth by the three methods on
 #   the lab curve: 0.349 V linear extrapolation, 0.382 V max gm change, 0.296 V constant current at 10 nA; on this
 #   scenario +24, +36 and +5 mV, SS -7 %, gm max +8 %: the model's weak inversion is one exponential, the lab
 #   device's swing runs from 212 to about 270 mV/dec within a decade (trap-limited turn-on), which a refit of these

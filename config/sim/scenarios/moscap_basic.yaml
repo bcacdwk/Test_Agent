@@ -4,15 +4,15 @@
 # the agent's pin map); `models` holds the truth parameters tests compare extractions against; noise, faults and
 # timing as documented in nmos_basic.yaml.
 #
-# The MOS capacitor of blueprint v2 4.2 (`moscap`; recipe moscap.cv, card moscap-cv, bring-up stage L6) on CMU1 (gate
-# on 7H, bulk on 7L, pin map moscap-cmu, DUT profile moscap-generic: 100 um x 100 um, 5 nm SiO2), seen through the
-# measurement path parasitics of the `fixture` device (as in capacitor_100p), so the phase/open/short corrections
-# are needed. Truth: Cox = 69.06 pF (eps_ox 3.9, 5 nm, 1e4 um^2), Nsub = 1e17 cm^-3 (p), Vfb = phi_ms - q Qf / Cox =
-# -0.85 V - 0.0116 V = -0.8616 V with the border traps empty; the border traps shift Vfb by +30 mV while charged
-# (gate beyond +1.5 V; emptied beyond -1.5 V), so a sweep from +2 V to -2.5 V crosses flatband at -0.8316 V and the
-# return branch at -0.8616 V (hysteresis -30 mV; MoscapDevice.hysteresis_truth). No interface traps (moscap_dit
-# carries those, WP8.5); minority carriers follow the AC only below 10 Hz (HF C-V at kHz-MHz) and form the inversion
-# layer with 50 ms (deep depletion when swept faster from accumulation into inversion).
+# The MOS capacitor (`moscap`; recipe moscap.cv, card moscap-cv, bring-up stage L6) on CMU1 (gate on 7H, bulk on 7L,
+# pin map moscap-cmu, DUT profile moscap-generic: 100 um x 100 um, 5 nm SiO2), seen through the measurement path
+# parasitics of the `fixture` device (as in capacitor_100p), so the phase/open/short corrections are needed. Truth:
+# Cox = 69.06 pF (eps_ox 3.9, 5 nm, 1e4 um^2), Nsub = 1e17 cm^-3 (p), Vfb = phi_ms - q Qf / Cox = -0.85 V - 0.0116 V =
+# -0.8616 V with the border traps empty; the border traps shift Vfb by +30 mV while charged (gate beyond +1.5 V;
+# emptied beyond -1.5 V), so a sweep from +2 V to -2.5 V crosses flatband at -0.8316 V and the return branch at
+# -0.8616 V (hysteresis -30 mV; MoscapDevice.hysteresis_truth). No interface traps (moscap_dit carries those);
+# minority carriers follow the AC only below 10 Hz (HF C-V at kHz-MHz) and form the inversion layer with 50 ms (deep
+# depletion when swept faster from accumulation into inversion).
 
 description: >-
   MOS capacitor (p-Si, 1e17 cm^-3, 5 nm SiO2, 100 um x 100 um, Vfb -0.86 V, 30 mV border-trap hysteresis) on CMU1
@@ -54,7 +54,7 @@ models:
       hysteresis_width_v: 0.1
   path:
     model: fixture
-    params: {}                  # blueprint 4.2 defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
+    params: {}                  # defaults (sim_devices.FixtureParams); station: TODO(verify)[L6.A2]
 noise:
   floor_a: {MPSMU: 1.0e-11, HRSMU: 1.0e-13}
   rel: 2.0e-4

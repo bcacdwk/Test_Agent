@@ -1,15 +1,15 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# An n-channel transistor on the two WGFMU channels (blueprint v2 3.4 rows wgfmu.pulsed_iv, wgfmu.fast_iv,
-# wgfmu.pulse_train; 4.2 "WGFMU engine"; stage L8 "fast vs DC Id-Vg"): gate on WGFMU 201, drain on WGFMU 202 (each
-# through its RSU), source on the GNDU, bulk on SMU5 (off unless a recipe body-biases it: then it floats at the source
-# potential, as on the GNDU). The RSUs' "From SMU" inputs are cabled to SMU4 (gate) and SMU3 (drain) (WG p20 (1-8)):
-# while an RSU is not on its WGFMU path its terminal sees that SMU, so the DC Id-Vg of pin map mosfet-4t (gate SMU4,
-# drain SMU3) measures the same device as the WGFMU recipes on pin map mosfet-wgfmu (rsu_smu, ATV-32 on hardware).
+# An n-channel transistor on the two WGFMU channels (recipes wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train;
+# bring-up stage L8 "fast vs DC Id-Vg"): gate on WGFMU 201, drain on WGFMU 202 (each through its RSU), source on the
+# GNDU, bulk on SMU5 (off unless a recipe body-biases it: then it floats at the source potential, as on the GNDU). The
+# RSUs' "From SMU" inputs are cabled to SMU4 (gate) and SMU3 (drain) (WG p20 (1-8)): while an RSU is not on its WGFMU
+# path its terminal sees that SMU, so the DC Id-Vg of pin map mosfet-4t (gate SMU4, drain SMU3) measures the same
+# device as the WGFMU recipes on pin map mosfet-wgfmu (rsu_smu; not yet confirmed on hardware).
 #
-# Truth (tests/integration/test_recipes_wgfmu.py): model `mosfet` without self-heating or trapping, so a pulsed Id
-# at low duty equals the DC Id (blueprint 10.6 row 10.4 AC: +-2 %); its quasi-static drain current is the reference.
-# Noise: the WGFMU's white noise per 5 ns sample on the 10 mA range (scaled by the range, averaged as 1/sqrt(n) over a
-# point's samples), 0.1 % relative noise, the SMU floors. Example values, not a measured device.
+# Truth (tests/integration/test_recipes_wgfmu.py): model `mosfet` without self-heating or trapping, so a pulsed Id at
+# low duty equals the DC Id (target +-2 %); its quasi-static drain current is the reference. Noise: the WGFMU's white
+# noise per 5 ns sample on the 10 mA range (scaled by the range, averaged as 1/sqrt(n) over a point's samples), 0.1 %
+# relative noise, the SMU floors. Example values, not a measured device.
 
 description: >-
   n-channel MOSFET on WGFMU 201 (gate) and 202 (drain) through their RSUs, source GNDU, bulk SMU5; the RSUs' SMU inputs

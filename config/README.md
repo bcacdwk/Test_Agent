@@ -17,26 +17,14 @@ The committed files here are examples and templates; the live configuration of a
 | `harness/` | `deploy/harness_versions.py` | MCP launch templates of `uv run b1500 harness init`; `validated.yaml` (written only by `uv run b1500 dev harness qualify`) |
 
 **Checking.** `uv run b1500 config check` validates the whole bundle (schemas, cross-file checks, R-CFG-01) and lists
-its warnings; `uv run b1500 doctor` (line `local config`) lists what only the human can record. A file that does not
-load is reported with its reason: not UTF-8, or a YAML syntax error with its line and column.
+its warnings, among them `visa.exclusive_lock: false` and `policy.confirmation.claude_require_user_interaction: false`
+on backend `visa`; `uv run b1500 doctor` (line `local config`) lists what only the human can record. YAML is read by
+the YAML 1.2 core rules, so `010` is ten, `1:30` and `on` are text, and a repeated key is an error.
 
-**One bad file disables one name.** A pin map or DUT profile that does not load (encoding, syntax, schema, a file
-name that is no configuration name, an unrenamed `x.example.yaml`, a switch target naming an undeclared switch or
-output) is disabled with a warning: the configuration stays valid, no file of a lower layer stands in, and R-PIN-01 /
-R-DUT-01 block the plans that name it. Settings, station profile, policy and the simulator's scenario and fault
-profile that do not load make the whole configuration `invalid_config`; `safe_shutdown` still runs on what loads.
-
-**YAML is read by the YAML 1.2 core rules** for booleans and integers: `010` is ten (no octal), `1:30` is text (no
-base-60 time), `yes`, `no`, `on`, `off` are text (only `true` and `false` are booleans), and a repeated key is an
-error.
-
-**Warnings of `config check`** (the configuration stays valid): YAML-looking files the loader never reads (`*.yml`,
-`*.YAML`, an example without `.example`, unscanned folders and names); envelopes that can never limit a plan (a DUT
-limit above the hard limit, a pair limit above twice the hard voltage, an AC envelope above the MFCMU's largest level,
-a pulse width above the longest SMU pulse); policy soft bands that can never ask; on backend `visa`
-`visa.exclusive_lock: false` and `policy.confirmation.claude_require_user_interaction: false`.
-
-**The station refuses** unknown wiring shapes: two RSUs of one WGFMU channel, one SMU on several RSU "From SMU" inputs,
-an RSU recording an SMU there that does not rest on it (`rest: smu`), a one-channel module's second channel, a
-two-slot module (HPSMU, HCSMU, HVSMU) without its free next slot or in slot 10. Details: the models named above and
+**One bad file disables one name.** A pin map or DUT profile that does not load (not UTF-8, a syntax error with its
+line and column, a schema error, an unrenamed `x.example.yaml`, a switch target naming an undeclared switch or
+output) is disabled with its reason as a warning: the configuration stays valid, no file of a lower layer stands in,
+and R-PIN-01 / R-DUT-01 block the plans that name it. Settings, station profile, policy and the simulator's scenario
+and fault profile that do not load make the whole configuration `invalid_config`; `safe_shutdown` still runs on what
+loads. The wiring shapes the station refuses: the models named above and
 [docs/safety-model.md](../docs/safety-model.md).

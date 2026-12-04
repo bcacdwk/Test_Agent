@@ -1,19 +1,19 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# An n-channel IGZO thin-film transistor with bias-stress drift (blueprint v2 4.2 `igzo` transient, 3.1 rows
-# generic.smu_sampling and mosfet.id_t_sampling) on the lab mainframe, wired like pin map mosfet-4t (gate SMU4, drain
-# SMU3, both HRSMU, source on the GNDU; the lab's own Id(t) script, lwp lib/IVt_sampling.m, uses gate SMU3, drain SMU4
-# and source SMU5: pin map mosfet-3t-lab, whose FLEX sequence tests/integration/test_lab_ivt_sequence.py compares).
+# An n-channel IGZO thin-film transistor with bias-stress drift (recipes generic.smu_sampling and
+# mosfet.id_t_sampling) on the lab mainframe, wired like pin map mosfet-4t (gate SMU4, drain SMU3, both HRSMU, source
+# on the GNDU; the lab's own Id(t) script, lwp lib/IVt_sampling.m, uses gate SMU3, drain SMU4 and source SMU5: pin map
+# mosfet-3t-lab, whose FLEX sequence tests/integration/test_lab_ivt_sequence.py compares).
 #
 # Truth (tests/integration/test_recipes_sampling.py asserts the analyses against it): model `mosfet` (EKV + the
 # stretched-exponential IGZO drift of models/sim_devices.py): under gate bias V the threshold rises towards
 # igzo_dvth_per_v x V as dV_inf x (1 - exp(-(t/tau)^beta)); tau 4 s and beta 0.5 put most of the relaxation inside
 # the lab script's 40 s sampling window (4 ms x 10001 points), dV_inf 0.15 V at the lab script's 3 V gate step. The
 # drain current relaxes accordingly (about -11 % at Vd 5 V, -7 % at 0.1 V); sampling_summary's stretched-exponential
-# fit recovers tau +-15 % and beta +-0.1 (blueprint 4.2 fidelity target). Device values (Vth 0.8 V, SS about
-# 180 mV/dec, beta = mu Cox W/L 2 uA/V^2) are simulator example values, not a real-device value; the drift time
-# constant is chosen so a short sampling shows it (the time scale of a real IGZO device is not on record: from the
-# request or the DUT profile). No IGZO DUT profile is committed (acceptance S8: an unknown IGZO sample needs the
-# human's pins and limits); the examples use nmos-generic.
+# fit recovers tau +-15 % and beta +-0.1 (fidelity target). Device values (Vth 0.8 V, SS about 180 mV/dec, beta = mu
+# Cox W/L 2 uA/V^2) are simulator example values, not a real-device value; the drift time constant is chosen so a
+# short sampling shows it (the time scale of a real IGZO device is not on record: from the request or the DUT
+# profile). No IGZO DUT profile is committed (acceptance S8: an unknown IGZO sample needs the human's pins and
+# limits); the examples use nmos-generic.
 # Noise: lab HRSMU floor (7e-14 A at 1 PLC, see lab_nmos_2025.yaml) and 0.1 % relative noise; the 4 ms interval
 # shortens the 1 PLC integration (MT, PG p475 (4-157)), so the short-integration multiplier (3x) applies.
 

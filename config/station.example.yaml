@@ -1,7 +1,7 @@
 # Station profile (example; committed). Schema: b1500_test_agent.models.station.StationProfile.
-# Lab-shaped example (blueprint v2 1.1, 7.3): the module inventory the lab's own configuration snapshot recorded from
+# Lab-shaped example: the module inventory the lab's own configuration snapshot recorded from
 # UNT? 0 (lwp/matlab_B1500/B1500_Config.mat: SPGU1=1, WGFMU1=2, HRSMU1=3, HRSMU2=4, MPSMU1=5, MPSMU2=6, CMU1=7), with
-# no serial numbers. Wiring facts the lab code does not prove stay `null` / `certainty: unverified` (OD-2). A human
+# no serial numbers. Wiring facts the lab code does not prove stay `null` / `certainty: unverified`. A human
 # copies this file to config/local/station.yaml (or adopts the proposal of `b1500 bringup propose-station`) and edits
 # it to match the real mainframe: every module's model must equal the live UNT? answer for its slot (rule R-INV-01).
 # Channel numbers follow Programming Guide Table 4-1: an SMU or MFCMU in slot n is channel n; the two subchannels of
@@ -76,7 +76,7 @@ switches:
     ports:
       OUT: {index: 202, inputs: {wgfmu: 202, smu: null}}
     rest: open
-  - id: SCUU1                   # SMU CMU unify unit on CMU1: no evidence in the lab code (OD-2); presence unknown
+  - id: SCUU1                   # SMU CMU unify unit on CMU1: no evidence in the lab code; presence unknown
     kind: scuu
     present: null
     certainty: unverified

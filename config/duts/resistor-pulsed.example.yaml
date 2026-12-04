@@ -1,5 +1,5 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
-# Generic two-terminal resistor or contact structure for SMU pulsed spot I-V (card smu-pulsed-iv, WP7.3): the DC
+# Generic two-terminal resistor or contact structure for SMU pulsed spot I-V (card smu-pulsed-iv): the DC
 # envelope of resistor-generic plus a pulse envelope on terminal a (R-PULSE-02). Example values, not a real device.
 # Per terminal: max |V| (V) and max |I| (A; also the largest compliance; R-DUT-01). Nominal values: simulator example
 # (scenario `resistor_100k`), not real-device values and never measurements.

@@ -1,5 +1,5 @@
 # DUT profile (example; committed). Schema: b1500_test_agent.models.policy.DutProfile; name = file name.
-# Generic enhancement-mode n-channel MOSFET for SMU pulsed I-V (card smu-pulsed-iv, WP7.3): the DC envelope of
+# Generic enhancement-mode n-channel MOSFET for SMU pulsed I-V (card smu-pulsed-iv): the DC envelope of
 # nmos-generic plus pulse envelopes on gate and drain (R-PULSE-02: a pulse role on a terminal without one is blocked;
 # outside it the plan needs confirmation, dut_envelope). Example values, not a real device: pulses up to the DC voltage,
 # 2 s wide, duty 0.5, 100000 pulses per run. Per terminal: max |V| (V) and max |I| (A: the compliance plus the

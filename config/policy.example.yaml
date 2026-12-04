@@ -1,18 +1,8 @@
 # Safety policy (example; committed). Schema: b1500_test_agent.models.policy.Policy.
 # A human copies this file to config/local/policy.yaml and may tighten it there; the agent never edits it.
-# Defaults are conservative (blueprint v1 4.1; v2 sections = OD-3, accepted by the owner on 2026-11-18). hard_limits
-# may only tighten the code ceiling of 42 V / 0.1 A: a higher value makes the configuration invalid (invalid_config,
-# rule R-CFG-01). Soft limits must not exceed the hard limits. Checked by the built-in rules R-LIM-02/03, R-IL-01,
-# R-RUN-01/02, R-PULSE-03, R-CMU-01, R-CORR-01 and R-QUAL-*.
-#
-# Former v0.2 approval list, now enforced by rules instead of flags:
-#   voltage above the interlock threshold -> R-LIM-02 (blocked above hard_limits) and R-IL-01
-#   first run of a new recipe             -> R-REC-01 (draft_recipe / first_hw_run on visa)
-#   unknown DUT / pin map                 -> R-DUT-01 / R-PIN-01 (blocked); unverified pin map -> R-PIN-02
-#   stale capacitance correction          -> R-CORR-01 (corrections: required kinds, max age)
-#   long batch run                        -> R-RUN-01/02 (run_limits; long_run confirmation)
-#   destructive or breakdown test         -> R-ALWAYS-01 (recipe always_confirm: destructive)
-#   zero outputs on error                 -> always done by the transaction cleanup (not configurable)
+# Defaults are conservative. hard_limits may only tighten the code ceiling of 42 V / 0.1 A: a higher value makes the
+# configuration invalid (invalid_config, rule R-CFG-01). Soft limits must not exceed the hard limits. Checked by the
+# built-in rules R-LIM-02/03, R-IL-01, R-RUN-01/02, R-PULSE-03, R-CMU-01, R-CORR-01 and R-QUAL-*.
 # Module ratings (e.g. MPSMU/HRSMU +-100 V, UG p63 (2-23), UG p69 (2-29); HV-SPGU +-40 V open load, UG p76 (2-36);
 # WGFMU +-10 V, WG p16 (1-4); MFCMU 25 V DC / 0.25 Vrms, UG p73 (2-33)) are code data in driver/modules.py.
 
@@ -20,7 +10,7 @@ hard_limits: {max_abs_voltage_v: 42.0, max_abs_compliance_a: 0.1}   # above → 
 soft_limits: {voltage_v: 10.0, compliance_a: 0.01}                  # above → needs_confirmation (soft_limit)
 interlock: {required_above_v: 42.0}
 run_limits:
-  max_points: {smu: 10001, cmu: 10001, wgfmu: 4000000}   # per run; wgfmu per channel (a single integer applies to all)
+  max_points: {smu: 10001, cmu: 10001, wgfmu: 4000000}   # per run; wgfmu per channel
   max_sync_run_s: 300           # longer estimates run asynchronously (progress via get_run, cancel via safe_shutdown)
   long_run_confirm_s: 600       # above → needs_confirmation (long_run)
   max_async_run_s: 86400        # above → blocked

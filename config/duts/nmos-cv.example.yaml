@@ -3,7 +3,7 @@
 # values, not a real device. Per terminal: max |V| (V) and max |I| (A: the compliance plus the opposite-polarity margin,
 # up to 12 % of the covering range, EX p354 (4-60)) for DC sourcing (R-DUT-01); impedance class and minimum series
 # resistance for sources without compliance (R-SPGU-01); pulse envelope for gate pulse trains (R-PULSE-02: outside it
-# needs confirmation, dut_envelope); AC envelope of the terminals the MFCMU drives in split C-V (R-CMU-01, WP8.3). The
+# needs confirmation, dut_envelope); AC envelope of the terminals the MFCMU drives in split C-V (R-CMU-01). The
 # geometry is used by analyses only (charge per cycle -> traps per cm2; Cox per area and EOT from the Cgc plateau).
 # Nominal values: simulator example (scenario `nmos_cv`), not real-device values and never measurements; replace or
 # delete them in your own profile.
@@ -16,13 +16,13 @@ terminals:
     max_abs_i: 1.0e-3
     impedance: high_z           # insulated gate: the SPGU short-circuit bound is an accepted residual (summary)
     pulse: {max_abs_v: 5.0, max_width_s: 1.0e-3, max_duty: 0.5, max_count: 100000000}
-    ac: {max_vrms: 0.1}         # split C-V on the MFCMU High side (WP8.3)
+    ac: {max_vrms: 0.1}         # split C-V on the MFCMU High side
   drain:
     max_abs_v: 2.0
     max_abs_i: 1.0e-3
     impedance: resistive
     min_series_ohm: 1000.0
-    ac: {max_vrms: 0.1}         # split C-V on the MFCMU Low side (WP8.3)
+    ac: {max_vrms: 0.1}         # split C-V on the MFCMU Low side
   source:
     max_abs_v: 2.0
     max_abs_i: 1.2e-3           # split C-V holds it at 0 V with a 1 mA compliance: + 12 % of the 1 mA range

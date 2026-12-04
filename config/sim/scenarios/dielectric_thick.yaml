@@ -1,10 +1,10 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# A thick dielectric for the quasi-pulsed breakdown voltage measurement (blueprint v2 4.2 `dielectric`, 3.1 row
-# dielectric.bdv, WP7.5): 20 nm SiO2-like film, 100 um x 100 um, top electrode on SMU4 (HRSMU), bottom on the GNDU, wired
-# as the gate and bulk of pin map mosfet-4t like dielectric_tddb. The quasi-pulse (MM 9, BDV) needs a 10 V change from
-# its start before the source reaches its compliance (PG p107 (2-19), status S otherwise): the 5 nm film of
-# dielectric_tddb breaks at 6 V, this one at 24 V, so dielectric.bdv's method quasi_pulsed is validated here and its
-# method linear (the voltage ramp) on dielectric_tddb.
+# A thick dielectric for the quasi-pulsed breakdown voltage measurement (recipe dielectric.bdv): 20 nm SiO2-like film,
+# 100 um x 100 um, top electrode on SMU4 (HRSMU), bottom on the GNDU, wired as the gate and bulk of pin map mosfet-4t
+# like dielectric_tddb. The quasi-pulse (MM 9, BDV) needs a 10 V change from its start before the source reaches its
+# compliance (PG p107 (2-19), status S otherwise): the 5 nm film of dielectric_tddb breaks at 6 V, this one at 24 V,
+# so dielectric.bdv's method quasi_pulsed is validated here and its method linear (the voltage ramp) on
+# dielectric_tddb.
 #
 # Truth (tests/integration/test_recipes_search.py): Fowler-Nordheim leakage (sub-uA below 20 V), instantaneous breakdown
 # at 12 MV/cm (BDV 24.0 V), then a 1 kOhm path (24 mA at 24 V, so a 1 mA compliance limits it). TDDB parameters as

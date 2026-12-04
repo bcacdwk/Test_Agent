@@ -1,7 +1,7 @@
 # Simulator scenario (committed). Schema: b1500_test_agent.models.station.SimScenario. Name = file name.
-# A gate dielectric for time-dependent dielectric breakdown (blueprint v2 4.2 `dielectric`, 3.1 row
-# reliability.tddb_cvs): 5 nm SiO2-like film, 100 um x 100 um, gate electrode on SMU4 (HRSMU), substrate on the GNDU:
-# the gate and bulk of pin map mosfet-4t (a gate stack on the MOSFET landing; nothing is wired to the drain probe SMU3).
+# A gate dielectric for time-dependent dielectric breakdown (recipe reliability.tddb_cvs): 5 nm SiO2-like film, 100 um
+# x 100 um, gate electrode on SMU4 (HRSMU), substrate on the GNDU: the gate and bulk of pin map mosfet-4t (a gate
+# stack on the MOSFET landing; nothing is wired to the drain probe SMU3).
 #
 # Truth (tests/integration/test_recipes_sampling.py): Fowler-Nordheim leakage (about 2 uA at 5.5 V) plus stress-
 # induced leakage growing with the damage; instantaneous breakdown at 12 MV/cm (BDV 6.0 V); under a constant stress V

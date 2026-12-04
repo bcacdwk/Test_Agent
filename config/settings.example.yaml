@@ -10,22 +10,22 @@ sim:
   scenario: nmos_basic          # config/sim/scenarios/<scenario>.yaml
 
 visa:                           # used only with backend: visa
-  resource: GPIB0::17::INSTR    # factory GPIB address 17 (UG p90 (3-12); lwp scripts use GPIB0::17); ATV-2: confirm
+  resource: GPIB0::17::INSTR    # factory GPIB address 17 (UG p90 (3-12); lwp scripts use GPIB0::17); confirm
                                 # at hardware bring-up (S0, L0)
   library: ""                   # "" = PyVISA default (vendor @ivi stack); set a path when two VISA stacks exist
   timeout_ms: 10000             # default I/O timeout; reads after a measurement use 2 x estimate + 10 s
   exclusive_lock: true          # VISA exclusive lock for each transaction / status call, released right after it
   lock_timeout_ms: 5000         # wait for another VISA client (EasyEXPERT, a second program); then "busy", nothing sent
   session: transaction          # transaction: open + lock ... unlock + close per call, so the CLI and the MCP server
-                                # coexist; process: ATV-13 fallback (slow/unstable open) keeps the VISA session open
-                                # and still locks per transaction
+                                # coexist; process: fallback for a slow or unstable open, keeps the VISA session
+                                # open and still locks per transaction
   write_termination: "\n"
   read_termination: "\n"
 
 wgfmu:                          # B1530A WGFMU instrument library; used only with backend: visa on Windows
   library: ""                   # "" = installer default %SystemRoot%\System32\wgfmu.dll (library A.03.00 or later, x64)
-  flex_during_phase: unlock     # GPIB link during a WGFMU phase: unlock (release the exclusive lock) | close (ATV-14
-                                # fallback, decided at bring-up L8)
+  flex_during_phase: unlock     # GPIB link during a WGFMU phase: unlock (release the exclusive lock) | close
+                                # (fallback, decided at bring-up L8)
 
 paths:                          # relative paths resolve against the repository root (gitignored directories)
   data_root: data               # run archive data/runs/ and state data/state/

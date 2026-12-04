@@ -1,4 +1,4 @@
-"""Persistent simulator state across ``SimTransport`` instances (blueprint 2.7, 3, 8.1)."""
+"""Persistent simulator state across ``SimTransport`` instances."""
 
 from __future__ import annotations
 

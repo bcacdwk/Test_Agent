@@ -1,7 +1,6 @@
-"""SMU sampling unit of the simulator (WP7.4, blueprint v2 4.1, 4.2): ``MCC ML MT MSC MV MI TSR`` per the
-Programming Guide (sampling operation PDF 112-114, ``MT`` PDF 474-476, ``MSC`` PDF 472-473, data block PDF 49),
-the engine's timing, index gaps, log sampling, automatic abort, post-measurement levels, current sources, time
-stamps, the ``breakdown_at`` fault and the device physics in time (IGZO drift, dielectric breakdown)."""
+"""SMU sampling unit of the simulator: ``MCC ML MT MSC MV MI TSR`` (PG PDF 112-114, ``MT`` 474-476, ``MSC`` 472-473,
+data block 49), timing, index gaps, log sampling, automatic abort, post levels, current sources, time stamps, the
+``breakdown_at`` fault and the device physics in time (IGZO drift, dielectric breakdown)."""
 
 from __future__ import annotations
 

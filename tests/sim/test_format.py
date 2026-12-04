@@ -1,11 +1,5 @@
-"""Simulator formatter (``transport/sim/format.py``) against golden fixtures in ``tests/fixtures/flex/format/``.
-
-The Programming Guide prints no raw ASCII data strings, so each fixture builds the wire text from the element
-definition (Table 1-6, PDF 50) and cites every table it relies on in its ``source:`` key; one fixture also checks
-the character positions read by the manual's own program example (Table 3-7, PDF 206). Kinds: ``data`` (elements →
-wire text), ``values`` (number → 12-character D field), ``channels`` (channel number → Table 1-11 letter). The
-driver parser keeps its own, independent fixtures at the top level of ``tests/fixtures/flex/``.
-"""
+"""Simulator formatter (``transport/sim/format.py``) against golden fixtures in ``tests/fixtures/flex/format/``; the
+driver parser keeps its own, independent fixtures at the top level of ``tests/fixtures/flex/``."""
 
 from __future__ import annotations
 
@@ -34,6 +28,10 @@ def test_fixture_set_is_complete() -> None:
 
 @pytest.mark.parametrize("path", FORMAT_FIXTURES, ids=lambda p: p.stem)
 def test_golden_fixture(path: Path) -> None:
+    """The manual prints no raw ASCII data, so a fixture builds the wire text from the element definition (Table 1-6,
+    PDF 50) and cites its tables in ``source:``; one checks the character positions of the manual's program example
+    (Table 3-7, PDF 206). Kinds: ``data`` (elements → wire text), ``values`` (number → 12-character D field),
+    ``channels`` (channel number → Table 1-11 letter)."""
     fixture = load(path)
     assert re.search(r"PDF \d+", fixture["source"]), "every fixture cites a PDF page"
     if fixture["kind"] == "data":
@@ -75,7 +73,7 @@ def test_invalid_inputs_are_rejected(bad: Any, error: type[Exception]) -> None:
 
 
 def test_formatter_shares_no_code_with_the_driver_parser() -> None:
-    """Blueprint 3: ``format.py`` is written independently of ``driver/parser.py`` (no imports either way)."""
+    """``format.py`` is written independently of ``driver/parser.py`` (no imports either way)."""
     source = Path(fmt.__file__).read_text(encoding="utf-8")
     imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
     imported |= {a.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Import) for a in node.names}

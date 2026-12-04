@@ -1,4 +1,4 @@
-"""Simulator side of the SMU conditioning commands (WP7.7; PG ``FL`` p436 (4-118), ``SSR`` p521 (4-203), ``RM``
+"""Simulator side of the SMU conditioning commands (PG ``FL`` p436 (4-118), ``SSR`` p521 (4-203), ``RM``
 p501-502 (4-183), ``AZ`` p363 (4-45)): settings kept per channel and reset by ``*RST``, parameter domains as error
 120 / 121, the ADC zero function doubling a high-resolution measurement."""
 

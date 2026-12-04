@@ -1,4 +1,4 @@
-"""Every ``SimFault`` kind triggers as specified (blueprint 3; WP1.6 builds its safety matrix on these)."""
+"""Every ``SimFault`` kind triggers as specified (the safety matrix builds on these)."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def test_garbage_data_makes_one_element_unparsable(make_sim) -> None:
 
 def test_interlock_open_now_blocks_high_voltage_and_the_refusal_sets_stb_bit_3(make_sim) -> None:
     """Bit 3 is an event (PG p76 (1-56)): opening the interlock alone leaves it clear; a refused request above 42 V
-    sets it (with error 202); ``*STB?`` reads it without clearing, a serial poll clears it (WP11.1, ATV-10)."""
+    sets it (with error 202); ``*STB?`` reads it without clearing, a serial poll clears it."""
     closed = scenario_with({"o": {"model": "open"}}, {"o": {"x": 1}}, interlock_closed=True)
     sim = make_sim(closed)
     assert not sim.serial_poll() & 8
@@ -279,8 +279,8 @@ def test_injected_faults_start_counting_at_injection(make_sim) -> None:
 
 
 def test_bus_locked_refuses_lock_requests_nth_to_nth_plus_count_minus_one(make_sim) -> None:
-    """Blueprint v2 4.3: another client holds the bus lock; requests 2 and 3 are refused, nothing reaches the
-    instrument, and the lock works again afterwards."""
+    """Another client holds the bus lock: requests 2 and 3 are refused, nothing reaches the instrument, and the
+    lock works again afterwards."""
     sim = make_sim(faults=[BusLockedFault(nth=2, count=2)])
     before = len(sim.instrument.command_log)
     sim.lock()

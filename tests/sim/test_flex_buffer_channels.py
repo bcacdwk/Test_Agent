@@ -1,5 +1,5 @@
-"""FLEX rows "Buffer/format" (``FMT 1|5[,mode]`` ``TSC``) and "Channel" (``CN`` ``CL`` ``DZ`` ``AB``)
-of blueprint 3."""
+"""FLEX rows "Buffer/format" (``FMT 1|5[,mode]`` ``TSC``) and "Channel" (``CN`` ``CL`` ``DZ`` ``AB``) in the
+simulator."""
 
 from __future__ import annotations
 

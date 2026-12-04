@@ -1,13 +1,6 @@
-"""The simulated mainframe keeps the settings that outlive a transaction (``transport/sim/state.py``
-``SimMainframe``): one mainframe per data folder, whatever the scenario and the process, as the B1500A keeps them
-until power-on, ``*RST`` or a device clear (PG p175 (2-87)); and every run sets them to their initial values before
-it measures, so a setting an earlier run or another program left never reaches its data.
-
-Regression tests of review-v3 T03 and T15 (R2-1, R2-2, R7-2, R11-2): on the parent commit a sampling run left
-``TSC 1`` in one long-lived service and the next Id-Vg run failed after its sweep ("expected 303 elements ... got
-505"; R7 ``carry.py``), while a new service per run (``carry2.py``) hid it because the simulator kept the setup in
-process memory only.
-"""
+"""The simulated mainframe (``transport/sim/state.py`` ``SimMainframe``, one per data folder) keeps the settings that
+outlive a transaction until power-on, ``*RST`` or a device clear (PG p175 (2-87)); every run sets them to their
+initial values first, so a setting an earlier run or another program left never reaches its data."""
 
 from __future__ import annotations
 
@@ -75,7 +68,7 @@ def _sampling_then_idvg(tmp_path: Path, *, new_service: bool, forget_mainframe: 
 
 
 def test_idvg_after_a_sampling_run_in_one_service_completes_with_the_data_of_a_fresh_mainframe(tmp_path: Path) -> None:
-    """R7 ``carry.py``: one long-lived service (a Claude Code MCP server) runs the sampling, then the Id-Vg."""
+    """One long-lived service (a Claude Code MCP server) runs the sampling (``TSC 1``), then the Id-Vg."""
     reference, _ = _sampling_then_idvg(tmp_path / "ref", new_service=True, forget_mainframe=True)
     data, world = _sampling_then_idvg(tmp_path / "one", new_service=False)
     assert data == reference
@@ -89,8 +82,8 @@ def test_idvg_after_a_sampling_run_in_one_service_completes_with_the_data_of_a_f
 
 def test_idvg_after_a_sampling_run_of_another_process_completes_with_the_data_of_a_fresh_mainframe(
         tmp_path: Path) -> None:
-    """R7 ``carry2.py``: a new process per run (the CLI, Codex headless) now sees the mainframe the sampling left (the
-    mainframe file), and the Id-Vg still sets it back."""
+    """A new process per run (the CLI, Codex headless) sees the mainframe the sampling left (the mainframe file), and
+    the Id-Vg sets it back."""
     reference, _ = _sampling_then_idvg(tmp_path / "ref", new_service=True, forget_mainframe=True)
     data, world = _sampling_then_idvg(tmp_path / "new", new_service=True)
     assert data == reference

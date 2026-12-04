@@ -1,8 +1,6 @@
-"""Simulator SMU pulsed unit (``transport/sim/units/pulsed.py``, WP7.3; Programming Guide Ed. 15 physical PDF pages):
-pulsed spot MM 3 (p93), pulsed sweep MM 4 with a synchronous source (p100-101), staircase with pulsed bias MM 5
-(p98-99), multi-channel pulsed spot/sweep MM 27/28 (p94-95, p104-105), ``PT``/``MCPT`` timing in virtual time, the data
-format (FMT 1,1: the primary source's value per step; MM 28: source N), the post-measurement outputs, the errors of
-PDF 579-580, and self-heating: a DC staircase reads the heated device, a short pulse reads it (almost) cold."""
+"""Simulator SMU pulsed unit (``transport/sim/units/pulsed.py``; PG Ed. 15 PDF pages): MM 3 (p93), MM 4 with a
+synchronous source (p100-101), MM 5 (p98-99), MM 27/28 (p94-95, p104-105), ``PT``/``MCPT`` virtual timing, the data
+format, post-measurement outputs, errors (p579-580) and self-heating (DC reads hot, a short pulse almost cold)."""
 
 from __future__ import annotations
 

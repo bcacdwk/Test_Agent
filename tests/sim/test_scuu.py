@@ -1,7 +1,6 @@
-"""SCUU in the simulator (``units/switch.py`` + ``CmuEngine._route_sides``; blueprint v2 4.1, 4.2 "Switches: SCUU
-(SSP resets SMU)"; WP8.1): the ``SSP`` paths and their side effects on the SMUs (PG p520 (4-202), ATV-27), the
-routing of the DUT terminals on the SCUU outputs to the MFCMU, the SMUs or nothing, ``CN``/``*RST``/``*LRN?``
-behaviour and the scenario validation."""
+"""SCUU in the simulator (``units/switch.py``, ``CmuEngine._route_sides``): ``SSP`` paths and their side effects on
+the SMUs (PG p520 (4-202)), routing of the DUT terminals on the SCUU outputs to the MFCMU, the SMUs or nothing,
+``CN``/``*RST``/``*LRN?`` behaviour and the scenario validation."""
 
 from __future__ import annotations
 
@@ -54,7 +53,7 @@ def test_ssp_to_the_smus_switches_them_on(sim: SimTransport) -> None:
 
 
 def test_ssp_resets_smu_output(sim: SimTransport) -> None:
-    """ATV-27 per the manual text (PG p520 (4-202)): from SMU to MFCMU the SMU goes to 0 V, 100 V range, 20 mA
+    """Per the manual text (PG p520 (4-202)): from SMU to MFCMU the SMU goes to 0 V, 100 V range, 20 mA
     compliance; back from MFCMU to SMU it goes to 0 V, 20 V range, 100 uA, output switch on."""
     run(sim, "SSP 7,3", "DV 6,0,1.5,1E-3", "DV 5,0,-0.5,1E-3")
     run(sim, "SSP 7,4")

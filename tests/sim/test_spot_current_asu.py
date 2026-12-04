@@ -1,7 +1,6 @@
-"""Simulator additions of WP7.1 (blueprint v2 4.1, 4.2): the DC current source ``DI`` (solved voltage, voltage
-compliance, ``CMM`` sides, ``LOP?`` codes, ``DZ``/``CL``), four-wire sensing of the ``resistor`` model (``lead_ohm``,
-``kelvin``) and the ASU (``SAP``, ``*LRN? 62/63``, the 1 pA range, ``CN``/``CL``/``*RST`` resets,
-persistence). Manual pages: DI PG p391-392 (4-73), LOP? p446 (4-128), SAP p505-506 (4-187), *LRN? p451."""
+"""Simulator DC current source ``DI`` (PG p391-392 (4-73); ``CMM`` sides, ``LOP?`` p446 (4-128), ``DZ``/``CL``),
+four-wire sensing of the ``resistor`` model (``lead_ohm``, ``kelvin``) and the ASU (``SAP`` p505-506 (4-187),
+``*LRN? 62/63`` p451, the 1 pA range, ``CN``/``CL``/``*RST`` resets, persistence)."""
 
 from __future__ import annotations
 
@@ -43,7 +42,7 @@ def test_current_source_measures_the_voltage_at_its_sense_point(make_sim, kelvin
 
 def test_resistor_params_seen_resistance() -> None:
     assert ResistorParams(r_ohm=1.0, lead_ohm=0.5, kelvin="both").seen_ohm() == 1.0
-    assert ResistorParams(r_ohm=1.0, lead_ohm=0.5).seen_ohm() == 2.0  # v1 default: two-wire, no lead
+    assert ResistorParams(r_ohm=1.0, lead_ohm=0.5).seen_ohm() == 2.0  # default kelvin "none": two-wire at both ends
     assert ResistorParams(r_ohm=100.0).seen_ohm() == 100.0
 
 

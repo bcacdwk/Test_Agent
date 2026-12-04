@@ -1,6 +1,6 @@
-"""Simulator side of the read-only probe's family state queries (blueprint v2 4.1, 7.1; WP6.1): ``ERMOD?``,
-``ERSSP?`` (switch unit), ``SPST?`` (SPGU unit), ``CORRST?`` and ``ADJ? ch,0`` (CMU unit) answer the persistent
-state, keep it across processes (state file) and reset it like power-on on ``*RST``/device clear."""
+"""Simulator side of the read-only probe's family state queries: ``ERMOD?``, ``ERSSP?`` (switch unit), ``SPST?``
+(SPGU unit), ``CORRST?`` and ``ADJ? ch,0`` (CMU unit) answer the persistent state, keep it across processes (state
+file) and reset it like power-on on ``*RST``/device clear."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def test_malformed_probe_queries_queue_an_error_and_answer_nothing(command: str,
 @pytest.mark.parametrize("command", ["ADJ? 7,1", "ADJ? 7"])
 def test_phase_compensation_measurement_needs_the_manual_mode(command: str) -> None:
     """``ADJ?`` mode 1 (the manual's default) measures for about 30 s, only in the manual mode (error 680, PG PDF
-    587); the read-only probe therefore always writes mode 0 (WP8.1 simulates the measurement)."""
+    587); the read-only probe therefore always writes mode 0. The simulator models the 30 s measurement."""
     sim = lab()
     sim.write(command)
     assert sim.instrument.errors == [680]

@@ -1,6 +1,6 @@
-"""Simulator support of asynchronous runs (blueprint v2 4.1, 4.3; WP5.6): virtual time ``timing: instant|scaled(f)``,
-the auto-calibration switch ``CM`` and its read-back ``*LRN? 31`` (PG p379 (4-61), p448 (4-130)), ``*LRN? 0``, and
-the faults ``run_interrupt(segment)`` and ``abort_ignored``."""
+"""Simulator support of asynchronous runs: virtual time ``timing: instant|scaled(f)``, ``CM`` and its read-back
+``*LRN? 31`` (PG p379 (4-61), p448 (4-130)), ``*LRN? 0``, and the faults ``run_interrupt(segment)`` and
+``abort_ignored``."""
 
 from __future__ import annotations
 

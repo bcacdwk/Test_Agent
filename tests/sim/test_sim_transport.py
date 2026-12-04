@@ -1,4 +1,4 @@
-"""``SimTransport`` implements the ``Transport`` protocol (blueprint 2.2) and the timing modes of blueprint 3."""
+"""``SimTransport`` implements the ``Transport`` protocol and the simulator timing modes."""
 
 from __future__ import annotations
 

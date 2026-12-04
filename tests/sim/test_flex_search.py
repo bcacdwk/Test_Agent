@@ -1,8 +1,6 @@
-"""Simulator SMU search unit (``transport/sim/units/search.py``, WP7.5; Programming Guide Ed. 15 physical PDF pages):
-linear search MM 14 (p110-111), binary search MM 15 normal/cautious/repeat (p108-109, p370-372), the synchronous
-search source (p132), the automatic abort and post values (p134, p370, p455), the quasi-pulsed spot MM 9 (p106-107:
-detection at the compliance, ``S`` within 10 V of start, ``N`` at stop), the data ``Data_search,Data_sense`` (p47)
-with status ``N``/``G``/``S`` (Table 1-10, p53), timing in virtual time and the errors 270-279, 610 (p581-584)."""
+"""Simulator SMU search unit (``transport/sim/units/search.py``; PG Ed. 15 PDF pages): MM 14 (p110-111), MM 15
+normal/cautious/repeat (p108-109, p370-372), sync source (p132), abort and post values (p134, p370, p455), MM 9
+(p106-107), data and status N/G/S (p47, Table 1-10 p53), virtual timing, errors 270-279, 610 (p581-584)."""
 
 from __future__ import annotations
 

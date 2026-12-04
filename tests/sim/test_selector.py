@@ -1,7 +1,6 @@
-"""Simulated 16440A selectors (blueprint v2 4.2 "Switches", 4.3 ``selector_stuck``; WP9.2): ``ERMOD``/``ERSSP``
-state machine per PG p419-421, p433-434 and p154, the relay settle time, the cabling of ``SimScenario.selectors``
-and the routed circuit: a pad on a selector output sees the SMU or SPGU channel its state connects, and floats
-(noise floor) on the wrong path."""
+"""Simulated 16440A selectors: ``ERMOD``/``ERSSP`` state machine (PG p419-421, p433-434, p154), relay settle time,
+``selector_stuck``, ``SimScenario.selectors`` cabling, and the routed circuit: a pad sees the SMU or SPGU channel its
+selector state connects and floats (noise floor) on the wrong path."""
 
 from __future__ import annotations
 
@@ -147,7 +146,7 @@ def test_an_uncabled_input_connects_nothing() -> None:
 
 def test_the_spgu_level_reaches_the_pad_through_the_pgu_route() -> None:
     """SPGU 101 at 2 V with SER 50 Ohm into a 1 kOhm pad: open load (4 V) while the selector is open, the SER divider
-    level (blueprint v2 4.2 SPGU row) once the PGU route connects the pad."""
+    level once the PGU route connects the pad."""
     sim = open_sim(resistor_on_port0(1e3))
     run(sim, "CN 101", "SIM 0", "SPRM 1,10", "SPPER 1E-3", "SER 101,50", "SPM 101,1", "SPT 101,1,0,1E-4,2E-8,2E-8",
         "SPV 101,1,2,2", "SPUPD 101")

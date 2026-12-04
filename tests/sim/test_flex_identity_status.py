@@ -1,4 +1,4 @@
-"""FLEX row "Identity/status" of blueprint 3: ``*IDN?`` ``UNT?`` ``ERRX?`` ``*STB?`` (+serial poll) ``*OPC?``
+"""FLEX row "Identity/status" in the simulator: ``*IDN?`` ``UNT?`` ``ERRX?`` ``*STB?`` (+serial poll) ``*OPC?``
 ``*RST`` ``LOP?`` ``*TST?`` ``*CAL?``."""
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def test_errx_drains_the_queue_in_order_with_messages(make_sim) -> None:
 
 def test_stb_bits_interlock_ready_error_and_data(make_sim, nmos: SimScenario) -> None:
     """Bit 0 data ready, bit 3 interlock open (an event: a refused request above 42 V), bit 4 set ready, bit 5 error
-    (PG PDF 76-77). An open interlock alone leaves bit 3 clear (WP11.1, ATV-10)."""
+    (PG PDF 76-77). An open interlock alone leaves bit 3 clear."""
     sim = make_sim(nmos)  # interlock_closed: false
     assert int(sim.query("*STB?")) == 16
     closed = make_sim(nmos.model_copy(update={"interlock_closed": True}))

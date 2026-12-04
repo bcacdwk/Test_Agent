@@ -1,10 +1,6 @@
-"""Simulator FLEX of WP7.2 (blueprint v2 4.1): current sources ``DI`` (PG PDF 391-392) and ``WI`` (551-552), the
-synchronous sources ``WSV``/``WSI`` (560-563) and the multi-channel sweep ``MM 16`` with ``WNX`` (556-559,
-PDF 102-103), their errors (220, 223, 224, PDF 578-579; 212 for ``DI``), the ``LOP?`` codes of current sources
-(Table 4-26, PDF 446: 02/03 forcing, 11 voltage compliance) and the post-sweep levels of every sweep source.
-
-The test mainframe (``tests/support/scenarios.py`` ``NMOS_SLOTS``) has MPSMUs in slots 1-2 and HRSMUs in 3-4;
-``resistor_scenario`` puts a resistor between SMU1 (``a``) and SMU3 (``b``)."""
+"""Simulator ``DI`` (PG PDF 391-392), ``WI`` (551-552), ``WSV``/``WSI`` (560-563), ``MM 16`` with ``WNX`` (556-559,
+102-103), their errors (578-579), current-source ``LOP?`` codes (Table 4-26, PDF 446) and post-sweep levels.
+``resistor_scenario`` puts a resistor between SMU1 (MPSMU, ``a``) and SMU3 (HRSMU, ``b``)."""
 
 from __future__ import annotations
 
@@ -242,7 +238,7 @@ def test_wnx_replaces_a_repeated_channel_and_wv_clears(make_sim) -> None:
 
 
 @pytest.mark.parametrize(("setup", "command", "code"), [
-    (("CN 1,3", "MM 16,1", "WNX 2,3,1,0,0,1,1E-3"), "XE", 220),  # WNX without WV/WI (MM 28 takes it, WP7.3)
+    (("CN 1,3", "MM 16,1", "WNX 2,3,1,0,0,1,1E-3"), "XE", 220),  # WNX without WV/WI (MM 28 takes it)
     (("WV 1,1,0,0,1,3,1E-3",), "WNX 11,3,1,0,0,1,1E-3", 120),
     (("WV 1,1,0,0,1,3,1E-3",), "WNX 2,3,3,0,0,1,1E-3", 120),
     (("WV 1,1,0,0,1,3,1E-3",), "WNX 2,3,1,0,0,1,0", 223),

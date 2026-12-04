@@ -56,7 +56,7 @@ from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
 Q_E = 1.602176634e-19
 EPS0_F_CM = 8.8541878128e-14
 K_B = 1.380649e-23
-# Textbook silicon/SiO2 values (module docstring "Defaults"): eps_s and eps_ox fixed, ni and T options.
+# Textbook silicon/SiO2 values (knowledge 08): eps_s and eps_ox fixed, ni and T options.
 EPS_SI = 11.7
 EPS_SIO2 = 3.9
 UM2_TO_CM2 = 1e-8

@@ -1,16 +1,12 @@
-"""The ``Transport`` protocol, the instrument ``Bus`` and the transport errors (blueprint v2 2.4).
+"""The ``Transport`` protocol, the instrument ``Bus`` and the transport errors.
 
-A transport moves FLEX text to and from one instrument and knows nothing about FLEX semantics, plans or policy.
-Implementations: ``VisaTransport`` (real B1500A over VISA), ``SimTransport`` (in-process simulator) and the
-``AuditingTransport`` wrapper. Every method raises only ``TransportError`` subclasses on I/O problems.
-
-Bus lifecycle (blueprint v2 2.4, decision 7): the session opens the link per transaction and per status snapshot
-and closes it afterwards, ``open -> lock -> ... -> unlock -> close``, so no process holds the VISA session or its
-exclusive lock between calls and the CLI and the MCP server coexist. ``lock()``/``unlock()`` also release the bus
-temporarily inside an open session (the WGFMU library phase, WP10.3, and the ``visa.session: process`` fallback of
-ATV-13); on the simulator they are no-ops apart from the ``bus_locked`` fault.
-
-Reads return the message text with the read termination and any trailing ``\\r`` removed (ATV-2).
+A transport moves FLEX text to and from one instrument and knows nothing about FLEX semantics, plans or policy:
+``VisaTransport`` (real B1500A), ``SimTransport`` (in-process simulator) and the ``AuditingTransport`` wrapper. Every
+method raises only ``TransportError`` subclasses on I/O problems. The session opens the link per transaction and per
+status snapshot (``open -> lock -> ... -> unlock -> close``), so no process holds the VISA session or its exclusive
+lock between calls and the CLI and the MCP server coexist; ``lock()``/``unlock()`` also release the bus inside an open
+session (the WGFMU library phase, the ``visa.session: process`` fallback). Reads return the message text with the
+read termination and any trailing ``\\r`` removed.
 """
 
 from __future__ import annotations
@@ -93,8 +89,8 @@ class Transport(Protocol):
 
 @runtime_checkable
 class BlockWriter(Protocol):
-    """A link that sends a command header followed by a binary data block (the HV-SPGU ``ALW``/``ALS`` ALWG data,
-    blueprint v2 2.5): ``VisaTransport``, ``SimTransport`` and the wrappers that forward to them."""
+    """A link that sends a command header followed by a binary data block (the HV-SPGU ``ALW``/``ALS`` ALWG data):
+    ``VisaTransport``, ``SimTransport`` and the wrappers that forward to them."""
 
     def write_block(self, cmd: str, data: bytes) -> None:
         """Send ``cmd`` (with the write termination), then ``data`` as raw bytes right after it."""
@@ -112,12 +108,10 @@ class HostClock(Protocol):
 
 
 class Bus(NamedTuple):
-    """The instrument links of one station (blueprint v2 2.4): ``flex`` carries FLEX text (VISA or simulator);
-    ``wgfmu`` is the WGFMU instrument library (``transport.wgfmu.api.WgfmuApi``, audited by ``AuditingWgfmu``):
-    the simulated library on the simulator (WP10.1), the ctypes binding ``WgfmuDll`` on visa (WP10.2; loaded at its
-    first call), ``None`` when no WGFMU library is available (the simulator's ``wgfmu_dll_missing`` fault).
-    ``make_bus`` builds it; the session opens and closes ``flex`` per transaction, the transaction's WGFMU phase opens
-    and closes the library session (WP10.3)."""
+    """The instrument links of one station (``make_bus``): ``flex`` carries FLEX text (VISA or simulator); ``wgfmu``
+    is the WGFMU library (``WgfmuApi``, audited by ``AuditingWgfmu``): the simulated one, the ctypes binding
+    ``WgfmuDll`` on visa (loaded at its first call) or ``None`` (fault ``wgfmu_dll_missing``). The session opens
+    ``flex`` per transaction; the transaction's WGFMU phase opens and closes the library session."""
 
     flex: Transport
     wgfmu: WgfmuApi | None = None
@@ -125,11 +119,8 @@ class Bus(NamedTuple):
 
 @runtime_checkable
 class StatefulTransport(Protocol):
-    """A transport whose instrument state persists outside the process (the simulator, blueprint 3).
-
-    The session calls ``load_state()`` right after acquiring the instrument lock and ``save_state()`` right before
-    releasing it, so the MCP server and the CLI see one instrument.
-    """
+    """A transport whose instrument state persists outside the process (the simulator): the session calls
+    ``load_state()`` right after acquiring the instrument lock and ``save_state()`` right before releasing it."""
 
     def load_state(self) -> None:
         """Replace the persistent part of the instrument state with the stored one (no-op if nothing is stored)."""

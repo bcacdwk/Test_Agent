@@ -1,13 +1,9 @@
-"""``ReadOnlyTransport``: a FLEX link that only lets queries through (blueprint v2 7.1 ``doctor --probe``).
+"""``ReadOnlyTransport``: a FLEX link that only lets queries through (``doctor --probe``, station proposal, status).
 
-The bring-up probe, the station proposal and the status snapshot only read the instrument. This wrapper makes that
-structural instead of a convention: a command is passed on only when its header (the text up to the first blank) is
-a mnemonic ending with ``?`` (an IEEE 488.2 query such as ``*IDN?``, ``UNT?``, ``ERSSP? 0``), one command per write
-(no ``;``).
-Anything else (``CN``, ``CL``, ``DZ``, ``*RST``, ``ERMOD 1`` ...), a device clear (it re-initialises the instrument)
-and a serial poll (it clears status bits) raise ``ReadOnlyViolation`` and nothing reaches the instrument. Opening,
-locking, unlocking, closing and reading pass through.
-
+A command passes only when its header (the text up to the first blank) is a mnemonic ending with ``?`` (an IEEE
+488.2 query such as ``*IDN?``, ``UNT?``, ``ERSSP? 0``), one command per write (no ``;``). Anything else (``CN``,
+``*RST``, ``ERMOD 1`` ...), a device clear (it re-initialises the instrument) and a serial poll (it clears status bits)
+raise ``ReadOnlyViolation`` and nothing reaches the instrument; open, lock, unlock, close and read pass through.
 ``transcript`` keeps every query with its answer (or the error text) in order: the raw record of a probe.
 """
 

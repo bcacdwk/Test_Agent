@@ -1,23 +1,13 @@
-"""Audit sinks and the ``AuditingTransport`` wrapper (blueprint 2.2, 2.7).
+"""Audit sinks and the ``AuditingTransport`` wrapper.
 
 Every I/O call through ``AuditingTransport`` becomes one ``AuditEvent`` (``write``, ``read``, ``query``, ``poll``,
-``device_clear``) carrying the command, the response, the duration and the current run/transaction/intent
-context; a failed call is recorded with ``error`` set and the exception is re-raised unchanged. The bus lifecycle
-calls ``open``/``lock``/``unlock``/``close`` are audited the same way as ``bus_open``/``bus_lock``/``bus_unlock``/
-``bus_close`` (blueprint v2 2.4; their ``dur_ms`` is the per-transaction overhead of ATV-13), best-effort: a
-failing sink never changes whether the link is open or locked. The session (WP1.6) writes its lifecycle events
-(``session_open``, ``cleanup_step`` ...) to the same sink with ``AuditEvent.now``.
-
-Sinks number events (``seq``) in the order they record them. ``JsonlAuditSink`` appends one UTF-8 line per event,
-``\\n``-terminated, opening the file per event so no handle stays open between operations (Windows-safe). A file that
-several processes append to (the session's daily file: MCP servers and the CLI at once) is a *shared* sink
-(``lock_path`` given): each event is appended by ``fsio.append_line`` under that inter-process file lock, because on
-Windows an append is a seek to the end and a write, so two unlocked writers can overwrite each other's line; a shared
-sink never holds its file open. A run's own ``audit.jsonl`` has one writer at a time: inside ``JsonlAuditSink.held()``
-(``hold_audit``; the transaction holds its sink for its lifetime) the file is opened once and every event is still
-written and flushed at once, so readers in other processes and a killed process lose nothing, while a long run no
-longer pays one open/close per event: on Windows each open/close of a written file costs ~0.3-1 ms (anti-virus scan
-on close), i.e. seconds for the thousands of events of a 4 h simulated run (WP6.5, blueprint v2 4.1: < 2 s wall).
+``device_clear``) with the command, response, duration and the run/transaction/intent context; a failed call is
+recorded with ``error`` set and re-raised unchanged. Bus lifecycle calls are audited best-effort as ``bus_open`` ...
+``bus_close`` (``dur_ms`` = the per-transaction overhead): a failing sink never changes whether the link is open or
+locked. ``JsonlAuditSink`` appends one UTF-8 line per event and keeps no handle open between operations; a shared sink
+(``lock_path``: the session's daily file) appends under an inter-process lock (``fsio.append_line``), because two
+unlocked Windows appenders can overwrite each other's line. Inside ``held()`` a run's own ``audit.jsonl`` stays open
+(one open instead of one per event; each event is still flushed at once).
 """
 
 from __future__ import annotations
@@ -84,9 +74,8 @@ class MemoryAuditSink(_NumberingSink):
 
 
 class JsonlAuditSink(_NumberingSink):
-    """Appends one JSON line per event to ``path`` (parents created on first write; see the module docstring for
-    ``held``). With ``lock_path`` the sink is shared by several processes: every event is appended under that file
-    lock (``fsio.append_line``) and ``held`` keeps nothing open."""
+    """Appends one JSON line per event to ``path`` (parents created on first write). With ``lock_path`` the sink is
+    shared by several processes: every event is appended under that file lock and ``held`` keeps nothing open."""
 
     def __init__(self, path: Path, *, lock_path: Path | None = None) -> None:
         super().__init__()
@@ -174,7 +163,7 @@ class AuditContext:
 
 
 class AuditingTransport:
-    """Wraps any ``Transport``; every I/O call is recorded in ``sink`` (blueprint 2.2)."""
+    """Wraps any ``Transport``; every I/O call is recorded in ``sink``."""
 
     def __init__(self, inner: Transport, sink: AuditSink) -> None:
         self.inner = inner
@@ -220,8 +209,7 @@ class AuditingTransport:
 
     def _lifecycle(self, ev: AuditEventName, action: Callable[[], None]) -> None:
         """Run a bus lifecycle call and audit it best-effort: a failing sink never changes whether the link is open
-        or locked (the I/O events still fail loudly, and the transaction's own lifecycle events are best-effort
-        too)."""
+        or locked (I/O events still fail loudly)."""
         start = time.perf_counter()
         try:
             action()

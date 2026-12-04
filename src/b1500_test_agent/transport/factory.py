@@ -1,20 +1,10 @@
-"""``make_bus``: the one place that turns settings into the instrument bus (blueprint v2 2.4; replaces v1's
-``make_transport``).
+"""``make_bus``: the one place that turns settings into the audited instrument bus.
 
-Only ``settings.backend == "visa"`` selects ``VisaTransport``; the default, and anything else, is the simulator,
-which needs the scenario (``ConfigBundle.sim_scenario``) and optionally its fault profile
-(``ConfigBundle.sim_faults``) and the state directory (``ConfigBundle.paths.state_dir``) for the shared state file.
-The FLEX link is always wrapped in ``AuditingTransport`` so every I/O and every bus lifecycle call is audited.
-``Bus.wgfmu`` is the WGFMU instrument library wrapped in ``AuditingWgfmu`` (``wgfmu_call`` events in the same sink):
-on the simulator ``SimWgfmu`` on the same simulated instrument (WP10.1; ``None`` while a ``wgfmu_dll_missing`` fault
-is active from the start); on visa the ctypes binding ``WgfmuDll`` of ``settings.wgfmu.library`` (default the
-installer's ``System32/wgfmu.dll``; WP10.2), only constructed: the DLL is probed and loaded at its first call, never
-on the Mac. Nothing is opened here: the session opens and closes the bus per transaction and per status snapshot.
-
-Typical call (``catalog/executor.py``)::
-
-    make_bus(bundle.settings, sink, scenario=bundle.sim_scenario, faults=bundle.sim_faults,
-             state_dir=bundle.paths.state_dir)
+Only ``settings.backend == "visa"`` selects ``VisaTransport``; anything else is the simulator. The FLEX link is always
+wrapped in ``AuditingTransport`` and ``Bus.wgfmu`` in ``AuditingWgfmu`` (``wgfmu_call`` events in the same sink):
+``SimWgfmu`` on the same simulated instrument (``None`` while a ``wgfmu_dll_missing`` fault is active from the
+start), or on visa the ctypes binding ``WgfmuDll`` of ``settings.wgfmu.library`` (default the installer's
+``System32/wgfmu.dll``), only constructed: it is probed and loaded at its first call. Nothing is opened here.
 """
 
 from __future__ import annotations
@@ -41,14 +31,11 @@ def make_bus(settings: Settings, sink: AuditSink, *, scenario: SimScenario | Non
              wgfmu_factory: WgfmuFactory | None = None) -> Bus:
     """The audited bus for ``settings.backend``; never selects visa implicitly.
 
-    ``sim``: ``scenario`` is required and must be the one ``settings.sim.scenario`` names; ``faults`` are active
-    from the start; with ``state_dir`` the persistent state lives in ``<state_dir>/sim/<scenario>.state.json`` and
-    the mainframe settings every scenario shares in ``<state_dir>/sim/mainframe.json``;
-    ``timeout_s`` is the simulator's default read timeout. ``Bus.wgfmu`` is the simulated WGFMU library on the same
-    instrument; its online calls fail while the FLEX link holds the exclusive lock.
-    ``visa``: ``settings.visa`` configures the session; ``rm_factory`` replaces PyVISA's resource manager (visa-loop
-    tests only); ``Bus.wgfmu`` is ``wgfmu_factory(path)`` (default ``WgfmuDll``) for the library path of
-    ``settings.wgfmu``, audited; the sim-only arguments must be omitted.
+    ``sim``: ``scenario`` (the one ``settings.sim.scenario`` names) is required, ``faults`` are active from the start,
+    ``state_dir`` holds ``sim/<scenario>.state.json`` and the shared ``sim/mainframe.json``, ``timeout_s`` is the
+    default read timeout; the simulated WGFMU library's online calls fail while the FLEX link holds the exclusive lock.
+    ``visa``: ``settings.visa`` configures the session, ``rm_factory`` replaces PyVISA's resource manager (visa-loop
+    tests), ``Bus.wgfmu`` is ``wgfmu_factory(path)`` (default ``WgfmuDll``); the sim-only arguments must be omitted.
     """
     if settings.backend == "visa":
         if scenario is not None or faults is not None:

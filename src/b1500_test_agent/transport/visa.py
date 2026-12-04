@@ -1,27 +1,13 @@
-"""``VisaTransport``: the real B1500A over VISA, opened per transaction (blueprint v2 2.4, 7.1; ATV-2, ATV-13).
+"""``VisaTransport``: the real B1500A over VISA, opened per transaction (``visa.session: process`` keeps it open).
 
-This is the ONLY module that imports ``pyvisa`` (import-layering lint), and it does so lazily in ``open()`` so the
-rest of the package and the simulator never load it. Library: ``VisaSettings.library`` or, when empty, the vendor
-stack ``@ivi`` (never ``@py``/``@sim`` by default). Terminations: write ``\\n``, read ``\\n``; a trailing ``\\r``
-of the response is stripped (ATV-2: confirmed at hardware bring-up, settable in ``config/local/settings.yaml``).
-Responses are decoded as latin-1, so any byte sequence is a string and raw data can be archived losslessly.
-
-Lifecycle (blueprint v2 2.4, decision 7): the session calls ``open`` (VISA session, no lock) -> ``lock``
-(``lock_excl`` when ``exclusive_lock``, waiting up to ``lock_timeout_ms`` for another client) -> I/O -> ``unlock``
--> ``close`` for every transaction and status snapshot, so the MCP server holds nothing between calls and the CLI
-can probe the instrument; ``visa.session: process`` (ATV-13 fallback) keeps the session open and only locks per
-transaction. ``list_resources`` loads the library and lists the resources without opening one (the first lines of
-``b1500 doctor --probe``). A lock held by another client, or I/O refused because another session holds the lock, raises
-``BusLocked`` (result ``instrument_busy``, nothing sent). That lock is the VISA library's on this PC: it sees other
-VISA clients here (a second program using the same VISA library), not EasyEXPERT, which runs on the B1500A itself and
-must be ended there before FLEX control (PG p23 (1-3); what a FLEX client sees while it runs, a refusal, a timeout or
-answers, is TODO(verify)[L0.A8]); a timeout raises ``TransportTimeout``, after which the
-transaction's cleanup sends a device clear (as in v1). The resource manager is injectable (``rm_factory``: called
-with the library string, returns an object with ``open_resource``/``close``); the visa-loop tests
-(``tests/visa_loop/``) run this class unchanged against the simulator that way.
-
-TODO(verify)[L0.P4, L1.A4] ATV-13 (blueprint 7.6 item 1): open + lock + unlock + close per transaction stays
-below 100 ms over GPIB (``bus_*`` audit events carry ``dur_ms``); fallback ``visa.session: process``.
+The ONLY module that imports ``pyvisa`` (layering lint), lazily in ``open()``. Library: ``VisaSettings.library`` or
+the vendor stack ``@ivi``. Terminations (settings): write ``\\n``, read ``\\n``, a trailing ``\\r`` stripped;
+responses decode as latin-1, so raw data archive losslessly. A lock held by another VISA client on this PC, or I/O
+refused because of it, raises ``BusLocked`` (``instrument_busy``, nothing sent); EasyEXPERT runs on the B1500A itself
+and must be ended there before FLEX control (PG p23 (1-3); what a FLEX client sees while it runs is
+TODO(verify)[L0.A8]). A timeout raises ``TransportTimeout``; the cleanup then sends a device clear. ``rm_factory``
+injects the resource manager (the visa-loop tests run this class against the simulator). TODO(verify)[L0.P4, L1.A4]:
+open + lock + unlock + close per transaction stays below 100 ms over GPIB (``bus_*`` audit events carry ``dur_ms``).
 """
 
 from __future__ import annotations
@@ -162,12 +148,8 @@ class VisaTransport:
         self.locked = False
 
     def list_resources(self, query: str = INSTRUMENT_QUERY) -> VisaListing:
-        """Load the VISA library and list its instrument resources without opening any (``b1500 doctor --probe``,
-        blueprint v2 7.1). The resource manager is closed again before returning.
-
-        Raises:
-            TransportError: If the library cannot be loaded or listing fails.
-        """
+        """Load the VISA library and list its instrument resources without opening any (``b1500 doctor --probe``);
+        the resource manager is closed again. Raises ``TransportError`` when loading or listing fails."""
         pyvisa, _ = _pyvisa()
         self._codes = self._codes or visa_status_codes()
         factory: RmFactory = self._rm_factory or pyvisa.ResourceManager
@@ -261,9 +243,8 @@ class VisaTransport:
 
     def write_block(self, cmd: str, data: bytes) -> None:
         """``cmd`` with the write termination, then ``data`` as raw bytes (``write_raw``; PG PDF 360-361 ``ALS``,
-        361-362 ``ALW``: "send the data just after the command"). TODO(verify)[L7.A4] (blueprint 7.6 items 3, 9)
-        that the B1500 takes the block as the message after the terminated header; fallback: one ``write_raw`` of
-        header + LF + block."""
+        361-362 ``ALW``: "send the data just after the command"). TODO(verify)[L7.A4] that the B1500 takes the block
+        as the message after the terminated header; fallback: one ``write_raw`` of header + LF + block."""
         inst = self._require_open()
         writer = getattr(inst, "write_raw", None)
         if not callable(writer):

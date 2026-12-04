@@ -1,38 +1,12 @@
-"""Planner: request → frozen ``PlanRecord`` (blueprint 2.1, 2.6, 4.3), plus the plan store and plan identity.
+"""Planner: request → frozen, rule-checked ``PlanRecord`` (no instrument I/O), plus the plan store and plan identity.
 
-Steps of ``Planner.plan`` (no instrument I/O):
-
-1. **Resolve** parameters: request values over recipe defaults; numerically equal int/float values are coerced to
-   the declared type (``101.0`` → ``101``); units come from the ``ParamSpec``. A value of the wrong type is kept as
-   given (unit dropped) so that rule R-PARAM-01 reports it. ``file`` parameters are read and hashed
-   (``catalog/files.py``) into ``PlanRecord.files``; an unusable file skips compilation like a wrong type.
-2. **Bind** each recipe role to the pin-map terminal of the same name (an MFCMU role with ``bind: cmu_side``: the
-   terminal on its MFCMU side, whatever its name): a channel (with the station profile's slot,
-   module type, model and alias), an MFCMU side (``7H``/``7L``), a switch output (``SEL1.OUT1``: the route for the
-   role's resource and the channel wired to that input, ``None`` when unknown) or the GNDU; unmapped roles stay
-   unbound (R-PIN-01 decides). Binding, compilation and the rules read ``planning_station`` (on the simulator, null
-   16440A selector inputs take the scenario's cabling).
-3. **Compile** through the recipe's kind (pure): envelope (incl. allowed routes), estimate, FLEX preview, program
-   and the routes per phase. A kind that builds its program from CSV content (``reads_files``) also gets the plan's
-   ``file`` parameters (``ParamFiles``: the bytes whose digests were just recorded). When parameters have
-   the wrong type compilation is skipped (empty envelope); a kind's ``CompileError`` is reported as ``invalid_input``
-   unless R-PARAM-01 already blocks the plan (then the blocked plan explains it). The execution ``mode`` follows the
-   estimate (blueprint v2 2.6, R-RUN-02): ``async`` above ``policy.run_limits.max_sync_run_s``, else ``sync``;
-   R-RUN-02 then confirms long runs, blocks over-long ones and checks the kind's checkpoint spacing
-   (``estimate.max_segment_s``). A compiled plan with an SMU or MFCMU channel gets its ``settings``
-   (``mainframe_settings``): the settings that outlive a transaction, which every kind's ``acquire`` sets to their
-   initial values first; their commands head the FLEX preview (``B1500Driver.settings_commands``).
-4. **Hash**: ``plan_hash`` = sha256 of the canonical JSON of everything except the label, rule reports, tier,
-   summary and timestamps; ``plan_id`` = ``"P-" + base32(sha256 digest)[:10]``. Identical requests give the same
-   plan id whatever their label, so one plan serves a die batch.
-5. **Rules**: a provisional ``ok`` report is attached, the plan-phase rules run on it, and ``with_rules`` stores
-   their report, tier and the canonical summary. ``expires_at`` = ``created_at`` + ``policy.plans.ttl_h``.
-
-``PlanStore`` keeps plans as ``<state_dir>/plans/<plan_id>.json`` and re-verifies every load: a file whose content
-does not hash to its plan id is ``unknown_plan`` (tampered or corrupt). The load hashes the file's JSON object as
-stored, not a dump of the current ``PlanRecord`` model, so a plan stored by a process of an earlier code version (an
-MCP server started before an update, a run that crashed before one and is finalized by the in-flight recovery after
-it) still verifies when the model gained a field with a default; a changed value of the hashed content does not.
+``Planner.plan`` resolves parameters (request over recipe defaults; a wrong type is kept for R-PARAM-01; ``file``
+parameters read and hashed), binds each role to the pin-map terminal of its name (unmapped roles stay unbound for
+R-PIN-01), compiles through the kind (skipped for wrong types; the FLEX preview headed by the ``mainframe_settings``
+commands), picks ``mode`` from the estimate (R-RUN-02), hashes everything but the label, rule reports, tier, summary
+and timestamps (so one plan serves a die batch) and attaches the plan-phase rule report. ``PlanStore`` re-verifies
+every load: content that does not hash to its id is ``unknown_plan``; the JSON is hashed as stored, so a plan of an
+earlier code version still verifies.
 """
 
 from __future__ import annotations
@@ -136,9 +110,7 @@ def canonical_content(plan: PlanRecord | Mapping[str, Any]) -> dict[str, Any]:
 
 
 def plan_hash_of(plan: PlanRecord | Mapping[str, Any]) -> str:
-    """sha256 (hex) of the canonical JSON of ``canonical_content(plan)`` (sorted keys, compact separators). A new
-    plan is hashed as built; ``PlanStore.load`` hashes the stored file's JSON object, so a plan stored before a field
-    was added to ``PlanRecord`` (or a model in it) with a default still verifies, while any changed value fails.
+    """sha256 (hex) of the canonical JSON of ``canonical_content(plan)`` (sorted keys, compact separators).
 
     Raises:
         ValueError: The content holds a non-finite number (a plan that validates holds none).
@@ -264,11 +236,8 @@ def planning_station(bundle: ConfigBundle) -> StationProfile:
 
 def bind_roles(recipe: Recipe, pin_map: PinMap | None, station: StationProfile, pin_map_name: str) -> ChannelBinding:
     """Bind every recipe role to the pin-map terminal of the same name (unmapped roles stay unbound); a role with
-    ``bind: cmu_side`` binds to the terminal on its MFCMU side instead (``RoleSpec.pin_terminal``; WP8.2).
-
-    A switch target binds the role through the route ``(switch, output, state)`` whose state is the role's resource
-    (``smu``, ``pgu``, ``cmu``, ``wgfmu``); the channel is the one the station wires to that input of the switch
-    port (``None`` when the switch, the output or the wiring is unknown: R-PIN-01 blocks it)."""
+    ``bind: cmu_side`` binds to the terminal on its MFCMU side instead. A switch target binds through the route whose
+    state is the role's resource, to the channel the station wires to that input (``None`` when unknown: R-PIN-01)."""
     roles: dict[str, BoundChannel] = {}
     for name, role in recipe.roles.items():
         terminal = role.pin_terminal(name, pin_map.terminals, station) if pin_map is not None else None
@@ -286,7 +255,7 @@ def bind_roles(recipe: Recipe, pin_map: PinMap | None, station: StationProfile, 
             roles[name] = _bound(name, side[0], station, cmu_side=side[1])
         elif isinstance(target, int):
             roles[name] = _bound(name, target, station)
-        if name in roles and terminal != name:  # bind: cmu_side (WP8.2): the side's terminal, whatever its name
+        if name in roles and terminal != name:  # bind: cmu_side: the side's terminal, whatever its name
             roles[name] = roles[name].model_copy(update={"terminal": terminal})
     return ChannelBinding(pin_map=pin_map_name, roles=roles)
 
@@ -347,9 +316,8 @@ def lookup(bundle: ConfigBundle, req: PlanRequest) -> tuple[PinMap | None, DutPr
 
 
 class Planner:
-    """Builds and rule-checks plans for one registry (see the module docstring). ``corrections`` reads the MFCMU
-    correction records of the server-written store for R-CORR-01 (``archive.corrections.records_for``; ``None`` =
-    no records)."""
+    """Builds and rule-checks plans for one registry; ``corrections`` reads the MFCMU correction records for R-CORR-01
+    (``None`` = no records)."""
 
     def __init__(self, registry: RecipeRegistry, *, clock: Callable[[], datetime] | None = None,
                  corrections: CorrectionRecordSource | None = None) -> None:

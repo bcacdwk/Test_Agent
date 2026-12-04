@@ -1,40 +1,22 @@
-"""``smu_pulsed``: SMU pulsed measurements, ``MM 3`` pulsed spot, ``MM 4`` pulsed sweep, ``MM 5`` staircase sweep with
-pulsed bias, ``MM 27``/``MM 28`` multi-channel pulsed spot/sweep (blueprint v2 2.7, WP7.3).
+"""``smu_pulsed``: SMU pulsed measurements: ``MM 3`` pulsed spot, ``MM 4`` pulsed sweep, ``MM 5`` staircase sweep with
+pulsed bias, ``MM 27``/``MM 28`` multi-channel pulsed spot/sweep.
 
-Roles and mode selection: ``catalog/kinds/pulsed_roles.py`` (pulse roles ``pulse_v`` with base, peak / host list
-``values`` / pulsed sweep, compliance and the shared timing; ``sweep_v``/``sweep_i`` staircase roles (MM 5 primary,
-MM 28 ``WNX``), ``sync_v``/``sync_i`` (MM 4/5), ``bias_v``/``bias_i`` DC outputs, ``ground`` and ``measure_only`` as
-in ``smu_staircase``). Each measuring role measures one quantity (``CMM`` 1 or 2; MM 3/4/5: exactly one measured role,
-PG p93 (2-5)); ``irange``/``asu_1pa`` set limited auto ranging (``catalog/kinds/ranging.py``; in pulsed measurements
-auto ranging means the compliance range, PG Table 4-3 p337 (4-19)). Current pulses (``PI``/``PWI``) exist in the driver
-but have no role function (the plan names ``pulse_v`` only).
+Roles and mode selection: ``pulsed_roles.py`` (``pulse_v`` roles; ``sweep_v``/``sweep_i``, ``sync_v``/``sync_i``,
+``bias_v``/``bias_i``, ``ground`` and ``measure_only`` as in ``smu_staircase``). Each measuring role measures one
+quantity (MM 3/4/5: exactly one, PG p93 (2-5)); ``irange``/``asu_1pa`` set limited auto ranging (in a pulsed measurement
+auto ranging means the compliance range, PG Table 4-3 p337 (4-19)). Current pulses have no role function. Compile:
+per-channel envelope (pulse roles: |V| up to the largest level, |I| = ``icomp`` and the ``PulseEnvelope`` of their
+trains) and the ``SourcePlan`` (one ``PulseTrain`` per pulse channel, repeated per host value; R-PULSE-01 checks it
+against the SMU pulse specs, R-PULSE-02/03 against the DUT and ``policy.pulse``).
 
-Compile (pure): per channel envelope (pulse roles: |V| up to the largest level, |I| = icomp, ``function: pulse_v`` and
-the ``PulseEnvelope`` of its trains, ``models.sources.pulse_envelope``; staircase, synchronous and bias roles as in
-``smu_staircase``; ground/measure-only 0 V at the sum of what the sourcing roles can drive), the ``SourcePlan`` in
-``program["sources"]`` (one ``PulseTrain`` per pulse channel: base, the extreme level and, for a sweep or a host list,
-every pulse level (``levels``, which the plan summary spans), width, period, pulses per trigger = steps x average,
-repeated once per host value; R-PULSE-01 checks it against ``SMU_PULSE_SPECS``, e.g. HR/MP
-widths 500 us-2 s, R-PULSE-02/03 against the DUT profile and ``policy.pulse``), the estimate (1 s setup; per trigger
-hold + steps x average x period + 0.2 s; one checkpoint per trigger) and the exact FLEX preview.
+Acquire: plan settings, ``FMT 1,<mode>``, ``TSC 0``, ``CN``, ``ERRX?`` gate, ``LOP?`` positive control (hardware), the
+constant outputs, the pulsed setup (``AIT 2,3``, ``MM``, ``CMM``, ``PT``/``MCPT``/``MCPNT``, sources, ``WM``), limited
+``RI``, ``ERRX?`` gate; then per trigger (host values: ``pulsed_update`` and an ``ERRX?`` gate first) ``XE``, one read
+and a checkpoint. Sweeps run ``WM 2,1``; the loop stops after a trigger reporting compliance, overflow or oscillation.
 
-Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,<mode>`` (MM
-4/5: the primary sweep source's value per step; MM 28: that of source N, the first sweeping one; MM 3/27: data only),
-``TSC 0``, ``CN``, ``ERRX?`` drain (interlock or any error aborts), on hardware the ``LOP?`` positive control,
-``DV``/``DI`` of every constant output (``force_bias``), the pulsed setup (``B1500Driver.pulsed_setup``: ``AIT 2,3``,
-``MM``, ``CMM``, ``PT``/``MCPT``/``MCPNT``, sources, ``WM``), ``RI`` of the limited ranges, ``ERRX?`` drain; then per
-trigger (one, or one per host value: ``pulsed_update`` re-programs the pulse sources first, ``ERRX?`` drain) ``XE``
-and one read (timeout ``2 x`` the trigger estimate ``+ 10 s``), ``tx.checkpoint`` with the trigger's rows. Like
-``smu_stepped`` the host loop stops after a trigger that reported compliance, overflow or oscillation
-(``kind_result``: ``triggers_planned``, ``triggers_done``, ``stopped_early``, ``stop_reason``). The sweep modes run
-with ``WM 2,1`` (automatic abort; the sources return to base and start). Cleanup is the transaction's.
-
-Table (``data.csv`` contract): one row per step (per trigger for the spot modes), ``step`` over the whole run,
-``segment`` for double sweeps, the returned source column ``<role>_V``/``<role>_I`` (the value the instrument returns
-with each step; empty after an automatic abort, whose dummy ``199.999E+99`` fills the source slot too), the programmed
-per-step values of the other sweeping sources, the pulse level of each pulsed bias
-role (``<role>_V``: its ``peak``, or the host value of the trigger), constant bias columns, and ``<role>_<I|V>`` +
-``_status`` per measured role. A role that measures what it forces gets no source column.
+Table: one row per step, ``step`` over the run, ``segment`` (double sweeps), the returned source column, the other
+sweeping sources' programmed values, each pulsed bias role's level, constant bias columns and ``<role>_<I|V>`` +
+``_status``; a role that measures what it forces gets no source column.
 """
 
 from __future__ import annotations
@@ -46,10 +28,13 @@ from pydantic import Field
 
 from b1500_test_agent.catalog.kinds import pulsed_roles as roles_
 from b1500_test_agent.catalog.kinds._smu_common import (
+    BIAS_FUNCTIONS,
     COMP_SETTINGS,
     LEVEL_SETTINGS,
     READ_TIMEOUT_MARGIN_S,
     SETUP_OVERHEAD_S,
+    SWEEP_FUNCTIONS,
+    SYNC_FUNCTIONS,
     BiasOutput,
     MeasureColumn,
     apply_plan_settings,
@@ -57,25 +42,19 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     current_ranges,
     drain_or_raise,
     force_bias,
+    norm_channel,
     source_drive,
     source_envelope,
     source_values,
 )
-from b1500_test_agent.catalog.kinds.pulsed_roles import (
-    BIAS_FUNCTIONS,
-    PULSE_FUNCTION,
-    SWEEP_FUNCTIONS,
-    SYNC_FUNCTIONS,
-    PulseRole,
-    Steps,
-    Timing,
-)
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
+from b1500_test_agent.catalog.kinds.pulsed_roles import PULSE_FUNCTION
 from b1500_test_agent.catalog.kinds.ranging import RangeSetting
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, finite_number, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PulsedSetup, PulseSource, RawBlock, SweepSource
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe
@@ -145,21 +124,13 @@ class PulsedProgram(StrictModel):
         return cls.model_validate(data)
 
 
-def _norm(channel: int) -> int:
-    return channel * 100 + 1 if channel <= 10 else channel
-
-
-class SmuPulsedKind:
-    """SMU pulsed measurements MM 3/4/5/27/28 (sim and visa code path)."""
+class SmuPulsedKind(MeasurementKind):
+    """SMU pulsed measurements MM 3/4/5/27/28."""
 
     kind_id = "smu_pulsed"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, source plan, estimate, FLEX preview and program (module docstrings)."""
         pulse_names, sweep_names, sync_names = roles_.check_roles(self.kind_id, recipe)
         multi = roles_.is_multi(recipe, pulse_names)
         bound = {name: b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
@@ -280,7 +251,7 @@ class SmuPulsedKind:
             ranges=current_ranges(recipe, params, binding, measure), trigger_estimate_s=round(trigger_s, 6),
             sources=SourcePlan(pulses=trains))
         estimate = Estimate(points=triggers * setup.steps, duration_s=round(SETUP_OVERHEAD_S + triggers * trigger_s, 6),
-                            max_segment_s=round(trigger_s, 6))
+                            max_segment_s=round(trigger_s, 6), checkpoints=triggers)
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self.preview(program),
                                 program=program.dump())
 
@@ -326,17 +297,7 @@ class SmuPulsedKind:
             lines.append(flex.XE)
         return lines
 
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints ``acquire`` reports: one per trigger."""
-        return len(PulsedProgram.load(plan.program).triggers) if plan.program else 0
-
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = PulsedProgram.load(plan.program)
         apply_plan_settings(tx, plan)
         driver = tx.driver
@@ -380,15 +341,7 @@ class SmuPulsedKind:
                                   "measurement_mode": program.setup.mode}
         return RawAcquisition(blocks=blocks, kind_result=result)
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """Tidy table over every trigger (module docstring).
-
-        Raises:
-            ValueError: If there is no block, more blocks than triggers, or a block does not hold the programmed
-                elements.
-        """
         program = PulsedProgram.load(plan.program)
         triggers = program.triggers
         if not raw.blocks or len(raw.blocks) > len(triggers):
@@ -428,13 +381,13 @@ def trigger_rows(program: PulsedProgram, index: int, value: float | None, block:
                          f"{len(block.points)}")
     measured = {f"{m.role}_{m.quantity}" for m in program.measure}
     returned_channel = setup.returned_source
-    roles_by_channel = {_norm(p.channel): (r, p.source) for r, p in zip(program.pulse_roles, setup.pulses,
+    roles_by_channel = {norm_channel(p.channel): (r, p.source) for r, p in zip(program.pulse_roles, setup.pulses,
                                                                          strict=True)}
-    roles_by_channel |= {_norm(f.channel): (r, f.source) for r, f in zip(program.stair_roles, setup.followers,
+    roles_by_channel |= {norm_channel(f.channel): (r, f.source) for r, f in zip(program.stair_roles, setup.followers,
                                                                          strict=True)}
     returned = None
     if returned_channel is not None and program.data_format[1] != 0:
-        role, source = roles_by_channel[_norm(returned_channel)]
+        role, source = roles_by_channel[norm_channel(returned_channel)]
         returned = f"{role}_{source}"
     per_step = {c: v for c, v in _step_values(program).items() if c not in measured and c != returned}
     levels = {f"{r}_{p.source}": float(p.peak) for r, p in zip(program.pulse_roles, setup.pulses, strict=True)
@@ -456,7 +409,7 @@ def trigger_rows(program: PulsedProgram, index: int, value: float | None, block:
         row.update(levels)
         for column, element in zip(program.measure, elements, strict=False):
             if element.is_source or element.channel_number is None \
-                    or _norm(element.channel_number) != _norm(column.channel) \
+                    or norm_channel(element.channel_number) != norm_channel(column.channel) \
                     or element.data_type != column.quantity:
                 raise ValueError(f"step {position}: element {element.raw!r} is not {column.quantity} of channel "
                                  f"{column.channel}")
@@ -466,6 +419,3 @@ def trigger_rows(program: PulsedProgram, index: int, value: float | None, block:
         row.update(constants)
         rows.append(row)
     return rows
-
-
-__all__ = ["PulseRole", "PulsedProgram", "SmuPulsedKind", "Steps", "Timing", "trigger_rows"]

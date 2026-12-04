@@ -1,26 +1,15 @@
-"""The ``MeasurementKind`` protocol (blueprint 2.6) and helpers shared by the kinds.
+"""The ``MeasurementKind`` protocol: how a kind turns a recipe into instrument work.
 
-A kind turns a recipe into instrument work in three steps:
-
-- ``compile(recipe, params, binding, station)`` is pure (no I/O): the per-channel envelope the ``OutputGuard`` will
-  enforce, the estimate, the exact FLEX preview (built with ``driver/flex/``) and a JSON program;
-- ``acquire(tx, plan)`` executes the stored program through the transaction's guarded driver, after the plan's
-  ``settings`` (the settings that outlive a transaction, at their initial values; ``smu_staircase.apply_plan_settings``,
-  whose writes the planner puts at the head of the FLEX preview);
-- ``to_table(raw, plan)`` turns the raw blocks into the tidy ``data.csv`` table (``None`` for kinds that measure
-  no data, such as self-test).
-
-``implemented_on`` lists the backends the kind has a code path for (every shipped kind: sim and visa); on any other
-backend the registry reports its recipes as not runnable (``RecipeRegistry.runnable``), rule R-REC-01 blocks their
-plans and the executor refuses them with zero I/O.
-
-A kind that builds its program from the content of ``file`` parameters sets ``reads_files = True``; the planner then
-calls ``compile(..., files=ParamFiles)`` (``catalog/files.py``: the bytes the plan hashed).
+``compile`` is pure (envelope, estimate, exact FLEX preview, JSON program); ``acquire`` runs the stored program
+through the transaction's guarded driver, ``apply_plan_settings`` first; ``to_table`` builds the ``data.csv`` table
+(``None`` for kinds without data). ``implemented_on`` names the backends with a code path (every shipped kind: all);
+on any other backend R-REC-01 blocks the plan and the executor refuses it with zero I/O. A kind that compiles from
+the content of ``file`` parameters sets ``reads_files = True`` and gets ``compile(..., files=ParamFiles)``.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, get_args, runtime_checkable
 
 import pandas as pd
 
@@ -37,25 +26,22 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class MeasurementKind(Protocol):
-    """One measurement kind (``smu_staircase``, ``system`` ...)."""
+    """One measurement kind; the shipped kinds subclass it and keep the default ``implemented_on``."""
 
     kind_id: str
-    implemented_on: frozenset[Backend]
+    implemented_on: frozenset[Backend] = frozenset(get_args(Backend))
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Pure: envelope, estimate, FLEX preview and program. Raises ``CompileError`` for requests the kind
-        cannot express; missing bindings are skipped (the plan-phase rules block them)."""
+        """Pure; raises ``CompileError`` for requests the kind cannot express (R-PIN-01 blocks unbound roles)."""
         ...
 
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """``apply_plan_settings(tx, plan)`` first, then execute ``plan.program`` through ``tx.driver`` (guarded);
-        raises on any failure (the transaction cleans up)."""
+        """Execute ``plan.program`` through ``tx.driver``; raises on any failure (the transaction cleans up)."""
         ...
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:
-        """The tidy table of the ``data.csv`` contract (``analysis/dataset.py``) without the ``trust`` column, or
-        ``None`` when the kind measures no data."""
+        """The ``data.csv`` table without the ``trust`` column, or ``None`` when the kind measures no data."""
         ...
 
 

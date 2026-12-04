@@ -1,7 +1,6 @@
-"""Kinds ``smu_staircase``/``smu_stepped`` v2 without I/O (blueprint v2 2.7, WP7.2): current primary (``WI``),
-synchronous ``sync_v``/``sync_i`` (``WSV``/``WSI``), several sweep roles = MM 16 with ``WNX``, ``bias_i`` (``DI``),
-``step_i`` (``DI`` per step): envelopes (a current source bounds |I| by its levels and |V| by its Vcomp), previews,
-programs, refusals and the table columns of follower, bias and step sources."""
+"""Kinds ``smu_staircase``/``smu_stepped`` without I/O: current primary (``WI``), synchronous ``sync_v``/``sync_i``
+(``WSV``/``WSI``), MM 16 with ``WNX``, ``bias_i`` and ``step_i`` (``DI``): envelopes (a current source bounds |I| by
+its levels and |V| by its Vcomp), previews, programs, refusals and the columns of follower, bias and step sources."""
 
 from __future__ import annotations
 
@@ -36,7 +35,7 @@ def recipe(kind: str, roles: dict[str, Any], params: dict[str, Any] | None = Non
         "id": "generic.test_sweep", "version": 1, "title": "test", "family": "smu", "kind": kind,
         "status": "draft", "card": None, "device_types": [], "roles": roles, "params": params or {},
         "quality": {"limited": ["C", "T"], "untrusted": ["V", "X", "F", "D", "G", "S", "U"]},
-        "provenance": {"sources": ["tests"], "validation_runs": []},
+        "provenance": {"sources": ["tests"]},
     })
 
 

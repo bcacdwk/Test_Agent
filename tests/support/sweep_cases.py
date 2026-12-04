@@ -1,21 +1,11 @@
-"""Shared requests, test scenarios and test-only config of the WP7.2 sweep recipes (blueprint v2 10.3 row 7.2).
-
-- ``CASES``: the five v2 sweep recipes with their card example requests on their §3.1 scenarios (the integration,
-  visa-loop and CLI tests use them; the shape matches ``tests/integration/test_plan_goldens.CASES``).
-- ``TWO_RESISTORS``: a test scenario on the lab slot layout with R_A = 10 kOhm from terminal a (SMU3, HRSMU) to the
-  GNDU and R_B = 100 kOhm from terminal b (SMU5, MPSMU) to the GNDU, for the test-only recipes of
-  ``tests/fixtures/recipes/generic/`` (``bias_current``, ``current_family``, ``sync_current``, ``multi_mixed``) that
-  exercise current sources (``DI``, ``WI``, ``WSI``, ``WNX`` mode 2) against Ohm's law.
-- ``GENERIC_MULTI_*``: test-only pin maps and DUT profiles naming the ``c``/``d`` terminals of
-  ``generic.smu_multi_sweep`` (no committed example has them, on purpose: generic recipes need the human's map).
-- ``PG_TABLE_3_13``: the setup commands of the Programming Guide's multi-channel sweep example (Table 3-13,
-  PDF 226-228, printed 3-46 to 3-48), with the example's channels t(0) emitter, t(1) base, t(2) collector.
-"""
+"""Requests, test scenarios and test-only config of the sweep recipes: ``CASES`` (each recipe's card request on its
+scenario), the ``TWO_RESISTORS`` scenario for the test-only current-source recipes of
+``tests/fixtures/recipes/generic/``, the ``GENERIC_MULTI_*`` pin maps and DUT profiles of ``generic.smu_multi_sweep``,
+and the Programming Guide's multi-channel sweep example (``pg_table_3_13``)."""
 
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 from typing import Any
 
 import yaml
@@ -34,14 +24,15 @@ CASES: list[dict[str, Any]] = [
     {"recipe_id": "generic.smu_multi_sweep", "scenario": "resistor_100k", "source": "card smu-spot-kelvin",
      "request": {"params": {}, "pin_map": "resistor-2t", "dut_profile": "resistor-generic"}},
 ]
-"""The WP7.2 recipes with the request their card shows (example plan or variant command) on their scenario."""
+"""The sweep recipes with the request their card shows (example plan or variant command) on their scenario (the
+integration, visa-loop and CLI tests use them; the shape matches ``tests/integration/test_plan_goldens.CASES``)."""
 
 R_A, R_B = 1.0e4, 1.0e5
 A_CH, B_CH = 3, 5
 
 TWO_RESISTORS_NAME = "two_resistors"
 TWO_RESISTORS: dict[str, Any] = {
-    "description": "Test scenario (WP7.2): 10 kOhm a (SMU3) to GNDU, 100 kOhm b (SMU5) to GNDU; noiseless.",
+    "description": "Test scenario: 10 kOhm a (SMU3) to GNDU, 100 kOhm b (SMU5) to GNDU; noiseless.",
     "idn": "Keysight Technologies,B1500A,SIM0000001,A.06.01.2024.0101",
     "slots": [{"slot": 1, "model": "B1525A"}, {"slot": 2, "model": "B1530A"}, {"slot": 3, "model": "B1517A"},
               {"slot": 4, "model": "B1517A"}, {"slot": 5, "model": "B1511B"}, {"slot": 6, "model": "B1511B"},
@@ -54,6 +45,9 @@ TWO_RESISTORS: dict[str, Any] = {
     "faults": None,
     "timing": "instant",
 }
+"""The lab slot layout with R_A from terminal a (SMU3, HRSMU) and R_B from terminal b (SMU5, MPSMU) to the GNDU: the
+test-only recipes (``bias_current``, ``current_family``, ``sync_current``, ``multi_mixed``) drive current sources
+(``DI``, ``WI``, ``WSI``, ``WNX`` mode 2) against Ohm's law."""
 
 TWO_TERMINAL_CONFIG: dict[str, Any] = {
     "pinmaps/two-r.yaml": {"certainty": "verified", "terminals": {"a": A_CH, "b": B_CH, "g": "GNDU"}},
@@ -73,7 +67,8 @@ GENERIC_MULTI_RESISTOR: dict[str, Any] = {
         "a": {"max_abs_v": 1.0, "max_abs_i": 1.5e-3}, "c": {"max_abs_v": 1.0, "max_abs_i": 1.5e-3},
         "b": {"max_abs_v": 1.0, "max_abs_i": 3e-3}}},  # b on the GNDU: what a and c drive returns there
 }
-"""``generic.smu_multi_sweep`` on ``resistor_100k`` with a second sweep terminal c on SMU4 (wired to nothing)."""
+"""``generic.smu_multi_sweep`` on ``resistor_100k`` with a second sweep terminal c on SMU4 (wired to nothing); no
+committed example names ``c``/``d`` on purpose (generic recipes need the human's map)."""
 
 GENERIC_MULTI_NMOS: dict[str, Any] = {
     "pinmaps/multi-nmos.yaml": {"certainty": "verified", "terminals": {"a": 4, "c": 3, "b": "GNDU"}},
@@ -103,7 +98,8 @@ PG_EXAMPLE_PARAMS: dict[str, Any] = {"start": 0.1, "stop": 0.9, "points": 11, "i
 
 
 def pg_table_3_13() -> list[str]:
-    """The example's setup and trigger commands (PDF 227, lines 31-49) with its channels resolved, in order."""
+    """Table 3-13's setup and trigger commands (PDF 226-228, printed 3-46 to 3-48; lines 31-49 on PDF 227) with
+    its channels t(0) emitter, t(1) base, t(2) collector resolved, in order."""
     e, b, c = (PG_EXAMPLE_CHANNELS[k] for k in ("emitter", "base", "collector"))
     return ["FMT 1,1", "TSC 1", "FL 1", "AV 10,1", f"MM 16,{b},{c}", f"CMM {b},1", f"CMM {c},1", f"RI {b},-19",
             f"RI {c},-19", "WT 0,0,0", "WM 2,1", f"WV {b},1,0,0.1,0.9,11,0.1,0.1", f"DV {c},0,3,0.1",
@@ -132,7 +128,7 @@ PG_TABLE_3_13_DIFFERENCES: dict[str, str] = {
 
 
 def install_fixture_recipes(world: World) -> None:
-    """A temporary recipes folder with ``recipes/`` plus the WP7.2 test-only recipes; the world uses it."""
+    """A temporary recipes folder with ``recipes/`` plus the test-only sweep recipes; the world uses it."""
     recipes = world.root / "recipes"
     if not recipes.exists():
         shutil.copytree(REPO_ROOT / "recipes", recipes)
@@ -150,11 +146,3 @@ def use_two_resistors(world: World) -> None:
     world.write_config("settings.yaml", settings)
     install_fixture_recipes(world)
 
-
-def fixture_recipe_dir(tmp: Path) -> Path:
-    """A recipes folder under ``tmp`` with the repository recipes and the WP7.2 test-only recipes."""
-    recipes = tmp / "recipes"
-    shutil.copytree(REPO_ROOT / "recipes", recipes)
-    for name in FIXTURE_RECIPES:
-        shutil.copy(FIXTURE_DIR / f"{name}.yaml", recipes / "generic" / f"{name}.yaml")
-    return recipes

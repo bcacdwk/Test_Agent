@@ -1,10 +1,9 @@
 """``file`` recipe parameters: CSV files the planner reads once and hashes into the plan.
 
 A value is ``recipes/waveforms/<name>.csv`` (the committed library) or ``work/waveforms/<name>.csv`` (ad hoc, always
-confirmed: ``adhoc_recipe``, R-ALWAYS-01). At validation the path must stay inside its folder after resolving links
-and hold at most ``FILE_PARAM_MAX_BYTES``; its sha256 goes into ``PlanRecord.files`` (and the plan hash), and the
-bytes read then are the ones a kind compiles (``ParamFiles``). The run executes the hashed program and never reads
-the file again.
+confirmed: ``adhoc_recipe``, R-ALWAYS-01). The path must stay inside its folder after resolving links and hold at most
+``FILE_PARAM_MAX_BYTES``; its sha256 goes into the plan hash, and the bytes read then are the ones a kind compiles
+(``ParamFiles``). The run executes the hashed program and never reads the file again.
 """
 
 from __future__ import annotations

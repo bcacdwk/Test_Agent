@@ -1,17 +1,16 @@
-"""Helpers the SMU kinds share (``smu_staircase``, ``smu_spot``, ``smu_sampling``, ``smu_search``, ``smu_pulsed`` and
-its ``pulsed_roles``, ``smu_qscv``): the ADC presets a recipe selects, the envelope and the drive of a sourcing role,
-the limited auto ranging of the current-measuring roles and the one data block of a single-read acquisition.
+"""What the SMU kinds and the composite kinds share: role functions, ADC presets, the envelope and drive of a sourcing
+role, limited auto ranging, read timeouts, the ``ERRX?`` gate and the plan settings every ``acquire`` applies first.
 
 Imports no kind module (the kinds import this one), so any kind module can be imported first.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from b1500_test_agent.catalog.kinds.ranging import RangeSetting, limited_range
-from b1500_test_agent.catalog.schema import CompileError, RawAcquisition
+from b1500_test_agent.catalog.schema import CompileError, RawAcquisition, choice, param_value, setting_value
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import RawBlock
 from b1500_test_agent.errors import B1500Error
@@ -19,7 +18,7 @@ from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import ErrorCode, StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, PlanRecord
-from b1500_test_agent.models.recipe import Recipe, RoleFunction
+from b1500_test_agent.models.recipe import Recipe, RoleFunction, RoleSpec
 from b1500_test_agent.models.station import InstrumentError
 from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING, VOLTAGE_COMPLIANCE_SETTING, interlock_errors
 
@@ -30,13 +29,8 @@ Source = Literal["V", "I"]
 """What an SMU role forces: a voltage (``V``) or a current (``I``)."""
 
 SWEEP_FUNCTIONS: dict[str, Source] = {"sweep_v": "V", "sweep_i": "I"}
-"""Sweep role functions and what they force (``WV``/``WI``; further sweep roles: ``WNX``)."""
-
 SYNC_FUNCTIONS: dict[str, Source] = {"sync_v": "V", "sync_i": "I"}
-"""Synchronous sweep role functions (``WSV``/``WSI``, MM 2)."""
-
 BIAS_FUNCTIONS: dict[str, Source] = {"bias_v": "V", "bias_i": "I"}
-"""Constant bias role functions (``DV``/``DI``)."""
 
 COMP_SETTINGS: dict[Source, str] = {"V": COMPLIANCE_SETTING, "I": VOLTAGE_COMPLIANCE_SETTING}
 """Compliance setting of a source role: ``icomp`` (A) for a voltage source, ``vcomp`` (V) for a current source."""
@@ -58,13 +52,11 @@ SETUP_OVERHEAD_S = 1.0
 READ_TIMEOUT_MARGIN_S = 10.0
 
 RANGING_ALLOWANCE_S = 1.0 / ESTIMATE_LINE_HZ
-"""Read-timeout allowance per reading whose time the estimate cannot know (``unknown_time_channels``), on top of
-``2 x estimate + 10 s``: the estimate counts integration time only, while range changes of an auto or limited-auto
-ranged channel add an overhead that "depends on the measurement condition, and cannot be specified" (EX p363 (4-69);
-auto ranging makes measurements take longer, EX p572 (10-6)) and the high-speed ADC in auto mode averages an
-"initial averaging" the instrument sets (PG p358 (4-40)). Neither manual gives a number, so this is a host-side
-margin, not an instrument figure: one power-line cycle at the estimate's line frequency per such reading. It only
-delays the detection of a hung measurement (the estimate, the summary and the run mode do not use it).
+"""Read-timeout allowance per reading whose time the estimate cannot know (``unknown_time_channels``): range changes
+of an auto-ranged channel add an overhead that "depends on the measurement condition, and cannot be specified" (EX
+p363 (4-69); EX p572 (10-6)) and the high-speed ADC in auto mode averages an "initial averaging" the instrument sets
+(PG p358 (4-40)). Neither manual gives a number: one power-line cycle per such reading is a host-side margin that only
+delays the detection of a hung measurement.
 TODO(verify)[L2.A3, L4.A4]: set it from the measured sweep time against the estimate (auto vs fixed ranging, short
 and medium integration, 101 and 1001 points)."""
 
@@ -88,9 +80,8 @@ class MeasureColumn(StrictModel):
 
 
 class BiasOutput(StrictModel):
-    """A constant DC output held during the sweep (bias, grounded SMU or measure-only SMU): ``source`` ``V``
-    (``DV`` at ``level`` volts, compliance ``comp`` in A) or ``I`` (``DI`` at ``level`` amperes, compliance ``comp``
-    in V)."""
+    """A constant DC output: ``DV`` at ``level`` V with compliance ``comp`` A (``source`` ``V``) or ``DI`` at
+    ``level`` A with compliance ``comp`` V (``I``)."""
 
     role: str
     channel: Channel
@@ -103,9 +94,8 @@ class BiasOutput(StrictModel):
         """Its source column, ``<role>_V`` or ``<role>_I``."""
         return f"{self.role}_{self.source}"
 
-INTEGRATION_PARAM = "integration"
-"""Recipe parameter that selects the ADC preset (enum ``short``/``medium``/``long``)."""
 
+INTEGRATION_PARAM = "integration"
 DEFAULT_PRESET = "medium"
 
 INTEGRATION_PRESETS: dict[str, Integration] = {
@@ -113,28 +103,29 @@ INTEGRATION_PRESETS: dict[str, Integration] = {
     "medium": Integration(adc="high_speed", mode="plc", n=1),
     "long": Integration(adc="high_speed", mode="plc", n=16),
 }
-"""ADC presets (``AAD``/``AIT``, PG PDF 351, 356-359): high-speed ADC, auto N=1 (fastest, noisiest); 1 power-line
-cycle; 16 power-line cycles. The high-speed ADC exists on every SMU type, so presets never depend on the module."""
+"""ADC presets of the recipe parameter ``integration`` (``AAD``/``AIT``, PG PDF 351, 356-359): high-speed ADC, auto
+N=1; 1 power-line cycle; 16 power-line cycles. The high-speed ADC exists on every SMU type."""
 
 
 def adc_preset(params: Mapping[str, Quantity]) -> Integration:
-    """The ADC preset the recipe parameter ``integration`` names (``DEFAULT_PRESET`` when the plan gives none).
+    """The ADC preset the parameter ``integration`` names (``DEFAULT_PRESET`` when the plan gives none)."""
+    name = param_value(params, INTEGRATION_PARAM, DEFAULT_PRESET)
+    return INTEGRATION_PRESETS[choice(name, sorted(INTEGRATION_PRESETS), INTEGRATION_PARAM)]
 
-    Raises:
-        CompileError: If the value is not a preset name.
-    """
-    preset = params.get(INTEGRATION_PARAM)
-    name = DEFAULT_PRESET if preset is None else preset.value
-    if not isinstance(name, str) or name not in INTEGRATION_PRESETS:
-        raise CompileError(f"{INTEGRATION_PARAM} must be one of {sorted(INTEGRATION_PRESETS)}, got {name!r}")
-    return INTEGRATION_PRESETS[name]
+
+def require_same(names: Iterable[str], roles: Mapping[str, RoleSpec], params: Mapping[str, Quantity],
+                 wanted: Mapping[str, object], why: str) -> None:
+    """Each role of ``names`` may repeat a setting of ``wanted`` only with that value (``why`` may name ``{key}``)."""
+    for name in names:
+        for key, value in wanted.items():
+            own = setting_value(roles[name], key, params)
+            if own is not None and own != value:
+                raise CompileError(f"{name}.{key}: " + why.format(key=key))
 
 
 def source_envelope(role: str, function: RoleFunction | str, source: Source, levels: list[float],
                     comp: float) -> ChannelEnvelope:
-    """The envelope of a sourcing role: a voltage source bounds |V| by its levels and |I| by its compliance (and shows
-    its first/last level); a current source bounds |I| by its levels and |V| by its compliance (and shows its
-    first/last level)."""
+    """A sourcing role's envelope: its levels bound the forced quantity, its compliance the other one."""
     peak = max(abs(v) for v in levels)
     if source == "V":
         return ChannelEnvelope(role=role, max_abs_v=peak, max_abs_i=abs(comp), function=function,  # type: ignore[arg-type]
@@ -144,18 +135,13 @@ def source_envelope(role: str, function: RoleFunction | str, source: Source, lev
 
 
 def source_drive(source: Source, levels: list[float], comp: float) -> float:
-    """The most current a sourcing role can push into the DUT: its current compliance (voltage source) or its largest
-    forced current (current source); a grounded SMU returns at most the sum."""
+    """The most current a sourcing role can push into the DUT (a grounded SMU returns at most the sum)."""
     return abs(comp) if source == "V" else max(abs(v) for v in levels)
 
 
 def current_ranges(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                    measure: list[MeasureColumn]) -> list[RangeSetting]:
-    """``RI`` limited auto ranging of the current-measuring roles with ``irange``/``asu_1pa`` (``ranging.py``).
-
-    Raises:
-        CompileError: If a role sets a current range but does not measure I.
-    """
+    """``RI`` limited auto ranging of the current-measuring roles with ``irange``/``asu_1pa`` (``ranging.py``)."""
     measures_i = {m.role for m in measure if m.quantity == "I"}
     found: list[RangeSetting] = []
     for name, role in recipe.roles.items():
@@ -172,11 +158,7 @@ def current_ranges(recipe: Recipe, params: dict[str, Quantity], binding: Channel
 
 
 def single_block(raw: RawAcquisition, kind_id: str) -> RawBlock:
-    """The data block of a kind that reads one block (its ``to_table``).
-
-    Raises:
-        ValueError: If the acquisition holds another number of blocks.
-    """
+    """The data block of a kind that reads one block; ``ValueError`` for any other number."""
     if len(raw.blocks) != 1:
         raise ValueError(f"{kind_id} expects one data block, got {len(raw.blocks)}")
     return raw.blocks[0]
@@ -198,9 +180,8 @@ def measurement_time_s(integration: Integration) -> float:
 
 
 def unknown_time_channels(integration: Integration, measured: Sequence[int], fixed: Collection[int] = ()) -> int:
-    """How many of the ``measured`` channels take a time the estimate cannot know (``RANGING_ALLOWANCE_S``): all of
-    them with the high-speed ADC in auto mode, else those not on a fixed measurement range (``fixed``: channels
-    with one; auto and limited-auto ranging change ranges while they measure)."""
+    """How many ``measured`` channels take a time the estimate cannot know: all with the high-speed ADC in auto mode,
+    else those not on a fixed range (``fixed``)."""
     if integration.adc == "high_speed" and integration.mode == "auto":
         return len(measured)
     pinned = {norm_channel(ch) for ch in fixed}
@@ -208,8 +189,7 @@ def unknown_time_channels(integration: Integration, measured: Sequence[int], fix
 
 
 def read_timeout_s(duration_s: float, unknown_readings: int = 0) -> float:
-    """Timeout of a measurement read: ``2 x estimate + 10 s`` (blueprint 7) plus ``RANGING_ALLOWANCE_S`` per reading
-    whose time the estimate cannot know (``unknown_readings``: steps x ``unknown_time_channels``)."""
+    """Read timeout: ``2 x estimate + 10 s`` plus ``RANGING_ALLOWANCE_S`` per reading of unknown time."""
     return round(2.0 * duration_s + READ_TIMEOUT_MARGIN_S + unknown_readings * RANGING_ALLOWANCE_S, 6)
 
 
@@ -225,10 +205,8 @@ def drain_or_raise(tx: Transaction, stage: str) -> None:
 
 
 def apply_plan_settings(tx: Transaction, plan: PlanRecord) -> None:
-    """The first step of every kind's ``acquire``: the plan's ``settings`` (the settings that outlive a transaction:
-    an earlier run, EasyEXPERT or a lab script may have changed them) to their initial values
-    (``B1500Driver.apply_settings``; their writes head the plan's FLEX preview), then the ``ERRX?`` gate. Nothing for
-    a plan without settings (no SMU and no MFCMU)."""
+    """The first step of every ``acquire``: the plan's ``settings`` (those that outlive a transaction) to their initial
+    values, then the ``ERRX?`` gate; nothing for a plan without settings."""
     if plan.settings is None:
         return
     tx.driver.apply_settings(plan.settings)
@@ -251,8 +229,7 @@ def bias_command(bias: BiasOutput) -> str:
 
 
 def source_values(start: float, stop: float, points: int, scale: str, double: bool) -> list[float]:
-    """Staircase output values: linear steps, or log steps ``start·(stop/start)^(k/(n-1))``, single or double (there
-    and back); a log source with ``start`` = ``stop`` stays constant."""
+    """Staircase output values, linear or log (``start·(stop/start)^(k/(n-1))``), single or there and back."""
     if points == 1:
         forward = [start]
     elif scale == "linear":

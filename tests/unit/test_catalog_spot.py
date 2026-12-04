@@ -1,7 +1,6 @@
-"""Kind ``smu_spot`` and the shared SMU ranging (blueprint v2 2.7, WP7.1): compile (envelope, program, exact FLEX
-preview, estimate and checkpoint segments, refusals), the range settings ``irange``/``asu_1pa``/``ranges``
-(``catalog/kinds/ranging.py``) in ``smu_spot`` and ``smu_staircase``, the table rows, and the rules that read them
-(R-ASU-01 with ``asu_1pa``; R-COMP-01 for a 0 A current source)."""
+"""Kind ``smu_spot`` and the shared SMU ranging: compile (envelope, program, exact FLEX preview, estimate, checkpoint
+segments, refusals), the range settings ``irange``/``asu_1pa``/``ranges`` (``catalog/kinds/ranging.py``), the table
+rows, and the rules that read them (R-ASU-01 with ``asu_1pa``; R-COMP-01 for a 0 A current source)."""
 
 from __future__ import annotations
 
@@ -10,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.kinds.ranging import range_label
 from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
 from b1500_test_agent.catalog.planner import Planner
@@ -80,7 +78,7 @@ def test_zero_check_survey_maps_each_range_to_the_smu() -> None:
     labels = [[r.label for r in group] for group in program.groups]
     assert labels == [["10pA", "10pA", "1nA", "1nA"], ["1nA"] * 4, ["100nA"] * 4, ["10uA"] * 4, ["1mA"] * 4]
     assert [r.code for r in program.groups[0]] == [-9, -9, -11, -11]
-    assert program.rows == 500 and program.chunk == 100 and KIND.checkpoint_total(plan) == 5
+    assert program.rows == 500 and program.chunk == 100 and plan.estimate.checkpoints == 5
     assert all(env.max_abs_v == 0.0 and env.max_abs_i == 1e-4 for env in plan.envelope.channels.values())
     settings = initial_settings(3, 4, 5, 6)
     assert plan.flex_preview[:len(settings) + 2] == [*settings, "FMT 1,0", "TSC 0"]
@@ -91,7 +89,7 @@ def test_zero_check_survey_maps_each_range_to_the_smu() -> None:
 def test_zero_check_long_runs_split_into_short_segments() -> None:
     plan = make_plan("system.zero_check", OPEN, OPEN_DUT, integration="long", samples=200)
     program = SpotProgram.model_validate(plan.program)
-    assert program.chunk == 7 and KIND.checkpoint_total(plan) == 5 * 29  # 200 samples in chunks of 7
+    assert program.chunk == 7 and plan.estimate.checkpoints == 5 * 29  # 200 samples in chunks of 7
     assert plan.estimate.max_segment_s is not None and plan.estimate.max_segment_s <= 10.0
 
 
@@ -160,10 +158,6 @@ def test_samples_must_be_a_positive_integer() -> None:
         KIND.compile(REGISTRY.get("generic.smu_spot"), params, plan.binding, example_station())
 
 
-def test_registered_for_sim_and_visa() -> None:
-    assert default_kinds()["smu_spot"].implemented_on == {"sim", "visa"}
-
-
 # -- ranging -------------------------------------------------------------------------------------------------------
 
 
@@ -186,7 +180,7 @@ def test_zero_check_uses_the_asu_range_only_on_a_present_asu() -> None:
 
 def test_gate_leakage_asu_option_in_the_staircase() -> None:
     plain = make_plan("mosfet.gate_leakage", LEAK_MAP, dut())
-    assert "ranges" not in plain.program and not any(line.startswith("RI") for line in plain.flex_preview)
+    assert plain.program["ranges"] == [] and not any(line.startswith("RI") for line in plain.flex_preview)
     station = with_asu(example_station(), "ASU4", 4, True)
     asu = make_plan("mosfet.gate_leakage", LEAK_MAP, dut(), station=station, asu_1pa=True)
     assert asu.tier == "ok", asu.rules.findings

@@ -1,6 +1,6 @@
-"""``smu_sampling`` without instrument I/O (WP7.4, blueprint v2 2.7): compile (roles, envelope, blocks, estimate,
-preview, program), the parameter checks, and the table builder (time origin, ATV-22 fallbacks, dummy samples, index
-gaps) on synthetic blocks. Acquisition runs in ``tests/safety``, ``tests/integration`` and ``tests/visa_loop``."""
+"""``smu_sampling`` without instrument I/O: compile (roles, envelope, blocks, estimate, preview, program), the parameter
+checks, and the table builder (time origin, fallbacks without time stamps, dummy samples, index gaps) on synthetic
+blocks. Acquisition runs in ``tests/safety``, ``tests/integration`` and ``tests/visa_loop``."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def recipe_with(recipe_id: str, **role_settings: dict[str, Any]) -> Recipe:
 
 def test_registered_for_sim_and_visa() -> None:
     kind = default_kinds()["smu_sampling"]
-    assert isinstance(kind, SmuSamplingKind) and kind.implemented_on == {"sim", "visa"}
+    assert isinstance(kind, SmuSamplingKind)
     for recipe_id in ("generic.smu_sampling", "mosfet.id_t_sampling", "reliability.tddb_cvs"):
         assert REGISTRY.get(recipe_id).status in VALIDATED and REGISTRY.runnable(recipe_id, "sim")
 
@@ -75,7 +75,7 @@ def test_id_t_sampling_defaults_compile_to_one_block_like_the_lab_script() -> No
     assert compiled.estimate.points == 10001
     assert compiled.estimate.duration_s == pytest.approx(1.0 + 0.1 + 0.01 + 40.0 + 0.004 + 0.5)
     assert compiled.estimate.max_segment_s == pytest.approx(compiled.estimate.duration_s - 1.0)
-    assert KIND.checkpoint_total(PlanRecord.model_construct(program=compiled.program)) == 1
+    assert compiled.estimate.checkpoints == 1
 
 
 def test_a_long_linear_run_is_a_chain_of_blocks_that_hold_the_stress() -> None:
@@ -228,7 +228,7 @@ def test_rows_count_t_s_from_the_bias_step_across_blocks() -> None:
 
 
 def test_without_time_stamps_t_s_comes_from_the_index_and_the_host_trigger_times() -> None:
-    """ATV-22 fallback: the sampling index on the MT grid, offset by the host's trigger times between blocks."""
+    """The sampling index on the MT grid, offset by the host's trigger times between blocks."""
     program = chain_program()
     first, second = program.blocks[0], program.blocks[1]
     b1 = ",".join(element(k, None, 1e-9) for k in range(1, first.number + 1))

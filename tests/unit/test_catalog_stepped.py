@@ -1,6 +1,6 @@
-"""``smu_stepped`` without any I/O (blueprint 2.6): compile (envelope over every step, estimate, FLEX preview,
-program), the step-value forms and refusals, the planner/summary path, and ``to_table`` (column naming and the
-global step index) on synthetic blocks. Acquisition runs in ``tests/safety`` and ``tests/integration``."""
+"""``smu_stepped`` without any I/O: compile (envelope over every step, estimate, FLEX preview, program), the
+step-value forms and refusals, the planner/summary path, and ``to_table`` (column naming and the global step index) on
+synthetic blocks. Acquisition runs in ``tests/safety`` and ``tests/integration``."""
 
 from __future__ import annotations
 
@@ -126,8 +126,8 @@ def test_values_and_range_are_exclusive() -> None:
 
 def test_registered_for_sim_and_visa() -> None:
     kind = default_kinds()["smu_stepped"]
-    assert isinstance(kind, SmuSteppedKind) and kind.implemented_on == {"sim", "visa"}
-    assert REGISTRY.get("mosfet.idvd").status in VALIDATED and REGISTRY.runnable("mosfet.idvd", "sim")  # WP2.2
+    assert isinstance(kind, SmuSteppedKind)
+    assert REGISTRY.get("mosfet.idvd").status in VALIDATED and REGISTRY.runnable("mosfet.idvd", "sim")
     assert REGISTRY.problems() == []
 
 
@@ -144,7 +144,7 @@ def make_plan(**params: Any) -> PlanRecord:
 def test_plan_tier_and_summary() -> None:
     plan = make_plan()
     assert plan.kind == "smu_stepped" and plan.tier == "ok"
-    assert not any(f.rule_id == "R-REC-01" for f in plan.rules.findings)  # sim_validated on sim (WP2.2)
+    assert not any(f.rule_id == "R-REC-01" for f in plan.rules.findings)  # sim_validated on sim
     assert plan.summary == ("mosfet.idvd@1 | drain=SMU3(HRSMU) sweep 0..3 V Icomp 1 mA; gate=SMU5(MPSMU) step "
                             "0.5..1.5 V Icomp 1 uA | DUT nmos-generic | pins mosfet-4t | sim | ~22.2 s 505 pts")
     beyond = make_plan(vg_stop=3.5)  # the DUT gate envelope is 3 V: every step value is checked

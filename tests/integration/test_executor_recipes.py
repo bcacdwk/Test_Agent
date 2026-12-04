@@ -1,6 +1,5 @@
 """Other recipes and failure paths at the executor level: ``system.*`` on the simulator, ``generic.smu_staircase``,
-a fault during acquisition (raw kept, cleanup verified, run archived as failed), compliance flags. These tests
-validate ``system.self_test``, ``system.self_cal`` and ``generic.smu_staircase`` on the simulator."""
+a fault during acquisition (raw kept, cleanup verified, run archived as failed), compliance flags."""
 
 from __future__ import annotations
 
@@ -10,8 +9,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.analysis.dataset import find_run
-from b1500_test_agent.archive import read_audit
-from tests.support.repo import VALIDATED
+from b1500_test_agent.archive.audit import read_audit
 from tests.support.world import World, plan, run
 
 
@@ -38,14 +36,6 @@ def test_system_recipes_on_the_simulator(world: World, recipe_id: str, reason: s
     assert not (folder / "data.csv").exists() and "raw/block-000.txt" not in manifest["files"]
     assert [r.command for r in world.sim_log() if r.command == query] == [query]
     assert not [r for r in world.sim_log() if r.source]
-
-
-def test_system_recipes_are_implemented_on_hardware_too(world: World) -> None:
-    """WP6.2: kind ``system`` has a visa code path (run end to end in ``tests/visa_loop/test_recipes.py``)."""
-    registry = world.executor().registry()
-    for recipe_id in ("system.self_test", "system.self_cal"):
-        assert registry.get(recipe_id).status in VALIDATED
-        assert registry.runnable(recipe_id, "visa") and registry.runnable(recipe_id, "sim")
 
 
 def test_last_self_calibration_reaches_rule_r_cal_01(world: World) -> None:

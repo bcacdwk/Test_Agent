@@ -1,67 +1,26 @@
-"""``smu_staircase``: one SMU staircase sweep with synchronous or multi-channel sources and constant bias and ground
-roles (blueprint v1 2.6; v2 2.7: WV/WI lin/log single/double, WSV/WSI, MM 16 with WNX).
+"""``smu_staircase``: one SMU staircase sweep (``WV``/``WI``, linear or log, single or double) with a synchronous source
+(``WSV``/``WSI``, MM 2, same output mode as the primary, PG p97 (2-9)) or further ``WNX`` sweep sources (MM 16, PG p102
+(2-14)), constant ``bias_v``/``bias_i`` roles and ``ground``/``measure_only`` SMUs at 0 V.
 
-Roles (recipe ``roles``, bound to channels through the pin map):
+The first sweep role is the primary (``start``, ``stop``, ``points``, its compliance; ``mode``, ``scale``, ``hold``,
+``delay``); followers give ``start``, ``stop`` and their compliance and may repeat the primary-only settings only with
+the primary's values. A ground SMU's compliance is ``icomp`` or the sum of what the sources can drive. Each role
+measures one quantity (``CMM`` 1/2, ``MM`` order: primary first); ``irange``/``asu_1pa`` set limited auto ranging
+(``ranging.py``). The sweep always runs ``WM 2,1``: automatic abort on compliance, overflow or oscillation, then every
+source back to its start value.
 
-- one or more sweep roles, ``sweep_v`` (``WV``, voltage) or ``sweep_i`` (``WI``, current). The first one in recipe
-  order is the primary sweep: settings ``start``, ``stop``, ``points`` and its compliance (``icomp`` in A for a
-  voltage sweep, ``vcomp`` in V for a current sweep), all required, optional ``mode`` (``single``|``double``:
-  start→stop or start→stop→start, 2·points steps), ``scale`` (``linear``|``log``; a log sweep needs non-zero start
-  and stop of one polarity on every source), ``hold``/``delay`` (s, ``WT``);
-- a recipe with two or more sweep roles is a multi-channel sweep (``MM 16``, PG p102 (2-14)): every further sweep
-  role is a ``WNX`` source N = 2, 3, ... in recipe order (either output mode; settings ``start``, ``stop`` and its
-  compliance; ``start`` = ``stop`` is a constant source) that follows the primary's steps and sweep mode, so it
-  must not set ``points``, ``mode``, ``scale``, ``hold`` or ``delay`` to other values. An unbound optional sweep
-  role is left out; the recipe stays an MM 16 recipe (an MM 16 sweep with the primary alone is legal, PG Table 3-13);
-- at most one synchronous role (MM 2 only), ``sync_v`` (``WSV``, after a ``sweep_v`` primary) or ``sync_i``
-  (``WSI``, after a ``sweep_i`` primary; PG p97 (2-9): the same output mode as the primary): ``start``, ``stop``
-  and its compliance, following the primary's steps and sweep mode;
-- ``bias_v`` roles: ``DV`` at setting ``v`` with compliance ``icomp``; ``bias_i`` roles: ``DI`` at setting ``i`` (A)
-  with compliance ``vcomp`` (V);
-- ``ground`` roles: the GNDU (nothing is sent) or an SMU forced to 0 V (``DV``) whose compliance is setting
-  ``icomp`` or, when absent, the sum of what the sourcing roles can drive (their current compliances and forced
-  currents: the ground terminal returns at most their currents);
-- ``measure_only`` roles: an SMU at 0 V like a grounded SMU, measured;
-- ``step_v``/``step_i`` roles need kind ``smu_stepped`` and are refused, as is every other role function (pulse,
-  SPGU, WGFMU and MFCMU roles belong to their own kinds).
+Acquire order: plan settings, ``FMT 1,1``, ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` gate, ``LOP?`` positive
+control (hardware), ``DV``/``DI`` per bias/ground SMU, the sweep setup, ``RI``, ``ERRX?`` gate, ``XE`` and one read
+(``2 x estimate + 10 s`` plus the ranging allowance). ``configure_staircase`` and ``staircase_rows`` serve
+``smu_stepped`` and the composite reads too.
 
-Each role's ``measure`` (``[I]`` or ``[V]``; both at once is not supported) puts its channel into the ``MM`` list
-(primary sweep role first, then recipe order) with ``CMM`` 1 (current) or 2 (voltage). A current-measuring role may
-set ``irange`` (full scale in A) or ``asu_1pa`` (bool): limited auto ranging that never goes below that range (``RI``
-after ``WM``; ``catalog/kinds/ranging.py``, rule R-ASU-01 for the ASU's 1 pA range). The recipe parameter
-``integration`` (``short``|``medium``|``long``, default ``medium``) selects the ADC preset for every measured
-channel. The sweep always uses ``WM 2,1``: automatic abort on compliance (voltage or current), overflow or
-oscillation (later steps then read ``199.999E+99`` with status ``V``) and a return of every sweep source to its
-start value.
-
-Acquisition (through the transaction's guarded driver, nothing else): the plan's settings to their initial values
-(``apply_plan_settings``, which every kind's ``acquire`` calls first), ``FMT 1,1`` (each step also returns the
-primary sweep source value), ``TSC 0`` (the time stamps a sampling run leaves on would precede every datum),
-``AAD``/``AIT``, ``CN``, ``ERRX?`` drain (an interlock error 202/203 or any other error
-aborts: ATV-10 fallback), on hardware the ``LOP?`` positive control (v2 WP6.2), ``DV``/``DI`` per bias/ground SMU,
-``MM``/``CMM``/``WV``|``WI``/``WSV``|``WSI``|``WNX``/``WT``/``WM``, ``RI`` per ranged role, ``ERRX?`` drain (any
-error aborts: also a range the SMU lacks, e.g. 1 pA without an ASU), ``XE`` and one read of
-``steps × (measured channels + 1)`` elements with a timeout of ``2 × estimate + 10 s`` (blueprint 7) plus
-``RANGING_ALLOWANCE_S`` per step and auto-ranged measured channel (the estimate counts integration time only). On a
-read timeout the transaction's cleanup sends ``AB`` and keeps what the instrument measured before it in ``raw/``
-(``session/cleanup.py`` step 1). The FLEX preview lists exactly these writes in this order (queries are not
-listed).
-
-Table columns (``analysis/dataset.py`` contract): ``step``, ``segment`` (double sweeps), the primary source
-``<role>_V``|``<role>_I`` (the value the instrument returns with each step; empty after an automatic abort, where
-the instrument returns the dummy ``199.999E+99`` in the source slot too), the synchronous or ``WNX`` sources'
-programmed values ``<role>_V``|``<role>_I`` (in source order), measured ``<role>_<I|V>`` + ``_status`` per measured
-channel, constant bias source columns ``<role>_V`` (``bias_v``) or ``<role>_I`` (``bias_i``). A source column is left
-out when its role measures the quantity it forces (the measured column holds it).
-
-The same code path serves ``sim`` and ``visa``: the kind only talks to the driver. ``configure_staircase`` (setup
-up to ``XE``) and ``staircase_rows`` (table rows of one block) are shared with ``smu_stepped``; ``drain_or_raise``
-(the ``ERRX?`` gate) and ``apply_plan_settings`` with every kind.
+Table: ``step``, ``segment`` (double sweeps), the primary source column as returned (empty after an automatic abort),
+the followers' programmed values, ``<role>_<I|V>`` + ``_status`` per measured role and the constant bias columns (a
+role that measures what it forces gets no source column).
 """
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
@@ -86,18 +45,28 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     measurement_time_s,
     norm_channel,
     read_timeout_s,
+    require_same,
     single_block,
     source_drive,
     source_envelope,
     source_values,
     unknown_time_channels,
 )
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.ranging import RangeSetting
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    integer,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock, StaircaseSetup, SweepSource
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration, SweepTiming
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
@@ -111,16 +80,16 @@ STEP_FUNCTIONS = frozenset({"step_v", "step_i"})
 """Host-stepped role functions (kind ``smu_stepped``)."""
 
 STAIRCASE_FUNCTIONS = frozenset({*SWEEP_FUNCTIONS, *SYNC_FUNCTIONS, *BIAS_FUNCTIONS, "ground", "measure_only"})
-"""Role functions this kind executes."""
 
 PRIMARY_ONLY_SETTINGS = ("points", "mode", "scale", "hold", "delay")
-"""Sweep settings that only the primary sweep role decides (``WNX`` sources follow it, PG p557 (4-239))."""
+"""Sweep settings only the primary decides (``WNX`` sources follow it, PG p557 (4-239))."""
 
 MAX_SWEEP_ROLES = 10
 """Sweep sources of one multi-channel sweep: the primary plus ``WNX`` N = 2 to 10 (PG p557 (4-239))."""
 
 DATA_FORMAT = (1, 1)
 """``FMT 1,1``: ASCII with header, plus the sweep source value of each step (PG PDF 436-438)."""
+
 
 class PrimarySweep(StrictModel):
     """The resolved settings of the primary sweep role (compile-time only)."""
@@ -149,14 +118,9 @@ class StaircaseProgram(StrictModel):
     """Roles of the synchronous or ``WNX`` sources, in ``sweep.followers`` order."""
     measure: list[MeasureColumn] = Field(min_length=1)
     source_columns: dict[str, float] = Field(default_factory=dict)
-    """Constant programmed levels of bias roles written as source columns (``drain_V``, ``base_I``), unless the role
-    measures that quantity."""
+    """Constant levels of bias roles written as source columns, unless the role measures that quantity."""
     ranges: list[RangeSetting] = Field(default_factory=list)
-    """``RI`` limited auto ranging of the roles with ``irange``/``asu_1pa`` (WP7.1); empty = auto ranging."""
-
-    def dump(self) -> dict[str, object]:
-        """The JSON program; without ranges there is no ``ranges`` key, so plans without ranging keep their hash."""
-        return self.model_dump(mode="json", exclude={"ranges"} if not self.ranges else None)
+    """``RI`` limited auto ranging of the roles with ``irange``/``asu_1pa``; empty = auto ranging."""
 
     @property
     def width(self) -> int:
@@ -170,33 +134,14 @@ class StaircaseProgram(StrictModel):
 
     @property
     def unknown_readings(self) -> int:
-        """Readings of one sweep whose time the estimate cannot know (``read_timeout_s``): steps x the measured
-        channels that auto-range (no ``RI``), range limited-auto (``RI +c``) or use the high-speed ADC in auto mode."""
+        """Readings of one sweep whose time the estimate cannot know: steps x the measured channels not on a fixed
+        range (``read_timeout_s``)."""
         fixed = [r.channel for r in self.ranges if r.code < 0]
         return self.steps * unknown_time_channels(self.integration, [m.channel for m in self.measure], fixed)
 
 
-# -- helpers ---------------------------------------------------------------------------------------------------------
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _choice(value: object, choices: tuple[str, ...], what: str) -> str:
-    if not isinstance(value, str) or value not in choices:
-        raise CompileError(f"{what} must be one of {list(choices)}, got {value!r}")
-    return value
-
-
 def configure_staircase(tx: Transaction, program: StaircaseProgram) -> None:
-    """Everything before ``XE`` through the guarded driver: ``FMT``, ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?``
-    drain, on
-    hardware the ``LOP?`` positive control (``Transaction.lop_positive_control``: the switched-on SMUs must not read
-    ``00``), ``DV``/``DI`` per bias/ground SMU, the sweep setup (``MM``/``CMM``/``WV``|``WI``/``WSV``|``WSI``|
-    ``WNX``/``WT``/``WM``), ``RI`` per ranged role, ``ERRX?`` drain (any error aborts)."""
+    """Everything before ``XE`` through the guarded driver, in the module's acquire order."""
     driver = tx.driver
     driver.set_format(*program.data_format)
     driver.set_time_stamp(False)
@@ -215,8 +160,7 @@ def configure_staircase(tx: Transaction, program: StaircaseProgram) -> None:
 
 
 def follower_values(program: StaircaseProgram) -> dict[str, list[float]]:
-    """Programmed values per step of the synchronous/``WNX`` sources, by source column (``<role>_V|I``), in the
-    primary's sweep mode and steps (PG p97 (2-9), p102 (2-14))."""
+    """Programmed values per step of the synchronous/``WNX`` sources by source column, in the primary's steps."""
     sweep = program.sweep
     out: dict[str, list[float]] = {}
     for role, src in zip(program.follower_roles, sweep.followers, strict=True):
@@ -225,12 +169,8 @@ def follower_values(program: StaircaseProgram) -> dict[str, list[float]]:
 
 
 def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: int = 0) -> list[dict[str, object]]:
-    """Table rows of one sweep block: ``step`` (from ``first_step``), ``segment`` (double sweeps: ``fwd`` for the
-    first ``points`` steps, then ``rev``), the primary source column ``<sweep role>_V|I`` (the returned source value;
-    empty for the steps after an automatic abort, whose source slot holds the dummy ``199.999E+99`` with status ``V``,
-    ``W`` or ``E``: ``MeasurementPoint.fills_source_slot``), the follower source columns (programmed values),
-    measured ``<role>_<I|V>`` + ``_status`` per measured channel (the dummy kept as read, status ``V``), constant bias
-    source columns; a role that measures the quantity it forces gets no source column.
+    """Table rows of one sweep block (module docstring), ``step`` from ``first_step``; the dummy ``199.999E+99`` of
+    an automatic abort is kept as read with status ``V`` and empties the primary source column.
 
     Raises:
         ValueError: If the block does not hold ``steps x width`` elements in the programmed order.
@@ -270,21 +210,13 @@ def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: in
     return rows
 
 
-# -- the kind --------------------------------------------------------------------------------------------------------
-
-
-class SmuStaircaseKind:
-    """Staircase sweep (MM 2, or MM 16 with several sweep roles) with synchronous, bias and ground roles (sim and
-    visa code path)."""
+class SmuStaircaseKind(MeasurementKind):
+    """Staircase sweep (MM 2, or MM 16 with several sweep roles) with synchronous, bias and ground roles."""
 
     kind_id = "smu_staircase"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, estimate, FLEX preview and program; see the module docstring for the role semantics."""
         sweeps, syncs = self._check_roles(recipe)
         integration = adc_preset(params)
         primary = sweeps[0]
@@ -315,9 +247,10 @@ class SmuStaircaseKind:
                 sourcing += source_drive(source, [follower.start, follower.stop], follower.comp)
             elif function in BIAS_FUNCTIONS:
                 source = BIAS_FUNCTIONS[function]
-                level = _number(setting_value(role, LEVEL_SETTINGS[source], params),
-                                f"{name}.{LEVEL_SETTINGS[source]}")
-                comp = _number(setting_value(role, COMP_SETTINGS[source], params), f"{name}.{COMP_SETTINGS[source]}")
+                level = finite_number(setting_value(role, LEVEL_SETTINGS[source], params),
+                                      f"{name}.{LEVEL_SETTINGS[source]}")
+                comp = finite_number(setting_value(role, COMP_SETTINGS[source], params),
+                                     f"{name}.{COMP_SETTINGS[source]}")
                 biases.append(BiasOutput(role=name, channel=channel, source=source, level=level, comp=comp))
                 channels[channel] = source_envelope(name, function, source, [level], comp)
                 sourcing += source_drive(source, [level], comp)
@@ -325,14 +258,13 @@ class SmuStaircaseKind:
                 grounds.append((name, channel, role))
         for name, channel, role in grounds:
             explicit = setting_value(role, COMPLIANCE_SETTING, params)
-            icomp = (_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing)
+            icomp = finite_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
             channels[channel] = ChannelEnvelope(role=name, max_abs_v=0.0, max_abs_i=abs(icomp),
                                                 function=role.function, v_start=0.0, v_stop=0.0)
             if icomp != 0:
                 biases.append(BiasOutput(role=name, channel=channel, level=0.0, comp=icomp))
         envelope = CompiledEnvelope(channels=channels)
-        if sweep_setup is None:
-            # The primary sweep role is not bound to a channel: the plan-phase rules block the plan (R-PIN-01).
+        if sweep_setup is None:  # the primary sweep role is unbound: R-PIN-01 blocks the plan
             return CompiledKindPlan(envelope=envelope, estimate=Estimate(points=0, duration_s=0.0))
         measure = self._measure(recipe, binding, primary)
         enable = [b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
@@ -368,10 +300,10 @@ class SmuStaircaseKind:
         )
         estimate = Estimate(points=program.steps, duration_s=self._duration(program))
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self.preview(program),
-                                program=program.dump())
+                                program=program.model_dump(mode="json"))
 
     def _check_roles(self, recipe: Recipe) -> tuple[list[str], list[str]]:
-        """Sweep and synchronous role names (recipe order) after the role-function checks (CompileError)."""
+        """Sweep and synchronous role names (recipe order) after the role-function checks."""
         sweeps = [name for name, role in recipe.roles.items() if role.function in SWEEP_FUNCTIONS]
         syncs = [name for name, role in recipe.roles.items() if role.function in SYNC_FUNCTIONS]
         if not sweeps:
@@ -402,42 +334,34 @@ class SmuStaircaseKind:
 
     @staticmethod
     def _primary(name: str, role: RoleSpec, params: dict[str, Quantity], channel: int) -> PrimarySweep:
-        """The primary sweep's resolved settings."""
         source = SWEEP_FUNCTIONS[role.function]
         comp_name = COMP_SETTINGS[source]
-        start = _number(setting_value(role, "start", params), f"{name}.start")
-        stop = _number(setting_value(role, "stop", params), f"{name}.stop")
-        points = setting_value(role, "points", params)
-        if isinstance(points, float) and points.is_integer():
-            points = int(points)  # a literal role setting is stored as a float
-        if isinstance(points, bool) or not isinstance(points, int) or points < 1:
-            raise CompileError(f"{name}.points must be a positive integer, got {points!r}")
-        comp = _number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
-        mode = _choice(setting_value(role, "mode", params, "single"), ("single", "double"), f"{name}.mode")
-        scale = _choice(setting_value(role, "scale", params, "linear"), ("linear", "log"), f"{name}.scale")
-        hold = _number(setting_value(role, "hold", params, 0.0), f"{name}.hold")
-        delay = _number(setting_value(role, "delay", params, 0.0), f"{name}.delay")
+        start = finite_number(setting_value(role, "start", params), f"{name}.start")
+        stop = finite_number(setting_value(role, "stop", params), f"{name}.stop")
+        points = integer(setting_value(role, "points", params), f"{name}.points", 1)
+        comp = finite_number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
+        mode = choice(setting_value(role, "mode", params, "single"), ("single", "double"), f"{name}.mode")
+        scale = choice(setting_value(role, "scale", params, "linear"), ("linear", "log"), f"{name}.scale")
+        hold = finite_number(setting_value(role, "hold", params, 0.0), f"{name}.hold")
+        delay = finite_number(setting_value(role, "delay", params, 0.0), f"{name}.delay")
         try:
             timing = SweepTiming(hold_s=hold, delay_s=delay)
         except ValueError as exc:
             raise CompileError(f"{name}: invalid sweep timing: {exc}") from None
         return PrimarySweep(channel=channel, source=source, start=start, stop=stop, points=points, comp=comp,
-                            scale=scale, double=mode == "double", timing=timing)
+                            scale=scale, double=mode == "double", timing=timing)  # type: ignore[arg-type]
 
     @staticmethod
     def _follower(name: str, role: RoleSpec, params: dict[str, Quantity], channel: int, source: Source,
                   primary: RoleSpec, primary_name: str) -> SweepSource:
-        """A synchronous or ``WNX`` source: ``start``, ``stop`` and its compliance; the primary-only settings may only
-        repeat the primary's values."""
-        for key in PRIMARY_ONLY_SETTINGS:
-            own = setting_value(role, key, params)
-            if own is not None and own != setting_value(primary, key, params):
-                raise CompileError(f"{name}.{key}: a following sweep source uses the primary's {key} "
-                                   f"({primary_name}); remove the setting")
+        """A synchronous or ``WNX`` source: ``start``, ``stop`` and its compliance."""
+        wanted = {key: setting_value(primary, key, params) for key in PRIMARY_ONLY_SETTINGS}
+        require_same([name], {name: role}, params, wanted,
+                     f"a following sweep source uses the primary's {{key}} ({primary_name}); remove the setting")
         comp_name = COMP_SETTINGS[source]
-        start = _number(setting_value(role, "start", params), f"{name}.start")
-        stop = _number(setting_value(role, "stop", params), f"{name}.stop")
-        comp = _number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
+        start = finite_number(setting_value(role, "start", params), f"{name}.start")
+        stop = finite_number(setting_value(role, "stop", params), f"{name}.stop")
+        comp = finite_number(setting_value(role, comp_name, params), f"{name}.{comp_name}")
         try:
             return SweepSource(channel=channel, source=source, start=start, stop=stop, comp=comp)
         except ValueError as exc:
@@ -453,7 +377,7 @@ class SmuStaircaseKind:
                 continue
             if len(role.measure) > 1:
                 raise CompileError(f"role {name} measures {role.measure}; {self.kind_id} measures one quantity per "
-                                   "channel in v1")
+                                   "channel")
             measure.append(MeasureColumn(channel=bound.channel, role=name, quantity=role.measure[0]))
         if not measure:
             raise CompileError(f"recipe {recipe.id}: no bound role measures anything")
@@ -468,7 +392,7 @@ class SmuStaircaseKind:
 
     @staticmethod
     def preview(program: StaircaseProgram) -> list[str]:
-        """The setup and trigger commands ``acquire`` writes, in order (``ERRX?`` drains are not listed)."""
+        """The writes ``acquire`` sends, in order (``ERRX?`` drains are not listed)."""
         integration = program.integration
         adc = ADC_TYPE_CODES[integration.adc]
         lines = [flex.fmt(*program.data_format), flex.tsc(False)]
@@ -481,30 +405,16 @@ class SmuStaircaseKind:
         lines.append(flex.XE)
         return lines
 
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (see the module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = StaircaseProgram.model_validate(plan.program)
         apply_plan_settings(tx, plan)
         configure_staircase(tx, program)
         block = tx.driver.execute_and_read(expected_points=program.steps * program.width,
-                                        timeout_s=read_timeout_s(plan.estimate.duration_s, program.unknown_readings))
+                                           timeout_s=read_timeout_s(plan.estimate.duration_s,
+                                                                    program.unknown_readings))
         tx.mark("data read")
         return RawAcquisition(blocks=[block])
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """Tidy table of the single block (``staircase_rows``): ``step``, ``segment`` (double sweeps), the sweep
-        source column ``<sweep role>_V``, measured ``<role>_<I|V>`` + ``_status`` per measured channel, constant bias
-        source columns.
-
-        Raises:
-            ValueError: If there is not exactly one block or it does not hold ``steps x width`` elements in the
-                programmed order.
-        """
         program = StaircaseProgram.model_validate(plan.program)
         return pd.DataFrame(staircase_rows(program, single_block(raw, self.kind_id)))

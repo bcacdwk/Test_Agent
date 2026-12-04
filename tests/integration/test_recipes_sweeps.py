@@ -1,17 +1,6 @@
-"""Recipe validation of the WP7.2 sweeps on the simulator (blueprint v2 10.3 row 7.2 AC; per-recipe AC of 10):
-``basic.iv_force_i`` (WI), ``mosfet.idvg_family`` and ``mosfet.body_effect`` (smu_stepped), ``mosfet.idvg_sync``
-(WSV) and ``generic.smu_multi_sweep`` (MM 16) run through the executor on their §3.1 scenarios with their card
-requests, at tier ``ok``, and their default analyses recover the model truth; these tests set their
-``status: sim_validated``. Also the current-source paths (DI, WI, WSI, WNX mode 2, ``step_i``) of the test-only
-recipes against Ohm's law on a two-resistor scenario, and the MM 16 FLEX preview against the Programming Guide's
-multi-channel sweep example (Table 3-13, PDF 226-228).
-
-Tolerances: Vf at 1 mA within 5 mV of the diode model (AC), n ±2 %, Is ±15 %, Rs ±5 % (the v1 diode bounds); DIBL
-within 5 mV/V of the model's ``dibl`` (AC; 0 on the long-channel ``nmos_basic``, 60 mV/V on a test copy); the
-synchronous curve's Vth within 2 mV and SS within 2 % of the same extractors on the noiseless model curve, and SS
-within 3 % of n·U_T·ln10 (the 0.2 V drain head start keeps the weak-inversion drain factor saturated); the body-effect
-coefficient within 0.02 V/V of the EKV truth n - 1; R within 1 % of 100 kOhm; resistive readings within 0.1 %.
-"""
+"""``basic.iv_force_i`` (WI), ``mosfet.idvg_family``/``mosfet.body_effect`` (smu_stepped), ``mosfet.idvg_sync``
+(WSV) and ``generic.smu_multi_sweep`` (MM 16) recover the model truth at tier ``ok``; the current-source paths (DI,
+WI, WSI, WNX mode 2, ``step_i``) obey Ohm's law; the MM 16 preview matches the PG multi-channel example (Table 3-13)."""
 
 from __future__ import annotations
 
@@ -31,7 +20,6 @@ from b1500_test_agent.models.run import RunSummary
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.basic import DiodeDevice
 from b1500_test_agent.transport.sim.devices.mosfet import MosfetEkv
-from tests.support.repo import VALIDATED
 from tests.support.scenarios import initial_settings
 from tests.support.sweep_cases import (
     CASES,
@@ -51,7 +39,7 @@ pytestmark = pytest.mark.smu
 
 
 def for_recipe(recipe_id: str) -> Any:
-    """Parametrize a test with the recipe it validates, so ``pytest -k <recipe id>`` selects it (per-recipe AC)."""
+    """Parametrize a test with the recipe it validates, so ``pytest -k <recipe id>`` selects it."""
     return pytest.mark.parametrize("recipe_id", [recipe_id])
 
 
@@ -108,7 +96,7 @@ def test_iv_force_i_reads_vf_at_1_ma_and_the_diode_parameters(world: World, reci
     diode = device(world)
     assert isinstance(diode, DiodeDevice)
     found = by_quantity(result.analyses)
-    assert found["vf"].value == pytest.approx(diode_voltage(diode, 1e-3), abs=0.005)  # AC: Vf at 1 mA +-5 mV
+    assert found["vf"].value == pytest.approx(diode_voltage(diode, 1e-3), abs=0.005)  # Vf at 1 mA +-5 mV
     assert found["vf"].fit["i_a"] == 1e-3 and found["vf"].method_record.params["i_from"] == "plan.resolved_params.i_vf"
     truth = diode.params
     assert found["n"].value == pytest.approx(truth.n, rel=0.02)
@@ -157,7 +145,7 @@ def test_idvg_family_dibl_of_the_long_channel_device_is_zero(world: World, recip
     found = by_quantity(result.analyses)
     model = device(world)
     assert isinstance(model, MosfetEkv) and model.params.dibl == 0.0
-    assert abs(found["dibl"].value) <= 5.0 and found["dibl"].unit == "mV/V"  # AC: DIBL +-5 mV/V
+    assert abs(found["dibl"].value) <= 5.0 and found["dibl"].unit == "mV/V"  # DIBL +-5 mV/V
     assert set(found) == {"dibl", "vth_lin", "vth_sat"}
     data = load_run(result.run_id, data_root=world.data)
     assert data.table["drain_V"].unique().tolist() == [0.1, 0.55, 1.0]
@@ -191,7 +179,7 @@ def test_idvg_family_recovers_a_60_mv_per_v_dibl(world: World, recipe_id: str) -
     result = run_case(world, recipe_id, scenario=scenario)
     assert result.ok and result.outcome == "completed", result.message
     found = by_quantity(result.analyses)
-    assert found["dibl"].value == pytest.approx(60.0, abs=5.0)  # AC: DIBL +-5 mV/V of the model truth
+    assert found["dibl"].value == pytest.approx(60.0, abs=5.0)  # DIBL +-5 mV/V of the model truth
     assert found["vth_lin"].value - found["vth_sat"].value == pytest.approx(0.06 * 0.9, abs=0.0045)
     assert found["dibl"].fit["slope_mv_per_v"] == pytest.approx(60.0, abs=5.0)
 
@@ -387,8 +375,3 @@ def test_multi_channel_sweep_mixes_voltage_and_current_sources(world: World) -> 
     assert np.allclose(table["b_I"], table["a_V"] * 1e-5)  # the WNX current follows a's steps
     assert np.allclose(table["b_V"], table["b_I"] * R_B, atol=1e-9)
     assert np.allclose(table["a_I"], table["a_V"] / R_A, rtol=1e-3)
-
-
-def test_the_five_recipes_are_validated(world: World) -> None:
-    registry = world.executor().registry()
-    assert len(CASES) == 5 and {registry.get(c["recipe_id"]).status for c in CASES} <= VALIDATED

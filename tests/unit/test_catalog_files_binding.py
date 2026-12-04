@@ -1,9 +1,6 @@
-"""Planner v2 (blueprint v2 2.3, decision 21): ``file`` parameters hashed into the plan, re-checked before a run,
-and roles bound through switch outputs and MFCMU sides (WP5.3).
-
-CSV fixtures are written with ``newline="\n"``: the plan hash binds a file's exact bytes, and a text-mode write on
-Windows would store CRLF, i.e. another file (WP6.5). Committed library CSVs keep LF on every clone through
-``.gitattributes`` (``* text=auto eol=lf``), so their digests are the same on the Mac and the lab PC."""
+"""``file`` parameters hashed into the plan (the exact bytes: fixtures write LF, committed CSVs keep LF through
+``.gitattributes``), work files needing ``adhoc_recipe``, refused paths, and roles bound through switch outputs and
+MFCMU sides."""
 
 from __future__ import annotations
 
@@ -14,11 +11,11 @@ from typing import Any
 import pytest
 
 from b1500_test_agent.catalog.files import FileRoots, resolve_param_file
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.planner import Planner, bind_roles
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompiledKindPlan
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.plan import ChannelBinding, CompiledEnvelope, Estimate, PlanRecord, PlanRequest
 from b1500_test_agent.models.recipe import FILE_PARAM_MAX_BYTES, Recipe
 from b1500_test_agent.models.routing import Route
@@ -42,15 +39,14 @@ roles: {{}}
 params:
   wave: {{type: file, default: {LIBRARY_CSV}, doc: waveform table}}
 quality: {{}}
-provenance: {{sources: [test], validation_runs: []}}
+provenance: {{sources: [test]}}
 """
 
 
-class TableKind:
+class TableKind(MeasurementKind):
     """A pure stand-in kind: compiles the ``file`` parameter's path into its program (no I/O, no outputs)."""
 
     kind_id = "test_table"
-    implemented_on: frozenset[Backend] = frozenset({"sim"})
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
@@ -118,7 +114,7 @@ def test_plan_hash_changes_with_the_csv_content(world: dict[str, Path]) -> None:
 
 def test_line_ends_are_part_of_the_bound_bytes(world: dict[str, Path]) -> None:
     """The plan binds bytes, not text: the same table saved with CRLF (a Windows editor) is another file with another
-    digest, so a run never executes a file other than the one validated (WP6.5)."""
+    digest, so a run never executes a file other than the one validated."""
     roots = FileRoots.of(world["recipes"], world["work"])
     csv = world["work"] / "waveforms" / "adhoc.csv"
     csv.write_bytes(b"time,level\n0,0\n")
@@ -215,7 +211,7 @@ def test_cmu_side_targets_bind_to_the_mfcmu_with_its_side() -> None:
     (example_station(), "the smu input of SEL1.OUT1 is unknown (null) in the station profile"),
     (WIRED, "reaches its terminal only through SEL1.OUT1->smu, but the plan sets no such route"),
 ])
-def test_a_v1_kind_cannot_use_a_switch_target(profile: StationProfile, message: str) -> None:
+def test_the_staircase_kind_cannot_use_a_switch_target(profile: StationProfile, message: str) -> None:
     """``mosfet.idvg`` (kind ``smu_staircase``) on a gate wired through SEL1: blocked by R-PIN-01, never compiled
     into a run that would source SMU5 with the selector in an unknown state."""
     pm = pin_map(gate="SEL1.OUT1")

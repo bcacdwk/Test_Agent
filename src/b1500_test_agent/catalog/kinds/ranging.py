@@ -1,21 +1,14 @@
-"""SMU current measurement ranging shared by the SMU kinds (blueprint v2 1.2 "ranging RI/RV", WP7.1).
+"""SMU current measurement ranging of the SMU kinds; a role chooses its range with settings (``$param`` allowed):
 
-Three ways a recipe role chooses its current measurement range (role settings, ``$param`` references allowed):
+- ``irange`` (full scale in A): limited auto ranging never below that range (``RI ch,+code``); the range must exist on
+  the role's SMU, and an ASU-only range (1 pA on an HRSMU, 1-100 pA on a B1511B MPSMU) needs a declared, present ASU
+  (R-ASU-01 blocks the plan otherwise);
+- ``asu_1pa`` (bool): the same with the 1 pA range (``RI ch,8``);
+- ``ranges`` (``smu_spot`` only): a range survey such as the zero check, one group of measurements per entry on the
+  smallest fixed range at or above it (``RI ch,-code``; ASU ranges only with a present ASU, so R-ASU-01 holds).
 
-- ``irange`` (full scale in A): limited auto ranging that never goes below that range (``RI ch,+code``); the range
-  must exist on the role's SMU (else ``CompileError``) and a range only an ASU has (1 pA on an HRSMU, 1-100 pA on a
-  B1511B MPSMU) needs a declared, present ASU on that channel (rule R-ASU-01 blocks the plan otherwise);
-- ``asu_1pa`` (bool): the same with the 1 pA range (``RI ch,8``), the ASU option of a low-current recipe
-  (``rules.builtin.measure_range_a``);
-- ``ranges`` (a ``float_list`` of full scales, kind ``smu_spot`` only): a range survey such as the zero check, one
-  group of measurements per entry on a fixed range (``RI ch,-code``): the smallest range of the role's SMU at or above
-  the entry; ASU-only ranges count only on an SMU with a declared, present ASU (so R-ASU-01 holds by construction).
-  The range used is recorded per row in the ``<role>_range`` column, so an MPSMU asked for 10 pA (its smallest range
-  without an ASU is 1 nA) shows ``1nA`` there.
-
-Without any of them the SMU auto-ranges (the instrument default, no ``RI`` sent). Range codes and full scales: PG
-Table 4-3 (PDF 337), ``RI`` PDF 501 (``driver/modules.py``). Labels (``range_label``) are the data-contract tokens of
-the ``<role>_range`` column: ``10pA`` for a fixed range, ``1pA+`` for limited auto from that range.
+Without any of them the SMU auto-ranges. Codes and full scales: PG Table 4-3 (PDF 337), ``RI`` PDF 501. Labels
+(``range_label``) are the ``<role>_range`` column tokens: ``10pA`` fixed, ``1pA+`` limited auto from that range.
 """
 
 from __future__ import annotations

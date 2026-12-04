@@ -1,47 +1,22 @@
-"""``smu_spot``: SMU spot measurements (``MM 1``) of every measured role at once, with an optional host list of
-levels on one role and an optional range survey (blueprint v2 2.7, WP7.1).
+"""``smu_spot``: SMU spot measurements (``MM 1``) of every measured role at once, with an optional host list of levels
+on one role and an optional range survey.
 
-Roles (recipe ``roles``, bound to channels through the pin map; ``$param`` references allowed in every setting):
+Roles: ``bias_v`` (``DV`` at ``v``, ``icomp``), ``bias_i`` (``DI`` at ``i``, ``vcomp``; ``i: 0`` is a voltmeter),
+``ground``/``measure_only`` (0 V, compliance ``icomp`` or the sum of what the sources can drive; they measure I). At
+most one bias role gives ``values`` (a ``float_list``) instead of its level: the host list, measured in the given order
+(repeats allowed, e.g. a current reversal). Ranging (``ranging.py``): ``irange``/``asu_1pa`` = limited auto ranging;
+``ranges`` = a survey, one group of measurements per fixed range (the zero check). Parameters: ``integration`` (the
+ADC preset) and ``samples`` (spot measurements per level and range group).
 
-- ``bias_v``: ``DV`` at setting ``v`` with compliance ``icomp`` (both required);
-- ``bias_i``: ``DI`` at setting ``i`` with voltage compliance ``vcomp`` (both required; ``i: 0`` makes the SMU a
-  voltmeter, the "sense" side of a four-terminal measurement);
-- ``ground``: the GNDU (nothing is sent) or an SMU at 0 V (``DV``) whose compliance is setting ``icomp`` or, when
-  absent, the sum of what the sourcing roles can drive (their current compliances and forced currents);
-- ``measure_only``: an SMU at 0 V like a grounded SMU, measuring current (``measure: [I]``; for a voltage reading use a
-  ``bias_i`` role at ``i: 0``).
+Acquire order: plan settings, ``FMT 1,0``, ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` gate, ``LOP?`` positive
+control (hardware), the constant outputs, ``MM 1``/``CMM``, limited ``RI``, ``ERRX?`` gate; then per level its
+``DV``/``DI``, per range group its ``RI`` and ``ERRX?`` gate (a range the SMU lacks aborts before ``XE``), per sample
+``XE`` + one read and ``tx.check_abort()``; a checkpoint after each chunk of samples (at most ``SEGMENT_TARGET_S``).
+The loop stops after a point that reported one of ``STOP_STATUSES`` (``kind_result``: ``points_planned``,
+``points_done``, ``stopped_early``, ``stop_reason``).
 
-Host list: at most one ``bias_v``/``bias_i`` role gives setting ``values`` (a ``float_list``) instead of ``v``/``i``;
-the kind then repeats the measurement at each level in the given order (levels need not be distinct, so a current
-reversal ``[-I, +I, -I, +I]`` is fine). Each role measures one quantity (``measure: [I]`` or ``[V]``) with ``CMM`` 1 or
-2; the measured channels form the ``MM 1`` list in recipe order. Ranging (``catalog/kinds/ranging.py``): ``irange`` or
-``asu_1pa`` = limited auto ranging from that range (``RI ch,+code``, rule R-ASU-01 for the ASU ranges); ``ranges``
-(a list) = a range survey, one group of measurements per entry on a fixed range (``RI ch,-code``; the zero check).
-Recipe parameters read by name: ``integration`` (``short``|``medium``|``long`` ADC preset, as ``smu_staircase``) and
-``samples`` (spot measurements per level and range group, default 1).
-
-Compile (pure): per channel envelope (``bias_v``: the largest |v| and |icomp|; ``bias_i``: the largest |i| as the
-current and |vcomp| as the voltage; ground/measure-only: 0 V and the compliance), estimate (rows = levels x range
-groups x samples; per row one ``XE`` of every measured channel plus 10 ms, 50 ms per level or range change, 1 s
-setup), checkpoint segments of at most about ``SEGMENT_TARGET_S`` (``Estimate.max_segment_s``), the exact FLEX
-preview and the program.
-
-Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,0`` (one
-element per measured channel), ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain (interlock or any error aborts), on
-hardware the ``LOP?`` positive control (WP6.2), ``DV``/``DI`` of every constant output (``BiasOutput``/``force_bias``
-of ``smu_staircase``: one DC source path for both kinds), ``MM 1``/``CMM``, ``RI`` of the limited ranges, ``ERRX?``
-drain; then per level: ``DV``/``DI`` of the list role, per range group the survey's ``RI``, ``ERRX?`` drain (a range
-the SMU lacks, e.g. 1 pA without an ASU, is an instrument error and aborts before ``XE``), and per sample ``XE`` + one
-read (timeout ``2 x`` the row estimate ``+ 10 s``) followed by ``tx.check_abort()``. After each chunk of samples
-``tx.checkpoint`` hands over its rows (asynchronous runs record them; ``safe_shutdown`` cancels there). Like
-``smu_stepped`` the host loop stops after a point that reported any of ``STOP_STATUSES`` (compliance, overflow,
-oscillation: the next levels usually drive harder), recorded in ``kind_result`` (``points_planned``, ``points_done``,
-``stopped_early``, ``stop_reason``). Cleanup is the transaction's (``AB`` -> ``DZ`` -> ``CL`` -> verify).
-
-Table (``data.csv`` contract, ``analysis/dataset.py``): one row per spot measurement in acquisition order: ``step``,
-``<role>_range`` (label of the range used, for every ranged role: ``10pA`` fixed, ``1pA+`` limited auto), the list
-role's level ``<role>_V``/``<role>_I`` (unless the role measures that quantity), constant source columns of the other
-``bias_v``/``bias_i`` roles, and ``<role>_<I|V>`` + ``_status`` per measured role.
+Table: one row per spot measurement: ``step``, ``<role>_range`` per ranged role (``10pA`` fixed, ``1pA+`` limited
+auto), the list level ``<role>_V|I`` (unless measured), the other bias levels and ``<role>_<I|V>`` + ``_status``.
 """
 
 from __future__ import annotations
@@ -63,13 +38,23 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     drain_or_raise,
     force_bias,
     measurement_time_s,
+    norm_channel,
 )
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.ranging import RangeSetting, limited_range, survey_ranges
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    finite_number,
+    integer,
+    param_value,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
@@ -183,12 +168,6 @@ class SpotProgram(StrictModel):
         return f"{spot.role}_{spot.source}"
 
 
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
 def _levels(name: str, role: RoleSpec, params: dict[str, Quantity], key: str) -> list[float] | None:
     """The role's host list (``values``) or ``None``; ``values`` and the single level are exclusive."""
     if LIST_SETTING not in role.settings:
@@ -200,21 +179,16 @@ def _levels(name: str, role: RoleSpec, params: dict[str, Quantity], key: str) ->
         raise CompileError(f"{name}.{LIST_SETTING} must be a non-empty list, got {listed!r}")
     if len(listed) > MAX_LIST_VALUES:
         raise CompileError(f"{name}: {len(listed)} levels exceed {MAX_LIST_VALUES}")
-    return [_number(v, f"{name}.{LIST_SETTING}[{i}]") + 0.0 for i, v in enumerate(listed)]
+    return [finite_number(v, f"{name}.{LIST_SETTING}[{i}]") + 0.0 for i, v in enumerate(listed)]
 
 
-class SmuSpotKind:
-    """``MM 1`` spot measurements with constant outputs, an optional host list and an optional range survey (sim
-    and visa code path; see the module docstring)."""
+class SmuSpotKind(MeasurementKind):
+    """``MM 1`` spot measurements with constant outputs, an optional host list and an optional range survey."""
 
     kind_id = "smu_spot"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, estimate, FLEX preview and program; see the module docstring for the role semantics."""
         other = sorted(f"{name} ({role.function})" for name, role in recipe.roles.items()
                        if role.function not in SPOT_FUNCTIONS)
         if other:
@@ -225,7 +199,7 @@ class SmuSpotKind:
             raise CompileError(f"{self.kind_id} steps at most one role through a list of levels; {listed} give "
                                f"{LIST_SETTING}")
         integration = adc_preset(params)
-        samples = self._samples(params)
+        samples = integer(param_value(params, SAMPLES_PARAM, 1), SAMPLES_PARAM, 1, MAX_SAMPLES)
         channels: dict[int, ChannelEnvelope] = {}
         outputs: list[BiasOutput] = []
         level_list: SpotList | None = None
@@ -236,8 +210,11 @@ class SmuSpotKind:
             if role.function in _SOURCE_FUNCTIONS:
                 source, key, comp_key = _SOURCE_FUNCTIONS[role.function]
                 values = _levels(name, role, params, key)
-                levels = values if values is not None else [_number(setting_value(role, key, params), f"{name}.{key}")]
-                comp = _number(setting_value(role, comp_key, params), f"{name}.{comp_key}")
+                if values is None:
+                    levels = [finite_number(setting_value(role, key, params), f"{name}.{key}")]
+                else:
+                    levels = values
+                comp = finite_number(setting_value(role, comp_key, params), f"{name}.{comp_key}")
                 if comp == 0:
                     raise CompileError(f"{name}.{comp_key} must be non-zero")
                 drive += abs(comp) if source == "V" else max(abs(v) for v in levels)
@@ -261,7 +238,7 @@ class SmuSpotKind:
                 grounds.append((name, bound.channel, role))
         for name, channel, role in grounds:
             explicit = setting_value(role, COMPLIANCE_SETTING, params)
-            icomp = _number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else drive
+            icomp = finite_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else drive
             if icomp == 0:
                 raise CompileError(f"{name} holds 0 V without a compliance: set {COMPLIANCE_SETTING} (no sourcing role "
                                    "bounds its current)")
@@ -288,16 +265,6 @@ class SmuSpotKind:
                               source_columns=source_columns, row_estimate_s=row_s)
         return CompiledKindPlan(envelope=envelope, estimate=self._estimate(program),
                                 flex_preview=self.preview(program), program=program.model_dump(mode="json"))
-
-    @staticmethod
-    def _samples(params: dict[str, Quantity]) -> int:
-        quantity = params.get(SAMPLES_PARAM)
-        value = 1 if quantity is None else quantity.value
-        if isinstance(value, float) and value.is_integer():
-            value = int(value)
-        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_SAMPLES:
-            raise CompileError(f"{SAMPLES_PARAM} must be an integer 1 to {MAX_SAMPLES}, got {value!r}")
-        return value
 
     def _measure(self, recipe: Recipe, binding: ChannelBinding) -> list[MeasureColumn]:
         measure: list[MeasureColumn] = []
@@ -350,7 +317,8 @@ class SmuSpotKind:
         changes = levels + (levels * len(program.groups))
         duration = SETUP_OVERHEAD_S + changes * LEVEL_OVERHEAD_S + program.rows * program.row_estimate_s
         segment = program.chunk * program.row_estimate_s + 2 * LEVEL_OVERHEAD_S
-        return Estimate(points=program.rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6))
+        return Estimate(points=program.rows, duration_s=round(duration, 6), max_segment_s=round(segment, 6),
+                        checkpoints=program.checkpoints)
 
     @staticmethod
     def preview(program: SpotProgram) -> list[str]:
@@ -373,17 +341,7 @@ class SmuSpotKind:
                 lines += [flex.XE] * program.samples
         return lines
 
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints ``acquire`` reports: one per chunk of samples (fewer when the loop stops early)."""
-        return SpotProgram.model_validate(plan.program).checkpoints if plan.program else 0
-
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (see the module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SpotProgram.model_validate(plan.program)
         apply_plan_settings(tx, plan)
         driver = tx.driver
@@ -446,15 +404,7 @@ class SmuSpotKind:
                                   "stopped_early": bool(stop_reason), "stop_reason": stop_reason}
         return RawAcquisition(blocks=blocks, kind_result=result)
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """Tidy table over every acquired spot measurement (see the module docstring for the columns).
-
-        Raises:
-            ValueError: If there is no block, more blocks than planned rows, or a block does not hold one element per
-                measured channel in the programmed order.
-        """
         program = SpotProgram.model_validate(plan.program)
         if not raw.blocks or len(raw.blocks) > program.rows:
             raise ValueError(f"{self.kind_id} expects 1..{program.rows} data blocks, got {len(raw.blocks)}")
@@ -483,7 +433,7 @@ class SmuSpotKind:
             row.update(program.source_columns)
             for column, element in zip(program.measure, block.points, strict=True):
                 number = element.channel_number
-                if element.is_source or number is None or _norm(number) != _norm(column.channel) \
+                if element.is_source or number is None or norm_channel(number) != norm_channel(column.channel) \
                         or element.data_type != column.quantity:
                     raise ValueError(f"point {index}: element {element.raw!r} is not {column.quantity} of channel "
                                      f"{column.channel}")
@@ -492,7 +442,3 @@ class SmuSpotKind:
                 row[f"{name}_status"] = str(element.status.value)
             rows.append(row)
         return rows
-
-
-def _norm(channel: int) -> int:
-    return channel * 100 + 1 if channel <= 10 else channel

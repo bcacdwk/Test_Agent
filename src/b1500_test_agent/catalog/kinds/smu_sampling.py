@@ -1,62 +1,22 @@
-"""``smu_sampling``: SMU sampling measurement (``MM 10``) with a base→bias step, automatic abort and time stamps;
-long runs as repeated ``MM 10`` blocks (blueprint v2 2.7, 3.1 rows ``generic.smu_sampling``,
-``mosfet.id_t_sampling``, ``reliability.tddb_cvs``).
+"""``smu_sampling``: SMU sampling (``MM 10``) with a base -> bias step, automatic abort and time stamps; long runs as
+block chains.
 
-Roles (bound to channels through the pin map; each measured role measures one quantity, ``[I]`` or ``[V]``):
+Roles: ``bias_v`` (``v``, ``icomp``; with ``base`` a synchronous ``MV`` source stepping from ``base`` to ``v``
+``hold_base`` s after the trigger, the time origin ``t_s = 0``; without it a ``DV`` source), ``bias_i`` (``i``,
+``vcomp``, optional ``base``: always ``MI``), ``ground``/``measure_only`` (0 V, compliance ``icomp`` or the sum of the
+sources'). Parameters: ``interval`` (2 ms-65.535 s on the 1 ms grid, or linear 0.1-2 ms on the 10 us grid, PG p475
+(4-157)), ``points`` or ``duration``, ``hold_bias``/``hold_base`` (10 ms grid), ``sampling_mode`` and ``integration``.
+Below 2 ms the instrument measures on the smallest range that covers the compliance whatever ``integration`` says (PG
+p474 (4-156) NOTE; R-ASU-01 warns).
 
-- ``bias_v``: settings ``v`` (bias level, V) and ``icomp`` (A), both required; with a ``base`` setting the role is
-  a synchronous source (``MV``): ``base`` from the trigger, ``v`` from ``hold_base`` seconds later (the time origin
-  of the run, ``t_s = 0``); without it a DC source (``DV``) set before the trigger.
-- ``bias_i``: settings ``i`` (A) and ``vcomp`` (V), both required, optional ``base`` (default ``i``): always a
-  synchronous current source (``MI``; no ``DI``: it starts with the measurement).
-- ``ground`` / ``measure_only``: the GNDU (nothing sent) or an SMU at 0 V (``DV``) whose compliance is setting
-  ``icomp`` or, when absent, the sum of the sourcing roles' compliances and currents.
-- every other function is refused (sweeps belong to ``smu_staircase``/``smu_stepped``).
-
-Recipe parameters read by the kind (fixed names): ``interval`` (s, required), ``points`` (samples) or ``duration``
-(s; ``points = floor(duration / interval) + 1``), ``hold_bias`` (s from the bias step to the first sample, default 0;
-negative values, sampling before the step, are not supported because ``t_s`` counts from the step), ``hold_base``
-(s of base output, default 0), ``sampling_mode`` (``linear``, the default, or ``log10``/``log25``/``log50``/
-``log100``/``log250``/``log500`` = ``ML`` 2-7, data per decade) and ``integration`` (the ``smu_staircase`` ADC
-presets). Intervals: 2 ms to 65.535 s in 1 ms steps, or (linear, one block) 0.1-2 ms in 10 us steps with
-``interval >= 0.1 ms + 20 us x (channels - 1)``; holds in 10 ms steps (``MT``, PG p475 (4-157)). Below 2 ms the
-instrument measures every channel with the high-speed ADC on the smallest range that covers its compliance, fixed,
-whatever ``integration`` says (PG p474 (4-156) NOTE): rule R-ASU-01 warns with that range. Log sampling holds at most
-``1 + density x 11`` points.
-
-Blocks (blueprint v2 2.6, R-RUN-02): a linear run whose sampling lasts at most ``SINGLE_BLOCK_MAX_S`` (60 s), and
-every log or sub-2 ms run, is one ``MM 10`` block (one ``XE``; the lab's 40 s Id(t) run is one block). A longer
-linear run is a chain of blocks of at most ``SEGMENT_S`` (25 s) of sampling each: the first with the step (``MT
-h_bias,interval,n,h_base``), then continuation blocks whose synchronous sources hold their bias level as base too
-(``MV``/``MI`` base = bias: the stress never drops between blocks, ``MSC`` post = bias keeps it there) and whose
-first sample comes one interval (rounded to 10 ms) after their trigger (``MT`` sent only when it changes). The time
-stamps run on through the whole chain (one ``TSR`` before the first trigger), so ``t_s`` stays exact across block
-boundaries; the gap between blocks is the host round trip (a few ms on GPIB). FMT 1 time stamps keep six
-significant digits (0.1 s resolution beyond 10,000 s; PG p539 (4-221) remarks): TODO(verify)[L5.A3, L9.A11]: the
-timer runs on over hours without a reset (else ``t_s`` falls back to the index, flagged). Each block
-is one checkpoint (``tx.checkpoint``: progress, ``partial.csv``, cancel via ``safe_shutdown``). Real-time reading of
-one block while it samples (lwp's unproven path, ATV-30) is not used: progress is per block (the ATV-30 fallback, by
-design).
-
-Acquisition (through the guarded driver): ``FMT 1,1`` (each sample carries its sampling index), ``TSC 1``,
-``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, on hardware the ``LOP?`` positive control, ``DV`` per DC bias/ground SMU,
-``MCC``, ``ML``, ``MT``, ``MSC 2,2`` (automatic abort on compliance of any channel, overflow or oscillation; sources
-at bias after a normal end), ``MV``/``MI`` per synchronous source, ``MM 10,<measured>``, ``CMM``, ``ERRX?`` drain
-(any error aborts before ``XE``), ``TSR``, then per block (later blocks: ``MT``/``MV``/``MI`` when they change and an
-``ERRX?`` drain, so an error of the previous block stops the chain) ``XE`` and one read (timeout ``2 x block
-estimate + 10 s``). A block that aborted (a sample with ``C``/``T``/``V``/``X``; the instrument then forces the
-sources' base values and returns ``199.999E+99`` for the rest) ends the run:
-``kind_result`` says why and when (``abort_t_s``); later blocks are not triggered. Cleanup is the transaction's.
-
-Table (``data.csv`` contract of ``analysis/dataset.py``): one row per measured sample in time order: ``step``
-(0-based over the run), ``t_s`` (seconds since the bias step: time stamp minus the origin ``T1 - hold_bias -
-(index1 - 1) x interval`` of the first sample; without time stamps the sampling index, with the host's trigger times
-between blocks on its monotonic clock, ``kind_result.time_source`` says which: ATV-22 fallback), measured
-``<role>_<I|V>`` + ``_status``, and the programmed source columns of the bias roles not measuring that quantity
-(``<role>_V`` at the bias level, ``<role>_I`` for current sources). The dummy samples after an automatic abort
-carry no information and are left out (counted in ``kind_result.samples_after_abort``; the raw blocks keep them).
-Index gaps (a sample skipped because the measurement took longer than the interval, or discarded by auto ranging, PG
-p49 (1-29)) show as larger ``t_s`` steps and are counted in ``kind_result.index_gaps``.
+Acquire: plan settings, ``FMT 1,1``, ``TSC 1``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` gate, ``LOP?`` positive control
+(hardware), ``DV`` per DC source, the sampling setup (``MSC 2,2``: abort on compliance, overflow or oscillation),
+``ERRX?`` gate, ``TSR``, then per block (later blocks: changed ``MT``/``MV``/``MI`` and an ``ERRX?`` gate) ``XE`` and
+one read; a block that aborted ends the run. Table: per measured sample ``step``, ``t_s`` (s since the bias step: the
+time stamps run on through the chain, one ``TSR``, six digits with FMT 1, PG p539 (4-221); TODO(verify)[L5.A3, L9.A11]:
+the timer runs on over hours without a reset; without usable stamps the sampling index and the host's trigger times,
+``kind_result.time_source``), ``<role>_<I|V>`` + ``_status`` and the programmed bias columns. Dummy samples after an
+abort are left out; index gaps (PG p49 (1-29)) show as larger ``t_s`` steps.
 """
 
 from __future__ import annotations
@@ -79,12 +39,23 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     force_bias,
     measurement_time_s,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    integer,
+    on_grid,
+    param_value,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock, SamplingSetup, SamplingSource
 from b1500_test_agent.driver.sampling import Sample, parse_sampling
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
@@ -154,8 +125,7 @@ class SamplingProgram(StrictModel):
     enable: list[Channel] = Field(min_length=1)
     biases: list[BiasOutput] = Field(default_factory=list)
     synchronous: list[SourceRole] = Field(default_factory=list)
-    """The ``MV``/``MI`` sources (not ``sources``: that program key is the typed ``SourcePlan`` of pulse and
-    waveform kinds, blueprint v2 2.8 R-PULSE-01)."""
+    """The ``MV``/``MI`` sources (not ``sources``: that program key is the ``SourcePlan`` of the pulse kinds)."""
     mode: int = flex.LINEAR_SAMPLING
     interval: float = Field(gt=0)
     h_bias: float = Field(ge=0)
@@ -181,24 +151,6 @@ class SamplingProgram(StrictModel):
                              operation={m.channel: (1 if m.quantity == "I" else 2) for m in self.measure})
 
 
-# -- helpers ---------------------------------------------------------------------------------------------------------
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _param(params: dict[str, Quantity], name: str, default: Any = None) -> Any:
-    quantity = params.get(name)
-    return default if quantity is None else quantity.value
-
-
-def _on_grid(value: float, step: float) -> bool:
-    return abs(value / step - round(value / step)) < 1e-6
-
-
 def log_indices(density: int, number: int) -> list[int]:
     """The first ``number`` distinct sampling indices ``round(10^(j/density))`` of log sampling (the estimate's
     reading of PG p476 (4-158); TODO(verify)[L5.A7, L5.A9]: which points the instrument holds)."""
@@ -214,41 +166,36 @@ def log_indices(density: int, number: int) -> list[int]:
 
 def _timing(params: dict[str, Quantity], channels: int) -> tuple[int, float, int, float, float]:
     """``(ML code, interval, points, hold_bias, hold_base)`` from the parameters, checked against ``MT``."""
-    mode_name = _param(params, MODE_PARAM, "linear")
-    if mode_name not in SAMPLING_MODES:
-        raise CompileError(f"{MODE_PARAM} must be one of {sorted(SAMPLING_MODES)}, got {mode_name!r}")
+    mode_name = choice(param_value(params, MODE_PARAM, "linear"), sorted(SAMPLING_MODES), MODE_PARAM)
     mode = SAMPLING_MODES[mode_name]
-    interval = _number(_param(params, INTERVAL_PARAM), INTERVAL_PARAM)
+    interval = finite_number(param_value(params, INTERVAL_PARAM), INTERVAL_PARAM)
     if not flex.MT_MIN_INTERVAL_S <= interval <= flex.MT_MAX_INTERVAL_S:
         raise CompileError(f"{INTERVAL_PARAM} must be {flex.MT_MIN_INTERVAL_S} to {flex.MT_MAX_INTERVAL_S} s")
     fast = interval < flex.MT_FAST_INTERVAL_S
-    if not _on_grid(interval, 0.00001 if fast else 0.001):
+    if not on_grid(interval, 0.00001 if fast else 0.001):
         raise CompileError(f"{INTERVAL_PARAM} {interval} s is off the MT resolution ({'10 us' if fast else '1 ms'})")
     if fast and (mode != flex.LINEAR_SAMPLING
                  or interval < flex.MT_MIN_INTERVAL_S + 0.00002 * (channels - 1) - 1e-12):
         raise CompileError(f"an interval below 2 ms needs linear sampling and at least "
                            f"{flex.MT_MIN_INTERVAL_S + 0.00002 * (channels - 1):g} s for {channels} channel(s)")
-    hold_bias = _number(_param(params, HOLD_BIAS_PARAM, 0.0), HOLD_BIAS_PARAM)
-    hold_base = _number(_param(params, HOLD_BASE_PARAM, 0.0), HOLD_BASE_PARAM)
+    hold_bias = finite_number(param_value(params, HOLD_BIAS_PARAM, 0.0), HOLD_BIAS_PARAM)
+    hold_base = finite_number(param_value(params, HOLD_BASE_PARAM, 0.0), HOLD_BASE_PARAM)
     if hold_bias < 0:
         raise CompileError(f"{HOLD_BIAS_PARAM} must be >= 0 (t_s counts from the bias step; sampling before the "
                            "step is not supported)")
     for name, value in ((HOLD_BIAS_PARAM, hold_bias), (HOLD_BASE_PARAM, hold_base)):
-        if value > flex.MT_MAX_HOLD_S or not _on_grid(value, _TIME_STEP):
+        if value > flex.MT_MAX_HOLD_S or not on_grid(value, _TIME_STEP):
             raise CompileError(f"{name} must be 0 to {flex.MT_MAX_HOLD_S} s in 10 ms steps, got {value}")
-    points = _param(params, POINTS_PARAM)
-    duration = _param(params, DURATION_PARAM)
+    points = param_value(params, POINTS_PARAM)
+    duration = param_value(params, DURATION_PARAM)
     if (points is None) == (duration is None):
         raise CompileError(f"give exactly one of {POINTS_PARAM} and {DURATION_PARAM}")
     if duration is not None:
-        duration = _number(duration, DURATION_PARAM)
+        duration = finite_number(duration, DURATION_PARAM)
         if duration < 0:
             raise CompileError(f"{DURATION_PARAM} must be >= 0 s, got {duration}")
         points = math.floor(duration / interval + 1e-9) + 1
-    if isinstance(points, float) and points.is_integer():
-        points = int(points)
-    if isinstance(points, bool) or not isinstance(points, int) or points < 1:
-        raise CompileError(f"{POINTS_PARAM} must be a positive integer, got {points!r}")
+    points = integer(points, POINTS_PARAM, 1)
     if mode != flex.LINEAR_SAMPLING:
         limit = 1 + flex.LOG_SAMPLING_DENSITY[mode] * flex.LOG_SAMPLING_DECADES
         if points > limit:
@@ -258,7 +205,9 @@ def _timing(params: dict[str, Quantity], channels: int) -> tuple[int, float, int
 
 def _blocks(mode: int, interval: float, points: int, hold_bias: float, hold_base: float,
             channels: int) -> list[Block]:
-    """Split the run into ``MM 10`` blocks (module docstring)."""
+    """Split the run into ``MM 10`` blocks: a linear run of at most ``SINGLE_BLOCK_MAX_S`` of sampling, and every log
+    or sub-2 ms run, is one block; a longer linear run is a chain of ``SEGMENT_S`` blocks whose synchronous sources
+    hold their bias as base (``MSC`` post = bias), so the stress never drops."""
     per_block_max = flex.MT_MAX_NUMBER // channels
     span = hold_bias + (points - 1) * interval
     if mode != flex.LINEAR_SAMPLING or interval < flex.MT_FAST_INTERVAL_S or span <= SINGLE_BLOCK_MAX_S:
@@ -294,7 +243,7 @@ def _block_span_s(program: SamplingProgram, block: Block) -> float:
 
 
 def read_timeout_for(program: SamplingProgram, block: Block) -> float:
-    """Read timeout of one block: ``2 x (block span + allowance) + 10 s`` (blueprint 7)."""
+    """Read timeout of one block: ``2 x (block span + allowance) + 10 s``."""
     return 2.0 * (_block_span_s(program, block) + SEGMENT_OVERHEAD_S) + READ_TIMEOUT_MARGIN_S
 
 
@@ -338,7 +287,7 @@ class _Rows:
             t_s = sample.time - self.origin
             if self.last_t_s is None or t_s >= self.last_t_s - 1e-9:
                 return max(t_s, 0.0)
-        # ATV-22 fallback: no usable time stamp (missing, or running backwards): the sampling index, and between
+        # no usable time stamp (missing, or running backwards): the sampling index, and between
         # blocks the host's trigger times (the bias step of the first block is hold_base after its trigger)
         if self.first_raw is None:
             self.first_raw = raw
@@ -409,17 +358,13 @@ def _source_columns(sources: list[SourceRole], biases: list[BiasOutput], measure
 # -- the kind --------------------------------------------------------------------------------------------------------
 
 
-class SmuSamplingKind:
-    """SMU sampling (``MM 10``) with step, abort, time stamps and block chains (sim and visa code path)."""
+class SmuSamplingKind(MeasurementKind):
+    """SMU sampling (``MM 10``) with step, abort, time stamps and block chains."""
 
     kind_id = "smu_sampling"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, estimate, FLEX preview and program; see the module docstring for the role semantics."""
         other = sorted(f"{name} ({role.function})" for name, role in recipe.roles.items()
                        if role.function not in SAMPLING_FUNCTIONS)
         if other:
@@ -437,15 +382,15 @@ class SmuSamplingKind:
                 continue  # unbound or GNDU: R-PIN-01 decides whether that is allowed
             channel = bound.channel
             if role.function == "bias_v":
-                v = _number(setting_value(role, "v", params), f"{name}.v")
-                icomp = _number(setting_value(role, COMPLIANCE_SETTING, params), f"{name}.{COMPLIANCE_SETTING}")
+                v = finite_number(setting_value(role, "v", params), f"{name}.v")
+                icomp = finite_number(setting_value(role, COMPLIANCE_SETTING, params), f"{name}.{COMPLIANCE_SETTING}")
                 base = setting_value(role, "base", params)
                 if base is None:
                     biases.append(BiasOutput(role=name, channel=channel, level=v, comp=icomp))
                     channels[channel] = ChannelEnvelope(role=name, max_abs_v=abs(v), max_abs_i=abs(icomp),
                                                         function="bias_v", v_start=v, v_stop=v)
                 else:
-                    base = _number(base, f"{name}.base")
+                    base = finite_number(base, f"{name}.base")
                     try:
                         source = SamplingSource(channel=channel, quantity="V", base=base, bias=v, compliance=icomp)
                     except ValueError as exc:
@@ -456,10 +401,10 @@ class SmuSamplingKind:
                                                         v_stop=v)
                 sourcing += abs(icomp)
             elif role.function == "bias_i":
-                i = _number(setting_value(role, "i", params), f"{name}.i")
-                vcomp = _number(setting_value(role, VOLTAGE_COMPLIANCE_SETTING, params),
+                i = finite_number(setting_value(role, "i", params), f"{name}.i")
+                vcomp = finite_number(setting_value(role, VOLTAGE_COMPLIANCE_SETTING, params),
                                 f"{name}.{VOLTAGE_COMPLIANCE_SETTING}")
-                base = _number(setting_value(role, "base", params, i), f"{name}.base")
+                base = finite_number(setting_value(role, "base", params, i), f"{name}.base")
                 try:
                     source = SamplingSource(channel=channel, quantity="I", base=base, bias=i, compliance=vcomp)
                 except ValueError as exc:
@@ -473,7 +418,7 @@ class SmuSamplingKind:
                 grounds.append((name, channel, role))
         for name, channel, role in grounds:
             explicit = setting_value(role, COMPLIANCE_SETTING, params)
-            icomp = _number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
+            icomp = finite_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
             channels[channel] = ChannelEnvelope(role=name, max_abs_v=0.0, max_abs_i=abs(icomp),
                                                 function=role.function, v_start=0.0, v_stop=0.0)
             if icomp != 0:
@@ -500,7 +445,7 @@ class SmuSamplingKind:
             raise CompileError(f"invalid sampling setup: {exc}") from None
         spans = [_block_span_s(program, block) + SEGMENT_OVERHEAD_S for block in blocks]
         estimate = Estimate(points=points, duration_s=round(SETUP_OVERHEAD_S + sum(spans), 6),
-                            max_segment_s=round(max(spans), 6))
+                            max_segment_s=round(max(spans), 6), checkpoints=len(blocks))
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=preview,
                                 program=program.model_dump(mode="json"))
 
@@ -540,17 +485,7 @@ class SmuSamplingKind:
             lines.append(flex.XE)
         return lines
 
-    @staticmethod
-    def checkpoint_total(plan: PlanRecord) -> int:
-        """Checkpoints ``acquire`` reports: one per block (fewer when the run aborts)."""
-        return len(SamplingProgram.model_validate(plan.program).blocks) if plan.program else 0
-
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (see the module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SamplingProgram.model_validate(plan.program)
         apply_plan_settings(tx, plan)
         driver = tx.driver
@@ -594,14 +529,7 @@ class SmuSamplingKind:
                 "aborted": rows.aborted, "abort_reason": rows.abort_reason, "abort_t_s": rows.abort_t_s,
                 "stopped_early": done < len(program.blocks), "time_source": rows.time_source}
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """Tidy table over every block read (module docstring).
-
-        Raises:
-            ValueError: If there is no block, more blocks than planned, or no measured sample.
-        """
         program = SamplingProgram.model_validate(plan.program)
         if not raw.blocks or len(raw.blocks) > len(program.blocks):
             raise ValueError(f"{self.kind_id} expects 1..{len(program.blocks)} data blocks, got {len(raw.blocks)}")

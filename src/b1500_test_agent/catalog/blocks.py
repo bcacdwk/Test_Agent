@@ -1,63 +1,16 @@
-"""Shared measurement blocks of the composite kinds (blueprint v2 2.7 ``catalog/blocks.py``; decision table row 5:
-composite kinds are Python code built from these blocks, never a step language in the recipes).
+"""Shared measurement blocks of the composite kinds (``stress_measure``, ``pulse_read``, ``spgu_pulse``): composite
+kinds are Python code built from these blocks, never a step language in the recipes. Every block talks only to the
+transaction's guarded driver (source levels pass the ``OutputGuard`` before the first byte is written, command texts
+come from ``driver/flex/``) and drains ``ERRX?`` before it triggers, so an instrument error aborts before ``XE``.
+Blocks never clean up: the transaction's cleanup runs on any exit.
 
-Every block talks only to the transaction's guarded driver: source levels pass the ``OutputGuard`` before the first
-byte is written, command texts come from ``driver/flex/`` through the driver (this module holds no FLEX literal), and
-every block drains ``ERRX?`` before it triggers, so an instrument error aborts before ``XE``. Blocks never clean up:
-the transaction's cleanup (``AB`` -> ``DZ`` -> ``CL`` -> verify) runs on any exit.
-
-- v1 blocks, shared since WP2.1 and re-exported here so that composite kinds take every block from one module:
-  ``configure_staircase`` (a complete staircase setup up to ``XE``, ``CN`` included), ``staircase_rows`` (table rows of
-  one sweep block), ``force_bias`` (one ``DV``/``DI``) and ``drain_or_raise`` (the ``ERRX?`` gate).
-- ``RouteStep``/``route_steps``/``route_lines``/``apply_routes``: the switch routes a plan applies. ``route_steps``
-  resolves the roles bound through a switch target (``BoundChannel.via``) at compile time, ``route_lines`` gives
-  their writes for the FLEX preview, and ``apply_routes`` applies them as one phase through
-  ``Transaction.apply_routes`` (WP9.2: every route through ``OutputGuard.check_route`` before the first write,
-  ``ERMOD 1`` before a selector's ``ERSSP``, the relay settle time, the read-back verified; the cleanup returns every
-  declared switch to rest). Switch kinds with this path: the ASU (``SAP``, WP7.1) and the 16440A selector
-  (``ERSSP``, WP9.2). An SCUU route (both outputs set by one ``SSP``: the MFCMU kinds route it themselves, WP8.3) or
-  an RSU route (WGFMU library, WP10.x) is refused at compile time (``CompileError``); an empty list does nothing.
-- ``open_outputs``: the one-time setup of a composite run: time stamps off (``TSC 0``: the read parsers expect no time
-  elements), ADC (``AAD``/``AIT``), output switches on (``CN``), ``ERRX?`` drain and, on hardware, the ``LOP?``
-  positive control.
-- ``set_levels``: every output of a phase to its level (``force_bias`` each); with the levels of the phase before
-  (``previous``) the outputs whose |level| falls are set before those whose |level| rises (``ordered``), so a phase
-  change never passes through a bias combination above both phases (an HCI drain leaves its stress level before the
-  gate rises to its read level).
-- ``staircase_read``/``spot_read``/``spot_once``/``read``: one read with the outputs already on: the read levels of
-  the constant outputs, the sweep (``MM 2``) or spot (``MM 1``) setup, ranging (``RI``), ``ERRX?`` drain, ``XE`` and
-  the data read(s) (``tx.check_abort`` after every spot ``XE``, so a cancel acts within one spot measurement);
-  ``read_blocks`` turns a read's blocks into table rows (``staircase_rows`` / ``SmuSpotKind.rows_of``).
-- ``spgu_burst`` (WP9.3): one guarded HV-SPGU output: the program's setup (``SpguOps.configure_spgu``: every channel
-  through ``OutputGuard.check_pulse`` first), ``SPUPD`` of its channels, ``ERRX?`` drain, ``SRP``; then an optional
-  ``during`` callback (an SMU read while the train runs, which must still be running afterwards: ``SPST?`` 1), then
-  ``SPST?`` polls with host waits until the count or duration ends (``on_wait`` after every poll: abort checks and
-  checkpoints, at least once a second), and the ATV-19 fallback (blueprint v2 11): ``SpguStillActive`` after the
-  planned time plus a margin -> ``SPP``, verified by ``SPST?`` 0, else ``DriverError`` (the cleanup's step 2 tries
-  again and latches); finally an ``ERRX?`` drain. The output switches (``CN``) and the routes are the caller's.
-- ``smu_pulse_burst`` (WP9.4): ``count`` single SMU voltage pulses (``MM 3`` pulsed spot, one pulse per ``XE``, PG p93
-  (2-5)): ``FMT 1,0``, the guarded pulsed setup (``PulsedOps.pulsed_setup``: every level against the compliance and
-  the train against the pulse envelope before the first write), ``ERRX?`` drain, then per pulse ``XE``, one reading
-  of the pulsed channel at the pulse end, ``tx.check_abort`` and the caller's ``on_pulse`` (checkpoints); a reading
-  with a ``STOP_STATUSES`` letter (compliance: a gate that broke under the pulse) ends the burst
-  (``PulseBurstResult.stopped``). The output switch (``CN``) is the caller's.
-- ``Monitor``/``hold_chunks``/``hold_bias``: hold DC levels for a time, timed by the instrument itself. A hold is a
-  chain of sampling measurements (``MM 10``, one sample each) of at most ``SEGMENT_S`` (25 s) per block: the outputs
-  stay at their DC levels (``DV`` before the trigger; ``MSC`` never touches DC outputs) and the measured roles are
-  sampled once at the end of each block (the stress-current monitor), with the automatic abort on compliance,
-  overflow or oscillation (``MSC 2``). Each block is one segment between two checkpoints (R-RUN-02, blueprint v2
-  2.6): the caller's ``on_block`` callback records its rows and calls ``tx.checkpoint`` (progress, ``partial.csv``,
-  cancel via ``safe_shutdown``). The instrument's timer runs the hold, so the simulator ages its devices in virtual
-  time exactly as long as the hardware would hold the stress; a block that reports compliance (a broken gate, a
-  short) ends the hold (``HoldResult.stopped``).
-
-Hold timing (PG p474-476 (4-156) "MT"): a block of programmed length ``L`` is ``MT h_bias,interval,1,0`` with the
-single sample ``h_bias`` after the trigger; the sample's measurement lasts ``period = min(interval, channels x
-measurement time)`` (the instrument shortens the averaging to keep the interval, PG p475 (4-157)), so the block holds
-the outputs for ``h_bias + period``. ``h_bias = L - period`` rounded to the 10 ms grid keeps the hold at ``L`` (exactly
-for 1 PLC and longer integration). The duration estimate and every time axis use ``h_bias + period``; on hardware
-the host round trips between blocks (a few ms each) add unrecorded stress: TODO(verify)[L9.A2, L9.A4], the time
-stamps of a long run.
+Routes (``route_steps``, ``apply_routes``): the ASU (``SAP``) and 16440A selector (``ERSSP``) routes; SCUU and RSU
+routes belong to the MFCMU and WGFMU kinds. Outputs: ``open_outputs`` and ``set_levels`` (falling levels first, so a
+phase change never passes through a bias combination above both phases). Reads: one staircase sweep or spot read as
+``smu_staircase``/``smu_spot`` compiled it. Pulses: ``spgu_burst`` (HV-SPGU), ``smu_pulse_burst`` (``MM 3``). Holds:
+chains of single-sample ``MM 10`` blocks timed by the instrument (the simulator ages its devices in virtual time just
+as long); host round trips between blocks add unrecorded stress: TODO(verify)[L9.A2, L9.A4], the time stamps of a
+long run.
 """
 
 from __future__ import annotations
@@ -71,15 +24,19 @@ from pydantic import Field
 
 from b1500_test_agent.catalog.kinds._smu_common import (
     READ_TIMEOUT_MARGIN_S,
+    SETUP_OVERHEAD_S,
     BiasOutput,
     MeasureColumn,
+    bias_command,
     drain_or_raise,
     force_bias,
     measurement_time_s,
+    norm_channel,
+    read_timeout_s,
 )
 from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind, SpotProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import StaircaseProgram, configure_staircase, staircase_rows
-from b1500_test_agent.catalog.schema import CompileError
+from b1500_test_agent.catalog.kinds.smu_staircase import StaircaseProgram, staircase_rows
+from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import PulsedSetup, RawBlock, SamplingSetup
 from b1500_test_agent.driver.errors import DriverError, SpguStillActive
@@ -93,39 +50,6 @@ from b1500_test_agent.models.station import StationProfile
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
-
-__all__ = [
-    "HOLD_GRID_S",
-    "MONITOR_INTERVAL_S",
-    "SEGMENT_S",
-    "STOP_STATUSES",
-    "BurstResult",
-    "HoldResult",
-    "Monitor",
-    "PulseBurstResult",
-    "RouteStep",
-    "apply_routes",
-    "configure_staircase",
-    "drain_or_raise",
-    "flagged_statuses",
-    "force_bias",
-    "hold_bias",
-    "hold_chunks",
-    "open_outputs",
-    "ordered",
-    "read",
-    "read_blocks",
-    "route_lines",
-    "route_steps",
-    "set_levels",
-    "smu_pulse_burst",
-    "smu_pulse_s",
-    "spgu_burst",
-    "spot_once",
-    "spot_read",
-    "staircase_read",
-    "staircase_rows",
-]
 
 SEGMENT_S = 25.0
 """Longest hold block (s): with the per-block allowance it keeps every checkpoint within the default
@@ -145,10 +69,12 @@ STOP_STATUSES = frozenset("CTVX")
 """Status letters after which a composite run stops: compliance (``C``, another channel ``T``), overflow or invalid
 data (``V``), oscillation (``X``)."""
 
+READ_OVERHEAD_S = 0.2
+"""Allowance per read for its level and setup commands and the ``ERRX?`` drain in the duration estimate."""
+
 ASU_KIND: SwitchKind = "asu"
 DRIVER_ROUTE_KINDS: frozenset[str] = frozenset({ASU_KIND, SELECTOR_KIND})
-"""Switch kinds a composite kind's roles may be routed through by ``apply_routes`` (the ASU's ``SAP``, WP7.1; the
-16440A selector's ``ERSSP``, WP9.2)."""
+"""Switch kinds ``apply_routes`` routes (the ASU's ``SAP``, the 16440A selector's ``ERSSP``)."""
 
 
 # -- routes ----------------------------------------------------------------------------------------------------------
@@ -199,9 +125,9 @@ def route_lines(steps: Sequence[RouteStep]) -> list[str]:
 
 
 def apply_routes(tx: Transaction, steps: Sequence[RouteStep], *, phase: str = "setup") -> None:
-    """Apply ``steps`` as one phase through ``Transaction.apply_routes`` (guarded, settle time, read-back verified;
-    module docstring); nothing for an empty list. Call before ``CN``: a route connects or disconnects the output at
-    the DUT.
+    """Apply ``steps`` as one phase through ``Transaction.apply_routes`` (guarded, ``ERMOD 1`` before ``ERSSP``,
+    settle time, read-back verified); nothing for an empty list. Call before ``CN``: a route connects or disconnects
+    the output at the DUT.
 
     Raises:
         ValueError: For a switch kind without this path (``route_steps`` refuses those at compile time) or a route
@@ -238,19 +164,15 @@ Levels = Mapping[int, float]
 """Programmed DC level per channel (V for voltage outputs) at the end of a phase."""
 
 
-def _norm(channel: int) -> int:
-    return channel * 100 + 1 if 1 <= channel <= 10 else channel
-
-
 def ordered(outputs: Sequence[BiasOutput], previous: Levels | None) -> list[BiasOutput]:
     """``outputs`` with those whose |level| falls (or stays) before those whose |level| rises against ``previous``
     (stable within each group; unchanged order without ``previous``)."""
     if not previous:
         return list(outputs)
-    before = {_norm(ch): level for ch, level in previous.items()}
+    before = {norm_channel(ch): level for ch, level in previous.items()}
 
     def rises(output: BiasOutput) -> bool:
-        return abs(output.level) > abs(before.get(_norm(output.channel), 0.0))
+        return abs(output.level) > abs(before.get(norm_channel(output.channel), 0.0))
 
     return [o for o in outputs if not rises(o)] + [o for o in outputs if rises(o)]
 
@@ -382,17 +304,58 @@ def read_blocks(spec: ReadSpec, blocks: Sequence[RawBlock], *, first_step: int) 
     return rows
 
 
+def read_spec(read_kind: str, base: CompiledKindPlan, double_error: str) -> tuple[ReadSpec, Integration, int, float]:
+    """The read ``smu_staircase`` or ``smu_spot`` compiled (``base``) with its integration, points and estimated
+    duration (s); a staircase read is a single sweep (``double_error`` otherwise)."""
+    seconds = base.estimate.duration_s - SETUP_OVERHEAD_S + READ_OVERHEAD_S
+    if read_kind == "staircase":
+        staircase = StaircaseProgram.model_validate(base.program)
+        if staircase.sweep.double:
+            raise CompileError(double_error)
+        spec = ReadSpec(kind="staircase", staircase=staircase,
+                        timeout_s=read_timeout_s(base.estimate.duration_s, staircase.unknown_readings))
+        return spec, staircase.integration, staircase.steps, seconds
+    spot = SpotProgram.model_validate(base.program)
+    spec = ReadSpec(kind="spot", spot=spot, timeout_s=2.0 * spot.row_estimate_s + READ_TIMEOUT_MARGIN_S)
+    return spec, spot.integration, spot.rows, seconds
+
+
+def read_lines(spec: ReadSpec, previous: Levels | None) -> list[str]:
+    """The writes of one ``read`` after the phase that left ``previous`` (FLEX preview)."""
+    if spec.kind == "staircase":
+        assert spec.staircase is not None
+        staircase = spec.staircase
+        return [flex.fmt(*staircase.data_format), *(bias_command(b) for b in ordered(staircase.biases, previous)),
+                *staircase.sweep.commands(), *(flex.ri(r.channel, r.code) for r in staircase.ranges), flex.XE]
+    assert spec.spot is not None
+    spot = spec.spot
+    return [flex.fmt(*spot.data_format), *(bias_command(o) for o in ordered(spot.outputs, previous)),
+            flex.mm(1, [m.channel for m in spot.measure]),
+            *(flex.cmm(m.channel, 1 if m.quantity == "I" else 2) for m in spot.measure),
+            *(flex.ri(r.channel, r.code) for r in spot.ranges), *([flex.XE] * spot.samples)]
+
+
+def wait(tx: Transaction, seconds: float, host_wait: Callable[[float], None]) -> None:
+    """A host wait of ``seconds`` in pieces of at most one second, each followed by an abort check."""
+    left = seconds
+    while left > 1e-12:
+        piece = min(1.0, left)
+        host_wait(piece)
+        tx.check_abort()
+        left -= piece
+
+
 # -- SPGU output -----------------------------------------------------------------------------------------------------
 
 SPGU_POLL_S = 0.1
 """Shortest host wait between two ``SPST?`` polls (the lab code polls every 0.1 s, lwp ``SPGU_pulse.m``)."""
 
 SPGU_MAX_POLL_S = 1.0
-"""Longest host wait between two ``SPST?`` polls: abort checks stay within a second (blueprint v2 2.6)."""
+"""Longest host wait between two ``SPST?`` polls: abort checks stay within a second."""
 
 SPGU_STOP_MARGIN_S = 2.0
-"""Extra time after the planned output time before the ATV-19 fallback stops the output with ``SPP`` (at least this,
-and 5 % of the output time; the lab code waits 5 s)."""
+"""Extra time after the planned output time before the fallback stops the output with ``SPP`` (at least this, and
+5 % of the output time; the lab code waits 5 s)."""
 
 
 def spgu_poll_s(output_s: float) -> float:
@@ -401,15 +364,15 @@ def spgu_poll_s(output_s: float) -> float:
 
 
 def spgu_stop_timeout_s(output_s: float) -> float:
-    """How long ``spgu_burst`` polls before the ATV-19 fallback: the output time plus ``SPGU_STOP_MARGIN_S`` (at least
-    5 % of it)."""
+    """How long ``spgu_burst`` polls before the ``SPP`` fallback: the output time plus ``SPGU_STOP_MARGIN_S`` (at
+    least 5 % of it)."""
     return output_s + max(SPGU_STOP_MARGIN_S, 0.05 * output_s)
 
 
 @dataclass
 class BurstResult:
-    """What ``spgu_burst`` did: the host time waited for the end (s), whether the ATV-19 fallback stopped the output
-    with ``SPP``, and what ``during`` returned."""
+    """What ``spgu_burst`` did: the host time waited for the end (s), whether the fallback stopped the output with
+    ``SPP``, and what ``during`` returned."""
 
     waited_s: float = 0.0
     stopped_by_spp: bool = False
@@ -418,7 +381,9 @@ class BurstResult:
 
 def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], object] | None = None,
                on_wait: Callable[[float], None] | None = None, label: str = "pulse") -> BurstResult:
-    """One guarded SPGU output of ``program`` (module docstring); the channels' output switches are already on.
+    """One guarded SPGU output of ``program`` (setup, ``SPUPD``, ``ERRX?`` gate, ``SRP``, ``during`` while the train
+    runs, ``SPST?`` polls with abort checks; when ``SPST?`` stays 1 past ``spgu_stop_timeout_s``, ``SPP``, verified by
+    ``SPST?`` 0); the channels' output switches are already on.
 
     Raises:
         EnvelopeViolation: A channel is outside its pulse envelope (nothing of the setup written).
@@ -451,7 +416,7 @@ def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], ob
     try:
         result.waited_s = driver.wait_pulses_stopped(timeout_s=spgu_stop_timeout_s(output), poll_s=poll, check=check)
     except SpguStillActive as exc:
-        tx.mark(f"{label}: SPST? still 1 after {exc.waited_s:g} s (planned {output:g} s); ATV-19 fallback: SPP")
+        tx.mark(f"{label}: SPST? still 1 after {exc.waited_s:g} s (planned {output:g} s); fallback: SPP")
         driver.stop_pulses()
         result.waited_s, result.stopped_by_spp = exc.waited_s, True
         if driver.pulse_output_active():
@@ -485,7 +450,8 @@ class PulseBurstResult:
 def smu_pulse_burst(tx: Transaction, setup: PulsedSetup, count: int, *,
                     on_pulse: Callable[[int, RawBlock], None] | None = None,
                     label: str = "pulse") -> PulseBurstResult:
-    """``count`` single SMU pulses of the ``MM 3`` ``setup`` (module docstring); the output switch is already on.
+    """``count`` single SMU pulses of the ``MM 3`` ``setup``, one per ``XE`` (PG p93 (2-5)); a reading with a
+    ``STOP_STATUSES`` letter ends the burst. The output switch is already on.
 
     Raises:
         ValueError: If ``setup`` is not a pulsed spot measurement (``MM 3``) or ``count`` is not positive.
@@ -523,7 +489,7 @@ def smu_pulse_burst(tx: Transaction, setup: PulsedSetup, count: int, *,
 
 class Monitor(StrictModel):
     """The monitor sample of a hold block: the measured channels (``MM 10`` order), the ``MT`` interval and the
-    expected measurement time ``period`` of the sample (module docstring)."""
+    expected measurement time ``period`` of the sample (PG p474-476 (4-156))."""
 
     measure: list[MeasureColumn] = Field(min_length=1, max_length=flex.MAX_CHANNELS_MM)
     interval: float = MONITOR_INTERVAL_S
@@ -566,13 +532,14 @@ class Monitor(StrictModel):
                 for column, element in zip(self.measure, sample.values, strict=True)]
 
 
-def _grid(value: float) -> float:
+def hold_grid(value: float) -> float:
+    """``value`` on the 10 ms hold grid."""
     return round(round(value / HOLD_GRID_S) * HOLD_GRID_S, 2)
 
 
 def hold_chunks(seconds: float, period: float) -> list[float]:
-    """``MT h_bias`` of the blocks that hold for ``seconds`` (module docstring): ``SEGMENT_S`` blocks and a shorter
-    last one, each ``h_bias = length - period`` on the 10 ms grid (at least 0).
+    """``MT h_bias`` of the blocks that hold for ``seconds``: ``SEGMENT_S`` blocks and a shorter last one, each
+    ``h_bias = length - period`` on the 10 ms grid (at least 0).
 
     Raises:
         ValueError: If ``seconds`` is not a positive multiple of the 10 ms grid.
@@ -580,8 +547,26 @@ def hold_chunks(seconds: float, period: float) -> list[float]:
     if not (math.isfinite(seconds) and seconds > 0) or abs(seconds / HOLD_GRID_S - round(seconds / HOLD_GRID_S)) > 1e-6:
         raise ValueError(f"a hold lasts a positive multiple of {HOLD_GRID_S} s, got {seconds!r}")
     count = max(1, math.ceil(seconds / SEGMENT_S - 1e-9))
-    lengths = [SEGMENT_S] * (count - 1) + [_grid(seconds - (count - 1) * SEGMENT_S)]
-    return [max(0.0, _grid(length - period)) for length in lengths]
+    lengths = [SEGMENT_S] * (count - 1) + [hold_grid(seconds - (count - 1) * SEGMENT_S)]
+    return [max(0.0, hold_grid(length - period)) for length in lengths]
+
+
+def hold_lines(monitor: Monitor, seconds: float) -> list[str]:
+    """The writes of one hold after its levels (FLEX preview): ``FMT 1,1``, the ``MM 10`` setup, ``MT`` when a
+    block's length changes, ``XE`` per block."""
+    lines = [flex.fmt(1, 1)]
+    last: float | None = None
+    for h_bias in hold_chunks(seconds, monitor.period):
+        setup = monitor.setup(h_bias)
+        if last is None:
+            lines += [flex.mcc(), flex.ml(setup.mode), flex.mt(h_bias, setup.interval, 1, 0.0),
+                      flex.msc(setup.abort, setup.post), flex.mm(flex.SAMPLING_MODE, setup.measure),
+                      *(flex.cmm(ch, op) for ch, op in setup.operation.items())]
+        elif h_bias != last:
+            lines.append(flex.mt(h_bias, setup.interval, 1, 0.0))
+        last = h_bias
+        lines.append(flex.XE)
+    return lines
 
 
 @dataclass
@@ -596,22 +581,21 @@ class HoldResult:
 def hold_bias(tx: Transaction, outputs: Sequence[BiasOutput], seconds: float, monitor: Monitor, *,
               on_block: Callable[[int, float, RawBlock], None], label: str = "hold",
               previous: Levels | None = None) -> HoldResult:
-    """Hold ``outputs`` at their levels for ``seconds`` (module docstring): ``set_levels`` (after ``previous``),
-    ``FMT 1,1``, the first block's ``MM 10`` setup, then per block (``MT`` again when its length changes) ``ERRX?``
-    drain, ``XE``, one read and ``on_block(index, h_bias, block)`` (the caller records the rows and calls
-    ``tx.checkpoint``, which may raise ``RunCancelled``). A block whose sample reports a ``STOP_STATUSES`` letter ends
-    the hold."""
+    """Hold ``outputs`` at their levels for ``seconds``: ``set_levels`` (after ``previous``), ``FMT 1,1``, the first
+    block's ``MM 10`` setup, then per block (``MT`` again when its length changes) ``ERRX?`` drain, ``XE``, one read
+    and ``on_block(index, h_bias, block)`` (the caller records the rows and calls ``tx.checkpoint``, which may raise
+    ``RunCancelled``). A block whose sample reports a ``STOP_STATUSES`` letter ends the hold."""
     driver = tx.driver
     set_levels(tx, outputs, previous)
     driver.set_format(1, 1)
     result = HoldResult()
-    previous: float | None = None
+    last: float | None = None
     for index, h_bias in enumerate(hold_chunks(seconds, monitor.period)):
-        if previous is None:  # the setup is built only when it is sent: once, and when the block length changes
+        if last is None:  # the setup is built only when it is sent: once, and when the block length changes
             driver.sampling_setup(monitor.setup(h_bias))
-        elif h_bias != previous:
+        elif h_bias != last:
             driver.sampling_update(monitor.setup(h_bias), timing=True, sources=False)
-        previous = h_bias
+        last = h_bias
         drain_or_raise(tx, f"{label} block {index + 1}")
         block = driver.execute_and_read(expected_points=monitor.width, timeout_s=monitor.timeout_s(h_bias))
         result.blocks.append(block)

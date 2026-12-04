@@ -1,23 +1,12 @@
-"""Correction-store wiring of the executor (blueprint v2 0 #11, 2.6 "correction store", 2.8 R-CORR-01; WP8.2).
+"""Correction-store wiring of the executor (R-CORR-01): the store (``archive/corrections.py``) must describe what the
+MFCMU really holds, so it is reconciled with the instrument inside the run's transaction or right after it.
 
-The correction store (``archive/corrections.py``) must describe what the MFCMU really holds, so the executor keeps it
-in step with the instrument at three moments, all inside the run's own transaction or right after it:
-
-1. **Before execution** of every plan that uses an MFCMU (``read_live_corrections``): the pre-execute snapshot gets
-   ``LiveState.cmu_corrections`` from ``CmuOps.correction_state`` (``CORRST?`` per correction, ``ADJ? ch,0`` and
-   ``*LRN? 90``; queries only) for each MFCMU the plan binds, which R-CORR-01's live part checks. Records of
-   corrections the instrument no longer holds (``CORRST?`` off, phase compensation not in effect: a ``*RST``, a
-   device clear, a power cycle or another program) are discarded right away (``reconcile``), so the next
-   ``validate_plan`` already blocks with "no record" and ``station_status`` shows them missing.
-2. **After a correction run** (``record_run``): the same reconciliation from the state the run read back
-   (``kind_result`` ``after_*``; a phase compensation switched the data corrections off, a rewritten correction
-   set-up cleared their data), then, when the run completed, one ``CorrectionRecord`` (kind, frequencies, run id,
-   time, ``*IDN?``, pin-map and station sha256, ``CORRST?`` answers).
-3. **After any run whose cleanup sent a device clear** (``record_run``): a device clear initializes the instrument
-   like ``*RST`` (PG p175 (2-87)), which switches every correction off, so every MFCMU's records are cleared.
-
-Each change returns notes; the executor flags the run with them (``completed_with_flags``) and audits them, so the
-agent learns which correction to renew (card ``cmu/cmu-correction``).
+Before every plan with an MFCMU (``read_live_corrections``): ``CORRST?``, ``ADJ? ch,0`` and ``*LRN? 90`` (queries
+only) fill ``LiveState.cmu_corrections`` for R-CORR-01, and records of corrections the instrument no longer holds are
+discarded at once. After a correction run (``record_run``): the same reconciliation from the state it read back, then
+one ``CorrectionRecord`` when it completed. After any cleanup that sent a device clear, which initializes the
+instrument like ``*RST`` (PG p175 (2-87)) and so switches every correction off, every MFCMU's records are cleared.
+Each change becomes a note that flags the run (card ``cmu/cmu-correction``).
 """
 
 from __future__ import annotations
@@ -112,9 +101,8 @@ def _lost_note(alias: str, kinds: list[str], why: str) -> str:
 
 def read_live_corrections(driver: B1500Driver, plan: PlanRecord, live: LiveState,
                           store: CorrectionStore) -> tuple[LiveState, CorrectionChanges]:
-    """Step 1 of the module docstring: ``live`` with ``cmu_corrections`` for the plan's MFCMUs (unchanged for plans
-    without one) and the store reconciled. An MFCMU whose state cannot be read stays out of ``cmu_corrections`` (the
-    rule then blocks: "not read"); a link error propagates (the run fails with its cleanup)."""
+    """Before the run: ``live`` with ``cmu_corrections`` for the plan's MFCMUs and the store reconciled. An MFCMU
+    whose state cannot be read stays out (R-CORR-01 then blocks: "not read"); a link error propagates."""
     changes = CorrectionChanges()
     channels = plan_mfcmus(plan)
     if not channels:
@@ -141,10 +129,9 @@ def read_live_corrections(driver: B1500Driver, plan: PlanRecord, live: LiveState
 def record_run(store: CorrectionStore, *, plan: PlanRecord, raw: RawAcquisition | None, live: LiveState | None,
                cleanup: CleanupReport | None, completed: bool, run_id: str, now: datetime,
                station: StationProfile) -> CorrectionChanges:
-    """Steps 2 and 3 of the module docstring after a run's transaction; ``completed`` = the run acquired without an
-    error and the kind reported success. Store problems (a ``B1500Error``, or an ``OSError`` such as a store file a
-    sync client or virus scanner holds open) become notes, never an exception: the run is measured and cleaned up,
-    and the next run's ``CORRST?``/``ADJ?`` reading reconciles the store with the instrument before it runs."""
+    """After a run's transaction: a correction run's reconciliation and record, and the device-clear reset;
+    ``completed`` = acquired without error and the kind reported success. Store problems (``B1500Error``, ``OSError``)
+    become notes, never an exception: the next run's ``CORRST?``/``ADJ?`` reading reconciles the store first."""
     changes = CorrectionChanges()
     try:
         if plan.kind == CORRECTION_KIND and raw is not None:

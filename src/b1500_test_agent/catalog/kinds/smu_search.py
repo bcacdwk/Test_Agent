@@ -1,64 +1,22 @@
-"""``smu_search``: SMU search measurements, ``MM 14`` linear search, ``MM 15`` binary search and ``MM 9`` quasi-pulsed
-spot (blueprint v2 2.7, WP7.5): the instrument steps or bisects one source until a monitored current or voltage
-reaches a target (threshold voltage at a critical current, breakdown voltage at a current criterion) or ramps a
-quasi-pulse until the device breaks down; one ``XE``, one result.
+"""``smu_search``: SMU search measurements, ``MM 14`` linear and ``MM 15`` binary search and ``MM 9`` quasi-pulsed spot:
+the instrument steps or bisects one source until a monitored current or voltage reaches a target (Vth at a critical
+current, a breakdown criterion), or ramps a quasi-pulse until the device breaks down; one ``XE``, one result.
 
-Roles (recipe ``roles``, bound through the pin map):
+Roles: exactly one search role, ``sweep_v``/``sweep_i`` with setting ``search`` (``linear``: ``start``, ``stop``,
+``step``; ``binary``: ``start``, ``stop``, ``control``; ``quasi_pulsed``, ``sweep_v`` only: ``stop`` at least 10 V from
+``start``, ``interval``), its compliance, ``hold``/``delay``, ``post``, ``auto_abort`` (default true). Linear/binary:
+exactly one monitor role with setting ``target`` (a magnitude, times ``target_scale``, signed by ``_target_sign``),
+measuring its compliance side (PG error 279). Linear: ``judge`` ``above``/``below``; binary: one of ``limit``,
+``limit_rel``, ``repeats``. At most one ``sync_v``/``sync_i`` role (``polarity``, ``offset``); bias, ground and
+measure-only roles as in ``smu_staircase``. Quasi-pulsed: one measuring role, ``V`` (``BDM`` mode 0) when it lists V.
 
-- exactly one search role, ``sweep_v`` (voltage source) or ``sweep_i`` (current source), with setting ``search``:
-  ``linear`` (``LSV``/``LSI``: ``start``, ``stop``, ``step``), ``binary`` (``BSV``/``BSI``: ``start``, ``stop``;
-  ``control`` ``normal``|``cautious``, default ``cautious``: cautious never forces the stop value first) or
-  ``quasi_pulsed`` (``BDV``, ``sweep_v`` only: ``start`` default 0, ``stop``, ``|stop - start| >= 10 V``;
-  ``interval`` ``short``|``long``). Its compliance is ``icomp`` (A) for a voltage source, ``vcomp`` (V) for a current
-  source; optional ``hold``/``delay`` (s; ``LSTM``/``BST``/``BDT``), ``post`` (``start``|``stop``|``last``, the
-  output after a normal end; default ``start``) and ``auto_abort`` (bool, default true: compliance, overflow or
-  oscillation stops the search and the sources return to start);
-- linear/binary: exactly one monitor role, the role with setting ``target`` (may be the search role itself). It
-  measures its compliance side (PG error 279): current on a voltage-forcing role (``sweep_v``, ``sync_v``,
-  ``bias_v``, ``ground``, ``measure_only``), voltage on a current-forcing one, and must list that quantity in
-  ``measure``. ``target`` is a magnitude (> 0, A or V), times ``target_scale`` (default 1; e.g. W/L); its polarity is
-  the one the monitored quantity of a passive device takes: on the search role the ramp direction (stop - start), on
-  a bias role its level's sign, on the synchronous role its larger end's sign, on a ground/measure-only role the
-  opposite of the ramp (the return current). Linear: ``judge`` ``above`` (the first step with a reading ``>=
-  target``) or ``below`` (``<=``), default from the signed target (``|reading| >= |target|``); ``step`` is a
-  magnitude, its sign follows start -> stop. Binary: one of ``limit`` (stop at ``target +/- limit``), ``limit_rel``
-  (``limit = limit_rel x |target|``) and ``repeats`` (1-16 output changes). The target must not exceed the monitor's
-  compliance (error 275);
-- at most one synchronous role, ``sync_v``/``sync_i`` (``LSSV``/``LSSI``, ``BSSV``/``BSSI``; same output mode as the
-  search role): ``polarity`` (+1/-1, default +1), ``offset`` (default 0) and its compliance; it forces
-  ``polarity x search + offset`` (linear/binary only);
-- ``bias_v``/``bias_i``, ``ground`` and ``measure_only`` roles as in ``smu_staircase`` (``DV``/``DI`` held during the
-  search; a ground SMU's compliance is ``icomp`` or the sum of what the sources can drive);
-- quasi-pulsed: exactly one measuring role (the search role or another SMU role) measures ``V`` when its ``measure``
-  lists ``V`` (``BDM`` mode 0: the detection voltage, i.e. the breakdown voltage), else ``I`` (mode 1). A role may
-  list ``[V, I]`` so one recipe serves both a quasi-pulsed and a linear search (``dielectric.bdv``: ``method``).
+Acquire: plan settings, ``FMT 1,0``, ``TSC 0``, ``AAD``/``AIT``, ``CN``, ``ERRX?`` gate, ``LOP?`` positive control
+(hardware), ``DV``/``DI`` per bias/ground SMU, the search or quasi-pulse setup, ``ERRX?`` gate, ``XE`` and one read
+(``max_segment_s`` = the whole search: one ``XE`` that only ``AB`` interrupts).
 
-Recipe parameter ``integration`` (``short``/``medium``/``long``, default ``medium``) selects the ADC preset of the
-measuring channel (``AAD``/``AIT``, as ``smu_staircase``).
-
-Compile (pure): per-channel envelope (the search source |V| or |I| up to its larger end, compliance, ``v_start``/
-``v_stop``; the synchronous source at ``polarity x start/stop + offset``; bias/ground roles as ``smu_staircase``), the
-estimate (1 s setup; hold + points x (delay + measurement time): linear the step count, binary ``repeats + 2`` or 19
-points; quasi-pulsed hold + the ramp at 6 V/ms + delay + measurement time; ``max_segment_s`` = the whole search,
-one ``XE`` that only ``AB`` interrupts) and the exact FLEX preview.
-
-Acquire (one transaction, guarded driver only): the plan's settings (``apply_plan_settings``), ``FMT 1,0``, ``TSC 0``
-(a search returns no time stamps; set all the same), ``AAD``/``AIT``, ``CN``, ``ERRX?`` drain, on hardware the
-``LOP?`` positive control, ``DV``/``DI`` per bias/ground SMU, the search setup (``search_setup``: ``MM 14``/``MM 15``,
-``LSM``/``BSM``, ``LSVM 1``/``BSVM 1``, ``LSTM``/``BST``, monitor, source, synchronous source; or
-``quasi_pulse_setup``: ``MM 9,ch``, ``BDT``, ``BDM``, ``BDV``), ``ERRX?`` drain (any error aborts before ``XE``),
-``XE`` and one read (``Data_search,Data_sense`` or the one quasi-pulsed datum; timeout ``2 x estimate + 10 s`` plus
-``smu_staircase.RANGING_ALLOWANCE_S`` per monitor reading, ``unknown_readings``: the monitor auto-ranges). Cleanup is
-the transaction's.
-
-Table (``data.csv`` contract): one row, ``step`` 0. Linear/binary: the search role's ``<role>_V|I`` = ``Data_search``
-(the value it forced at the result point) with ``_status`` (``N`` found, ``G`` not found in the range, ``S`` stopped
-by the automatic abort), the monitor's ``<role>_I|V`` = ``Data_sense`` with its ``_status``, the synchronous role's
-programmed value at the result, constant bias columns. Quasi-pulsed: the measuring role's ``<role>_V|I`` with its
-``_status`` (``C`` the source reached its compliance: the breakdown; ``N`` it reached stop; ``S`` compliance before a
-10 V change from start; ``G`` detection timeout) and constant bias columns. ``kind_result``: ``measurement_mode``,
-``search``, ``search_status``, ``found``, ``target`` (linear/binary), ``source_column``, ``result_column``,
-``monitor_column`` and the programmed ``start``/``stop``.
+Table: one row, ``step`` 0: the search role's ``Data_search`` with ``_status`` (``N`` found, ``G`` not found, ``S``
+automatic abort), the monitor's ``Data_sense``, the synchronous value at the result and constant bias columns;
+quasi-pulsed: the measuring role's value (``C``: the breakdown).
 """
 
 from __future__ import annotations
@@ -74,6 +32,8 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     COMP_SETTINGS,
     LEVEL_SETTINGS,
     SETUP_OVERHEAD_S,
+    SWEEP_FUNCTIONS,
+    SYNC_FUNCTIONS,
     BiasOutput,
     Source,
     adc_preset,
@@ -88,7 +48,17 @@ from b1500_test_agent.catalog.kinds._smu_common import (
     source_envelope,
     unknown_time_channels,
 )
-from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, setting_value
+from b1500_test_agent.catalog.kinds.base import MeasurementKind
+from b1500_test_agent.catalog.schema import (
+    CompiledKindPlan,
+    CompileError,
+    RawAcquisition,
+    choice,
+    finite_number,
+    flag,
+    integer,
+    setting_value,
+)
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import (
     ADC_MODE_CODES,
@@ -102,7 +72,7 @@ from b1500_test_agent.driver.b1500 import (
 )
 from b1500_test_agent.driver.search import parse_quasi_pulsed, parse_search
 from b1500_test_agent.models.analysis import Quantity
-from b1500_test_agent.models.common import Backend, StrictModel
+from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, CompiledEnvelope, Estimate, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
@@ -123,12 +93,10 @@ TARGET_SETTING = "target"
 TARGET_SCALE_SETTING = "target_scale"
 """Monitor setting multiplying the target (default 1), e.g. W/L for a critical current per square."""
 
-SEARCH_FUNCTIONS: dict[str, Source] = {"sweep_v": "V", "sweep_i": "I"}
-SYNC_FUNCTIONS: dict[str, Source] = {"sync_v": "V", "sync_i": "I"}
 VOLTAGE_FORCING = frozenset({"sweep_v", "sync_v", "bias_v", "ground", "measure_only"})
 """Role functions that force a voltage, so a monitor on them measures current (its compliance side)."""
 
-SEARCH_KIND_FUNCTIONS = frozenset({*SEARCH_FUNCTIONS, *SYNC_FUNCTIONS, *BIAS_FUNCTIONS, "ground", "measure_only"})
+SEARCH_KIND_FUNCTIONS = frozenset({*SWEEP_FUNCTIONS, *SYNC_FUNCTIONS, *BIAS_FUNCTIONS, "ground", "measure_only"})
 """Role functions this kind executes."""
 
 METHOD_MODES: dict[str, int] = {"linear": flex.LINEAR_SEARCH_MODE, "binary": flex.BINARY_SEARCH_MODE,
@@ -207,57 +175,32 @@ class SearchProgram(StrictModel):
         return f"{self.monitor_role}_{self.monitor_quantity}"
 
 
-# -- helpers ---------------------------------------------------------------------------------------------------------
-
-
-def _number(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise CompileError(f"{what} must be a finite number, got {value!r}")
-    return float(value)
-
-
-def _choice(value: object, choices: tuple[str, ...], what: str) -> str:
-    if not isinstance(value, str) or value not in choices:
-        raise CompileError(f"{what} must be one of {list(choices)}, got {value!r}")
-    return value
-
-
-def _flag(value: object, what: str) -> bool:
-    if not isinstance(value, bool):
-        raise CompileError(f"{what} must be true or false, got {value!r}")
-    return value
-
-
 def _pick(roles: dict[str, RoleSpec], params: dict[str, Quantity], key: str) -> list[str]:
     return [name for name, role in roles.items() if setting_value(role, key, params) is not None]
 
 
-class SmuSearchKind:
-    """Linear/binary search (MM 14/15) and quasi-pulsed spot (MM 9) on SMUs (sim and visa code path)."""
+class SmuSearchKind(MeasurementKind):
+    """Linear/binary search (MM 14/15) and quasi-pulsed spot (MM 9) on SMUs."""
 
     kind_id = "smu_search"
-    implemented_on: frozenset[Backend] = frozenset({"sim", "visa"})
-
-    # compile -----------------------------------------------------------------------------------------------------
 
     def compile(self, recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
                 station: StationProfile) -> CompiledKindPlan:
-        """Envelope, estimate, FLEX preview and program (module docstring)."""
         source_name = self._check_roles(recipe, params)
         role = recipe.roles[source_name]
-        method = _choice(setting_value(role, SEARCH_SETTING, params), tuple(METHOD_MODES),
+        method = choice(setting_value(role, SEARCH_SETTING, params), tuple(METHOD_MODES),
                          f"{source_name}.{SEARCH_SETTING}")
-        source: Source = SEARCH_FUNCTIONS[role.function]
+        source: Source = SWEEP_FUNCTIONS[role.function]
         if method == "quasi_pulsed" and source != "V":
             raise CompileError(f"{source_name}: a quasi-pulsed source (BDV) forces voltage; use sweep_v")
         bound = {name: b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
                  and b.channel is not None}
         integration = adc_preset(params)
         comp_name = COMP_SETTINGS[source]
-        start = _number(setting_value(role, "start", params, 0.0 if method == "quasi_pulsed" else None),
+        start = finite_number(setting_value(role, "start", params, 0.0 if method == "quasi_pulsed" else None),
                         f"{source_name}.start")
-        stop = _number(setting_value(role, "stop", params), f"{source_name}.stop")
-        comp = _number(setting_value(role, comp_name, params), f"{source_name}.{comp_name}")
+        stop = finite_number(setting_value(role, "stop", params), f"{source_name}.stop")
+        comp = finite_number(setting_value(role, comp_name, params), f"{source_name}.{comp_name}")
         channels: dict[int, ChannelEnvelope] = {}
         sourcing = 0.0
         if source_name in bound:
@@ -271,14 +214,14 @@ class SmuSearchKind:
             sync_role = recipe.roles[sync_name]
             if SYNC_FUNCTIONS[sync_role.function] != source:
                 raise CompileError(f"{sync_name} must force what {source_name} forces (PG p132 (2-44))")
-            polarity = _number(setting_value(sync_role, "polarity", params, 1), f"{sync_name}.polarity")
+            polarity = finite_number(setting_value(sync_role, "polarity", params, 1), f"{sync_name}.polarity")
             if polarity not in (1.0, -1.0):
                 raise CompileError(f"{sync_name}.polarity must be +1 or -1, got {polarity:g}")
             try:
                 sync = SyncSource(channel=bound[sync_name], polarity=1 if polarity > 0 else -1,
-                                  offset=_number(setting_value(sync_role, "offset", params, 0.0),
+                                  offset=finite_number(setting_value(sync_role, "offset", params, 0.0),
                                                  f"{sync_name}.offset"),
-                                  comp=_number(setting_value(sync_role, comp_name, params),
+                                  comp=finite_number(setting_value(sync_role, comp_name, params),
                                                f"{sync_name}.{comp_name}"))
             except ValueError as exc:
                 raise CompileError(f"{sync_name}: {exc}") from None
@@ -289,7 +232,7 @@ class SmuSearchKind:
         sourcing += sum(source_drive(b.source, [b.level], b.comp) for b in biases)
         for name, channel in grounds:
             explicit = setting_value(recipe.roles[name], COMPLIANCE_SETTING, params)
-            icomp = _number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
+            icomp = finite_number(explicit, f"{name}.{COMPLIANCE_SETTING}") if explicit is not None else sourcing
             channels[channel] = ChannelEnvelope(role=name, max_abs_v=0.0, max_abs_i=abs(icomp),
                                                 function=recipe.roles[name].function, v_start=0.0, v_stop=0.0)
             if icomp != 0:
@@ -297,14 +240,14 @@ class SmuSearchKind:
         envelope = CompiledEnvelope(channels=channels)
         if source_name not in bound:  # the search role is unbound: R-PIN-01 blocks the plan
             return CompiledKindPlan(envelope=envelope, estimate=Estimate(points=0, duration_s=0.0))
-        hold = _number(setting_value(role, "hold", params, 0.0), f"{source_name}.hold")
-        delay = _number(setting_value(role, "delay", params, 0.0), f"{source_name}.delay")
+        hold = finite_number(setting_value(role, "hold", params, 0.0), f"{source_name}.hold")
+        delay = finite_number(setting_value(role, "delay", params, 0.0), f"{source_name}.delay")
         monitor_name, quantity = self._monitor(recipe, params, method, source_name, bound)
         search: SearchSetup | None = None
         quasi: QuasiPulseSetup | None = None
         try:
             if method == "quasi_pulsed":
-                interval = _choice(setting_value(role, "interval", params, "short"), ("short", "long"),
+                interval = choice(setting_value(role, "interval", params, "short"), ("short", "long"),
                                    f"{source_name}.interval")
                 quasi = QuasiPulseSetup(channel=bound[source_name], start=start, stop=stop, icomp=comp, hold=hold,
                                         delay=delay, interval=interval, measure=quantity,  # type: ignore[arg-type]
@@ -343,7 +286,7 @@ class SmuSearchKind:
         if other:
             raise CompileError(f"{self.kind_id} cannot execute role(s) {', '.join(other)}; it supports "
                                f"{', '.join(sorted(SEARCH_KIND_FUNCTIONS))}")
-        sweeps = [n for n, r in recipe.roles.items() if r.function in SEARCH_FUNCTIONS]
+        sweeps = [n for n, r in recipe.roles.items() if r.function in SWEEP_FUNCTIONS]
         searching = _pick(recipe.roles, params, SEARCH_SETTING)
         if len(sweeps) != 1 or searching != sweeps:
             raise CompileError(f"{self.kind_id} needs exactly one sweep_v/sweep_i role with setting "
@@ -365,9 +308,9 @@ class SmuSearchKind:
                 continue
             if role.function in BIAS_FUNCTIONS:
                 source = BIAS_FUNCTIONS[role.function]
-                level = _number(setting_value(role, LEVEL_SETTINGS[source], params),
-                                f"{name}.{LEVEL_SETTINGS[source]}")
-                comp = _number(setting_value(role, COMP_SETTINGS[source], params), f"{name}.{COMP_SETTINGS[source]}")
+                level_key, comp_key = LEVEL_SETTINGS[source], COMP_SETTINGS[source]
+                level = finite_number(setting_value(role, level_key, params), f"{name}.{level_key}")
+                comp = finite_number(setting_value(role, comp_key, params), f"{name}.{comp_key}")
                 biases.append(BiasOutput(role=name, channel=bound[name], source=source, level=level, comp=comp))
                 channels[bound[name]] = source_envelope(name, role.function, source, [level], comp)
             else:
@@ -409,11 +352,11 @@ class SmuSearchKind:
         ``post``, ``auto_abort``) and the monitor role's (``target``, ``judge``, ``limit``/``repeats``)."""
         role, monitor = recipe.roles[name], recipe.roles[monitor_name]
         start, stop, comp = levels
-        source: Source = SEARCH_FUNCTIONS[role.function]
-        post = _choice(setting_value(role, "post", params, "start"), ("start", "stop", "last"), f"{name}.post")
-        abort = _flag(setting_value(role, "auto_abort", params, True), f"{name}.auto_abort")
-        magnitude = _number(setting_value(monitor, TARGET_SETTING, params), f"{monitor_name}.{TARGET_SETTING}")
-        scale = _number(setting_value(monitor, TARGET_SCALE_SETTING, params, 1.0),
+        source: Source = SWEEP_FUNCTIONS[role.function]
+        post = choice(setting_value(role, "post", params, "start"), ("start", "stop", "last"), f"{name}.post")
+        abort = flag(setting_value(role, "auto_abort", params, True), f"{name}.auto_abort")
+        magnitude = finite_number(setting_value(monitor, TARGET_SETTING, params), f"{monitor_name}.{TARGET_SETTING}")
+        scale = finite_number(setting_value(monitor, TARGET_SCALE_SETTING, params, 1.0),
                         f"{monitor_name}.{TARGET_SCALE_SETTING}")
         if magnitude <= 0 or scale <= 0:
             raise CompileError(f"{monitor_name}: the search target is a magnitude (> 0, times "
@@ -424,13 +367,13 @@ class SmuSearchKind:
             "monitor": SearchMonitor(channel=bound[monitor_name], quantity=quantity, target=target),
             "sync": sync, "hold": timing[0], "delay": timing[1], "auto_abort": abort, "post": post}
         if method == "linear":
-            step = abs(_number(setting_value(role, "step", params), f"{name}.step"))
+            step = abs(finite_number(setting_value(role, "step", params), f"{name}.step"))
             judge = setting_value(monitor, "judge", params)
             if judge is not None:
-                _choice(judge, ("above", "below"), f"{monitor_name}.judge")
+                choice(judge, ("above", "below"), f"{monitor_name}.judge")
             return SearchSetup(mode=flex.LINEAR_SEARCH_MODE, step=math.copysign(step, stop - start), judge=judge,
                                **common)
-        control = _choice(setting_value(role, "control", params, "cautious"), ("normal", "cautious"),
+        control = choice(setting_value(role, "control", params, "cautious"), ("normal", "cautious"),
                           f"{name}.control")
         limit = setting_value(monitor, "limit", params)
         limit_rel = setting_value(monitor, "limit_rel", params)
@@ -440,14 +383,11 @@ class SmuSearchKind:
                                "+/- limit), 'limit_rel' (a fraction of |target|) and 'repeats' (1-16 output "
                                "changes)")
         if repeats is not None:
-            count = _number(repeats, f"{monitor_name}.repeats")
-            if not count.is_integer():
-                raise CompileError(f"{monitor_name}.repeats must be an integer, got {count:g}")
-            repeats = int(count)
+            repeats = integer(repeats, f"{monitor_name}.repeats")
         elif limit_rel is not None:
-            limit = _number(limit_rel, f"{monitor_name}.limit_rel") * abs(target)
+            limit = finite_number(limit_rel, f"{monitor_name}.limit_rel") * abs(target)
         else:
-            limit = _number(limit, f"{monitor_name}.limit")
+            limit = finite_number(limit, f"{monitor_name}.limit")
         return SearchSetup(mode=flex.BINARY_SEARCH_MODE, control=control, limit=limit, repeats=repeats, **common)
 
     @staticmethod
@@ -474,12 +414,7 @@ class SmuSearchKind:
         lines.append(flex.XE)
         return lines
 
-    # acquire -----------------------------------------------------------------------------------------------------
-
     def acquire(self, tx: Transaction, plan: PlanRecord) -> RawAcquisition:
-        """Execute the stored program (module docstring); every source command passes the guard."""
-        if not plan.program:
-            raise CompileError(f"plan {plan.plan_id} has no compiled {self.kind_id} program")
         program = SearchProgram.model_validate(plan.program)
         apply_plan_settings(tx, plan)
         driver = tx.driver
@@ -503,21 +438,15 @@ class SmuSearchKind:
         tx.mark("data read")
         return RawAcquisition(blocks=[block], kind_result=search_result(program, block))
 
-    # table -------------------------------------------------------------------------------------------------------
-
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame:
-        """The one-row table (module docstring).
-
-        Raises:
-            ValueError: If there is not exactly one block or it does not hold the programmed elements.
-        """
         program = SearchProgram.model_validate(plan.program)
         return pd.DataFrame(search_rows(program, single_block(raw, self.kind_id)))
 
 
 def _target_sign(recipe: Recipe, params: dict[str, Quantity], source_name: str, monitor_name: str, start: float,
                  stop: float, sync: SyncSource | None) -> float:
-    """Polarity of the search target (module docstring): what the monitored quantity of a passive device follows."""
+    """Polarity of the search target: what the monitored quantity of a passive device follows (search role: the ramp;
+    bias role: its level; synchronous role: its larger end; ground or measure-only: the return current)."""
     ramp = 1.0 if stop >= start else -1.0
     if monitor_name == source_name:
         return ramp
@@ -531,7 +460,7 @@ def _target_sign(recipe: Recipe, params: dict[str, Quantity], source_name: str, 
 
 
 def search_result(program: SearchProgram, block: RawBlock) -> dict[str, Any]:
-    """``kind_result`` of one search read (module docstring)."""
+    """``kind_result`` of one search read: the mode, method, status, the columns and the programmed start/stop."""
     result: dict[str, Any] = {"measurement_mode": program.mode, "search": program.method,
                               "source_column": f"{program.source_role}_{program.source_quantity}",
                               "result_column": program.result_column, "monitor_column": program.monitor_column}
@@ -578,6 +507,3 @@ def search_rows(program: SearchProgram, block: RawBlock) -> list[dict[str, objec
         row[f"{program.monitor_column}_status"] = str(point.status.value)
     row.update(program.source_columns)
     return [row]
-
-
-__all__ = ["SearchProgram", "SmuSearchKind", "search_result", "search_rows"]

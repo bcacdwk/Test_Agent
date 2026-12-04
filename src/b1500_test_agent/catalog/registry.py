@@ -1,29 +1,13 @@
-"""``RecipeRegistry``: the recipes under ``recipes/`` checked against the measurement kinds (blueprint 2.6).
+"""``RecipeRegistry``: the recipes under ``recipes/`` checked against the measurement kinds.
 
-Layout: ``recipes/<group>/<name>.yaml`` holds recipe ``<group>.<name>`` (``mosfet/idvg.yaml`` = ``mosfet.idvg``);
-``recipes/waveforms/`` is the waveform library of ``file`` parameters. The v1 reserved slots (``recipes/reserved/``)
-are gone since WP11.2: every slot was implemented or retired (blueprint v2 3, 9).
-
-``problems()`` lists everything wrong with the tree, one line each (``b1500 dev recipe-check`` exits 0 iff it is
-empty): schema errors (including ``$param`` references that do not resolve), file name ≠ recipe id, duplicate ids,
-unknown kinds, dangling card paths, unknown analysis methods (or methods/options that do not apply to the recipe),
-a validated status on a kind that has no simulator code path, and ``file`` parameter defaults that do not name a
-readable CSV of at most ``FILE_PARAM_MAX_BYTES`` in the waveform library (``recipes/waveforms/``). Recipes with
-schema errors are left out of the registry; the others load even when the tree has other problems.
-
-``entry(recipe_id)`` also keeps the file's parsed YAML mapping (``definition``) and its definition digest
-(``definition_sha256``, what a hardware validation record pins; ``models/validation.py``), taken from the file, not
-from the ``Recipe`` model, so a schema change does not move it.
-
-``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for ``backend``; R-REC-01
-blocks a plan whose recipe is not runnable on the backend. The status (``draft · sim_validated · hw_validated``,
-blueprint v2 7.2) is the recipe's own, except that ``hw_validated`` needs its evidence: ``hw_record(recipe_id)``
-reads ``validation/hw/<recipe_id>.yaml`` under ``repo_root`` (``read_record``) and says why it does not count (no
-file, not a validation record, not reviewed, not passing, no hardware runs, another recipe definition digest);
-R-REC-01 treats an ``hw_validated`` recipe without a counting record as ``sim_validated`` and warns naming the
-record, so a status-only edit of a recipe file never removes the hardware confirmation (``b1500 dev recipe-check``
-enforces the same rule on the tree). The records are part of the fingerprint: ``reload_if_changed`` sees a record
-added, removed or edited.
+``recipes/<group>/<name>.yaml`` holds recipe ``<group>.<name>``; ``recipes/waveforms/`` is the waveform library of
+``file`` parameters. ``problems()`` lists everything wrong with the tree, one line each (``b1500 dev recipe-check``
+exits 0 iff it is empty); recipes with schema errors are left out, the others load. ``entry(recipe_id)`` keeps the
+file's parsed mapping and its definition digest (what a hardware validation record pins), taken from the file, not
+the model. ``runnable(recipe_id, backend)``: the recipe's kind is registered and has a code path for the backend
+(R-REC-01 blocks the plan otherwise). An ``hw_validated`` status counts only with its evidence: ``hw_record`` reads
+``validation/hw/<recipe_id>.yaml`` and says why it does not count; R-REC-01 then treats the recipe as
+``sim_validated`` and warns. The records are part of the fingerprint ``reload_if_changed`` watches.
 """
 
 from __future__ import annotations

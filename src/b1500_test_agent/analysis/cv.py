@@ -73,7 +73,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -98,9 +98,8 @@ from b1500_test_agent.analysis.dataset import (
     Segment,
     parse_value_column,
     trust_levels,
-    work_dir_for,
 )
-from b1500_test_agent.analysis.plots import INVALID_ABOVE, PlotSet, RenderedPlot, figure_png, new_figure
+from b1500_test_agent.analysis.plots import INVALID_ABOVE, PlotSet, RenderedPlot, figure_png, new_figure, save_plots
 from b1500_test_agent.analysis.qscv import (
     QUASI_STATIC_HINT,
     qscv_curve,
@@ -832,9 +831,9 @@ def impedance_convert(d: RunData, *, to: Model = "cs_rs", series_r: SeriesR = "n
 # -- plots -----------------------------------------------------------------------------------------------------------
 
 
+@validate_call(config=_CALL_CONFIG)
 def render_cv(d: RunData, *, model: Model | None = None, criteria: TrustPolicy | None = None) -> PlotSet:
-    """Render the C-V plots of ``d`` (module docstring) as a ``PlotSet``; nothing is written. A QSCV run: the plot of
-    ``qscv.render_qscv``."""
+    """The registered ``plot_cv`` method: the C-V plots of ``d`` as a ``PlotSet`` (a QSCV run: ``render_qscv``)."""
     if quasi_static_role(d) is not None:
         return render_qscv(d, criteria=criteria)
     policy = trust_policy(criteria)
@@ -915,47 +914,11 @@ def render_cv(d: RunData, *, model: Model | None = None, criteria: TrustPolicy |
                    warnings=tuple(warnings))
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_cv(d: RunData, *, model: Model | None = None, out_dir: Path | None = None,
-            criteria: TrustPolicy | None = None) -> list[Path]:
-    """Render the C-V plots of ``d`` into ``out_dir`` (default ``work/<run_id>/plots/``) and return the PNG paths
-    (agent scripts; ``analyze_run`` stores them in the run folder instead)."""
-    rendered = render_cv(d, model=model, criteria=criteria)
-    target = out_dir if out_dir is not None else work_dir_for(d.run_id) / "plots"
-    target.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for plot in rendered.plots:
-        path = target / f"{plot.name}.png"
-        path.write_bytes(plot.png)
-        paths.append(path)
-    return paths
+def plot_cv(d: RunData, *, out_dir: Path | str | None = None, **options: Any) -> list[Path]:
+    """``render_cv(d, **options)`` written by ``save_plots`` (agent scripts); the PNG paths."""
+    return save_plots(render_cv(d, **options), d.run_id, out_dir)
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_cv_method(d: RunData, *, model: Model | None = None, criteria: TrustPolicy | None = None) -> PlotSet:
-    """The registered ``plot_cv`` method: ``render_cv`` with JSON options; the caller stores the ``PlotSet``."""
-    return render_cv(d, model=model, criteria=criteria)
-
-
-__all__ = [
-    "FitError",
-    "MoscapFit",
-    "SplitFit",
-    "accumulation_rs",
-    "convert_table",
-    "cv_cox",
-    "cv_doping_profile",
-    "cv_flatband",
-    "cv_hysteresis",
-    "cv_vth",
-    "from_admittance",
-    "impedance_convert",
-    "moscap_fit",
-    "plot_cv",
-    "plot_cv_method",
-    "remove_series_r",
-    "render_cv",
-    "split_fit",
-    "to_admittance",
-]
+__all__ = ["convert_table", "cv_cox", "cv_doping_profile", "cv_flatband", "cv_hysteresis", "cv_vth",
+           "impedance_convert", "plot_cv"]
 

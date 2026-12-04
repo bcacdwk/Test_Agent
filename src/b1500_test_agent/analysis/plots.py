@@ -1,22 +1,9 @@
-"""Headless plotting (matplotlib object API on an Agg canvas) and the I-V plots of ``plot_iv`` (blueprint 2.8).
+"""Headless plotting and the I-V plots of ``plot_iv`` (definition: knowledge ``06-analysis-extraction.md`` "Plots").
 
-Never imports ``matplotlib.pyplot`` and never switches the global backend: figures are built with
-``matplotlib.figure.Figure`` and rendered by ``FigureCanvasAgg``, so plotting works without a display (CI, lab PC
-services, Windows) and does not disturb an interactive session of the caller. matplotlib is imported by
-``new_figure``, the first time a figure is made: importing the analysis package (every server and CLI start) does not
-load it.
-
-``plot_iv`` (definition; the source of knowledge file ``06-analysis-extraction.md``): one figure per scale
-(``linear``: I against V; ``log``: |I| on a log axis; ``both`` = the two), one panel per measured current column
-(``y``: default all ``*_I`` measured columns), x = the swept source voltage (default the source voltage column that
-varies most); a stepped run draws one curve per step level (the other varying source column), a double sweep one
-line per segment. Trusted points are joined by lines; limited (``C``/``T``) points are drawn as open circles and
-untrusted ones as crosses, so excluded data stay visible; invalid data (``199.999E+99``) and zero currents on a log
-axis are left out and counted in the figure's note. Plots never refuse and never extract anything.
-
-Where the files go: ``analyze_run``/``run_method("plot_iv", ...)`` returns a ``PlotSet`` (PNG bytes) that the server
-stores through the archive as ``plots/<name>-<n>.png`` in the run folder; agent scripts call ``plot_iv`` with
-``out_dir`` (default ``work/<run_id>/plots/``), because run folders are written only by the server.
+Figures are ``matplotlib.figure.Figure`` objects on an Agg canvas: never ``pyplot``, never a global backend switch,
+and matplotlib loads with the first figure, not on import. A registered ``render_*`` method returns a ``PlotSet``
+(PNG bytes that ``analyze_run`` stores as ``plots/<name>-<n>.png``); the ``plot_*`` wrappers of agent scripts write
+them with ``save_plots`` into ``work/<run_id>/plots/``. Plots never refuse and never extract.
 """
 
 from __future__ import annotations
@@ -24,7 +11,7 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from pydantic import ConfigDict, validate_call
@@ -55,13 +42,6 @@ def new_figure(*, width_in: float = 6.0, height_in: float = 4.0, dpi: int = 120)
     return figure
 
 
-def save_figure(figure: Figure, path: Path) -> Path:
-    """Render ``figure`` to a PNG file at ``path`` (parent directories are created)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(path, format="png")
-    return path
-
-
 def figure_png(figure: Figure) -> bytes:
     """``figure`` rendered as PNG bytes."""
     buffer = io.BytesIO()
@@ -79,13 +59,23 @@ class RenderedPlot:
 
 @dataclass(frozen=True)
 class PlotSet:
-    """The output of ``plot_iv`` as a registered method: PNGs for the archive to store (never written here)."""
+    """The output of a ``render_*`` method: PNGs for the archive to store (never written here)."""
 
     plots: tuple[RenderedPlot, ...]
     x: str
     y: tuple[str, ...]
     scale: PlotScale
     warnings: tuple[str, ...] = ()
+
+
+def save_plots(plot_set: PlotSet, run_id: str, out_dir: Path | str | None = None) -> list[Path]:
+    """Write ``plot_set`` as ``<name>.png`` files into ``out_dir`` (default ``work/<run_id>/plots/``); the paths."""
+    target = Path(out_dir) if out_dir is not None else work_dir_for(run_id) / "plots"
+    target.mkdir(parents=True, exist_ok=True)
+    paths = [target / f"{plot.name}.png" for plot in plot_set.plots]
+    for path, plot in zip(paths, plot_set.plots, strict=True):
+        path.write_bytes(plot.png)
+    return paths
 
 
 def _columns(d: RunData, x: str | None, y: list[str] | None) -> tuple[str, list[str], str | None]:
@@ -105,6 +95,7 @@ def _columns(d: RunData, x: str | None, y: list[str] | None) -> tuple[str, list[
     return x, currents, steps[0] if len(steps) == 1 else None
 
 
+@validate_call(config=_CALL_CONFIG)
 def render_iv(
     d: RunData,
     *,
@@ -113,7 +104,7 @@ def render_iv(
     y: list[str] | None = None,
     criteria: TrustPolicy | None = None,
 ) -> PlotSet:
-    """Render the I-V plots of ``d`` (module docstring) as PNG bytes; nothing is written."""
+    """The registered ``plot_iv`` method: the I-V plots of ``d`` as a ``PlotSet``."""
     policy = trust_policy(criteria)
     x, currents, step = _columns(d, x, y)
     table = d.table
@@ -169,37 +160,9 @@ def render_iv(
     return PlotSet(plots=tuple(plots), x=x, y=tuple(currents), scale=scale, warnings=tuple(warnings))
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_iv(
-    d: RunData,
-    *,
-    scale: PlotScale = "both",
-    x: str | None = None,
-    y: list[str] | None = None,
-    out_dir: Path | None = None,
-    criteria: TrustPolicy | None = None,
-) -> list[Path]:
-    """Render the I-V plots of ``d`` (module docstring) into ``out_dir`` (default ``work/<run_id>/plots/``) and
-    return the PNG paths. For agent scripts; ``analyze_run`` stores the plots in the run folder instead."""
-    rendered = render_iv(d, scale=scale, x=x, y=y, criteria=criteria)
-    target = out_dir if out_dir is not None else work_dir_for(d.run_id) / "plots"
-    target.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for plot in rendered.plots:
-        path = target / f"{plot.name}.png"
-        path.write_bytes(plot.png)
-        paths.append(path)
-    return paths
+def plot_iv(d: RunData, *, out_dir: Path | str | None = None, **options: Any) -> list[Path]:
+    """``render_iv(d, **options)`` written by ``save_plots`` (agent scripts); the PNG paths."""
+    return save_plots(render_iv(d, **options), d.run_id, out_dir)
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_iv_method(
-    d: RunData,
-    *,
-    scale: PlotScale = "both",
-    x: str | None = None,
-    y: list[str] | None = None,
-    criteria: TrustPolicy | None = None,
-) -> PlotSet:
-    """The registered ``plot_iv`` method: ``render_iv`` with JSON options; the caller stores the ``PlotSet``."""
-    return render_iv(d, scale=scale, x=x, y=y, criteria=criteria)
+__all__ = ["PlotSet", "plot_iv", "render_iv"]

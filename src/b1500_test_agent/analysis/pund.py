@@ -53,8 +53,8 @@ import numpy as np
 from pydantic import ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import Results, policy_params, trust_policy, window_of
-from b1500_test_agent.analysis.dataset import CYCLE, RunData, measured_columns, source_columns, work_dir_for
-from b1500_test_agent.analysis.plots import PlotSet, RenderedPlot, figure_png, new_figure
+from b1500_test_agent.analysis.dataset import CYCLE, RunData, measured_columns, source_columns
+from b1500_test_agent.analysis.plots import PlotSet, RenderedPlot, figure_png, new_figure, save_plots
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy
 
@@ -371,9 +371,10 @@ def _endurance(out: Results, reads: Sequence[Read], area_um2: float | None,
 # -- plot ------------------------------------------------------------------------------------------------------------
 
 
+@validate_call(config=_CALL_CONFIG)
 def render_pund(d: RunData, *, i: str | None = None, v: str | None = None, area_um2: float | None = None,
                 criteria: TrustPolicy | None = None) -> PlotSet:
-    """The PUND plots of ``d`` (module docstring) as a ``PlotSet``."""
+    """The registered ``plot_pund`` method: the PUND plots of ``d`` as a ``PlotSet``."""
     policy = trust_policy(criteria)
     current, voltage = _columns(d, i, v)
     out = Results("plot_pund", {})
@@ -421,25 +422,9 @@ def render_pund(d: RunData, *, i: str | None = None, v: str | None = None, area_
                    warnings=tuple(w for r in reads for w in r.warnings))
 
 
-def plot_pund_method(d: RunData, *, i: str | None = None, v: str | None = None, area_um2: float | None = None,
-                     criteria: TrustPolicy | None = None) -> PlotSet:
-    """The registered ``plot_pund`` method: ``render_pund`` with JSON options; the caller stores the ``PlotSet``."""
-    return render_pund(d, i=i, v=v, area_um2=area_um2, criteria=criteria)
+def plot_pund(d: RunData, *, out_dir: Path | str | None = None, **options: Any) -> list[Path]:
+    """``render_pund(d, **options)`` written by ``save_plots`` (agent scripts); the PNG paths."""
+    return save_plots(render_pund(d, **options), d.run_id, out_dir)
 
 
-def plot_pund(d: RunData, *, i: str | None = None, v: str | None = None, area_um2: float | None = None,
-              out_dir: Path | None = None, criteria: TrustPolicy | None = None) -> list[Path]:
-    """Render the PUND plots of ``d`` into ``out_dir`` (default ``work/<run_id>/plots/``) and return the PNG paths.
-    For agent scripts; ``analyze_run`` stores them in the run folder instead."""
-    rendered = render_pund(d, i=i, v=v, area_um2=area_um2, criteria=criteria)
-    target = out_dir if out_dir is not None else work_dir_for(d.run_id) / "plots"
-    target.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for plot in rendered.plots:
-        path = target / f"{plot.name}.png"
-        path.write_bytes(plot.png)
-        paths.append(path)
-    return paths
-
-
-__all__ = ["PUND_EVENTS", "plot_pund", "plot_pund_method", "pr_series", "pund_polarization", "render_pund"]
+__all__ = ["plot_pund", "pund_polarization", "render_pund"]

@@ -269,3 +269,6 @@ def kelvin_resistance(
     warnings = [f"Non-linear V-I (r2 = {r2:.4f} < {MIN_R2}): not an ohmic resistor or heating."] if r2 < MIN_R2 else []
     return [out.ok("resistance", slope, "Ohm", excluded=excluded, points_used=int(xs.size), window=window, fit=fit,
                    warnings=warnings, classification="in_range"), offset, linearity]
+
+
+__all__ = ["resistance"]

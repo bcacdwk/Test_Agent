@@ -144,3 +144,6 @@ def _between(v_c: float, v: float) -> bool:
     """True when ``v_c`` lies between 0 and ``v`` (inclusive, same polarity)."""
     lo, hi = sorted((0.0, v))
     return lo - 1e-12 <= v_c <= hi + 1e-12
+
+
+__all__ = ["leakage_at"]

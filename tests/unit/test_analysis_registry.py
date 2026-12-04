@@ -1,5 +1,4 @@
-"""Analysis method registry, uniform runner and headless plot helpers (blueprint 2.8, 5.1 ``analyze_run``). Since
-WP2.2 every registered method is implemented; the ``declared`` path is checked with a synthetic method."""
+"""Analysis method registry, uniform runner, option validation, family tags and the headless ``plot_iv``."""
 
 from __future__ import annotations
 
@@ -16,8 +15,8 @@ from b1500_test_agent.analysis import (
     RunData,
     run_method,
 )
-from b1500_test_agent.analysis.plots import PlotSet, new_figure, plot_iv, save_figure
-from b1500_test_agent.analysis.registry import FAMILIES, AnalysisMethod, methods_for
+from b1500_test_agent.analysis.plots import PlotSet, plot_iv
+from b1500_test_agent.analysis.registry import AnalysisMethod
 from b1500_test_agent.bringup.ledger import load_stage
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.devtools.skills.common import CardFrontmatter
@@ -46,16 +45,6 @@ def test_registry_lists_every_method_as_implemented() -> None:
     assert ANALYSIS_METHODS["quality_report"].options == ()
     with pytest.raises(TypeError):
         ANALYSIS_METHODS["x"] = ANALYSIS_METHODS["gm_max"]  # type: ignore[index]
-
-
-def test_no_method_is_only_declared() -> None:
-    """WP11.2 (blueprint v2 9 "Delete when done"): the v1 "declared" state of a method is gone; a method is
-    registered with its implementation or not at all."""
-    import b1500_test_agent.analysis.registry as registry_module
-
-    assert not hasattr(registry_module, "_declared") and "status" not in AnalysisMethod.__dataclass_fields__
-    assert all(callable(m.fn) and m.fn.__module__.startswith("b1500_test_agent.analysis")
-               for m in ANALYSIS_METHODS.values())
 
 
 def test_every_named_method_is_registered_and_every_method_serves_a_recipe() -> None:
@@ -99,7 +88,6 @@ def test_vth_runner_takes_json_options() -> None:
 
 
 def test_recipe_analysis_defaults_run_as_written() -> None:
-    """The blueprint 2.6 ``mosfet.idvg`` default analysis runs through the runner unchanged."""
     spec = AnalysisSpec(method="vth_linear_extrapolation", options={"window": "max_gm", "subtract_half_vd": True})
     (result,) = run_method(spec.method, idvg_run(), spec.options)
     assert result.outcome == "ok" and abs(result.value - VTH) < 5e-3
@@ -153,14 +141,6 @@ def test_methods_check_the_run_recipe() -> None:
 # -- Plots -----------------------------------------------------------------------------------------------------------
 
 
-def test_plots_render_headless_png(tmp_path: Path) -> None:
-    figure = new_figure()
-    axes = figure.add_subplot()
-    axes.semilogy(VG, linear_region_id(VG) + 1e-12)
-    path = save_figure(figure, tmp_path / "plots" / "idvg.png")
-    assert path.read_bytes().startswith(b"\x89PNG")
-
-
 def test_plot_iv_renders_a_plot_set_and_writes_files(tmp_path: Path) -> None:
     out = run_method("plot_iv", idvg_run(), {"scale": "log"})
     assert isinstance(out, PlotSet) and [p.name for p in out.plots] == ["iv-log"]
@@ -183,7 +163,7 @@ def test_plots_module_never_imports_pyplot() -> None:
     assert out.stdout.strip() == "False"
 
 
-# -- Family tags (blueprint v2 2.10, WP5.7) --------------------------------------------------------------------------
+# -- Family tags -------------------------------------------------------------------------------------------------------
 
 
 def test_every_method_carries_valid_family_tags() -> None:
@@ -191,7 +171,7 @@ def test_every_method_carries_valid_family_tags() -> None:
     for name, method in ANALYSIS_METHODS.items():
         assert method.families and set(method.families) <= families, name
         assert len(set(method.families)) == len(method.families), name
-    # system.zero_check (WP7.1) archives a table: the table methods serve family system too
+    # system.zero_check archives a table: the table methods serve family system too
     assert {m.name for m in ANALYSIS_METHODS.values() if "system" in m.families} == {
         "quality_report", "plot_iv", "plot_timeseries", "zero_floor"}
     with pytest.raises(ValueError, match="families"):
@@ -201,20 +181,16 @@ def test_every_method_carries_valid_family_tags() -> None:
                        families=("smu", "optics"))  # type: ignore[arg-type]
 
 
-def test_methods_for_a_family() -> None:
-    smu = {m.name for m in methods_for("smu")}
-    assert {"quality_report", "vth_linear_extrapolation", "resistance", "plot_iv", "plot_timeseries"} <= smu
-    assert {m.name for m in methods_for("nvm")} >= {"memory_window", "quality_report", "plot_timeseries"}
-    assert "resistance" not in {m.name for m in methods_for("nvm")}
-    for family in FAMILIES:  # the family filter, in registry order
-        assert methods_for(family) == [m for m in ANALYSIS_METHODS.values() if family in m.families], family
-    assert {"cv_cox", "cv_flatband", "plot_cv", "dit_high_low"} <= {m.name for m in methods_for("cmu")}
-    assert "cv_butterfly" not in {m.name for m in methods_for("cmu")}  # FeCap C-V: family nvm
-    assert {"cv_butterfly", "plot_cv", "impedance_convert"} <= {m.name for m in methods_for("nvm")}  # WP8.4: FeCap C-V
-    assert {m.name for m in methods_for("system")} == {"quality_report", "plot_iv", "plot_timeseries", "zero_floor"}
-    assert {"kelvin_resistance", "zero_floor"} <= {m.name for m in methods_for("smu")}
-    with pytest.raises(InvalidInputError, match="family"):
-        methods_for("optics")  # type: ignore[arg-type]
+def test_family_tags_of_the_main_methods() -> None:
+    def tagged(family: str) -> set[str]:
+        return {m.name for m in ANALYSIS_METHODS.values() if family in m.families}
+
+    assert {"quality_report", "vth_linear_extrapolation", "resistance", "plot_iv", "plot_timeseries",
+            "kelvin_resistance", "zero_floor"} <= tagged("smu")
+    assert {"memory_window", "quality_report", "plot_timeseries", "cv_butterfly", "plot_cv",
+            "impedance_convert"} <= tagged("nvm")
+    assert "resistance" not in tagged("nvm") and "cv_butterfly" not in tagged("cmu")  # FeCap C-V: family nvm
+    assert {"cv_cox", "cv_flatband", "plot_cv", "dit_high_low"} <= tagged("cmu")
 
 
 def test_applicable_methods_list_the_family_of_every_runnable_recipe() -> None:

@@ -1,7 +1,6 @@
-"""Compact models (``analysis/model.py``, WP7.7; knowledge file 07 "Compact models"): the EKV and level-1 fits recover
-known parameters from analytic curves with measurement-like noise (blueprint v2 10.3 AC: EKV Vth +-10 mV, n +-5 %),
-p-type mirroring, the comparison metrics, the point selection (floor, limited and untrusted rows), refusals and
-failures, parameter options, the SPICE export's sweep reconstruction and the registry entries."""
+"""Compact models (``analysis/model.py``): EKV and level-1 fits recover known parameters from noisy analytic curves
+(EKV Vth +-10 mV, n +-5 %); p-type mirroring, comparison metrics, point selection, refusals, the SPICE export's
+sweep reconstruction and the registry entries."""
 
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ from b1500_test_agent.analysis.model import (
     export_spice_netlist,
     model_compare,
     model_from_params,
-    model_points,
 )
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.analysis.spice import SpiceExport, SweepError, sweep_plan
@@ -126,10 +124,10 @@ def test_level1_fit_recovers_its_own_parameters_from_an_output_family() -> None:
 def test_level1_uses_only_the_strong_inversion_points() -> None:
     truth = CompactModel("ekv", TRUTH)
     data = run_of(idvg(truth), "mosfet.idvg")
-    pts = model_points(data, model="level1")
-    assert np.min(np.abs(pts.current)) >= 0.05 * np.max(np.abs(pts.current))
     [vth, beta] = compact_model_fit(data, model="level1")
     assert vth.quantity == "vth" and 0.2 < vth.value < 0.5 and beta.quantity == "beta"
+    current = np.abs(data.table["drain_I"].to_numpy())
+    assert vth.points_used == int(np.sum(current >= 0.05 * current.max()))  # |Id| >= 5 % of the peak only
 
 
 def test_level1_has_no_current_below_vto_and_is_symmetric() -> None:
@@ -196,10 +194,11 @@ def test_untrusted_rows_refuse_and_limited_rows_stay_out() -> None:
 def test_floor_estimate_and_explicit_i_min() -> None:
     truth = CompactModel("ekv", TRUTH)
     data = run_of(idvg(truth), "mosfet.idvg")
-    auto = model_points(data)
-    assert 1e-13 < auto.i_min < 1e-11  # a few times the 1e-13 A noise floor
-    strict = model_points(data, i_min_a=1e-8)
-    assert strict.size < auto.size and np.min(np.abs(strict.current)) >= 1e-8
+    auto = compact_model_fit(data)[0]
+    assert 1e-13 < auto.fit["i_min"] < 1e-11  # a few times the 1e-13 A noise floor
+    strict = compact_model_fit(data, i_min_a=1e-8)[0]
+    current = np.abs(data.table["drain_I"].to_numpy())
+    assert strict.points_used == int(np.sum(current >= 1e-8)) < auto.points_used
 
 
 def test_too_few_points_fail_and_missing_columns_are_invalid() -> None:

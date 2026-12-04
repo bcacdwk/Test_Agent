@@ -287,3 +287,6 @@ def _fit_one(f: np.ndarray, s: np.ndarray, w: np.ndarray, model: Literal["power"
         wv = 0.0  # the log-space fit drove an unneeded floor towards 0: report none
     return PsdFit(model=model, a=math.exp(theta_arr[0]), gamma=float(theta_arr[1]), b=b, fc=fc_v, w=wv,
                   gamma_se=gamma_se, rms_log=rms, bic=bic, bins=n)
+
+
+__all__ = ["fit_psd", "log_bins", "welch_psd"]

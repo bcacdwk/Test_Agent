@@ -66,9 +66,6 @@ from b1500_test_agent.analysis.cv import (
     frequencies,
     load_curve,
     moscap_fit,
-    pair_of,
-    remove_series_r,
-    to_admittance,
 )
 from b1500_test_agent.analysis.cv_variants import (
     CONTINUUM_PEAK_WT,
@@ -76,7 +73,7 @@ from b1500_test_agent.analysis.cv_variants import (
     fit_trap_response,
     gp_over_omega,
 )
-from b1500_test_agent.analysis.dataset import DC_V, FREQ_HZ, RunData, Segment
+from b1500_test_agent.analysis.dataset import DC_V, RunData, Segment
 from b1500_test_agent.analysis.qscv import qscv_curve, quasi_static_role
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
@@ -297,16 +294,4 @@ def dit_conductance(d: RunData, *, cox_f: float | None = Field(default=None, gt=
             out.ok("tau_max", float(taus.max()), "s", **common)]  # type: ignore[arg-type]
 
 
-def admittance_at(d: RunData, freq_hz: float, rs_ohm: float = 0.0) -> pd.DataFrame:
-    """The parallel ``C``/``G`` of every row of one frequency (series ``rs_ohm`` removed), with ``dc_v``: the
-    per-frequency input of the conductance method, for ad-hoc scripts."""
-    role, primary, secondary = pair_of(d)
-    rows = d.table[np.isclose(d.table[FREQ_HZ].to_numpy(dtype=float), freq_hz)]
-    omega = 2.0 * math.pi * freq_hz
-    y = remove_series_r(to_admittance(primary, secondary, rows[f"{role}_{primary}"].to_numpy(dtype=float),
-                                      rows[f"{role}_{secondary}"].to_numpy(dtype=float), np.full(len(rows), omega)),
-                        rs_ohm)
-    return pd.DataFrame({DC_V: rows[DC_V].to_numpy(dtype=float), "c": y.imag / omega, "g": y.real})
-
-
-__all__ = ["admittance_at", "dit_conductance", "dit_high_low", "high_low_profile"]
+__all__ = ["dit_conductance", "dit_high_low", "high_low_profile"]

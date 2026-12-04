@@ -1,34 +1,17 @@
-"""Analysis method registry (blueprint 2.8 ``ANALYSIS_METHODS``) and the uniform runner used by ``analyze_run``.
+"""Analysis method registry ``ANALYSIS_METHODS`` and the uniform runner ``run_method`` used by ``analyze_run``.
 
-``run_method(name, data, options, criteria=...)`` returns ``list[ExtractionResult]`` (extraction methods), a
-``QualityReport`` (``quality_report``) or a ``PlotSet`` (``plot_iv``: PNG bytes the caller stores through the archive
-as ``plots/<name>-<n>.png``). It raises ``InvalidInputError`` for an unknown method, an unknown or invalid
-option, or a method that does not apply to the run's recipe/kind; every registered method is implemented (the v1
-"declared only" state went with WP11.2). Refusals on untrusted data are results (``outcome``
-``refused``), not exceptions. ``options`` come from JSON (``analyze_run`` ``options{}`` or a recipe's
-``analysis_defaults``); the trust policy is not an option: the caller passes the recipe's ``QualityCriteria`` as
-``criteria``, so only ``force`` (flagged) can override a refusal.
+``run_method(name, data, options, criteria=...)`` returns ``list[ExtractionResult]``, a ``QualityReport``
+(``quality_report``), a ``PlotSet`` (plot methods) or a ``SpiceExport`` (file methods); the server stores plots and
+files in the run folder. It raises ``InvalidInputError`` for an unknown method, an unknown or invalid option, or a
+method that does not apply to the run's recipe/kind; refusals on untrusted data are results. ``options`` come from
+JSON; the trust policy is not an option (the caller passes the recipe's criteria), so only ``force`` overrides a
+refusal. Every method carries ``families``: the recipe families whose runs it serves (a test checks that a method
+applicable to a runnable recipe lists its family).
 
-Every method carries ``families`` (blueprint v2 2.10): the recipe families (``smu cmu spgu wgfmu nvm reliability
-system``, ``Recipe.family``) whose runs it serves; ``methods_for(family)`` lists them. A method applicable (by
-``recipes``/``kinds``) to a runnable recipe lists that recipe's family (a registry test checks it).
-
-Two-run methods (blueprint v2 2.9 ``analyze_run`` ``options.reference_run``; WP7.3): a method whose function takes the
-keyword ``reference`` (a ``RunData``) is offered the option ``reference_run`` (a run id) instead; ``run`` loads that
-run with ``load_reference`` (the service passes one that only accepts finished runs of its data root) or, without one,
-``load_run`` from the data root that holds ``data`` (the ``runs/`` folder above its run folder), and passes it as
-``reference``. A missing or unknown ``reference_run`` is ``InvalidInputError``, and so is a reference from another
-backend or with another DUT geometry (``common.reference_check``: the two runs are not one device on one backend, so
-the result is SIMULATED exactly when the analysed run is); a different DUT profile, pin map or DUT instance adds a
-warning to every result.
-
-Quality verdict: ``primary_columns`` names the run's analysed response, the default response column of every method
-that refuses a response at its noise floor (``NOISE_GATED``) and applies to the run's recipe by name; the
-``quality_report`` method passes it to ``assess_quality`` (as the run's ``quality.json`` does).
-
-File methods (output ``files``, WP7.7): ``export_spice_netlist`` returns a ``SpiceExport`` (text files plus results)
-that the server stores under the run folder's ``analysis/`` (``RunFolder.add_export``), like the PNGs of a
-``PlotSet``.
+Two-run methods take the keyword ``reference`` and are offered the option ``reference_run`` (a run id), loaded with
+``load_reference`` or from the data root of ``data``; a missing reference or one from another backend or DUT geometry
+is ``InvalidInputError`` (``common.reference_check``). ``primary_columns`` names the run's analysed response for the
+quality verdict.
 """
 
 from __future__ import annotations
@@ -52,7 +35,7 @@ from b1500_test_agent.analysis.cv import (
     cv_hysteresis,
     cv_vth,
     impedance_convert,
-    plot_cv_method,
+    render_cv,
 )
 from b1500_test_agent.analysis.cv_variants import (
     cf_dispersion,
@@ -78,13 +61,13 @@ from b1500_test_agent.analysis.mosfet import (
     vth_max_gm,
 )
 from b1500_test_agent.analysis.mosfet_family import body_effect, dibl
-from b1500_test_agent.analysis.noise import it_statistics, plot_psd_method, psd_welch, rtn_levels
+from b1500_test_agent.analysis.noise import it_statistics, psd_welch, render_psd, rtn_levels
 from b1500_test_agent.analysis.nvm import endurance_summary, memory_window_pulse, retention_fit, switching_kinetics_fit
-from b1500_test_agent.analysis.plots import PlotSet, plot_iv_method
+from b1500_test_agent.analysis.plots import PlotSet, render_iv
 from b1500_test_agent.analysis.pulse import breakdown_voltage, pulse_plateau, pulsed_vs_dc, vth_search_value
-from b1500_test_agent.analysis.pund import plot_pund_method, pund_polarization
+from b1500_test_agent.analysis.pund import pund_polarization, render_pund
 from b1500_test_agent.analysis.quality import assess_quality
-from b1500_test_agent.analysis.reliability import plot_timeseries_method, sampling_summary, time_to_breakdown
+from b1500_test_agent.analysis.reliability import render_timeseries, sampling_summary, time_to_breakdown
 from b1500_test_agent.analysis.resistor import kelvin_resistance, resistance
 from b1500_test_agent.analysis.spice import SpiceExport
 from b1500_test_agent.analysis.stress import bti_power_law, degradation_vs_time, fast_bti_shift, silc
@@ -98,12 +81,12 @@ MethodResult = list[ExtractionResult] | QualityReport | PlotSet | SpiceExport
 
 _RESERVED_ARGS = frozenset({"d", "criteria", "reference"})
 REFERENCE_OPTION = "reference_run"
-"""Option of a two-run method: the run id of the reference run (blueprint v2 2.9)."""
+"""Option of a two-run method: the run id of the reference run."""
 _RUN_ID = re.compile(r"^[SH]\d{8}T\d{6}Z-[0-9a-f]{4}$")
 ReferenceLoader = Callable[[str], RunData]
 
 _WGFMU_TRANSFER = ("wgfmu.pulsed_iv", "wgfmu.fast_iv")
-"""WGFMU transfer curves (kind ``wgfmu_waveform``, WP10.4): gate level (programmed) against drain current."""
+"""WGFMU transfer curves (kind ``wgfmu_waveform``): gate level (programmed) against drain current."""
 _TRANSFER = ("mosfet.idvg", "mosfet.idvg_sync", "mosfet.idvg_pulsed", "fefet.dual_sweep_mw", *_WGFMU_TRANSFER,
              "generic.*")
 _STAIRCASE = ("smu_staircase",)
@@ -122,7 +105,7 @@ _SAMPLING_KINDS = ("smu_sampling",)
 _STRESS_KINDS = ("stress_measure",)
 _MODEL_RECIPES = ("mosfet.idvg", "mosfet.idvd", "mosfet.idvg_family", "mosfet.idvg_sync", "mosfet.body_effect",
                   "mosfet.idvg_pulsed", "mosfet.idvd_pulsed", "generic.*")
-"""Id-Vg and Id-Vd recipes a compact model is fitted to (WP7.7)."""
+"""Id-Vg and Id-Vd recipes a compact model is fitted to."""
 _MODEL_KINDS = ("smu_staircase", "smu_stepped", "smu_pulsed")
 _RELIABILITY: tuple[RecipeFamily, ...] = ("reliability",)
 _CMU: tuple[RecipeFamily, ...] = ("cmu",)
@@ -130,22 +113,22 @@ _CMU_NVM: tuple[RecipeFamily, ...] = ("cmu", "nvm")
 """Families with ``cmu_measure`` runs: the MFCMU recipes and the FeCap C-V butterfly (``fecap.cv_butterfly``)."""
 _CV_KINDS = ("cmu_measure",)
 _MOSCAP = ("moscap.cv", "moscap.cv_multi_freq", "moscap.pulsed_cv")
-"""The MOS-C DC bias sweeps (C-V, multi-frequency C-V, pulsed C-V); the C-f, C-t and AC-level runs have their own
-methods (WP8.4)."""
+"""The MOS-C DC bias sweeps (C-V, multi-frequency C-V, pulsed C-V); C-f, C-t and AC-level runs have their own
+methods."""
 _QSCV_KINDS = ("smu_qscv",)
-"""The SMU quasi-static C-V kind (WP8.5): a capacitance run, plotted with ``plot_cv``."""
+"""The SMU quasi-static C-V kind: a capacitance run, plotted with ``plot_cv``."""
 _NOT_CMU = ("[!cs]*", "s[!m]*", "smu_[!q]*")
 """Every kind but the MFCMU kinds ``cmu_*`` and the QSCV kind ``smu_qscv`` (``fnmatch``): capacitance runs plot with
 ``plot_cv``, not ``plot_iv``."""
 _NOISE = ("wgfmu.rtn", "wgfmu.lfn", "wgfmu.custom_waveform", "generic.smu_sampling", "mosfet.id_t_sampling",
           "generic.*")
-"""Sampled current/voltage records the noise methods read (WP10.5): the WGFMU noise and custom-waveform recipes and
+"""Sampled current/voltage records the noise methods read: the WGFMU noise and custom-waveform recipes and
 the SMU sampling recipes."""
 _NOISE_KINDS = ("wgfmu_waveform", "smu_sampling")
 _SYSTEM: tuple[RecipeFamily, ...] = ("system",)
 _TABLES: tuple[RecipeFamily, ...] = ("smu", "cmu", "spgu", "wgfmu", "nvm", "reliability", "system")
-"""Families whose runs archive a measurement table (``system`` since ``system.zero_check``; self-test and
-self-calibration runs still archive none)."""
+"""Families whose runs archive a measurement table (``system``: ``system.zero_check``; self-test and
+self-calibration runs archive none)."""
 
 
 @dataclass(frozen=True)
@@ -292,10 +275,10 @@ _METHODS = [
     _method("memory_window", "extraction", memory_window,
             "FeFET memory window Vth(fwd) - Vth(rev) of a double sweep, per-branch Vth, Ion and Ioff.",
             ("fefet.dual_sweep_mw", "generic.*"), families=_SMU_NVM),
-    _method("plot_iv", "plots", plot_iv_method,
+    _method("plot_iv", "plots", render_iv,
             "I-V plots (linear and/or log scale) stored as PNG files under the run folder's plots/.", ("*",),
             _NOT_CMU, families=("smu", "spgu", "wgfmu", "nvm", "reliability", "system")),
-    _method("plot_timeseries", "plots", plot_timeseries_method,
+    _method("plot_timeseries", "plots", render_timeseries,
             "Measured values against time t_s (else cycle or step), per phase, linear/log; PNGs under plots/.",
             ("*",), ("*",), families=_TABLES),
     _method("sampling_summary", "extraction", sampling_summary,
@@ -337,7 +320,7 @@ _METHODS = [
     _method("impedance_convert", "extraction", impedance_convert,
             "MFCMU readings in another pair (Cp-G, Cp-D, Cs-Rs, Cs-D, Z-theta) per frequency; series-R removal.",
             ("*",), _CV_KINDS, families=_CMU_NVM),
-    _method("plot_cv", "plots", plot_cv_method,
+    _method("plot_cv", "plots", render_cv,
             "C-V, C-f, C-t, C-ACV or QSCV plots per frequency and segment, 1/C^2 for a MOS-C; PNGs under plots/.",
             ("*",), (*_CV_KINDS, *_QSCV_KINDS), families=_CMU_NVM),
     _method("dit_high_low", "extraction", dit_high_low,
@@ -393,7 +376,7 @@ _METHODS += [
             "checkpoints: Pr initial/max, wake-up, fatigue, cycles to failure.",
             ("fecap.pund", "fecap.endurance_pund", "generic.*"), ("wgfmu_waveform", "pulse_read"),
             families=("nvm",)),
-    _method("plot_pund", "plots", plot_pund_method,
+    _method("plot_pund", "plots", render_pund,
             "PUND plots: currents of P, U, N, D against time, polarization against voltage, Pr against cycles; PNG "
             "under plots/.", ("fecap.pund", "fecap.endurance_pund", "generic.*"), ("wgfmu_waveform", "pulse_read"),
             families=("nvm",)),
@@ -438,7 +421,7 @@ _METHODS += [
             "Two-level random telegraph noise: levels by mixture, hysteresis detection with level tracking, dwell "
             "times -> tau_c (capture), tau_e (emission), dI and dI/I; dwell survival fit and checks.", _NOISE,
             _NOISE_KINDS, families=("smu", "wgfmu")),
-    _method("plot_psd", "plots", plot_psd_method,
+    _method("plot_psd", "plots", render_psd,
             "PSD plot (S and S/mean^2 vs f, log-log): Welch estimate, fitted log bins, model and its parts; PNG "
             "under plots/.", _NOISE, _NOISE_KINDS, families=("smu", "wgfmu")),
 ]
@@ -482,13 +465,6 @@ def primary_columns(d: RunData) -> list[str]:
     return [c for c in d.measured_columns if c in found]
 
 
-def methods_for(family: RecipeFamily) -> list[AnalysisMethod]:
-    """The registered methods tagged with ``family``, in registry order."""
-    if family not in FAMILIES:
-        raise InvalidInputError(f"Unknown recipe family {family!r}; families: {list(FAMILIES)}.")
-    return [m for m in ANALYSIS_METHODS.values() if family in m.families]
-
-
 def run_method(
     name: str, data: RunData, options: Mapping[str, Any] | None = None, *, criteria: TrustPolicy | None = None,
     load_reference: ReferenceLoader | None = None,
@@ -499,3 +475,6 @@ def run_method(
     if method is None:
         raise InvalidInputError(f"Unknown analysis method {name!r}; known: {sorted(ANALYSIS_METHODS)}.")
     return method.run(data, options, criteria=criteria, load_reference=load_reference)
+
+
+__all__ = ["ANALYSIS_METHODS", "AnalysisMethod", "primary_columns", "run_method"]

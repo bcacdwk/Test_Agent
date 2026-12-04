@@ -285,3 +285,6 @@ def write_spice_files(export: SpiceExport, out_dir: Path | str | None = None, *,
         path.write_text(item.text, encoding="utf-8", newline="\n")
         paths.append(path)
     return paths
+
+
+__all__ = ["SpiceExport", "write_spice_files"]

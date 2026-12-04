@@ -235,3 +235,6 @@ def _target_current(d: RunData, i_a: float | None, i_param: str | None) -> tuple
             raise InvalidInputError(f"forward_voltage: plan parameter {i_param!r} must be a positive current.")
         return value, f"plan.resolved_params.{i_param}"
     return DEFAULT_VF_CURRENT_A, "default"
+
+
+__all__ = ["diode_fit", "forward_voltage"]

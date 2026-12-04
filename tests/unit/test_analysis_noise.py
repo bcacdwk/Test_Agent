@@ -17,7 +17,7 @@ import pytest
 from b1500_test_agent.analysis import noise as nz
 from b1500_test_agent.analysis import spectrum as sp
 from b1500_test_agent.analysis.dataset import RunData, with_trust
-from b1500_test_agent.analysis.registry import ANALYSIS_METHODS, methods_for, run_method
+from b1500_test_agent.analysis.registry import ANALYSIS_METHODS, run_method
 from b1500_test_agent.errors import InvalidInputError
 from tests.support.analysis_data import manifest
 
@@ -291,7 +291,6 @@ def test_the_methods_are_registered_for_noise_records() -> None:
                                 ("generic.smu_sampling", "smu_sampling")):
             assert method.applies_to(recipe_id, kind)
         assert not method.applies_to("mosfet.idvg", "smu_staircase")
-    assert {"psd_welch", "rtn_levels"} <= {m.name for m in methods_for("wgfmu")}
     assert "hysteresis" in ANALYSIS_METHODS["rtn_levels"].options and "gm_s" in ANALYSIS_METHODS["psd_welch"].options
 
 

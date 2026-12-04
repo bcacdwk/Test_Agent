@@ -474,13 +474,4 @@ def cv_pulsed_vs_dc(d: RunData, *, reference: RunData, freq_hz: float | None = N
             out.ok("c_ratio_inversion", ratio, "1", **common)]  # type: ignore[arg-type]
 
 
-__all__ = [
-    "cf_dispersion",
-    "ct_recovery",
-    "cv_ac_dependence",
-    "cv_butterfly",
-    "cv_pulsed_vs_dc",
-    "fit_trap_response",
-    "gp_over_omega",
-    "trap_shape",
-]
+__all__ = ["cf_dispersion", "ct_recovery", "cv_ac_dependence", "cv_butterfly", "cv_pulsed_vs_dc"]

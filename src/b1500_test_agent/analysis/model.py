@@ -723,14 +723,6 @@ def _renamed(result: ExtractionResult, quantity: str, unit: Unit) -> ExtractionR
     return result.model_copy(update={"quantity": quantity, "unit": unit})
 
 
-def model_points(d: RunData, *, model: ModelName = "ekv", y: str = "drain_I", segment: Segment = "fwd",
-                 criteria: TrustPolicy | None = None, i_min_a: float | None = None,
-                 level1_fraction: float = DEFAULT_LEVEL1_FRACTION) -> Points:
-    """The points a fit or comparison of ``d`` uses (for agent scripts that plot model and data together)."""
-    return _points(d, y=y, segment=segment, policy=trust_policy(criteria), i_min_a=i_min_a,
-                   level1_fraction=level1_fraction if model == "level1" else None)
-
-
 @validate_call(config=_CALL_CONFIG)
 def export_spice_netlist(
     d: RunData,
@@ -791,3 +783,6 @@ def export_spice_netlist(
                               "warnings": warnings}
     return SpiceExport(stem, files, [out.ok("rms_rel", metrics["rms_rel"], "1", **common),
                                      out.ok("rms_log", metrics["rms_log"], "1", **common)])
+
+
+__all__ = ["CompactModel", "compact_model_fit", "export_spice_netlist", "model_compare"]

@@ -841,3 +841,7 @@ def _output_curve(d: RunData, curve: pd.DataFrame, x: str, y: str, step: str | N
             results[quantity] = out.ok(quantity, value, unit, excluded=excluded, points_used=int(points.size),
                                        window=window_of(xs[points], "V"), fit={**tag, **fit}, warnings=warnings)
     return results
+
+
+__all__ = ["gm", "gm_max", "ion_ioff", "local_derivative", "output_metrics", "subthreshold_swing",
+           "vth_constant_current", "vth_linear_extrapolation", "vth_max_gm"]

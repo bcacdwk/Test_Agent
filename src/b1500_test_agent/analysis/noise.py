@@ -80,7 +80,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import ConfigDict, Field, validate_call
@@ -94,9 +94,8 @@ from b1500_test_agent.analysis.dataset import (
     row_reasons,
     status_column,
     trust_levels,
-    work_dir_for,
 )
-from b1500_test_agent.analysis.plots import PlotSet, RenderedPlot, figure_png, new_figure
+from b1500_test_agent.analysis.plots import PlotSet, RenderedPlot, figure_png, new_figure, save_plots
 from b1500_test_agent.analysis.spectrum import (
     GAMMA_RANGE,
     PsdFit,
@@ -684,10 +683,21 @@ def rtn_levels(
 # -- plot_psd --------------------------------------------------------------------------------------------------------
 
 
-def render_psd(d: RunData, *, y: str | None = None, event: str | None = None, t_min: float | None = None,
-               t_max: float | None = None, segments: int = 8, f_min: float | None = None, f_max: float | None = None,
-               model: PsdModel = "auto", criteria: TrustPolicy | None = None) -> PlotSet:
-    """Render the PSD plot of ``d`` (module docstring "plot_psd") as PNG bytes; nothing is written."""
+@validate_call(config=_CALL_CONFIG)
+def render_psd(
+    d: RunData,
+    *,
+    y: str | None = None,
+    event: str | None = None,
+    t_min: float | None = None,
+    t_max: float | None = None,
+    segments: int = Field(default=8, ge=1, le=1024),
+    f_min: float | None = Field(default=None, gt=0),
+    f_max: float | None = Field(default=None, gt=0),
+    model: PsdModel = "auto",
+    criteria: TrustPolicy | None = None,
+) -> PlotSet:
+    """The registered ``plot_psd`` method: the PSD plot of ``d`` as a ``PlotSet``."""
     rec = noise_record(d, y=y, event=event, t_min=t_min, t_max=t_max, criteria=criteria, method="plot_psd")
     notes = list(rec.warnings)
     if rec.problems:
@@ -736,49 +746,9 @@ def render_psd(d: RunData, *, y: str | None = None, event: str | None = None, t_
                    warnings=tuple(notes))
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_psd_method(
-    d: RunData,
-    *,
-    y: str | None = None,
-    event: str | None = None,
-    t_min: float | None = None,
-    t_max: float | None = None,
-    segments: int = Field(default=8, ge=1, le=1024),
-    f_min: float | None = Field(default=None, gt=0),
-    f_max: float | None = Field(default=None, gt=0),
-    model: PsdModel = "auto",
-    criteria: TrustPolicy | None = None,
-) -> PlotSet:
-    """The registered ``plot_psd`` method: ``render_psd`` with JSON options; the caller stores the ``PlotSet``."""
-    return render_psd(d, y=y, event=event, t_min=t_min, t_max=t_max, segments=segments, f_min=f_min, f_max=f_max,
-                      model=model, criteria=criteria)
+def plot_psd(d: RunData, *, out_dir: Path | str | None = None, **options: Any) -> list[Path]:
+    """``render_psd(d, **options)`` written by ``save_plots`` (agent scripts); the PNG paths."""
+    return save_plots(render_psd(d, **options), d.run_id, out_dir)
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_psd(
-    d: RunData,
-    *,
-    y: str | None = None,
-    event: str | None = None,
-    t_min: float | None = None,
-    t_max: float | None = None,
-    segments: int = Field(default=8, ge=1, le=1024),
-    f_min: float | None = Field(default=None, gt=0),
-    f_max: float | None = Field(default=None, gt=0),
-    model: PsdModel = "auto",
-    out_dir: Path | None = None,
-    criteria: TrustPolicy | None = None,
-) -> list[Path]:
-    """Render the PSD plot of ``d`` into ``out_dir`` (default ``work/<run_id>/plots/``) and return the PNG paths. For
-    agent scripts; ``analyze_run`` stores it in the run folder instead."""
-    rendered = render_psd(d, y=y, event=event, t_min=t_min, t_max=t_max, segments=segments, f_min=f_min,
-                          f_max=f_max, model=model, criteria=criteria)
-    target = out_dir if out_dir is not None else work_dir_for(d.run_id) / "plots"
-    target.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for plot in rendered.plots:
-        path = target / f"{plot.name}.png"
-        path.write_bytes(plot.png)
-        paths.append(path)
-    return paths
+__all__ = ["it_statistics", "plot_psd", "psd_welch", "rtn_levels", "two_level"]

@@ -103,7 +103,6 @@ from b1500_test_agent.analysis.dataset import (
     row_reasons,
     status_column,
     trust_levels,
-    work_dir_for,
 )
 from b1500_test_agent.analysis.plots import (
     INVALID_ABOVE,
@@ -113,6 +112,7 @@ from b1500_test_agent.analysis.plots import (
     RenderedPlot,
     figure_png,
     new_figure,
+    save_plots,
 )
 from b1500_test_agent.analysis.quality import MIN_SNR, noise_sigma, signal_to_noise
 from b1500_test_agent.errors import InvalidInputError
@@ -171,6 +171,7 @@ def _groups(table: pd.DataFrame) -> tuple[str | None, list[tuple[str, np.ndarray
     return None, [("", np.ones(len(table), dtype=bool))]
 
 
+@validate_call(config=_CALL_CONFIG)
 def render_timeseries(
     d: RunData,
     *,
@@ -178,10 +179,10 @@ def render_timeseries(
     x: TimeAxis | None = None,
     scale: PlotScale = "linear",
     log_time: bool = False,
-    max_points: int = DEFAULT_MAX_POINTS,
+    max_points: int = Field(default=DEFAULT_MAX_POINTS, ge=100, le=200_000),
     criteria: TrustPolicy | None = None,
 ) -> PlotSet:
-    """Render the time-series plots of ``d`` (module docstring) as PNG bytes; nothing is written."""
+    """The registered ``plot_timeseries`` method: the time-series plots of ``d`` as a ``PlotSet``."""
     policy = trust_policy(criteria)
     x_column = _x_column(d, x)
     columns = _y_columns(d, y)
@@ -246,47 +247,9 @@ def render_timeseries(
     return PlotSet(plots=tuple(plots), x=x_column, y=tuple(columns), scale=scale, warnings=tuple(warnings))
 
 
-@validate_call(config=_CALL_CONFIG)
-def plot_timeseries(
-    d: RunData,
-    *,
-    y: list[str] | None = None,
-    x: TimeAxis | None = None,
-    scale: PlotScale = "linear",
-    log_time: bool = False,
-    max_points: int = Field(default=DEFAULT_MAX_POINTS, ge=100, le=200_000),
-    out_dir: Path | None = None,
-    criteria: TrustPolicy | None = None,
-) -> list[Path]:
-    """Render the time-series plots of ``d`` (module docstring) into ``out_dir`` (default
-    ``work/<run_id>/plots/``) and return the PNG paths. For agent scripts; ``analyze_run`` stores them in the run
-    folder instead."""
-    rendered = render_timeseries(d, y=y, x=x, scale=scale, log_time=log_time, max_points=max_points,
-                                 criteria=criteria)
-    target = out_dir if out_dir is not None else work_dir_for(d.run_id) / "plots"
-    target.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for plot in rendered.plots:
-        path = target / f"{plot.name}.png"
-        path.write_bytes(plot.png)
-        paths.append(path)
-    return paths
-
-
-@validate_call(config=_CALL_CONFIG)
-def plot_timeseries_method(
-    d: RunData,
-    *,
-    y: list[str] | None = None,
-    x: TimeAxis | None = None,
-    scale: PlotScale = "linear",
-    log_time: bool = False,
-    max_points: int = Field(default=DEFAULT_MAX_POINTS, ge=100, le=200_000),
-    criteria: TrustPolicy | None = None,
-) -> PlotSet:
-    """The registered ``plot_timeseries`` method: ``render_timeseries`` with JSON options; the caller stores the
-    ``PlotSet``."""
-    return render_timeseries(d, y=y, x=x, scale=scale, log_time=log_time, max_points=max_points, criteria=criteria)
+def plot_timeseries(d: RunData, *, out_dir: Path | str | None = None, **options: Any) -> list[Path]:
+    """``render_timeseries(d, **options)`` written by ``save_plots`` (agent scripts); the PNG paths."""
+    return save_plots(render_timeseries(d, **options), d.run_id, out_dir)
 
 
 # -- sampling_summary ------------------------------------------------------------------------------------------------
@@ -750,3 +713,7 @@ def weibull_fit(
     used = int(array.size)
     return [out.ok("weibull_beta", beta, "1", excluded={}, points_used=used, fit=details),
             out.ok("weibull_eta", eta, "s", excluded={}, points_used=used, fit=details)]
+
+
+__all__ = ["fit_stretched_exponential", "plot_timeseries", "render_timeseries", "sampling_summary",
+           "time_to_breakdown", "weibull_fit"]

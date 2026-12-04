@@ -138,3 +138,6 @@ def _as_memory_window(result: ExtractionResult, quantity: str, segment: str) -> 
     record = MethodRecord(name="memory_window", version=METHOD_VERSION,
                           params={"branch_method": result.method, "segment": segment})
     return result.model_copy(update={"method": "memory_window", "quantity": quantity, "method_record": record})
+
+
+__all__ = ["memory_window"]

@@ -1,25 +1,9 @@
-"""Stress-measure rows of the fault matrix with the global invariant v2 (WP7.6; blueprint v2 2.6, 4.3, 8.1
-``safety/``; per-recipe AC ``tests/safety -k stress_measure``).
-
-The body is the real ``stress_measure`` kind (``StressMeasureKind.acquire``) running the committed
-``reliability.bti_sms`` recipe compiled by the real planner (gate stress 2 V, reads at 0, 1, 10 and 30 s of stress and
-1 and 10 s of recovery: eleven checkpoints, R0 H1 R1 H2 R2 H3 R3 H4 R4 H5 R5, one ``XE`` each), inside ONE
-transaction on the noiseless ``nmos_bti`` simulator (gate SMU4, drain SMU3; the gate oxide breaks only under the
-``breakdown_at`` fault). Every fault of the sampling matrix is injected at every position: ``configure`` = right
-before the first ``MT`` (the first hold block's setup, after the reference read), ``after_xe`` = right after the
-second ``XE`` (the first hold block; the simulator evaluates a measurement at its trigger, so instrument faults act on
-the next read), ``during_read`` = at the second data read, ``during_cleanup`` = after the body.
-
-Every case asserts the global invariant against the plan's own envelope (stress, recovery and read levels), the
-expected exception and fault-latch outcome, how many reads and hold blocks were done (a compliance, overflow or
-oscillation in a hold block or a read ends the run: ``kind_result``) and that the table rebuilds from the blocks.
-Separate tests drive a tampered program (a stress above the envelope), an unsupported route and a clean run (exactly
-the FLEX preview on the wire).
-"""
+"""Stress-measure rows of the fault matrix (plus ``breakdown_at``): the real ``stress_measure`` kind runs
+``reliability.bti_sms`` on ``nmos_bti`` (gate stress 2 V, eleven checkpoints R0 H1 R1 ... H5 R5, one ``XE`` each); a
+flagged hold or read ends the run. Tampered stresses and an unplanned route never reach the instrument."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,11 +14,8 @@ from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.catalog.kinds.stress_measure import StressMeasureKind, StressProgram
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
-from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.routing import Route, SwitchPort, SwitchSpec
 from b1500_test_agent.models.sim import (
@@ -47,28 +28,41 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    NTH,
+    arm,
+    assert_cleanup_outcome,
+    assert_raised,
+    bad_parse_data_nth,
+    bad_parse_errx_once,
+    counting_hook,
+    forcing,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import assert_global_invariant, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 from tests.support.selector_wiring import SEL1
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = StressMeasureKind()
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation",
           "breakdown_at")
-ERRX_CODE = 305
 GATE, DRAIN = 4, 3  # the nmos_bti wiring
-NTH = 2
 SCENARIO = noiseless(load_scenario("nmos_bti"))
 OPS = 11
 READ_STEPS = 35
@@ -87,111 +81,21 @@ def stress_plan() -> PlanRecord:
 
 
 PLAN = stress_plan()
-
-
-class StressHook(HookTransport):
-    """``configure`` fires right before the first ``MT`` write, ``after_xe`` after the NTH ``XE``, ``during_read`` at
-    the NTH data read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-        self.xe = 0
-        self.reads = 0
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("MT "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == flex.XE:
-            self.xe += 1
-            if self.xe == NTH:
-                self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.reads += 1
-        if self.reads == NTH:
-            self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("MT ", NTH)  # configure: the first hold's setup, after the reference read
 
 
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, ``cleanup`` (end of the body) or ``setup``; ``raises``: exact exception type leaving
-    the ``with`` block; ``latched``: fault latch set; ``ops``: reads + hold blocks done when the body completes
-    (``None`` when it raises); ``stop``: the run reported a stop reason; ``errors``: codes drained by the cleanup."""
+class Case(MatrixCase):
+    """``ops``: reads + hold blocks done when the body completes (``None`` when it raises); ``stop``: the run
+    reported a stop reason."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     ops: int | None = OPS
     stop: bool = False
-    errors: tuple[int, ...] = ()
 
 
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
-
-
-def buggy_50v(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-    """A deliberately buggy kind asks for 50 V on the stressed gate (envelope 2 V): refused before writing."""
-    assert h.tx is not None
-    h.tx.driver.force_v(GATE, 50.0, icomp=1e-6)
-
-
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-6)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NDI+?")
-
-
-def bad_parse_data_nth(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_data
-    calls = {"n": 0}
-
-    def flaky(raw: str, fmt: int) -> object:
-        calls["n"] += 1
-        if calls["n"] == NTH:
-            raise FlexParseError("injected parser failure on a hold block", raw=raw)
-        return original(raw, fmt)
-
-    mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
+buggy_50v = forcing(GATE, 50.0, 1e-6)  # the stressed gate's envelope is 2 V
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-6))
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
@@ -275,45 +179,17 @@ def test_stress_matrix_is_complete() -> None:
     assert set(STRESS) == {(f, p) for f in FAULTS for p in POSITIONS}
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="stress-measure safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
-
-
 @pytest.mark.parametrize("position", POSITIONS)
 @pytest.mark.parametrize("fault", FAULTS)
 def test_stress_measure_fault_matrix(fault: str, position: str, tmp_path: Path,
                                      monkeypatch: pytest.MonkeyPatch) -> None:
     case = STRESS[(fault, position)]
-    h = make_harness(tmp_path, SCENARIO, hook_type=StressHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
+    result, raised = run_case(h, case, lambda tx: KIND.acquire(tx, PLAN), monkeypatch, envelope=PLAN.envelope,
+                              intent="stress-measure safety run")
     assert_global_invariant(h, envelope=PLAN.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.raises is None or case.raises is CleanupUnverified:
         assert result is not None and case.ops is not None
         kind_result = result.kind_result
@@ -333,14 +209,10 @@ def test_stress_measure_fault_matrix(fault: str, position: str, tmp_path: Path,
             assert (table["gate_I_status"] == "N").all() and (table["drain_I_status"] == "N").all()
     if isinstance(raised, AcquisitionError):
         assert [e.code for e in raised.errors] == [ERRX_CODE]
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
 
 
 def test_clean_stress_run_sends_exactly_the_flex_preview(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, SCENARIO, hook_type=StressHook)
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
     with h.transaction(envelope=PLAN.envelope) as tx:
         result = KIND.acquire(tx, PLAN)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -360,7 +232,7 @@ def test_a_tampered_stress_above_the_envelope_never_reaches_the_instrument(tmp_p
     stress = [dict(o) for o in program["stress"]]  # type: ignore[union-attr]
     stress = [{**o, "level": 2.9} if o["role"] == "gate" else o for o in stress]
     tampered = PLAN.model_copy(update={"program": {**program, "stress": stress}})
-    h = make_harness(tmp_path, SCENARIO, hook_type=StressHook)
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation), h.transaction(envelope=PLAN.envelope) as tx:
         KIND.acquire(tx, tampered)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -370,12 +242,12 @@ def test_a_tampered_stress_above_the_envelope_never_reaches_the_instrument(tmp_p
 
 
 def test_a_route_outside_the_plan_never_reaches_the_instrument(tmp_path: Path) -> None:
-    """``apply_routes`` sets routes through ``Transaction.apply_routes`` and the guard (WP9.2): a route that is neither
+    """``apply_routes`` sets routes through ``Transaction.apply_routes`` and the guard: a route that is neither
     the plan's nor the switch's rest state is refused before ``SAP``/``ERSSP`` (the plan has no routes, so any
     non-rest path is refused); a switch kind without this path (RSU) is refused before any I/O."""
     asu4 = SwitchSpec(id="ASU4", kind="asu", present=True, rest="smu",
                       ports={"OUT": SwitchPort(index=GATE, inputs={"smu": GATE})})
-    h = make_harness(tmp_path, SCENARIO, hook_type=StressHook, switches=[asu4, SEL1])
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK, switches=[asu4, SEL1])
     step = RouteStep(route=Route(switch="ASU4", output="OUT", state="cmu"), switch_kind="asu", index=GATE)
     with pytest.raises(EnvelopeViolation), h.transaction(envelope=PLAN.envelope) as tx:
         apply_routes(tx, [step])

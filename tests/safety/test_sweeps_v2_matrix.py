@@ -1,20 +1,6 @@
-"""Fault matrix of the WP7.2 sweeps with the global invariant (blueprint v2 8.1 ``safety/``; v1 3).
-
-Kind ``smu_staircase`` with every new source shape, each compiled by the real planner and run by the real kind
-inside ONE transaction on a noiseless simulator:
-
-- ``wi``: ``basic.iv_force_i`` (log ``WI`` current sweep, voltage measured) on ``diode_basic``;
-- ``wsv``: ``mosfet.idvg_sync`` (``WV`` + synchronous ``WSV``) on ``nmos_basic``;
-- ``wsi``: test-only ``generic.sync_current`` (``WI`` + ``WSI``) on the two-resistor scenario;
-- ``mm16``: test-only ``generic.multi_mixed`` (MM 16, ``WV`` + a current ``WNX`` source) on the two-resistor scenario;
-
-x every fault x {configure (right before the primary sweep command), after XE, during the read, during cleanup}.
-Kind ``smu_stepped`` with ``step_i`` (test-only ``generic.current_family``: ``DI`` per curve, four curves of 11
-points, sweep on SMU3, step on SMU5) runs the whole stepped matrix of ``test_stepped_matrix.py`` (same shape, same
-channels). Every case asserts the global invariant against the plan's own envelope (current sources: |I| within the
-envelope's current, Vcomp within its voltage), the expected exception and the fault-latch outcome; separate tests
-drive tampered programs (a 50 mA current source, a 50 V synchronous source) that never reach the simulator.
-"""
+"""Sweep-shape rows of the fault matrix: kind ``smu_staircase`` per source shape (``VARIANTS``: ``WI``, ``WV`` +
+``WSV``, ``WI`` + ``WSI``, MM 16 with a current ``WNX``) and kind ``smu_stepped`` with a ``DI`` step (the stepped
+matrix's rows) on noiseless scenarios; tampered current and synchronous sources never reach the simulator."""
 
 from __future__ import annotations
 
@@ -31,10 +17,8 @@ from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
 from b1500_test_agent.catalog.kinds.smu_stepped import SmuSteppedKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.policy import DutProfile, DutTerminal
 from b1500_test_agent.models.sim import (
@@ -52,23 +36,35 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.models.station import PinMap, SimScenario
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    Inject,
+    assert_cleanup_outcome,
+    assert_raised,
+    bad_parse_data,
+    bad_parse_errx_once,
+    counting_hook,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness, assert_global_invariant, make_harness
 from tests.support.scenarios import load_scenario, noiseless
-from tests.support.stepped_matrix import STEPPED, SteppedHook
-from tests.support.stepped_matrix import run_case as run_stepped_case
+from tests.support.stepped_matrix import HOOK as STEPPED_HOOK
+from tests.support.stepped_matrix import STEPPED, run_stepped
 from tests.support.sweep_cases import TWO_RESISTORS, TWO_RESISTORS_NAME
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 FIXTURES = RecipeRegistry.load(REPO_ROOT / "tests" / "fixtures" / "recipes", repo_root=REPO_ROOT)
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation")
-ERRX_CODE = 305
 POINTS = 11
 TWO_R = PinMap(name="two-r", certainty="verified", terminals={"a": 3, "b": 5, "g": "GNDU"})
 TWO_R_DUT = DutProfile(name="two-r", device_type="resistor", terminals={
@@ -115,53 +111,20 @@ VARIANTS: dict[str, Variant] = {
 STEP_I = make_plan(FIXTURES, "generic.current_family", TWO_R, TWO_R_DUT)
 
 
-class SweepHook(HookTransport):
-    """``configure`` fires right before the primary sweep command (``WV``/``WI``) is written."""
-
-    primary = "WV"
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith(self.primary + " "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == flex.XE:
-            self.fire("after_xe")
-
-
-def hook_for(mnemonic: str) -> Callable[[SimTransport], HookTransport]:
-    def build(inner: SimTransport) -> HookTransport:
-        hook = SweepHook(inner)
-        hook.primary = mnemonic
-        return hook
-
-    return build
-
-
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, ``cleanup`` (end of the body) or ``setup`` (before the transaction); ``raises``:
-    exact exception leaving the ``with`` block; ``latched``: fault latch; ``errors``: codes drained by the cleanup."""
+class Case(MatrixCase):
+    """Injectors take ``(h, monkeypatch, variant)``."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch, Variant], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-    errors: tuple[int, ...] = ()
+    errors: tuple[int, ...] | None = ()
 
 
-def sim(make: Callable[[Variant], SimFault]) -> Callable[[Harness, pytest.MonkeyPatch, Variant], None]:
+def sim(make: Callable[[Variant], SimFault]) -> Inject:
     return lambda h, _mp, v: h.sim.inject(make(v))
 
 
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch, Variant], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch, _v: Variant) -> None:
-        raise make()
+def arm(make: Callable[[Variant], BaseException]) -> Inject:
+    """Raise once on the next transport call (the first cleanup step)."""
 
-    return action
-
-
-def arm(make: Callable[[Variant], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch, Variant], None]:
     def action(h: Harness, _mp: pytest.MonkeyPatch, v: Variant) -> None:
         h.hook.raise_next = make(v)
 
@@ -175,35 +138,7 @@ def buggy_50v(h: Harness, _mp: pytest.MonkeyPatch, v: Variant) -> None:
 
 
 def violation(v: Variant) -> BaseException:
-    try:
-        OutputGuard(v.plan.envelope).check(v.primary, "V", 50.0, 1e-6)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NAV+?")
-
-
-def bad_parse_data(_h: Harness, mp: pytest.MonkeyPatch, _v: Variant) -> None:
-    def broken(raw: str, fmt: int) -> list[object]:
-        raise FlexParseError("injected parser failure on measurement data", raw=raw)
-
-    mp.setattr(driver_module, "parse_data", broken)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch, _v: Variant) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
+    return refusal(lambda: OutputGuard(v.plan.envelope).check(v.primary, "V", 50.0, 1e-6))()
 
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
@@ -287,56 +222,30 @@ def test_smu_staircase_v2_fault_matrix(variant: str, fault: str, position: str, 
                             monkeypatch: pytest.MonkeyPatch) -> None:
     v = VARIANTS[variant]
     case = CASES[(fault, position)]
-    h = make_harness(tmp_path, v.scenario(), hook_type=hook_for(v.mnemonic))
-    if case.moment == "setup":
-        case.inject(h, monkeypatch, v)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch, v))
-    raised: BaseException | None = None
-    result = None
-    try:
-        with h.transaction(envelope=v.plan.envelope, intent=f"{variant} safety run") as tx:
-            h.tx = tx
-            result = SmuStaircaseKind().acquire(tx, v.plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch, v)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-
+    h = make_harness(tmp_path, v.scenario(), hook_type=counting_hook(f"{v.mnemonic} "))
+    result, raised = run_case(h, case, lambda tx: SmuStaircaseKind().acquire(tx, v.plan), monkeypatch, v,
+                              envelope=v.plan.envelope, intent=f"{variant} safety run")
     assert_global_invariant(h, envelope=v.plan.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.raises is None:
         assert result is not None and len(result.blocks) == 1
         assert len(SmuStaircaseKind().to_table(result, v.plan)) == POINTS
     if isinstance(raised, AcquisitionError):
         assert not any(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log)  # nothing triggered after the error
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
 
 
 @pytest.mark.parametrize("position", POSITIONS)
 @pytest.mark.parametrize("fault", FAULTS)
 def test_smu_stepped_step_i_fault_matrix(fault: str, position: str, tmp_path: Path,
                                          monkeypatch: pytest.MonkeyPatch) -> None:
-    """The stepped matrix (``test_stepped_matrix.STEPPED``) with a current step role: ``DI`` per curve."""
+    """The stepped matrix (``stepped_matrix.STEPPED``) with a current step role: ``DI`` per curve."""
     case = STEPPED[(fault, position)]
-    h = make_harness(tmp_path, two_resistors(), hook_type=SteppedHook)
-    result, raised = run_stepped_case(h, case, STEP_I, monkeypatch)
-    tx = h.tx
-    assert tx is not None
+    h = make_harness(tmp_path, two_resistors(), hook_type=STEPPED_HOOK)
+    result, raised = run_stepped(h, case, STEP_I, monkeypatch)
     assert_global_invariant(h, envelope=STEP_I.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None and (h.session.fault_latch.get() is not None) == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.raises is None or case.raises is CleanupUnverified:
         assert result is not None and case.blocks is not None
         assert len(result.blocks) == case.blocks == result.kind_result["steps_done"]
@@ -345,13 +254,13 @@ def test_smu_stepped_step_i_fault_matrix(fault: str, position: str, tmp_path: Pa
 
 def test_smu_staircase_and_smu_stepped_clean_runs_send_their_previews(tmp_path: Path) -> None:
     for name, v in VARIANTS.items():
-        h = make_harness(tmp_path / name, v.scenario(), hook_type=hook_for(v.mnemonic))
+        h = make_harness(tmp_path / name, v.scenario(), hook_type=counting_hook(f"{v.mnemonic} "))
         with h.transaction(envelope=v.plan.envelope) as tx:
             SmuStaircaseKind().acquire(tx, v.plan)
         assert_global_invariant(h, envelope=v.plan.envelope)
         writes = [r.command for r in h.log if not r.mnemonic.endswith("?") and r.outcome == "ok"]
         assert writes == [*v.plan.flex_preview, "DZ", "CL"], name
-    h = make_harness(tmp_path / "step_i", two_resistors(), hook_type=SteppedHook)
+    h = make_harness(tmp_path / "step_i", two_resistors(), hook_type=STEPPED_HOOK)
     with h.transaction(envelope=STEP_I.envelope) as tx:
         result = SmuSteppedKind().acquire(tx, STEP_I)
     assert_global_invariant(h, envelope=STEP_I.envelope)
@@ -379,7 +288,7 @@ def test_smu_staircase_tampered_sources_never_reach_the_simulator(variant: str, 
                                                                   reason: str, tmp_path: Path) -> None:
     v = VARIANTS[variant]
     plan = tampered(v.plan, path, value)
-    h = make_harness(tmp_path, v.scenario(), hook_type=hook_for(v.mnemonic))
+    h = make_harness(tmp_path, v.scenario(), hook_type=counting_hook(f"{v.mnemonic} "))
     with pytest.raises(EnvelopeViolation) as caught, h.transaction(envelope=plan.envelope) as tx:
         SmuStaircaseKind().acquire(tx, plan)
     assert caught.value.reason == reason
@@ -390,7 +299,7 @@ def test_smu_staircase_tampered_sources_never_reach_the_simulator(variant: str, 
 
 def test_smu_stepped_tampered_step_current_never_reaches_the_simulator(tmp_path: Path) -> None:
     plan = STEP_I.model_copy(update={"program": {**STEP_I.program, "step_values": [1e-6, 5e-2, 3e-6]}})
-    h = make_harness(tmp_path, two_resistors(), hook_type=SteppedHook)
+    h = make_harness(tmp_path, two_resistors(), hook_type=STEPPED_HOOK)
     with pytest.raises(EnvelopeViolation) as caught, h.transaction(envelope=plan.envelope) as tx:
         SmuSteppedKind().acquire(tx, plan)
     assert caught.value.reason == "level_exceeds_envelope" and caught.value.limit == 4e-6

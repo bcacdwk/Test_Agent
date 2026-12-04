@@ -1,12 +1,10 @@
-"""The stepped fault matrix (``tests/safety/test_stepped_matrix.py``; the v2 sweeps reuse it): the committed
-``mosfet.idvd`` plan (``PLAN``), the injection hook (``SteppedHook``), the expected outcome of every fault at every
-position (``STEPPED``) and one cell's run with its assertions (``run_case``)."""
+"""The stepped fault matrix (``test_stepped_matrix.py``; the sweep matrix reuses it): the committed ``mosfet.idvd``
+plan (``PLAN``), its hook (``HOOK``), the expected outcome of every fault at every position (``STEPPED``) and one
+cell's run (``run_stepped``)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 
@@ -15,10 +13,8 @@ from b1500_test_agent.catalog.kinds.smu_stepped import SmuSteppedKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import RawAcquisition
-from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.sim import (
     CleanupFailure,
@@ -29,16 +25,28 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    NTH,
+    arm,
+    bad_parse_data_nth,
+    bad_parse_errx_once,
+    counting_hook,
+    forcing,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map
-from tests.support.safety_harness import Harness, HookTransport
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness
 
 KIND = SmuSteppedKind()
 
@@ -47,12 +55,7 @@ POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation")
 
-ERRX_CODE = 305
-
 GATE, DRAIN = 5, 3  # SMU5 (MPSMU) and SMU3 (HRSMU) of the lab-shaped example station
-
-NTH = 2
-"""The ``after_xe``/``during_read`` moments fire at the second XE / data read (mid-loop)."""
 
 
 def stepped_plan() -> PlanRecord:
@@ -70,112 +73,19 @@ PLAN = stepped_plan()
 
 STEPS = len(PLAN.program["step_values"])  # type: ignore[arg-type]
 
-
-class SteppedHook(HookTransport):
-    """``configure`` fires right before the ``WV`` write, ``after_xe`` after the NTH ``XE``, ``during_read`` at the
-    NTH data read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-        self.xe = 0
-        self.reads = 0
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("WV "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == flex.XE:
-            self.xe += 1
-            if self.xe == NTH:
-                self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.reads += 1
-        if self.reads == NTH:
-            self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("WV ", NTH)
 
 
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, ``cleanup`` (end of the body) or ``setup`` (before the transaction); ``raises``:
-    exact exception type leaving the ``with`` block; ``latched``: fault latch set; ``blocks``: sweeps read when the
-    body completes (``None`` when it raises); ``errors``: error codes drained by the cleanup."""
+class Case(MatrixCase):
+    """``blocks``: sweeps read when the body completes (``None`` when it raises)."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     blocks: int | None = STEPS
-    errors: tuple[int, ...] = ()
 
 
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    """Raise once on the next transport call (the first cleanup step)."""
-
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
-
-
-def buggy_50v(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-    """A deliberately buggy kind asks for 50 V on the gate (envelope 1.1 V): the guard refuses before writing."""
-    assert h.tx is not None
-    h.tx.driver.force_v(GATE, 50.0, icomp=1e-6)
-
-
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-6)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NAI+?")
-
-
-def bad_parse_data_nth(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    """The NTH measurement block fails to parse."""
-    original = driver_module.parse_data
-    calls = {"n": 0}
-
-    def flaky(raw: str, fmt: int) -> object:
-        calls["n"] += 1
-        if calls["n"] == NTH:
-            raise FlexParseError("injected parser failure on measurement data", raw=raw)
-        return original(raw, fmt)
-
-    mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
+buggy_50v = forcing(GATE, 50.0, 1e-6)  # the gate's envelope is 1.1 V
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-6))
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
@@ -252,20 +162,7 @@ STEPPED: dict[tuple[str, str], Case] = {
 }
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="stepped safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
+def run_stepped(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
+                ) -> tuple[RawAcquisition | None, BaseException | None]:
+    return run_case(h, case, lambda tx: KIND.acquire(tx, plan), monkeypatch, envelope=plan.envelope,
+                    intent="stepped safety run")

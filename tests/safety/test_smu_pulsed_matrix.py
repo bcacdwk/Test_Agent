@@ -1,23 +1,9 @@
-"""Pulsed-measurement rows of the fault matrix with the global invariant (blueprint v2 2.6, 8.1 ``safety/``, WP7.3).
-
-The body is the real ``smu_pulsed`` kind (``SmuPulsedKind.acquire``) running the committed ``mosfet.idvd_pulsed``
-recipe (MM 5: drain staircase, gate pulsed per step), compiled by the real planner, inside ONE transaction on the
-noiseless ``nmos_basic`` simulator, with a host list of four gate pulse levels (one ``XE`` each; ``PV`` re-programmed
-in between, ``pulsed_update``). Every fault of the staircase matrix is injected at every position: ``configure`` =
-right before the ``MM`` write, ``after_xe`` = right after the second ``XE``, ``during_read`` = at the start of the
-second data read, ``during_cleanup`` = after the body. Instrument-side faults injected mid-loop act on the next trigger
-(the simulator evaluates a whole trigger at its ``XE``).
-
-Every case asserts the global invariant v2 (the pulse sources too: base and pulse levels and the compliance of every
-``PV``/``PWV``/``MCP*`` against the channel envelope), the expected exception and fault-latch outcome, the triggers
-read and the stop-on-flag behaviour of the host loop. Separate tests check that the pulse timing written (``PT``) lies
-inside the compiled pulse envelope, and that tampered programs (a 3.5 V gate pulse, a 400 us pulse, a period giving
-duty 0.5) are refused by the guard before any byte is written.
-"""
+"""Pulsed rows of the fault matrix: the real ``smu_pulsed`` kind runs ``mosfet.idvd_pulsed`` on ``nmos_basic`` (MM 5,
+four gate pulse levels, one ``XE`` each, ``PV`` re-programmed between); every cell also checks the written pulse
+timing. Tampered pulse programs (level, width, compliance, duty) are refused before any byte is written."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,10 +13,8 @@ from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.catalog.kinds.smu_pulsed import PulsedProgram, SmuPulsedKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.policy import TerminalPulse
 from b1500_test_agent.models.sim import (
@@ -42,27 +26,40 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    NTH,
+    arm,
+    assert_cleanup_outcome,
+    assert_loop_counts,
+    assert_raised,
+    assert_setup_drain,
+    bad_parse_data_nth,
+    bad_parse_errx_once,
+    counting_hook,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map_exact
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness, assert_global_invariant, make_harness
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = SmuPulsedKind()
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation")
-ERRX_CODE = 305
 DRAIN, GATE = 3, 4  # the nmos_basic wiring: gate SMU4, drain SMU3, source on the GNDU
 LEVELS = [0.5, 1.0, 1.5, 2.0]
-NTH = 2
-"""The ``after_xe``/``during_read`` moments fire at the second XE / data read (mid-loop)."""
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 PULSE_MAP = pin_map_exact("pulsed-3t", {"gate": GATE, "drain": DRAIN, "source": "GNDU"})
@@ -86,63 +83,15 @@ def pulsed_plan(**params: object) -> PlanRecord:
 
 PLAN = pulsed_plan()
 TRIGGERS = len(LEVELS)
-
-
-class PulsedHook(HookTransport):
-    """``configure`` fires right before the ``MM`` write, ``after_xe`` after the NTH ``XE``, ``during_read`` at the
-    NTH data read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-        self.xe = 0
-        self.reads = 0
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("MM "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == "XE":
-            self.xe += 1
-            if self.xe == NTH:
-                self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.reads += 1
-        if self.reads == NTH:
-            self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("MM ", NTH)
 
 
 @dataclass(frozen=True)
-class Case:
-    """As in the spot matrix: ``blocks`` = triggers read when the body completes (``None`` when it raises)."""
+class Case(MatrixCase):
+    """``blocks``: triggers read when the body completes (``None`` when it raises)."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     blocks: int | None = TRIGGERS
-    errors: tuple[int, ...] = ()
-
-
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
 
 
 def tampered_setup(**pulse_changes: object) -> object:
@@ -157,43 +106,7 @@ def buggy_pulse(h: Harness, _mp: pytest.MonkeyPatch) -> None:
     h.tx.driver.pulsed_update(tampered_setup(peak=3.5))  # type: ignore[arg-type]
 
 
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "V", 3.5, 1e-4)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 3.5 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NAI+?")
-
-
-def bad_parse_data_nth(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_data
-    calls = {"n": 0}
-
-    def flaky(raw: str, fmt: int) -> object:
-        calls["n"] += 1
-        if calls["n"] == NTH:
-            raise FlexParseError("injected parser failure on measurement data", raw=raw)
-        return original(raw, fmt)
-
-    mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "V", 3.5, 1e-4))
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
@@ -274,25 +187,6 @@ def test_the_plan_pulses_the_gate_once_per_staircase_step() -> None:
     assert (pulse.min_width_s, pulse.max_width_s, pulse.max_duty) == (1e-3, 1e-3, 0.05)
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="pulsed safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
-
-
 def assert_timing_within_the_pulse_envelope(h: Harness) -> None:
     """Every PT that reached the instrument lies inside the gate's compiled pulse envelope (width, duty)."""
     pulse = PLAN.envelope.channels[GATE].pulse
@@ -307,41 +201,22 @@ def assert_timing_within_the_pulse_envelope(h: Harness) -> None:
 @pytest.mark.parametrize("fault", FAULTS)
 def test_pulsed_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = PULSED[(fault, position)]
-    h = make_harness(tmp_path, hook_type=PulsedHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, hook_type=HOOK)
+    result, raised = run_case(h, case, lambda tx: KIND.acquire(tx, PLAN), monkeypatch, envelope=PLAN.envelope,
+                              intent="pulsed safety run")
     assert_global_invariant(h, envelope=PLAN.envelope)
     assert_timing_within_the_pulse_envelope(h)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
         assert all(state.mode == "V" and state.voltage == 0.0 for state in h.sim.instrument.outputs().values())
     if case.raises is None or case.raises is CleanupUnverified:
-        assert result is not None and case.blocks is not None
-        assert len(result.blocks) == case.blocks == result.kind_result["triggers_done"]
-        assert result.kind_result["triggers_planned"] == TRIGGERS
-        assert result.kind_result["stopped_early"] is (case.blocks < TRIGGERS)
-        assert len(h.run.raw) == case.blocks
-        assert sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log) == case.blocks
+        assert_loop_counts(h, result, case.blocks, TRIGGERS, "triggers")
         if case.blocks < TRIGGERS:
             assert "were not run" in str(result.kind_result["stop_reason"])
             assert len(KIND.to_table(result, PLAN)) == case.blocks * 5
     if isinstance(raised, AcquisitionError):
-        assert [e.code for e in raised.errors] == [ERRX_CODE]
-        triggered = sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log)
-        assert triggered == (0 if position == "configure" else 3)
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
+        assert_setup_drain(h, raised, position)
 
 
 @pytest.mark.parametrize(("changes", "reason"), [
@@ -351,7 +226,7 @@ def test_pulsed_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypa
 ])
 def test_tampered_pulse_programs_never_reach_the_instrument(changes: dict[str, object], reason: str,
                                                             tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=PulsedHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation) as info, h.transaction(envelope=PLAN.envelope, intent="tamper") as tx:
         h.tx = tx
         tx.driver.pulsed_setup(tampered_setup(**changes))  # type: ignore[arg-type]
@@ -362,7 +237,7 @@ def test_tampered_pulse_programs_never_reach_the_instrument(changes: dict[str, o
 
 def test_a_duty_above_the_envelope_is_refused(tmp_path: Path) -> None:
     program = PulsedProgram.load(PLAN.program)
-    h = make_harness(tmp_path, hook_type=PulsedHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation) as info, h.transaction(envelope=PLAN.envelope, intent="tamper") as tx:
         tx.driver.pulsed_setup(program.setup.model_copy(update={"period": 0.005}))
     assert info.value.reason == "duty_exceeds_envelope" and not any(r.mnemonic == "PT" for r in h.log)

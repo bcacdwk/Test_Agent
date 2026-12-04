@@ -1,24 +1,9 @@
-"""Sampling rows of the fault matrix with the global invariant v2 (WP7.4; blueprint v2 2.6, 4.3, 8.1 ``safety/``;
-per-recipe AC ``tests/safety -k smu_sampling``).
-
-The body is the real ``smu_sampling`` kind (``SmuSamplingKind.acquire``) running the committed
-``reliability.tddb_cvs`` recipe compiled by the real planner (gate stress 0 -> 4.5 V, 101 samples at 1 s: a chain of
-five ``MM 10`` blocks of 25, 25, 25, 25 and 1 samples, continuation blocks holding the stress), inside ONE
-transaction on the noiseless ``dielectric_tddb`` simulator (gate SMU4; no natural breakdown at 4.5 V). Every fault
-of the stepped matrix plus ``breakdown_at`` is injected at every position: ``configure`` = right before the first
-``MT`` (the sampling setup), ``after_xe`` = right after the second ``XE`` (between blocks; the simulator evaluates a
-block at its trigger, so instrument faults act on the third block), ``during_read`` = at the second data read,
-``during_cleanup`` = after the body.
-
-Every case asserts the global invariant against the plan's own envelope (``MV`` levels and Icomp included), the
-expected exception and fault-latch outcome, how many blocks were read, and the automatic abort (MSC 2): a block with
-a compliance, overflow or oscillation sample ends the chain and ``kind_result`` says so. Separate tests drive a
-tampered program (a stress above the envelope) and a clean run (exactly the FLEX preview on the wire).
-"""
+"""Sampling rows of the fault matrix (plus ``breakdown_at``): the real ``smu_sampling`` kind runs
+``reliability.tddb_cvs`` on ``dielectric_tddb`` (gate stress 4.5 V, 101 samples in five ``MM 10`` blocks); a block
+with a flagged sample ends the chain (automatic abort, MSC 2). Tampered stresses never reach the instrument."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,11 +14,8 @@ from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.catalog.kinds.smu_sampling import SamplingProgram, SmuSamplingKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
-from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.sim import (
     BreakdownAt,
@@ -45,27 +27,42 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    NTH,
+    arm,
+    assert_cleanup_outcome,
+    assert_loop_counts,
+    assert_raised,
+    assert_setup_drain,
+    bad_parse_data_nth,
+    bad_parse_errx_once,
+    counting_hook,
+    forcing,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import assert_global_invariant, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = SmuSamplingKind()
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation",
           "breakdown_at")
-ERRX_CODE = 305
 GATE = 4  # the dielectric_tddb wiring: gate electrode on SMU4 (HRSMU), substrate on the GNDU
-NTH = 2
 SCENARIO = noiseless(load_scenario("dielectric_tddb"))
 
 
@@ -84,110 +81,19 @@ def sampling_plan() -> PlanRecord:
 
 PLAN = sampling_plan()
 BLOCKS = 5
-
-
-class SamplingHook(HookTransport):
-    """``configure`` fires right before the first ``MT`` write, ``after_xe`` after the NTH ``XE``, ``during_read`` at
-    the NTH data read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-        self.xe = 0
-        self.reads = 0
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("MT "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == flex.XE:
-            self.xe += 1
-            if self.xe == NTH:
-                self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.reads += 1
-        if self.reads == NTH:
-            self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("MT ", NTH)  # configure: the sampling setup; a mid-loop fault acts on the third block
 
 
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, ``cleanup`` (end of the body) or ``setup``; ``raises``: exact exception type leaving
-    the ``with`` block; ``latched``: fault latch set; ``blocks``: blocks read when the body completes (``None`` when it
-    raises); ``errors``: error codes drained by the cleanup."""
+class Case(MatrixCase):
+    """``blocks``: blocks read when the body completes (``None`` when it raises)."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     blocks: int | None = BLOCKS
-    errors: tuple[int, ...] = ()
 
 
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
-
-
-def buggy_50v(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-    """A deliberately buggy kind asks for 50 V on the stressed gate (envelope 4.5 V): refused before writing."""
-    assert h.tx is not None
-    h.tx.driver.force_v(GATE, 50.0, icomp=1e-3)
-
-
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-3)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NDI+?")
-
-
-def bad_parse_data_nth(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_data
-    calls = {"n": 0}
-
-    def flaky(raw: str, fmt: int) -> object:
-        calls["n"] += 1
-        if calls["n"] == NTH:
-            raise FlexParseError("injected parser failure on sampling data", raw=raw)
-        return original(raw, fmt)
-
-    mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
+buggy_50v = forcing(GATE, 50.0, 1e-3)  # the stressed gate's envelope is 4.5 V
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "V", 50.0, 1e-3))
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
@@ -274,53 +180,21 @@ def test_sampling_matrix_is_complete() -> None:
     assert set(SAMPLING) == {(f, p) for f in FAULTS for p in POSITIONS}
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="sampling safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
-
-
 @pytest.mark.parametrize("position", POSITIONS)
 @pytest.mark.parametrize("fault", FAULTS)
 def test_smu_sampling_fault_matrix(fault: str, position: str, tmp_path: Path,
                                    monkeypatch: pytest.MonkeyPatch) -> None:
     case = SAMPLING[(fault, position)]
-    h = make_harness(tmp_path, SCENARIO, hook_type=SamplingHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
+    result, raised = run_case(h, case, lambda tx: KIND.acquire(tx, PLAN), monkeypatch, envelope=PLAN.envelope,
+                              intent="sampling safety run")
     assert_global_invariant(h, envelope=PLAN.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.raises is None or case.raises is CleanupUnverified:
-        assert result is not None and case.blocks is not None
+        assert_loop_counts(h, result, case.blocks, BLOCKS, "blocks")
         kind_result = result.kind_result
-        assert len(result.blocks) == case.blocks == kind_result["blocks_done"]
-        assert kind_result["blocks_planned"] == BLOCKS
-        assert kind_result["stopped_early"] is (case.blocks < BLOCKS) is kind_result["aborted"]
-        assert len(h.run.raw) == case.blocks
-        assert sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log) == case.blocks
+        assert kind_result["stopped_early"] is kind_result["aborted"]
         table = KIND.to_table(result, PLAN)
         if case.blocks < BLOCKS:  # automatic abort: the flagged block is the last one; its dummy samples dropped
             assert "automatic abort" in str(kind_result["abort_reason"])
@@ -330,17 +204,11 @@ def test_smu_sampling_fault_matrix(fault: str, position: str, tmp_path: Path,
         else:
             assert len(table) == 101 and (table["gate_I_status"] == "N").all()
     if isinstance(raised, AcquisitionError):
-        assert [e.code for e in raised.errors] == [ERRX_CODE]
-        triggered = sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log)
-        assert triggered == (0 if position == "configure" else 3)  # nothing triggered after the error
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
+        assert_setup_drain(h, raised, position)
 
 
 def test_clean_sampling_run_sends_exactly_the_flex_preview(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, SCENARIO, hook_type=SamplingHook)
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
     with h.transaction(envelope=PLAN.envelope) as tx:
         result = KIND.acquire(tx, PLAN)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -357,7 +225,7 @@ def test_a_tampered_stress_above_the_envelope_never_reaches_the_instrument(tmp_p
     sources = [dict(s) for s in program["synchronous"]]  # type: ignore[union-attr]
     sources[0] = {**sources[0], "source": {**sources[0]["source"], "bias": 5.9}}
     tampered = PLAN.model_copy(update={"program": {**program, "synchronous": sources}})
-    h = make_harness(tmp_path, SCENARIO, hook_type=SamplingHook)
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation), h.transaction(envelope=PLAN.envelope) as tx:
         KIND.acquire(tx, tampered)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -378,7 +246,7 @@ def test_a_tampered_continuation_block_is_checked_again(tmp_path: Path, monkeypa
                                                          for s in setup.sources)})
 
     monkeypatch.setattr(SamplingProgram, "setup", buggy_setup)
-    h = make_harness(tmp_path, SCENARIO, hook_type=SamplingHook)
+    h = make_harness(tmp_path, SCENARIO, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation), h.transaction(envelope=PLAN.envelope) as tx:
         KIND.acquire(tx, PLAN)
     assert_global_invariant(h, envelope=PLAN.envelope)

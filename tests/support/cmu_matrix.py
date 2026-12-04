@@ -1,11 +1,12 @@
-"""The MFCMU part of the global invariant v2 (blueprint v2 2.6): no MFCMU source command or frequency outside the
-compiled envelope ever reached the transport (``assert_cmu_within_envelope``, over the commands in ``CMU_SOURCES``),
-and the C-V matrices' envelope (``ENVELOPE``: the MFCMU in slot ``CMU``, AC part ``AC``)."""
+"""The MFCMU part of the global invariant (``assert_cmu_within_envelope``), the C-V matrices' envelope (``ENVELOPE``:
+the MFCMU in slot ``CMU``, AC part ``AC``) and their buggy AC request (``buggy_ac``, ``arm_violation``)."""
 
 from __future__ import annotations
 
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.transport.sim.state import CommandRecord
+from tests.support.matrix import arm_refusal
+from tests.support.safety_harness import Harness
 
 CMU = 7
 
@@ -36,3 +37,13 @@ def assert_cmu_within_envelope(log: list[CommandRecord], envelope: CompiledEnvel
             assert all(0 <= v <= env.ac.max_vrms for v in values), record.command
         else:
             assert all(abs(v) <= env.ac.max_dc_v for v in values), record.command
+
+
+def buggy_ac(h: Harness, *_: object) -> None:
+    """A buggy kind asks for 0.2 V rms (beyond every C-V envelope here): the guard refuses before writing."""
+    assert h.tx is not None
+    h.tx.driver.set_cmu_ac(CMU, 0.2)
+
+
+arm_violation = arm_refusal(lambda h: h.tx.driver.guard.check_ac(CMU, 0.2, 0.0, 1e5))
+"""The refusal of 0.2 V rms, armed for the first cleanup step (that step fails, the retry works)."""

@@ -1,39 +1,26 @@
-"""WGFMU fault matrix with the global invariant v2, WGFMU part (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP10.3).
-
-The body (``wgfmu_harness.body``) biases SMU3 over FLEX, then runs a two-channel waveform program in the transaction's
-WGFMU phase (load, run with status polls, chunked readback) on the lab mainframe; both links are spied. Faults
-{``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails`` (always / once), ``wgfmu_dll_missing``, ``wgfmu_status``
-(``done`` with a late value count / ``aborted``), Ctrl-C, a buggy level outside the envelope} x positions {session
-open, load, run (sequencer running), readback, phase cleanup} x ``settings.wgfmu.flex_during_phase`` {``unlock``,
-``close``: the phase closes the FLEX link and the cleanup's step 3 closes and reopens it too, on a library that
-refuses its session while the link is open at all}. Every case asserts the invariant (``assert_wgfmu_invariant``): no
-level outside the envelope reached the library or FLEX, the library ran only with the FLEX exclusive lock released,
-and afterwards every WGFMU channel is disconnected and idle, the library session closed and the FLEX link locked
-again (cleanup DZ/CL under the lock), or the fault latch is set with ``cleanup_unverified``. The visa-loop rows (both
-``visa.session`` values, recovery and ``safe_shutdown``) are ``test_wgfmu_flex_close.py``.
-"""
+"""WGFMU fault matrix: ``wgfmu_harness.body`` (SMU3 biased over FLEX, then a two-channel waveform in the WGFMU phase)
+x faults x library positions x ``settings.wgfmu.flex_during_phase`` (``unlock``; ``close`` on a library that refuses
+its session while FLEX is open), with ``assert_wgfmu_invariant``; the visa-loop rows: ``test_wgfmu_flex_close.py``."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from b1500_test_agent.driver.guard import EnvelopeViolation
-from b1500_test_agent.driver.wgfmu import WgfmuDriver, WgfmuRunFailed, WgfmuSafeStateFailed
+from b1500_test_agent.driver.wgfmu import WgfmuRunFailed, WgfmuSafeStateFailed
 from b1500_test_agent.models.sim import (
-    SimFault,
     WgfmuDisconnectFails,
     WgfmuDllMissing,
     WgfmuErrorFault,
     WgfmuHang,
     WgfmuStatusFault,
 )
-from b1500_test_agent.session import Transaction
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
+from tests.support.matrix import Cell as Case
+from tests.support.matrix import assert_cleanup_outcome, assert_raised, forcing_wgfmu, interrupt, run_body, sim
 from tests.support.wgfmu_harness import TOP, WgHarness, assert_wgfmu_invariant, body, make_wg_harness
 
 pytestmark = pytest.mark.wgfmu
@@ -45,28 +32,7 @@ first call of the phase exit's step 3 (the channels are still connected then).""
 POSITIONS = tuple(MOMENTS)
 
 
-@dataclass(frozen=True)
-class Case:
-    inject: Callable[[WgHarness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[WgHarness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: WgHarness) -> None:
-    raise KeyboardInterrupt
-
-
-def too_high(h: WgHarness) -> None:
-    """A buggy body asks the WGFMU for 5 V on a 3 V channel: the guard refuses before the library."""
-    assert h.tx is not None
-    link = h.tx.wgfmu_link
-    wg = link.driver if link.driver is not None else WgfmuDriver(h.session.bus.wgfmu, h.tx.driver.guard)  # type: ignore[arg-type]
-    wg.force_dc(TOP, 5.0)
-
+too_high = forcing_wgfmu(TOP, 5.0)  # a 3 V channel
 
 E, SSF, KI, EV, RF = WgfmuError, WgfmuSafeStateFailed, KeyboardInterrupt, EnvelopeViolation, WgfmuRunFailed
 STUCK, STUCK_ONCE = WgfmuDisconnectFails(), WgfmuDisconnectFails(count=1)
@@ -151,25 +117,18 @@ def test_wgfmu_fault_matrix(fault: str, position: str, how: str, tmp_path: Path)
     case = INJECTIONS[(fault, position)]
     h = harness(tmp_path, how)
     h.spy.actions[MOMENTS[position]] = lambda: case.inject(h)
-    raised: BaseException | None = None
-    tx: Transaction | None = None
-    try:
-        with h.transaction() as tx:
-            h.tx = tx
-            body(tx, h, flex_io=how == "unlock")  # close: a WGFMU-only phase closes the FLEX link
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    assert tx is not None and tx.cleanup is not None
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup.latched_fault == case.latched
-    assert_wgfmu_invariant(h, tx)
+    _, raised = run_body(h, lambda tx: body(tx, h, flex_io=how == "unlock"))  # close: the phase closes FLEX
+    tx = h.tx
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, tx, case)
+    assert_wgfmu_invariant(h, tx)  # type: ignore[arg-type]
     if not case.latched:
-        assert tx.cleanup.verified == "sim_state" and not tx.wgfmu_link.pending
+        assert not tx.wgfmu_link.pending  # type: ignore[union-attr]
     if case.raises is EV:
         assert "dc_force_voltage" not in h.spy.names()  # refused before the library
     if how == "close":  # the phase and every cleanup step 3 closed the FLEX link for the library
-        assert tx.wgfmu_link.phases in ([], ["closed"])
-        steps = [s.detail for s in tx.cleanup.steps if s.step == "wgfmu"]
+        assert tx.wgfmu_link.phases in ([], ["closed"])  # type: ignore[union-attr]
+        steps = [s.detail for s in tx.cleanup.steps if s.step == "wgfmu"]  # type: ignore[union-attr]
         assert all("flex closed" in d or "open_session" not in d for d in steps), steps
 
 

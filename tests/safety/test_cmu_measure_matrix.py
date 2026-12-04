@@ -1,25 +1,10 @@
-"""``cmu_measure`` rows of the safety matrix with the global invariant v2 (blueprint v2 2.6, 4.3, 8.1 ``safety/``;
-WP8.3; the C-V variants of WP8.4).
-
-The body is the real ``cmu_measure`` kind (``CmuMeasureKind.acquire``) running committed recipes compiled by the real
-planner: ``cmu.spot`` (MM 17, two frequencies, three samples each; ``capacitor_100p``), ``moscap.cv`` (MM 18;
-``moscap_basic``), ``mosfet.cgd_cv`` (MM 18 with the source SMU at 0 V; ``nmos_cv``), ``moscap.cv_ac_level`` (MM 23)
-and ``moscap.pulsed_cv`` (MM 20; ``moscap_basic``), ``moscap.cf`` (MM 22) and ``moscap.ct`` (MM 26 with time stamps;
-``moscap_dit``, through its SCUU since WP8.5: ``SSP 7,4``, the rest state restored by the cleanup) and
-``fecap.cv_butterfly`` (MM 18 double; ``fecap_basic``), each inside ONE transaction on the noiseless scenario.
-Positions: ``configure`` = right before the first measurement mode is set (``MM``),
-``during_read`` = at the first data read, ``during_cleanup`` = after the body. Faults: ``cmu_overload`` (excess
-current: error 320, the MFCMU output switched off), a hang of ``XE``, ``disconnect``, an ``ERRX?`` entry, ``ignore_dz``
-on the MFCMU, ``cleanup_failure``, ``garbage_data``, KeyboardInterrupt and an ``EnvelopeViolation`` (a buggy kind
-asking for 0.2 V rms or a DC bias beyond the sweep). Global invariant v2: after any exit every channel is at 0 V and
-``CL``, the MFCMU at DC 0 V and AC 0 V rms, or the fault latch is set with ``cleanup_unverified``; no MFCMU source or
-frequency and no SMU level outside the compiled envelope ever reached the transport.
-"""
+"""``cmu_measure`` rows of the safety matrix: the real kind runs each C-V recipe of ``CASES`` on its noiseless
+scenario; after any exit every channel is at 0 V and off, the MFCMU at DC 0 V and AC 0 V rms, or the latch is set
+with ``cleanup_unverified``; no MFCMU source or frequency, no SMU level outside the envelope reached the transport."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -47,17 +32,26 @@ from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
-from tests.support.cmu_matrix import assert_cmu_within_envelope
+from tests.support.cmu_matrix import CMU, arm_violation, assert_cmu_within_envelope
+from tests.support.cmu_matrix import buggy_ac as buggy_source
+from tests.support.matrix import (
+    Case,
+    Inject,
+    arm_interrupt,
+    assert_cleanup_outcome,
+    assert_raised,
+    counting_hook,
+    interrupt,
+    run_case,
+)
 from tests.support.plans import T0
-from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness, assert_cleanup_order, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.cmu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = CmuMeasureKind()
-CMU = 7
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 CASES: dict[str, tuple[str, str, str, str] | tuple[str, str, str, str, dict[str, object]]] = {
     "spot": ("cmu.spot", "capacitor_100p", "capacitor-cmu", "capacitor-100p"),
@@ -68,7 +62,7 @@ CASES: dict[str, tuple[str, str, str, str] | tuple[str, str, str, str, dict[str,
     "cf": ("moscap.cf", "moscap_dit", "moscap-scuu", "moscap-generic"),
     "ct": ("moscap.ct", "moscap_dit", "moscap-scuu", "moscap-generic", {"points": 51}),
     "multi": ("moscap.cv_multi_freq", "moscap_dit", "moscap-scuu", "moscap-generic",
-              {"points": 11, "freqs_hz": [1e5, 1e6]}),  # WP8.5: MM 18 per frequency through the SCUU
+              {"points": 11, "freqs_hz": [1e5, 1e6]}),  # MM 18 per frequency through the SCUU
     "butterfly": ("fecap.cv_butterfly", "fecap_basic", "fecap-cmu", "fecap-generic", {"points": 41}),
 }
 """Case -> (recipe, scenario, pin map, DUT profile[, parameters]): fewer points where the default is long."""
@@ -89,64 +83,18 @@ def plan_of(name: str) -> PlanRecord:
 
 
 PLANS = {name: plan_of(name) for name in CASES}
-
-
-class MeasureHook(HookTransport):
-    """``configure`` fires right before the first ``MM`` write (measurement mode), ``during_read`` at the first data
-    read (``HookTransport``)."""
-
-    def write(self, cmd: str) -> None:
-        if cmd.startswith("MM "):
-            self.fire("configure")
-        super().write(cmd)
-
-
+HOOK = counting_hook("MM ")  # configure: right before the first measurement mode; during_read: the first read
 SCUU = [s for s in load_config(Paths.from_env({}, repo_root=REPO_ROOT)).station.switches if s.id == "SCUU1"]
 """The station example's SCUU1, declared to the session of the cases landed through it (guard, cleanup step 5)."""
 
 
 def harness(tmp_path: Path, name: str) -> Harness:
-    def hook(sim: SimTransport) -> HookTransport:
-        return MeasureHook(sim)
-
     switches = SCUU if CASES[name][2] == "moscap-scuu" else []
-    return make_harness(tmp_path, noiseless(load_scenario(CASES[name][1])), hook_type=hook, switches=switches)
+    return make_harness(tmp_path, noiseless(load_scenario(CASES[name][1])), hook_type=HOOK, switches=switches)
 
 
-@dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment or ``cleanup``; ``raises``: exception leaving the ``with`` block (a tuple when it
-    depends on the plan); ``latched``: fault latch set."""
-
-    moment: str
-    inject: Callable[[Harness], None]
-    raises: tuple[type[BaseException] | None, ...] = (None,)
-    latched: bool = False
-
-
-def sim(make: Callable[[], SimFault]) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(make())
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def arm_interrupt(h: Harness) -> None:
-    h.hook.raise_next = KeyboardInterrupt()
-
-
-def buggy_source(h: Harness) -> None:
-    """A buggy kind asks for 0.2 V rms (envelope 0.03 V rms): the guard refuses before writing."""
-    assert h.tx is not None
-    h.tx.driver.set_cmu_ac(CMU, 0.2)
-
-
-def arm_violation(h: Harness) -> None:
-    try:
-        h.tx.driver.guard.check_ac(CMU, 0.2, 0.0, 1e5)  # type: ignore[union-attr]
-    except EnvelopeViolation as exc:
-        h.hook.raise_next = exc
+def sim(make: Callable[[], SimFault]) -> Inject:
+    return lambda h, *_: h.sim.inject(make())
 
 
 C, R, X = "configure", "during_read", "cleanup"
@@ -197,7 +145,7 @@ INJECTIONS: dict[tuple[str, str], Case] = {
 
 
 def assert_measure_invariant(h: Harness, plan: PlanRecord) -> None:
-    """The global invariant v2 for one capacitance transaction (module docstring)."""
+    """The global invariant for one capacitance transaction (module docstring)."""
     log = h.log
     assert_cmu_within_envelope(log, plan.envelope)
     for record in log:
@@ -229,26 +177,11 @@ def test_cmu_measure_fault_matrix(fault: str, position: str, name: str, tmp_path
     case = INJECTIONS[(fault, position)]
     plan = PLANS[name]
     h = harness(tmp_path, name)
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h))
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent=f"safety {plan.recipe_id}") as tx:
-            h.tx = tx
-            KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-
+    _, raised = run_case(h, case, lambda tx: KIND.acquire(tx, plan), envelope=plan.envelope,
+                         intent=f"safety {plan.recipe_id}")
     assert_measure_invariant(h, plan)
-    assert (None if raised is None else type(raised)) in case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

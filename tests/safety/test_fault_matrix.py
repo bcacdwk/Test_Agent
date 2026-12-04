@@ -1,30 +1,15 @@
-"""Fault matrix with the global invariant (blueprint 3, 8.1 ``safety/``).
-
-Faults {compliance_at, errx, timeout, garbage_data, interlock_open, disconnect, oscillation, ignore_dz,
-cleanup_failure, bus_locked, KeyboardInterrupt, parser exception, EnvelopeViolation} x positions {configure, after
-XE, during read, during cleanup}. The position is where the fault takes effect; ``INJECTIONS`` says when it is
-injected (an instrument-side fault that acts on the measurement is injected during configure, before ``XE``
-computes the data) and with which parameters. ``bus_locked`` (v2 4.3) inside a transaction must change nothing (the
-transaction already holds the bus); its refusal of the next transaction, a snapshot, a shutdown and a recovery is in
-``test_bus_locked.py``. Simulator faults use ``SimTransport.inject``; host-side faults are raised by the hook
-or monkeypatched into the driver. A few combinations cannot act any more (data faults injected for the cleanup
-phase); they still run, because the invariant must hold for every case.
-
-Every case asserts the global invariant (``helpers.assert_global_invariant``) plus the expected exception, the
-expected fault-latch outcome and the error-queue capture.
-"""
+"""The staircase fault matrix: every fault x {configure, after XE, during read, during cleanup} on the test-local
+body (``safety_harness.acquire``); ``bus_locked`` inside a transaction changes nothing (its refusals of the next
+transaction, a snapshot, a shutdown and a recovery: ``test_bus_locked.py``)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
 from b1500_test_agent.models.sim import (
     BusLockedFault,
     CleanupFailure,
@@ -35,100 +20,38 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from tests.support.safety_harness import (
-    ENVELOPE,
-    GATE,
-    POSITIONS,
-    Harness,
-    acquire,
-    assert_global_invariant,
-    make_harness,
+from tests.support.matrix import (
+    ERRX_CODE,
+    Case,
+    arm,
+    assert_cleanup_outcome,
+    assert_raised,
+    bad_parse_data,
+    bad_parse_errx_once,
+    forcing,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
 )
+from tests.support.safety_harness import ENVELOPE, GATE, POSITIONS, acquire, assert_global_invariant, make_harness
 
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "bus_locked", "keyboard_interrupt", "parser_exception",
           "envelope_violation")
-ERRX_CODE = 305
 
+buggy_50v = forcing(GATE, 50.0, 1e-6)  # the gate's envelope is 2 V
+violation = refusal(lambda: OutputGuard(ENVELOPE).check(GATE, "V", 50.0, 1e-6))
+interrupt = KeyboardInterrupt  # the rows' Ctrl-C, built by raise_now / arm
 
-@dataclass(frozen=True)
-class Case:
-    """``moment``: when the injection runs (hook moment or ``cleanup`` = end of the body); ``inject``: what it does;
-    ``raises``: exact exception type leaving the ``with`` block (``None`` = none); ``latched``: fault latch set."""
-
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[Harness], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make(h)
-
-    return action
-
-
-def arm(make: Callable[[Harness], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    """Raise once on the next transport call (the first cleanup step)."""
-
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make(h)
-
-    return action
-
-
-def buggy_50v(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-    """A deliberately buggy kind asks for 50 V on the gate (envelope 2 V): the guard must refuse before writing."""
-    assert h.tx is not None
-    h.tx.driver.force_v(GATE, 50.0, icomp=1e-6)
-
-
-def violation(_h: Harness) -> BaseException:
-    try:
-        OutputGuard(ENVELOPE).check(GATE, "V", 50.0, 1e-6)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 V")
-
-
-def parse_error(_h: Harness) -> BaseException:
-    return FlexParseError("injected parser failure", raw="NAI+?")
-
-
-def bad_parse_data(h: Harness, mp: pytest.MonkeyPatch) -> None:
-    def broken(raw: str, fmt: int) -> list[object]:
-        raise FlexParseError("injected parser failure on measurement data", raw=raw)
-
-    mp.setattr(driver_module, "parse_data", broken)
-
-
-def bad_parse_errx_once(h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
-
-def interrupt(_h: Harness) -> BaseException:
-    return KeyboardInterrupt()
-
-
+# The position is where the fault takes effect, the moment when it is injected: a fault acting on the measurement
+# data is injected at configure, before XE computes them. Data faults injected for the cleanup act on nothing; they
+# still run, because the invariant holds for every case.
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
 INJECTIONS: dict[tuple[str, str], Case] = {
@@ -209,36 +132,13 @@ def test_matrix_is_complete() -> None:
 def test_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = INJECTIONS[(fault, position)]
     h = make_harness(tmp_path)
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    raised: BaseException | None = None
-    try:
-        with h.transaction() as tx:
-            h.tx = tx
-            acquire(tx, h.hook)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-
+    _, raised = run_case(h, case, lambda tx: acquire(tx, h.hook), monkeypatch)
     assert_global_invariant(h)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if fault == "errx":
-        assert [e.code for e in tx.cleanup.errors] == [ERRX_CODE]
+        assert [e.code for e in h.tx.cleanup.errors] == [ERRX_CODE]  # type: ignore[union-attr]
         assert any(e.ev == "instrument_error" and e.data and e.data["code"] == ERRX_CODE for e in h.events())
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
 
 
 def test_retry_path_is_audited_with_device_clear(tmp_path: Path) -> None:
@@ -250,7 +150,7 @@ def test_retry_path_is_audited_with_device_clear(tmp_path: Path) -> None:
         h.sim.inject(CleanupFailure(count=1))
     assert_global_invariant(h)
     steps = [(s.attempt, s.step, s.ok) for s in tx.cleanup.steps]  # type: ignore[union-attr]
-    assert steps[:2] == [(1, "spgu_stop", True), (1, "zero", False)]  # SPST? 0: no SPP (v2 cleanup step 2)
+    assert steps[:2] == [(1, "spgu_stop", True), (1, "zero", False)]  # SPST? 0: no SPP (cleanup step 2)
     assert (2, "device_clear", True) in steps
     assert steps[-1] == (2, "verify", True)
     assert any(r.mnemonic == "<device_clear>" for r in h.log)

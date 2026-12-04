@@ -1,27 +1,9 @@
-"""Kind ``wgfmu_waveform`` rows of the fault matrix with the global invariant v2 on both buses (blueprint v2 2.6, 4.3,
-8.1 ``safety/``; WP10.4).
-
-The body is the real kind (``WgfmuWaveformKind.acquire``) running plans the real planner compiled from the committed
-recipes, inside ONE transaction on the noiseless ``nmos_wgfmu`` scenario with both links spied
-(``wgfmu_harness``): ``wgfmu.pulsed_iv`` with an SMU body bias on SMU5 (FLEX ``CN``/``DV`` inside the WGFMU phase after
-its ``WGFMU_initialize``, held through the run: WG Ex. 10), ``wgfmu.dc_spot`` (DC mode: RSU connect, DC levels, DC
-readings; no sequencer) and
-``wgfmu.lfn`` (builder ``dc_sample``, WP10.5: constant bias on both channels, one long event, both channels read back).
-
-Faults {``wgfmu_error``, ``wgfmu_hang``, ``wgfmu_disconnect_fails``, ``wgfmu_dll_missing``, Ctrl-C, a buggy WGFMU level
-outside the envelope, FLEX ``errx`` and ``timeout`` on the SMU bias} x positions {bias (the SMU level write), open
-(entering the phase), load, run (sequencer started / first DC level), readback (sequencer read / first DC reading),
-cleanup (the phase exit's first safe-state call)}. Every case asserts the invariant: no level outside the plan's
-envelope reached the library or FLEX, the library ran only with the FLEX exclusive lock released, and afterwards every
-SMU is at 0 V and off, every WGFMU channel disconnected and idle, the library session closed and the FLEX link locked
-again, or the fault latch is set with ``cleanup_unverified``. The cleanup ran in order; lock and in-flight marker are
-gone. Tampered plans (a level above the envelope) are refused before the first library call.
-"""
+"""Kind ``wgfmu_waveform`` rows of the fault matrix, invariant on both buses: the real kind runs ``wgfmu.pulsed_iv``
+(an SMU body bias on SMU5 inside the WGFMU phase), ``wgfmu.dc_spot`` (DC mode, no sequencer) and ``wgfmu.lfn``
+(``dc_sample``) on ``nmos_wgfmu``; tampered levels are refused before the first library call."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -31,12 +13,11 @@ from b1500_test_agent.catalog.kinds.wgfmu_waveform import WaveformAcquisition, W
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.driver.guard import EnvelopeViolation
-from b1500_test_agent.driver.wgfmu import WgfmuDriver, WgfmuSafeStateFailed
-from b1500_test_agent.models.plan import CompiledEnvelope, PlanRecord, PlanRequest
+from b1500_test_agent.driver.wgfmu import WgfmuSafeStateFailed
+from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.policy import DutProfile, DutTerminal, TerminalPulse
 from b1500_test_agent.models.sim import (
     ErrxFault,
-    SimFault,
     TimeoutFault,
     WgfmuDisconnectFails,
     WgfmuDllMissing,
@@ -44,22 +25,24 @@ from b1500_test_agent.models.sim import (
     WgfmuHang,
 )
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
-from b1500_test_agent.session import Transaction
-from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportTimeout
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
+from tests.support.matrix import Cell as Case
+from tests.support.matrix import (
+    assert_cleanup_outcome,
+    assert_plan_wgfmu_invariant,
+    assert_raised,
+    before_write,
+    forcing_wgfmu,
+    interrupt,
+    run_kind,
+    sim,
+)
 from tests.support.plans import T0, bundle, engine, lab_station, pin_map_exact
 from tests.support.repo import REPO_ROOT
-from tests.support.safety_harness import assert_cleanup_order, assert_within_envelope
 from tests.support.scenarios import load_scenario, noiseless
-from tests.support.wgfmu_harness import (
-    WgHarness,
-    assert_lock_windows,
-    library_levels,
-    make_wg_harness,
-    relocked_after_library,
-)
+from tests.support.wgfmu_harness import WgHarness, make_wg_harness
 
 pytestmark = pytest.mark.wgfmu
 
@@ -103,27 +86,7 @@ MOMENTS = {
 POSITIONS = ("bias", "open", "load", "run", "readback", "cleanup")
 
 
-@dataclass(frozen=True)
-class Case:
-    inject: Callable[[WgHarness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[WgHarness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: WgHarness) -> None:
-    raise KeyboardInterrupt
-
-
-def too_high(h: WgHarness) -> None:
-    """A buggy body asks the WGFMU for 5 V on a channel whose envelope is lower: refused before the library."""
-    assert h.tx is not None
-    link = h.tx.wgfmu_link
-    wg = link.driver if link.driver is not None else WgfmuDriver(h.session.bus.wgfmu, h.tx.driver.guard)  # type: ignore[arg-type]
-    wg.force_dc(GATE, 5.0)
+too_high = forcing_wgfmu(GATE, 5.0)  # a channel whose envelope is lower
 
 
 E, SSF, KI, EV, TO = WgfmuError, WgfmuSafeStateFailed, KeyboardInterrupt, EnvelopeViolation, TransportTimeout
@@ -177,43 +140,8 @@ CASES = [(plan, fault, position) for plan in PLANS for fault in (*LIBRARY, *FLEX
          if case_for(plan, fault, position) is not None]
 
 
-def assert_waveform_invariant(h: WgHarness, tx: Transaction, envelope: CompiledEnvelope) -> None:
-    """Global invariant v2 for the plan's envelope (module docstring)."""
-    limit = max(e.max_abs_v for e in envelope.channels.values() if e.function == "wgfmu")
-    assert all(abs(v) <= limit for v in library_levels(h.spy)), "a WGFMU level outside the envelope reached the library"
-    assert {args[0] for name, args in h.spy.calls if name == "connect"} <= set(envelope.waveform)
-    flex = CompiledEnvelope(channels={ch: e for ch, e in envelope.channels.items() if e.function != "wgfmu"})
-    assert_within_envelope(h.sim.instrument.command_log, flex)
-    events = h.events()
-    assert_lock_windows(events)
-    assert_cleanup_order(events)
-    latched = h.session.fault_latch.get() is not None
-    assert tx.cleanup is not None and latched == tx.cleanup.latched_fault
-    if latched:
-        assert any(e.ev == "cleanup_unverified" for e in events)
-    else:
-        instrument = h.sim.instrument
-        instrument.assert_safe()  # SMUs at 0 V and off; no WGFMU channel connected or running; no library session
-        assert all(not s.connected and not s.running for s in instrument.state.wgfmu.values())
-        assert h.library.session is None and relocked_after_library(events)
-    assert h.session.lock.holder() is None and not marker_files(h.state_dir)
-
-
 def harness(tmp_path: Path) -> WgHarness:
     return make_wg_harness(tmp_path, noiseless(load_scenario("nmos_wgfmu")))
-
-
-def run_body(h: WgHarness, plan: PlanRecord) -> tuple[Transaction | None, BaseException | None, Any]:
-    raised: BaseException | None = None
-    tx: Transaction | None = None
-    raw = None
-    try:
-        with h.transaction(envelope=plan.envelope) as tx:
-            h.tx = tx
-            raw = KIND.acquire(tx, plan)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return tx, raised, raw
 
 
 def test_matrix_is_complete() -> None:
@@ -227,24 +155,13 @@ def test_wgfmu_waveform_fault_matrix(plan: str, fault: str, position: str, tmp_p
     assert case is not None
     h = harness(tmp_path)
     if position == "bias":
-        original = h.hook.write
-
-        def write(cmd: str) -> None:
-            if cmd.startswith("DV 5,"):
-                case.inject(h)
-            original(cmd)
-
-        h.hook.write = write  # type: ignore[method-assign]
+        before_write(h, "DV 5,", lambda: case.inject(h))
     else:
         h.spy.actions[MOMENTS[plan][position]] = lambda: case.inject(h)
-    tx, raised, _ = run_body(h, PLANS[plan])
-    assert tx is not None and tx.cleanup is not None
-    if case.raises is None:
-        assert raised is None, raised
-    else:
-        assert raised is not None and isinstance(raised, case.raises), f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup.latched_fault == case.latched
-    assert_waveform_invariant(h, tx, PLANS[plan].envelope)
+    tx, raised, _ = run_kind(h, PLANS[plan], KIND)
+    assert_raised(h, raised, case.raises, exact=False)
+    assert_cleanup_outcome(h, tx, case)
+    assert_plan_wgfmu_invariant(h, tx, PLANS[plan].envelope)
     if position == "bias":  # the bias follows the phase's initialize; a FLEX failure there loads no waveform
         assert h.spy.names()[:2] == ["open_session", "initialize"] and "create_pattern" not in h.spy.names()
     if case.raises is EV and position != "cleanup":
@@ -254,9 +171,9 @@ def test_wgfmu_waveform_fault_matrix(plan: str, fault: str, position: str, tmp_p
 @pytest.mark.parametrize("plan", sorted(PLANS))
 def test_a_clean_run_leaves_both_buses_safe(plan: str, tmp_path: Path) -> None:
     h = harness(tmp_path)
-    tx, raised, raw = run_body(h, PLANS[plan])
+    tx, raised, raw = run_kind(h, PLANS[plan], KIND)
     assert raised is None and tx is not None and isinstance(raw, WaveformAcquisition)
-    assert_waveform_invariant(h, tx, PLANS[plan].envelope)
+    assert_plan_wgfmu_invariant(h, tx, PLANS[plan].envelope)
     assert tx.cleanup is not None and tx.cleanup.verified == "sim_state"
     assert tx.wgfmu_phases == (["unlocked (flex_io)"] if plan == "pulsed" else ["unlocked"])
     log = [r.command for r in h.sim.instrument.command_log if r.outcome == "ok"]
@@ -287,18 +204,18 @@ def test_a_tampered_program_is_refused_before_any_library_call(path: tuple[Any, 
     target[path[-1]] = value
     tampered = PlanRecord.model_validate(data)
     h = harness(tmp_path)
-    tx, raised, _ = run_body(h, tampered)
+    tx, raised, _ = run_kind(h, tampered, KIND)
     assert isinstance(raised, EnvelopeViolation) and raised.reason == "level_exceeds_envelope"
     assert not {"create_pattern", "add_vectors", "connect", "execute"} & set(h.spy.names())
     assert tx is not None
-    assert_waveform_invariant(h, tx, PULSED.envelope)
+    assert_plan_wgfmu_invariant(h, tx, PULSED.envelope)
 
 
 def test_a_tampered_dc_level_is_refused_before_any_library_call(tmp_path: Path) -> None:
     data = DC.model_dump(mode="json")
     data["program"][SOURCE_PLAN_KEY]["waveform"]["dc"]["201"][1] = 0.6
     h = harness(tmp_path)
-    tx, raised, _ = run_body(h, PlanRecord.model_validate(data))
+    tx, raised, _ = run_kind(h, PlanRecord.model_validate(data), KIND)
     assert isinstance(raised, EnvelopeViolation) and "dc_force_voltage" not in h.spy.names()
     assert tx is not None
-    assert_waveform_invariant(h, tx, DC.envelope)
+    assert_plan_wgfmu_invariant(h, tx, DC.envelope)

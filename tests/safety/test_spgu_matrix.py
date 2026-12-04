@@ -1,20 +1,9 @@
-"""SPGU fault matrix with the global invariant v2 (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP9.1).
-
-A test-local SPGU body runs inside a transaction on the lab mainframe (a FeFET gate on SPGU 101): ``CN``, guarded PG
-setup (hook ``configure``), ``SPUPD``, ``SRP`` (hook ``after_start``), then ``SPST?`` polling with host waits (hook
-``during_wait`` at the first wait) until the count ends. Faults {``spgu_no_stop`` (never / after one ignored
-``SPP``), ``spgu_load_mismatch``, ``disconnect``, ``cleanup_failure``, ``timeout`` on ``SPST?``, Ctrl-C, a buggy load
-change outside the envelope} x positions {configure, after start, during the wait, during cleanup (the body leaves a
-long output running)}. Every case asserts the invariant: no SPGU output beyond the envelope ever started (open-load
-level, delivered level), the cleanup ran its steps in order with ``spgu_stop``, the lock and marker are gone, and
-either the simulator is safe (SPGU stopped, every output off at 0 V) or the fault latch is set with
-``cleanup_unverified``.
-"""
+"""SPGU fault matrix on a test-local body (a FeFET gate on SPGU 101: ``CN``, guarded PG setup, ``SRP``, ``SPST?``
+polls with host waits): no SPGU output beyond the envelope ever started, ``spgu_stop`` ran in every cleanup attempt,
+and the SPGU ends stopped with every output off at 0 V, or the latch is set with ``cleanup_unverified``."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -22,21 +11,15 @@ import pytest
 from b1500_test_agent.driver.errors import SpguStillActive
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope
-from b1500_test_agent.models.sim import (
-    CleanupFailure,
-    Disconnect,
-    SimFault,
-    SpguLoadMismatch,
-    SpguNoStop,
-    TimeoutFault,
-)
+from b1500_test_agent.models.sim import CleanupFailure, Disconnect, SpguLoadMismatch, SpguNoStop, TimeoutFault
 from b1500_test_agent.models.sources import pulse_envelope
 from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSource
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
+from tests.support.matrix import Case, assert_cleanup_outcome, assert_raised, interrupt, run_case, sim, smaller_load
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
-from tests.support.spgu import configure_with_load, fefet_on_spgu
+from tests.support.spgu import fefet_on_spgu
 
 pytestmark = pytest.mark.spgu
 
@@ -88,30 +71,6 @@ def body(tx: Transaction, h: Harness, *, leave_running: bool = False) -> None:
         return
     driver.wait_pulses_stopped(timeout_s=0.1, poll_s=0.01, check=tx.check_abort)
     tx.mark("pulses done")
-
-
-@dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, or ``cleanup`` (inject after a body that leaves a 10 s output running)."""
-
-    moment: str
-    inject: Callable[[Harness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def smaller_load(h: Harness) -> None:
-    """A buggy body lowers SER to 50 Ohm: the open-load level doubles beyond the envelope."""
-    assert h.tx is not None
-    configure_with_load(h.tx.driver, PGU, 50.0)
 
 
 POSITIONS = ("configure", "after_start", "during_wait", "during_cleanup")
@@ -170,7 +129,7 @@ def test_matrix_is_complete() -> None:
 
 
 def assert_spgu_invariant(h: Harness, tx: Transaction) -> None:
-    """Global invariant v2, SPGU part (module docstring)."""
+    """The global invariant, SPGU part (module docstring)."""
     instrument = h.sim.instrument
     limit = ENVELOPE.channels[PGU].pulse.max_abs_v_dut  # type: ignore[union-attr]
     for run in instrument.spgu_runs:
@@ -199,24 +158,11 @@ def assert_spgu_invariant(h: Harness, tx: Transaction) -> None:
 def test_spgu_fault_matrix(fault: str, position: str, tmp_path: Path) -> None:
     case = INJECTIONS[(fault, position)]
     h = spgu_harness(tmp_path)
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h))
-    raised: BaseException | None = None
-    tx: Transaction | None = None
-    try:
-        with h.transaction(envelope=ENVELOPE, intent="safety spgu") as tx:
-            h.tx = tx
-            body(tx, h, leave_running=case.moment == X)
-            if case.moment == X:
-                case.inject(h)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    assert tx is not None and tx.cleanup is not None
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup.latched_fault == case.latched
-    assert_spgu_invariant(h, tx)
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
+    _, raised = run_case(h, case, lambda tx: body(tx, h, leave_running=case.moment == X), envelope=ENVELOPE,
+                         intent="safety spgu")
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
+    assert_spgu_invariant(h, h.tx)
 
 
 def test_a_clean_run_sends_the_preview_then_stops_nothing() -> None:

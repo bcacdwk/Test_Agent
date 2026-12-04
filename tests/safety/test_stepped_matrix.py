@@ -1,17 +1,6 @@
-"""Stepped-sweep rows of the fault matrix with the global invariant (blueprint 3, 8.1 ``safety/``).
-
-The body is the real ``smu_stepped`` kind (``SmuSteppedKind.acquire``) running the committed ``mosfet.idvd``
-recipe, compiled by the real planner (drain 0..1 V in 11 points for each of the gate steps 0.5, 0.7, 0.9, 1.1 V),
-inside ONE transaction on the noiseless ``nmos_basic`` simulator. Every fault of the staircase matrix is injected at
-every position; for the loop the positions are: ``configure`` = right before the sweep setup (``WV``) is written,
-``after_xe`` = right after the second ``XE`` (mid-loop), ``during_read`` = at the start of the second data read,
-``during_cleanup`` = after the body. Instrument-side faults injected mid-loop act on the following sweep.
-
-Every case asserts the global invariant against the plan's own envelope, the expected exception and fault-latch
-outcome, how many sweeps were read, and the abort-on-compliance behaviour of the host loop (a flagged sweep stops
-the loop; ``kind_result`` says so). Separate tests drive a tampered program that asks for 50 V and check that it
-never reaches the simulator.
-"""
+"""Stepped-sweep rows of the fault matrix: the real ``smu_stepped`` kind runs ``mosfet.idvd`` (four gate steps, 11
+drain points each) in one transaction on ``nmos_basic``; a flagged sweep stops the loop. Tampered programs asking
+for 50 V never reach the simulator."""
 
 from __future__ import annotations
 
@@ -23,19 +12,9 @@ from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import PlanRecord
 from b1500_test_agent.session import CleanupUnverified
+from tests.support.matrix import assert_cleanup_outcome, assert_loop_counts, assert_raised, assert_setup_drain
 from tests.support.safety_harness import assert_global_invariant, make_harness
-from tests.support.stepped_matrix import (
-    ERRX_CODE,
-    FAULTS,
-    GATE,
-    KIND,
-    PLAN,
-    POSITIONS,
-    STEPPED,
-    STEPS,
-    SteppedHook,
-    run_case,
-)
+from tests.support.stepped_matrix import FAULTS, GATE, HOOK, KIND, PLAN, POSITIONS, STEPPED, STEPS, run_stepped
 
 pytestmark = pytest.mark.smu
 
@@ -48,44 +27,22 @@ def test_stepped_matrix_is_complete() -> None:
 @pytest.mark.parametrize("fault", FAULTS)
 def test_stepped_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = STEPPED[(fault, position)]
-    h = make_harness(tmp_path, hook_type=SteppedHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, hook_type=HOOK)
+    result, raised = run_stepped(h, case, PLAN, monkeypatch)
     assert_global_invariant(h, envelope=PLAN.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.raises is None or case.raises is CleanupUnverified:
-        assert result is not None and case.blocks is not None
-        assert len(result.blocks) == case.blocks == result.kind_result["steps_done"]
-        assert result.kind_result["steps_planned"] == STEPS
-        assert result.kind_result["stopped_early"] is (case.blocks < STEPS)
-        assert len(h.run.raw) == case.blocks
-        assert sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log) == case.blocks
+        assert_loop_counts(h, result, case.blocks, STEPS, "steps")
         if case.blocks < STEPS:  # abort on compliance/oscillation: the flagged sweep is the last one
             assert "were not run" in str(result.kind_result["stop_reason"])
-            table = KIND.to_table(result, PLAN)
-            assert len(table) == case.blocks * 11
+            assert len(KIND.to_table(result, PLAN)) == case.blocks * 11
     if isinstance(raised, AcquisitionError):
-        assert [e.code for e in raised.errors] == [ERRX_CODE]
-        triggered = sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log)
-        assert triggered == (0 if position == "configure" else 3)  # nothing triggered after the error
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
+        assert_setup_drain(h, raised, position)
 
 
 def test_clean_stepped_run_sends_exactly_the_flex_preview(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SteppedHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with h.transaction(envelope=PLAN.envelope) as tx:
         result = KIND.acquire(tx, PLAN)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -108,7 +65,7 @@ def tampered(**program: object) -> PlanRecord:
 
 
 def test_tampered_step_value_of_50_v_never_reaches_the_simulator(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SteppedHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     plan = tampered(step_values=[0.5, 50.0, 0.9])
     with pytest.raises(EnvelopeViolation) as caught, h.transaction(envelope=plan.envelope) as tx:
         KIND.acquire(tx, plan)
@@ -121,7 +78,7 @@ def test_tampered_step_value_of_50_v_never_reaches_the_simulator(tmp_path: Path)
 
 
 def test_tampered_sweep_of_50_v_is_refused_before_the_setup(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SteppedHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     staircase = dict(PLAN.program["staircase"])  # type: ignore[arg-type]
     staircase["sweep"] = {**staircase["sweep"], "stop": 50.0}  # type: ignore[dict-item]
     plan = tampered(staircase=staircase)

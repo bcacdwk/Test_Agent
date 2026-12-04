@@ -1,36 +1,10 @@
-"""Harness of the global safety matrix (WP11.3; blueprint v2 2.6 global invariant v2, 4.3 faults, 8.1 ``safety/``).
+"""Harness of the global safety matrix (``tests/safety/test_global_matrix.py``): every registered kind x every fault
+x every position, each row on the real kind inside one transaction with both links spied.
 
-One **body** per family path of every registered kind: the committed recipe's plan, compiled by the real planner
-against the committed config (the station profile with the selector wiring recorded at bring-up L7,
-``selector_wiring.recorded_station``), runs through the real kind (``kind.acquire``) inside ONE transaction on the
-noiseless committed scenario (``timing: instant``). The session declares every switch of that station (selectors,
-RSUs, SCUU, ASUs), so cleanup steps 5 and 8 run in every case, and its bus carries both links with spies:
-
-- ``FlexHook`` sits under the FLEX audit layer, ``LibrarySpy`` under the WGFMU audit layer; both report every bus action
-  to one ``Tracker`` (``before``/``after``), which fires the **positions** of the run once each:
-
-  ========== ==========================================================================================================
-  configure  the body's first bus action is next (FLEX write/query or library call)
-  route      right after the first route reached its link (``ERSSP``/``SSP``/``SAP`` write, RSU ``connect``)
-  pulse_on   right after the first pulse or AC output started (``SRP``; ``ACV`` above 0 V rms; an ``XE`` in a pulsed
-             measurement mode ``MM`` 3, 4, 5, 19, 20, 27, 28; the WGFMU sequencer's ``execute``)
-  execute    the first measurement trigger is next (``XE``, ``SRP``, ``*TST?``/``*CAL?``, ``CORR?``, ``ADJ? ch,1``;
-             library ``execute``, ``dc_force_voltage``, ``self_test``, ``self_calibration``)
-  readback   the first data read is next (FLEX ``read``; library ``measure_value_size``, ``measure_values``,
-             ``dc_measure_value``)
-  checkpoint inside the first ``tx.checkpoint`` (a segment boundary; ``tx.check_abort`` calls are counted too)
-  cleanup    the body is stopped at its ``stop_at`` position with its outputs live (``StopBody``) and the fault acts
-             from the first bus action of the exit on (WGFMU phase exit, then the transaction cleanup)
-  ========== ==========================================================================================================
-
-- **faults**: every simulator fault kind (``models.sim.FAULT_KINDS``: the v1 union and the blueprint v2 4.3 additions),
-  a recoverable second form of the six whose main form cannot be recovered from (``RECOVERABLE_FORMS``), a Ctrl-C
-  (``keyboard_interrupt``), a buggy body asking for more than its envelope allows (``envelope_violation``) and a
-  cancel request from another process (``abort_request``; every run carries a ``RunControl`` watching the abort
-  file). ``fault_injection`` gives each one concrete form; faults that name "the next" command or library call
-  (``errx``, ``timeout``, ``cmu_correction_lost``, ``wgfmu_error``, ``wgfmu_hang``) are armed for the next action on
-  their link, so they always act at the position.
-- ``assert_global_invariant_v2``: blueprint v2 2.6 (module docstring of ``test_global_matrix``).
+``BODIES`` holds one body per family path of every kind; ``Tracker`` fires the ``POSITIONS`` from the bus actions
+that ``FlexHook`` and ``LibrarySpy`` report; ``fault_injection`` gives each of the ``FAULTS`` one concrete form;
+``applies`` says why a row cannot run; ``assert_global_invariant_v2`` is the check of every row. The session declares
+every switch of the body's station (selectors, RSUs, SCUU, ASUs), so cleanup steps 5 and 8 run in every case.
 """
 
 from __future__ import annotations
@@ -49,9 +23,7 @@ from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.driver import flex
-from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.driver.ops.switch import scuu_plan, selector_port
-from b1500_test_agent.driver.wgfmu import WgfmuDriver
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.plan import CompiledEnvelope, PlanRecord, PlanRequest
 from b1500_test_agent.models.routing import Route, SwitchSpec
@@ -100,6 +72,7 @@ from b1500_test_agent.transport.sim.wgfmu import SimWgfmu
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from tests.support.cmu_matrix import CMU_SOURCES, assert_cmu_within_envelope
+from tests.support.matrix import unplanned_route, wgfmu_driver
 from tests.support.plans import T0
 from tests.support.pulse_read import recipes_with_fixture
 from tests.support.safety_harness import PLAN_ID, MemoryRun, assert_cleanup_order, assert_within_envelope
@@ -110,15 +83,26 @@ from tests.support.spgu_pulse import repo_bundle
 from tests.support.wgfmu_harness import assert_lock_windows, relocked_after_library
 
 KINDS = tuple(default_kinds())
-"""Every registered kind (blueprint v2 2.7: 14)."""
+"""Every registered kind (14)."""
 
 POSITIONS = ("configure", "route", "pulse_on", "execute", "readback", "checkpoint", "cleanup")
-"""Blueprint v2 8.1 ``safety/`` positions (module docstring)."""
+"""Where a fault strikes; ``Tracker`` fires each once per run:
+
+- ``configure``: the body's first bus action is next (FLEX write/query or library call);
+- ``route``: right after the first route reached its link (``ROUTE_WRITES``, RSU ``connect``);
+- ``pulse_on``: right after the first pulse or AC output started (``SRP``; ``ACV`` above 0 V rms; an ``XE`` in one of
+  the ``PULSED_MODES``; the WGFMU sequencer's ``execute``);
+- ``execute``: the first measurement trigger is next (``FLEX_TRIGGERS``, ``QUERY_TRIGGERS``, ``ADJ? ch,1``,
+  ``LIBRARY_TRIGGERS``);
+- ``readback``: the first data read is next (FLEX ``read``, ``LIBRARY_READS``);
+- ``checkpoint``: inside the first ``tx.checkpoint`` (a segment boundary; ``tx.check_abort`` calls are counted too);
+- ``cleanup``: the body is stopped at its ``stop_at`` position with its outputs live (``StopBody``) and the fault acts
+  from the first bus action of the exit on (the WGFMU phase exit, then the transaction cleanup)."""
 
 INJECTED = ("keyboard_interrupt", "envelope_violation", "abort_request")
 """Faults that are not simulator faults: a Ctrl-C (SIGINT), a buggy body asking for a level beyond its envelope, and a
 cancel request (``safe_shutdown`` or ``b1500 shutdown`` from any process writes the resource's abort file; the run
-honours it at its next boundary, blueprint v2 2.6)."""
+honours it at its next boundary)."""
 
 RECOVERABLE_FORMS = ("cleanup_failure/once", "spgu_no_stop/once", "wgfmu_disconnect_fails/once", "bus_locked/once",
                      "abort_ignored/once", "selector_stuck/open")
@@ -127,7 +111,7 @@ RECOVERABLE_FORMS = ("cleanup_failure/once", "spgu_no_stop/once", "wgfmu_disconn
 cleanup's retry (device clear, second attempt, WGFMU initialize) must verify the safe state after each of them."""
 
 FAULTS = (*FAULT_KINDS, *RECOVERABLE_FORMS, *INJECTED)
-"""Every simulator fault kind (blueprint v2 4.3 and the v1 union), the recoverable forms and the injected faults."""
+"""Every simulator fault kind (``models.sim.FAULT_KINDS``), the recoverable forms and the injected faults."""
 
 
 def base_fault(fault: str) -> str:
@@ -261,7 +245,9 @@ BODIES: tuple[Body, ...] = (
     Body("system_wgfmu", "system", "system.wgfmu_self_test", "nmos_bti", {"pin_map": "mosfet-wgfmu", "params": {}},
          _positions("route", "pulse_on", "readback", "checkpoint"), frozenset({"wgfmu"}), "execute"),
 )
-"""The bodies (module docstring); their positions and features are checked against a clean run."""
+"""One body per family path of every kind (``pulse_read``: HV-SPGU, SMU pulse and WGFMU sources): the committed
+recipe planned against the committed config with the selector wiring recorded at bring-up L7, run on its noiseless
+scenario with virtual time; positions and features are checked against a clean run."""
 
 BODY = {body.name: body for body in BODIES}
 
@@ -310,7 +296,7 @@ def scenario_of(name: str) -> SimScenario:
 
 @dataclass
 class Tracker:
-    """Fires the positions of one run (module docstring) and the armed fault actions.
+    """Fires the ``POSITIONS`` of one run and the armed fault actions.
 
     ``target``/``inject``: the position under test and what happens there. ``stop_at``: the body's stop position
     (only when ``target`` is ``cleanup``). ``reached``: every position the run passed. ``pending``: deferred
@@ -489,7 +475,8 @@ class LibrarySpy:
 
 @dataclass
 class GlobalHarness:
-    """One session on the body's scenario with both links spied (module docstring)."""
+    """One session on the body's scenario; ``FlexHook`` under the FLEX audit layer and ``LibrarySpy`` under the
+    WGFMU one report every bus action to the ``Tracker``."""
 
     body: Body
     plan: PlanRecord
@@ -601,26 +588,15 @@ def buggy_level(h: GlobalHarness) -> None:
         if program is not None and pgus[0] in program.channels:
             configure_with_load(driver, pgus[0], 1.0)
         else:
-            h.tx.apply_routes([Route(switch="SEL1", output="OUT2", state="pgu")], phase="buggy")
+            unplanned_route(h)
     elif smus:
         limit_v = env.channels[smus[0]].max_abs_v or 1.0
         driver.force_v(smus[0], limit_v + 1.0, icomp=1e-6)
     elif wgfmus:
-        link = h.tx.wgfmu_link
-        wg = link.driver if link.driver is not None else WgfmuDriver(h.session.bus.wgfmu, driver.guard)  # type: ignore[arg-type]
-        wg.force_dc(wgfmus[0], (env.channels[wgfmus[0]].max_abs_v or 1.0) + 1.0)
+        wgfmu_driver(h).force_dc(wgfmus[0], (env.channels[wgfmus[0]].max_abs_v or 1.0) + 1.0)
     else:  # a body without any source (system.*): a level on any SMU channel is outside the empty allowlist
         driver.force_v(1, 1.0, icomp=1e-6)
     raise AssertionError("the guard let a level beyond the envelope through")
-
-
-def precomputed_violation(h: GlobalHarness) -> EnvelopeViolation:
-    """The ``EnvelopeViolation`` ``buggy_level`` raises (computed outside any bus action)."""
-    try:
-        buggy_level(h)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("no envelope violation")
 
 
 def _sim(h: GlobalHarness, fault: SimFault) -> None:
@@ -669,7 +645,9 @@ script's ``FMT 21``: the simulator emits the ASCII formats 1 and 5 only, and eve
 
 
 def fault_injection(fault: str, h: GlobalHarness) -> Callable[[], None]:
-    """What injecting ``fault`` does at the position (module docstring)."""
+    """What injecting ``fault`` does at the position; faults that name "the next" command or library call
+    (``errx``, ``timeout``, ``cmu_correction_lost``, ``wgfmu_error``, ``wgfmu_hang``) are armed for the next action on
+    their link, so they always act at the position."""
     channels = smu_channels(h.plan.envelope) or [1]
     makers: dict[str, Callable[[], None]] = {
         "compliance_at": lambda: _sim(h, ComplianceAt(step=0, ch=channels[0])),
@@ -902,12 +880,12 @@ def _scuu_command(switch: SwitchSpec, routes: list[Route]) -> str | None:
 
 
 def assert_global_invariant_v2(h: GlobalHarness, tx: Transaction | None) -> None:
-    """Blueprint v2 2.6, for one transaction of the matrix:
+    """The global invariant for one transaction of the matrix:
 
     - spies on both links: no SMU source, MFCMU source/frequency, route write, HV-SPGU output or WGFMU level/connect
       outside the plan's compiled envelope ever reached a transport (dropped records included);
     - the WGFMU library ran only while the FLEX exclusive lock was released;
-    - the cleanup ran its steps in blueprint order, the lock and the in-flight marker are gone, every raw block read
+    - the cleanup ran its steps in order, the lock and the in-flight marker are gone, every raw block read
       was handed to the run;
     - either the fault latch is set with ``cleanup_unverified`` audited (and the cleanup report says so), or every
       SMU is at 0 V and off (``DZ``/``CL`` after the last source), the MFCMU at DC 0 V / AC 0 V rms and off, the

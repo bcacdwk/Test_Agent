@@ -1,18 +1,6 @@
-"""MFCMU correction rows of the safety matrix with the global invariant v2 (blueprint v2 2.6, 4.3, 8.1 ``safety/``;
-WP8.2).
-
-The body is the real ``cmu_correction`` kind (``CmuCorrectionKind.acquire``) running the committed recipes
-``cmu.phase_compensation`` and ``cmu.correction_open``, compiled by the real planner (pin map ``capacitor-cmu``),
-inside ONE transaction on the noiseless ``capacitor_100p`` simulator. Positions: ``configure`` = right before the
-measurement query (``ADJ? 7,1`` / ``CORR? 7,1``), ``after_measure`` = right after its answer (before ``CORRST`` and
-the read-back), ``during_cleanup`` = after the body. Faults: ``cmu_correction_lost`` (the module forgets everything,
-as a power glitch would), a hang of the measurement or of a later command, ``disconnect``, an ``ERRX?`` entry,
-``ignore_dz`` on the MFCMU, ``cleanup_failure``, KeyboardInterrupt and an ``EnvelopeViolation`` (a buggy kind asking
-for 0.2 V rms). Global invariant v2 (MFCMU part): after any exit the MFCMU is at DC 0 V, AC 0 V rms and ``CL``, or
-the fault latch is set with ``cleanup_unverified``; no MFCMU source or frequency outside the compiled envelope ever
-reached the transport. A correction lost during the run is reported by the run itself (its read-back shows the
-correction off: ``ok`` False), never as a fresh correction.
-"""
+"""MFCMU correction rows of the safety matrix: the real ``cmu_correction`` kind runs ``cmu.phase_compensation`` and
+``cmu.correction_open`` on ``capacitor_100p``; a correction lost during the run is reported by the run itself (its
+read-back shows it off: ``ok`` False), never as a fresh correction."""
 
 from __future__ import annotations
 
@@ -25,7 +13,6 @@ import pytest
 from b1500_test_agent.catalog.kinds.cmu_correction import CmuCorrectionKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.sim import (
@@ -40,17 +27,24 @@ from b1500_test_agent.models.sim import (
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
-from tests.support.cmu_matrix import assert_cmu_within_envelope
+from tests.support.cmu_matrix import CMU, arm_violation, assert_cmu_within_envelope, buggy_ac
+from tests.support.matrix import Case as MatrixCase
+from tests.support.matrix import (
+    Inject,
+    arm_interrupt,
+    assert_cleanup_outcome,
+    assert_raised,
+    interrupt,
+    run_case,
+)
 from tests.support.plans import T0, bundle, engine, pin_map_exact
+from tests.support.repo import REPO_ROOT
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.cmu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = CmuCorrectionKind()
-CMU = 7
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 CAP_MAP = pin_map_exact("capacitor-cmu", {"a": "7H", "b": "7L"})
 RECIPES = {"phase": "cmu.phase_compensation", "open": "cmu.correction_open"}
@@ -86,47 +80,19 @@ class CorrectionHook(HookTransport):
 
 
 def harness(tmp_path: Path) -> Harness:
-    def hook(sim: SimTransport) -> HookTransport:
-        return CorrectionHook(sim)
-
-    return make_harness(tmp_path, noiseless(load_scenario("capacitor_100p")), hook_type=hook)
+    return make_harness(tmp_path, noiseless(load_scenario("capacitor_100p")), hook_type=CorrectionHook)
 
 
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment or ``cleanup``; ``raises``: exception leaving the ``with`` block; ``latched``: fault
-    latch set; ``ok``: the kind's own verdict when the body completes (``None`` when it raises)."""
+class Case(MatrixCase):
+    """``ok``: the kind's own verdict when the body completes (``None`` when it raises); injectors take
+    ``(h, kind)``."""
 
-    moment: str
-    inject: Callable[[Harness, str], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
     ok: bool | None = True
 
 
-def sim(make: Callable[[str], SimFault]) -> Callable[[Harness, str], None]:
+def sim(make: Callable[[str], SimFault]) -> Inject:
     return lambda h, kind: h.sim.inject(make(kind))
-
-
-def interrupt(_h: Harness, _kind: str) -> None:
-    raise KeyboardInterrupt
-
-
-def arm_interrupt(h: Harness, _kind: str) -> None:
-    h.hook.raise_next = KeyboardInterrupt()
-
-
-def buggy_ac(h: Harness, _kind: str) -> None:
-    """A buggy kind asks for 0.2 V rms (envelope 0.03 / 0 V rms): the guard refuses before writing."""
-    assert h.tx is not None
-    h.tx.driver.set_cmu_ac(CMU, 0.2)
-
-
-def arm_violation(h: Harness, kind: str) -> None:
-    try:
-        h.tx.driver.guard.check_ac(CMU, 0.2, 0.0, 1e5)  # type: ignore[union-attr]
-    except EnvelopeViolation as exc:
-        h.hook.raise_next = exc
 
 
 C, A, X = "configure", "after_measure", "cleanup"
@@ -173,7 +139,8 @@ INJECTIONS: dict[tuple[str, str], Case] = {
 
 
 def assert_correction_invariant(h: Harness, plan: PlanRecord) -> None:
-    """The global invariant v2 for one correction transaction (module docstring)."""
+    """The global invariant for one correction run: no MFCMU source or frequency outside the envelope and no SMU
+    source; the MFCMU ends at DC 0 V, AC 0 V rms and off, or the latch is set with ``cleanup_unverified``."""
     log = h.log
     assert_cmu_within_envelope(log, plan.envelope)
     assert not [r for r in log if r.mnemonic in ("DV", "DI", "WV", "WI")], "an SMU source in a correction run"
@@ -201,33 +168,17 @@ def test_cmu_correction_fault_matrix(fault: str, position: str, kind: str, tmp_p
     case = INJECTIONS[(fault, position)]
     plan = PLANS[kind]
     h = harness(tmp_path)
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, kind))
-    raised: BaseException | None = None
-    raw: RawAcquisition | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent=f"safety {RECIPES[kind]}") as tx:
-            h.tx = tx
-            raw = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, kind)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-
+    raw, raised = run_case(h, case, lambda tx: KIND.acquire(tx, plan), kind, envelope=plan.envelope,
+                           intent=f"safety {RECIPES[kind]}")
     assert_correction_invariant(h, plan)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if case.ok is not None and case.moment != X:
         assert raw is not None and raw.ok is case.ok, raw.message if raw else None
     if case.ok is False:
         assert raw is not None and "not in effect" in raw.message
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
     if fault == "errx" and position != "during_cleanup":
-        assert {684, 685} & {e.code for e in tx.cleanup.errors}
+        assert {684, 685} & {e.code for e in h.tx.cleanup.errors}  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize("kind", sorted(RECIPES))

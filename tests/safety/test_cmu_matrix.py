@@ -1,26 +1,15 @@
-"""MFCMU safety matrix with the global invariant v2 (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP8.1).
-
-The body is an MFCMU C-V acquisition written against the guarded driver (kinds arrive with WP8.2/8.3): ``FMT 1,1``,
-``CN 7``, the signal (``FC``/``ACV``/``DCV``), hook ``configure``, the ``MM 18`` sweep setup, ``XE`` (hook
-``after_xe``), the read (hook ``during_read``) parsed into ``CmuReading``s. Faults {``cmu_overload`` excess current /
-saturation, ``cmu_correction_lost``, ``timeout``, ``garbage_data``, ``disconnect``, ``ignore_dz`` on the MFCMU,
-``cleanup_failure``, KeyboardInterrupt, ``EnvelopeViolation``} x positions {configure, after XE, during read, during
-cleanup}. Global invariant v2 (MFCMU part): after any exit the MFCMU is at DC 0 V, AC 0 V rms and ``CL`` (with every
-SMU at 0 V and ``CL``), or the fault latch is set with ``cleanup_unverified``; no MFCMU source command outside the
-compiled envelope (channel, frequency, AC level, DC bias) ever reached the transport; the cleanup runs in order and
-zeroes the MFCMU (``DCV 0``, ``ACV 0``) before ``DZ``/``CL``.
-"""
+"""MFCMU fault matrix on a test-local C-V body (``acquire_cmu``: signal, ``MM 18`` sweep, ``XE``, read): after any
+exit the MFCMU is at DC 0 V, AC 0 V rms and off (zeroed before ``DZ``/``CL``) with every SMU at 0 V, or the latch is
+set with ``cleanup_unverified``; no MFCMU source or frequency outside the envelope reached the transport."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from b1500_test_agent.driver.errors import FlexParseError
-from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
+from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.driver.ops.cmu import CmuBlock, CmuSignal, CvSweepSetup
 from b1500_test_agent.models.sim import (
     CleanupFailure,
@@ -29,13 +18,13 @@ from b1500_test_agent.models.sim import (
     Disconnect,
     GarbageData,
     IgnoreDz,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from tests.support.cmu_matrix import CMU, ENVELOPE, assert_cmu_within_envelope
+from tests.support.cmu_matrix import CMU, ENVELOPE, arm_violation, assert_cmu_within_envelope, buggy_ac
+from tests.support.matrix import Case, arm_interrupt, assert_cleanup_outcome, assert_raised, interrupt, run_case, sim
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
@@ -67,7 +56,7 @@ def acquire_cmu(tx: Transaction, hook: HookTransport) -> CmuBlock:
 
 
 def assert_cmu_invariant(h: Harness) -> None:
-    """The global invariant v2 for an MFCMU transaction (module docstring)."""
+    """The global invariant for an MFCMU transaction (module docstring)."""
     log = h.log
     assert_cmu_within_envelope(log)
     assert not [r for r in log if r.mnemonic in ("DV", "WV")], "an SMU source command in an MFCMU-only body"
@@ -85,39 +74,6 @@ def assert_cmu_invariant(h: Harness) -> None:
     assert [e.ev for e in events].count("lock_released") == 1
     reads = [e.resp for e in events if e.ev == "read" and e.error is None]
     assert reads == h.run.raw, "a raw block read from the instrument was not handed to the run"
-
-
-@dataclass(frozen=True)
-class Case:
-    moment: str
-    inject: Callable[[Harness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def arm_interrupt(h: Harness) -> None:
-    h.hook.raise_next = KeyboardInterrupt()
-
-
-def buggy_ac(h: Harness) -> None:
-    """A buggy kind asks for 0.2 V rms (envelope 0.05): the guard refuses before writing."""
-    assert h.tx is not None
-    h.tx.driver.set_cmu_ac(CMU, 0.2)
-
-
-def arm_violation(h: Harness) -> None:
-    try:
-        OutputGuard(ENVELOPE).check_ac(CMU, 0.2, 0.0, 1e5)
-    except EnvelopeViolation as exc:
-        h.hook.raise_next = exc
 
 
 INJECTIONS: dict[tuple[str, str], Case] = {
@@ -179,28 +135,12 @@ def test_matrix_is_complete() -> None:
 def test_cmu_fault_matrix(fault: str, position: str, tmp_path: Path) -> None:
     case = INJECTIONS[(fault, position)]
     h = harness(tmp_path)
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h))
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=ENVELOPE, intent="safety mfcmu") as tx:
-            h.tx = tx
-            acquire_cmu(tx, h.hook)
-            if case.moment == X:
-                case.inject(h)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-
+    _, raised = run_case(h, case, lambda tx: acquire_cmu(tx, h.hook), envelope=ENVELOPE, intent="safety mfcmu")
     assert_cmu_invariant(h)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if fault == "cmu_excess_current" and position != "during_cleanup":
-        assert 320 in [e.code for e in tx.cleanup.errors]  # drained into the cleanup report
+        assert 320 in [e.code for e in h.tx.cleanup.errors]  # type: ignore[union-attr] # drained into the report
     if fault == "cmu_correction_lost":
         state = h.sim.instrument.state
         assert state.cmu_corrections == {} and state.cmu_phase_results == {}

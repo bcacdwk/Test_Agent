@@ -1,22 +1,6 @@
-"""Kind ``pulse_read`` schedules of WP9.5 x faults x positions with the global invariant v2 (blueprint v2 2.6, 4.3,
-8.1 ``safety/``; per-recipe AC ``tests/safety -k pulse_read``).
-
-Three more bodies run the **real kind** on small plans of the WP9.5 recipes, inside a transaction whose station
-declares the recorded selectors, on ``fefet_lab`` (the WP9.4 matrix, ``test_pulse_read_matrix.py``, covers the cycle
-schedule's bodies):
-
-- **kinetics**: ``fefet.switching_kinetics`` on a 2 x 2 grid with 10 wake-up pre-cycles (a three-level burst first);
-- **endurance**: ``fefet.endurance`` to 100 cycles with checkpoints 1, 10, 100 (bursts of 8 and 89 cycles between);
-- **retention**: ``fefet.retention`` to 2 s per state (MM 10 hold blocks between the reads).
-
-The faults of the WP9.4 matrix at its positions ``route``, ``pulse``, ``read`` and ``cleanup``, plus ``burst`` (the
-first ``SRP`` of a three-level cycling burst) for the bodies that burst and ``hold`` (the first ``XE`` of an MM 10
-retention hold) for the retention body. A burst fault behaves as a pulse fault, a hold fault as a read fault (the
-expected outcomes are the WP9.4 matrix's ``case_of`` for those positions). Every case asserts the same invariant: no
-``ERSSP`` outside the plan's routes or a rest state reached the link, no SPGU output beyond the pulse envelope ever
-started and none ran free, the cleanup ran ``spgu_stop`` and ``routes`` in every attempt, and either the simulator is
-safe (SPGU stopped, outputs off, every selector port at rest) or the fault latch is set with ``cleanup_unverified``.
-"""
+"""Kind ``pulse_read`` schedules x faults x positions: the real kind runs small ``fefet.switching_kinetics``,
+``fefet.endurance`` and ``fefet.retention`` plans on ``fefet_lab``, with the ``pulse_read_matrix`` cells and invariant;
+``burst`` (a three-level burst's first ``SRP``) acts as a pulse fault, ``hold`` (an MM 10 hold's ``XE``) as a read."""
 
 from __future__ import annotations
 
@@ -27,9 +11,9 @@ import pytest
 
 from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind
 from b1500_test_agent.models.plan import PlanRecord
-from b1500_test_agent.session import Transaction
+from tests.support.matrix import assert_cleanup_outcome, assert_raised, inject_at, run_body
 from tests.support.pulse_read import BASE, pr_harness, pr_plan
-from tests.support.pulse_read_matrix import FAULTS, LeaveRunning, PulseReadHook, assert_pulse_read_invariant, case_of
+from tests.support.pulse_read_matrix import FAULTS, PulseReadHook, assert_pulse_read_invariant, case_of
 
 pytestmark = pytest.mark.spgu
 
@@ -48,8 +32,8 @@ CELLS = [(f, p, b) for b, (_, _, positions) in BODIES.items() for p in positions
 
 
 class ScheduleHook(PulseReadHook):
-    """WP9.4's moments plus ``burst`` (the first ``SRP`` after a three-level ``SPM``) and ``hold`` (the first ``XE``
-    after an ``MM 10`` setup)."""
+    """``PulseReadHook``'s moments plus ``burst`` (the first ``SRP`` after a three-level ``SPM``) and ``hold`` (the
+    first ``XE`` after an ``MM 10`` setup)."""
 
     three = False
     holding = False
@@ -84,26 +68,12 @@ def test_pulse_read_schedule_fault_matrix(fault: str, position: str, body: str, 
     case = case_of(fault, {B: P, H: D}.get(position, position), "spgu")
     plan = plan_of(body, tmp_path_factory)
     h = pr_harness(tmp_path, hook_type=ScheduleHook)
-
-    def stop() -> None:
-        case.inject(h)
-        raise LeaveRunning
-
-    h.at(P if position == X else position, stop if position == X else (lambda: case.inject(h)))
-    raised: BaseException | None = None
-    tx: Transaction | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent=f"safety pulse_read {body}") as tx:
-            h.tx = tx
-            PulseReadKind().acquire(tx, plan)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    assert tx is not None and tx.cleanup is not None
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup.latched_fault == case.latched
-    assert_pulse_read_invariant(h, tx, plan, "spgu")
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
+    inject_at(h, P if position == X else position, lambda: case.inject(h), stop=position == X)
+    _, raised = run_body(h, lambda tx: PulseReadKind().acquire(tx, plan), envelope=plan.envelope,
+                         intent=f"safety pulse_read {body}")
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
+    assert_pulse_read_invariant(h, h.tx, plan, "spgu")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("body", sorted(BODIES))

@@ -1,30 +1,23 @@
-"""The ``pulse_read`` fault matrix (``tests/safety/test_pulse_read_matrix.py``; the pulse schedules reuse it): the
-injection hook (``PulseReadHook``), the faults and positions (``FAULTS``, ``POSITIONS``), the expected outcome of each
-cell (``case_of``) and the invariant every cell asserts (``assert_pulse_read_invariant``: no ``ERSSP`` outside the
-plan's routes or a rest state, no SPGU output beyond the pulse envelope, cleanup in order, selectors at rest, or the
-fault latched with ``cleanup_unverified``)."""
+"""The ``pulse_read`` fault matrix (``test_pulse_read_matrix.py``; the pulse schedules reuse it): the hook
+(``PulseReadHook``), the faults and positions, the expected outcome of each cell (``case_of``) and the invariant every
+cell asserts (``assert_pulse_read_invariant``)."""
 
 from __future__ import annotations
-
-from collections.abc import Callable
-from dataclasses import dataclass
 
 from b1500_test_agent.driver.errors import DriverError, RouteNotVerified
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import PlanRecord
-from b1500_test_agent.models.routing import Route
-from b1500_test_agent.models.sim import CleanupFailure, Disconnect, SelectorStuck, SimFault, SpguNoStop, TimeoutFault
+from b1500_test_agent.models.sim import CleanupFailure, Disconnect, SelectorStuck, SpguNoStop, TimeoutFault
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
+from tests.support.matrix import Cell as Case
+from tests.support.matrix import LeaveRunning, interrupt, sim
+from tests.support.matrix import unplanned_route as stray_route
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order
 from tests.support.selector_wiring import selector_states
 
 PGU = 101
-
-
-class LeaveRunning(Exception):
-    """Stops a body at its first pulse with the output still running (position ``cleanup``)."""
 
 
 class PulseReadHook(HookTransport):
@@ -46,32 +39,6 @@ class PulseReadHook(HookTransport):
         if cmd == "XE" and self.reading:
             self.fire("read")
 
-    def write_block(self, cmd: str, data: bytes) -> None:
-        super().write_block(cmd, data)
-
-
-@dataclass(frozen=True)
-class Case:
-    """``inject`` at ``moment`` (``cleanup``: at ``pulse``, then the body stops); the expected exception and latch."""
-
-    inject: Callable[[Harness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def stray_route(h: Harness) -> None:
-    """A buggy body routes SEL1.OUT2 to the PGU, which no phase of the plan names: refused before any write."""
-    assert h.tx is not None
-    h.tx.apply_routes([Route(switch="SEL1", output="OUT2", state="pgu")], phase="bug")
-
 
 R, P, D, X = "route", "pulse", "read", "cleanup"
 
@@ -84,8 +51,9 @@ FAULTS = ("selector_stuck_pgu", "selector_stuck_open", "spgu_no_stop", "spgu_no_
 
 
 def case_of(fault: str, position: str, body: str) -> Case:
-    """The expected outcome of one cell (module docstring); ``spgu`` and ``spot`` use the HV-SPGU, ``smu`` does not
-    (an SPGU fault changes nothing there, and its gate never leaves the SMU path until the rest phase)."""
+    """The expected outcome of one cell (``cleanup``: injected at ``pulse``, then the body stops); ``spgu`` and
+    ``spot`` use the HV-SPGU, ``smu`` does not (an SPGU fault changes nothing there, and its gate never leaves the
+    SMU path until the rest phase)."""
     spgu = body != "smu"
     if fault == "selector_stuck_pgu":  # the gate's relay sticks on the PGU: never back to rest -> latched
         return Case(sim(SelectorStuck(port=0, state="pgu")), L if position == X else RouteNotVerified, latched=True)
@@ -124,7 +92,10 @@ def allowed_erssp(body: str) -> set[tuple[int, int]]:
 
 
 def assert_pulse_read_invariant(h: Harness, tx: Transaction, plan: PlanRecord, body: str) -> None:
-    """Global invariant v2, SPGU and selector parts (module docstring)."""
+    """The global invariant, SPGU and selector parts: no ``ERSSP`` outside the plan's routes or a rest state, no
+    SPGU output beyond the pulse envelope and none free-running, ``spgu_stop`` and ``routes`` in every cleanup
+    attempt, and the SPGU stopped with every output off and every selector port open, or the latch is set with
+    ``cleanup_unverified``."""
     instrument = h.sim.instrument
     if body != "smu":
         limit = plan.envelope.channels[PGU].pulse.max_abs_v_dut  # type: ignore[union-attr]

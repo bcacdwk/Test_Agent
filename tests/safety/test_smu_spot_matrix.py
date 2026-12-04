@@ -1,22 +1,9 @@
-"""Spot-measurement rows of the fault matrix with the global invariant (blueprint v2 2.6, 8.1 ``safety/``, WP7.1).
-
-The body is the real ``smu_spot`` kind (``SmuSpotKind.acquire``) running the committed ``generic.smu_spot`` recipe,
-compiled by the real planner, inside ONE transaction on the noiseless ``nmos_basic`` simulator: terminal ``a`` (the
-drain, SMU3) steps through four voltages (one ``XE`` each, the host list), ``b`` returns through the GNDU and ``d``
-(the gate, SMU4) is a ``DI`` voltmeter at 0 A, so both source commands of the kind (``DV`` and ``DI``) are under
-test. Every fault of the staircase matrix is injected at every position: ``configure`` = right before the ``MM``
-write, ``after_xe`` = right after the second ``XE``, ``during_read`` = at the start of the second data read,
-``during_cleanup`` = after the body. Instrument-side faults injected mid-loop act on the following point.
-
-Every case asserts the global invariant v2 (current sources included: ``DI`` levels against the channel's |I|, its
-voltage compliance against |V|), the expected exception and fault-latch outcome, the number of points read and the
-stop-on-flag behaviour of the host loop. Separate tests drive tampered programs (50 V on ``a``, 50 mA on ``d``) and
-the ASU live check (``RI ch,8`` without an ASU aborts before ``XE``).
-"""
+"""Spot rows of the fault matrix: the real ``smu_spot`` kind runs ``generic.smu_spot`` on ``nmos_basic`` (the drain
+stepped through four levels, one ``XE`` each; the gate a ``DI`` voltmeter at 0 A, so ``DV`` and ``DI`` are both under
+test). Tampered programs and the ASU live check (``RI ch,8`` without an ASU aborts before ``XE``) follow."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,10 +14,8 @@ from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind
 from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.routing import SwitchPort, SwitchSpec
 from b1500_test_agent.models.sim import (
@@ -42,27 +27,41 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    NTH,
+    arm,
+    assert_cleanup_outcome,
+    assert_loop_counts,
+    assert_raised,
+    assert_setup_drain,
+    bad_parse_data_nth,
+    bad_parse_errx_once,
+    counting_hook,
+    forcing,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, example_station, pin_map_exact
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import assert_global_invariant, make_harness
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = SmuSpotKind()
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation")
-ERRX_CODE = 305
 DRAIN, GATE = 3, 4  # the nmos_basic wiring: a = drain (SMU3), d = gate (SMU4), b = source on the GNDU
 LEVELS = [0.05, 0.1, 0.15, 0.2]
-NTH = 2
-"""The ``after_xe``/``during_read`` moments fire at the second XE / data read (mid-loop)."""
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 SPOT_MAP = pin_map_exact("spot-3t", {"a": DRAIN, "b": "GNDU", "d": GATE})
@@ -80,113 +79,19 @@ def spot_plan(**params: object) -> PlanRecord:
 
 PLAN = spot_plan()
 POINTS = len(LEVELS)
-
-
-class SpotHook(HookTransport):
-    """``configure`` fires right before the ``MM`` write, ``after_xe`` after the NTH ``XE``, ``during_read`` at the
-    NTH data read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-        self.xe = 0
-        self.reads = 0
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("MM "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == "XE":
-            self.xe += 1
-            if self.xe == NTH:
-                self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.reads += 1
-        if self.reads == NTH:
-            self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("MM ", NTH)
 
 
 @dataclass(frozen=True)
-class Case:
-    """``moment``: hook moment, ``cleanup`` (end of the body) or ``setup`` (before the transaction); ``raises``:
-    exception type leaving the ``with`` block; ``latched``: fault latch set; ``blocks``: points read when the body
-    completes (``None`` when it raises); ``errors``: error codes drained by the cleanup."""
+class Case(MatrixCase):
+    """``blocks``: points read when the body completes (``None`` when it raises)."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     blocks: int | None = POINTS
-    errors: tuple[int, ...] = ()
 
 
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    """Raise once on the next transport call (the first cleanup step)."""
-
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
-
-
-def buggy_50ma(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-    """A deliberately buggy kind forces 50 mA on the voltmeter (envelope 0 A): the guard refuses before writing."""
-    assert h.tx is not None
-    h.tx.driver.force_i(GATE, 0.05, vcomp=2.0)
-
-
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "I", 0.05, 2.0)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 50 mA")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NAI+?")
-
-
-def bad_parse_data_nth(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    """The NTH measurement block fails to parse."""
-    original = driver_module.parse_data
-    calls = {"n": 0}
-
-    def flaky(raw: str, fmt: int) -> object:
-        calls["n"] += 1
-        if calls["n"] == NTH:
-            raise FlexParseError("injected parser failure on measurement data", raw=raw)
-        return original(raw, fmt)
-
-    mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
-
+buggy_50ma = forcing(GATE, 0.05, 2.0, "I")  # 50 mA on the voltmeter (envelope 0 A)
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "I", 0.05, 2.0))
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
 
@@ -274,68 +179,31 @@ def test_the_plan_forces_voltage_and_current() -> None:
     assert PLAN.envelope.channels[GATE].max_abs_i == 0.0 and PLAN.envelope.channels[GATE].max_abs_v == 2.0
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="spot safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
-
-
 @pytest.mark.parametrize("position", POSITIONS)
 @pytest.mark.parametrize("fault", FAULTS)
 def test_spot_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = SPOT[(fault, position)]
-    h = make_harness(tmp_path, hook_type=SpotHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, hook_type=HOOK)
+    result, raised = run_case(h, case, lambda tx: KIND.acquire(tx, PLAN), monkeypatch, envelope=PLAN.envelope,
+                              intent="spot safety run")
     assert_global_invariant(h, envelope=PLAN.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
         assert all(state.mode == "V" and state.current == 0.0 for state in h.sim.instrument.outputs().values())
     if case.raises is None or case.raises is CleanupUnverified:
-        assert result is not None and case.blocks is not None
-        assert len(result.blocks) == case.blocks == result.kind_result["points_done"]
-        assert result.kind_result["points_planned"] == POINTS
-        assert result.kind_result["stopped_early"] is (case.blocks < POINTS)
-        assert len(h.run.raw) == case.blocks
-        assert sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log) == case.blocks
+        assert_loop_counts(h, result, case.blocks, POINTS, "points")
         if case.blocks < POINTS:  # the flagged point is the last one
             assert "were not measured" in str(result.kind_result["stop_reason"])
             assert len(KIND.to_table(result, PLAN)) == case.blocks
     if isinstance(raised, AcquisitionError):
-        assert [e.code for e in raised.errors] == [ERRX_CODE]
-        triggered = sum(r.mnemonic == "XE" and r.outcome == "ok" for r in h.log)
-        assert triggered == (0 if position == "configure" else 3)  # nothing triggered after the error
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
+        assert_setup_drain(h, raised, position)
     if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
         assert not any(r.mnemonic == "DI" and r.args[2] == "0.05" for r in h.log)
 
 
 def test_clean_spot_run_sends_exactly_the_flex_preview(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SpotHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with h.transaction(envelope=PLAN.envelope) as tx:
         result = KIND.acquire(tx, PLAN)
     assert_global_invariant(h, envelope=PLAN.envelope)
@@ -360,7 +228,7 @@ def tampered(plan: PlanRecord, **program: object) -> PlanRecord:
 
 
 def test_tampered_level_of_50_v_never_reaches_the_simulator(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SpotHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     level_list = dict(PLAN.program["level_list"])  # type: ignore[arg-type]
     plan = tampered(PLAN, level_list={**level_list, "values": [0.05, 50.0, 0.15]})
     with pytest.raises(EnvelopeViolation) as caught, h.transaction(envelope=plan.envelope) as tx:
@@ -373,7 +241,7 @@ def test_tampered_level_of_50_v_never_reaches_the_simulator(tmp_path: Path) -> N
 
 
 def test_tampered_current_source_is_refused_before_the_setup(tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SpotHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     outputs = [dict(o) for o in PLAN.program["outputs"]]  # type: ignore[union-attr]
     for output in outputs:
         if output["role"] == "d":

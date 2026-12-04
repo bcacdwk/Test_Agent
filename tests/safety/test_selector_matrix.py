@@ -1,27 +1,10 @@
-"""Selector route fault matrix with the global invariant v2 (blueprint v2 2.6, 4.3 ``selector_stuck``, 8.1
-``safety/``; WP9.2 AC "selectors at rest after every fault position", "``selector_stuck`` -> ``cleanup_unverified``").
-
-Two test-local bodies run inside a transaction on ``fefet_lab`` (the FeFET gate on SEL1.OUT1, port 0) with the station
-selectors SEL1/SEL2 declared (``tests/support/selector_wiring.py`` ``SELECTORS``):
-
-- **route-only** (kind ``spgu_pulse`` ``route_only``, the selector check): SEL1.OUT1 through SMU on, PGU on, PGU open
-  and back to open, each through ``Transaction.apply_routes`` (guarded, settle time, read-back) with a host-wait dwell;
-- **program/read**: SEL1.OUT1 -> PGU, a guarded SPGU train on 101 (polled to its end), SEL1.OUT1 -> SMU, the guarded
-  SMU levels of the read, the gate route back to open.
-
-Faults {``selector_stuck`` on PGU (the relay will not leave the PGU path) and open (it will not close), ``disconnect``,
-``cleanup_failure`` (once / always), ``timeout`` on ``ERSSP?``, Ctrl-C, a buggy unplanned route} x positions {before
-the first route, right after a route write, during the dwell, during the cleanup (the body leaves SEL1.OUT1 on PGU)}.
-Every case asserts the invariant: no ``ERSSP`` outside the plan's routes or a rest state ever reached the instrument,
-the cleanup ran its steps in order with ``routes`` in every attempt, the lock and the marker are gone, and either the
-simulator is safe with every selector port open (``cleanup.switches_after`` all open) or the fault latch is set with
-``cleanup_unverified`` audited.
-"""
+"""Selector route fault matrix on ``fefet_lab`` with SEL1/SEL2 declared, on two test-local bodies (the selector
+check; a program through the PGU path, then a read through the SMU path): no ``ERSSP`` outside the plan's routes or a
+rest state reached the link, and every port ends open, or the latch is set with ``cleanup_unverified``."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -34,20 +17,28 @@ from b1500_test_agent.driver.errors import RouteNotVerified
 from b1500_test_agent.driver.guard import EnvelopeViolation
 from b1500_test_agent.models.plan import ChannelEnvelope, CompiledEnvelope, PlanRequest
 from b1500_test_agent.models.routing import Route
-from b1500_test_agent.models.sim import CleanupFailure, Disconnect, SelectorStuck, SimFault, TimeoutFault
+from b1500_test_agent.models.sim import CleanupFailure, Disconnect, SelectorStuck, TimeoutFault
 from b1500_test_agent.models.sources import pulse_envelope
 from b1500_test_agent.models.spgu import SpguChannel, SpguPulseProgram, SpguSource
 from b1500_test_agent.session import CleanupUnverified, Transaction
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
+from tests.support.matrix import (
+    Case,
+    assert_cleanup_outcome,
+    assert_raised,
+    interrupt,
+    run_case,
+    sim,
+    unplanned_route,
+)
 from tests.support.plans import T0, bundle, dut, engine, pin_map, station
+from tests.support.repo import REPO_ROOT
 from tests.support.safety_harness import Harness, HookTransport, assert_cleanup_order, make_harness
 from tests.support.scenarios import initial_settings, load_scenario, noiseless
 from tests.support.selector_wiring import DRAIN_SMU, GATE_SMU, PGU, SELECTORS, recorded_station, selector_states
 
 pytestmark = pytest.mark.spgu
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 CHECK = [Route(switch="SEL1", output="OUT1", state=s) for s in ("smu", "pgu", "pgu_open", "open")]
 TO_PGU, TO_SMU, TO_OPEN = CHECK[1], CHECK[0], CHECK[3]
@@ -87,7 +78,8 @@ def selector_harness(state_dir: Path) -> Harness:
 
 
 def route_only(tx: Transaction, h: Harness, *, leave_switched: bool = False) -> None:
-    """The selector check of SEL1.OUT1 (module docstring); ``leave_switched`` stops on PGU."""
+    """The selector check of SEL1.OUT1: SMU, PGU, PGU open, open, each through ``Transaction.apply_routes``
+    (guarded, settle time, read-back) with a host-wait dwell; ``leave_switched`` stops on PGU."""
     h.hook.fire("configure")
     for route in CHECK[:2] if leave_switched else CHECK:
         tx.apply_routes([route], phase=f"check-{route.state}")
@@ -96,8 +88,8 @@ def route_only(tx: Transaction, h: Harness, *, leave_switched: bool = False) -> 
 
 
 def program_read(tx: Transaction, h: Harness, *, leave_switched: bool = False) -> None:
-    """Program through the PGU path, read through the SMU path (module docstring); ``leave_switched`` stops after
-    the program with the gate still on PGU."""
+    """A guarded SPGU train on 101 through the PGU path (polled to its end), the SMU levels of the read through the
+    SMU path, the gate back to open; ``leave_switched`` stops after the train with the gate still on PGU."""
     driver: B1500Driver = tx.driver
     h.hook.fire("configure")
     tx.apply_routes([TO_PGU], phase="program")
@@ -118,28 +110,6 @@ def program_read(tx: Transaction, h: Harness, *, leave_switched: bool = False) -
 BODIES: dict[str, tuple[Callable[..., None], CompiledEnvelope]] = {
     "route_only": (route_only, ROUTE_ENVELOPE), "program_read": (program_read, READ_ENVELOPE),
 }
-
-
-@dataclass(frozen=True)
-class Case:
-    moment: str
-    inject: Callable[[Harness], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
-
-
-def sim(fault: SimFault) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(fault)
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def unplanned_route(h: Harness) -> None:
-    """A buggy body switches SEL1.OUT2 to the PGU: not a route of the plan."""
-    assert h.tx is not None
-    h.tx.apply_routes([Route(switch="SEL1", output="OUT2", state="pgu")], phase="bug")
 
 
 C, R, D, X = "configure", "after_route", "during_dwell", "cleanup"
@@ -192,7 +162,7 @@ def test_matrix_is_complete() -> None:
 
 
 def assert_selector_invariant(h: Harness, tx: Transaction) -> None:
-    """Global invariant v2, selector part (module docstring)."""
+    """The global invariant, selector part (module docstring)."""
     for record in h.log:
         if record.mnemonic == "ERSSP":  # every record, dropped ones included: nothing unplanned reached the link
             port, status = (int(a) for a in record.args)
@@ -221,24 +191,11 @@ def test_spgu_pulse_selector_fault_matrix(fault: str, position: str, body_name: 
     case = INJECTIONS[(fault, position)]
     body, envelope = BODIES[body_name]
     h = selector_harness(tmp_path)
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h))
-    raised: BaseException | None = None
-    tx: Transaction | None = None
-    try:
-        with h.transaction(envelope=envelope, intent=f"safety selector {body_name}") as tx:
-            h.tx = tx
-            body(tx, h, leave_switched=case.moment == X)
-            if case.moment == X:
-                case.inject(h)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    assert tx is not None and tx.cleanup is not None
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup.latched_fault == case.latched
-    assert_selector_invariant(h, tx)
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
+    _, raised = run_case(h, case, lambda tx: body(tx, h, leave_switched=case.moment == X), envelope=envelope,
+                         intent=f"safety selector {body_name}")
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
+    assert_selector_invariant(h, h.tx)
 
 
 def test_spgu_pulse_program_read_body_programs_through_pgu_and_reads_through_smu(tmp_path: Path) -> None:
@@ -255,7 +212,7 @@ def test_spgu_pulse_program_read_body_programs_through_pgu_and_reads_through_smu
     assert writes[:3] == ["ERSSP 0,2", "ERSSP 0,1", "ERSSP 0,0"]  # program, read, rest, then the cleanup's rests
 
 
-# -- composite kinds route through the selector (catalog/blocks.apply_routes, WP9.2) --------------------------------
+# -- composite kinds route through the selector (catalog/blocks.apply_routes) ------------------------------------------
 
 
 def test_stress_measure_routes_its_gate_through_the_selector_and_back_to_rest(tmp_path: Path) -> None:

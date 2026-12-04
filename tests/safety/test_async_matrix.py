@@ -1,17 +1,6 @@
-"""Safety matrix of asynchronous runs (blueprint v2 2.6, 8.1 ``safety/`` "async" rows; WP5.6): cancel at a boundary
-from a second process, server shutdown during a run (stdin EOF, SIGTERM), Ctrl-C of a foreground CLI run, kill →
-in-flight recovery, busy contention between processes, an abort file written by another process. After every exit
-the global invariant holds (``assert_async_invariant``): verified cleanup with the simulator safe (DZ and CL after the
-last source command) or the fault latch with ``cleanup_unverified``; no lock, marker or abort request left.
-
-The second processes are the real ``b1500``/``b1500-mcp`` console scripts (or ``multiprocessing`` spawn children)
-against the same temporary config and data directories; the simulator runs ``timing: scaled(f)`` so the runs are
-observable for a few seconds.
-
-WP11.1 adds ``test_async_long_runs.py`` (cancel at a boundary for one async plan of every long-run recipe across the
-families, and the Codex-style kill of ``b1500-mcp`` without its shutdown hook per bus family) and
-``test_async_recovery.py`` (the recovery restores a crashed run's auto-calibration state).
-"""
+"""Asynchronous runs: cancel from a second process, MCP server shutdown (stdin EOF, SIGTERM), Ctrl-C of a CLI run,
+kill and in-flight recovery, busy contention, a foreign abort file; ``assert_async_invariant`` holds after every exit.
+The second processes are the real console scripts or spawn children, on a ``timing: scaled(f)`` simulator."""
 
 from __future__ import annotations
 
@@ -193,8 +182,8 @@ def test_kill_during_a_run_and_the_next_transaction_recovers(world: World) -> No
             child.kill()  # SIGKILL / TerminateProcess: no cleanup, no finalize
             child.wait(30)
     # The OS releases the lock when the killed process is gone. On Windows ``b1500.exe`` is a console-script launcher:
-    # its python.exe child dies with it through a job object, but after the launcher (WP6.5: once on
-    # windows-latest the lock was still held right after ``wait``), so wait for that before reading what it left.
+    # its python.exe child dies with it through a job object, but after the launcher (once on windows-latest the
+    # lock was still held right after ``wait``), so wait for that before reading what it left.
     wait_for(lambda: InstrumentLock(world.state_dir, f"SIM::{SCENARIO}").holder() is None, timeout_s=30)
     marker = read_inflight(marker_path(world.state_dir, f"SIM::{SCENARIO}"))
     assert marker is not None and marker.run == run_id and marker.adapter == "cli"
@@ -220,7 +209,7 @@ def test_kill_during_a_run_and_the_next_transaction_recovers(world: World) -> No
 
 
 def _with_server(world: World, body: Any) -> str:
-    """Start ``b1500-mcp`` on stdio, run ``body(call, process_ids)`` and close stdin; returns the server's log."""
+    """Start ``b1500-mcp`` on stdio, run ``body(call)`` and close stdin; returns the server's log."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 

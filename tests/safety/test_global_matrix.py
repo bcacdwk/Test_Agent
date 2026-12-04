@@ -1,25 +1,6 @@
-"""The global safety matrix: every registered kind x every fault x every position with the global invariant v2
-(WP11.3; blueprint v2 2.6, 4.3, 8.1 ``safety/``).
-
-``test_the_matrix_covers_every_kind_fault_and_position`` enumerates ``default_kinds()`` x (``models.sim.FAULT_KINDS``
-+ their recoverable forms + Ctrl-C + a buggy body + a cancel request) x {configure, route, pulse_on, execute,
-readback, checkpoint, cleanup}: every cell either runs on at least one body of the kind (``global_matrix.BODIES``: one
-per family path, e.g. ``pulse_read`` with an HV-SPGU, an SMU-pulse and a WGFMU source) or carries the written reason
-it is genuinely inapplicable (the body never reaches the position, or the fault acts on something the body does not
-do).
-``test_global_invariant_v2`` runs every row on the real kind with both links spied and asserts, besides the invariant
-itself (``assert_global_invariant_v2``):
-
-- the fault was injected (the position was reached), and only expected exceptions left the transaction: the
-  package's own errors, a guard refusal, a Ctrl-C, or the test's ``StopBody`` at position ``cleanup``;
-- a Ctrl-C leaves as ``KeyboardInterrupt``, a buggy body's request as ``EnvelopeViolation``, and only a cancel
-  request ends a run with ``RunCancelled`` (at the body's next boundary);
-- the latch follows the fault: always after ``ALWAYS_LATCH`` faults, never after ``NEVER_LATCH`` faults, and any
-  other latch only with a real unsafe state left on the simulator or a fault that keeps the cleanup from verifying.
-
-``test_each_body_reaches_exactly_its_positions`` keeps the table honest (positions and features equal a clean run),
-and ``test_the_invariant_check_catches`` shows that each clause of the check bites.
-"""
+"""The global safety matrix (``tests/support/global_matrix.py``): every registered kind x every fault x every
+position either runs on a body of the kind or carries the written reason it cannot; every row holds the global
+invariant, and each clause of the check is shown to bite."""
 
 from __future__ import annotations
 

@@ -1,21 +1,10 @@
-"""``smu_qscv`` rows of the safety matrix with the global invariant v2 (blueprint v2 2.6, 4.3, 8.1 ``safety/``; WP8.5).
-
-The body is the real ``smu_qscv`` kind (``SmuQscvKind.acquire``) running the committed recipe ``moscap.qscv``, compiled
-by the real planner, inside ONE transaction on the noiseless ``moscap_dit`` scenario: the card example through the SCUU
-(``SSP 7,3`` switches SMU6/SMU5 on; the session declares SCUU1, so the guard admits the route and cleanup step 5
-restores and verifies it), a direct landing (gate on HRSMU 3, bulk on the GNDU, ``CN``) and the offset measurement
-(``QSZ 2``). Positions: ``configure`` = right before ``MM 13``, ``during_read`` = at the data read, ``during_cleanup`` =
-after the body. Faults: a hang of ``XE``/the read/``DZ``, ``disconnect``, an ``ERRX?`` entry, ``ignore_dz`` on the
-source, ``cleanup_failure``, ``garbage_data``, a compliance and an oscillation (the automatic abort: error 242, the run
-keeps its data), KeyboardInterrupt and an ``EnvelopeViolation`` (a buggy kind forcing the gate beyond the envelope).
-Global invariant v2: after any exit every channel is at 0 V and off and the SCUU at rest, or the fault latch is set
-with ``cleanup_unverified``; no source level outside the compiled envelope ever reached the transport.
-"""
+"""``smu_qscv`` rows of the safety matrix: the real kind runs ``moscap.qscv`` on ``moscap_dit`` through the SCUU
+(``SSP 7,3``; the session declares SCUU1), landed directly (HRSMU 3, ``CN``) and as the offset measurement (``QSZ 2``);
+after any exit every channel is at 0 V and off and the SCUU at rest, or the latch is set with ``cleanup_unverified``."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -44,20 +33,24 @@ from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.session.inflight import marker_files
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
-from tests.support.plans import T0
-from tests.support.safety_harness import (
-    Harness,
-    HookTransport,
-    assert_cleanup_order,
-    assert_within_envelope,
-    make_harness,
+from tests.support.matrix import (
+    Case,
+    Inject,
+    arm_interrupt,
+    arm_refusal,
+    assert_cleanup_outcome,
+    assert_raised,
+    counting_hook,
+    interrupt,
+    run_case,
 )
+from tests.support.plans import T0
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness, assert_cleanup_order, assert_within_envelope, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.cmu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = SmuQscvKind()
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
 CONFIG = load_config(Paths.from_env({}, repo_root=REPO_ROOT))
@@ -89,44 +82,17 @@ def plan_of(name: str) -> PlanRecord:
 PLANS = {name: plan_of(name) for name in CASES}
 
 
-class QscvHook(HookTransport):
-    """``configure`` fires right before ``MM 13``, ``during_read`` at the first data read (``HookTransport``)."""
-
-    def write(self, cmd: str) -> None:
-        if cmd.startswith("MM "):
-            self.fire("configure")
-        super().write(cmd)
-
-
 def harness(tmp_path: Path, name: str) -> Harness:
-    def hook(sim: SimTransport) -> HookTransport:
-        return QscvHook(sim)
-
+    """``configure`` fires right before ``MM 13``, ``during_read`` at the first data read."""
     scenario = noiseless(load_scenario("moscap_dit"))
     if name == "direct":  # the moscap landed on HRSMU 3 and the GNDU (no SCUU path)
         scenario = scenario.model_copy(update={"wiring": {**scenario.wiring, "dut": {"gate": 3, "bulk": "GNDU"}},
                                                "scuu": []})
-    return make_harness(tmp_path, scenario, hook_type=hook, switches=SCUU if name != "direct" else [])
+    return make_harness(tmp_path, scenario, hook_type=counting_hook("MM "), switches=SCUU if name != "direct" else [])
 
 
-@dataclass(frozen=True)
-class Case:
-    moment: str
-    inject: Callable[[Harness], None]
-    raises: tuple[type[BaseException] | None, ...] = (None,)
-    latched: bool = False
-
-
-def sim(make: Callable[[], SimFault]) -> Callable[[Harness], None]:
-    return lambda h: h.sim.inject(make())
-
-
-def interrupt(_h: Harness) -> None:
-    raise KeyboardInterrupt
-
-
-def arm_interrupt(h: Harness) -> None:
-    h.hook.raise_next = KeyboardInterrupt()
+def sim(make: Callable[[], SimFault]) -> Inject:
+    return lambda h, *_: h.sim.inject(make())
 
 
 def buggy_source(h: Harness) -> None:
@@ -136,11 +102,7 @@ def buggy_source(h: Harness) -> None:
     h.tx.driver.force_v(channel, 5.0, icomp=1e-6)
 
 
-def arm_violation(h: Harness) -> None:
-    try:
-        h.tx.driver.guard.check(6, "V", 5.0, 1e-6)  # type: ignore[union-attr]
-    except EnvelopeViolation as exc:
-        h.hook.raise_next = exc
+arm_violation = arm_refusal(lambda h: h.tx.driver.guard.check(6, "V", 5.0, 1e-6))
 
 
 C, R, X = "configure", "during_read", "cleanup"
@@ -179,7 +141,7 @@ INJECTIONS: dict[tuple[str, str], Case] = {
 
 
 def assert_qscv_invariant(h: Harness, plan: PlanRecord) -> None:
-    """The global invariant v2 for one QSCV transaction (module docstring)."""
+    """The global invariant for one QSCV transaction (module docstring)."""
     log = h.log
     assert_within_envelope(log, plan.envelope)
     events = h.events()
@@ -207,27 +169,13 @@ def test_smu_qscv_fault_matrix(fault: str, position: str, name: str, tmp_path: P
     plan = PLANS[name]
     h = harness(tmp_path, name)
     h.name = name  # type: ignore[attr-defined]
-    if case.moment != X:
-        h.at(case.moment, lambda: case.inject(h))
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent=f"safety {plan.recipe_id}") as tx:
-            h.tx = tx
-            raw = KIND.acquire(tx, plan)
-            if fault in ("compliance", "oscillation"):
-                assert raw.kind_result["aborted"] is True
-            if case.moment == X:
-                case.inject(h)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
+    raw, raised = run_case(h, case, lambda tx: KIND.acquire(tx, plan), envelope=plan.envelope,
+                           intent=f"safety {plan.recipe_id}")
     assert_qscv_invariant(h, plan)
-    assert (None if raised is None else type(raised)) in case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
-    if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
+    if fault in ("compliance", "oscillation"):
+        assert raw is not None and raw.kind_result["aborted"] is True
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

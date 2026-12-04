@@ -1,23 +1,9 @@
-"""Search-measurement rows of the fault matrix with the global invariant (blueprint v2 2.6, 8.1 ``safety/``, WP7.5).
-
-The body is the real ``smu_search`` kind (``SmuSearchKind.acquire``) running the committed ``mosfet.vth_search``
-recipe (MM 15 binary search: gate search source, drain bias and monitor), compiled by the real planner, inside ONE
-transaction on the noiseless ``nmos_basic`` simulator. Every fault of the staircase matrix is injected at every
-position: ``configure`` = right before the ``MM`` write, ``after_xe`` = right after the ``XE``, ``during_read`` = at
-the start of the data read, ``during_cleanup`` = after the body. A search is one ``XE`` that the simulator evaluates
-at once, so an instrument-side fault injected after it acts on nothing but the cleanup.
-
-Every case asserts the global invariant v2 (the search sources too: ``BSV``'s start and stop and its compliance against
-the channel envelope), the expected exception and fault-latch outcome and the search status the read reports
-(``S`` when a compliance or an oscillation stops the search: automatic abort ``BSM x,2``). Separate tests refuse
-tampered programs (a gate search to 3.5 V, a synchronous source beyond the envelope, a quasi-pulse beyond it, a larger
-compliance) in the guard before any byte is written, and run the linear and quasi-pulsed breakdown recipes with a
-compliance fault and the cleanup verified.
-"""
+"""Search rows of the fault matrix: the real ``smu_search`` kind runs ``mosfet.vth_search`` on ``nmos_basic`` (MM 15:
+one ``XE`` evaluated at once, so a fault injected after it acts only on the cleanup; a compliance or oscillation stops
+the search, status ``S``). Tampered searches are refused before any byte; the breakdown searches end safe."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,11 +13,10 @@ from b1500_test_agent.catalog.kinds._smu_common import AcquisitionError
 from b1500_test_agent.catalog.kinds.smu_search import SearchProgram, SmuSearchKind
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
-from b1500_test_agent.catalog.schema import RawAcquisition
 from b1500_test_agent.driver.b1500 import SyncSource
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.guard import EnvelopeViolation, OutputGuard
-from b1500_test_agent.driver.ops import core as driver_module  # parse_data/parse_errx are looked up here
+from b1500_test_agent.driver.ops import core as driver_module  # parse_data is looked up here
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
 from b1500_test_agent.models.sim import (
     CleanupFailure,
@@ -42,24 +27,35 @@ from b1500_test_agent.models.sim import (
     IgnoreDz,
     InterlockOpen,
     Oscillation,
-    SimFault,
     TimeoutFault,
 )
 from b1500_test_agent.session import CleanupUnverified
 from b1500_test_agent.transport.base import TransportError, TransportTimeout
-from b1500_test_agent.transport.sim import SimTransport
+from tests.support.matrix import (
+    ERRX_CODE,
+    arm,
+    assert_cleanup_outcome,
+    assert_raised,
+    bad_parse_errx_once,
+    counting_hook,
+    parse_error,
+    raise_now,
+    refusal,
+    run_case,
+    sim,
+)
+from tests.support.matrix import Case as MatrixCase
 from tests.support.plans import T0, bundle, dut, engine, pin_map_exact
-from tests.support.safety_harness import Harness, HookTransport, assert_global_invariant, make_harness
+from tests.support.repo import REPO_ROOT
+from tests.support.safety_harness import Harness, assert_global_invariant, make_harness
 from tests.support.scenarios import load_scenario, noiseless
 
 pytestmark = pytest.mark.smu
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 KIND = SmuSearchKind()
 POSITIONS = ("configure", "after_xe", "during_read", "during_cleanup")
 FAULTS = ("compliance_at", "errx", "timeout", "garbage_data", "interlock_open", "disconnect", "oscillation",
           "ignore_dz", "cleanup_failure", "keyboard_interrupt", "parser_exception", "envelope_violation")
-ERRX_CODE = 305
 DRAIN, GATE = 3, 4  # the nmos_basic wiring: gate SMU4, drain SMU3, source on the GNDU
 
 REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
@@ -77,57 +73,15 @@ def plan_of(recipe_id: str, pin_map: str, dut_name: str, **params: object) -> Pl
 
 
 PLAN = plan_of("mosfet.vth_search", "search-3t", "search-3t")
-
-
-class SearchHook(HookTransport):
-    """``configure`` fires right before the ``MM`` write, ``after_xe`` after the ``XE``, ``during_read`` at the data
-    read; ``raise_next`` as in ``HookTransport``."""
-
-    def __init__(self, inner: SimTransport) -> None:
-        super().__init__(inner)
-
-    def write(self, cmd: str) -> None:
-        self._armed()
-        if cmd.startswith("MM "):
-            self.fire("configure")
-        self.inner.write(cmd)
-        if cmd == "XE":
-            self.fire("after_xe")
-
-    def read(self, *, timeout_s: float | None = None) -> str:
-        self._armed()
-        self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+HOOK = counting_hook("MM ")
 
 
 @dataclass(frozen=True)
-class Case:
-    """``status`` = the ``Data_search`` status the completed body reports (``None`` when it raises)."""
+class Case(MatrixCase):
+    """``status``: the ``Data_search`` status the completed body reports (``None`` when it raises)."""
 
-    moment: str
-    inject: Callable[[Harness, pytest.MonkeyPatch], None]
-    raises: type[BaseException] | None = None
-    latched: bool = False
+    errors: tuple[int, ...] | None = ()
     status: str | None = "N"
-    errors: tuple[int, ...] = ()
-
-
-def sim(fault: SimFault) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    return lambda h, _mp: h.sim.inject(fault)
-
-
-def raise_now(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(_h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        raise make()
-
-    return action
-
-
-def arm(make: Callable[[], BaseException]) -> Callable[[Harness, pytest.MonkeyPatch], None]:
-    def action(h: Harness, _mp: pytest.MonkeyPatch) -> None:
-        h.hook.raise_next = make()
-
-    return action
 
 
 def tampered(plan: PlanRecord, **source_changes: object) -> object:
@@ -143,16 +97,7 @@ def buggy_search(h: Harness, _mp: pytest.MonkeyPatch) -> None:
     h.tx.driver.search_setup(tampered(PLAN, stop=3.5))  # type: ignore[arg-type]
 
 
-def violation() -> BaseException:
-    try:
-        OutputGuard(PLAN.envelope).check(GATE, "V", 3.5, 1e-6)
-    except EnvelopeViolation as exc:
-        return exc
-    raise AssertionError("the guard accepted 3.5 V")
-
-
-def parse_error() -> BaseException:
-    return FlexParseError("injected parser failure", raw="NDV+?")
+violation = refusal(lambda: OutputGuard(PLAN.envelope).check(GATE, "V", 3.5, 1e-6))
 
 
 def bad_parse_data(_h: Harness, mp: pytest.MonkeyPatch) -> None:
@@ -164,19 +109,6 @@ def bad_parse_data(_h: Harness, mp: pytest.MonkeyPatch) -> None:
         return original(raw, fmt)
 
     mp.setattr(driver_module, "parse_data", flaky)
-
-
-def bad_parse_errx_once(_h: Harness, mp: pytest.MonkeyPatch) -> None:
-    original = driver_module.parse_errx
-    calls = {"n": 0}
-
-    def flaky(text: str) -> object:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise FlexParseError("injected ERRX? parser failure", raw=text)
-        return original(text)
-
-    mp.setattr(driver_module, "parse_errx", flaky)
 
 
 C, A, R, X = "configure", "after_xe", "during_read", "cleanup"
@@ -257,44 +189,17 @@ def test_the_plan_searches_the_gate_inside_its_envelope() -> None:
     assert (gate.max_abs_v, gate.max_abs_i, gate.v_start, gate.v_stop) == (2.0, 1e-6, 0.0, 2.0)
 
 
-def run_case(h: Harness, case: Case, plan: PlanRecord, monkeypatch: pytest.MonkeyPatch
-             ) -> tuple[RawAcquisition | None, BaseException | None]:
-    if case.moment == "setup":
-        case.inject(h, monkeypatch)
-    elif case.moment != X:
-        h.at(case.moment, lambda: case.inject(h, monkeypatch))
-    result: RawAcquisition | None = None
-    raised: BaseException | None = None
-    try:
-        with h.transaction(envelope=plan.envelope, intent="search safety run") as tx:
-            h.tx = tx
-            result = KIND.acquire(tx, plan)
-            if case.moment == X:
-                case.inject(h, monkeypatch)
-    except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt is one of the cases
-        raised = exc
-    return result, raised
-
-
 @pytest.mark.parametrize("position", POSITIONS)
 @pytest.mark.parametrize("fault", FAULTS)
 def test_smu_search_fault_matrix(fault: str, position: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = SEARCH[(fault, position)]
-    h = make_harness(tmp_path, hook_type=SearchHook)
-    result, raised = run_case(h, case, PLAN, monkeypatch)
-    tx = h.tx
-    assert tx is not None
-
+    h = make_harness(tmp_path, hook_type=HOOK)
+    result, raised = run_case(h, case, lambda tx: KIND.acquire(tx, PLAN), monkeypatch, envelope=PLAN.envelope,
+                              intent="search safety run")
     assert_global_invariant(h, envelope=PLAN.envelope)
-    assert (None if raised is None else type(raised)) is case.raises, f"expected {case.raises}, got {raised!r}"
-    assert tx.cleanup is not None
-    assert (h.session.fault_latch.get() is not None) == case.latched
-    assert tx.cleanup.latched_fault == case.latched
-    assert (tx.cleanup.verified == "unverified") == case.latched
+    assert_raised(h, raised, case.raises)
+    assert_cleanup_outcome(h, h.tx, case)
     if not case.latched:
-        assert tx.cleanup.verified == "sim_state"
-        assert all(state == "off" for state in tx.cleanup.outputs_after.values())
-        assert [e.code for e in tx.cleanup.errors] == list(case.errors)
         assert all(state.mode == "V" and state.voltage == 0.0 for state in h.sim.instrument.outputs().values())
     if case.raises is None or case.raises is CleanupUnverified:
         assert result is not None and case.status is not None
@@ -306,10 +211,6 @@ def test_smu_search_fault_matrix(fault: str, position: str, tmp_path: Path, monk
     if isinstance(raised, AcquisitionError):
         assert [e.code for e in raised.errors] == [ERRX_CODE]
         assert not any(r.mnemonic == "XE" for r in h.log)
-    if case.latched:
-        assert any(e.ev == "fault" for e in h.daily.events)
-    if isinstance(raised, EnvelopeViolation):
-        assert any(e.ev == "envelope_violation" for e in h.events())
 
 
 @pytest.mark.parametrize(("changes", "reason"), [
@@ -319,7 +220,7 @@ def test_smu_search_fault_matrix(fault: str, position: str, tmp_path: Path, monk
 ])
 def test_tampered_search_programs_never_reach_the_instrument(changes: dict[str, object], reason: str,
                                                              tmp_path: Path) -> None:
-    h = make_harness(tmp_path, hook_type=SearchHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation) as info, h.transaction(envelope=PLAN.envelope, intent="tamper") as tx:
         h.tx = tx
         tx.driver.search_setup(tampered(PLAN, **changes))  # type: ignore[arg-type]
@@ -334,7 +235,7 @@ def test_a_synchronous_source_beyond_its_envelope_is_refused(tmp_path: Path) -> 
     program = SearchProgram.model_validate(PLAN.program)
     assert program.search is not None
     setup = program.search.model_copy(update={"sync": SyncSource(channel=DRAIN, polarity=1, offset=0.0, comp=1e-3)})
-    h = make_harness(tmp_path, hook_type=SearchHook)
+    h = make_harness(tmp_path, hook_type=HOOK)
     with pytest.raises(EnvelopeViolation) as info, h.transaction(envelope=PLAN.envelope, intent="tamper") as tx:
         tx.driver.search_setup(setup)
     assert info.value.reason == "level_exceeds_envelope" and info.value.channel == DRAIN
@@ -352,7 +253,7 @@ def test_breakdown_searches_end_safe_after_the_breakdown(recipe_id: str, scenari
     nothing outside the envelope was written; a tampered quasi-pulse beyond the envelope is refused."""
     plan = plan_of(recipe_id, "dielectric-2t", dut_name, **params)
     assert plan.tier == "needs_confirmation" and "destructive" in plan.summary
-    h = make_harness(tmp_path, scenario=noiseless(load_scenario(scenario)), hook_type=SearchHook)
+    h = make_harness(tmp_path, scenario=noiseless(load_scenario(scenario)), hook_type=HOOK)
     with h.transaction(envelope=plan.envelope, intent="breakdown") as tx:
         h.tx = tx
         result = KIND.acquire(tx, plan)
@@ -362,7 +263,7 @@ def test_breakdown_searches_end_safe_after_the_breakdown(recipe_id: str, scenari
     if status == "C":
         program = SearchProgram.model_validate(plan.program)
         assert program.quasi is not None
-        h2 = make_harness(tmp_path / "tamper", scenario=noiseless(load_scenario(scenario)), hook_type=SearchHook)
+        h2 = make_harness(tmp_path / "tamper", scenario=noiseless(load_scenario(scenario)), hook_type=HOOK)
         with pytest.raises(EnvelopeViolation), h2.transaction(envelope=plan.envelope, intent="tamper") as tx2:
             tx2.driver.quasi_pulse_setup(program.quasi.model_copy(update={"stop": 35.0}))
         assert not any(r.mnemonic in ("MM", "BDV") for r in h2.log)

@@ -131,7 +131,7 @@ typed by the operator, keeps it current ([docs/operator.md](docs/operator.md)). 
 | Owner | [docs/open-questions.md](docs/open-questions.md) | GENERATED: the questions only the owner can answer (devices, films, station, lab practice), each with its file |
 | Maintainer | [docs/architecture.md](docs/architecture.md) | As built: layers, dependency rules, per package what it owns, key files, extension point, tests; adding a module family |
 | Maintainer | [docs/safety-model.md](docs/safety-model.md) | Rules, tiers, confirmation, guard, cleanup, async runs, residual risks |
-| Maintainer | [docs/maintainer.md](docs/maintainer.md) | The gate and the generated files, how we work, acceptance policy, a cookbook per kind of change, upkeep, supporting a coding harness, conventions |
+| Maintainer | [docs/maintainer.md](docs/maintainer.md) | The gate and the generated files, how we work, acceptance policy, a cookbook per kind of change, upkeep, supporting a coding harness, provenance, conventions |
 | Maintainer | [tests/README.md](tests/README.md) | Test folders, markers, the gate's selections, shared test code, goldens |
 | Maintainer | [recipes/README.md](recipes/README.md), [config/README.md](config/README.md) | Where recipes and configuration files live, how they are checked, who edits them |
 | Maintainer | [docs/acceptance/](docs/acceptance/README.md) | Harness acceptance runner, scenarios, session reports; the maintainer's `uv run b1500 dev harness qualify` for a new harness version |

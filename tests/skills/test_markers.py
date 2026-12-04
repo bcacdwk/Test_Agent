@@ -1,6 +1,6 @@
 """Blank markers (``devtools/skills/markers.py``) and ``docs/open-questions.md`` (``questions.py``): the repository
-has no marker problem; each form is accepted or refused as the knowledge README's conventions say; questions are
-listed per file."""
+has no marker problem; each form is accepted or refused as ``docs/maintainer.md`` §"Provenance" defines it;
+questions are listed per file."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_scope_skips_conventions_generated_files_tests_and_local_config(tmp_path
         ".agents/skills/b1500-test/knowledge/README.md": "convention",
         ".agents/skills/b1500-bringup/records/_TEMPLATE.yaml": "template",
         "docs/open-questions.md": "generated",
-        "docs/design/progress.md": "history",
+        "docs/design/README.md": "history",
         "docs/acceptance/2026-11-26-x.md": "report",
         "config/local/duts/x.yaml": "local",
         "tests/test_x.py": "test",

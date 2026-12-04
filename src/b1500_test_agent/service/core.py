@@ -20,7 +20,7 @@ from b1500_test_agent.config import ConfigBundle, ConfigLoader
 from b1500_test_agent.errors import B1500Error, InvalidConfigError, InvalidInputError
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.common import Backend, ErrorCode, ResultEnvelope
-from b1500_test_agent.models.plan import PlanRecord, PlanRequest, RuleFinding, RunProgress
+from b1500_test_agent.models.plan import PlanRecord, PlanRequest, RuleFinding, RunProgress, printable_problem
 from b1500_test_agent.models.recipe import RecipeFamily, RecipeSummary
 from b1500_test_agent.models.results import (
     AnalysisResult,
@@ -503,6 +503,9 @@ class B1500Service:
         else:
             if recipe_id is None or pin_map is None:
                 raise InvalidInputError("validate_plan needs recipe_id and pin_map (or plan_id to re-validate)")
+            problem = printable_problem("label", label) if isinstance(label, str) and not label.isprintable() else None
+            if problem is not None:  # the bare sentence, without pydantic's "label: Value error, " prefix
+                raise InvalidInputError(problem)
             try:
                 request = PlanRequest.model_validate({"recipe_id": recipe_id, "params": params or {},
                                                       "pin_map": pin_map, "dut_profile": dut_profile, "label": label})

@@ -283,7 +283,8 @@ def test_a_label_that_is_not_printable_text_is_refused(world: World, label: str)
     service = world.service()
     planned = service.validate_plan(**IDVG, label=label)
     assert not planned.ok and planned.status == "refused" and planned.error_code == "invalid_input", planned.message
-    assert "label must be printable text" in planned.message
+    assert planned.message == ("label must be printable text of at most 200 characters: no line break, tab, control, "
+                               "format (bidi) or separator character other than the space")
     assert planned.plan_id is None
 
 

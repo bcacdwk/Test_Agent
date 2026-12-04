@@ -1,5 +1,5 @@
 """``b1500 manual`` through ``CliRunner``: search/page/toc/status on the committed corpus, build and ``--check`` on
-the fixture tree, the extract fallback, exit codes and the ``doctor`` manual checks."""
+the fixture tree, the missing-corpus error, exit codes and the ``doctor`` manual checks."""
 
 from __future__ import annotations
 
@@ -136,13 +136,12 @@ def test_build_and_check_on_the_fixture_tree(tmp_path: Path, monkeypatch: pytest
     assert invoke("manual", "build", "--check").exit_code == 0  # B1500_MANUALS_DIR without --src
 
 
-def test_queries_without_a_corpus_answer_from_the_extracts(tmp_path: Path,
-                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+def test_queries_without_a_corpus_fail_and_say_how_to_restore_it(tmp_path: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     fixture_home(tmp_path / "clone", monkeypatch, with_corpus=False)
     result = invoke("manual", "search", "FIXCMD")
-    assert result.exit_code == 0, result.output
-    assert "No manual corpus" in result.stdout and "uv run b1500 manual build" in result.stdout
-    assert "[extracts/" in result.stdout
+    assert result.exit_code == 1 and "corpus missing" in result.stderr, result.output
+    assert "git checkout references/manuals/corpus" in result.stderr and "[extracts/" not in result.output
     status = invoke("manual", "status")
     assert status.exit_code == 1 and "no corpus" in status.stdout
 

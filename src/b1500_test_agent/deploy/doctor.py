@@ -527,8 +527,8 @@ def check_manuals(repo_root: Path, setting: str, environ: Mapping[str, str]) -> 
         "current": _check("manual corpus", "PASS", f"{status.docs_in_corpus} docs, {status.pages_in_corpus} pages "
                                                    f"({size}) in {status.corpus_dir}; b1500 manual search|page|toc"),
         "stale": _check("manual corpus", "WARN", f"stale: built from another catalog; {fix}"),
-        "missing": _check("manual corpus", "WARN", f"missing in {status.corpus_dir}: manual queries answer from the "
-                                                   f"structured extracts only (git pull, or {fix})"),
+        "missing": _check("manual corpus", "WARN", f"missing in {status.corpus_dir}: manual queries fail until it is "
+                                                   f"restored ({manual_search.RESTORE})"),
         "invalid": _check("manual corpus", "FAIL", status.message),
     }[status.corpus]
     where = f"{status.manuals_dir} ({status.manuals_dir_source})"

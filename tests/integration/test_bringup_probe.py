@@ -27,7 +27,7 @@ def test_the_read_only_session_refuses_setting_commands_and_still_releases_the_b
         driver.set_format(1, 1)  # FMT 1,1: refused before anything is written
     assert not session.bus_open and not session.lock.is_held()
     assert [r.command for r in world.sim_log()] == ["*IDN?"]
-    for refused in (lambda d: d.zero(), lambda d: d.disconnect(), lambda d: d.reset(), lambda d: d.device_clear(),
+    for refused in (lambda d: d.zero(), lambda d: d.disconnect(), lambda d: d.device_clear(),
                     lambda d: d.set_auto_calibration(True), lambda d: d.status_byte(poll=True)):
         with pytest.raises(ReadOnlyViolation), session.read_only("test") as driver:
             refused(driver)

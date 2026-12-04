@@ -14,7 +14,7 @@ checked against it. Why it is built this way: [design/README.md](design/README.m
 | `references/manuals/synonyms.yaml` | A few query synonyms (`selector → ERSSP ERMOD 16440A`, `开路 → open`), used only when nothing matches. |
 | `references/manuals/corpus/pages.jsonl.gz` | One JSON line per PDF page: `{doc, p, printed, outline_path, text}` (2,315 pages, about 0.7 MB). Deterministic gzip. |
 | `references/manuals/corpus/outline.json` | Every PDF outline (PG has one entry per command, WG one per library function), each document's source sha256, page and character counts, and the catalog digest the corpus was built from. |
-| `references/manuals/{*-index.md,structured/}` | Hand-curated indexes and extracts (read-only). They answer queries when no corpus is built. |
+| `references/manuals/{*-index.md,structured/}` | Hand-curated indexes and extracts (read-only). WG (Edition 8) has no extract; the WGFMU extracts cite WG5 pages. |
 
 PDFs are never committed (OD-1: the repository is private; page text only). `b1500 doctor` reports the corpus
 (`manual corpus`: PASS when current) and the PDFs (`manual PDFs`: INFO when absent — they are optional).
@@ -102,6 +102,6 @@ mismatch*). How the pages are extracted and normalised is the `manuals/build.py`
 `label_rule` if the running header changed), run `uv run b1500 manual build`, then `uv run b1500 dev lint-skills`
 and fix the citations whose pages moved. Commit the catalog and both corpus files together (corpus ≤ 1 MB, OD-1).
 
-Without `references/manuals/corpus/` (deleted, or a fixture tree) every command still answers from the structured
-extracts the catalog lists per document (`extracts:`) and the hand-curated indexes in `references/manuals/`; each
-answer says so and how to build the corpus. WG (Edition 8) has no extract; the WGFMU extracts cite WG5 pages.
+Without `references/manuals/corpus/` (deleted, or a fixture tree) `search`, `page` and `toc` fail with `corpus missing`
+and how to restore it (`git checkout references/manuals/corpus` or `uv run b1500 manual build`); `status` reports
+`no corpus` and exits 1.

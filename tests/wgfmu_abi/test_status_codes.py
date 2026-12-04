@@ -1,7 +1,6 @@
-"""The sequencer status codes through the C binding (WG p149 (4-79) Table 4-17; ``WGFMU_getStatus``,
-``WGFMU_getChannelStatus``, ``WGFMU_getMeasureValueSize``): the fake ABI over the simulated library under the
-``wgfmu_status`` fault hands ``WgfmuDll`` 10001 (done, with the value count lagging) and 10004 (aborted) through
-``int*`` out-parameters, and ``WgfmuDriver`` over the binding keeps polling after done and fails on aborted."""
+"""Sequencer status codes through the C binding (WG p149 (4-79) Table 4-17): under the ``wgfmu_status`` fault
+``WgfmuDll`` gets 10001 (done, value count lagging) and 10004 (aborted) through ``int*`` out-parameters, and
+``WgfmuDriver`` over the binding keeps polling after done and fails on aborted."""
 
 from __future__ import annotations
 

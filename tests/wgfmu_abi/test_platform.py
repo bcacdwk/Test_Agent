@@ -1,9 +1,5 @@
-"""The Windows loading path of the WGFMU binding, by platform injection (blueprint v2 7.1 "Windows CI ...
-Windows-only paths unit-tested by platform injection", WP6.5 handoff "add WinDLL/locate() platform tests"; WP10.2).
-
-Without an injected loader ``WgfmuDll`` loads with ``ctypes.WinDLL(path)``, and only after its probe said the file
-is a loadable x64 DLL. These tests replace ``ctypes.WinDLL`` by a recorder (on Windows CI the real one exists but is
-never called on a file; on the Mac it does not exist), so no real ``wgfmu.dll`` is ever loaded on any OS."""
+"""The Windows loading path of the WGFMU binding by platform injection: ``ctypes.WinDLL`` is replaced by a recorder
+and is called only after the probe said the file is a loadable x64 DLL, so no real ``wgfmu.dll`` is ever loaded."""
 
 from __future__ import annotations
 

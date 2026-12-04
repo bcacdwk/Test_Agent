@@ -1,7 +1,6 @@
-"""Fixtures of the WGFMU fake-ABI suite (blueprint v2 7.1, 8.1 ``wgfmu_abi/``): the real ``WgfmuDll`` with the
-platform injected (``win32``, 64-bit) over a synthetic x64 ``wgfmu.dll`` file (its PE header is all the probe reads)
-and ``FakeWgfmuLibrary`` as the loaded library, backed by ``SimWgfmu`` on a simulated B1500A (the WG examples'
-mainframe: WGFMU in slot 1, HRSMU in slot 2). No real ``wgfmu.dll`` is ever loaded, on any OS."""
+"""Fixtures of the WGFMU fake-ABI suite: the real ``WgfmuDll`` with the platform injected (``win32``, 64-bit) over a
+synthetic x64 ``wgfmu.dll`` (the probe reads only its PE header) and ``FakeWgfmuLibrary`` over ``SimWgfmu`` (WGFMU
+in slot 1, HRSMU in slot 2). No real ``wgfmu.dll`` is ever loaded, on any OS."""
 
 from __future__ import annotations
 

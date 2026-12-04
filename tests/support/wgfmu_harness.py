@@ -1,18 +1,7 @@
-"""WGFMU test harness (WP10.3): a simulator session whose bus carries both links with spies, a lab-layout DUT on the
-WGFMU channels and an SMU, the plan envelope, waveform programs and the global invariant v2 (WGFMU part).
-
-- Scenario ``wg_resistors``: lab mainframe (SPGU 1, WGFMU 2, HRSMU 3-4, MPSMU 5-6, MFCMU 7); ``r_wg`` 10 kOhm between
-  WGFMU channels 201 and 202 (201 drives, 202 holds 0 V and measures current), ``r_smu`` 100 kOhm from SMU3 to the
-  GNDU (a FLEX bias inside the WGFMU phase, as WG Ex. 10 combines an SMU with the WGFMU).
-- Station: the example station with both RSUs and SEL1 verified (``plans.lab_station``).
-- Envelope: 201/202 WGFMU roles (3 V, waveform limits), SMU3 bias (1 V, 1 mA), RSU routes to ``wgfmu``.
-- ``SpyWgfmu`` sits between the audit wrapper and the simulated library: it records every call with its arguments
-  (vector values included) and fires test actions before or after a named call (``before:add_vectors``,
-  ``after:execute`` ...). The FLEX side keeps ``HookTransport`` and records whether the link held its exclusive lock
-  at every write.
-
-Also wide WGFMU envelopes (the library's limits reached before the guard's) and a fake ``WgfmuApi`` for the driver
-tests (``FakeApi``).
+"""WGFMU test harness: a simulator session whose bus carries both links with spies (``make_wg_harness``), a lab-layout
+DUT on the WGFMU channels and an SMU (``wg_scenario``), the plan envelope, waveform programs and the WGFMU part of the
+global invariant (``assert_wgfmu_invariant``). Also a bare simulated station with both links (``station``), wide
+WGFMU envelopes and a fake ``WgfmuApi`` for the driver tests (``FakeApi``).
 """
 
 from __future__ import annotations
@@ -58,12 +47,16 @@ ENVELOPE = CompiledEnvelope(
     routes=frozenset({RSU201, RSU202}),
     waveform={TOP: wg_limits(total_time_s=1e-3), BOTTOM: wg_limits(total_time_s=1e-3)},
 )
+"""201/202 WGFMU roles (3 V, waveform limits), SMU3 bias (1 V, 1 mA), RSU routes to ``wgfmu``."""
 FLEX_ENVELOPE = CompiledEnvelope(channels={SMU: ENVELOPE.channels[SMU]})
 """The FLEX part of the envelope (the source-record invariant of ``safety_harness`` reads SMU commands only)."""
 
 
 def wg_scenario(**extra: Any) -> SimScenario:
-    """The ``wg_resistors`` scenario (module docstring), noiseless, instant timing."""
+    """The ``wg_resistors`` scenario, noiseless, instant timing: the lab mainframe (SPGU 1, WGFMU 2, HRSMU 3-4, MPSMU
+    5-6, MFCMU 7); ``r_wg`` 10 kOhm between WGFMU channels 201 and 202 (201 drives, 202 holds 0 V and measures
+    current), ``r_smu`` 100 kOhm from SMU3 to the GNDU (a FLEX bias inside the WGFMU phase, as WG Ex. 10 combines an
+    SMU with the WGFMU)."""
     return SimScenario.model_validate({
         "name": "wg_resistors", "idn": "Keysight Technologies,B1500A,0,A.06.02.2023.0401", "slots": LAB_SLOTS,
         "wiring": {"r_wg": {"a": TOP, "b": BOTTOM}, "r_smu": {"a": SMU, "b": "GNDU"}},
@@ -160,7 +153,9 @@ def rsu_path(sim: SimWgfmu, ch: int) -> str:
 
 
 class SpyWgfmu:
-    """Proxy of the simulated library (module docstring); ``inner`` = the ``SimWgfmu`` (``unwrap`` reaches it)."""
+    """Proxy between the audit wrapper and the simulated library: records every call with its arguments (vector values
+    included) and fires ``actions`` before or after a named call (``before:add_vectors``, ``after:execute`` ...);
+    ``inner`` = the ``SimWgfmu`` (``unwrap`` reaches it)."""
 
     def __init__(self, inner: SimWgfmu) -> None:
         self.inner = inner
@@ -204,7 +199,8 @@ class WgHook(HookTransport):
 
 @dataclass
 class WgHarness:
-    """One simulator session with both links spied (module docstring)."""
+    """One simulator session with both links spied (``WgHook``, ``SpyWgfmu``) on the example station with both RSUs and
+    SEL1 verified (``plans.lab_station``)."""
 
     session: Session
     sim: SimTransport
@@ -299,10 +295,10 @@ def relocked_after_library(events: list[AuditEvent]) -> bool:
 
 
 def assert_wgfmu_invariant(h: WgHarness, tx: Transaction, *, run: bool = True) -> None:
-    """Global invariant v2, WGFMU part (blueprint v2 2.6): nothing outside the envelope reached either link; the
-    library ran only with the FLEX lock released; afterwards every WGFMU channel is disconnected and idle, the library
-    session is closed and the FLEX link was locked again, or the fault latch is set with ``cleanup_unverified``. The
-    cleanup ran in order; lock and in-flight marker are gone."""
+    """Global invariant, WGFMU part: nothing outside the envelope reached either link; the library ran only with the
+    FLEX lock released; afterwards every WGFMU channel is disconnected and idle, the library session is closed and the
+    FLEX link was locked again, or the fault latch is set with ``cleanup_unverified``. The cleanup ran in order; lock
+    and in-flight marker are gone."""
     limit = max(env.max_abs_v for ch, env in ENVELOPE.channels.items() if ch in (TOP, BOTTOM))
     assert all(abs(v) <= limit for v in library_levels(h.spy)), "a WGFMU level outside the envelope reached the library"
     assert {args[0] for name, args in h.spy.calls if name == "connect"} <= {TOP, BOTTOM}

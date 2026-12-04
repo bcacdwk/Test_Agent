@@ -1,10 +1,6 @@
-"""Locating and probing the WGFMU library without loading it (blueprint v2 2.4 ``WgfmuDll.locate(settings) ->
-DllProbe`` "never raises: configured path, else %SystemRoot%\\System32\\wgfmu.dll; PE header machine read in pure
-Python (0x8664 x64, 0x14c x86); non-Windows -> loadable: false", decision 6, §0.1 DLL facts, ATV-15; WP10.2).
-
-Synthetic DLL images (``tests/support/pe_builder.py``) stand in for the library: an x64 one is loadable on (injected)
-Windows by a 64-bit Python; a 32-bit one is not, "install library >= A.03.00" (the first release with the x64 DLL in
-System32; no 32-bit bridge); missing, unreadable, foreign and incomplete files are reported, never raised."""
+"""Locating and probing the WGFMU library without loading it (``WgfmuDll.locate`` never raises): on synthetic DLL images
+an x64 one is loadable by a 64-bit Python, a 32-bit one is not ("install library >= A.03.00"); missing, unreadable,
+foreign and incomplete files are reported, never raised."""
 
 from __future__ import annotations
 

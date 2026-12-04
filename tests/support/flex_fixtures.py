@@ -1,22 +1,10 @@
-"""Loader for the golden FLEX fixtures in ``tests/fixtures/flex/*.txt`` (shared by the driver parser tests and the
-simulator formatter tests; the two implementations share no code, only these fixtures).
+"""Loader for the golden FLEX fixtures in ``tests/fixtures/flex/*.txt``, shared by the driver parser tests and the
+simulator formatter tests (the two implementations share no code, only these fixtures).
 
-Fixture convention (one instrument response per file, UTF-8, LF line ends):
-
-- A header of ``# key: value`` lines, then exactly one body line.
-- Required keys: ``source`` (manual citation; must name at least one ``PDF <page>`` of ``B1500A Programming
-  Guide.pdf``, or of the WGFMU guide for the library strings), ``kind`` (``fmt1``, ``fmt5``, ``idn``, ``unt``,
-  ``errx``, ``lop``, ``stb``, ``tst``, ``lrn`` or one of the probe's state queries ``ermod``, ``erssp``, ``spst``,
-  ``corrst``, ``adj``; since v2.1 also what ``b1500 bringup capture`` writes from hardware runs: ``lrn62``,
-  ``lrn63``, ``lrn81``, ``lrn90``, ``corrl``, ``dcorr``, ``corrdt`` and the WGFMU library's ``wgfmu_error``,
-  ``wgfmu_warnings``, ``wgfmu_version``) and ``command`` (what produced the response, ``synthetic`` for coverage
-  lists).
-- Data kinds (``fmt1``/``fmt5``) also need ``terminator`` (``crlf`` or ``comma``) and one ``point`` line per
-  element, in order: ``<status> <channel> <data type> <12-character data>``.
-- Query kinds need ``expect``: JSON with the parsed result (its shape is defined per kind by the tests).
-- ``note`` lines (any number) say what was transcribed and what was assumed.
-- The body is the response as the instrument sends it, without the final CR/LF of ``terminator: crlf`` (``wire``
-  adds it back); with ``terminator: comma`` the trailing comma is part of the body.
+Fixture convention: one instrument response per file (UTF-8, LF line ends), a header of ``# key: value`` lines, then
+exactly one body line: the response as the instrument sends it, without the final CR/LF of ``terminator: crlf``
+(``wire`` adds it back); with ``terminator: comma`` the trailing comma is part of the body. ``load_fixture`` lists
+the keys.
 """
 
 from __future__ import annotations
@@ -32,6 +20,8 @@ DATA_KINDS = frozenset({"fmt1", "fmt5"})
 QUERY_KINDS = frozenset({"idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst", "corrst", "adj",
                          "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
                          "wgfmu_warnings", "wgfmu_version"})
+"""Instrument queries, the probe's state queries (``ermod`` ... ``adj``) and what ``b1500 bringup capture`` writes from
+hardware runs (``lrn62`` ... ``corrdt`` and the WGFMU library's strings)."""
 _PDF_PAGE = re.compile(r"\bPDF \d+")
 
 
@@ -70,7 +60,15 @@ class FlexFixture:
 
 
 def load_fixture(path: Path) -> FlexFixture:
-    """Parse and validate one fixture file; raises ``ValueError`` when it breaks the convention."""
+    """Parse and validate one fixture file; raises ``ValueError`` when it breaks the convention.
+
+    Required keys: ``source`` (a manual citation naming at least one ``PDF <page>`` of ``B1500A Programming
+    Guide.pdf``, or of the WGFMU guide for the library strings), ``kind`` (one of ``DATA_KINDS`` or ``QUERY_KINDS``)
+    and ``command`` (what produced the response, ``synthetic`` for coverage lists). Data kinds also need
+    ``terminator`` (``crlf`` or ``comma``) and one ``point: <status> <channel> <data type> <12-character data>`` line
+    per element, in order; query kinds need one ``expect:`` line, JSON with the parsed result (its shape is defined per
+    kind by the tests). ``note`` lines (any number) say what was transcribed and what was assumed.
+    """
     header: dict[str, list[str]] = {}
     body_lines: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():

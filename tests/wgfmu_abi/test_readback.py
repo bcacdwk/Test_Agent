@@ -1,7 +1,6 @@
-"""Chunked readback of the WGFMU binding (blueprint v2 2.4 "readback in 100,000-point chunks [E: lwp]", 7.1; WP10.2):
-``measure_values`` reads at most ``READBACK_CHUNK`` values per ``WGFMU_getMeasureValues`` call into preallocated
-numpy buffers, as ``lwp/1530/LFN_noise_meas.cpp`` does for its 504,000-point event, and returns what one simulator
-call returns: a short chunk ends the read, the end of the data inside a chunk is not an error."""
+"""Chunked readback of the WGFMU binding: ``measure_values`` reads at most ``READBACK_CHUNK`` values per
+``WGFMU_getMeasureValues`` call into numpy buffers (as ``lwp/1530/LFN_noise_meas.cpp``) and returns what one
+simulator call returns; a short chunk ends the read."""
 
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ pytestmark = pytest.mark.wgfmu
 
 ADDRESS = "GPIB0::17::INSTR"
 LWP_POINTS = 504_000
-"""Values of the lab's single measure event at 100 ns (blueprint v2 1.1)."""
+"""Values of the lab's single measure event at 100 ns."""
 
 
 def sampled_run(binding: Binding, points: int, interval: float = 1e-7) -> None:

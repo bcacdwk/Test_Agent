@@ -1,8 +1,6 @@
-"""``WgfmuDll`` marshalling against the ctypes-shaped fake library (blueprint v2 7.1 "WGFMU fake-ABI", 8.1
-``wgfmu_abi/``; WP10.2): lazy load after the probe, ``argtypes``/``restype`` from the generated table, exactly the C
-functions of ``api.C_FUNCTIONS`` per protocol method, ASCII ``c_char_p`` strings, ``wgfmu.h`` codes for the Python
-literals, numpy buffers for vectors, out-parameters through ``byref``. Every call passes the fake's ctypes check
-(argument count and each argtype's ``from_param``), so a marshalling slip fails here as it would in ctypes."""
+"""``WgfmuDll`` marshalling against the ctypes-shaped fake library: lazy load after the probe, ``argtypes``/``restype``
+from ``C_SIGNATURES``, the C functions of ``api.C_FUNCTIONS`` per method, ASCII strings, ``wgfmu.h`` codes, numpy
+buffers and ``byref`` out-parameters; every call passes the fake's ctypes check."""
 
 from __future__ import annotations
 

@@ -1,9 +1,6 @@
-"""Return codes and error strings of the WGFMU binding (blueprint v2 2.4 "rc < 0 -> WgfmuError(code, summary)", 7.1
-"error strings"; WP10.2): a negative code raises ``WgfmuError`` carrying the library's error string (read with
-``WGFMU_getErrorSize``/``WGFMU_getError``, WG p97 (4-27)), the firmware code of a ``WGFMU_FW_ERROR`` and the result
-code (``transport_error`` for a communication error, else ``instrument_error``); the string stays available to
-``errors()`` as it does on the simulator; crashes, missing exports and unloadable libraries become
-``WGFMU_LIBRARY_ERROR`` before anything else happens."""
+"""Return codes and error strings of the WGFMU binding: a negative code raises ``WgfmuError`` with the library's
+error string (WG p97 (4-27)), the firmware code and the result code; crashes, missing exports and unloadable
+libraries become ``WGFMU_LIBRARY_ERROR`` before anything else happens."""
 
 from __future__ import annotations
 

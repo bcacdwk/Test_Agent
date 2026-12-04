@@ -219,6 +219,8 @@ def test_builder_matches_the_golden_string(family: str, case: dict[str, Any]) ->
     built = getattr(flex, case["builder"])(*case["args"])
     assert built == case["expect"] and ";" not in built
     assert isinstance(case["pdf"], int), family
+    if family in ("smu", "switch"):  # the syntax page; the other families' is the manual-example page
+        assert case["pdf"] in _cited_pages(getattr(flex, case["builder"]).__doc__ or ""), case
     manual = case.get("manual")
     if manual is not None:  # the manual's example: same command, same values (number forms and defaults differ)
         assert built.split()[0] == manual.split()[0]

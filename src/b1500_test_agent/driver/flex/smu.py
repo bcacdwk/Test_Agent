@@ -183,7 +183,9 @@ def dv(ch: int, rng: int, v: float, icomp: float) -> str:
 
 
 def di(ch: int, rng: int, i: float, vcomp: float) -> str:
-    """``DI chnum,irange,current,Vcomp``: force a DC current, ``rng`` from Table 4-5, Vcomp always sent (PG PDF 391)."""
+    """``DI chnum,irange,current,Vcomp``: force a DC current (PG PDF 391-392, printed 4-73 to 4-74).
+
+    ``rng`` from Table 4-5 (PDF 340); Vcomp is always sent."""
     _choice(rng, I_OUTPUT_RANGE_CODES, "DI irange")
     _finite(i, "DI current")
     _compliance(vcomp, "DI Vcomp")

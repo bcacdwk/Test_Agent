@@ -1,4 +1,4 @@
-"""Quasi-static C-V data (``MM 13``): the parser support of kind ``smu_qscv`` (blueprint v2 2.5, 2.7; WP8.5).
+"""Quasi-static C-V data (``MM 13``): the parser support of kind ``smu_qscv``.
 
 A QSCV sweep returns one block per measured step (PG p49 (1-29)): ``[DataL,] DataC [,Source_data]`` with ``FMT 1,1``
 (``Source_data`` on), the leakage current ``DataL`` (data type ``I``) only with ``QSL 1,x``. Elements are FMT 1/5

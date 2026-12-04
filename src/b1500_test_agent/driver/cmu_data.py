@@ -1,33 +1,20 @@
-"""MFCMU measurement data and query answers: impedance pairs per ``IMP`` model, monitor values, CMU status codes,
-and the small MFCMU/SCUU answers ``CORR?``, ``*LRN? 81`` (SCUU path) and ``*LRN? 90`` (phase compensation mode)
-(blueprint v2 2.5, 2.10; WP8.1), plus the correction set-up queries ``CORRL?`` and ``DCORR?`` (WP8.2) and the
-correction data query ``CORRDT?`` (WP8.6).
+"""MFCMU measurement data and query answers: impedance pairs per ``IMP`` mode, monitor values, CMU status codes,
+``CORR?``, ``*LRN? 81`` (SCUU path), ``*LRN? 90`` (phase compensation mode), ``CORRL?``, ``DCORR?`` and ``CORRDT?``.
 
-Formats from the Keysight B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF pages):
+"PG" = B1500 Series Programming Guide, Edition 15; physical PDF pages. A CMU block (one spot, sweep step or sample) is
+``[Sampling_no,][Time,]Para1,Para2[,Osc_level,Dc_bias][,[Time,]SMU data ...][,Source_data]`` (PDF 46-49): the ``IMP``
+mode's primary and secondary parameter (Table 4-16, PDF 347); ``Osc_level``/``Dc_bias`` (type ``V``) with ``LMN 1``
+in MM 17, 18, 22, 23; ``Sampling_no`` (type ``X``) only in C-t sampling (MM 26) with ``FMT`` mode != 0; ``Time``
+(type ``T``) with ``TSC 1``; SMU data only in MM 18 (MM order, PDF 471); ``Source_data`` (status ``W``/``E``) with
+``FMT`` mode 1 in MM 18, 20, 22, 23. The manual's example programs confirm the layouts (spot C PDF 255, C-V PDF 259,
+pulsed C-V PDF 268, C-f and AC level PDF 273, 278, C-t PDF 283). Data types: Table 1-12, PDF 55. CMU status letters
+(Table 1-10, PDF 53): ``N`` no error, ``U`` NULL loop unbalance, ``D`` IV amplifier saturation, ``V`` over range or
+sweep aborted (``199.999E+99``); the FMT 21/25 codes are ``parser.CmuStatus`` (Table 1-9, PDF 52). The manual ranks
+only SMU statuses; the CMU order here is ``N < U < D < X < V`` (an invalid value is the worst).
 
-- A CMU data item is ``Para1,Para2[,Osc_level,Dc_bias]`` (PDF 47-48): the primary and secondary parameter of the
-  ``IMP`` mode (Table 4-16, PDF 347), then, with ``LMN 1`` and only in MM 17, 18, 22, 23, the monitored oscillator
-  level and DC bias (both data type ``V``). Per block (one spot, one sweep step, one sample) the elements are
-  ``[Sampling_no,][Time,]Para1,Para2[,Osc_level,Dc_bias][,[Time,]SMU data ...][,Source_data]``: ``Sampling_no``
-  (type ``X``) only in C-t sampling (MM 26) with ``FMT`` mode != 0 (PDF 49), ``Time`` (type ``T``) when ``TSC 1``
-  is on (PDF 46), SMU data only in MM 18 after the MFCMU (MM order, PDF 471), ``Source_data`` (status ``W``/``E``;
-  type ``V`` for a DC or AC level, ``F`` for a frequency) with ``FMT`` mode 1 in the sweep modes 18, 20, 22, 23
-  (PDF 48). The manual's examples confirm the layouts: spot C (5 elements with ``TSC 1`` + ``LMN 1``, PDF 255),
-  C-V sweep (6 per step with ``FMT 1,1``, PDF 259), pulsed sweep C-V (4 per step: no monitor in MM 20, PDF 268), C-f
-  and AC level sweeps (6 per step, PDF 273, 278), C-t sampling (index, time, Cp, G, PDF 283); their printed result
-  rows show the element headers ``NJC``/``NGC`` (Cp), ``NJY``/``NGY`` (G) and ``NJV``/``NGV`` (monitors).
-- Data type letters (Table 1-12, PDF 55) of each parameter: R, X, Z, Rp, Rs ``Z``; G, B, Y ``Y``; Cp, Cs ``C``;
-  Lp, Ls ``L``; theta ``R`` (radian) or ``P`` (degree); D ``D``; Q ``Q``.
-- CMU status letters (Table 1-10, PDF 53): ``N`` no error, ``U`` NULL loop unbalance, ``D`` IV amplifier saturation,
-  ``V`` over range or sweep aborted (value ``199.999E+99``); the three-digit FMT 21/25 codes are
-  ``parser.CmuStatus`` (Table 1-9, PDF 52). The manual ranks only SMU statuses; the CMU order used here is
-  ``N < U < D < X < V`` (an invalid value is the worst).
-
-The run table (``analysis/dataset.py`` contract) keeps the MFCMU quantities ``Cp``, ``G``, ``Cs``, ``Rs``, ``D``,
-``Z`` and ``theta`` (radian): ``TABLE_IMP_MODES`` maps the ``IMP`` modes that produce them (100, 101, 200, 201,
-10, 11) and ``CmuReading.table_values`` converts mode 11's degrees to radian (WP5.7 handoff). The parser shares no
-code with the simulator's formatter (``transport/sim/units/cmu_engine.py``). ATV-22: the layouts come from the
-manual's example programs; TODO(verify)[L6.A8]: raw FMT 1 blocks (``bringup capture``).
+``CmuReading.table_values`` gives the run-table quantities (``analysis/dataset.py`` contract) of ``TABLE_IMP_MODES``,
+theta in radian. The parser shares no code with the simulator's formatter (``transport/sim/units/cmu_engine.py``).
+TODO(verify)[L6.A8]: raw FMT 1 blocks (``bringup capture``).
 """
 
 from __future__ import annotations

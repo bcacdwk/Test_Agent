@@ -1,61 +1,14 @@
-"""``WgfmuDriver``: guarded WGFMU operations over the instrument-library protocol (blueprint v2 2.5, 2.6; WP10.3).
+"""``WgfmuDriver``: guarded WGFMU operations over the instrument library.
 
-The WGFMU is programmed only through its instrument library (``transport.wgfmu.api.WgfmuApi``: the simulated
-library on the simulator, the ctypes binding on visa). ``WgfmuDriver(api, guard)`` is to the library what
-``B1500Driver`` is to FLEX: every call that can put a level on the DUT passes the ``OutputGuard`` first, and a
-refusal (``EnvelopeViolation``) means nothing of that operation reached the library.
+The WGFMU is programmed only through its library (``transport.wgfmu.api.WgfmuApi``: simulated on the simulator, the
+ctypes binding on visa). ``WgfmuDriver(api, guard)`` is to the library what ``B1500Driver`` is to FLEX: every call that
+can put a level on the DUT passes the ``OutputGuard`` first, and a refusal (``EnvelopeViolation``) means nothing of
+that operation reached the library. ``safe_state`` is the WGFMU part of cleanup step 3; the transaction closes the
+library session and relocks the FLEX link (``session/wgfmu_phase.py``).
 
-- ``configure(ch, setup)``: channel allowlist, then operation mode, force range, measurement mode and range and
-  measurement enable (WG p127 (4-57), p123 (4-53), p124 (4-54)). Settings are pending until ``update``/``execute``/a
-  DC function applies them (WG p134 (4-64)).
-- ``load(program)``: the whole ``WaveformProgram`` is checked before the first library call: every channel in the
-  allowlist, ``check_waveform`` on every pattern of every channel that outputs it (each level including ``v0``, the
-  10 ns grid, the vector count, the pattern time), ``check_sequence`` on every channel's sequence (time with every
-  repeat, stored values) and every DC-mode level of the program (``WaveformProgram.dc``). Only then: ``clear`` (a
-  load replaces any earlier software setup), ``configure`` per channel, ``create_pattern``/``add_vectors`` per
-  pattern a channel outputs, its measure and range events, ``add_sequence`` per item. A pattern no channel outputs
-  is not sent (nothing could output it).
-- ``connect(ch)``: the channel's RSU route (``RSU<ch>.<output>`` -> ``wgfmu``, or ``smu`` for a channel in SMU mode)
-  through ``check_route``, then ``WgfmuApi.connect`` (WG p85 (4-15): enables the channel and its RSU). The channel
-  counts as connected from the attempt on, so the safe state disconnects it even when the call failed.
-- ``run()``: every RSU route checked, then ``update`` -> ``connect`` per sequenced channel -> ``execute`` -> poll
-  ``status`` with at most ``poll_s`` (1 s) between polls and an abort check before each -> chunked readback
-  (``measure_value_size``, then ``measure_values`` in ``READBACK_CHUNK`` = 100,000-value chunks with an abort check
-  before each; the lab's practice, blueprint v2 1.1) -> ``WgfmuBlock``. ``completed`` (10000, "all sequences are
-  completed and all data is ready to read", WG p149 (4-79) Table 4-17) ends the polling; ``done`` (10001, "all
-  sequences are just completed") does not: the data may still be counting, so the driver keeps polling ``status``
-  and, after each ``done``, ``measure_value_size`` of every measuring channel until ``completed`` or every value is
-  counted (WG p111 (4-41): read once ``complete == total``), the gap between polls doubling from ``MIN_POLL_S`` to
-  ``poll_s``. A sequencer that ends in any other state (``aborted``, ``abort_completed``, ``running_illegal``,
-  ``idle``) raises ``WgfmuRunFailed``; one still running, or still ``done`` with values missing, after its total time
-  plus a margin (``RUN_MARGIN_FRACTION``, ``RUN_MARGIN_S``) of host waiting raises ``WgfmuRunTimeout``.
-- ``force_dc(ch, v)``/``measure_dc(ch)``: DC mode output (level through ``check_waveform`` as a pattern without
-  vectors) and spot measurement (WG p89-90 (4-19, 4-20)).
-- ``warnings()`` (WP10.8): the library's warning summary as lines (WG p119 (4-49); kept until the next ``load``
-  clears the setup). ``run()`` reads it after the readback into ``WgfmuBlock.warnings``; the kinds put the lines in
-  ``kind_result`` (``wgfmu_warnings``, ``wgfmu_warning_text``) and the audit keeps the call. A warning never stops a
-  run: the library defaults stay (report severe and normal warnings, turn none into an error; WG p133 (4-63),
-  p138 (4-68) Table 4-4), and an unreadable summary is itself reported as a warning line, never an error.
-- ``abort()``: stop every sequencer (WG p79 (4-9)).
-- ``maintenance(operation)`` (WP10.7): the library's self-test or self-calibration of the mainframe and all modules
-  (``WGFMU_doSelfTest``/``WGFMU_doSelfCalibration``, WG p91-92 (4-21, 4-22); the library raises its session timeout to
-  600 s for the call by itself, WG p129 (4-59) "600 s"); returns the result bitmask (0 pass, ``2^(N-1)`` slot N, 1024
-  mainframe). No level reaches the DUT (the terminals are open: the recipe's confirmation), so no guard check
-  applies; the modules end reset.
-- ``safe_state(channels)``: the WGFMU part of cleanup step 3 (blueprint v2 2.6): ``abort`` -> ``initialize`` (every
-  channel reset: SMU mode, disconnected, 0 V; WG p120 (4-50)) -> ``disconnect`` each connected channel (and each of
-  ``channels``). Every step runs whatever happened before; never raises (an interrupt caught meanwhile comes back in
-  the report for the caller to re-raise once the cleanup is complete). The transaction closes the library session
-  and relocks the FLEX link (``session/wgfmu_phase.py``).
-
-RSU states (``rsu_states``): the library has no query for the RSU relay, so the driver reports what the library
-accepted: ``wgfmu`` (or ``smu``) after a successful ``connect``, the RSU's normal path after a successful
-``disconnect`` (``rsu_rest_path``: the station's ``rest``, i.e. ``open`` when nothing or an unknown SMU is cabled to
-the RSU's SMU input; WG p19 (1-7) "Normally, the RSU makes the path from the SMU input"). An output whose last call
-failed is unknown (left out). They fill ``LiveState.switch_states`` and ``CleanupReport.switches_after`` for the
-RSUs (FLEX never reads an RSU; WP9.2).
-
-Imports: ``transport`` and ``models`` (and the guard) only; the library's C names live in ``transport/wgfmu/``.
+RSU states: the library has no query for the RSU relay, so ``rsu_states`` reports what the library accepted; it fills
+``LiveState.switch_states`` and ``CleanupReport.switches_after`` for the RSUs (FLEX never reads an RSU). Imports:
+``transport`` and ``models`` (and the guard) only; the library's C names live in ``transport/wgfmu/``.
 """
 
 from __future__ import annotations
@@ -82,7 +35,7 @@ from b1500_test_agent.transport.wgfmu.api import (
 )
 
 POLL_S = 1.0
-"""Longest host wait between two sequencer status polls, and so between two abort checks (blueprint v2 2.5)."""
+"""Longest host wait between two sequencer status polls, and so between two abort checks."""
 
 MIN_POLL_S = 1e-3
 """Shortest host wait between two polls of a sequencer that should already have ended (no busy loop), and the first
@@ -183,8 +136,9 @@ def find_rsu(switches: Sequence[SwitchSpec], ch: int) -> tuple[SwitchSpec, str] 
 
 
 def rsu_rest_path(switch: SwitchSpec) -> SwitchState:
-    """The state an RSU output is in while its WGFMU channel is disconnected: its normal path (WG p19 (1-7)), which
-    the station records as ``rest`` (``open`` or ``smu``)."""
+    """The state an RSU output is in while its WGFMU channel is disconnected: its normal path (WG p19 (1-7)
+    "Normally, the RSU makes the path from the SMU input"), which the station records as ``rest`` (``open`` when
+    nothing or an unknown SMU is cabled to the RSU's SMU input)."""
     return switch.rest if switch.rest in ("open", "smu") else "open"
 
 
@@ -232,7 +186,9 @@ class WgfmuDriver:
         return self._program
 
     def rsu_states(self) -> dict[str, SwitchState]:
-        """``"<RSU>.<output>"`` -> the state the library last accepted for it (module docstring)."""
+        """``"<RSU>.<output>"`` -> the state the library last accepted for it: ``wgfmu`` (or ``smu``) after a
+        successful ``connect``, ``rsu_rest_path`` after a successful ``disconnect``; an output whose last call failed
+        is unknown (left out)."""
         found: dict[str, SwitchState] = {}
         for ch, state in sorted(self._tracked.rsu.items()):
             rsu = find_rsu(self.switches, ch)
@@ -249,7 +205,9 @@ class WgfmuDriver:
     # -- setup ---------------------------------------------------------------------------------------------------------
 
     def configure(self, ch: int, setup: ChannelSetup) -> None:
-        """Channel allowlist, then the channel settings (pending until applied; module docstring).
+        """Channel allowlist, then operation mode, force range, measurement mode and range and measurement enable
+        (WG p127 (4-57), p123 (4-53), p124 (4-54)); pending until ``update``, ``execute`` or a DC function applies them
+        (WG p134 (4-64)).
 
         Raises:
             EnvelopeViolation: If ``ch`` is not in the plan allowlist (or no guard is installed).
@@ -269,7 +227,10 @@ class WgfmuDriver:
         self._tracked.setups[ch] = setup
 
     def check_program(self, program: WaveformProgram) -> None:
-        """Every guard check of ``load`` (module docstring), without any library call.
+        """Every guard check of ``load``, without any library call: each channel in the allowlist,
+        ``check_waveform`` on every pattern of every channel that outputs it (each level including ``v0``, the 10 ns
+        grid, the vector count, the pattern time), ``check_sequence`` on every channel's sequence (time with every
+        repeat, stored values) and every DC-mode level (``WaveformProgram.dc``).
 
         Raises:
             EnvelopeViolation: The first check that fails.
@@ -289,7 +250,9 @@ class WgfmuDriver:
                 guard.check_waveform(ch, (), (), v0=level)
 
     def load(self, program: WaveformProgram) -> None:
-        """Check the whole program, then set it up in the library (module docstring).
+        """``check_program``, then the library setup: ``clear`` (a load replaces any earlier software setup),
+        ``configure`` per channel, ``create_pattern``/``add_vectors`` per pattern a channel outputs (no other pattern
+        is sent), its measure and range events, ``add_sequence`` per item.
 
         Raises:
             EnvelopeViolation: If any check fails; nothing was sent to the library.
@@ -340,7 +303,9 @@ class WgfmuDriver:
         return Route(switch=rsu[0].id, output=rsu[1], state=rsu_state_for_mode(setup.mode))
 
     def connect(self, ch: int) -> None:
-        """Connect channel ``ch`` through its RSU (guarded route; module docstring).
+        """Connect channel ``ch``: its RSU route through ``check_route``, then ``WgfmuApi.connect`` (WG p85 (4-15):
+        enables the channel and its RSU). The channel counts as connected from the attempt on, so the safe state
+        disconnects it even when the call failed.
 
         Raises:
             EnvelopeViolation: If the channel or its RSU route is outside the plan (nothing sent).
@@ -370,7 +335,8 @@ class WgfmuDriver:
 
     def run(self, *, check_abort: Callable[[], None] | None = None,
             on_poll: Callable[[float, float], None] | None = None, poll_s: float = POLL_S) -> WgfmuBlock:
-        """Run the loaded program and read its data back (module docstring).
+        """Run the loaded program: every RSU route checked, then ``update`` -> ``connect`` per sequenced channel ->
+        ``execute`` -> status polls (``_poll``) -> chunked readback (``read``) -> ``WgfmuBlock`` with the warnings.
 
         ``check_abort`` is called before every status poll and every readback chunk (``Transaction.check_abort``:
         raises ``RunCancelled``); ``on_poll(elapsed_s, total_s)`` after every poll.
@@ -404,7 +370,13 @@ class WgfmuDriver:
 
     def _poll(self, check_abort: Callable[[], None] | None, on_poll: Callable[[float, float], None] | None,
               poll_s: float) -> tuple[int, float, float, int]:
-        """Status polls until the run is ``completed``, or ``done`` with every value counted (module docstring).
+        """Status polls, at most ``poll_s`` apart with an abort check before each, until the run is ``completed``
+        (10000, "all sequences are completed and all data is ready to read", WG p149 (4-79) Table 4-17). ``done``
+        (10001, "all sequences are just completed") does not end them: the data may still be counting, so after each
+        ``done`` the driver reads ``measure_value_size`` of every measuring channel until every value is counted (WG
+        p111 (4-41): read once ``complete == total``), the gap doubling from ``MIN_POLL_S`` to ``poll_s``. Any other
+        end state raises ``WgfmuRunFailed``; still running, or ``done`` with values missing, after the total time plus
+        the ``RUN_MARGIN_*`` margin raises ``WgfmuRunTimeout``.
 
         TODO(verify)[L8.A10]: how often a real sequencer reports ``done`` before ``completed`` and how long its value
         count lags (the audit's ``WGFMU_getStatus`` and ``WGFMU_getMeasureValueSize`` answers of the L8 runs).
@@ -453,7 +425,7 @@ class WgfmuDriver:
         return True
 
     def read(self, ch: int, *, check_abort: Callable[[], None] | None = None) -> WgfmuTrace:
-        """All values of channel ``ch`` in ``READBACK_CHUNK`` chunks (an abort check before each chunk).
+        """All values of channel ``ch`` in ``READBACK_CHUNK`` chunks, the lab's practice (an abort check before each).
 
         Raises:
             WgfmuRunFailed: If fewer values were measured than the run stores (``run`` reads once ``completed``, or
@@ -477,7 +449,9 @@ class WgfmuDriver:
                           value=np.concatenate(values) if values else empty)
 
     def warnings(self) -> list[str]:
-        """The library's warning summary as lines (module docstring); never raises: a failed read is one line."""
+        """The library's warning summary as lines (WG p119 (4-49)), kept until the next ``load`` clears the setup;
+        never raises: a failed read is one line. A warning never stops a run: the library defaults stay (report
+        severe and normal warnings, turn none into an error; WG p133 (4-63), p138 (4-68) Table 4-4)."""
         try:
             return list(self.api.warnings())
         except WgfmuError as exc:
@@ -486,7 +460,10 @@ class WgfmuDriver:
     # -- maintenance ---------------------------------------------------------------------------------------------------
 
     def maintenance(self, operation: Literal["self_test", "self_calibration"]) -> int:
-        """Self-test or self-calibration through the library (module docstring); the result bitmask.
+        """Self-test or self-calibration of the mainframe and all modules (WG p91-92 (4-21, 4-22); the library
+        raises its session timeout to 600 s for the call, WG p129 (4-59) "600 s"). Returns the result bitmask (0 pass,
+        ``2^(N-1)`` slot N, 1024 mainframe). No guard check: no level reaches the DUT (the terminals are open: the
+        recipe's confirmation); the modules end reset.
 
         Raises:
             ValueError: For another operation.
@@ -505,8 +482,10 @@ class WgfmuDriver:
         self.api.abort()
 
     def safe_state(self, channels: Sequence[int] = ()) -> SafeStateReport:
-        """``abort`` -> ``initialize`` -> ``disconnect`` each connected channel and each of ``channels`` (module
-        docstring); never raises."""
+        """``abort`` -> ``initialize`` (every channel reset: SMU mode, disconnected, 0 V; WG p120 (4-50)) ->
+        ``disconnect`` each connected channel and each of ``channels``. Every step runs whatever happened before;
+        never raises (an interrupt caught meanwhile comes back in the report for the caller to re-raise once the
+        cleanup is complete)."""
         steps: list[tuple[str, bool, str]] = []
         deferred: list[BaseException] = []
 
@@ -538,8 +517,8 @@ class WgfmuDriver:
 
 
 def warning_facts(lines: Sequence[str]) -> dict[str, int | str]:
-    """``kind_result`` facts of the library warnings a run read (module docstring): ``wgfmu_warnings`` (count) and,
-    when there are any, ``wgfmu_warning_text`` (the distinct lines joined, at most ``WARNING_TEXT_CHARS``)."""
+    """``kind_result`` facts of the library warnings a run read: ``wgfmu_warnings`` (count) and, when there are
+    any, ``wgfmu_warning_text`` (the distinct lines joined, at most ``WARNING_TEXT_CHARS``)."""
     facts: dict[str, int | str] = {"wgfmu_warnings": len(lines)}
     if lines:
         text = " | ".join(dict.fromkeys(lines))

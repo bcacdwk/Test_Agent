@@ -1,5 +1,4 @@
-"""Search and quasi-pulsed data (``MM 14``, ``MM 15``, ``MM 9``): the parser support of kind ``smu_search`` (blueprint
-v2 2.5, 2.7; WP7.5).
+"""Search and quasi-pulsed data (``MM 14``, ``MM 15``, ``MM 9``): the parser support of kind ``smu_search``.
 
 A linear or binary search returns one ``Data_search[,Data_sense]`` (PG p47, printed 1-27): ``Data_search`` is the
 value the search source forced at the measurement point closest to the target, ``Data_sense`` (with ``LSVM 1`` /

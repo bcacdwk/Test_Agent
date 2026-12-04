@@ -1,16 +1,12 @@
 """ASCII measurement data codes and the FMT 1 / FMT 5 parsers for B1500A FLEX output.
 
-Code tables follow the Keysight B1500 Series Programming Guide, Edition 15:
-
-- "Data Output Format", Tables 1-6 to 1-12 (printed 1-25 to 1-35, PDF pages 45-55): block layout per measurement
-  mode (staircase sweep: PDF 48), element layout ``ABCDDDDDDDDDDDD`` (Table 1-6, PDF 50), data digits (PDF 51),
-  status letters (Tables 1-7 and 1-10, PDF 52-53), channel letters (Table 1-11, PDF 54), data types (Table 1-12,
-  PDF 55).
-- ``FMT`` command, Tables 4-24 and 4-25 (printed 4-118 to 4-120, PDF pages 436-438).
-
-PDF page numbers are physical 1-based pages of ``B1500A Programming Guide.pdf``. The manual prints no literal FMT 1/5
-data strings; the golden fixtures in ``tests/fixtures/flex/`` are assembled field by field from these tables.
-This module shares no code with the simulator's output formatter (``transport/sim/format.py``).
+Code tables follow the B1500 Series Programming Guide, Edition 15 (physical PDF pages of
+``B1500A Programming Guide.pdf``): "Data Output Format", Tables 1-6 to 1-12 (printed 1-25 to 1-35, PDF 45-55: block
+layout per mode, staircase sweep PDF 48; element ``ABCDDDDDDDDDDDD``, Table 1-6, PDF 50; digits PDF 51; status letters,
+Tables 1-7 and 1-10, PDF 52-53; channel letters, Table 1-11, PDF 54; data types, Table 1-12, PDF 55) and ``FMT``
+(Tables 4-24 and 4-25, printed 4-118 to 4-120, PDF 436-438). The manual prints no literal FMT 1/5 data strings; the
+golden fixtures in ``tests/fixtures/flex/`` are assembled field by field from these tables. No code is shared with
+the simulator's output formatter (``transport/sim/format.py``).
 """
 
 import math

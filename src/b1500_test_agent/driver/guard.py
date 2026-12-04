@@ -1,37 +1,19 @@
-"""Per-command output guard (blueprint v1 2.3, 4.1 layer 3; v2 2.5).
+"""Per-command output guard: every source-like driver call passes it before anything is written.
 
-Every source-like driver call passes the guard before anything is written; a violation raises
-``EnvelopeViolation`` and nothing is sent. The envelope is the plan's ``CompiledEnvelope``: the channel allowlist
-with the largest |V| and |I| each channel may see, plus the pulse, AC and waveform sub-envelopes and the allowed
-switch routes. Values are compared exactly; there is no tolerance and no bypass.
+A violation raises ``EnvelopeViolation`` and nothing is sent; values are compared exactly, with no tolerance and no
+bypass. The envelope is the plan's ``CompiledEnvelope``: the channel allowlist with each channel's largest |V| and |I|,
+the pulse, AC and waveform sub-envelopes and the allowed switch routes. ``check`` covers SMU sources (``check_channel``
+before ``CN``), ``check_pulse`` HV-SPGU PG/ALWG/start and SMU pulses, ``check_ac`` the MFCMU, ``check_route`` every
+switch route (``ERSSP``, ``SSP``, ``SAP``, RSU connect), ``check_waveform`` each WGFMU pattern or DC level and
+``check_sequence`` a WGFMU channel's whole sequence.
 
-- ``check(ch, "V"|"I", level, compliance)`` (v1): SMU ``force_*``, sweeps, pulsed, sampling, search and QSCV
-  sources; ``check_channel`` before ``CN``.
-- ``check_pulse``: HV-SPGU ``configure_pulse``/ALWG/start and SMU pulse trains. The level at the DUT is the
-  open-load level (``models.sources.open_load_voltage``: ``|V| (SER + 50) / SER`` on a 50 Ohm SPGU), never the set
-  level; a count below 1 (free run) is refused.
-- ``check_ac``: MFCMU ``set_ac``/``set_dc``/sweeps (AC level, DC bias, frequency).
-- ``check_route``: every switch route (``ERSSP``, ``SSP``, ``SAP``, RSU connect): a route of the plan
-  (``envelope.routes``), or a declared switch output going to its ``rest`` state.
-- ``check_waveform``: every WGFMU pattern before ``add_vectors`` (every level, the 10 ns grid, vector count, time);
-  also a WGFMU DC level (no vectors, the level as ``v0``).
-- ``check_sequence``: a WGFMU channel's whole output sequence before ``add_sequence`` (total output time with every
-  repeat, stored values): the counts a single pattern cannot show (``driver/wgfmu.py``, WP10.3).
-
-Code ceiling: for the quantities R-LIM-02 bounds, |V| (an SMU's forced voltage or voltage compliance, a pulse's
-open-load level at the DUT, an MFCMU DC bias, every WGFMU level) and |I| (an SMU's compliance or forced current), the
-limit is ``min(envelope, HARD_CEILING_V / HARD_CEILING_A)`` of ``models.policy``: a value the envelope (and an RSU
-input, whose limits are as tight or tighter) allows but the ceiling does not is refused with ``ceiling_exceeded``.
-R-LIM-02 blocks every envelope above the ceiling at validation and again at run start, so this refusal only fires
-when a kind, config or envelope bug widened a plan.
-
-RSU "From SMU" input (WP21.13; WG p20 (1-8) "Or the RSU will be damaged" above +-25 V at the From SMU input;
-WG p16 (1-4) "Maximum current: 100 mA"): an SMU the station records on an RSU's ``smu`` input
-(``routing.rsu_smu_inputs``) is held to ``WGFMU_SPEC.smu_mode_max_v`` and ``smu_mode_max_a`` on top of its envelope,
-whatever the RSU's state: ``check`` (|V| = the forced voltage or the voltage compliance, |I| = the compliance or the
-forced current) and ``check_pulse`` (an SMU pulse's level) refuse with ``rsu_input_exceeded``; ``check_route`` refuses
-an RSU output switched to its SMU path (not its ``rest``) when the SMU on that input is unknown or its envelope
-exceeds the input. R-RSU-01 blocks the same plans at validation, so a refusal here means a body left its plan.
+Code ceiling: |V| (forced voltage or voltage compliance, a pulse's open-load level at the DUT, an MFCMU DC bias, every
+WGFMU level) and |I| (compliance or forced current) stay within ``HARD_CEILING_V``/``HARD_CEILING_A`` of
+``models.policy`` whatever the envelope allows (``ceiling_exceeded``); R-LIM-02 blocks such plans at validation and run
+start, so this refusal fires only when a bug widened a plan. An SMU the station records on an RSU's "From SMU" input
+(``routing.rsu_smu_inputs``) is held to ``WGFMU_SPEC.smu_mode_max_v``/``smu_mode_max_a`` on top of its envelope,
+whatever the RSU's state (WG p20 (1-8) "Or the RSU will be damaged", WG p16 (1-4) "Maximum current: 100 mA";
+``rsu_input_exceeded``); R-RSU-01 blocks the same plans at validation.
 """
 
 from __future__ import annotations
@@ -214,7 +196,7 @@ class OutputGuard:
                                     f"of the RSU SMU path it is cabled to ({where}; WG p16 (1-4) \"SMU mode\")",
                                     limit=max_a, **details)
 
-    # -- v2: pulses ------------------------------------------------------------------------------------------------
+    # -- pulses ----------------------------------------------------------------------------------------------------
 
     def check_pulse(self, ch: int, base_v: float, peak_v: float, width_s: float, period_s: float, count: int,
                     load_ohm: float | None) -> None:
@@ -287,7 +269,7 @@ class OutputGuard:
                                     channel=ch, quantity="pulse")
         return env.pulse
 
-    # -- v2: MFCMU AC/DC -------------------------------------------------------------------------------------------
+    # -- MFCMU AC/DC -----------------------------------------------------------------------------------------------
 
     def check_ac(self, ch: int, ac_vrms: float, dc_v: float, freq_hz: float) -> None:
         """Refuse an MFCMU setting outside the channel's AC envelope: ``0 <= ac_vrms <= max_vrms``,
@@ -319,7 +301,7 @@ class OutputGuard:
                                     f"{ac.f_min_hz:g}..{ac.f_max_hz:g} Hz", channel=ch, quantity="freq",
                                     level=freq_hz, limit=ac.f_max_hz)
 
-    # -- v2: switch routes -----------------------------------------------------------------------------------------
+    # -- switch routes ---------------------------------------------------------------------------------------------
 
     def check_route(self, route: Route) -> None:
         """Refuse a switch route that is neither one of the plan's routes (``envelope.routes``) nor a declared
@@ -365,7 +347,7 @@ class OutputGuard:
         self._check_rsu_input(channel, env.max_abs_v, env.max_abs_i, quantity="route", level=env.max_abs_v,
                               compliance=env.max_abs_i)
 
-    # -- v2: WGFMU waveforms ---------------------------------------------------------------------------------------
+    # -- WGFMU waveforms -------------------------------------------------------------------------------------------
 
     def check_waveform(self, ch: int, dt: Sequence[float], v: Sequence[float], *, v0: float | None = None) -> None:
         """Refuse a WGFMU pattern for channel ``ch`` outside its envelope: every level (``v0`` too) within the
@@ -414,7 +396,7 @@ class OutputGuard:
         """Refuse a WGFMU channel's whole output sequence outside its waveform envelope: ``time_s`` (every pattern
         times its repeat count, plus the gaps between sequences) at most ``total_time_s`` and ``points`` (the values
         the channel stores over the run) at most ``max_points``. ``check_waveform`` bounds each pattern; repeats can
-        only be bounded here (blueprint v2 2.5 "counts").
+        only be bounded here.
 
         Raises:
             EnvelopeViolation: ``channel_not_allowed``, ``no_waveform_envelope``, ``non_finite``,

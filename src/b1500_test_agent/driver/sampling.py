@@ -1,19 +1,14 @@
-"""Sampling data blocks (``MM 10``) with sampling indices and time stamps: the timestamp parser (blueprint v2 2.5, 2.7
-kind ``smu_sampling``; ATV-22).
+"""Sampling data blocks (``MM 10``) with sampling indices and time stamps: the parser of kind ``smu_sampling``.
 
-A sampling measurement returns ``Block1[,Block2]...`` with one block per held sample, ``Block = [Sampling_no,]
-Data1[,Data2]...`` in ``MM`` channel order (PG PDF 49, printed 1-29); ``Sampling_no`` (data type ``X``) is present
-when ``FMT`` mode is not 0, and with the time stamp function (``TSC 1``) every datum is preceded by its ``Time``
-element (data type ``T``, the time from the last ``TSR`` to the start of that measurement; PG PDF 46, printed 1-26).
-Data types: Table 1-12, PDF 55.
-
-``parse_sampling`` groups the parsed FMT 1/5 elements (``driver/parser.py``) into ``Sample`` rows by their data type
-letters, not by fixed positions, so the same code reads blocks with or without index and time stamps, and a block
-whose index jumps (the measurement took longer than the interval, or auto ranging discarded a sample: PDF 49) or a
-read cut short by ``AB``. What the manual does not print (TODO(verify)[L5.A3, L5.A9], ATV-22): the status and
-channel letters of the ``Sampling_no`` element (ignored here) and whether the index precedes the first time stamp
-(accepted either way only in that order: ``X`` opens a block). Values after an automatic abort read ``199.999E+99``
-with status ``V`` (``MSC``, PDF 473): ``Sample.dummy``.
+A sampling measurement returns one ``[Sampling_no,]Data1[,Data2]...`` block per held sample, in ``MM`` channel order
+(PG PDF 49, printed 1-29): ``Sampling_no`` (type ``X``) when ``FMT`` mode is not 0, and with ``TSC 1`` a ``Time``
+element (type ``T``: the time from the last ``TSR`` to the start of that measurement, PDF 46) before every datum.
+``parse_sampling`` groups the FMT 1/5 elements (``driver/parser.py``) into ``Sample`` rows by data type letter (Table
+1-12, PDF 55), not by position, so it reads blocks with or without index and time stamps, an index that jumps (a
+measurement longer than the interval, or a sample discarded by auto ranging: PDF 49) and a read cut short by ``AB``.
+What the manual does not print (TODO(verify)[L5.A3, L5.A9]): the status and channel letters of ``Sampling_no``
+(ignored here) and whether the index precedes the first time stamp (accepted only in that order: ``X`` opens a
+block). Values after an automatic abort read ``199.999E+99`` with status ``V`` (``MSC``, PDF 473): ``Sample.dummy``.
 """
 
 from __future__ import annotations

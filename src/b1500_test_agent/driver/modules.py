@@ -1,29 +1,15 @@
-"""DC output capabilities and range codes of the SMU types and the GNDU (rule R-LIM-01, range-code mapping).
+"""Module specs: DC capabilities and range codes of the SMU types and the GNDU (R-LIM-01), and the spec rows of the
+pulse sources, WGFMU, MFCMU and switch accessories.
 
-Sources ("PG" = Keysight B1500 Series Programming Guide, Edition 15; "UG" = Keysight B1500A User's Guide,
-Edition 17; PDF page numbers are physical 1-based pages of ``B1500A Programming Guide.pdf`` and
-``B1500A User Guide.pdf``):
-
-- Range codes and which module type has them: PG Table 4-2 (V measurement, PDF 335), Table 4-3 (I measurement,
-  PDF 337), Table 4-4 (V output, PDF 339), Table 4-5 (I output, PDF 340). Output and measurement tables list the
-  same codes per SMU type, so one list per quantity serves ``DV``/``WV`` ``vrange`` and ``RI``/``RV``.
-- V/I envelopes: PG Tables 4-6 and 4-7 (HR/MP/HPSMU, PDF 341-342), 4-8 and 4-9 (MC/HCSMU, PDF 343-344), 4-11 and
-  4-12 (HVSMU, PDF 345); UG HPSMU PDF 60-62, MPSMU PDF 63-65, MCSMU PDF 67-68, HRSMU PDF 69-71 (maximum voltage,
-  current and power).
-- GNDU: 0 V, sinks up to 4.2 A (UG PDF 58).
-- High-resolution ADC not available for HCSMU, HVSMU, MCSMU (PG ``AAD``, PDF 351); ``CMM`` mode 4 not available
-  for HPSMU, MPSMU, HRSMU (PG PDF 380); HPSMU, HCSMU and HVSMU occupy two slots (PG Table 4-1, PDF 334).
-- Power compliance maxima as a cross-check of the envelopes: 2 W MP/HRSMU, 20 W HPSMU, 40 W HCSMU, 3 W MCSMU
-  (PG ``WV`` ``Pcomp``, PDF 569).
-
-HCSMU (B1512A) and HVSMU (B1513x) are B1505A-family modules; their limits come from the Programming Guide tables
-because the B1500A User's Guide does not describe them.
-
-v2 spec rows (blueprint v2 2.5, last bullet; rules R-LIM-01, R-PULSE-01, R-SPGU-01, R-CMU-01, R-WG-02, R-GNDU-01,
-R-ASU-01 and the ``OutputGuard`` pulse/AC/waveform checks): ``SPGU_SPEC`` (HV-SPGU output and PG timing),
-``SMU_PULSE_SPECS`` (``PT`` pulse width/period per SMU type), ``WGFMU_SPEC`` (ranges, modes, ALWG and event limits),
-``CMU_SPEC`` (MFCMU frequency, AC level, DC bias), ``SCUU_SPEC`` and ``ASU_SPEC`` (switch accessories); the GNDU row
-stays in ``MODULE_SPECS``. ``module_spec`` keeps answering only for DC sources (SMUs and the GNDU).
+"PG" = B1500 Series Programming Guide, Edition 15; "UG" = B1500A User's Guide, Edition 17; PDF pages are physical
+1-based pages. Range codes: PG Tables 4-2 to 4-5 (PDF 335-340); output and measurement tables list the same codes per
+SMU type, so one list per quantity serves ``DV``/``WV`` ``vrange`` and ``RI``/``RV``. V/I envelopes: PG Tables 4-6 to
+4-12 (PDF 341-345) and the UG module pages (each row's ``sources``); HCSMU (B1512A) and HVSMU (B1513x) are B1505A-family
+modules that only the PG describes. No high-resolution ADC on HCSMU, HVSMU, MCSMU (PG ``AAD``, PDF 351); ``CMM`` mode 4
+not on HPSMU, MPSMU, HRSMU (PDF 380); HPSMU, HCSMU and HVSMU take two slots (Table 4-1, PDF 334). Cross-check of the
+envelopes: power compliance maxima 2 W MP/HRSMU, 20 W HPSMU, 40 W HCSMU, 3 W MCSMU (``WV`` ``Pcomp``, PDF 569).
+``module_spec`` answers only for DC sources; the other rows back R-PULSE-01, R-SPGU-01, R-CMU-01, R-WG-02, R-GNDU-01,
+R-ASU-01 and the ``OutputGuard`` pulse, AC and waveform checks.
 """
 
 from __future__ import annotations
@@ -57,8 +43,7 @@ I_RANGE_FULL_SCALE: dict[int, float] = {
     8: 1e-12, 9: 1e-11, 10: 1e-10, 11: 1e-9, 12: 1e-8, 13: 1e-7, 14: 1e-6, 15: 1e-5, 16: 1e-4, 17: 1e-3, 18: 1e-2,
     19: 0.1, 20: 1.0, 21: 2.0, 22: 20.0, 23: 40.0,
 }  # fmt: skip
-"""Current range code (absolute value) -> full scale in A (PG Tables 4-3/4-5): 8 = 1 pA ... 19 = 100 mA, 20 = 1 A,
-21 = 2 A, 22 = 20 A, 23 = 40 A."""
+"""Current range code (absolute value) -> full scale in A (PG Tables 4-3/4-5)."""
 
 
 class RangeSpec(StrictModel):
@@ -299,7 +284,7 @@ def ranging_code(spec: ModuleSpec, ranging: Ranging, *, asu: bool = False) -> in
     )
 
 
-# -- v2 spec rows: pulse sources, WGFMU, MFCMU and switch accessories ------------------------------------------------
+# -- spec rows: pulse sources, WGFMU, MFCMU and switch accessories ---------------------------------------------------
 
 
 class SpecProblem(NamedTuple):
@@ -321,15 +306,12 @@ def _span(bounds: tuple[float, float]) -> str:
 class SpguSpec(StrictModel):
     """HV-SPGU (B1525A) output and PG-mode timing (UG p76 (2-36) "HVSPGU"; PG p507 (4-189) "SER", PG p512 (4-194)
     "SPPER", PG p513 (4-195) "SPRM", PG p514 (4-196) "SPT", PG p516 (4-198) "SPV"; operation errors 2111/2112 on
-    PG p591-592).
+    PG p591-592; ALWG: PG p150 (2-62) "Table 2-4").
 
-    50 Ohm output without compliance; 0 to +-40 V open load, +-20 V into 50 Ohm; the level is adjusted to the declared
-    load ``SER`` (0.1 Ohm to 1 MOhm, initial 50 Ohm), so an open load sees ``|V| (SER + 50) / SER``. Period 20 ns to
-    10 s (10 ns resolution); width 10 ns to period - 10 ns; delay 0 to period - 20 ns (width and delay resolution
-    2.5 ns, 10 ns when a transition exceeds 8 us); transitions 8 ns to 0.4 s (2 ns, 8 ns above 8 us; initial 20 ns);
-    width >= leading / 0.8 and period >= delay + width + trailing / 0.8; count 1 to 1,000,000 pulses or duration
-    1 us to 31,556,926 s (10 ns resolution); free run (``SPRM 0``) is never used (R-PULSE-01). ALWG (PG p150 (2-62)
-    "Table 2-4"): at most 1024 - patterns vectors per channel, vector times 10 ns to 671.08863 ms on the 10 ns grid.
+    50 Ohm output without compliance; the level is adjusted to the declared load ``SER``, so an open load sees
+    ``|V| (SER + 50) / SER``. Width and delay resolution 2.5 ns, 10 ns when a transition exceeds 8 us (transitions:
+    2 ns, 8 ns above 8 us); width >= leading / 0.8 and period >= delay + width + trailing / 0.8. Free run
+    (``SPRM 0``) is never used (R-PULSE-01). ALWG: at most 1024 - patterns vectors per channel.
     """
 
     module_type: Literal["HVSPGU"] = "HVSPGU"
@@ -357,8 +339,8 @@ class SpguSpec(StrictModel):
     alwg_max_vectors: int = 1024
     alwg_dt_s: tuple[float, float] = (1e-8, 0.67108863)
     high_z_min_load_ohm: float = 1e3
-    """Smallest ``SER`` for a terminal declared ``high_z`` (blueprint v2 2.8 R-SPGU-01): a smaller declared load
-    lets the auto-levelling raise the open-load voltage towards 2x the set level."""
+    """Smallest ``SER`` for a terminal declared ``high_z`` (R-SPGU-01): a smaller declared load lets the
+    auto-levelling raise the open-load voltage towards 2x the set level."""
     sources: tuple[str, ...] = ("UG p76 (2-36)", "PG p507 (4-189)", "PG p512-516 (4-194)", "PG p591-592")
 
     def open_load_v(self, max_abs_set_v: float, load_ohm: float | None) -> float:
@@ -538,26 +520,20 @@ SMU_PULSE_SPECS: Final[dict[str, SmuPulseSpec]] = {
     "HCSMU": SmuPulseSpec(module_type="HCSMU", width_s=(5e-5, 2.0), width_resolution_s=2e-6),
     "MCSMU": SmuPulseSpec(module_type="MCSMU", width_s=(1e-5, 2.0), width_resolution_s=2e-6),
 }
-"""``PT`` width range and resolution per SMU type (PG p486 (4-168) "500"): HR/HP/MPSMU 500 us to 2 s at 100 us,
-HVSMU 500 us to 2 s at 2 us, HCSMU 50 us to 2 s at 2 us, MCSMU 10 us to 2 s at 2 us (outside its 1 A range)."""
+"""``PT`` width range and resolution per SMU type (PG p486 (4-168) "500"; MCSMU outside its 1 A range)."""
 
 
 class WgfmuSpec(StrictModel):
     """B1530A WGFMU + RSU (WG p16 (1-4) "WGFMU"; ALWG limits WG5 p24 (1-14) "2048"; function limits WG p125 (4-55)
     "setMeasureEvent", WG p128 (4-58) "setRangeEvent", WG p80 (4-10) "addSequence"; errors 3302-3316 WG p153 (4-83)).
 
-    No compliance (it covers the full scale of the current range). Force ranges 3 V (-3..3), 5 V (-5..5), -10 V
-    (-10..0), 10 V (0..10); PG mode: 50 Ohm output, -5..5 V open load (3 V or 5 V range), voltage measurement only;
-    current measurement in Fast IV or DC mode only (1 uA to 10 mA ranges); minimum pulse width 100 ns in PG mode and
-    300 ns in Fast IV mode (``min_pulse_width_s``); SMU pass-through mode up to +-25 V, 100 mA,
-    and the RSU's "From SMU" input takes at most +-25 V in any state (WG p20 (1-8): above it the RSU is damaged).
-    ALWG: 10 ns grid, at most 2,048 vectors per pattern and 512 sequences per channel, vector time 10 ns to
-    10995.11627775 s, sequence count 1 to 1,099,511,627,776; about 4,000,000 stored values per channel; measure
-    interval 10 ns to 1.34217728 s, average 0 or 10 ns to 0.020971512 s and at most the interval; range events need
-    Fast IV current measurement, lie outside the averaging windows and, three or more in a row, more than 2 us apart.
-    Adjacent measure events of a pattern that change the averaging start at least 100 ns apart (WG p126 (4-56) NOTE:
-    "Improper interval causes a runtime error"); an event that overlaps another of its type on the same pattern (a
-    range event lasts 10 ns, WG p128 (4-58)) overwrites it (WG p138 (4-68) Table 4-4, a severe warning).
+    No compliance (it covers the full scale of the current range). PG mode: 50 Ohm output, voltage measurement only,
+    open load within -5..5 V (3 V or 5 V range); current measurement in Fast IV or DC mode only. Measure average 0 or
+    within ``average_s`` and at most the interval; range events need Fast IV current measurement, lie outside the
+    averaging windows and, three or more in a row, more than 2 us apart. Adjacent measure events of a pattern that
+    change the averaging start at least 100 ns apart (WG p126 (4-56) NOTE: "Improper interval causes a runtime
+    error"); an event that overlaps another of its type on the same pattern (a range event lasts 10 ns, WG p128 (4-58))
+    overwrites it (WG p138 (4-68) Table 4-4, a severe warning).
     """
 
     module_type: Literal["WGFMU"] = "WGFMU"
@@ -572,14 +548,13 @@ class WgfmuSpec(StrictModel):
         "1ua": 1e-6, "10ua": 1e-5, "100ua": 1e-4, "1ma": 1e-3, "10ma": 1e-2})
     current_modes: frozenset[str] = frozenset({"fastiv", "dc"})
     min_pulse_width_s: dict[str, float] = Field(default_factory=lambda: {"pg": 1e-7, "fastiv": 3e-7})
-    """Shortest pulse per operation mode (WG p16 (1-4) "Minimum pulse width": PG mode 100 ns, Fast IV mode 300 ns;
-    the manual gives none for DC mode, which outputs DC). R-WG-02 blocks a nominal WGFMU pulse train (``width_s``:
-    the flat top, or rise + top of a PUND ramp, so the check is conservative) below the channel's mode minimum,
-    although the 10 ns vector grid would accept it."""
+    """Shortest pulse per operation mode (WG p16 (1-4) "Minimum pulse width"; none for DC mode, which outputs DC).
+    R-WG-02 blocks a nominal WGFMU pulse train (``width_s``: the flat top, or rise + top of a PUND ramp, so the check is
+    conservative) below the channel's mode minimum, although the 10 ns vector grid would accept it."""
     smu_mode_max_v: float = 25.0
     """Largest |V| at the RSU's "From SMU" input and on its SMU path (WG p20 (1-8) CAUTION "Maximum input voltage to
-    the From SMU terminal is +-25 V ... Or the RSU will be damaged"; WG p16 (1-4) "SMU mode"). It bounds the SMU
-    cabled to that input whatever the RSU's state (R-RSU-01 at validation, ``OutputGuard`` per command)."""
+    the From SMU terminal is +-25 V ... Or the RSU will be damaged"; WG p16 (1-4) "SMU mode"), whatever the RSU's
+    state (R-RSU-01 at validation, ``OutputGuard`` per command)."""
     smu_mode_max_a: float = 0.1
     """Largest current on the RSU's SMU path (WG p16 (1-4) "Maximum current: 100 mA"); R-RSU-01 and the
     ``OutputGuard`` hold the SMU cabled to the From SMU input to it."""
@@ -643,8 +618,8 @@ class CmuSpec(StrictModel):
 
 class ScuuSpec(StrictModel):
     """SMU CMU unify unit (``SSP``; PG p520 (4-202) "SSP"). Switching an output from SMU to MFCMU sets the SMU to 0 V,
-    100 V range, 20 mA compliance; back to SMU: 0 V, 20 V range, 100 uA compliance (ATV-27 confirmed by the manual
-    text). Every ``SSP`` is therefore an output change and goes through ``OutputGuard.check_route``."""
+    100 V range, 20 mA compliance; back to SMU: 0 V, 20 V range, 100 uA compliance. Every ``SSP`` is therefore an
+    output change and goes through ``OutputGuard.check_route``."""
 
     kind: Literal["scuu"] = "scuu"
     smu_types: frozenset[str] = frozenset({"HRSMU", "MPSMU"})

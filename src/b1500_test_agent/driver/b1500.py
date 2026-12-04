@@ -1,24 +1,17 @@
-"""``B1500Driver``: the internal "atom" API over a ``Transport`` (blueprint 2.5; legacy map in
-``references/driver-map/flex-driver-map.yaml``).
+"""``B1500Driver``: the internal "atom" API over a ``Transport``, a facade over one operations mixin per family.
 
-A facade over one operations mixin per instrument family (``driver/ops/``): ``CoreOps`` (queries, state, data
-format, ``CN``, ``XE`` + read, on ``DriverBase``), ``SmuOps`` (integration, ranging, guarded ``DV``/``DI`` and the
-staircase sweeps ``WV``/``WI``/``WSV``/``WSI``/``WNX``), ``CmuOps`` (MFCMU signal, MM 17-26 setups, phase
-compensation, data correction, cleanup zeroing; WP8.1), ``SpguOps`` (guarded HV-SPGU PG/ALWG setup, start, stop,
-polling and load measurement; WP9.1) and ``SwitchOps`` (selector state, ASU, guarded SCUU path); the selector work
-package adds its guarded operations to the same mixin. Every command comes from
-``driver/flex/`` and is written alone (one command per write, never ``;``-joined). Source operations refuse without
-an ``OutputGuard`` and check every channel and value against it before the first byte is written. The driver
-orchestrates nothing else: cleanup order (``AB`` -> ``DZ`` -> ``CL`` -> ``ERRX?`` drain -> verify) belongs to
-``session/cleanup.py``.
-``SamplingOps`` (WP7.4) adds time stamps, guarded ``MV``/``MI`` and the ``MM 10`` sampling setup; ``PulsedOps``
-(WP7.3) the guarded SMU pulsed setups ``MM 3/4/5/27/28`` (``PT``, ``PV``/``PI``, ``PWV``/``PWI``, ``MCP*``);
-``SearchOps`` (WP7.5) the guarded search and quasi-pulsed setups ``MM 14/15/9`` (``LS*``/``LG*``, ``BS*``/``BG*``,
-``BDV``/``BDT``/``BDM``); ``QscvOps`` (WP8.5) the guarded quasi-static C-V setup ``MM 13`` (``QS*``) and the ``QSZ 2``
-offset measurement.
+``driver/ops/``: ``CoreOps`` (queries, state, data format, ``CN``, ``XE`` + read, on ``DriverBase``), ``SmuOps``
+(integration, ranging, guarded ``DV``/``DI`` and the staircase sweeps ``WV``/``WI``/``WSV``/``WSI``/``WNX``),
+``SamplingOps`` (time stamps, guarded ``MV``/``MI``, ``MM 10``), ``PulsedOps`` (guarded ``MM 3/4/5/27/28``: ``PT``,
+``PV``/``PI``, ``PWV``/``PWI``, ``MCP*``), ``SearchOps`` (guarded ``MM 14/15/9``: ``LS*``/``LG*``, ``BS*``/``BG*``,
+``BDV``/``BDT``/``BDM``), ``QscvOps`` (guarded ``MM 13``: ``QS*``, the ``QSZ 2`` offset), ``CmuOps`` (MFCMU signal,
+``MM 17-26``, phase compensation, data correction, cleanup zeroing), ``SpguOps`` (guarded HV-SPGU PG/ALWG setup,
+start, stop, polling) and ``SwitchOps`` (guarded selector, ASU and SCUU paths and their read-back).
 
-``StaircaseSetup``, ``SweepSource``, ``RawBlock``, the ADC code tables and the MFCMU setup models are re-exported
-here, so callers import the driver API from one module.
+Every command comes from ``driver/flex/`` and is written alone (never ``;``-joined). Source operations refuse without
+an ``OutputGuard`` and check every channel and value against it before the first byte is written. Cleanup order
+(``AB`` -> ``DZ`` -> ``CL`` -> ``ERRX?`` drain -> verify) belongs to ``session/cleanup.py``. The setup models and
+ADC code tables are re-exported here, so callers import the driver API from one module.
 """
 
 from __future__ import annotations
@@ -62,4 +55,4 @@ __all__ = [
 
 
 class B1500Driver(CoreOps, SmuOps, SamplingOps, PulsedOps, SearchOps, QscvOps, CmuOps, SpguOps, SwitchOps):
-    """FLEX driver of one B1500A. ``guard`` is required for every source operation (blueprint 2.5)."""
+    """FLEX driver of one B1500A. ``guard`` is required for every source operation."""

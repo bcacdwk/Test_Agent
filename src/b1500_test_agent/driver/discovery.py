@@ -1,43 +1,25 @@
-"""Parsers for the identification, inventory and output-state queries (blueprint 2.3 group A).
+"""Parsers for the identification, inventory, output-state and small state queries.
 
-Formats from the Keysight B1500 Series Programming Guide, Edition 15 ("PG"; PDF pages are physical pages of
+Formats from the B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF pages of
 ``B1500A Programming Guide.pdf``):
 
-- ``*IDN?`` (PDF 440, printed 4-122): ``manufacturer,model,0,revision``; manual example
-  ``Agilent Technologies,B1500A,0,A.04.03.2010.0130``.
-- ``UNT? [mode]`` (PDF 545, printed 4-227): ``[FrameModel,FrameRevision;]Slot1Model,Slot1Revision;...;
-  Slot10Model,Slot10Revision``. The manual prints no example; an empty slot is assumed to read ``0,0`` (model
-  ``0``). Confirm with the raw capture at M4 L0.
-- ``LOP?`` (PDF 446-447, printed 4-128 to 4-129): ``LOP`` followed by ten two-digit codes, one per slot (Table 4-26);
-  manual example ``LOP00,11,00,00,00,00,00,00,00,00``. ``00`` = no module or output switch OFF; any other code means
-  the switch is ON (01-03 forcing, 11-13 in compliance, 20 oscillating, 40/51/52 MFCMU states). A module occupying
-  two slots (HPSMU, HCSMU, HVSMU) reports ``00`` in its first slot and its status in the second.
-
-- ``*LRN? 31`` (PDF 448, printed 4-130): ``TM trigger mode;AV number[,mode];CM auto calibration mode;FMT format,
-  mode[;MM mode[,chnum...]]`` (``;``-separated items, each a mnemonic followed by its comma-separated parameters).
-  The manual prints the syntax with a blank after each mnemonic but no example; the parser accepts the item with
-  or without the blank. TODO(verify)[L0.A7]: the exact response text (the probe capture holds ``*LRN? 31``).
-
-- Small-integer state queries of the bring-up probe (blueprint v2 7.1, WP6.1): ``ERMOD?`` (PDF 420-421, printed
-  4-102 to 4-103: the sum of the enabled digital I/O control modes, 0-63), ``ERSSP? port`` (PDF 434, printed 4-116:
-  0 open, 1 SMU, 2 PGU, 3 PGU open), ``SPST?`` (PDF 513-514, printed 4-195 to 4-196: 0 inactive, 1 active),
-  ``CORRST? chnum,corr`` (PDF 388, printed 4-70: 0 OFF, 1 ON) and ``ADJ? chnum,mode`` (PDF 356, printed 4-38:
-  0 completed, 1 failed, 2 aborted, 3 not performed). Each answers one integer; a leading ``+`` is accepted (the
+- ``*IDN?`` (PDF 440, printed 4-122): ``manufacturer,model,0,revision``.
+- ``UNT? [mode]`` (PDF 545, printed 4-227): ``[FrameModel,FrameRevision;]Slot1Model,Slot1Revision;...``. The manual
+  prints no example; an empty slot is assumed to read ``0,0`` (model ``0``), to confirm with the raw probe capture.
+- ``LOP?`` (PDF 446-447, printed 4-128 to 4-129): ``LOP`` and ten two-digit codes, one per slot (Table 4-26). ``00`` =
+  no module or output switch OFF; any other code is ON. A two-slot module (HPSMU, HCSMU, HVSMU) reports ``00`` in its
+  first slot and its status in the second. After ``CL`` every SMU and MFCMU slot reads ``00``; the table has no
+  SPGU/WGFMU codes and reports per slot, not per subchannel (bring-up L1.A4 checks the idle slots on hardware).
+- ``*LRN? 31`` (PDF 448, printed 4-130): ``;``-separated items, each a mnemonic and its comma-separated parameters,
+  with or without the blank the syntax prints. TODO(verify)[L0.A7]: the exact response text (the probe capture holds
+  ``*LRN? 31``).
+- One-integer state queries of the bring-up probe: ``ERMOD?`` (PDF 420-421), ``ERSSP? port`` (PDF 434), ``SPST?``
+  (PDF 513-514), ``CORRST? chnum,corr`` (PDF 388) and ``ADJ? chnum,mode`` (PDF 356). A leading ``+`` is accepted (the
   lab firmware signs ``ERRX?`` codes, so it may sign these too). TODO(verify)[L0.A7, L7.A13]: raw captures.
-
-- ASU state (WP7.1): ``*LRN? 62`` (PDF 451, printed 4-133) answers ``SAP chnum,path[;SAP chnum,path]...`` (path 0
-  SMU, 1 AUX) and ``*LRN? 63`` ``SAR chnum,mode[;SAR chnum,mode]...`` (mode 0 = 1 pA auto ranging enabled, 1 =
-  disabled), one item per SMU with an ASU. The manual prints no example and does not say what a mainframe without an
-  ASU answers; the parser takes an empty answer (or the bare mnemonic) as "no ASU". TODO(verify)[L0.P2, L1.A8]:
-  ASU presence (ATV-28) and raw captures.
-- ``CORRSER? chnum,mode,delay,interval,count`` (PDF 386, printed 4-68): ``loadZ,voltage`` (the impedance calculated
-  from the measured terminal voltage, and that voltage). Unused: no measurement kind calls
-  ``SpguOps.measure_pulse_load``, so no bring-up stage sends or captures ``CORRSER?`` (v2.1 plan §4.6); the parser
-  follows the manual's format, and a kind that starts to use it adds a capture step for its raw answer.
-
-ATV-1 (``LOP?`` usable for cleanup verification) holds per the manual for SMU and MFCMU slots: after ``CL`` every
-slot must read ``00``. Table 4-26 has no SPGU/WGFMU codes and reports per slot, not per subchannel, so those modules
-(never sourced in v1) would need the ``*LRN? 0`` fallback (output-switch list). Hardware confirmation: M4 L1.
+- ASU state: ``*LRN? 62`` (PDF 451, printed 4-133) answers ``SAP chnum,path[;...]`` and ``*LRN? 63``
+  ``SAR chnum,mode[;...]``, one item per SMU with an ASU. The manual does not say what a mainframe without an ASU
+  answers; the parser takes an empty answer (or the bare mnemonic) as "no ASU". TODO(verify)[L0.P2, L1.A8]:
+  ASU presence and raw captures.
 """
 
 from __future__ import annotations

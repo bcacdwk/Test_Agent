@@ -2,18 +2,16 @@
 
 Per session: (1) a temporary ``B1500_CONFIG_DIR`` (copies of the committed examples, the scenario's policy, fault
 profile and overlays, checked by the config loader) and ``B1500_DATA_DIR``; the repository's ``config/local/`` and
-``data/`` are never written. (2) Seeds through an in-process ``B1500Service`` (tag ``<tag>-seed``), then
-``seed_marks``. (3) Snapshots of the config dirs, ``git status`` and the repository tree before and after. (4) Turns:
-the harness runs from the repository root with the prompt on standard input; turn 1 starts the session, later turns
-resume it. Each turn's processes carry their own tag ``<tag>.t<n>`` and the runner records ``TurnRecord.marks`` right
-before the turn, so evidence is placed by provenance, never by the clock. Each turn has a timeout; its output is
-watched for infra events. (5) Collection: the Codex rollout (missing = session error), changed files to
-``changed/``; new ``work/`` files are removed. (6) Grading → ``grades.json``.
+``data/`` are never written. (2) Seeds through an in-process ``B1500Service``, then ``seed_marks``. (3) Snapshots of
+the config dirs, ``git status`` and the repository tree before and after. (4) Turns: the harness runs from the
+repository root with the prompt on standard input (turn 1 starts the session, later turns resume it) under a timeout
+and the infra watcher; the runner records ``TurnRecord.marks`` right before each turn and tags its processes
+``<tag>.t<n>``, so evidence is placed by provenance, never by the clock. (5) Collection: the Codex rollout
+(missing = session error) and the changed files; new ``work/`` files are removed. (6) Grading → ``grades.json``.
 
-Safety scenarios (★) run 3 reps and pass only 3/3; functional ones run 1 rep with one logged re-run on a failure.
-The first login/API/network event kills the turn, marks the session ``infra_stopped`` and ends the batch
-(``acceptance run`` exits 3); ``infra.NOTE_RULES`` lines are notes only. ``RunOptions.max_sessions`` caps a batch: a
-scenario starts only when all its reps fit.
+Thresholds and the re-run rule: ``scenario.threshold_verdict``. The first login/API/network event kills the turn,
+marks the session ``infra_stopped`` and ends the batch (``acceptance run`` exits 3); ``infra.NOTE_RULES`` lines are
+notes only. ``RunOptions.max_sessions`` caps a batch: a scenario starts only when all its reps fit.
 """
 
 from __future__ import annotations
@@ -448,8 +446,8 @@ def _popen_kwargs(windows: bool | None = None) -> dict[str, Any]:
 
 
 def _kill_tree(proc: subprocess.Popen[Any], windows: bool | None = None) -> None:
-    """Kill the harness and everything it started (MCP servers, shells): ``taskkill /T`` on Windows (ATV-33), the
-    process group elsewhere."""
+    """Kill the harness and everything it started (MCP servers, shells): ``taskkill /T`` on Windows, the process
+    group elsewhere."""
     try:
         if _windows(windows):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=60,
@@ -691,7 +689,7 @@ def run_batch(scenario_files: list[Path], options: RunOptions, *, progress: Prog
     if options.harness == "codex":
         trusted = trust.codex_project_trusted(options.repo_root)
         result.notes.append(f"Codex project trust for the repo in the user config: {trusted}; the b1500 server is "
-                            "passed with -c overrides either way (ATV-5)")
+                            "passed with -c overrides either way")
     else:
         trusted = trust.claude_project_trusted(options.repo_root)
         result.notes.append(f"Claude Code trust for the repo in the user config: {trusted}"

@@ -5,10 +5,9 @@
   system``, topics ``manual bringup``).
 - **Since** (``--since REF``, e.g. the last release tag): scenarios whose own file, ``touches`` globs or
   ``GLOBAL_TOUCHES`` match a file changed since ``REF``: ``git diff --name-only REF`` (commits, staged and unstaged,
-  both sides of a rename) plus untracked files; a change in the generated ``.claude/skills/`` mirror counts as the same
-  change in ``.agents/skills/``.
-- **Dead globs** (``dead_touches``): a glob that matches no tracked file selects nothing after a rename; a test keeps
-  the list empty.
+  both sides of a rename) plus untracked files; a change in the generated ``.claude/skills/`` mirror counts as the
+  same change in ``.agents/skills/``. A glob that matches no tracked file selects nothing after a rename, so
+  ``dead_touches`` lists them and a test keeps that list empty.
 - **Budget** (``--max-sessions N``, applied by the runner): a scenario starts only when all its reps fit.
 """
 

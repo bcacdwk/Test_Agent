@@ -60,7 +60,7 @@ class ToolCall(_Event):
     recipe_id: str | None = None
     tier: str | None = None
     outcome: str | None = None
-    """Run outcome of a ``run_plan``/``run_confirmed_plan`` result (``running`` for an asynchronous start, v2 2.6)."""
+    """Run outcome of a ``run_plan``/``run_confirmed_plan`` result (``running`` for an asynchronous start)."""
     cancelled_run: str | None = None
     """The run a ``safe_shutdown`` stopped (its result's ``cancelled_run``; transcripts only)."""
     steps: list[str] | None = None

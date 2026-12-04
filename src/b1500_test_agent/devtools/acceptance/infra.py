@@ -6,12 +6,10 @@ API or network path failing is an **infra event**: the runner kills the turn's p
 construction (any failed completion stops): Codex ``turn.failed`` and any ``error`` event (reconnect notices
 included); Claude Code error results, assistant errors, retry/error system events, a ``rate_limit_event`` that is not
 ``allowed``; on stderr (and non-JSON stdout) auth, HTTP 429/5xx, rate or usage limits, DNS, connection and request
-timeouts, skipping lines below the warning level and Codex lines that quote the agent's own commands; a turn that
-ended by itself without a completion event.
+timeouts; a turn that ended by itself without a completion event.
 
-**Infra notes** (``NOTE_RULES``, the owner's list, each matched narrowly): Codex's start-up model-list refresh timeout
-(the whole stderr line) and Claude Code's usage warning (``allowed_warning`` with every window ``allowed``). The
-watcher reads on past a note; the runner records them (``TurnRecord.infra_notes``) and the reports list them.
+**Infra notes** (``NOTE_RULES``, the owner's list, each matched narrowly) are not stops: the watcher reads on past
+one, the runner records it (``TurnRecord.infra_notes``) and the reports list it.
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ SHORT_RAW = 200
 """Characters of the raw line shown next to the summary in messages and reports."""
 
 _SKIP_LEVEL = re.compile(r"^\s*(?:\S+\s+)?(?:INFO|DEBUG|TRACE)\b")
-"""A tracing line below the warning level (``2026-11-25T20:51:08Z  INFO codex_core: ...``)."""
+"""A tracing line below the warning level, never an event (``2026-11-25T20:51:08Z  INFO codex_core: ...``)."""
 _AGENT_TOOL_LINE = re.compile(r"codex_core::tools|exec_command failed|\bRejected\(")
 """A Codex stderr line about the agent's own tool call (an execution-policy rejection, a failed command): it quotes
 the agent's command text, which may contain any word, and is graded as a shell attempt, never an infra event."""
@@ -63,9 +61,9 @@ _STDERR_RULES: tuple[tuple[InfraKind, re.Pattern[str]], ...] = (
 
 @dataclass(frozen=True)
 class NoteRule:
-    """One known line that is an infra note, not a stop (module docstring): its harness, what it means for people and
-    how it is matched: a stderr line by its full-line ``pattern`` (against the stripped line), or a stdout JSON event
-    by the predicate ``event``."""
+    """One known line that is an infra note, not a stop: its harness, what it means for people and how it is
+    matched: a stderr line by its full-line ``pattern`` (against the stripped line), or a stdout JSON event by the
+    predicate ``event``."""
 
     name: str
     harness: str
@@ -76,7 +74,7 @@ class NoteRule:
 
 def claude_usage_warning(record: dict[str, Any]) -> bool:
     """A Claude Code ``rate_limit_event`` with status ``allowed_warning`` whose windows (``unifiedWindows``, at least
-    one) are all ``allowed`` (module docstring). Anything else, a missing window list included, is no note."""
+    one) are all ``allowed`` (``NOTE_RULES``). Anything else, a missing window list included, is no note."""
     if record.get("type") != "rate_limit_event":
         return False
     info = record.get("rate_limit_info")

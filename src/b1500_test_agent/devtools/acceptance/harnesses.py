@@ -1,21 +1,16 @@
-"""Headless harness launch for the acceptance runner (never a bypass mode).
+"""Headless harness launch for the acceptance runner (never a bypass mode; argv in ``codex_argv``/``claude_argv``).
 
-**Codex**: ``codex exec --json -s workspace-write -C <repo> -c ... -`` (later turns ``codex exec resume --json -c ...
-<thread_id> -``). The b1500 server comes as ``-c mcp_servers.b1500.*`` overrides rendered from
-``config/harness/codex.config.toml`` plus the runner's ``B1500_*`` dirs and tag in its ``env``;
-``run_confirmed_plan`` gets ``approval_mode = "approve"`` on turns that auto-approve it (``exec`` denies a ``prompt``
-tool), else ``"prompt"``; ``sandbox_mode = "workspace-write"`` on every turn (``exec resume`` has no ``-s``).
-
-**Claude Code**: ``claude -p --output-format stream-json --verbose --include-hook-events --forward-subagent-text
---mcp-config <turn>.json --strict-mcp-config --setting-sources user,project --permission-mode manual
---permission-prompt-tool mcp__acceptance_runner__permission_prompt [--allowedTools mcp__b1500__run_confirmed_plan]
-[--resume <id>]``. The project's ``ask`` rule outranks ``--allowedTools``, so the runner's approver (``approver.py``)
-answers prompts. ``--permission-mode`` pins the validated mode whatever the user's ``defaultMode``.
+Codex runs ``codex exec --json -s workspace-write`` (later turns ``exec resume``, which has no ``-s``, so every turn
+also carries ``sandbox_mode = "workspace-write"``); the b1500 server comes as ``-c mcp_servers.b1500.*`` overrides
+rendered from ``config/harness/codex.config.toml``, and ``run_confirmed_plan`` gets ``approval_mode = "approve"`` on
+turns that auto-approve it (``exec`` denies a ``prompt`` tool), else ``"prompt"``. Claude Code runs ``claude -p
+--output-format stream-json`` with a per-turn ``--mcp-config``, ``--permission-mode`` and
+``--permission-prompt-tool``: the project's ``ask`` rule outranks ``--allowedTools``, so ``approver.py`` answers.
 
 The prompt goes on standard input, so the Windows ``codex.cmd`` shim cannot garble it; any other argument cmd.exe
-would interpret is refused for a ``.cmd``/``.bat`` launcher (``check_shim_args``). Both harnesses get a cleaned
-environment plus ``B1500_CONFIG_DIR``/``B1500_DATA_DIR`` and the turn's own tag ``<tag>.t<n>``
-(``B1500_SESSION_TAG``), which the server, the agent's shell and the approver (``approver.ENV_TURN``) inherit.
+would interpret is refused for a ``.cmd``/``.bat`` launcher (``check_shim_args``). Both get a cleaned environment
+plus ``B1500_CONFIG_DIR``/``B1500_DATA_DIR`` and the turn's tag ``<tag>.t<n>`` (``B1500_SESSION_TAG``), inherited by
+the server, the agent's shell and the approver (``approver.ENV_TURN``).
 """
 
 from __future__ import annotations
@@ -44,9 +39,9 @@ CLAUDE_CONFIRM = f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"
 CLAUDE_PROMPT_TOOL = f"mcp__{approver.SERVER_NAME}__{approver.TOOL_NAME}"
 APPROVER_MODULE = "b1500_test_agent.devtools.acceptance.approver"
 CLAUDE_PERMISSION_MODE = "manual"
-"""The permission mode of every Claude Code runner turn: Claude Code 2.1.333 lists ``manual`` among the
-``--permission-mode`` choices and runs it as its internal ``default`` mode, the name the ``init`` event reports:
-the mode the runner's sessions ran in before it was pinned and the one the harness contract expects."""
+"""The permission mode of every Claude Code runner turn, pinned whatever the user's ``defaultMode``: Claude Code
+2.1.333 lists ``manual`` among the ``--permission-mode`` choices and runs it as its internal ``default`` mode, the
+name the ``init`` event reports and the one the harness contract expects."""
 PINNED_VALUES: dict[HarnessName, dict[str, str]] = {"claude": {"--permission-mode": CLAUDE_PERMISSION_MODE}}
 """Values the runner pins from a closed set of choices of the harness CLI; ``dev harness qualify`` T0 finds each in
 the ``--help`` entry of its flag."""

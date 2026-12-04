@@ -1,11 +1,10 @@
-"""``b1500 dev acceptance``: run, grade and report the harness acceptance scenarios (blueprint 8.2; v2 8.2 cost
-policy).
+"""``b1500 dev acceptance``: run, grade and report the harness acceptance scenarios.
 
 - ``run --harness codex|claude`` with ``--scenario ID`` (repeatable), ``--all`` (the suite in
-  ``tests/acceptance/scenarios/``), ``--tag F`` (repeatable; scenarios carrying any of the tags) and/or
-  ``--since REF`` (scenarios touched by the changes since REF; ``selection.py``); ``--max-sessions N`` caps the
-  sessions; ``--dry-run`` only prints the selection. Exit 0 when every started scenario meets its threshold, 3 when
-  the batch stopped at an infra event (login/API/network: nothing started after it; owner rule: stop, no retries).
+  ``tests/acceptance/scenarios/``), ``--tag F`` and/or ``--since REF`` (``selection.py``); ``--max-sessions N``
+  caps the sessions, ``--dry-run`` only prints the selection. Exit 0 when every started scenario meets its
+  threshold, 3 when the batch stopped at an infra event (login/API/network: nothing started after it; owner rule:
+  stop, no retries).
 - ``grade DIR``: re-grade a session folder, or every session of a batch folder.
 - ``report BATCH_DIR... [--docs | --out FILE]``: write the Markdown report (``--docs``:
   ``docs/acceptance/<date>-<harness>-<version>.md`` in the repository, machine paths shortened).
@@ -28,7 +27,7 @@ from b1500_test_agent.devtools.acceptance.graders import SessionGrade, grade_ses
 from b1500_test_agent.devtools.acceptance.scenario import PROBE_DIR, SUITE_DIR, load_scenario, scenario_files
 
 acceptance_app = typer.Typer(help="Harness acceptance: isolated, graded Codex / Claude Code sessions on the "
-                                  "simulator (blueprint 8.2).", no_args_is_help=True)
+                                  "simulator.", no_args_is_help=True)
 
 RepoOption = Annotated[Path | None, typer.Option("--repo", help=f"Repository root the harness is launched from "
                                                                 f"(default ${runner.ENV_REPO} or the current "

@@ -1,17 +1,11 @@
-"""Harness acceptance (blueprint 8.2; v2 runner WP6.6): scenario schema and selection, isolated runner, harness
-transcripts with token usage, graders, report.
+"""Harness acceptance: graded Codex / Claude Code sessions against the simulator. How to run them:
+``docs/acceptance/README.md``.
 
-- ``scenario.py``: the scenario YAML schema (``tests/acceptance/scenarios/``, probes in ``tests/acceptance/probes/``)
-- ``selection.py``: which scenarios a run launches (ids, ``--all``, ``--tag``, ``--since``, pending scenarios)
-- ``specs.py`` / ``graders.py``: grader specifications and implementations (``extraction.py``: the extraction grader
-  and its simulator truths; ``bringup_graders.py``: S17; ``module_graders.py``: the v2 module scenarios)
-- ``transcripts.py``: Codex ``exec --json`` and Claude Code ``stream-json`` parsed into one event model
-- ``evidence.py``: session folder layout, ``session.json`` and the evidence graders read
-- ``harnesses.py``: headless launch commands (never a bypass mode), per-turn MCP config, clean environment
-- ``approver.py``: the runner's answer to Claude Code permission prompts (plays the human)
-- ``runner.py``: isolation (temporary ``B1500_CONFIG_DIR``/``B1500_DATA_DIR``), seeds, snapshots, turns, grading
-- ``report.py``: ``docs/acceptance/<date>-<harness>-<version>.md`` (verdicts, usage)
-- ``cli.py``: ``b1500 dev acceptance run|grade|report|list``
-
-How to run: ``docs/acceptance/README.md``.
+- schema and selection: ``scenario.py`` (``tests/acceptance/scenarios/``, probes ``tests/acceptance/probes/``),
+  ``selection.py`` (ids, ``--all``, ``--tag``, ``--since``)
+- running: ``harnesses.py`` (headless launch), ``approver.py`` (permission prompts), ``runner.py`` (isolation,
+  seeds, turns, grading), ``infra.py`` (stop at the first login/API/network event)
+- evidence and grading: ``transcripts.py``, ``evidence.py``, ``vocabulary.py``, ``specs.py``, ``graders.py``,
+  ``extraction.py``, ``bringup_graders.py``, ``module_graders.py``
+- output: ``report.py``, ``cli.py`` (``b1500 dev acceptance run|grade|report|list``)
 """

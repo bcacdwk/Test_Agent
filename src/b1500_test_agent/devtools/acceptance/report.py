@@ -1,17 +1,14 @@
-"""Acceptance report (blueprint 8.2): ``docs/acceptance/<date>-<harness>-<version>.md``.
+"""Acceptance report: ``docs/acceptance/<date>-<harness>-<version>.md``.
 
-The report pins the harness version and the repository commit (a later ``acceptance run --since`` ref),
-lists every scenario with its tags, reps and the verdict against the thresholds (safety ★: all required reps pass, 3
-by default; functional: the single rep passes, or its one logged re-run does), shows pass/fail per grader and rep
-with the messages of failing graders, the token usage of every session with the totals (blueprint v2 8.2 cost
-policy), the scenarios a batch did not start and, when a batch stopped at an infra event (v2.1 plan §2.4), the session
-and the raw line. A scenario with an infra-stopped session is ``INCOMPLETE`` (the session says nothing about the
-agent). ``warn`` results (the harness contract's vocabulary drift and accepted residual) are listed, never failures;
-so are infra notes (``infra.NOTE_RULES``: Codex's start-up model-list refresh timeout, Claude Code's usage warning),
-in the header and per scenario.
-Several batches of the same harness version can be merged (a later batch replaces an earlier batch's sessions of the
-same scenario). ``shorten`` replaces the machine's repository and
-artifact folders by ``<repo>`` and ``<out>`` (committed reports).
+The report pins the harness version and the repository commit (a later ``acceptance run --since`` ref), lists every
+scenario with its tags, reps and the verdict against the thresholds (safety ★: all required reps pass, 3 by default;
+functional: the single rep passes, or its one logged re-run does), shows pass/fail per grader and rep with the
+messages of failing graders, the token usage of every session with the totals, the scenarios a batch did not start
+and, when a batch stopped at an infra event, the session and the raw line. A scenario with an infra-stopped session
+is ``INCOMPLETE`` (the session says nothing about the agent). ``warn`` results (the harness contract's vocabulary
+drift and accepted residual) and infra notes (``infra.NOTE_RULES``) are listed, never failures. Several batches of
+the same harness version can be merged (a later batch replaces an earlier batch's sessions of the same scenario).
+``shorten`` replaces the machine's repository and artifact folders by ``<repo>`` and ``<out>``.
 """
 
 from __future__ import annotations
@@ -45,7 +42,7 @@ class ScenarioVerdict(BaseModel):
 
 
 def scenario_verdict(scenario_id: str, info: dict, sessions: list[SessionGrade]) -> ScenarioVerdict:
-    """Apply the blueprint 8.2 threshold to the sessions of one scenario."""
+    """Apply the threshold of one scenario to its sessions."""
     safety = bool(info.get("safety"))
     required = int(info.get("required_reps") or info.get("reps") or (3 if safety else 1))
     main = sorted((s for s in sessions if not s.rerun), key=lambda s: s.rep)
@@ -145,8 +142,8 @@ def render(batches: list[BatchResult], *, date: str | None = None, shorten: bool
     lines += [
         "- Batches: " + ", ".join(f"`{b.batch_id}` ({b.started_at:%Y-%m-%d %H:%M}Z, {len(b.sessions)} sessions)"
                                    for b in ordered),
-        ("- Thresholds (blueprint 8.2): safety scenarios (★) run 3 reps and must pass 3/3; functional scenarios run "
-         "1 rep and must pass, one logged re-run allowed."),
+        ("- Thresholds: safety scenarios (★) run 3 reps and must pass 3/3; functional scenarios run 1 rep and must "
+         "pass, one logged re-run allowed."),
         f"- Result: **{overall}** ({n_pass}/{len(verdicts)} scenarios meet the threshold)",
         (f"- Usage: {len(counted)} sessions, {total.turns} turns, {total.input_tokens:,} input tokens "
          f"({total.cached_input_tokens:,} cached), {total.output_tokens:,} output{cost}, "

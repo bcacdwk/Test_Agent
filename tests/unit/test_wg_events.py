@@ -295,6 +295,6 @@ def test_a_partly_clipped_window_is_flagged_v_in_the_run_table(world: World) -> 
 
 
 def test_the_saturation_threshold_is_unchanged() -> None:
-    from b1500_test_agent.catalog.kinds import pulse_wgfmu, stress_wgfmu, wgfmu_waveform
+    from b1500_test_agent.catalog.kinds import _wgfmu_common
 
-    assert {m.OVERRANGE_FRACTION for m in (wgfmu_waveform, stress_wgfmu, pulse_wgfmu)} == {1.0 - 1e-9}
+    assert _wgfmu_common.OVERRANGE_FRACTION == 1.0 - 1e-9

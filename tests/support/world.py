@@ -1,5 +1,4 @@
-"""Helpers for the executor-level integration tests (blueprint 8.1 ``integration/``; WP1.8 adds the service and CLI
-layers on top).
+"""Helpers for the executor-, service- and CLI-level integration tests.
 
 Every test gets a hermetic world: a temporary repository root holding a copy of the committed ``config/`` (never
 ``config/local/``), a temporary ``B1500_CONFIG_DIR`` for test-specific config files and a temporary
@@ -24,6 +23,7 @@ import yaml
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.catalog.executor import Executor
+from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.models.audit import TRANSPORT_EVENTS, AuditEvent
@@ -84,6 +84,10 @@ class World:
     @property
     def runs_dir(self) -> Path:
         return self.data / "runs"
+
+    def stored_plan(self, plan_id: str) -> PlanRecord:
+        """The stored plan ``plan_id``, verified against its hash."""
+        return PlanStore(self.state_dir).load(plan_id)
 
     def executor(self, **kwargs: Any) -> Executor:
         registry = RecipeRegistry.load(self.recipes, repo_root=REPO_ROOT)
@@ -187,8 +191,8 @@ def make_world(tmp_path: Path) -> World:
 
 
 UNRUNNABLE_DEMO = "demo.unregistered_kind"
-"""A test-only recipe whose kind is not registered (WP11.2: the reserved slots and their status are gone; what R-REC-01
-still blocks is a recipe whose kind has no code path on the backend, e.g. a broken tree)."""
+"""A test-only recipe whose kind is not registered: R-REC-01 blocks a recipe whose kind has no code path on the
+backend (e.g. a broken tree)."""
 
 
 def with_unrunnable_recipe(world: World, tmp_path: Path) -> str:

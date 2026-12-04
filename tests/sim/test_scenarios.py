@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from b1500_test_agent.config import check_config, load_config
+from b1500_test_agent.config import check_config, load_config, load_yaml
 from b1500_test_agent.models.sim import FAULT_KINDS, SimFaultProfile
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.transport.sim import SimTransport
@@ -20,7 +20,7 @@ FAULT_FILES = sorted(FAULT_DIR.glob("*.yaml"))
 
 
 def load_profile(path: Path) -> SimFaultProfile:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = load_yaml(path.read_bytes())
     return SimFaultProfile.model_validate({**data, "name": path.stem})
 
 

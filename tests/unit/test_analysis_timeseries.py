@@ -13,7 +13,7 @@ from b1500_test_agent.analysis import RunData, plot_timeseries, run_method, with
 from b1500_test_agent.analysis.plots import PlotSet
 from b1500_test_agent.analysis.registry import ANALYSIS_METHODS
 from b1500_test_agent.analysis.reliability import envelope_indices, render_timeseries
-from b1500_test_agent.archive import RunFolder, analysis_payload
+from b1500_test_agent.archive.store import RunFolder, analysis_payload
 from b1500_test_agent.errors import InvalidInputError
 from tests.support.analysis_data import RUN_ID, manifest
 

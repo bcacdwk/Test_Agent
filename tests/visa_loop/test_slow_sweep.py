@@ -19,15 +19,15 @@ import pandas as pd
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE, MANIFEST_FILE
-from b1500_test_agent.catalog.kinds.smu_qscv import QscvProgram
-from b1500_test_agent.catalog.kinds.smu_search import SearchProgram
-from b1500_test_agent.catalog.kinds.smu_staircase import (
+from b1500_test_agent.catalog.kinds._smu_common import (
     RANGING_ALLOWANCE_S,
     READ_TIMEOUT_MARGIN_S,
-    StaircaseProgram,
     read_timeout_s,
     unknown_time_channels,
 )
+from b1500_test_agent.catalog.kinds.smu_qscv import QscvProgram
+from b1500_test_agent.catalog.kinds.smu_search import SearchProgram
+from b1500_test_agent.catalog.kinds.smu_staircase import StaircaseProgram
 from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.run import RunManifest

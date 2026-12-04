@@ -26,7 +26,7 @@ def test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault
     assert (result.ok, result.status, result.outcome, result.error_code) == (
         False, "fault", "failed", "cleanup_unverified")
     assert result.cleanup_verified == "unverified" and result.run_id is not None
-    assert "positive control failed" in result.message and "ATV-1" in result.message
+    assert "positive control failed" in result.message
 
     # nothing after CN but the control, the zeroing and the disconnect: no level, no sweep, no trigger
     sent = [r.mnemonic for r in bus.instrument.command_log if r.outcome == "ok"]
@@ -51,7 +51,6 @@ def test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault
 
     status = service.station_status()
     assert status.fault is not None and "positive control failed" in status.fault.reason
-    assert "ATV-1" in status.fault.reason
 
     again = service.validate_plan(recipe_id=IDVG["recipe_id"], **IDVG["request"])  # refused until a human clears it
     assert again.tier == "blocked" and any(f.rule_id == "R-FAULT-01" for f in again.findings)

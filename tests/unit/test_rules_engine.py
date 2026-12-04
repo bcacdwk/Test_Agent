@@ -150,7 +150,7 @@ def test_rules_run_only_in_their_phases_and_keep_registration_order() -> None:
     eng = RulesEngine(cfg, rules=rules, clock=lambda: T0)
     assert [f.message for f in eng.evaluate(ctx, "plan").findings] == ["b1", "b2", "c"]
     assert [f.message for f in eng.evaluate(ctx, "pre_execute").findings] == ["a", "c"]
-    with pytest.raises(ValueError):  # the report refuses a phase that is not a ``Phase``
+    with pytest.raises(ValueError, match="phase"):  # the report refuses a phase that is not a ``Phase``
         eng.evaluate(ctx, "post")  # type: ignore[arg-type]
 
 

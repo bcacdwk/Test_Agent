@@ -70,7 +70,7 @@ TIMES = [1.0, 2.15, 4.64, 10.0, 21.54, 46.42, 100.0, 215.44, 464.16, 1000.0]
 def test_reads_are_grouped_by_cycle_and_classified_by_their_hold_rows() -> None:
     d = bti_run(stress_table(power(0.02, 0.2, [1.0, 10.0]), [(1.0, 0.03), (10.0, 0.02)]))
     reads = stress_reads(d, "test")
-    assert [(r.cycle, r.kind, r.t_s, len(r.rows)) for r in reads] == [
+    assert [(r.cycle, r.state, r.t_s, len(r.rows)) for r in reads] == [
         (0, "reference", 0.0, 35), (1, "stress", 1.0, 35), (2, "stress", 10.0, 35), (3, "recovery", 11.0, 35),
         (4, "recovery", 20.0, 35)]
 

@@ -75,60 +75,36 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
-import pandas as pd
 from pydantic import ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import (
     Results,
-    analysed_rows,
-    interpolate,
     line_fit,
     policy_params,
     trust_policy,
     window_of,
 )
 from b1500_test_agent.analysis.dataset import CYCLE, PHASE, T_S, RunData
-from b1500_test_agent.analysis.mosfet import DEFAULT_I_CRIT_A, vth_constant_current, vth_linear_extrapolation
+from b1500_test_agent.analysis.mosfet import DEFAULT_I_CRIT_A
 from b1500_test_agent.analysis.nls import fit_nls
+from b1500_test_agent.analysis.reads import Read, ReadValue, VthMethod, read_current, read_vth, sweeps
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
 
 _CALL_CONFIG = ConfigDict(arbitrary_types_allowed=True)
 
 PulseQuantity = Literal["auto", "vth", "current"]
-VthMethod = Literal["constant_current", "linear_extrapolation"]
 State = Literal["initial", "program", "erase"]
 
 READ_LEVEL_PARAM = "vg_read"
 """Plan parameter of the spot read level (the default ``at_v`` of ``current`` on sweep reads)."""
 
 
-@dataclass
-class PulseRead:
-    """One read of a program/read run: its cycle, the state it reads and its rows."""
-
-    cycle: int
-    state: State
-    rows: pd.DataFrame
-
-
-@dataclass
-class ReadValue:
-    """A per-read quantity: ``value`` (``None`` when refused or failed: ``why``), forced, warnings, points used."""
-
-    value: float | None
-    why: str = ""
-    refused: bool = False
-    forced: bool = False
-    points: int = 0
-    warnings: list[str] = field(default_factory=list)
-
-
-def pulse_reads(d: RunData, method: str) -> list[PulseRead]:
+def pulse_reads(d: RunData, method: str) -> list[Read]:
     """The reads of a ``pulse_read`` run in acquisition order (module docstring).
 
     Raises:
@@ -139,7 +115,7 @@ def pulse_reads(d: RunData, method: str) -> list[PulseRead]:
     if missing:
         raise InvalidInputError(f"{method}: run {d.run_id} has no {missing} column(s); it needs a program/read run "
                                 "(kind pulse_read)")
-    reads: list[PulseRead] = []
+    reads: list[Read] = []
     keys = table[CYCLE].astype(int).astype(str) + "/" + table[PHASE].astype(str)
     for key in dict.fromkeys(keys):
         rows = table[keys == key]
@@ -148,54 +124,17 @@ def pulse_reads(d: RunData, method: str) -> list[PulseRead]:
         if state not in ("initial", "program", "erase"):
             raise InvalidInputError(f"{method}: run {d.run_id} has rows of phase {phase!r}; a program/read run has "
                                     "read, program and erase reads")
-        reads.append(PulseRead(cycle=int(cycle), state=state, rows=rows))
+        reads.append(Read(cycle=int(cycle), state=state, rows=rows))
     if not any(r.state != "initial" for r in reads):
         raise InvalidInputError(f"{method}: run {d.run_id} has no read after a program or erase pulse")
     return reads
 
 
-def _swept(d: RunData, read: PulseRead, x: str) -> bool:
-    return x in read.rows.columns and read.rows[x].nunique(dropna=True) > 1
-
-
-def _vth(d: RunData, read: PulseRead, *, method: VthMethod, i_crit_a: float, w_over_l: float | None, x: str, y: str,
+def _vth(d: RunData, read: Read, *, method: VthMethod, i_crit_a: float, w_over_l: float | None, x: str, y: str,
          force: bool, policy: TrustPolicy) -> ReadValue:
-    sub = d.subset(read.rows)
-    if not _swept(d, read, x):
-        return ReadValue(None, why=f"the {read.state} read of cycle {read.cycle} does not sweep {x}")
-    if method == "constant_current":
-        found = vth_constant_current(sub, i_crit_a=i_crit_a, w_over_l=w_over_l, force=force, x=x, y=y,
-                                     criteria=policy)
-    else:
-        found = vth_linear_extrapolation(sub, subtract_half_vd=False, force=force, x=x, y=y, criteria=policy)
-    if found.value is None:
-        return ReadValue(None, why=f"cycle {read.cycle} {read.state}: {found.error or found.outcome}",
-                         refused=found.outcome == "refused")
-    return ReadValue(float(found.value), forced=found.forced_on_untrusted, points=found.points_used,
-                     warnings=[f"cycle {read.cycle} {read.state}: {w}" for w in found.warnings])
-
-
-def _current(d: RunData, read: PulseRead, *, x: str, y: str, at_v: float | None, force: bool,
-             policy: TrustPolicy) -> ReadValue:
-    sub = d.subset(read.rows)
-    sweep = _swept(d, read, x)
-    r = analysed_rows(sub, x if x in sub.table.columns else y, y, policy, segment=None)
-    where = f"the {read.state} read of cycle {read.cycle}"
-    problems = r.problems(where, noise=False)
-    if problems and not force:
-        return ReadValue(None, why="refused: " + "; ".join(problems), refused=True)
-    forced = bool(problems)
-    warnings = [f"forced on untrusted data in {where}"] if forced else []
-    if r.size == 0:
-        return ReadValue(None, why=f"{where}: no trusted point of {y}")
-    if not sweep:
-        return ReadValue(float(np.mean(r.ys)), forced=forced, points=int(r.size), warnings=warnings)
-    if at_v is None:
-        raise InvalidInputError(f"the reads sweep {x}: pass at_v=<volts> for the {y} value (or quantity vth)")
-    found = interpolate(r.xs, r.ys, at_v)
-    if found is None:
-        return ReadValue(None, why=f"{where}: {x} = {at_v:g} V lies outside its trusted points")
-    return ReadValue(found[0], forced=forced, points=int(r.size), warnings=warnings)
+    return read_vth(d, read, method=method, i_crit_a=i_crit_a, w_over_l=w_over_l, x=x, y=y, force=force,
+                    policy=policy, label=f"cycle {read.cycle} {read.state}: ",
+                    not_swept=f"the {read.state} read of cycle {read.cycle} does not sweep {x}")
 
 
 def _default_x(d: RunData, y: str) -> str:
@@ -229,10 +168,10 @@ def memory_window_pulse(
     for column in (x_col, y):
         if column not in d.table.columns and (column == y or quantity == "vth"):
             raise InvalidInputError(f"memory_window_pulse: run {d.run_id} has no column {column!r}")
-    sweeps = any(_swept(d, r, x_col) for r in reads)
-    chosen: Literal["vth", "current"] = ("vth" if sweeps else "current") if quantity == "auto" else quantity
+    swept = any(sweeps(r, x_col) for r in reads)
+    chosen: Literal["vth", "current"] = ("vth" if swept else "current") if quantity == "auto" else quantity
     level = at_v
-    if chosen == "current" and sweeps and level is None:
+    if chosen == "current" and swept and level is None:
         param = d.param(READ_LEVEL_PARAM)
         level = float(param.value) if param is not None and isinstance(param.value, int | float) else None
     out = Results("memory_window_pulse", {
@@ -243,7 +182,8 @@ def memory_window_pulse(
                               force=force, policy=policy) for r in reads}
         prefix, unit = "vth", "V"
     else:
-        values = {id(r): _current(d, r, x=x_col, y=y, at_v=level, force=force, policy=policy) for r in reads}
+        values = {id(r): read_current(d, r, x=x_col, y=y, at_v=level, force=force, policy=policy,
+                                      where=f"the {r.state} read of cycle {r.cycle}") for r in reads}
         prefix, unit = "i", "A"
     out.warnings.extend(w for v in values.values() for w in v.warnings)
     out.warnings.extend(f"{r.state} read of cycle {r.cycle} left out: {values[id(r)].why}" for r in reads
@@ -344,7 +284,7 @@ def _schedule(d: RunData, method: str, wanted: str, *, endurance: bool = False) 
     return program
 
 
-def _vths(d: RunData, reads: list[PulseRead], out: Results, *, vth_method: VthMethod, i_crit_a: float,
+def _vths(d: RunData, reads: list[Read], out: Results, *, vth_method: VthMethod, i_crit_a: float,
           w_over_l: float | None, x: str | None, y: str, force: bool, policy: TrustPolicy) -> dict[int, ReadValue]:
     """Vth of every read (``_vth``) by its position in ``reads``; warnings and the forced flag go to ``out``.
 
@@ -708,5 +648,5 @@ def _mw_retention(out: Results, pairs: dict[int, tuple[float, float]], target: f
     return results
 
 
-__all__ = ["Checkpoint", "PulseRead", "endurance_curve", "endurance_summary", "memory_window_pulse", "pulse_reads",
-           "retention_fit", "switching_kinetics_fit"]
+__all__ = ["endurance_curve", "endurance_summary", "memory_window_pulse", "pulse_reads", "retention_fit",
+           "switching_kinetics_fit"]

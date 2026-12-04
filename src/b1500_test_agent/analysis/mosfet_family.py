@@ -145,13 +145,6 @@ def _n_type(rows: pd.DataFrame, x: str, y: str) -> bool:
     return increasing_with_x(xs[keep], ys[keep]) if keep.sum() >= 2 else True
 
 
-def _not_ok(out: Results, quantities: tuple[tuple[str, Unit], ...], why: str, refused: bool,
-            excluded: dict[str, int], fit: dict[str, float]) -> list[ExtractionResult]:
-    if refused:
-        return [out.refused(q, unit, [why], excluded=excluded, fit=fit) for q, unit in quantities]
-    return [out.failed(q, unit, why, excluded=excluded, fit=fit) for q, unit in quantities]
-
-
 DIBL_QUANTITIES: tuple[tuple[str, Unit], ...] = (("dibl", "mV/V"), ("vth_lin", "V"), ("vth_sat", "V"))
 
 
@@ -182,13 +175,13 @@ def dibl(
     fit = {f"{step}={c.level:g}": c.vth for c in curves if c.vth is not None}
     if len({abs(c.level) for c in curves}) < 2:
         why = f"dibl needs curves at two different |{step}|; run {d.run_id} has {[c.level for c in curves]}."
-        return _not_ok(out, DIBL_QUANTITIES, why, False, excluded, fit)
+        return out.all_not_ok(DIBL_QUANTITIES, why, refused=False, excluded=excluded, fit=fit)
     low = min(curves, key=lambda c: abs(c.level))
     high = max(curves, key=lambda c: abs(c.level))
     for end in (low, high):
         if end.vth is None:
             why = f"Vth of the end curve {step} = {end.level:g} V: {end.why}"
-            return _not_ok(out, DIBL_QUANTITIES, why, end.refused, excluded, fit)
+            return out.all_not_ok(DIBL_QUANTITIES, why, refused=end.refused, excluded=excluded, fit=fit)
     vth_lo, vth_hi = _vth(low), _vth(high)
     sign = 1.0 if _n_type(rows, x, y) else -1.0
     value = sign * (vth_lo - vth_hi) / (abs(high.level) - abs(low.level)) * 1000.0
@@ -252,7 +245,7 @@ def body_effect(
     warnings = [f"{step} = {c.level:g} V: {c.why}" for c in curves if c.vth is None]
     if len({c.level for c in valid}) < 2:
         why = f"body_effect needs a valid Vth at two body biases ({'; '.join(warnings) or 'one curve'})."
-        return _not_ok(out, BODY_QUANTITIES, why, any(c.refused for c in curves), excluded, fit)
+        return out.all_not_ok(BODY_QUANTITIES, why, refused=any(c.refused for c in curves), excluded=excluded, fit=fit)
     vsb = np.array([vs - c.level for c in valid])
     vth = np.array([c.vth for c in valid], dtype=float)
     slope, intercept, r2 = line_fit(vsb, vth)

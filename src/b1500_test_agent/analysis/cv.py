@@ -582,15 +582,6 @@ def _start(method: str, d: RunData, criteria: TrustPolicy | None, *, freq_hz: fl
     return out, curve, list(curve.problems)
 
 
-def _refuse_all(out: Results, names: Sequence[tuple[str, Unit]], problems: list[str],
-                curve: Curve) -> list[ExtractionResult]:
-    return [out.refused(name, unit, problems, excluded=curve.excluded) for name, unit in names]
-
-
-def _fail_all(out: Results, names: Sequence[tuple[str, Unit]], error: str, curve: Curve) -> list[ExtractionResult]:
-    return [out.failed(name, unit, error, excluded=curve.excluded) for name, unit in names]
-
-
 def _no_geometry(out: Results, names: Sequence[tuple[str, Unit]], why: str, curve: Curve) -> list[ExtractionResult]:
     return [out.not_ok(name, unit, "refused", f"Refused: {why}.", excluded=curve.excluded) for name, unit in names]
 
@@ -618,7 +609,7 @@ def cv_cox(d: RunData, *, freq_hz: float | None = None, segment: Segment = "fwd"
     assert curve is not None
     names: list[tuple[str, Unit]] = [("cox", "F")] + ([("c_floor", "F")] if kind == "split" else [])
     if problems:
-        return _refuse_all(out, names, problems, curve)
+        return out.all_not_ok(names, problems, refused=True, excluded=curve.excluded)
     area, missing = area_cm2(d, split=kind == "split")
     try:
         if kind == "split":
@@ -634,7 +625,7 @@ def cv_cox(d: RunData, *, freq_hz: float | None = None, segment: Segment = "fwd"
                                                     "c_max_over_cox": float(curve.c.max()) / cox},
                               **_common(curve, low, high, points))]
     except FitError as exc:
-        return _fail_all(out, names, str(exc), curve)
+        return out.all_not_ok(names, str(exc), refused=False, excluded=curve.excluded)
     extra: list[tuple[str, Unit]] = [("cox_per_area", "F/m^2"), ("eot", "m")]
     if area is None:
         return [*results, *_no_geometry(out, extra, missing, curve)]
@@ -654,7 +645,7 @@ def _moscap(method: str, d: RunData, criteria: TrustPolicy | None, names: list[t
                                   acc_frac=acc_frac, ni_cm3=ni_cm3, temperature_k=temperature_k)
     assert curve is not None
     if problems:
-        return out, curve, None, _refuse_all(out, names, problems, curve)
+        return out, curve, None, out.all_not_ok(names, problems, refused=True, excluded=curve.excluded)
     area, missing = area_cm2(d, split=False)
     if area is None:
         return out, curve, None, _no_geometry(out, names, missing, curve)
@@ -662,7 +653,7 @@ def _moscap(method: str, d: RunData, criteria: TrustPolicy | None, names: list[t
         return out, curve, moscap_fit(curve.v, curve.c, area_cm2=area, acc_frac=acc_frac, ni_cm3=ni_cm3,
                                       temperature_k=temperature_k), []
     except FitError as exc:
-        return out, curve, None, _fail_all(out, names, str(exc), curve)
+        return out, curve, None, out.all_not_ok(names, str(exc), refused=False, excluded=curve.excluded)
 
 
 @validate_call(config=_CALL_CONFIG)
@@ -719,13 +710,13 @@ def cv_vth(d: RunData, *, freq_hz: float | None = None, segment: Segment = "fwd"
                                       force=force, structure="split", acc_frac=acc_frac)
         assert curve is not None
         if problems:
-            return _refuse_all(out, names, problems, curve)
+            return out.all_not_ok(names, problems, refused=True, excluded=curve.excluded)
         try:
             sf = split_fit(curve.v, curve.c, plateau_frac=acc_frac)
         except FitError as exc:
-            return _fail_all(out, names, str(exc), curve)
+            return out.all_not_ok(names, str(exc), refused=False, excluded=curve.excluded)
         if sf.vth is None:
-            return _fail_all(out, names, "; ".join(sf.warnings), curve)
+            return out.all_not_ok(names, "; ".join(sf.warnings), refused=False, excluded=curve.excluded)
         return [out.ok("vth", sf.vth, "V", fit={"method_onset": 1.0, "plateau_f": sf.plateau, "floor_f": sf.floor},
                        excluded=curve.excluded, points_used=int(curve.v.size),
                        window=window_of(curve.v, "V"), warnings=sf.warnings)]
@@ -761,12 +752,12 @@ def cv_hysteresis(d: RunData, *, freq_hz: float | None = None, acc_frac: float =
     if force and rev.problems:
         out.flag(rev.problems)
     if problems:
-        return _refuse_all(out, names, problems, fwd)
+        return out.all_not_ok(names, problems, refused=True, excluded=fwd.excluded)
     area, _ = area_cm2(d, split=False)
     try:
         fit = moscap_fit(fwd.v, fwd.c, area_cm2=area, acc_frac=acc_frac, ni_cm3=ni_cm3, temperature_k=temperature_k)
     except FitError as exc:
-        return _fail_all(out, names, str(exc), fwd)
+        return out.all_not_ok(names, str(exc), refused=False, excluded=fwd.excluded)
     if fit.c_fb is not None and fit.vfb is not None:
         level, near, how = fit.c_fb, fit.vfb, "flatband capacitance"
     else:
@@ -775,7 +766,8 @@ def cv_hysteresis(d: RunData, *, freq_hz: float | None = None, acc_frac: float =
         how = "mid level (Cmax + Cmin)/2: no geometry.area_um2"
     v_fwd, v_rev = _crossing(fwd.v, fwd.c, level, near), _crossing(rev.v, rev.c, level, near)
     if v_fwd is None or v_rev is None:
-        return _fail_all(out, names, f"a branch does not cross the {how} {level:.4g} F", fwd)
+        return out.all_not_ok(names, f"a branch does not cross the {how} {level:.4g} F", refused=False,
+                              excluded=fwd.excluded)
     info = {"level_f": level, "cox_f": fit.cox}
     common = {"excluded": excluded_counts(pd.concat([fwd.rows.reasons, rev.rows.reasons])),
               "points_used": int(fwd.v.size + rev.v.size), "window": window_of(np.array([v_fwd, v_rev]), "V")}

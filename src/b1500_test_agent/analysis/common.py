@@ -507,6 +507,14 @@ class Results:
                fit: dict[str, float] | None = None) -> ExtractionResult:
         return self.not_ok(quantity, unit, "failed", error, excluded=excluded, fit=fit)
 
+    def all_not_ok(self, names: Sequence[tuple[str, Unit]], why: str | list[str], *, refused: bool,
+                   excluded: dict[str, int], fit: dict[str, float] | None = None) -> list[ExtractionResult]:
+        """A refused (``refused``) or failed result for every ``(quantity, unit)`` of ``names``."""
+        if refused:
+            problems = why if isinstance(why, list) else [why]
+            return [self.refused(q, u, problems, excluded=excluded, fit=fit) for q, u in names]
+        return [self.failed(q, u, str(why), excluded=excluded, fit=fit) for q, u in names]
+
 
 # -- two-run methods -------------------------------------------------------------------------------------------------
 

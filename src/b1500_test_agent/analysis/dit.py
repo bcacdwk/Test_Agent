@@ -39,7 +39,6 @@ Trust: untrusted points refuse the extraction unless ``force`` (flagged), as in 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -90,14 +89,6 @@ _CALL_CONFIG = ConfigDict(arbitrary_types_allowed=True)
 
 def _thermal_v(temperature_k: float) -> float:
     return K_B * temperature_k / Q_E
-
-
-def _all(out: Results, names: Sequence[tuple[str, Unit]], outcome: str, why: str | list[str],
-         excluded: dict[str, int], fit: dict[str, float] | None = None) -> list[ExtractionResult]:
-    if outcome == "refused":
-        problems = why if isinstance(why, list) else [why]
-        return [out.refused(n, u, problems, excluded=excluded, fit=fit) for n, u in names]
-    return [out.failed(n, u, str(why), excluded=excluded, fit=fit) for n, u in names]
 
 
 def _hf_fit(v: np.ndarray, c: np.ndarray, area: float, *, ni_cm3: float, temperature_k: float,
@@ -182,7 +173,7 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
     excluded = excluded_counts(pd.concat([lf_rows.reasons, hf.rows.reasons]))
     problems = lf_problems + [f"HF {p}" for p in hf.problems]
     if problems and not force:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     out.flag(problems)
     area, missing = area_cm2(lf_run, split=False)
     if area is None:
@@ -190,12 +181,12 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
     try:
         fit = _hf_fit(hf.v, hf.c, area, ni_cm3=ni_cm3, temperature_k=temperature_k, cox_f=cox_f)
     except FitError as exc:
-        return _all(out, names, "failed", f"high-frequency C-V fit: {exc}", excluded)
+        return out.all_not_ok(names, f"high-frequency C-V fit: {exc}", refused=False, excluded=excluded)
     assert fit.vfb is not None and fit.phi_b is not None and fit.nsub is not None
     if not v_lf.min() <= fit.vfb <= v_lf.max():
-        return _all(out, names, "failed", f"the QSCV sweep ({v_lf.min():g}..{v_lf.max():g} V) does not reach the "
-                    f"flatband voltage {fit.vfb:.4g} V of the HF fit (the band bending integral starts there)",
-                    excluded)
+        return out.all_not_ok(names, f"the QSCV sweep ({v_lf.min():g}..{v_lf.max():g} V) does not reach the "
+                              f"flatband voltage {fit.vfb:.4g} V of the HF fit (the band bending integral starts "
+                              "there)", refused=False, excluded=excluded)
     profile = high_low_profile(v_lf, c_lf, hf.v, hf.c, cox=fit.cox, vfb=fit.vfb, phi_b=fit.phi_b, s=fit.s,
                                area_cm2=area)
     hi = 2.0 * fit.phi_b - margin
@@ -204,8 +195,9 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
     info: dict[str, float] = {"cox_f": fit.cox, "vfb": fit.vfb, "nsub": fit.nsub, "phi_b": fit.phi_b,
                               "substrate_p": fit.s, "psi_min": lo, "psi_max": hi, "area_cm2": area, "hf_freq_hz": freq}
     if len(window) < MIN_PROFILE_POINTS:
-        return _all(out, names, "failed", f"fewer than {MIN_PROFILE_POINTS} QSCV points with band bending {lo:.3g}.."
-                    f"{hi:.3g} V (depletion); use a finer QSCV step or sweep through depletion", excluded, info)
+        return out.all_not_ok(names, f"fewer than {MIN_PROFILE_POINTS} QSCV points with band bending {lo:.3g}.."
+                              f"{hi:.3g} V (depletion); use a finer QSCV step or sweep through depletion",
+                              refused=False, excluded=excluded, fit=info)
     e = window["e"].to_numpy()
     dit = window["dit"].to_numpy()
     info |= {"e_min": float(e.min()), "e_max": float(e.max()), **_profile_samples(e, dit, e_step)}
@@ -254,7 +246,7 @@ def dit_conductance(d: RunData, *, cox_f: float | None = Field(default=None, gt=
     excluded = excluded_counts(pd.concat([c.rows.reasons for c in curves]))
     problems = [p for c in curves for p in c.problems]
     if problems and not force:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     out.flag(problems)
     area, missing = area_cm2(d, split=False)
     if area is None:
@@ -263,7 +255,7 @@ def dit_conductance(d: RunData, *, cox_f: float | None = Field(default=None, gt=
     try:
         fit = _hf_fit(top.v, top.c, area, ni_cm3=ni_cm3, temperature_k=temperature_k, cox_f=cox_f)
     except FitError as exc:
-        return _all(out, names, "failed", f"fit of the {freqs[-1]:g} Hz curve: {exc}", excluded)
+        return out.all_not_ok(names, f"fit of the {freqs[-1]:g} Hz curve: {exc}", refused=False, excluded=excluded)
     assert fit.nsub is not None and fit.phi_b is not None
     eps_s = EPS_SI * EPS0_F_CM
     ut = _thermal_v(temperature_k)
@@ -288,8 +280,9 @@ def dit_conductance(d: RunData, *, cox_f: float | None = Field(default=None, gt=
     info: dict[str, float] = {"cox_f": fit.cox, "nsub": fit.nsub, "phi_b": fit.phi_b, "area_cm2": area,
                               "f_min_hz": freqs[0], "f_max_hz": freqs[-1], "biases_tried": float(len(biases))}
     if len(counted) < 1:
-        return _all(out, names, "failed", f"no bias has its Gp/w peak inside {freqs[0]:g}..{freqs[-1]:g} Hz with r2 >= "
-                    f"{min_r2:g}; sweep through depletion (between Vfb and Vth) with a finer step", excluded, info)
+        return out.all_not_ok(names, f"no bias has its Gp/w peak inside {freqs[0]:g}..{freqs[-1]:g} Hz with r2 >= "
+                              f"{min_r2:g}; sweep through depletion (between Vfb and Vth) with a finer step",
+                              refused=False, excluded=excluded, fit=info)
     v = np.array([c[0] for c in counted])
     dit = np.array([c[2] for c in counted])
     taus = np.array([c[3] for c in counted])

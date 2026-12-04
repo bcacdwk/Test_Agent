@@ -76,24 +76,23 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
-import pandas as pd
 from pydantic import ConfigDict, Field, validate_call
 
 from b1500_test_agent.analysis.common import (
     Results,
     analysed_rows,
     increasing_with_x,
-    interpolate,
     line_fit,
     policy_params,
     trust_policy,
 )
 from b1500_test_agent.analysis.dataset import CYCLE, PHASE, T_S, RunData, status_column, trust_levels
-from b1500_test_agent.analysis.mosfet import DEFAULT_I_CRIT_A, vth_constant_current, vth_linear_extrapolation
+from b1500_test_agent.analysis.mosfet import DEFAULT_I_CRIT_A
+from b1500_test_agent.analysis.reads import Read, ReadValue, VthMethod, read_current, read_vth, sweeps
 from b1500_test_agent.analysis.reliability import BETA_GRID, fit_stretched_exponential
 from b1500_test_agent.errors import InvalidInputError
 from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
@@ -101,9 +100,7 @@ from b1500_test_agent.models.analysis import ExtractionResult, TrustPolicy, Unit
 _CALL_CONFIG = ConfigDict(arbitrary_types_allowed=True)
 
 ReadQuantity = Literal["id", "vth", "ig"]
-VthMethod = Literal["constant_current", "linear_extrapolation"]
 StressFit = Literal["power_law", "stretched_exp", "none"]
-ReadKindLabel = Literal["reference", "stress", "recovery"]
 
 MIN_FIT_READS = 3
 """Fewest stress reads a power-law fit uses."""
@@ -113,28 +110,6 @@ DEFAULT_MIN_RELATIVE = 1e-3
 DEFAULT_MIN_CURRENT_A = 1e-12
 SILC_SIGMAS = 3.0
 SENSE_PARAM = "v_sense"
-
-
-@dataclass
-class Read:
-    """One read of the run: its cycle, kind, time (``t_s``) and rows."""
-
-    cycle: int
-    kind: ReadKindLabel
-    t_s: float
-    rows: pd.DataFrame
-
-
-@dataclass
-class Value:
-    """A per-read quantity: ``value`` (``None`` when refused or failed: ``why``), samples (spot reads), warnings."""
-
-    value: float | None
-    why: str = ""
-    samples: list[float] = field(default_factory=list)
-    refused: bool = False
-    forced: bool = False
-    warnings: list[str] = field(default_factory=list)
 
 
 def stress_reads(d: RunData, method: str) -> list[Read]:
@@ -153,67 +128,33 @@ def stress_reads(d: RunData, method: str) -> list[Read]:
     reads: list[Read] = []
     for cycle, rows in table[table[PHASE] == "read"].groupby(CYCLE, sort=True):
         number = int(cycle)
-        kind: ReadKindLabel = "reference" if number == 0 else ("recovery" if hold_phase.get(number) == "recovery"
-                                                                else "stress")
-        reads.append(Read(cycle=number, kind=kind, t_s=float(rows[T_S].iloc[0]), rows=rows))
-    if not reads or reads[0].kind != "reference":
+        state = "reference" if number == 0 else ("recovery" if hold_phase.get(number) == "recovery" else "stress")
+        reads.append(Read(cycle=number, state=state, rows=rows, t_s=float(rows[T_S].iloc[0])))
+    if not reads or reads[0].state != "reference":
         raise InvalidInputError(f"{method}: run {d.run_id} has no reference read (cycle 0).")
     return reads
 
 
-def _sub(d: RunData, rows: pd.DataFrame) -> RunData:
-    return d.subset(rows)
-
-
 def _vth(d: RunData, read: Read, *, method: VthMethod, i_crit_a: float, w_over_l: float | None, x: str, y: str,
-         force: bool, policy: TrustPolicy) -> Value:
-    sub = _sub(d, read.rows)
-    if x not in sub.table.columns or sub.table[x].nunique(dropna=True) < 2:
-        return Value(None, why=f"read {read.cycle} does not sweep {x}: a threshold needs staircase reads (read_kind "
-                               "staircase); for spot reads use degradation_vs_time with quantity id")
-    if method == "constant_current":
-        found = vth_constant_current(sub, i_crit_a=i_crit_a, w_over_l=w_over_l, force=force, x=x, y=y,
-                                     criteria=policy)
-    else:
-        found = vth_linear_extrapolation(sub, subtract_half_vd=False, force=force, x=x, y=y, criteria=policy)
-    if found.value is None:
-        return Value(None, why=found.error or found.outcome, refused=found.outcome == "refused")
-    return Value(float(found.value), forced=found.forced_on_untrusted, warnings=list(found.warnings))
+         force: bool, policy: TrustPolicy) -> ReadValue:
+    return read_vth(d, read, method=method, i_crit_a=i_crit_a, w_over_l=w_over_l, x=x, y=y, force=force,
+                    policy=policy, label="",
+                    not_swept=f"read {read.cycle} does not sweep {x}: a threshold needs staircase reads (read_kind "
+                              "staircase); for spot reads use degradation_vs_time with quantity id")
 
 
 def _current(d: RunData, read: Read, *, x: str, y: str, at_v: float | None, force: bool,
-             policy: TrustPolicy) -> Value:
-    """``y`` of one read: a spot read's mean over its trusted samples, or a sweep's value at ``x = at_v``."""
-    sub = _sub(d, read.rows)
-    sweep = x in sub.table.columns and sub.table[x].nunique(dropna=True) > 1
-    r = analysed_rows(sub, x, y, policy, segment=None)
-    problems = r.problems(f"read {read.cycle}", noise=False)
-    forced = False
-    if problems and not force:
-        return Value(None, why="refused: " + "; ".join(problems), refused=True)
-    if problems:
-        forced = True
-    if r.size == 0:
-        return Value(None, why=f"read {read.cycle}: no trusted point of {y}")
-    if not sweep:
-        samples = [float(v) for v in r.ys]
-        return Value(float(np.mean(samples)), samples=samples, forced=forced,
-                     warnings=[f"forced on untrusted data in read {read.cycle}"] if forced else [])
-    if at_v is None:
-        raise InvalidInputError(f"read {read.cycle} is a sweep of {x}: pass at_v=<volts> for the {y} value")
-    found = interpolate(r.xs, r.ys, at_v)
-    if found is None:
-        return Value(None, why=f"read {read.cycle}: {x} = {at_v:g} V lies outside its trusted points")
-    return Value(found[0], forced=forced)
+             policy: TrustPolicy) -> ReadValue:
+    return read_current(d, read, x=x, y=y, at_v=at_v, force=force, policy=policy, where=f"read {read.cycle}")
 
 
 @dataclass
 class Series:
     """The per-read quantity of every read and what was dropped."""
 
-    reference: Value
-    stress: list[tuple[float, Value]]
-    recovery: list[tuple[float, Value]]
+    reference: ReadValue
+    stress: list[tuple[float, ReadValue]]
+    recovery: list[tuple[float, ReadValue]]
     t_stress: float
 
     def usable(self, kind: Literal["stress", "recovery"]) -> list[tuple[float, float]]:
@@ -233,14 +174,14 @@ class Series:
         return any(v.forced for _, v in [(0.0, self.reference), *self.stress, *self.recovery])
 
 
-def _series(reads: list[Read], measure: Callable[[Read], Value], t_min: float | None,
+def _series(reads: list[Read], measure: Callable[[Read], ReadValue], t_min: float | None,
             t_max: float | None) -> Series:
     reference = measure(reads[0])
-    stress_reads_ = [r for r in reads[1:] if r.kind == "stress"]
+    stress_reads_ = [r for r in reads[1:] if r.state == "stress"]
     t_stress = stress_reads_[-1].t_s if stress_reads_ else 0.0
     stress = [(r.t_s, measure(r)) for r in stress_reads_
               if (t_min is None or r.t_s >= t_min) and (t_max is None or r.t_s <= t_max)]
-    recovery = [(r.t_s - t_stress, measure(r)) for r in reads[1:] if r.kind == "recovery"]
+    recovery = [(r.t_s - t_stress, measure(r)) for r in reads[1:] if r.state == "recovery"]
     return Series(reference=reference, stress=stress, recovery=recovery, t_stress=t_stress)
 
 
@@ -284,12 +225,6 @@ def _changes(series: Series, relative: bool) -> tuple[list[tuple[float, float]],
     stress = [(t, (v - x0) / scale) for t, v in series.usable("stress")]
     recovery = [(t, (v - x0) / scale) for t, v in series.usable("recovery")]
     return stress, recovery
-
-
-def _not_ok(out: Results, names: list[tuple[str, Unit]], why: str, refused: bool) -> list[ExtractionResult]:
-    if refused:
-        return [out.refused(q, u, [why], excluded={}) for q, u in names]
-    return [out.failed(q, u, why, excluded={}) for q, u in names]
 
 
 def _common_fit(series: Series, used: list[float]) -> dict[str, float]:
@@ -347,13 +282,13 @@ def bti_power_law(
     names: list[tuple[str, Unit]] = [("n", "1"), ("a", "V"), ("dvth", "V")]
     changes = _changes(series, relative=False)
     if isinstance(changes, str):
-        return _not_ok(out, names, changes, series.reference.refused)
+        return out.all_not_ok(names, changes, refused=series.reference.refused, excluded={})
     stress, recovery = changes
     out.warnings.extend(series.warnings())
     if series.forced:
         out.flag(["at least one read was extracted from untrusted data"])
     if not stress:
-        return _not_ok(out, names, "no usable stress read", False)
+        return out.all_not_ok(names, "no usable stress read", refused=False, excluded={})
     fitted = _power_law(stress, min_change)
     end = stress[-1][1]
     results: list[ExtractionResult] = []
@@ -378,10 +313,6 @@ READ_FRACTION_WARN = 0.02
 """``read_s`` / first stress read time above which ``fast_bti_shift`` warns about recovery during the reads."""
 
 FastVthMethod = Literal["auto", "constant_current", "reference_curve"]
-
-
-def _sweeps(read: Read, x: str) -> bool:
-    return x in read.rows.columns and read.rows[x].nunique(dropna=True) > 1
 
 
 @dataclass
@@ -421,18 +352,18 @@ class _Curve:
 
 
 def _curve(d: RunData, read: Read, *, x: str, y: str, force: bool, policy: TrustPolicy,
-           what: str) -> tuple[_Curve | None, Value]:
-    """The monotonic transfer curve of one staircase read (``Value(0.0)`` when usable), or why not."""
-    if not _sweeps(read, x):
-        return None, Value(None, why=f"{what} does not sweep {x}: a threshold needs its staircase")
-    r = analysed_rows(_sub(d, read.rows), x, y, policy, segment=None)
+           what: str) -> tuple[_Curve | None, ReadValue]:
+    """The monotonic transfer curve of one staircase read (``ReadValue(0.0)`` when usable), or why not."""
+    if not sweeps(read, x):
+        return None, ReadValue(None, why=f"{what} does not sweep {x}: a threshold needs its staircase")
+    r = analysed_rows(d.subset(read.rows), x, y, policy, segment=None)
     problems = r.problems(what, noise=False)
     if problems and not force:
-        return None, Value(None, why="refused: " + "; ".join(problems), refused=True)
+        return None, ReadValue(None, why="refused: " + "; ".join(problems), refused=True)
     keep = np.abs(r.ys) > 0
     xs, ys = r.xs[keep], np.abs(r.ys[keep])
     if xs.size < 2:
-        return None, Value(None, why=f"{what} has fewer than 2 trusted non-zero currents")
+        return None, ReadValue(None, why=f"{what} has fewer than 2 trusted non-zero currents")
     order = np.argsort(xs) if increasing_with_x(xs, ys) else np.argsort(xs)[::-1]
     xs, log_i = xs[order], np.log10(ys[order])
     top = int(np.argmax(log_i))
@@ -440,37 +371,37 @@ def _curve(d: RunData, read: Read, *, x: str, y: str, force: bool, policy: Trust
     while start > 0 and log_i[start - 1] < log_i[start]:  # down from the largest current: the noise floor ends it
         start -= 1
     if top - start < 1:
-        return None, Value(None, why=f"the current of {what} does not rise along its staircase")
+        return None, ReadValue(None, why=f"the current of {what} does not rise along its staircase")
     forced = bool(problems)
-    return _Curve(xs=xs[start:top + 1], log_i=log_i[start:top + 1]), Value(
+    return _Curve(xs=xs[start:top + 1], log_i=log_i[start:top + 1]), ReadValue(
         0.0, forced=forced, warnings=[f"forced on untrusted data in {what}"] if forced else [])
 
 
-def _fast_vth(d: RunData, read: Read, *, i_crit: float, x: str, y: str, force: bool, policy: TrustPolicy) -> Value:
+def _fast_vth(d: RunData, read: Read, *, i_crit: float, x: str, y: str, force: bool, policy: TrustPolicy) -> ReadValue:
     """The constant-current threshold of one fast read (its own staircase; local cubic crossing)."""
     curve, status = _curve(d, read, x=x, y=y, force=force, policy=policy, what=f"read {read.cycle}")
     if curve is None:
         return status
     found = curve.x_at(i_crit)
     if found is None:
-        return Value(None, why=f"read {read.cycle}: {i_crit:g} A lies outside its trusted currents "
-                               f"({10 ** curve.log_i[0]:.3g}..{10 ** curve.log_i[-1]:.3g} A)")
-    return Value(found, forced=status.forced, warnings=status.warnings)
+        return ReadValue(None, why=f"read {read.cycle}: {i_crit:g} A lies outside its trusted currents "
+                                   f"({10 ** curve.log_i[0]:.3g}..{10 ** curve.log_i[-1]:.3g} A)")
+    return ReadValue(found, forced=status.forced, warnings=status.warnings)
 
 
 def _shift_on_curve(d: RunData, read: Read, curve: _Curve, *, x: str, y: str, force: bool,
-                    policy: TrustPolicy) -> Value:
+                    policy: TrustPolicy) -> ReadValue:
     """``Δ`` of one read against the reference curve (module docstring)."""
-    r = analysed_rows(_sub(d, read.rows), x, y, policy, segment=None)
+    r = analysed_rows(d.subset(read.rows), x, y, policy, segment=None)
     problems = r.problems(f"read {read.cycle}", noise=False)
     if problems and not force:
-        return Value(None, why="refused: " + "; ".join(problems), refused=True)
+        return ReadValue(None, why="refused: " + "; ".join(problems), refused=True)
     shifts = [xv - found for xv, yv in zip(r.xs, r.ys, strict=True)
               if (found := curve.x_at(abs(float(yv)))) is not None]
     if not shifts:
-        return Value(None, why=f"read {read.cycle}: no trusted current inside the reference read's range")
-    return Value(float(np.mean(shifts)), samples=[float(v) for v in shifts], forced=bool(problems),
-                 warnings=[f"forced on untrusted data in read {read.cycle}"] if problems else [])
+        return ReadValue(None, why=f"read {read.cycle}: no trusted current inside the reference read's range")
+    return ReadValue(float(np.mean(shifts)), samples=[float(v) for v in shifts], forced=bool(problems),
+                     warnings=[f"forced on untrusted data in read {read.cycle}"] if problems else [])
 
 
 @validate_call(config=_CALL_CONFIG)
@@ -497,7 +428,7 @@ def fast_bti_shift(
                                 f"{d.measured_columns}.")
     method = vth_method
     if method == "auto":
-        method = "constant_current" if all(_sweeps(r, x) for r in reads[1:]) else "reference_curve"
+        method = "constant_current" if all(sweeps(r, x) for r in reads[1:]) else "reference_curve"
     out = Results("fast_bti_shift", {"vth_method": method, "i_crit_a": i_crit_a, "w_over_l": w_over_l, "x": x,
                                      "y": y, "t_min": t_min, "t_max": t_max, "min_change": min_change,
                                      "force": force, "trust_policy": policy_params(policy)})
@@ -509,18 +440,18 @@ def fast_bti_shift(
     else:
         curve, reference = _curve(d, reads[0], x=x, y=y, force=force, policy=policy, what="the reference read")
         if curve is None:
-            return _not_ok(out, names, "reference read: " + reference.why, reference.refused)
+            return out.all_not_ok(names, "reference read: " + reference.why, refused=reference.refused, excluded={})
         series = _series(reads, lambda r: reference if r.cycle == 0 else _shift_on_curve(
             d, r, curve, x=x, y=y, force=force, policy=policy), t_min, t_max)
     changes = _changes(series, relative=False)
     if isinstance(changes, str):
-        return _not_ok(out, names, changes, series.reference.refused)
+        return out.all_not_ok(names, changes, refused=series.reference.refused, excluded={})
     stress, recovery = changes
     out.warnings.extend(series.warnings())
     if series.forced:
         out.flag(["at least one read was extracted from untrusted data"])
     if not stress:
-        return _not_ok(out, names, "no usable stress read", False)
+        return out.all_not_ok(names, "no usable stress read", refused=False, excluded={})
     timing, timing_warnings = _read_timing(d, [t for t, _ in stress])
     out.warnings.extend(timing_warnings)
     fitted = _power_law(stress, min_change)
@@ -610,13 +541,13 @@ def degradation_vs_time(
               "none": []}[fit]
     changes = _changes(series, relative=is_relative)
     if isinstance(changes, str):
-        return _not_ok(out, names, changes, series.reference.refused)
+        return out.all_not_ok(names, changes, refused=series.reference.refused, excluded={})
     stress, recovery = changes
     out.warnings.extend(series.warnings())
     if series.forced:
         out.flag(["at least one read was extracted from untrusted data"])
     if not stress:
-        return _not_ok(out, names, "no usable stress read", False)
+        return out.all_not_ok(names, "no usable stress read", refused=False, excluded={})
     end = stress[-1][1]
     results = [out.ok("delta", end, change_unit, excluded={}, points_used=len(stress),
                       fit={"t_stress_s": series.t_stress, "x0": series.reference.value or 0.0})]
@@ -706,7 +637,7 @@ def silc(
     names: list[tuple[str, Unit]] = [("silc_ratio", "1"), ("silc_exponent", "1"), ("ig0", "A")]
     changes = _changes(series, relative=True)
     if isinstance(changes, str):
-        return _not_ok(out, names, changes, series.reference.refused)
+        return out.all_not_ok(names, changes, refused=series.reference.refused, excluded={})
     stress, _ = changes
     out.warnings.extend(series.warnings())
     if series.forced:
@@ -739,11 +670,11 @@ def silc(
     return results
 
 
-def _magnitude(value: Value) -> Value:
+def _magnitude(value: ReadValue) -> ReadValue:
     if value.value is None:
         return value
-    return Value(abs(value.value), why=value.why, samples=[abs(s) for s in value.samples], refused=value.refused,
-                 forced=value.forced, warnings=value.warnings)
+    return ReadValue(abs(value.value), why=value.why, samples=[abs(s) for s in value.samples],
+                     refused=value.refused, forced=value.forced, warnings=value.warnings)
 
 
-__all__ = ["Read", "bti_power_law", "degradation_vs_time", "fast_bti_shift", "silc", "stress_reads"]
+__all__ = ["bti_power_law", "degradation_vs_time", "fast_bti_shift", "silc", "stress_reads"]

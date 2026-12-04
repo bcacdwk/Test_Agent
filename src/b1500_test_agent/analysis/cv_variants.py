@@ -54,7 +54,6 @@ Trust: untrusted points (MFCMU status ``U D V X``) refuse the extraction unless 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from typing import Literal
 
 import numpy as np
@@ -146,14 +145,6 @@ def _start(method: str, d: RunData, x: str, rows: pd.DataFrame, criteria: TrustP
     return out, ok, analysed.excluded(), problems
 
 
-def _all(out: Results, names: Sequence[tuple[str, Unit]], outcome: Literal["refused", "failed"], why: str | list[str],
-         excluded: dict[str, int]) -> list[ExtractionResult]:
-    if outcome == "refused":
-        problems = why if isinstance(why, list) else [why]
-        return [out.refused(n, u, problems, excluded=excluded) for n, u in names]
-    return [out.failed(n, u, str(why), excluded=excluded) for n, u in names]
-
-
 def _geometry_missing(d: RunData, field: str) -> str:
     profile = d.manifest.plan.request.dut_profile or "(none)"
     return f"Refused: DUT profile {profile} has no {field}; a human adds the device geometry to the DUT profile."
@@ -227,11 +218,12 @@ def cf_dispersion(d: RunData, *, cox_f: float | None = Field(default=None, gt=0)
     out, ok, excluded, problems = _start("cf_dispersion", d, FREQ_HZ, rows, criteria, force, cox_f=cox_f,
                                          eps_ox=eps_ox, rs_ohm=rs_ohm, model=model, segment=segment)
     if problems:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     f = rows[FREQ_HZ].to_numpy(dtype=float)[ok]
     if np.unique(f).size < MIN_CF_POINTS:
-        return _all(out, names, "failed", f"a C-f analysis needs at least {MIN_CF_POINTS} trusted frequencies "
-                    f"(run {d.run_id} has {np.unique(f).size}); it applies to C-f runs (moscap.cf)", excluded)
+        return out.all_not_ok(names, f"a C-f analysis needs at least {MIN_CF_POINTS} trusted frequencies "
+                              f"(run {d.run_id} has {np.unique(f).size}); it applies to C-f runs (moscap.cf)",
+                              refused=False, excluded=excluded)
     order = np.argsort(f, kind="stable")
     f = f[order]
     omega = 2.0 * math.pi * f
@@ -296,7 +288,7 @@ def ct_recovery(d: RunData, *, freq_hz: float | None = None, t_min: float | None
     out, ok, excluded, problems = _start("ct_recovery", d, T_S, rows, criteria, force, freq_hz=freq, t_min=t_min,
                                          t_max=t_max)
     if problems:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     t = rows[T_S].to_numpy(dtype=float)
     inside = ok & (t >= (t_min or 0.0)) & (t <= (t_max if t_max is not None else math.inf))
     t = t[inside]
@@ -304,10 +296,10 @@ def ct_recovery(d: RunData, *, freq_hz: float | None = None, t_min: float | None
     try:
         fit = fit_stretched_exponential(t, 1.0 / c**2)
     except ValueError as exc:
-        return _all(out, names, "failed", f"{exc} (run {d.run_id})", excluded)
+        return out.all_not_ok(names, f"{exc} (run {d.run_id})", refused=False, excluded=excluded)
     if fit["y0"] <= 0 or fit["y_inf"] <= 0:
-        return _all(out, names, "failed", "the 1/C^2 relaxation has no positive end values (not a C-t recovery)",
-                    excluded)
+        return out.all_not_ok(names, "the 1/C^2 relaxation has no positive end values (not a C-t recovery)",
+                              refused=False, excluded=excluded)
     tau = fit["tau"]
     warnings = [f"the record covers {float(t.max()) / tau:.1f} tau; c_final is an extrapolation"] \
         if float(t.max()) < CT_MIN_TAUS * tau else []
@@ -335,11 +327,11 @@ def cv_ac_dependence(d: RunData, *, freq_hz: float | None = None, tolerance: flo
     out, ok, excluded, problems = _start("cv_ac_dependence", d, AC_VRMS, rows, criteria, force, freq_hz=freq,
                                          tolerance=tolerance, segment=segment)
     if problems:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     vac = rows[AC_VRMS].to_numpy(dtype=float)[ok]
     if np.unique(vac).size < MIN_LEVELS:
-        return _all(out, names, "failed", f"needs at least {MIN_LEVELS} oscillator levels (an AC level sweep, "
-                    "moscap.cv_ac_level)", excluded)
+        return out.all_not_ok(names, f"needs at least {MIN_LEVELS} oscillator levels (an AC level sweep, "
+                              "moscap.cv_ac_level)", refused=False, excluded=excluded)
     c, _ = _parallel(d, rows[ok], np.full(vac.size, 2.0 * math.pi * freq))
     k, c0 = (float(v) for v in np.polyfit(vac**2, c, 1))
     residual = c - (c0 + k * vac**2)
@@ -374,26 +366,26 @@ def cv_butterfly(d: RunData, *, freq_hz: float | None = None, force: bool = Fals
     rows, freq = _rows_of(d, freq_hz, None)
     out, ok, excluded, problems = _start("cv_butterfly", d, DC_V, rows, criteria, force, freq_hz=freq)
     if problems:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     if not d.has_segments:
-        return _all(out, names, "failed", f"run {d.run_id} is a single sweep; the butterfly needs sweep_mode "
-                    "double (one rising and one falling branch)", excluded)
+        return out.all_not_ok(names, f"run {d.run_id} is a single sweep; the butterfly needs sweep_mode "
+                              "double (one rising and one falling branch)", refused=False, excluded=excluded)
     peaks: dict[str, tuple[float, float]] = {}
     for segment in ("fwd", "rev"):
         part = ok & (rows[SEGMENT] == segment).to_numpy()
         v = rows[DC_V].to_numpy(dtype=float)[part]
         if v.size < 2 * PEAK_HALF_WIDTH + 1:
-            return _all(out, names, "failed", f"the {segment} branch has fewer than {2 * PEAK_HALF_WIDTH + 1} "
-                        "trusted points", excluded)
+            return out.all_not_ok(names, f"the {segment} branch has fewer than {2 * PEAK_HALF_WIDTH + 1} "
+                                  "trusted points", refused=False, excluded=excluded)
         c, _ = _parallel(d, rows[part], np.full(v.size, 2.0 * math.pi * freq))
         i = peak_index(c)
         if i < PEAK_HALF_WIDTH or i > v.size - 1 - PEAK_HALF_WIDTH:
-            return _all(out, names, "failed", f"the {segment} branch peaks at its end ({v[i]:g} V): sweep beyond the "
-                        "coercive voltage on both sides", excluded)
+            return out.all_not_ok(names, f"the {segment} branch peaks at its end ({v[i]:g} V): sweep beyond the "
+                                  "coercive voltage on both sides", refused=False, excluded=excluded)
         direction = "up" if v[-1] > v[0] else "down"
         if direction in peaks:
-            return _all(out, names, "failed", "both branches run in the same direction; a double sweep rises and "
-                        "falls", excluded)
+            return out.all_not_ok(names, "both branches run in the same direction; a double sweep rises and "
+                                  "falls", refused=False, excluded=excluded)
         peaks[direction] = (_vertex(v, c, i), float(c[i]))
     up, down = peaks["up"][0], peaks["down"][0]
     vc = 0.5 * (up - down)
@@ -449,26 +441,27 @@ def cv_pulsed_vs_dc(d: RunData, *, reference: RunData, freq_hz: float | None = N
     excluded = excluded_counts(pd.concat([pulsed.rows.reasons, dc.rows.reasons]))
     problems = pulsed.problems + [f"reference {p}" for p in dc.problems]
     if problems and not force:
-        return _all(out, names, "refused", problems, excluded)
+        return out.all_not_ok(names, problems, refused=True, excluded=excluded)
     out.flag(problems)
     area, _ = area_cm2(d, split=False)
     try:
         fit_p = moscap_fit(pulsed.v, pulsed.c, area_cm2=area, acc_frac=acc_frac)
         fit_r = moscap_fit(dc.v, dc.c, area_cm2=area, acc_frac=acc_frac)
     except FitError as exc:
-        return _all(out, names, "failed", str(exc), excluded)
+        return out.all_not_ok(names, str(exc), refused=False, excluded=excluded)
     warnings: list[str] = []
     if fit_p.vfb is not None and fit_r.vfb is not None:
         delta = fit_p.vfb - fit_r.vfb
     else:
         a, b = _mid_crossing(pulsed.v, pulsed.c), _mid_crossing(dc.v, dc.c)
         if a is None or b is None:
-            return _all(out, names, "failed", "a curve never crosses its mid level (Cmax + Cmin)/2", excluded)
+            return out.all_not_ok(names, "a curve never crosses its mid level (Cmax + Cmin)/2", refused=False,
+                                  excluded=excluded)
         delta = a - b
         warnings.append("delta_vfb from the mid-level crossings: no geometry.area_um2 for the flatband capacitance")
     low, high = max(pulsed.v.min(), dc.v.min()), min(pulsed.v.max(), dc.v.max())
     if not low < high:
-        return _all(out, names, "failed", "the two sweeps share no bias range", excluded)
+        return out.all_not_ok(names, "the two sweeps share no bias range", refused=False, excluded=excluded)
     v_inv = high if fit_p.s > 0 else low
     ratio = float(np.interp(v_inv, pulsed.v, pulsed.c)) / float(np.interp(v_inv, dc.v, dc.c))
     info = {"vfb_pulsed": fit_p.vfb if fit_p.vfb is not None else math.nan,

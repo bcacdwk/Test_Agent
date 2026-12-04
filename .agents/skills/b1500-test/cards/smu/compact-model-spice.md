@@ -27,7 +27,7 @@ runs: `compact_model_fit` (EKV: vth, n, beta, theta, lambda, rs; level 1: vto, b
   `mosfet.idvd` ([mosfet-idvd](mosfet-idvd.md)) and the pulsed Id-Vg/Id-Vd ([smu-pulsed-iv](smu-pulsed-iv.md));
   `mosfet.idvg_sync` fits but cannot be exported (synchronous sweep).
 - Not for: Vth, SS, gm by their standard definitions (the extractors of [mosfet-idvg](mosfet-idvg.md)), DIBL or
-  body effect (measured directly), FeFET hysteresis (fit one branch only, say so), BSIM4 or Verilog-A (not in v2).
+  body effect (measured directly), FeFET hysteresis (fit one branch only, say so), BSIM4 or Verilog-A.
 
 ## 2. Wiring, pin map, modules
 

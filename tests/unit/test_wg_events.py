@@ -118,7 +118,7 @@ def custom(world: World, events: str, *, gate: str | None = None, drain: str | N
 
 @pytest.mark.parametrize(("events", "fragment"), [
     ("1e-05,1,1e-07,2e-08,0,0\n1.005e-05,1,1e-07,4e-08,0,0\n", "change the averaging"),  # 50 ns apart
-    ("1e-05,10,1e-07,1e-07,0,0\n1.02e-05,10,1e-07,1e-07,0,0\n", "measure events E1 and E2 overlap"),  # overlapping windows
+    ("1e-05,10,1e-07,1e-07,0,0\n1.02e-05,10,1e-07,1e-07,0,0\n", "measure events E1 and E2 overlap"),  # windows overlap
 ])  # fmt: skip
 def test_close_and_overlapping_events_are_blocked_at_validation(world: World, events: str, fragment: str) -> None:
     world.use_scenario("nmos_wgfmu")

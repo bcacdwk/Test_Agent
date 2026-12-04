@@ -1,7 +1,6 @@
-"""v2 ``mosfet`` device truth (blueprint 4.2, WP5.9): equal to ``mosfet_ekv`` with every effect off; self-heating
-(DC vs pulsed = model ±10 %, Rth·P self-consistency, thermal transient); BTI n ±0.02 and A ±10 % with log recovery;
-HCI m ±0.03; IGZO stretched-exponential drift τ ±15 % and β ±0.1; split C-V plateau = Cox·W·L ±2 %. Every value is
-extracted from simulated currents or capacitances with small fits."""
+"""``mosfet`` device truth from small fits of simulated currents and capacitances: equal to ``mosfet_ekv`` with every
+effect off; self-heating ±10 %; BTI n ±0.02, A ±10 %, log recovery; HCI m ±0.03; IGZO drift τ ±15 %, β ±0.1; DC
+sweeps as opt-in stress; split C-V plateau = Cox·W·L ±2 %; a floating source in C-V."""
 
 from __future__ import annotations
 
@@ -34,14 +33,14 @@ def read_vth(device: Mosfet, i_crit: float = 1e-7) -> float:
 
 
 def test_with_every_effect_off_it_equals_mosfet_ekv() -> None:
-    v2, v1 = mosfet(), MosfetEkv("e", MosfetEkvParams.model_validate(EKV))
+    full, ekv = mosfet(), MosfetEkv("e", MosfetEkvParams.model_validate(EKV))
     for vg in (-0.5, 0.3, 0.5, 1.0, 2.0):
         for vd in (0.05, 0.5, 2.0, -0.3):
             v = bias(vg, vd)
-            assert v2.terminal_currents(v) == v1.terminal_currents(v)
-            assert v2.advance(1.0, v) == v1.terminal_currents(v)
-    assert v2.vth == 0.5 and set(v2.export_state()) == set(Mosfet.STATE_KEYS)
-    assert v2.terminal_currents({"gate": 1.0, "drain": None, "source": 0.0}) == {
+            assert full.terminal_currents(v) == ekv.terminal_currents(v)
+            assert full.advance(1.0, v) == ekv.terminal_currents(v)
+    assert full.vth == 0.5 and set(full.export_state()) == set(Mosfet.STATE_KEYS)
+    assert full.terminal_currents({"gate": 1.0, "drain": None, "source": 0.0}) == {
         "gate": 0.0, "drain": 0.0, "source": 0.0, "bulk": 0.0}
 
 
@@ -215,7 +214,7 @@ def test_igzo_recovery_and_negative_bias() -> None:
     assert negative.igzo_dv == pytest.approx(negative.igzo_truth(-10.0, 100.0), rel=1e-9) and negative.igzo_dv < 0
 
 
-# -- DC sweeps as stress (sweep_stress, v2.1 WP21.4: ATV-37 fallback) ---------------------------------------------
+# -- DC sweeps as stress (sweep_stress) ---------------------------------------------------------------------------
 
 
 def test_sweep_stress_ages_only_when_the_device_opts_in() -> None:
@@ -313,8 +312,8 @@ def test_state_round_trip_and_validation() -> None:
 
 
 def test_a_floating_source_returns_the_whole_channel_through_the_drain() -> None:
-    """WP8.3: a source on an SMU with its output switch open floats (voltage ``None``): no AC current enters it, so
-    the channel charge (Cgc) reaches the drain alone, as a uniform RC line open at the far end; its overlap sees no AC
+    """A source on an SMU with its output switch open floats (voltage ``None``): no AC current enters it, so the
+    channel charge (Cgc) reaches the drain alone, as a uniform RC line open at the far end; its overlap sees no AC
     path. With both ends connected each end takes half (``mosfet.cgd_cv``)."""
     device = mosfet(**GEOMETRY)
     truth = device.cv_truth()

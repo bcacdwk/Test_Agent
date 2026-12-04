@@ -1,5 +1,5 @@
-"""Device-model truth (blueprint 3, 8.1): resistor/short/open, and the EKV MOSFET whose Vth and subthreshold swing
-are recovered from a simulated sweep with a tiny fit inside the test (``analysis/`` is not imported)."""
+"""Device-model truth: resistor/short/open, and the EKV MOSFET whose Vth and subthreshold swing are recovered from a
+simulated sweep with a tiny fit inside the test (``analysis/`` is not imported)."""
 
 from __future__ import annotations
 

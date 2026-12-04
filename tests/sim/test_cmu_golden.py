@@ -1,8 +1,6 @@
-"""Simulator golden blocks of the MFCMU (blueprint v2 4.1 "new golden fixtures (CMU data ...) transcribed from
-manual tables with pages"; WP8.1): the simulator, set up as the Programming Guide's example programs set up the
-instrument (PDF 252-284), returns blocks with the same element layout, status/data-type headers, sweep source
-values and sampling indexes as the result tables transcribed in ``tests/fixtures/flex/fmt1_cmu_*.txt``, and the
-driver parses both the same way."""
+"""MFCMU golden blocks: set up as the Programming Guide's example programs (PDF 252-284), the simulator returns blocks
+with the element layout, headers, sweep values and sampling indexes of the result tables transcribed in
+``tests/fixtures/flex/fmt1_cmu_*.txt``, and the driver parses both the same way."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
-"""``noise`` device truth (blueprint 4.2, WP5.9): 1/f slope γ ±0.1 (Welch PSD), RTN τc/τe ±20 % from ≥ 200
-transitions and ΔI/I ±10 % (two-level detection), white rms per range, determinism and state continuity."""
+"""``noise`` device truth: 1/f slope γ ±0.1 (Welch PSD), RTN τc/τe ±20 % from ≥ 200 transitions and ΔI/I ±10 %
+(two-level detection), white rms per range, determinism and state continuity."""
 
 from __future__ import annotations
 

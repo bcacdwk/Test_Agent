@@ -1,6 +1,6 @@
-"""``SimWgfmu`` behaviour (blueprint v2 2.4, 4.2 "WGFMU engine", 4.3 faults; WP10.1): limits and error codes, RAW vs
-AVERAGED data, sequences and gaps, ranges, PG mode, noise, memory, the shared clock and circuit with the FLEX side,
-the RSU path, persistence across processes, the FLEX bus lock and the WGFMU faults."""
+"""``SimWgfmu`` behaviour: limits and error codes, RAW vs AVERAGED data, sequences and gaps, ranges, PG mode, noise,
+memory, the shared clock and circuit with the FLEX side, the RSU path, persistence across processes, the FLEX bus
+lock, the WGFMU faults and the warning queue."""
 
 from __future__ import annotations
 
@@ -426,7 +426,7 @@ def test_update_during_a_run_is_illegal_and_after_a_run_deletes_the_data() -> No
 
 
 def test_dynamic_device_ferroelectric_switching_current() -> None:
-    """FeCap PUND through the WGFMU: the P pulse moves 2 Pr x A more charge than the U pulse (§4.2 engine)."""
+    """FeCap PUND through the WGFMU: the P pulse moves 2 Pr x A more charge than the U pulse."""
     sc = ex.scenario({"c": {"model": "fecap", "params": {"area_um2": 1e4, "p_init": -0.8}}},
                      {"c": {"top": 101, "bottom": "GNDU"}})
     st = ex.station(sc)
@@ -447,7 +447,7 @@ def test_dynamic_device_ferroelectric_switching_current() -> None:
 
 
 def test_lwp_shaped_table_run_with_504000_points() -> None:
-    """The lab's Fast IV run (blueprint v2 1.1): 1,825-vector patterns, one 504,000-point event at 100 ns, ch1 V and
+    """The lab's Fast IV run: 1,825-vector patterns, one 504,000-point event at 100 ns, ch1 V and
     ch2 I, read back in 100,000-value chunks."""
     st = ex.station(ex.resistor(1e4, 101, 102))
     s = st.sim
@@ -659,11 +659,11 @@ def test_open_session_warns_about_a_non_empty_instrument_error_queue() -> None:
     assert st.sim.warnings() == []
 
 
-# -- the warning queue (WP10.8; WG p119 (4-49), p133 (4-63), p138 (4-68) Table 4-4) -----------------------------------
+# -- the warning queue (WG p119 (4-49), p133 (4-63), p138 (4-68) Table 4-4) -------------------------------------------
 
 
 def test_a_waveform_program_loads_with_the_models_counts_and_times() -> None:
-    """WP5.4's ``WaveformProgram`` (``models/sources.py``) and the simulator agree on data sizes and output time."""
+    """``WaveformProgram`` (``models/sources.py``) and the simulator agree on data sizes and output time."""
     from b1500_test_agent.models.sources import WaveformProgram
 
     program = WaveformProgram.model_validate({

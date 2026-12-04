@@ -1,6 +1,6 @@
-"""``fixture`` + ``capacitor`` device truth (blueprint 4.2, WP5.9): an uncorrected 100 pF reads +0.3 pF, open and
-short corrections remove exactly their own parasitic (corrected ±0.1 %), the phase error stays until ADJ (or a load
-correction), and the capacitor's own admittance, displacement current and state."""
+"""``fixture`` + ``capacitor`` device truth: an uncorrected 100 pF reads +0.3 pF, open and short corrections remove
+exactly their own parasitic (corrected ±0.1 %), the phase error stays until ADJ (or a load correction), and the
+capacitor's own admittance, displacement current and state."""
 
 from __future__ import annotations
 

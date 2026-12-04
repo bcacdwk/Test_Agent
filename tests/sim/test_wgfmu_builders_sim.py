@@ -1,16 +1,6 @@
-"""The WGFMU builders and the kind's data layout against the simulated library (blueprint v2 2.7.1, 4.2 "WGFMU engine":
-event timing exact on the 10 ns grid; WP10.4). Each committed ``wgfmu_waveform`` recipe is compiled by the real kind,
-loaded through the guarded ``WgfmuDriver`` and run on ``SimWgfmu`` (scenario ``nmos_wgfmu``, noiseless); then:
-
-- every channel stores exactly the values ``WaveformProgram.points`` counts and ``catalog.waveforms.point_layout``
-  places (the library's time stamp = window start + average / 2, WG p126 (4-56));
-- ``program_levels`` equals the library's interpolated force value at the data times and at times inside the 50 ns
-  gaps between sequence entries;
-- the drain current at each plateau equals the device model's quasi-static current at the programmed levels (on a
-  ramp it lies between the currents at the two ends of its averaging window);
-- the RSU connect goes through the guard (``check_route``), and the simulator's RSU "From SMU" cabling applies before
-  any library session ever recorded a channel state (an SMU reaches the DUT through the RSU's normal path).
-"""
+"""Committed ``wgfmu_waveform`` recipes compiled by the real kind and run on ``SimWgfmu`` via the guarded driver: values
+stored where ``point_layout`` says (window start + average / 2, WG p126 (4-56)), ``program_levels`` = the library's
+force values, plateau currents = the device model, RSU routes through the guard and the "From SMU" path."""
 
 from __future__ import annotations
 
@@ -42,7 +32,7 @@ CASES = {
     "wgfmu.pulsed_iv": {"vg_points": 5},
     "wgfmu.fast_iv": {"ramp": 2e-6, "interval": 1e-7, "cycles": 2},
     "wgfmu.pulse_train": {"count": 4, "samples": 3},
-    "wgfmu.rtn": {"points": 500, "interval": 1e-6, "average": 1e-6, "settle": 1e-5},  # dc_sample (WP10.5)
+    "wgfmu.rtn": {"points": 500, "interval": 1e-6, "average": 1e-6, "settle": 1e-5},  # builder dc_sample
 }
 
 
@@ -104,7 +94,7 @@ def test_layout_levels_and_currents_match_the_simulated_library(recipe_id: str) 
 
 
 def test_dc_sample_in_the_lab_layout_measures_both_channels_at_the_same_times() -> None:
-    """``wgfmu.lfn`` (builder ``dc_sample``, WP10.5): channel 201 reads back its own 1 V (voltage measurement),
+    """``wgfmu.lfn`` (builder ``dc_sample``): channel 201 reads back its own 1 V (voltage measurement),
     channel 202 the drain current, both at the same window centres on the 10 ns grid."""
     out, plan = compiled("wgfmu.lfn", points=300, interval=1e-7, average=1e-7, settle=1e-6)
     _, waveform, block = run_on_sim(out)
@@ -132,7 +122,7 @@ def test_the_rsu_routes_go_through_the_guard() -> None:
 
 def test_an_smu_reaches_the_dut_through_the_rsu_before_any_library_session() -> None:
     """``SimScenario.rsu_smu``: the RSU's normal path is its SMU input (WG p19 (1-7)) also when no library session
-    ever recorded a state for the channel (the DC reference of the pulsed I-V AC runs first)."""
+    ever recorded a state for the channel (an SMU measurement before any WGFMU run)."""
     station = ex.station(noiseless(load_scenario("nmos_wgfmu")))
     assert station.flex.instrument.state.wgfmu == {}
     station.flex_run("CN 4,3", "DV 4,0,2,1E-4", "DV 3,0,1,1E-3")

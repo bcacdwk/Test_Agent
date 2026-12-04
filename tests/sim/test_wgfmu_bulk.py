@@ -1,8 +1,6 @@
-"""Bulk repeats of the simulated WGFMU (``transport/sim/wgfmu_bulk.py``; WP10.6, blueprint v2 4.2 "WGFMU engine"): a
-long unmeasured repeat entry (bipolar cycling) is stepped in aggregated chunks with the devices' bulk-cycle hook, so
-10^6 cycles count exactly, agree with the exact stepping, cost milliseconds and leave the integrals of later points
-right; entries that measure, or are not aligned on every channel, are stepped exactly. Also the PUND and program/read
-builders run on ``SimWgfmu`` with their values where the program says (``point_layout``)."""
+"""Bulk repeats of the simulated WGFMU (``transport/sim/wgfmu_bulk.py``): 10^6 unmeasured cycles stepped in chunks
+count and integrate exactly in milliseconds, measuring or unaligned entries step exactly; the PUND and program/read
+builders on ``SimWgfmu`` store their values where ``point_layout`` says."""
 
 from __future__ import annotations
 

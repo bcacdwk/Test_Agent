@@ -1,6 +1,5 @@
-"""``dielectric`` device truth (blueprint 4.2, WP5.9): FN + ohmic leakage, seeded Weibull TDDB (t_bd within one
-sample interval, Weibull shape/scale over sites, E-model acceleration), post-breakdown ohmic path, BDV ±2 %, SILC
-and state."""
+"""``dielectric`` device truth: FN + ohmic leakage, seeded Weibull TDDB (t_bd within one sample interval, Weibull
+shape/scale over sites, E-model acceleration), post-breakdown ohmic path, BDV ±2 %, SILC and state."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
-"""MOSFET charge pumping and SMU readings during an HV-SPGU train in the simulator (WP9.3, blueprint v2 3.3 / 4.4
-``nmos_cv``; 9.1 handoff: the SMU solve used the SPGU's static base level): the device model
+"""MOSFET charge pumping and SMU readings during an HV-SPGU train in the simulator: the device model
 (``Mosfet.charge_pumping_current``/``pumped_currents``/``charge_pumping_truth``), ``Circuit.pumped_currents`` and the
-instrument's time-averaged spot readings while a run is active."""
+instrument's time-averaged spot readings while a train runs."""
 
 from __future__ import annotations
 
@@ -142,8 +141,7 @@ def test_no_pumping_when_the_selector_is_on_the_smu_input() -> None:
 
 
 def test_a_resistor_on_the_spgu_reads_the_time_average_of_the_train() -> None:
-    """SPGU 101 -> 1 MOhm -> SMU 4 at 0 V: the SMU reads -(duty x peak + (1 - duty) x base) / R (the 9.1 solve read
-    only the base level)."""
+    """SPGU 101 -> 1 MOhm -> SMU 4 at 0 V: the SMU reads the time average -(duty x peak + (1 - duty) x base) / R."""
     scenario = spgu_scenario({"r": {"model": "resistor", "params": {"r_ohm": 1e6}}}, {"r": {"a": 101, "b": 4}})
     sim = SimTransport(scenario, state_file=None)
     sim.open()

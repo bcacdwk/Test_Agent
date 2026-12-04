@@ -1,6 +1,6 @@
-"""Simulated HV-SPGU (``transport/sim/units/spgu.py``, WP9.1; blueprint v2 4.2 "SPGU output": open-load doubling
-exact, delivered V +-1 %, count/duration exact; ``SPST?`` state machine, ATV-19; free run after ``*RST``; faults
-``spgu_no_stop`` and ``spgu_load_mismatch`` of 4.3)."""
+"""Simulated HV-SPGU (``transport/sim/units/spgu.py``): open-load doubling exact, delivered V +-1 %, count/duration
+exact; the ``SPST?`` state machine; free run after ``*RST``; errors; ALWG blocks; the ``spgu_no_stop`` and
+``spgu_load_mismatch`` faults."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def spst(sim) -> str:
     return sim.query("SPST?")
 
 
-# -- SPST? state machine (PG PDF 142, 513-514; ATV-19) ------------------------------------------------------------
+# -- SPST? state machine (PG PDF 142, 513-514) --------------------------------------------------------------------
 
 
 def test_count_mode_runs_exactly_count_periods() -> None:
@@ -118,7 +118,7 @@ def test_a_run_continues_in_another_process(tmp_path: Path) -> None:
     assert spst(third) == "0"
 
 
-# -- levels at the DUT (blueprint v2 4.2: open-load doubling exact, delivered V +-1 %) -----------------------------
+# -- levels at the DUT (open-load doubling exact, delivered V +-1 %) -----------------------------------------------
 
 
 @pytest.mark.parametrize("ser", [50.0, 1e6, 1000.0, 0.1])
@@ -143,7 +143,7 @@ def test_delivered_level_follows_the_ser_divider(r_dut: float, ser: float) -> No
     delivered = sim.instrument.spgu_runs[-1].channels[1].delivered_v
     assert delivered == pytest.approx(expected, rel=1e-9)
     if ser == r_dut:
-        assert delivered == pytest.approx(2.0, rel=0.01)  # the matched load gets the set level (ATV-20)
+        assert delivered == pytest.approx(2.0, rel=0.01)  # the matched load gets the set level
 
 
 def test_static_base_level_drives_the_load() -> None:
@@ -303,7 +303,7 @@ def test_block_problems() -> None:
     assert errors_of(fresh) == [2151]  # no sequence data
 
 
-# -- faults (blueprint v2 4.3) ---------------------------------------------------------------------------------------
+# -- faults ----------------------------------------------------------------------------------------------------------
 
 
 def test_spgu_no_stop_ignores_everything_but_the_spp_after_the_ignored_ones() -> None:

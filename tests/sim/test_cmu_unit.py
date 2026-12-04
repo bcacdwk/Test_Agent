@@ -1,9 +1,6 @@
-"""MFCMU unit of the simulator (``transport/sim/units/cmu.py`` + ``cmu_engine.py``; blueprint v2 4.1-4.3, WP8.1):
-the fixture parasitics (an uncorrected 100 pF reads +0.3 pF; phase compensation and open/short correction recover
-it within 0.1 %), the correction state machine (``*RST`` switches the corrections off and the compensation mode to
-auto, data stay; ``CORRL``/``CLCORR``/``DCORR`` clear them; persisted across processes), the measurement modes
-17-26 (timing, sources, monitors, post values, automatic abort), the ``cmu_overload``/``cmu_correction_lost`` faults
-and the manual's error codes."""
+"""The simulator's MFCMU unit (``transport/sim/units/cmu.py``, ``cmu_engine.py``): fixture parasitics and their
+corrections (±0.1 %), the correction state machine across ``*RST`` and processes, measurement modes 17-26, the
+``cmu_overload``/``cmu_correction_lost`` faults and the manual's error codes."""
 
 from __future__ import annotations
 
@@ -77,7 +74,7 @@ def test_uncorrected_100pf_reads_plus_0_3pf(cap_sim: SimTransport) -> None:
 def test_phase_compensation_and_open_short_correction_recover_100pf(cap_sim: SimTransport, f: float) -> None:
     corrected(cap_sim, (f,))
     cp, g, _ = spot(cap_sim, f)
-    assert cp == pytest.approx(100e-12, rel=1e-3)  # blueprint 4.2: corrected +-0.1 %
+    assert cp == pytest.approx(100e-12, rel=1e-3)  # corrected +-0.1 %
     assert abs(g) < 1e-6 * 2 * math.pi * f * 100e-12
 
 
@@ -329,7 +326,7 @@ def test_abort_returns_the_sweep_to_its_start(cap_sim: SimTransport) -> None:
 
 def test_fast_cv_sweep_into_inversion_shows_deep_depletion(make_sim: Callable[..., SimTransport]) -> None:
     """``Circuit.advance`` through every step: swept faster than ``tau_inv_s`` the inversion layer cannot form, so
-    the capacitance keeps falling below the equilibrium high-frequency minimum (blueprint v2 4.2 ``moscap``)."""
+    the capacitance keeps falling below the equilibrium high-frequency minimum."""
     readings = {}
     for name, delay in (("fast", 0.0), ("slow", 5.0)):
         sim = make_sim(moscap(tau_inv_s=1.0))

@@ -1,8 +1,6 @@
-"""Simulator physics behind the C-V variants (blueprint v2 4.1, 4.2; WP8.4): the MFCMU's large-signal response (the
-describing function over the oscillator swing; a linear element is unchanged), the oscillator-level dependence of the
-measurement noise, the interface traps of ``moscap`` limited to the band gap and their minority-band exchange
-following the minority carriers (no trap capacitance in HF inversion; deep depletion stays finite), the C-t sampling
-(MM 26) with time stamps on a recovering MOS capacitor, and the FeCap butterfly through an MM 18 double sweep."""
+"""Simulator physics behind the C-V variants: the MFCMU's large-signal response and level-dependent noise, the
+band-gap-limited interface traps of ``moscap`` (no trap capacitance in HF inversion; finite deep depletion), C-t
+sampling (MM 26) on a recovering MOS capacitor, and the FeCap butterfly through an MM 18 double sweep."""
 
 from __future__ import annotations
 
@@ -149,7 +147,7 @@ def test_interface_trap_truth_matches_the_conductance_peak() -> None:
 
 
 def test_ct_sampling_records_the_recovery_with_time_stamps(make_sim: Callable[..., SimTransport]) -> None:
-    sim = cmu_sim(make_sim, "moscap_dit")  # landed through the SCUU of CMU1 (WP8.5): SSP connects the MFCMU
+    sim = cmu_sim(make_sim, "moscap_dit")  # landed through the SCUU of CMU1: SSP connects the MFCMU
     run(sim, f"SSP {CMU},4", "FMT 1,1", "TSC 1", "IMP 100", "ACT 0,1", f"FC {CMU},1000000", f"ACV {CMU},0.03",
         "MTDCV 0,0.05,101,1", f"MDCV {CMU},-2.5,2,2", f"MM 26,{CMU}", "TSR", "XE")
     layout = CmuLayout(imp=100, mode=26, index=True, timestamp=True)

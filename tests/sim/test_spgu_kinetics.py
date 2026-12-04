@@ -1,7 +1,6 @@
-"""SPGU pulses drive the WP5.9 ``ferro`` FeFET model in virtual time (blueprint v2 4.2; WP9.1 "FeFET pulse kinetics
-wired so later recipes see switching"): nucleation-limited switching from SPGU trains equals the model's closed form,
-long trains stay fast and exact (steady state, aggregated periods), bipolar trains count endurance cycles, the pulse
-switch and the SER level act on the device, and the switched state is readable by an SMU afterwards."""
+"""SPGU pulses drive the ``ferro`` FeFET model in virtual time: switching from SPGU trains equals the model's closed
+form, long trains stay fast and exact, bipolar trains count endurance cycles, the pulse switch and the SER level act
+on the device, and an SMU reads the switched state afterwards."""
 
 from __future__ import annotations
 

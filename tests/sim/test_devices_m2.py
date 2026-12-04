@@ -1,7 +1,6 @@
-"""M2 device-model truth (blueprint 3, 8.1): diode (Is, n, Rs, leakage, soft breakdown), resistor_100k, FeFET loop
-width against ``FefetDevice.loop_truth`` and polarization persistence across ``SimTransport`` instances, damaged
-MOSFET variants, and the wiring of the committed M2 scenarios against the example pin maps. Values are recovered
-with tiny fits inside the tests (``analysis/`` is not imported)."""
+"""Device-model truth: diode (Is, n, Rs, leakage, soft breakdown), resistor_100k, FeFET loop width and polarization
+persistence across ``SimTransport`` instances, damaged MOSFET variants, and the committed scenarios' wiring against
+the example pin maps; values come from tiny fits inside the tests (``analysis/`` is not imported)."""
 
 from __future__ import annotations
 

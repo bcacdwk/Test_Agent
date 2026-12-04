@@ -1,8 +1,6 @@
-"""v2 device registry, circuit API and persistence (blueprint 4.1, 4.2, WP5.9): every new model is selectable from
-scenario YAML with typed params and terminals; ``Circuit.advance`` drives dynamic devices on virtual time; attached
-noise is found per channel; device state survives two ``SimTransport`` instances (processes) through the state
-file; the v1 instrument (commit path) works with the new stateful devices; the shared effective-time laws are exact
-however a constant stress is split into steps."""
+"""Device registry, circuit API and persistence: every model is selectable from scenario YAML; ``Circuit.advance``
+drives dynamic devices on virtual time; noise attaches per channel; device state survives two ``SimTransport``
+instances; a staircase commits to stateful devices; the effective-time laws do not depend on the step split."""
 
 from __future__ import annotations
 
@@ -33,7 +31,7 @@ from b1500_test_agent.transport.sim.devices.mosfet import Mosfet
 from b1500_test_agent.transport.sim.devices.noise import NoiseSource
 from tests.support.scenarios import run, scenario_with, values
 
-V2_MODELS: dict[str, dict[str, Any]] = {
+MODELS: dict[str, dict[str, Any]] = {
     "mosfet": {"params": {"vth0": 0.5, "bti_a": 5e-3, "rth_k_per_w": 1000.0},
                "wiring": {"gate": 4, "drain": 3, "source": "GNDU", "bulk": "GNDU"}},
     "moscap": {"params": {"nsub_cm3": 3e16, "hysteresis_v": 0.05}, "wiring": {"gate": 4, "bulk": "GNDU"}},
@@ -45,7 +43,7 @@ V2_MODELS: dict[str, dict[str, Any]] = {
 
 
 def single(model: str) -> SimScenario:
-    spec = V2_MODELS[model]
+    spec = MODELS[model]
     return scenario_with({"dut": {"model": model, "params": spec["params"]}}, {"dut": spec["wiring"]})
 
 
@@ -54,8 +52,8 @@ def test_registry_lists_the_same_models_everywhere() -> None:
     assert {"mosfet", "moscap", "capacitor", "fixture", "dielectric", "fecap", "noise"} <= set(DEVICE_PARAMS)
 
 
-@pytest.mark.parametrize("model", sorted(V2_MODELS))
-def test_every_v2_model_is_selectable_from_a_scenario(model: str) -> None:
+@pytest.mark.parametrize("model", sorted(MODELS))
+def test_every_model_is_selectable_from_a_scenario(model: str) -> None:
     circuit = Circuit(single(model))
     device = circuit.devices["dut"]
     assert device.model == model
@@ -119,7 +117,7 @@ def test_circuit_advance_drives_dynamic_devices_on_virtual_time() -> None:
         circuit.advance(-1.0, {1: 0.0})
 
 
-def test_v2_state_survives_two_transports(tmp_path: Path) -> None:
+def test_device_state_survives_two_transports(tmp_path: Path) -> None:
     """Process A stresses and switches devices and saves; process B (a new transport on the same state file) sees
     the same internal state; a transport without the file starts fresh."""
     scenario = scenario_with(
@@ -160,7 +158,7 @@ def test_v2_state_survives_two_transports(tmp_path: Path) -> None:
     assert isinstance(mos, MoscapDevice) and mos.s_bt == 0.0
 
 
-def test_corrupt_v2_state_is_a_transport_error(tmp_path: Path) -> None:
+def test_corrupt_device_state_is_a_transport_error(tmp_path: Path) -> None:
     from b1500_test_agent.transport.base import TransportError
 
     scenario = single("dielectric")
@@ -176,7 +174,7 @@ def test_corrupt_v2_state_is_a_transport_error(tmp_path: Path) -> None:
 
 
 def test_smu_staircase_breaks_the_dielectric_at_bdv(make_sim) -> None:
-    """The v1 instrument commits each step to the new stateful devices: a staircase finds the BDV and the broken
+    """The instrument commits each staircase step to the stateful device: the sweep finds the BDV and the broken
     state persists in the simulator state."""
     sim = make_sim(single("dielectric"))
     run(sim, "CN 4", "MM 2,4", "WV 4,1,0,0.1,8.0,80,1E-2", "XE")

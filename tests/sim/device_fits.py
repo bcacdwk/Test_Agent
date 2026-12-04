@@ -1,8 +1,5 @@
-"""Small numpy fits used by the v2 device-model tests (blueprint 4.2 fidelity targets, WP5.9).
-
-The tests extract every checked quantity from model *output* (currents, capacitances, sampled series) with these
-textbook methods; ``analysis/`` is not imported (its methods arrive with the module WPs).
-"""
+"""Small numpy fits for the device-model tests: they extract every checked quantity from model output (currents,
+capacitances, sampled series) with textbook methods, independent of ``analysis/``."""
 
 from __future__ import annotations
 

@@ -1,17 +1,6 @@
-"""The simulator's terminal accounting and the terminal oracle: what each wired DUT terminal saw, taken from the
-scenario's physical wiring alone, against the DUT profile the plan was checked with (rule R-DUT-01 and the rules
-beside it).
-
-- ``Circuit`` keeps every wired terminal's largest |V| and |I| and the largest |V(a) - V(b)| of each pair of one
-  device in an applied state (an SMU solve, ``advance``, a WGFMU level set, an MFCMU step with its AC peak riding on
-  the High side's DC level); a trial evaluation does not count, a floating idle terminal neither; the simulator state
-  keeps the peaks across processes.
-- The oracle: example plans and adversarial landings whose scenario wires the DUT as the pin map says (two pads on one
-  SMU, a weak pad on the GNDU, an SMU on the From SMU input of an RSU the plan routes through, the MFCMU's AC peak, a
-  terminal pair). For every plan the rules give tier ``ok``, every simulated DUT terminal stayed within its envelope
-  (|V|, |I|, pairs) over the whole run; the adversarial plans are not ``ok`` (before these rules they were, and the
-  simulated DUT left its envelope).
-"""
+"""The simulator's terminal accounting (each wired DUT terminal's peak |V|, |I| and pair |V(a) - V(b)| over applied
+states, kept across processes) and the terminal oracle: every example or adversarial plan the rules give tier ``ok``
+kept the simulated DUT inside its profile's envelope, and the adversarial plans are not ``ok``."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""``moscap`` device truth (blueprint 4.2, WP5.9): Cox ±1 %, Vfb ±20 mV, Nsub ±10 %, Dit peak ±25 % and hysteresis
-±10 mV recovered from simulated C-V/G-V output with textbook extractions; LF/HF, QSCV charge, deep depletion and
-C-t recovery, series resistance, leakage and state persistence."""
+"""``moscap`` device truth: Cox ±1 %, Vfb ±20 mV, Nsub ±10 %, Dit peak ±25 % and hysteresis ±10 mV recovered from
+simulated C-V/G-V output with textbook extractions; LF/HF, QSCV charge, deep depletion and C-t recovery, series
+resistance, leakage and state persistence."""
 
 from __future__ import annotations
 

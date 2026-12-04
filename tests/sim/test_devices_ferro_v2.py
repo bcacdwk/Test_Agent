@@ -1,9 +1,6 @@
-"""Ferroelectric device truth v2 (blueprint 4.2, WP5.9).
-
-FeFET: memory window from program/erase pulses ±10 %, NLS kinetics τ0 and β ±20 % (fitted from switched fractions
-read through the drain current), retention slope ±10 %, wake-up/fatigue, v1 DC loop and state unchanged.
-FeCap: Pr, Ps, Ec ±5 % from a simulated PUND sequence, C-V butterfly peaks at ±Vc, displacement charge, state.
-"""
+"""Ferroelectric device truth. FeFET: memory window ±10 %, NLS kinetics τ0 and β ±20 % (from switched fractions read
+through the drain current), retention slope ±10 %, wake-up/fatigue, the DC loop. FeCap: Pr, Ps, Ec ±5 % from a
+simulated PUND sequence, C-V butterfly peaks at ±Vc, displacement charge, state."""
 
 from __future__ import annotations
 
@@ -98,7 +95,7 @@ def test_nls_kinetics_tau0_and_beta_from_switched_fractions() -> None:
     assert best[1] == pytest.approx(2.0, abs=0.1)
 
 
-def test_dc_commit_keeps_the_v1_loop_and_long_pulses_reach_it() -> None:
+def test_dc_commit_follows_the_dc_loop_and_long_pulses_reach_it() -> None:
     device = fefet()
     device.commit(gate(3.5))
     dc = device.p
@@ -109,7 +106,7 @@ def test_dc_commit_keeps_the_v1_loop_and_long_pulses_reach_it() -> None:
     short.advance(1e-9, gate(3.5))
     assert short.p == pytest.approx(-1.0, abs=1e-3)  # a ns pulse at 3.5 V barely switches
     assert fefet().loop_truth(-4.0, 4.0)["memory_window"] == pytest.approx(0.995, abs=0.005)
-    assert fefet().export_state() == {"p": -1.0}  # v1 state shape while retention/endurance are off
+    assert fefet().export_state() == {"p": -1.0}  # only p while retention/endurance are off
 
 
 def test_retention_log_decay_slope() -> None:

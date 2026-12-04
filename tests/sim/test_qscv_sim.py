@@ -1,8 +1,6 @@
-"""The simulator's quasi-static C-V unit (``transport/sim/units/qscv.py``, WP8.5; blueprint v2 4.1, 4.2 ``moscap``):
-the ``QS*`` commands per the Programming Guide (PDF 493-500; errors 240-247), the QSCV engine against the device truth
-(a linear capacitor, the MOS-C's quasi-static ``dQ/dV``), leakage compensation in both modes, the joined transitions,
-the double sweep, the automatic abort, the ``QSZ`` offset measurement and cancel, ``*LRN? 49``, the post value, the SCUU
-path of ``moscap_dit`` and the GNDU accounting of the circuit."""
+"""The simulator's QSCV unit (``transport/sim/units/qscv.py``): the ``QS*`` commands (PG PDF 493-500, errors 240-247),
+the engine against the device truth (capacitor, MOS-C ``dQ/dV``), leakage compensation, double sweep, abort, ``QSZ``,
+``*LRN? 49``, the SCUU path of ``moscap_dit`` and the circuit's GNDU accounting."""
 
 from __future__ import annotations
 

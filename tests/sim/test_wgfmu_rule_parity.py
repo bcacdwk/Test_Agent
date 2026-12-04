@@ -1,18 +1,6 @@
-"""R-WG-02 live (blueprint v2 2.8; WP10.3): the plan rule against what the guarded driver and the simulated library
-do with the same program, so a WGFMU plan that validates does not fail, or lose data, on the instrument for a limit
-the plan could have shown.
-
-- ``CASES`` (program edits): every program R-WG-02 lets through loads, runs, stores every value the program counts
-  and leaves no severe library warning (an overwritten event); every program the guard or the library refuses, or
-  that loses values, is one R-WG-02 blocks. R-WG-02 is stricter in places (an off-grid event time is rounded by the
-  library but blocked by the rule; range events on a pattern a sequence repeats). The envelope here is deliberately
-  wide (10 V, 10,000 vectors, 10 s) so that the library's own limits are reached; the guard's envelope checks have
-  their own tests.
-- Generated from the simulator's own code table (``transport/sim/wgfmu_checks.FIRMWARE_CODES``): every firmware code
-  the simulated library raises has a case in ``CODE_CASES`` that reaches exactly that code (on an envelope wide
-  enough for the guard to let the program through) and that R-WG-02 blocks for that reason, or a named exemption in
-  ``EXEMPT``; a code the simulator raises outside its table fails the source scan.
-"""
+"""R-WG-02 against the guarded driver and the simulated library: a program the rule passes runs and stores every value
+without a severe warning, one they refuse or that loses values is blocked, and each simulator firmware code
+(``wgfmu_checks.FIRMWARE_CODES``) has a case R-WG-02 blocks or a named exemption."""
 
 from __future__ import annotations
 
@@ -31,7 +19,7 @@ from b1500_test_agent.transport.sim import wgfmu as sim_wgfmu
 from b1500_test_agent.transport.sim import wgfmu_checks
 from b1500_test_agent.transport.sim.wgfmu_checks import FIRMWARE_CODES
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
-from tests.support import plans as v2
+from tests.support import plans
 from tests.support.plans import engine, lab_station, wave
 from tests.support.wgfmu_harness import ADDRESS, BOTTOM, WIDE_ENVELOPE, WIDEST_ENVELOPE, station, wg_scenario
 
@@ -136,8 +124,9 @@ CASES: dict[str, Callable[[dict[str, Any]], None] | None] = {
     "off_grid_vector": put(("patterns", "drive", "vectors", 3), [1.0015e-6, 0.0]),
     "off_grid_event_time": event(0, t=5e-9, points=300),
 }
-"""Program edits of ``plans.wave`` (201 drives and measures its voltage, 202 holds 0 V and measures its
-current; the averaging-change and overlap cases are R3 review repros B and C on the 4 us ``sense`` pattern)."""
+"""Program edits of ``plans.wave`` (201 drives and measures its voltage, 202 holds 0 V and measures its current; the
+averaging-change and overlap cases use the 4 us ``sense`` pattern). R-WG-02 is stricter in places: it blocks an
+off-grid event time the library rounds, and range events on a pattern a sequence repeats."""
 
 CODE_CASES: dict[int, tuple[str, str]] = {
     3050: ("values_above_memory_3050", "stored values exceed 4000000"),
@@ -168,7 +157,7 @@ EXEMPT: dict[int, str] = {
 
 
 def rule_blocks(mutate: Callable[[dict[str, Any]], None] | None) -> list[str]:
-    cfg, ctx = v2.wgfmu(mutate=mutate) if mutate is not None else v2.wgfmu()
+    cfg, ctx = plans.wgfmu(mutate=mutate) if mutate is not None else plans.wgfmu()
     report = engine(cfg).evaluate(ctx, "plan")
     return [f.message for f in report.findings if f.rule_id == "R-WG-02" and f.severity == "block"]
 
@@ -177,7 +166,7 @@ def instrument_outcome(mutate: Callable[[dict[str, Any]], None] | None, guard_en
                        ) -> str:
     """``runs``, ``guard: <reason>``, ``library: <code>``, ``values: <ch> <n> of <m>`` (a channel stored fewer values
     than the program counts) or ``warning: <line>`` (a severe library warning) for the program on the simulated
-    B1500A."""
+    B1500A. The default ``WIDE_ENVELOPE`` is wide enough that the library's own limits are reached."""
     data = wave()
     if mutate is not None:
         mutate(data)

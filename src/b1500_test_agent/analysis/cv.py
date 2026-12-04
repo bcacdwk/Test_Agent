@@ -1,70 +1,13 @@
-"""Capacitance-voltage analysis (blueprint v2 2.10 ``cv.py``; WP8.3): ``cv_cox``, ``cv_flatband``,
-``cv_doping_profile``, ``cv_vth``, ``cv_hysteresis``, ``impedance_convert`` and the plots of ``plot_cv``. The
-definitions below are the source of knowledge file ``08-capacitance-cv.md`` (skill ``b1500-test``); change both
-together.
+"""Capacitance-voltage analysis of ``cmu_measure`` runs: ``cv_cox``, ``cv_flatband``, ``cv_doping_profile``,
+``cv_vth``, ``cv_hysteresis``, ``impedance_convert`` and ``plot_cv``; QSCV curves come from ``qscv.py``.
 
-**Data.** A ``cmu_measure`` run table holds the MFCMU pair of the ``cmu_high`` role (``<role>_Cp``/``_G``,
-``_Cs``/``_Rs``, ``_Cp``/``_D``, ``_Cs``/``_D`` or ``_Z``/``_theta``) with ``freq_hz``, ``ac_vrms`` and ``dc_v``.
-Every method first converts the pair to the admittance ``Y = G + jwCp`` at ``w = 2 pi f`` (``to_admittance``;
-``Cs``/``Rs`` and ``Z``/``theta`` through ``Z = 1/Y``; ``D = G/(wCp)`` (parallel) or ``Rs w Cs`` (series)), optionally
-removes a series resistance ``rs_ohm`` (``remove_series_r``: ``Y_c = 1/(1/Y - Rs)``), and analyses one frequency
-(``freq_hz``; default the first in the table) and one segment (``fwd``/``rev`` of a double sweep). Trust follows the
-shared rules (``common.py``): untrusted points (MFCMU status ``U D V X``) refuse the extraction unless ``force``
-(flagged). A QSCV run (``smu_qscv``; ``qscv.py``, WP8.5) is one quasi-static curve: ``cv_cox`` and ``plot_cv`` take
-it; the other methods refuse it (they need a high-frequency curve).
-
-**Structure.** ``moscap`` (MOS capacitor, the default) or ``split`` (split C-V of a MOSFET, recipes ``mosfet.cgc_cv``
-and ``mosfet.cgd_cv``); ``structure: auto`` decides by the recipe.
-
-**MOS capacitor** (Nicollian & Brews, *MOS Physics and Technology*, 1982, ch. 9; Sze & Ng, 2007, ch. 4; not
-page-checked). The substrate type follows from the curve: the high-capacitance end is accumulation (p substrate:
-negative gate bias). One fit (``moscap_fit``) iterates to a consistent set:
-
-- ``Cox`` by **accumulation extrapolation** (``plateau_extrapolation``): the majority charge grows as ``dQ = C dV``
-  and in strong accumulation ``Cs = Q / (2 U_T)``, so ``1/C = 1/Cox + 2 U_T / Q``. Over the strong-accumulation tail
-  (``C >= acc_frac x Cmax``) ``Q = Q0 + int C dV`` from the tail's first point, ``Q0`` (the charge already there) is
-  chosen for the straightest line of ``1/C`` against ``1/Q``, and the intercept is ``1/Cox``; no flatband voltage is
-  needed. ``Cmax`` itself is ``Cox`` in series with the accumulation layer (a few % low for thin oxides). ``EOT =
-  3.9 eps0 A / Cox`` (needs ``geometry.area_um2``).
-- **Doping** from the depletion slope (``1/C^2``): with ``A`` the gate area, ``1/C^2 = 1/Cox^2 + 2 (V - Vfb - U_T) /
-  (q eps_s N A^2)`` in depletion (assumed: the depletion approximation with the kT/q Debye correction, a doping that
-  is uniform over the depth probed and no interface-trap stretch-out, which would lower the slope and raise N), so ``N
-  = 2 / (q eps_s A^2 |d(1/C^2)/dV|)`` from a line over the points with band bending ``psi = |int_Vfb^V (1 - C/Cox)
-  dV|`` between ``4 U_T`` and ``2 phi_B - 3 U_T`` (``phi_B = U_T ln(N / ni)``; outside it the Debye tail or the
-  inversion charge bend the line); depth ``W = eps_s A (1/C - 1/Cox)``.
-- ``Vfb`` by the **flatband capacitance**: ``C_FB = A Cox' C_D / (Cox' + C_D)``, ``C_D = eps_s / L_D``, ``L_D =
-  sqrt(eps_s U_T / (q N))`` (``Cox' = Cox / A``); ``Vfb`` is the bias where the curve crosses ``C_FB``.
-- ``Vth = Vfb + 2 phi_B + sqrt(2 q eps_s N 2 phi_B) / Cox'`` (sign mirrored for an n substrate): the strong-inversion
-  onset of the fitted ideal electrostatics (not a measured crossing).
-- **Hysteresis** of a double sweep: ``Vfb(rev) - Vfb(fwd)``, each the crossing of the ``fwd`` branch's ``C_FB`` (or,
-  without an area, the mid level ``(Cmax + Cmin)/2``) nearest to the ``fwd`` flatband; negative when the return
-  branch lies at lower bias.
-
-Defaults (textbook silicon/SiO2 values): ``T = 300 K`` and ``ni = 1e10 cm^-3`` (options ``temperature_k`` and
-``ni_cm3``); ``eps_s = 11.7 eps0`` (silicon) and ``eps_ox = 3.9 eps0`` (SiO2 EOT) are fixed, so for another
-semiconductor the doping, flatband and threshold values do not apply, and for a high-k stack the EOT is the
-SiO2-equivalent thickness. Without ``geometry.area_um2`` the doping, flatband, threshold and EOT values are refused
-(naming the field); ``Cox`` (F) needs no geometry.
-
-**Split C-V** (Koomen 1973; Sodini et al. 1982; not page-checked). The low-capacitance end is accumulation; its
-floor (median of the three smallest values) is the overlap capacitance and is removed (``c = C - floor``). In strong
-inversion ``1/c = 1/(Cox W L) + k / Q`` with ``Q`` the inversion charge, so the same ``plateau_extrapolation`` over
-``c >= acc_frac x c_max`` gives the plateau ``Cox W L`` (``cv_cox`` reports it as ``cox``; per area and EOT with
-``geometry`` W and L or ``area_um2``). ``Vth`` (``cv_vth``) is the **onset** of the inversion capacitance, the
-maximum of ``d^2 c / dV^2`` (local quadratic fits over five points, vertex refined) in the rising part (``0.01 ..
-0.7 x c_max``). For ``mosfet.cgd_cv`` the plateau is about ``Cox W L / 2 + Cov``; only ``cv_vth`` applies.
-
-**impedance_convert** reports a run's readings in another parameter pair (``to``: ``cp_g``, ``cp_d``, ``cs_rs``,
-``cs_d``, ``z_theta`` (radian)) at one point per frequency: the mean over a spot run's samples, the point nearest
-``at_v`` of a sweep (default: the largest capacitance, i.e. strong accumulation or inversion). ``series_r``:
-``none``, ``value`` (``rs_ohm``) or ``accumulation``: ``Rs = G_ma / (G_ma^2 + w^2 C_ma^2)`` from the parallel values
-at the largest capacitance (strong accumulation; Nicollian & Brews eq. 5.12), removed before converting and reported
-as ``rs``. The full converted curve is ``convert_table`` (ad-hoc scripts) and ``plot_cv(model=...)``.
-
-**plot_cv** draws C-V (``C`` and ``G/w`` or the pair's second quantity, per frequency and segment; trusted points as
-lines, limited as circles, untrusted as crosses), ``1/C^2`` against ``V`` for a MOS capacitor, ``C`` against
-frequency for a C-f run or a spot run with several frequencies, against ``t_s`` for a C-t run and against the AC level
-for a C-V (AC level) run (WP8.4). Plots never refuse and never extract anything.
+Definitions: knowledge 08 §Impedance models Cp-G Cs-Rs Z-theta to §Split C-V Cgc and Cgd (Nicollian & Brews 1982;
+Sze & Ng 2007; Koomen 1973; Sodini et al. 1982; not page-checked). Every method converts the MFCMU pair to
+``Y = G + jwCp`` (``to_admittance``), removes ``rs_ohm`` when given and analyses one frequency (``freq_hz``, default
+the table's first) and one ``segment``. ``structure``: ``moscap`` or ``split`` (default ``auto``: by recipe). A
+MOS-C's substrate type follows from the curve (the high-capacitance end is accumulation); ``eps_s`` (silicon) and
+``eps_ox`` (3.9, SiO2-equivalent) are fixed. Without ``geometry.area_um2`` doping, flatband, threshold and EOT are
+refused naming the field. Untrusted points (MFCMU ``U D V X``) refuse unless ``force``.
 """
 
 from __future__ import annotations
@@ -192,8 +135,8 @@ def remove_series_r(y: np.ndarray, rs_ohm: float) -> np.ndarray:
 
 
 def accumulation_rs(cp: float, g: float, omega: float) -> float:
-    """Series resistance from the parallel values in strong accumulation, ``G / (G^2 + w^2 C^2)`` (module
-    docstring)."""
+    """Series resistance from the parallel values in strong accumulation, ``G / (G^2 + w^2 C^2)`` (Nicollian &
+    Brews eq. 5.12)."""
     return g / (g * g + omega * omega * cp * cp)
 
 
@@ -254,8 +197,8 @@ def load_curve(d: RunData, policy: TrustPolicy, *, freq_hz: float | None, segmen
                rs_ohm: float, quasi_static: bool = False) -> Curve:
     """The trusted points of one frequency and segment as parallel ``C``/``G`` (series ``rs_ohm`` removed), sorted
     by bias; ``problems`` lists why an extraction must be refused (untrusted points). ``quasi_static``: a QSCV run
-    (``analysis/qscv.py``; WP8.5) is accepted as one curve at 0 Hz (``g`` 0); otherwise it is refused (an
-    ``InvalidInputError`` naming the methods that apply)."""
+    is accepted as one curve at 0 Hz (``g`` 0); otherwise it is refused (an ``InvalidInputError`` naming the methods
+    that apply)."""
     if qscv_offset_run(d):
         raise InvalidInputError(f"run {d.run_id} is a QSCV offset measurement (one offset value, no curve): nothing "
                                 "to extract; a later moscap.qscv with offset: cancel subtracts it")
@@ -365,7 +308,7 @@ class Plateau:
 
 
 def plateau_extrapolation(x: np.ndarray, c: np.ndarray, frac: float) -> Plateau:
-    """Extrapolate a capacitance plateau (module docstring): ``x`` is the bias ordered towards the plateau (strong
+    """Extrapolate a capacitance plateau: ``x`` is the bias ordered towards the plateau (strong
     accumulation of a MOS-C, strong inversion of split C-V), ``c`` the capacitance. Over the contiguous tail with
     ``c >= frac x max(c)`` the responding charge is ``Q = Q0 + int c dx`` from the window's first point, and ``1/c``
     is a straight line in ``1/Q`` whose intercept is ``1/plateau``; ``Q0`` (the charge already present at the window's
@@ -413,7 +356,8 @@ def _cox_extrapolated(v: np.ndarray, c: np.ndarray, s: float, acc_frac: float,
 
 def moscap_fit(v: np.ndarray, c: np.ndarray, *, area_cm2: float | None, acc_frac: float = ACC_FRAC,
                ni_cm3: float = DEFAULT_NI_CM3, temperature_k: float = DEFAULT_T_K) -> MoscapFit:
-    """The MOS-capacitor fit of the module docstring on one HF C-V branch (``v`` ascending, ``c`` parallel F).
+    """The MOS-capacitor fit on one HF C-V branch (``v`` ascending, ``c`` parallel F): Cox, Nsub, Vfb and Vth
+    iterated to a consistent set.
 
     Raises:
         FitError: If a window has too few points or the flatband level is not crossed.
@@ -499,7 +443,9 @@ def _local_second_derivative(v: np.ndarray, c: np.ndarray, k: int = 2) -> np.nda
 
 
 def split_fit(v: np.ndarray, c: np.ndarray, *, plateau_frac: float = PLATEAU_FRAC) -> SplitFit:
-    """The split C-V fit of the module docstring (``v`` ascending, ``c`` parallel F).
+    """The split C-V fit (``v`` ascending, ``c`` parallel F): the floor is the median of the three smallest values,
+    the onset ``vth`` the maximum of ``d^2 c / dV^2`` (local quadratic fits over five points, vertex refined) where
+    ``c`` rises through 0.01 .. 0.7 ``c_max``.
 
     Raises:
         FitError: If the plateau window has too few points or the curve does not rise.
@@ -596,10 +542,9 @@ def _common(curve: Curve, low: float, high: float, points: int) -> dict[str, obj
 def cv_cox(d: RunData, *, freq_hz: float | None = None, segment: Segment = "fwd", structure: Structure = "auto",
            acc_frac: float = Field(default=ACC_FRAC, gt=0.5, lt=1.0), rs_ohm: float = Field(default=0.0, ge=0.0),
            force: bool = False, criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Oxide capacitance (module docstring): ``cox`` (F; MOS-C accumulation extrapolation, or the split C-V plateau
-    ``Cox W L`` with ``c_floor`` the removed overlap), plus ``cox_per_area`` (F/m^2) and ``eot`` (m) with the DUT
-    geometry. A QSCV run (WP8.5) is extrapolated the same way (its accumulation is quasi-static too); a QSCV offset
-    measurement holds no curve and gives no result (``[]``: the default analysis of ``moscap.qscv`` stays quiet)."""
+    """Oxide capacitance: ``cox`` (F; MOS-C accumulation extrapolation, or the split C-V plateau ``Cox W L`` with
+    ``c_floor`` the removed overlap), plus ``cox_per_area`` (F/m^2) and ``eot`` (m) with the DUT geometry. A QSCV run
+    is extrapolated the same way; a QSCV offset measurement holds no curve and gives ``[]``."""
     if qscv_offset_run(d):
         return []
     kind = structure_of(d, structure)
@@ -661,8 +606,9 @@ def cv_doping_profile(d: RunData, *, freq_hz: float | None = None, segment: Segm
                       ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0), temperature_k: float = Field(
                           default=DEFAULT_T_K, gt=0, le=600), rs_ohm: float = Field(default=0.0, ge=0.0),
                       force: bool = False, criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Substrate doping ``nsub`` (cm^-3) from the depletion slope of ``1/C^2`` (module docstring; needs
-    ``geometry.area_um2``); ``fit`` holds the depth window (m) and the substrate type (+1 p, -1 n)."""
+    """Substrate doping ``nsub`` (cm^-3) from the depletion slope of ``1/C^2``; ``fit`` holds the depth window (m)
+    and the substrate type (+1 p, -1 n). Assumes a uniform doping over the depth probed and no interface-trap
+    stretch-out (which lowers the slope and raises N)."""
     names: list[tuple[str, Unit]] = [("nsub", "cm^-3")]
     out, curve, fit, early = _moscap("cv_doping_profile", d, criteria, names, freq_hz=freq_hz, segment=segment,
                                      acc_frac=acc_frac, ni_cm3=ni_cm3, temperature_k=temperature_k, rs_ohm=rs_ohm,
@@ -680,8 +626,7 @@ def cv_flatband(d: RunData, *, freq_hz: float | None = None, segment: Segment = 
                 ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0), temperature_k: float = Field(
                     default=DEFAULT_T_K, gt=0, le=600), rs_ohm: float = Field(default=0.0, ge=0.0),
                 force: bool = False, criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Flatband voltage ``vfb`` (V) by the flatband capacitance and ``c_fb`` (F) (module docstring; needs
-    ``geometry.area_um2``)."""
+    """Flatband voltage ``vfb`` (V) by the flatband capacitance, and ``c_fb`` (F)."""
     names: list[tuple[str, Unit]] = [("vfb", "V"), ("c_fb", "F")]
     out, curve, fit, early = _moscap("cv_flatband", d, criteria, names, freq_hz=freq_hz, segment=segment,
                                      acc_frac=acc_frac, ni_cm3=ni_cm3, temperature_k=temperature_k, rs_ohm=rs_ohm,
@@ -701,8 +646,8 @@ def cv_vth(d: RunData, *, freq_hz: float | None = None, segment: Segment = "fwd"
            ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0), temperature_k: float = Field(
                default=DEFAULT_T_K, gt=0, le=600), rs_ohm: float = Field(default=0.0, ge=0.0),
            force: bool = False, criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Threshold voltage ``vth`` (V): MOS-C from the fitted electrostatics (needs ``geometry.area_um2``), split C-V
-    from the onset of the inversion capacitance (module docstring)."""
+    """Threshold voltage ``vth`` (V): MOS-C from the fitted electrostatics, split C-V from the onset of the
+    inversion capacitance."""
     names: list[tuple[str, Unit]] = [("vth", "V")]
     if structure_of(d, structure) == "split":
         out, curve, problems = _start("cv_vth", d, criteria, freq_hz=freq_hz, segment=segment, rs_ohm=rs_ohm,
@@ -735,8 +680,8 @@ def cv_hysteresis(d: RunData, *, freq_hz: float | None = None, acc_frac: float =
                   ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0), temperature_k: float = Field(
                       default=DEFAULT_T_K, gt=0, le=600), rs_ohm: float = Field(default=0.0, ge=0.0),
                   force: bool = False, criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """C-V hysteresis of a double sweep: ``hysteresis`` = ``vfb_rev - vfb_fwd`` (V) at the flatband capacitance of
-    the ``fwd`` branch (mid level without an area; module docstring)."""
+    """C-V hysteresis of a double sweep: ``hysteresis`` = ``vfb_rev - vfb_fwd`` (V), each the crossing nearest the
+    ``fwd`` flatband of the ``fwd`` branch's flatband capacitance (mid level ``(Cmax + Cmin)/2`` without an area)."""
     names: list[tuple[str, Unit]] = [("hysteresis", "V"), ("vfb_fwd", "V"), ("vfb_rev", "V")]
     if not d.has_segments:
         policy = trust_policy(criteria)
@@ -781,8 +726,9 @@ def impedance_convert(d: RunData, *, to: Model = "cs_rs", series_r: SeriesR = "n
                       rs_ohm: float | None = Field(default=None, ge=0.0), at_v: float | None = None,
                       segment: Segment = "fwd", force: bool = False,
                       criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """The readings as the pair ``to`` at one point per frequency, optionally after removing a series resistance
-    (module docstring); ``rs`` (Ohm) is reported when one was removed."""
+    """The readings as the pair ``to`` at one point per frequency (a spot run's mean, else the sweep point nearest
+    ``at_v``, default the largest capacitance), after removing a series resistance (``series_r``: ``none``,
+    ``value`` = ``rs_ohm``, ``accumulation`` = ``accumulation_rs``); ``rs`` (Ohm) is reported when one was removed."""
     if series_r == "value" and rs_ohm is None:
         raise InvalidInputError("impedance_convert: series_r value needs rs_ohm")
     policy = trust_policy(criteria)
@@ -833,7 +779,9 @@ def impedance_convert(d: RunData, *, to: Model = "cs_rs", series_r: SeriesR = "n
 
 @validate_call(config=_CALL_CONFIG)
 def render_cv(d: RunData, *, model: Model | None = None, criteria: TrustPolicy | None = None) -> PlotSet:
-    """The registered ``plot_cv`` method: the C-V plots of ``d`` as a ``PlotSet`` (a QSCV run: ``render_qscv``)."""
+    """The registered ``plot_cv`` method as a ``PlotSet`` (a QSCV run: ``render_qscv``): C and ``G/w`` (or the
+    pair's second quantity) per frequency and segment, ``1/C^2`` of a MOS-C, C against frequency (C-f, multi-frequency
+    spot), ``t_s`` (C-t) or the AC level. Never refuses, never extracts."""
     if quasi_static_role(d) is not None:
         return render_qscv(d, criteria=criteria)
     policy = trust_policy(criteria)

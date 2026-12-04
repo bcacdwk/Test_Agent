@@ -1,39 +1,13 @@
-"""Interface-trap density over the band gap (blueprint v2 2.10 ``cv.py`` row: ``dit_high_low``, ``dit_conductance``;
-WP8.5; a module of its own because ``cv.py`` is near the file-size limit). Both reuse ``cv.py``'s curve loading and
-the MOS-C fit ``moscap_fit`` (Cox, Vfb, Nsub, phi_B of a high-frequency C-V) and ``cv_variants.py``'s conductance
-pieces. The definitions are the source of knowledge file ``08-capacitance-cv.md`` (skill ``b1500-test``); change both
-together. Energies ``e`` are ``E_F - E_i`` at the surface in the p-substrate frame (mirrored for an n substrate:
-there ``e > 0`` is towards the valence band), the frame of the simulator's truth.
+"""Interface-trap density over the band gap: ``dit_high_low`` (two-run: a QSCV and an HF C-V of one device, either
+order) and ``dit_conductance`` (a multi-frequency C-V). Both reuse ``cv.py``'s curve loading and ``moscap_fit``
+(Cox, Vfb, Nsub, phi_B of the HF curve; option ``cox_f`` overrides Cox) and ``cv_variants.py``'s conductance pieces.
 
-**dit_high_low** (two-run, Castagne & Vapaille 1971; Nicollian & Brews, *MOS Physics and Technology*, 1982, ch. 8;
-not page-checked). A quasi-static C-V (QSCV, ``moscap.qscv``: interface traps follow) and a high-frequency C-V
-(``moscap.cv``: they do not) of the same device, one the analysed run, the other ``options.reference_run`` (either
-order). The HF curve's fit gives ``Cox`` (accumulation extrapolation; option ``cox_f`` overrides it), ``Vfb``, ``Nsub``
-and ``phi_B``; at every QSCV bias inside the common range, with the HF capacitance interpolated there,
-``Dit = [C_LF Cox / (Cox - C_LF) - C_HF Cox / (Cox - C_HF)] / (q A)`` (the semiconductor capacitance cancels; ``A`` from
-``geometry.area_um2``), and the band bending comes from the LF curve (Berglund integral) ``psi = s int_Vfb^V (1 -
-C_LF/Cox) dV``, ``e = psi - phi_B``. Valid where both curves are in depletion: ``psi_min`` (default 6 kT/q: closer to
-flatband the fast traps already respond at the HF frequency) to ``2 phi_B - psi_margin`` (default 4 kT/q: beyond it the
-minority carriers add to the LF curve). Results: ``dit_mid`` (at ``e = 0``, interpolated; failed when midgap lies
-outside the window), ``dit_mean``, ``dit_min``, ``dit_max`` (cm^-2 eV^-1); ``fit`` holds the profile every
-``e_step`` eV (``e<k>``, ``dit<k>``), the window and the HF fit.
-
-**dit_conductance** (Nicollian & Goetzberger 1967; Nicollian & Brews ch. 5; not page-checked). A C-V at many frequencies
-(``moscap.cv_multi_freq``): at every bias the parallel ``Cm``, ``Gm`` over the frequencies (series ``rs_ohm`` removed)
-give ``Gp/w = w Cox^2 Gm / (Gm^2 + w^2 (Cox - Cm)^2)`` (``gp_over_omega``); the continuum model ``Gp/w = q A Dit ln(1 +
-(w tau)^2) / (2 w tau)`` (or ``model: single``) is fitted (``fit_trap_response``) for ``Dit`` and ``tau``. A bias counts
-when its fitted peak lies inside the measured frequencies, the highest-frequency capacitance is below Cox and the fit
-explains the data (``r2 >= min_r2``). ``Cox``, ``Nsub``, ``phi_B`` come from the fit of the highest-frequency curve
-(``cox_f`` overrides Cox); the band bending from that HF capacitance in the depletion approximation, ``W = eps_s A (1/C
-- 1/Cox)``, ``psi = q N W^2 / (2 eps_s) + kT/q``. Results: ``dit_mean``, ``dit_min``, ``dit_max`` (cm^-2 eV^-1) over
-the counted biases, ``tau_min``/``tau_max`` (s); ``fit`` holds per bias ``v<k>``, ``e<k>``, ``dit<k>``, ``tau<k>``. At
-room temperature the 1 kHz..5 MHz band reaches only the traps about 0.15 to 0.37 eV from midgap on the majority side
-(textbook estimate for an assumed capture cross-section of 1e-16 cm^2, v_th 1e7 cm/s and ni 1e10 cm^-3, as knowledge
-``08``; each decade of the cross-section shifts the window by about 0.06 eV, and the trap time constant grows by e per
-kT/q towards midgap); the high-low method covers midgap.
-
-Trust: untrusted points refuse the extraction unless ``force`` (flagged), as in ``cv.py``. Geometry: both methods need
-``geometry.area_um2`` (refused naming the field).
+Definitions: knowledge 08 §Dit over the band gap (Castagne & Vapaille 1971; Nicollian & Goetzberger 1967; Nicollian &
+Brews ch. 5, 8; not page-checked). Energies ``e`` are ``E_F - E_i`` at the surface in the p-substrate frame (mirrored
+for an n substrate: there ``e > 0`` is towards the valence band), the frame of the simulator's truth. At room
+temperature 1 kHz..5 MHz reaches only the traps about 0.15 to 0.37 eV from midgap on the majority side (the
+assumptions of knowledge 08); the high-low method covers midgap. Both need ``geometry.area_um2`` (refused naming the
+field); untrusted points refuse unless ``force``.
 """
 
 from __future__ import annotations
@@ -112,7 +86,7 @@ def _summary(out: Results, values: np.ndarray, x: np.ndarray, fit: dict[str, flo
 
 def high_low_profile(v_lf: np.ndarray, c_lf: np.ndarray, v_hf: np.ndarray, c_hf: np.ndarray, *, cox: float,
                      vfb: float, phi_b: float, s: float, area_cm2: float) -> pd.DataFrame:
-    """The high-low profile at the LF biases inside the HF range (module docstring): columns ``v``, ``psi`` (V),
+    """The high-low profile at the LF biases inside the HF range: columns ``v``, ``psi`` (V),
     ``e`` (eV), ``c_lf``, ``c_hf`` (F) and ``dit`` (cm^-2 eV^-1); ``v`` ascending (both inputs sorted by bias). For
     ad-hoc scripts too (results to ``work/<run_id>/``)."""
     inside = (v_lf >= v_hf.min()) & (v_lf <= v_hf.max())
@@ -142,8 +116,9 @@ def dit_high_low(d: RunData, *, reference: RunData, freq_hz: float | None = None
                  ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0),
                  temperature_k: float = Field(default=DEFAULT_T_K, gt=0, le=600), force: bool = False,
                  criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Dit over the band gap from a QSCV and an HF C-V of one device (module docstring): ``dit_mid``, ``dit_mean``,
-    ``dit_min``, ``dit_max`` (cm^-2 eV^-1)."""
+    """Dit over the band gap from a QSCV and an HF C-V of one device: ``dit_mid`` (failed when midgap lies outside
+    the window ``psi_min`` .. ``2 phi_B - psi_margin``), ``dit_mean``, ``dit_min``, ``dit_max`` (cm^-2 eV^-1);
+    ``fit`` holds the profile every ``e_step`` eV, the window and the HF fit."""
     names: list[tuple[str, Unit]] = [("dit_mid", DIT_UNIT), ("dit_mean", DIT_UNIT), ("dit_min", DIT_UNIT),
                                      ("dit_max", DIT_UNIT)]
     provenance = reference_check("dit_high_low", d, reference)
@@ -223,8 +198,9 @@ def dit_conductance(d: RunData, *, cox_f: float | None = Field(default=None, gt=
                     ni_cm3: float = Field(default=DEFAULT_NI_CM3, gt=0),
                     temperature_k: float = Field(default=DEFAULT_T_K, gt=0, le=600), force: bool = False,
                     criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Dit(E) by the conductance method over the biases of a multi-frequency C-V (module docstring): ``dit_mean``,
-    ``dit_min``, ``dit_max`` (cm^-2 eV^-1), ``tau_min``, ``tau_max`` (s)."""
+    """Dit(E) by the conductance method over the biases of a multi-frequency C-V: ``dit_mean``, ``dit_min``,
+    ``dit_max`` (cm^-2 eV^-1), ``tau_min``, ``tau_max`` (s). A bias counts when its fitted peak lies inside the
+    frequencies, its highest-frequency C is below Cox and the fit has ``r2 >= min_r2``."""
     names: list[tuple[str, Unit]] = [("dit_mean", DIT_UNIT), ("dit_min", DIT_UNIT), ("dit_max", DIT_UNIT),
                                      ("tau_min", "s"), ("tau_max", "s")]
     if quasi_static_role(d) is not None:

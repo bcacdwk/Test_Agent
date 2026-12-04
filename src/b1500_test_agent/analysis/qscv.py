@@ -1,15 +1,9 @@
-"""Quasi-static C-V (QSCV) runs (blueprint v2 2.10; WP8.5): recognising a ``smu_qscv`` table, loading its trusted
-curve and plotting it. ``cv.py`` uses these so ``cv_cox`` and ``plot_cv`` serve QSCV runs; ``dit.py`` builds the
-high-low Dit on them. The definitions are the source of knowledge file ``08-capacitance-cv.md`` (skill
-``b1500-test``); change both together.
+"""Quasi-static C-V (QSCV) runs (kind ``smu_qscv``, ``moscap.qscv``): recognising the table, loading its trusted
+curve and plotting it, so that ``cv_cox`` and ``plot_cv`` serve QSCV runs and ``dit.py`` builds the high-low Dit.
 
-**Data.** A QSCV run table (kind ``smu_qscv``, ``moscap.qscv``) holds ``dc_v`` (the step voltage the SMU reports),
-``<role>_Cp`` (the quasi-static capacitance ``C = (I - Leak) cinteg / (V - V0)``, F; leakage-compensated by the
-instrument with ``leakage: compensate``) with its status, optionally ``<role>_I`` (the leakage current) and ``segment``
-of a double sweep; no ``freq_hz`` (no frequency) and no second MFCMU quantity. Its capacitance is the low-frequency
-(LF) capacitance: interface traps and the inversion layer follow the slow ramp. Trust follows the shared rules: SMU
-status ``C``/``T`` (compliance), ``V`` (range overflow or the dummy data after an automatic abort) and ``X`` are
-untrusted under the recipe's policy.
+Definitions: knowledge 08 §Quasi-static C-V; table columns: ``dataset.py``. The capacitance is the low-frequency
+curve (interface traps and the inversion layer follow the slow ramp). Under the recipe's policy SMU status ``C``/``T``,
+``V`` (overflow or the dummy data after an abort) and ``X`` are untrusted.
 """
 
 from __future__ import annotations
@@ -39,7 +33,7 @@ def qscv_offset_run(d: RunData) -> bool:
 
 
 def quasi_static_role(d: RunData) -> str | None:
-    """The role of a QSCV run's capacitance column (module docstring), ``None`` for any other run."""
+    """The role of a QSCV run's ``<role>_Cp`` column, ``None`` for any other run."""
     if FREQ_HZ in d.table.columns or DC_V not in d.table.columns:
         return None
     found: dict[str, set[str]] = {}

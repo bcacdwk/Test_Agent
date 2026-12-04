@@ -1,54 +1,10 @@
-"""Analyses of the C-V variants (blueprint v2 2.10 ``cv.py`` row; WP8.4; a module of its own because ``cv.py`` is
-near the file-size limit): ``cf_dispersion`` (C-f), ``ct_recovery`` (C-t), ``cv_ac_dependence`` (C-V over the AC
-level), ``cv_butterfly`` (FeCap C-V double sweep) and the two-run ``cv_pulsed_vs_dc`` (pulsed vs DC C-V). They reuse
-``cv.py``'s impedance conversions, curve loading and the MOS-C fit ``moscap_fit``. The definitions below are the
-source of knowledge file ``08-capacitance-cv.md`` (skill ``b1500-test``); change both together.
+"""Analyses of the C-V variants: ``cf_dispersion`` (C-f), ``ct_recovery`` (C-t), ``cv_ac_dependence`` (C over the AC
+level), ``cv_butterfly`` (FeCap double sweep) and the two-run ``cv_pulsed_vs_dc``. They reuse ``cv.py``'s
+conversions, curve loading and ``moscap_fit``.
 
-**cf_dispersion** (Nicollian & Brews, *MOS Physics and Technology*, 1982, ch. 5, the conductance method; not
-page-checked). A C-f run at one DC bias in depletion: the measured parallel pair ``Cm``, ``Gm`` (after removing a
-series ``rs_ohm``) gives the interface-trap conductance ``Gp/w = w Cox^2 Gm / (Gm^2 + w^2 (Cox - Cm)^2)``. ``Cox``
-comes from ``cox_f`` (e.g. the ``cv_cox`` result of a C-V on the same device) or from the DUT geometry (``eps_ox eps0
-area_um2 / tox_nm``, ``eps_ox`` 3.9 by default: an EOT estimate). The trap response is fitted over the
-frequencies: ``model: continuum`` (traps spread in energy, ``Gp/w = q A Dit ln(1 + (w tau)^2) / (2 w tau)``, peak
-``0.402 q A Dit`` at ``w tau = 1.98``) or ``single`` (one level, ``q A Dit w tau / (1 + (w tau)^2)``, peak
-``q A Dit / 2`` at ``w tau = 1``), giving ``dit`` (cm^-2 eV^-1, needs ``geometry.area_um2``), ``tau_it`` (s),
-``f_peak`` (Hz) and ``gp_w_max`` (F). The peak must lie inside the measured frequencies (else the bias is moved:
-towards midgap the peak moves to lower, towards flatband to higher frequencies). ``c_dispersion`` = ``C(f_low) /
-C(f_high) - 1``: the traps' (and minority carriers') capacitance that only low frequencies see. One bias gives Dit
-at one energy; ``dit_conductance`` maps Dit(E) over biases.
-
-**ct_recovery** (Zerbst 1966; Nicollian & Brews ch. 9; not page-checked). After a step from accumulation into
-inversion the surface is in deep depletion; minority carriers are generated and the inversion layer forms. In the
-depletion approximation ``1/C^2`` is linear in the inversion charge at a fixed gate bias, so its relaxation is fitted
-directly: ``1/C^2 = y_inf + (y0 - y_inf) exp(-(t/tau)^beta)`` (``reliability.fit_stretched_exponential``; ``beta`` = 1
-for a single time constant) over ``t_s`` (``t_min``..``t_max``), reporting ``tau_recovery`` (s), ``beta``,
-``c_initial`` (the deep-depletion capacitance at the step, ``y0^-1/2``) and ``c_final`` (equilibrium, ``y_inf^-1/2``).
-``tau`` is the inversion-layer formation time; turning it into a generation lifetime needs the doping and the Zerbst
-plot (ad-hoc, ``work/``). A record shorter than three ``tau`` makes ``c_final`` an extrapolation (warning).
-
-**cv_ac_dependence**. The MFCMU reports the fundamental of the current; on a curved C-V the capacitance at bias ``V0``
-measured with an oscillator level ``Vac`` is ``C(V0) + C''(V0) Vac^2 / 4`` to second order (the describing function
-over the swing ``sqrt(2) Vac``). A line of ``C`` against ``Vac^2`` gives ``c_small_signal`` (the intercept ``C0``)
-and the curvature (``fit.d2c_dv2``); ``ac_limit`` (V rms) is the level where the fitted ``|C - C0| / C0`` reaches
-``tolerance`` (default 1 %; a lower bound when the sweep stays inside it) and ``max_rel_change`` the largest measured
-``|C / C0 - 1|``.
-
-**cv_butterfly** (Miller et al., J. Appl. Phys. 68, 6463, 1990; not page-checked). A ferroelectric capacitor's
-small-signal capacitance is the dielectric part plus the reversible polarization response of the branch being
-travelled; it peaks near ``+Vc`` while the bias rises and near ``-Vc`` while it falls. Each branch of a double sweep
-gives its peak (the maximum of ``C``, refined by the vertex of a parabola through the five points around it; a peak at
-a branch end fails: sweep further): ``v_peak_up``, ``v_peak_down``, ``vc = (up - down) / 2``, the imprint ``v_imprint
-= (up + down) / 2``, ``c_peak`` (F) and, with ``geometry.tox_nm`` as the film thickness, ``ec = vc / t`` (MV/cm).
-
-**cv_pulsed_vs_dc** (two-run; ``options.reference_run`` = a DC C-V of the same device, e.g. ``moscap.cv`` swept from
-accumulation). Both curves at one frequency are fitted with ``moscap_fit``: ``delta_vfb`` = Vfb(pulsed) - Vfb(DC)
-(needs ``geometry.area_um2``; without it the crossing of the mid level ``(Cmax + Cmin) / 2``, flagged),
-``cox_ratio`` = Cox(pulsed) / Cox(DC) and ``c_ratio_inversion`` = C(pulsed) / C(DC) at the inversion-side end of the
-common bias range (below 1: deep depletion in the pulses; about 1: the inversion layer forms within the pulse or
-the DC curve itself is in deep depletion). Pulses from an accumulation base also start every point with emptied
-border traps, so a ``delta_vfb`` against a DC sweep that started in inversion is the C-V hysteresis, not an error.
-
-Trust: untrusted points (MFCMU status ``U D V X``) refuse the extraction unless ``force`` (flagged), as in ``cv.py``.
+Definitions: knowledge 08 §C-f and frequency dispersion (Nicollian & Brews ch. 5), §C-t and deep-depletion recovery
+(Zerbst 1966), §AC level dependence, §FeCap C-V butterfly (Miller et al. 1990) and §Pulsed C-V; references not
+page-checked. Untrusted points (MFCMU ``U D V X``) refuse unless ``force``, as in ``cv.py``.
 """
 
 from __future__ import annotations
@@ -167,7 +123,7 @@ def _vertex(x: np.ndarray, y: np.ndarray, i: int) -> float:
 
 def gp_over_omega(cm: np.ndarray, gm: np.ndarray, omega: np.ndarray, cox: float) -> np.ndarray:
     """Interface-trap conductance ``Gp/w`` (F) from the measured parallel ``Cm``, ``Gm`` and ``Cox``
-    (Nicollian-Goetzberger; module docstring). Shared with the multi-bias conductance method."""
+    (Nicollian-Goetzberger); shared with ``dit_conductance``."""
     return omega * cox**2 * gm / (gm**2 + omega**2 * (cox - cm) ** 2)
 
 
@@ -210,8 +166,10 @@ def cf_dispersion(d: RunData, *, cox_f: float | None = Field(default=None, gt=0)
                   default=EPS_SIO2, gt=1.0, le=100.0), rs_ohm: float = Field(default=0.0, ge=0.0),
                   model: TrapModel = "continuum", segment: Segment = "fwd", force: bool = False,
                   criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Frequency dispersion of a C-f run (module docstring): ``dit`` (cm^-2 eV^-1), ``tau_it`` (s), ``f_peak`` (Hz),
-    ``gp_w_max`` (F) from the conductance peak and ``c_dispersion`` (1)."""
+    """Frequency dispersion of a C-f run: ``dit`` (cm^-2 eV^-1), ``tau_it`` (s), ``f_peak`` (Hz), ``gp_w_max`` (F)
+    from the conductance peak (inside the measured frequencies, else failed) and ``c_dispersion`` = ``C(f_low) /
+    C(f_high) - 1``. ``Cox`` from ``cox_f``, else ``eps_ox eps0 area_um2 / tox_nm`` (``eps_ox`` 3.9: an EOT
+    estimate)."""
     names: list[tuple[str, Unit]] = [("dit", "cm^-2 eV^-1"), ("tau_it", "s"), ("f_peak", "Hz"), ("gp_w_max", "F"),
                                      ("c_dispersion", "1")]
     rows = d.rows(segment) if d.has_segments else d.table
@@ -279,8 +237,8 @@ def cf_dispersion(d: RunData, *, cox_f: float | None = Field(default=None, gt=0)
 def ct_recovery(d: RunData, *, freq_hz: float | None = None, t_min: float | None = Field(default=None, ge=0.0),
                 t_max: float | None = Field(default=None, gt=0.0), force: bool = False,
                 criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Deep-depletion recovery of a C-t run (module docstring): ``tau_recovery`` (s), ``beta``, ``c_initial`` and
-    ``c_final`` (F)."""
+    """Deep-depletion recovery of a C-t run: ``tau_recovery`` (s), ``beta``, ``c_initial`` = ``y0^-1/2`` and
+    ``c_final`` = ``y_inf^-1/2`` (F; an extrapolation, warned, when the record is shorter than three ``tau``)."""
     names: list[tuple[str, Unit]] = [("tau_recovery", "s"), ("beta", "1"), ("c_initial", "F"), ("c_final", "F")]
     if T_S not in d.table.columns:
         raise InvalidInputError(f"ct_recovery needs a C-t run with t_s (moscap.ct); run {d.run_id} has none")
@@ -320,8 +278,8 @@ def cv_ac_dependence(d: RunData, *, freq_hz: float | None = None, tolerance: flo
                                                                                           lt=0.5),
                      segment: Segment = "fwd", force: bool = False,
                      criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Capacitance against the oscillator level (module docstring): ``c_small_signal`` (F), ``ac_limit`` (V rms) and
-    ``max_rel_change`` (1)."""
+    """Capacitance against the oscillator level: ``c_small_signal`` (F), ``ac_limit`` (V rms; a lower bound when the
+    sweep stays inside ``tolerance``) and ``max_rel_change`` (1, the largest measured ``|C / C0 - 1|``)."""
     names: list[tuple[str, Unit]] = [("c_small_signal", "F"), ("ac_limit", "V"), ("max_rel_change", "1")]
     rows, freq = _rows_of(d, freq_hz, segment)
     out, ok, excluded, problems = _start("cv_ac_dependence", d, AC_VRMS, rows, criteria, force, freq_hz=freq,
@@ -359,8 +317,9 @@ def cv_ac_dependence(d: RunData, *, freq_hz: float | None = None, tolerance: flo
 @validate_call(config=_CALL_CONFIG)
 def cv_butterfly(d: RunData, *, freq_hz: float | None = None, force: bool = False,
                  criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """C-V butterfly of a ferroelectric capacitor (module docstring): ``vc``, ``v_imprint``, ``v_peak_up``,
-    ``v_peak_down`` (V), ``c_peak`` (F) and ``ec`` (MV/cm, with ``geometry.tox_nm`` as the film thickness)."""
+    """C-V butterfly of a ferroelectric capacitor: ``vc``, ``v_imprint``, ``v_peak_up``, ``v_peak_down`` (V; each
+    branch's maximum of C refined by ``_vertex``, failed at a branch end), ``c_peak`` (F) and ``ec`` (MV/cm, with
+    ``geometry.tox_nm`` as the film thickness)."""
     names: list[tuple[str, Unit]] = [("vc", "V"), ("v_imprint", "V"), ("v_peak_up", "V"), ("v_peak_down", "V"),
                                      ("c_peak", "F"), ("ec", "MV/cm")]
     rows, freq = _rows_of(d, freq_hz, None)
@@ -424,7 +383,9 @@ def _mid_crossing(v: np.ndarray, c: np.ndarray) -> float | None:
 def cv_pulsed_vs_dc(d: RunData, *, reference: RunData, freq_hz: float | None = None,
                     acc_frac: float = Field(default=ACC_FRAC, gt=0.5, lt=1.0), force: bool = False,
                     criteria: TrustPolicy | None = None) -> list[ExtractionResult]:
-    """Pulsed against DC C-V (module docstring): ``delta_vfb`` (V), ``cox_ratio`` and ``c_ratio_inversion`` (1)."""
+    """Pulsed against DC C-V by ``moscap_fit`` of both: ``delta_vfb`` (V; without an area at the mid level
+    ``(Cmax + Cmin) / 2``, flagged), ``cox_ratio`` and ``c_ratio_inversion`` (1, at the inversion-side end of the
+    common bias range)."""
     names: list[tuple[str, Unit]] = [("delta_vfb", "V"), ("cox_ratio", "1"), ("c_ratio_inversion", "1")]
     provenance = reference_check("cv_pulsed_vs_dc", d, reference)
     for run in (d, reference):

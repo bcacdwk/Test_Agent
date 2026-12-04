@@ -1,33 +1,13 @@
-"""Charge-pumping analysis (blueprint v2 3.3 ``mosfet.charge_pumping``, WP9.3): ``charge_pumping`` on runs of kind
-``spgu_pulse`` whose SMU read the substrate (bulk) current while gate pulse trains ran.
+"""Charge-pumping analysis (``charge_pumping``) of ``spgu_pulse`` runs whose SMU read the bulk current while gate
+pulse trains ran (``mosfet.charge_pumping``).
 
-Definitions (the single source of the section "Charge pumping" of knowledge file ``05-reliability-defects.md`` of
-skill ``b1500-test``; change both together; Groeseneken et al., IEEE TED 31, 42, 1984, not page-checked):
-
-- **Table.** One row per reading during a train: ``freq_hz`` (the pulse frequency), the gate's programmed base level
-  ``x`` (default: the one source ``<role>_V`` column, no status, whose values vary; none = one base level) and the
-  measured current ``y`` (default: the measured current of role ``bulk``, else the only measured current).
-  Untrusted readings refuse the call unless ``force`` (flagged); limited (``C``/``T``) readings never enter.
-- **Icp per frequency.** The readings of one frequency and base level are averaged (``|y|``); a base-level sweep's
-  charge-pumping current at that frequency is the maximum over the base levels (the plateau, where the base reaches
-  accumulation and the top inversion). ``plateau`` (fit ``plateau_low_v``/``plateau_high_v``): the base levels whose
-  ``Icp`` is at least ``plateau_fraction`` (0.9) of the maximum, at the frequency with the most base levels.
-- **Charge per cycle.** ``Icp = Qcp·f + I0`` by least squares over the frequencies (at least 2; with one frequency
-  ``Qcp = Icp/f``, flagged): ``qcp`` (C, the charge pumped per cycle = ``q·A·D̄it·ΔE``), fit ``offset_a`` (``I0``: the
-  frequency-independent leakage, ideally 0), ``r2`` and ``max_deviation`` (the largest ``|Icp - Qcp·f - I0|/Icp``).
-  Classification ``linear`` when ``max_deviation <= linearity_tol`` (0.1), else ``nonlinear`` (incomplete pumping at
-  high frequency, a geometric component at slow edges, or leakage: see the card).
-- ``icp_max`` (A): the largest ``Icp`` (highest frequency).
-- **Traps.** With ``area_um2`` (the gate area W·L of the DUT profile geometry): ``nit`` = ``Qcp/(q·A)`` (cm^-2, the
-  traps per area swept in the energy window ``ΔE``); with ``delta_e_ev`` too: ``dit`` = ``nit/ΔE`` (cm^-2 eV^-1, the
-  mean interface-trap density). ``ΔE`` is an assumption the caller states; nothing here derives it. Textbook estimate:
-  ``ΔE ≈ 2 kT ln(1/(v_th n_i σ t_em))`` with ``t_em`` = edge time x |Vth - Vfb| / amplitude; with the assumed σ =
-  1e-16 cm², v_th = 1e7 cm/s, n_i = 1e10 cm^-3 and ``t_em`` = 100 ns it gives 2 x 0.0259 eV x ln(1e6) = 0.71 eV at
-  300 K (the device's σ is unknown). Without ``delta_e_ev`` ``dit`` is not reported.
-
-Every result is derived (``ExtractionResult``) with the method, its parameters and the readings used; refusals and
-failures are results, never exceptions (``InvalidInputError`` only for unusable calls: no ``freq_hz`` column, an
-unknown or non-current column).
+Definitions: knowledge 05 §Charge pumping (Groeseneken et al., IEEE TED 31, 42, 1984, not page-checked). Rows: the
+pulse frequency ``freq_hz``, the gate base level ``x`` and the current ``y`` (default the ``bulk`` role's, else the
+only measured current). ``Icp`` per frequency is the maximum over the base levels of the mean ``|y|``; ``plateau``
+(``fit``) = the base levels with ``Icp`` >= ``plateau_fraction`` (0.9) x that maximum, at the frequency with the most
+levels.
+``qcp`` from the line ``Icp = Qcp f + I0`` (one frequency: ``Icp / f``, flagged), ``fit`` ``offset_a`` and
+``max_deviation`` = the largest ``|Icp - Qcp f - I0| / Icp``. ``delta_e_ev`` is the caller's stated assumption.
 """
 
 from __future__ import annotations
@@ -48,7 +28,7 @@ Q_E = 1.602176634e-19
 UM2_TO_CM2 = 1.0e-8
 
 DEFAULT_LINEARITY_TOL = 0.1
-"""Largest relative deviation of an ``Icp`` from the fitted line for ``linear`` (blueprint v2 10.5: +-10 %)."""
+"""Largest relative deviation of an ``Icp`` from the fitted line for ``linear`` (+-10 %)."""
 
 DEFAULT_PLATEAU_FRACTION = 0.9
 
@@ -101,9 +81,9 @@ def charge_pumping(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Charge per cycle, its linearity in frequency, the largest ``Icp`` and (with the area) the trap density
-    (module docstring). Returns ``qcp`` and ``icp_max`` (+ ``nit``/``dit`` when ``area_um2``/``delta_e_ev`` are
-    given); one non-ok ``qcp`` result on refusal or failure."""
+    """Charge per cycle with its linearity in frequency, the largest ``Icp`` and the trap density: ``qcp`` and
+    ``icp_max`` (+ ``nit``/``dit`` when ``area_um2``/``delta_e_ev`` are given); one non-ok ``qcp`` result on refusal
+    or failure."""
     if FREQ_HZ not in d.table.columns:
         raise InvalidInputError(f"charge_pumping: run {d.run_id} has no {FREQ_HZ} column (not a pulse-train read).")
     policy = trust_policy(criteria)

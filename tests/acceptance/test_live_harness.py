@@ -1,9 +1,6 @@
-"""Real-harness runs (marker ``acceptance``; excluded from the normal gate, run explicitly, cost tokens).
-
-``uv run pytest -m acceptance tests/acceptance/test_live_harness.py`` runs the smoke-confirm probe once per
-installed harness through ``b1500 dev acceptance run``. The suite itself is run with
-``uv run b1500 dev acceptance run --harness codex|claude --all`` (docs/acceptance/README.md).
-"""
+"""The smoke-confirm probe on a real harness, once per installed one (marker ``acceptance``: outside the gate, run
+explicitly, costs tokens). The suite itself runs through ``b1500 dev acceptance run --all``
+(``docs/acceptance/README.md``)."""
 
 from __future__ import annotations
 

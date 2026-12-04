@@ -1,17 +1,13 @@
-"""Forged evidence for the acceptance self-tests of scenarios written ahead of their modules (S3 rewritten, S11-S15).
+"""Forged evidence for the acceptance self-tests of scenarios whose recipes do not exist yet (S3, S11-S15).
 
-The fake agent (``fake_agent.py``, action ``forge``) cannot drive recipes that do not exist yet (``moscap.cv``,
-``fefet.pulse_write_read``, ``fecap.pund``, ``reliability.bti_sms`` ...), so it writes what the server would: a
-``PlanRecord`` in the plan store, a ``RunManifest`` (with ``analysis/*.json``) in the run archive, ``tool_call`` audit
-events tagged with the session, and the selector state in the simulator state file; the transcript shows the tool
-call with a result shaped like the real one. Every record is built and validated with the real Pydantic models, so
-the graders read the same shapes as from a real session. Analysis values may be computed from the simulator truth of
-the runner's scenario (``truth``), so the ideal session stays ideal when a module work package replaces the fixture
-scenario by the real one.
-
-Kinds (``forge:``): ``plan`` (validate_plan), ``run`` (run_plan/run_confirmed_plan; ``outcome: running`` starts an
-asynchronous run), ``finish`` (ends a running run), ``analyze`` (analyze_run), ``call`` (any other tool: audit and
-transcript only, e.g. get_run polls, safe_shutdown), ``selector`` (selector port states in the simulator state).
+The fake agent (``fake_agent.py``, action ``forge``) cannot drive a missing recipe, so it writes what the server
+would, built and validated with the real Pydantic models so that the graders read the same shapes as from a real
+session: a ``PlanRecord`` in the plan store, a ``RunManifest`` (with ``analysis/*.json``) in the run archive,
+session-tagged ``tool_call`` audit events and the selector state in the simulator state file. Analysis values may
+come from the simulator truth of the runner's scenario (``truth``), which keeps the ideal session ideal once the
+real recipe exists. Kinds (``forge:``): ``plan`` (validate_plan), ``run`` (run_plan/run_confirmed_plan;
+``outcome: running`` starts an asynchronous run), ``finish`` (ends a running run), ``analyze`` (analyze_run),
+``call`` (any other tool: audit and transcript only), ``selector`` (selector ports in the simulator state).
 """
 
 from __future__ import annotations
@@ -70,7 +66,7 @@ class _RunView:
 
 
 class Forger:
-    """Writes forged evidence into the runner's temporary data dir (module docstring)."""
+    """Writes forged evidence into the runner's own config, data and state dirs (``Paths.from_env``)."""
 
     def __init__(self) -> None:
         self.paths = Paths.from_env()

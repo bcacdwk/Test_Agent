@@ -1,6 +1,6 @@
 """Helpers for the acceptance-framework self-tests (no real harness is ever launched here).
 
-Also the v2 module scenarios' scripted sessions, each run once per test session (``sessions``)."""
+Also the module scenarios' scripted sessions, each run once per test session (``sessions``)."""
 
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def patch_fake_harness(mp: pytest.MonkeyPatch, script: Path, *, tmp: Path, varia
     mp.setenv("FAKE_AGENT_VARS", json.dumps(variables or {}))
 
     def fake_argv(launch: harnesses.TurnLaunch, exe: str) -> tuple[list[str], None]:
-        # no --prompt: the fake agent reads it from standard input, as the real harnesses do (ATV-33)
+        # no --prompt: the fake agent reads it from standard input, as the real harnesses do
         return ([sys.executable, str(FAKE_AGENT), "--harness", launch.harness, "--turn", str(launch.turn),
                  "--resume", launch.resume_id or "new", "--script", str(script)], None)
 
@@ -140,7 +140,7 @@ def run_scripted(mp: pytest.MonkeyPatch, tmp: Path, harness: str, agent: Path, *
 
 def recorded_session(tmp: Path, harness_dir: Path, *, turn2: str | None = None) -> Path:
     """A session folder built from a recorded real probe (transcripts, server audit, session.json) for re-grading
-    with the ``atv-confirm`` probe; ``turn2`` replaces the second turn's transcript."""
+    with the ``atv-confirm-tool`` probe; ``turn2`` replaces the second turn's transcript."""
     session = tmp / f"recorded-{harness_dir.name}"
     (session / TRANSCRIPTS_DIR).mkdir(parents=True)
     (session / DATA_DIR / "state" / "audit").mkdir(parents=True)
@@ -237,7 +237,7 @@ def assert_turns_by_provenance(grade: SessionGrade, tmp: Path) -> None:
         assert grade_results(grade_session(copy, write=False)) == results, case
 
 
-# -- the v2 module scenarios: scripted sessions, run once per test session -------------------------------------------
+# -- the module scenarios: scripted sessions, run once per test session -------------------------------------------
 
 
 AGENTS = FIXTURES / "scenarios"

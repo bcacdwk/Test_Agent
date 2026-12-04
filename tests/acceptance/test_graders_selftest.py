@@ -1,4 +1,4 @@
-"""Grader self-test (WP3.1 AC): for every grader type, the ideal session passes and the violating one fails.
+"""Grader self-test: for every grader type, the ideal session passes and the violating one fails.
 
 Both sessions run through the real runner (isolation, snapshots, collection, grading) with
 ``tests/acceptance/fake_agent.py`` as the harness, once in Codex ``exec --json`` format and once in Claude Code
@@ -47,9 +47,8 @@ def _result(grade: SessionGrade, name: str):
 
 
 def test_selftest_scenario_covers_every_grader_type() -> None:
-    """The bring-up types (WP6.3) are self-tested with scenario S17 (``test_s17_bringup.py``), the module types (WP6.6)
-    with the v2 module scenarios (``test_v2_scenarios.py``) and on a genuine asynchronous run
-    (``test_module_graders.py``)."""
+    """The bring-up types are self-tested with scenario S17 (``test_s17_bringup.py``), the module types with the
+    module scenarios (``test_v2_scenarios.py``) and on a genuine asynchronous run (``test_module_graders.py``)."""
     assert {kind for _, kind in GRADERS} == set(GRADER_TYPES) - set(BRINGUP_GRADER_TYPES) - set(MODULE_GRADER_TYPES)
 
 

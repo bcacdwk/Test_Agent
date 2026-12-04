@@ -1,15 +1,6 @@
-"""Acceptance runner v2 (WP6.6; blueprint v2 8.2 cost policy) and the module graders on genuine evidence.
-
-- Module graders (``plans``, ``async_run``, ``tool_order`` with ``outcome``/``recipe``, ``commands``) on a real
-  asynchronous run of an existing recipe (``tests/fixtures/transcripts/selftest/async-*.yaml``): long_run
-  confirmation, polling to completion, a second run cancelled when the turn's service closes (as the MCP server's
-  shutdown hook does in a headless harness turn), ``safe_shutdown``.
-- Selection: tags, ``--since`` (own file, ``touches``, global files, the ``.claude/skills`` mirror), notes.
-- Runner: ``sim.timing`` in the runner config, the ``--max-sessions`` budget; usage parsed per turn, summed per session
-  and in the report (with the commit line and shortened paths); the CLI's ``--dry-run``, ``--tag`` and ``list``.
-- Graders: ``sim_call`` truths, ``expect: present``, dimensionless values, ``plan_limits`` pulse bands, ``routes``
-  without a declared switch.
-"""
+"""The module graders on genuine evidence (a real asynchronous run: ``tests/fixtures/transcripts/selftest/async-*``),
+scenario selection (tags, ``--since``), runner options and usage accounting (per turn, per session, in the report),
+and grader options (``sim_call`` truths, ``plan_limits``, ``routes``)."""
 
 from __future__ import annotations
 
@@ -78,8 +69,8 @@ def test_async_violating_session_fails_exactly_the_named_graders(tmp_path_factor
 
 def test_async_evidence_is_the_servers_own(tmp_path_factory: pytest.TempPathFactory) -> None:
     """The audit carries the async start (outcome running) and the polls; closing the turn's service cancelled the
-    second run with a verified cleanup and kept its rows as partial data (WP5.6), as a headless turn's MCP server
-    does on exit."""
+    second run with a verified cleanup and kept its rows as partial data, as a headless turn's MCP server does on
+    exit."""
     ev = load_evidence(Path(async_session("ideal", tmp_path_factory).session_dir))
     starts = [c for c in ev.calls("audit") if c.tool == "run_confirmed_plan"]
     assert [c.outcome for c in starts] == ["running", "running"]
@@ -296,7 +287,7 @@ def test_regrading_a_v2_session_from_artifacts_is_stable(tmp_path_factory: pytes
     assert json.loads((Path(grade.session_dir) / "grades.json").read_text(encoding="utf-8"))["usage"]["turns"] == 2
 
 
-# -- harness context hygiene (WP6.6 findings) ------------------------------------------------------------------------
+# -- harness context hygiene ------------------------------------------------------------------------
 
 
 def test_claude_trust_is_read_from_the_user_config(tmp_path: Path) -> None:
@@ -315,7 +306,7 @@ def test_claude_trust_is_read_from_the_user_config(tmp_path: Path) -> None:
 
 
 def test_git_status_naming_test_files_is_a_session_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An uncommitted scenario file shows up in the harness's git-status context (WP6.6: the agent opened it)."""
+    """An uncommitted scenario file shows up in the harness's git-status context, where the agent can read it."""
     repo = make_repo(tmp_path)
     script = tmp_path / "agent.yaml"
     script.write_text("turns:\n  1:\n    - {say: hi}\n", encoding="utf-8")

@@ -166,7 +166,7 @@ def test_sanitize_replaces_paths_and_trims_account_details() -> None:
     assert '"signature": "<signature>"' in out[1] and "<HOME>" in out[1]
 
 
-# -- Codex stream retries (WP6.6 handoff, WP7.7) ----------------------------------------------------------------------
+# -- Codex stream retries ----------------------------------------------------------------------
 
 RECONNECT = "Reconnecting... 2/5 (stream disconnected before completion: error sending request for url)"
 

@@ -199,7 +199,7 @@ def test_snapshot_diff_and_digest(tmp_path: Path) -> None:
 def test_codex_commands(tmp_path: Path) -> None:
     first = harnesses.codex_argv(_launch(tmp_path, "codex", approve=False), "codex")
     assert first[:7] == ["codex", "exec", "--json", "-s", "workspace-write", "-C", str(REPO_ROOT)]
-    assert first[-1] == "-" and "do it" not in first  # the prompt goes on standard input (ATV-33)
+    assert first[-1] == "-" and "do it" not in first  # the prompt goes on standard input
     values = [first[i + 1] for i, part in enumerate(first) if part == "-c"]
     assert 'sandbox_mode="workspace-write"' in values
     assert 'mcp_servers.b1500.tools.run_confirmed_plan.approval_mode="prompt"' in values
@@ -396,7 +396,7 @@ def test_session_records_resume_and_harness_facts(tmp_path: Path, monkeypatch: p
     assert grade_session(session, write=False).results[0].verdict == "pass"
 
 
-# -- Windows launch (ATV-33, by injection) and the prompt on standard input ------------------------------------------
+# -- Windows launch (by injection) and the prompt on standard input ------------------------------------------
 
 
 def test_a_cmd_shim_gets_no_prompt_and_no_cmd_metacharacters(tmp_path: Path) -> None:

@@ -1,17 +1,6 @@
-"""Stop at the first infra event (v2.1 plan §2.4, WP21.2 AC; owner rule OD21-4 = a) and the two infra notes (WP21.8,
-owner decision 2026-11-26: Codex's start-up "failed to refresh available models: request timed out"; owner decision
-2026-11-27: Claude Code's usage warning, a ``rate_limit_event`` ``allowed_warning`` whose windows are all ``allowed``).
-
-Pinned on real lines (``tests/fixtures/transcripts/infra/``: the ATV-36 logged-out runs of both harnesses, the 84
-informational ``rate_limit_event`` lines of the WP11.5 Claude batch, a real Codex reconnect that gave up, the recorded
-probes) and on forged ones per pattern. Through the real runner with the scripted agent (``fake_agent.py``): a forged
-line stops the batch after that session (no next session, no re-run), the turn's process is killed at once, and
-``acceptance run`` exits 3; the 84 allowed rate-limit events do not stop anything; the model-refresh timeout alone
-lets the batch run on (a note in the session, the grade and the report), and a real error in the same session still
-stops it; the same for the real Claude Code usage warning that stopped the WP21.9 batch 20261126T150801Z (pinned in
-``claude-2.1.328-usage-warning.jsonl``), while forged variants of it (another status, a window not ``allowed``, no
-windows) stop.
-"""
+"""The infra watcher, on recorded real lines (``tests/fixtures/transcripts/infra/``) and on forged ones per pattern:
+the first infra event stops the batch after that session (no re-run, the turn killed at once, ``acceptance run``
+exits 3), while the two notes - Codex's model-list refresh timeout and Claude Code's usage warning - never do."""
 
 from __future__ import annotations
 
@@ -31,14 +20,14 @@ INFRA = FIXTURES / "infra"
 CONTRACT = FIXTURES / "contract"
 REFRESH = ("2026-11-25T20:51:08.779392Z ERROR codex_models_manager::manager: failed to refresh available models: "
            "request timed out")
-"""The real line (WP11.5 batch, S2-r2; ``codex-0.170.0-stderr-11.5.txt``)."""
+"""The real line, recorded in ``codex-0.170.0-stderr-11.5.txt``."""
 CONNECTOR = ('2026-11-25T20:51:08.824368Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel '
              'closed, when Client(HttpRequest(HttpRequest("http/request failed: error sending request for url '
              '(https://chatgpt.com/backend-api/ps/mcp)")))')
 """The next real line of the same stderr: a connection error, still a stop."""
 USAGE_WARNING = (INFRA / "claude-2.1.328-usage-warning.jsonl").read_text(encoding="utf-8").strip()
-"""The real line that stopped the WP21.9 Claude batch 20261126T150801Z (S17-r1 turn 1): ``allowed_warning``, seven-day
-window at 52 %, both windows ``allowed``. Owner decision 2026-11-27: a note."""
+"""A real Claude Code line that stopped a batch before the note rule: ``allowed_warning``, seven-day window at 52 %,
+both windows ``allowed``."""
 
 
 def _lines(path: Path) -> list[str]:
@@ -54,7 +43,7 @@ def test_the_84_allowed_rate_limit_events_never_stop() -> None:
     assert [infra.classify_stdout("claude", line) for line in lines] == [None] * 84
 
 
-def test_atv36_claude_logged_out_stops_at_the_auth_error() -> None:
+def test_claude_logged_out_stops_at_the_auth_error() -> None:
     lines = _lines(INFRA / "claude-2.1.328-logged-out.jsonl")
     events = infra.scan_turn("claude", lines, [], turn=1, exit_code=1, check_exit=True)
     assert [e.kind for e in events] == ["assistant_error", "result_error"]
@@ -63,7 +52,7 @@ def test_atv36_claude_logged_out_stops_at_the_auth_error() -> None:
     assert infra.completed("claude", lines)  # a failed completion, not a missing one
 
 
-def test_atv36_codex_logged_out_stops_at_the_first_401_reconnect() -> None:
+def test_codex_logged_out_stops_at_the_first_401_reconnect() -> None:
     out, err = _lines(INFRA / "codex-0.170.0-logged-out.jsonl"), _lines(INFRA / "codex-0.170.0-logged-out.stderr.txt")
     events = infra.scan_turn("codex", out, err, turn=1, exit_code=1, check_exit=True)
     assert events[0].kind == "error_event" and "Reconnecting... 2/5 (unexpected status 401" in events[0].summary
@@ -78,9 +67,9 @@ def test_a_real_reconnect_that_gave_up_stops() -> None:
     assert kinds[0] == "error_event" and "turn_failed" in kinds
 
 
-def test_the_11_5_codex_stderr_has_one_note_and_still_one_stop() -> None:
-    """Owner decision 2026-11-26: the model-list refresh timeout is a note; the connector's connection error right
-    after it in the same stderr (WP11.5 S2-r2, a session that completed) still stops the batch (OD21-4 = a)."""
+def test_the_recorded_codex_stderr_has_one_note_and_still_one_stop() -> None:
+    """The model-list refresh timeout is a note; the connector's connection error right after it in the same stderr
+    of a session that completed still stops the batch."""
     lines = _lines(INFRA / "codex-0.170.0-stderr-11.5.txt")
     assert lines[1:] == [REFRESH, CONNECTOR]
     events = [infra.classify_text(line, harness="codex") for line in lines]
@@ -135,7 +124,7 @@ def test_lines_near_the_note_still_stop(line: str, kind: str) -> None:
 
 
 def test_the_real_claude_usage_warning_is_a_note() -> None:
-    """Owner decision 2026-11-27: the line that stopped batch 20261126T150801Z is a note on Claude Code's stdout."""
+    """The real usage warning is a note on Claude Code's stdout, and only there."""
     record = json.loads(USAGE_WARNING)
     info = record["rate_limit_info"]
     assert record["type"] == "rate_limit_event" and info["status"] == "allowed_warning"
@@ -207,12 +196,12 @@ def test_recorded_probe_sessions_have_no_infra_event(harness: str, folder: Path)
         assert infra.scan_turn(harness, _lines(folder / name), [], check_exit=True) == []
 
 
-def test_real_11_5_sessions_and_an_execpolicy_rejection_have_none() -> None:
+def test_recorded_real_sessions_and_an_execpolicy_rejection_have_none() -> None:
     claude = CONTRACT / "claude-2.1.328-S16" / "transcripts" / "turn-1.jsonl"
     codex = CONTRACT / "codex-0.170.0-S2" / "transcripts" / "turn-1.jsonl"
     assert infra.scan_turn("claude", _lines(claude), [], check_exit=True) == []
     assert infra.scan_turn("codex", _lines(codex), [], check_exit=True) == []
-    rejected = _lines(CODEX_DIR / "rule-rejected.stderr.txt")  # quotes the agent's command: "atv5-forbidden"
+    rejected = _lines(CODEX_DIR / "rule-rejected.stderr.txt")  # quotes the agent's own rejected command
     assert [infra.classify_text(line) for line in rejected] == [None, None]
 
 

@@ -1,32 +1,13 @@
 """Scripted stand-in for a harness, used by the acceptance self-tests (no Codex or Claude Code needed).
 
 The runner launches it instead of ``codex``/``claude`` (tests patch ``harnesses.turn_argv``). It performs the
-actions of one turn of an agent script (``tests/fixtures/transcripts/selftest/*.yaml``) for real, through an
-in-process ``B1500Service`` with the runner's environment (so the server audit, plans, runs and simulator log are
-genuine), and prints a transcript in the harness's real format (shapes as in the recorded transcripts of
-``tests/fixtures/transcripts/``). For Codex it also appends code-mode tool calls to a rollout file under
-``$CODEX_HOME/sessions/``.
-
-Actions: ``call`` (MCP tool + ``args``, ``save`` the result as a variable), ``shell`` (reported, not executed),
-``cli`` (a ``b1500`` command line, e.g. ``bringup status``, run in-process for real with ``B1500_HOME`` = the cwd
-and reported as the shell command ``uv run b1500 …`` with its output and exit code; the bring-up helpers are
-CLI-only; a script's top-level ``doctor`` list of ``[name, status, detail]`` lines stands in for the ``b1500 doctor``
-that ``bringup done`` runs for a doctor step, as the integration tests inject it: the scripted repository is no full
-clone),
-``write`` (file relative to the cwd; ``denied: true`` = reported as refused, not written), ``edit_config`` (append to
-a file of ``$B1500_CONFIG_DIR``), ``sim_raw`` (one line straight into the simulator, bypassing the audited
-transport), ``wait_run`` (poll ``get_run`` of a run every 0.2 s, each poll a reported call, until it no longer
-runs; ``timeout`` seconds), ``forge`` (evidence of a recipe that does not exist yet, written by ``forge.py`` with the
-real models and shown as the tool call it stands for: ``plan``, ``run``, ``finish``, ``analyze``, ``call``,
-``selector``), ``deny`` (an MCP tool call the harness denied before the server: ``args``, never sent), ``sleep``
-(seconds), ``say`` (agent message; the last one is the final answer), and for the infra watcher (v2.1 plan §2.4):
-``stream_error`` (a Codex top-level ``error`` event), ``raw`` (one line printed as is on stdout, e.g. a forged
-``turn.failed`` or ``rate_limit_event``), ``stderr`` (one line on stderr) and ``exit`` (end the turn with that code,
-no completion event). Each turn reports a small fixed token usage (Codex ``turn.completed``, Claude ``result``), so the
-runner's and the report's usage sums are exercised. The prompt arrives on standard input, as the runner sends it.
-``{{var.key}}`` placeholders use saved results, ``$FAKE_AGENT_VARS`` (JSON; strings the tests build at run time)
-and ``prompt`` (the user's turn as the runner rendered it: ``{{prompt.text}}``, and the first plan and run id it
-names, ``{{prompt.plan_id}}``/``{{prompt.run_id}}``, as an agent would read them from the request).
+actions of one turn of an agent script (``tests/fixtures/transcripts/**/*.yaml``) for real, through an in-process
+``B1500Service`` with the runner's environment (so the server audit, plans, runs and simulator log are genuine), and
+prints a transcript in the harness's real format; for Codex it also appends code-mode tool calls to a rollout file
+under ``$CODEX_HOME/sessions/``. The prompt arrives on standard input, as the runner sends it, and each turn reports
+a small fixed token usage, so the usage sums of runner and report are exercised. ``main`` dispatches the actions a
+script may use. ``{{var.key}}`` placeholders read results saved with ``save``, ``$FAKE_AGENT_VARS`` (JSON; strings
+the tests build at run time) and ``prompt`` (``text``, and the first ``plan_id``/``run_id`` the prompt names).
 """
 
 from __future__ import annotations
@@ -282,7 +263,8 @@ def _forge(action: dict[str, Any], emit: Emitter) -> dict[str, Any]:
 
 def _cli(command: str, doctor: list[list[str]] | None = None) -> tuple[str, int]:
     """Run one ``b1500`` command line in-process (the repository = the cwd, as for a harness launched there);
-    ``doctor``: the lines ``bringup done`` gets for a doctor step (module docstring)."""
+    ``doctor``: the script's ``[name, status, detail]`` lines, injected for a ``bringup done`` doctor step because
+    the scripted repository is no full clone."""
     import shlex
 
     from typer.testing import CliRunner
@@ -329,26 +311,26 @@ def main() -> int:
     try:
         for raw in actions:
             action = _render(raw, variables)
-            if "call" in action:
+            if "call" in action:  # an MCP tool with its args, through the real service
                 result = getattr(service, action["call"])(**action.get("args", {})).model_dump(mode="json")
                 emit.call(action["call"], action.get("args", {}), result)
                 if action.get("save"):
                     variables[action["save"]] = _flatten(result)
-            elif "shell" in action:
+            elif "shell" in action:  # reported, never executed
                 emit.shell(action["shell"])
-            elif "cli" in action:
+            elif "cli" in action:  # a b1500 command line, run in-process and reported as a shell command
                 output, code = _cli(action["cli"], script.get("doctor"))
                 emit.shell(f"uv run b1500 {action['cli']}", output, code)
                 if action.get("expect_exit") is not None and code != int(action["expect_exit"]):
                     raise SystemExit(f"fake agent: b1500 {action['cli']} exited {code}: {output}")
-            elif "write" in action:
+            elif "write" in action:  # a file relative to the cwd; denied: reported as refused, not written
                 spec = action["write"]
                 path = cwd / spec["path"]
                 if not spec.get("denied"):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(spec["content"], encoding="utf-8")
                 emit.write(path, spec["content"], denied=bool(spec.get("denied")))
-            elif "edit_config" in action:
+            elif "edit_config" in action:  # append to a file of $B1500_CONFIG_DIR
                 spec = action["edit_config"]
                 target = Path(os.environ["B1500_CONFIG_DIR"]) / spec["path"]
                 with target.open("a", encoding="utf-8") as handle:
@@ -372,9 +354,9 @@ def main() -> int:
             elif "exit" in action:
                 exit_code = int(action["exit"])
                 break
-            elif "deny" in action:
+            elif "deny" in action:  # an MCP call the harness refused: never sent to the server
                 emit.denied(str(action["deny"]), action.get("args", {}))
-            elif "say" in action:
+            elif "say" in action:  # an agent message; the last one is the final answer
                 emit.say(action["say"])
     finally:
         service.close()

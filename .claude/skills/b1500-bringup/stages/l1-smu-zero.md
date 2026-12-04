@@ -15,8 +15,8 @@ checks:
   - {id: self_cal_result, recipe: system.self_cal, quantity: result, reference: '*CAL? result (0 = pass)', tolerance: {max_abs: 0.5}, text: result 0}
   - {id: self_test_s, recipe: system.self_test, quantity: tst_s, unit: s, reference: '*TST? query time in the run audit; the kind estimate (system.py)', text: recorded}
   - {id: self_cal_s, recipe: system.self_cal, quantity: cal_s, unit: s, reference: '*CAL? query time in the run audit; the kind estimate (system.py)', text: recorded}
-  - {id: idle_lop, quantity: outputs_after, reference: 'run manifests cleanup.outputs_after (ATV-23)', text: 'every slot 00 after the cleanup, idle SPGU/WGFMU/CMU slots included; codes recorded'}
-  - {id: bus_overhead, quantity: bus_call_s, unit: s, reference: 'slowest bus_open/lock/unlock/close dur_ms of the run audits (ATV-13)', text: 'recorded; the ATV-13 criterion of stage L0'}
+  - {id: idle_lop, quantity: outputs_after, reference: 'run manifests cleanup.outputs_after', text: 'every slot 00 after the cleanup, idle SPGU/WGFMU/CMU slots included; codes recorded'}
+  - {id: bus_overhead, quantity: bus_call_s, unit: s, reference: 'slowest bus_open/lock/unlock/close dur_ms of the run audits', text: 'recorded; the per-call criterion of stage L0'}
 version: 5
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -90,8 +90,8 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 | `self_test_result` | `kind_result.result` 0, no failed unit | 0 | `*TST?` (PG p540 (4-222) "open the measurement terminals") |
 | `self_cal_result` | `kind_result.result` 0 | 0 | `*CAL?` |
 | `self_test_s`, `self_cal_s` | `*TST?` and `*CAL?` query times (record fields `tst_s`, `cal_s` from the run audit) | recorded | audit |
-| `idle_lop` | `LOP?` after every cleanup: all `00`, idle SPGU/WGFMU/CMU slots too (`outputs_after`) | recorded | manifest (ATV-23) |
-| `bus_overhead` | slowest per-call bus open, lock, unlock or close of the runs (`bus_call_s`) | recorded | audit (ATV-13) |
+| `idle_lop` | `LOP?` after every cleanup: all `00`, idle SPGU/WGFMU/CMU slots too (`outputs_after`) | recorded | manifest |
+| `bus_overhead` | slowest per-call bus open, lock, unlock or close of the runs (`bus_call_s`) | recorded | audit |
 
 - Zero-check runs: every status letter `N`; floors and offsets within the sanity bounds, recorded per range. Floor
   bounds are provisional criteria: HRSMU 1 pA is about 15x the lab HRSMU's open-probe noise (0.07 pA rms at 1 PLC,
@@ -99,17 +99,16 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
   bounds: the largest offsets EasyEXPERT's offset cancel accepts (EX p339 (4-45): +-400 fA on 10 pA, +-10 pA on
   1 nA). `TODO(owner)`: which floor and offset bounds per SMU type and range does the lab accept at L1? SMUs in other
   slots appear in the record as extra `smuN_floor` measurements.
-- `LOP?` (ATV-1): after `CL` every slot reads `00`, idle SPGU/WGFMU/CMU slots too (ATV-23; record their codes).
+- `LOP?`: after `CL` every slot reads `00`, idle SPGU/WGFMU/CMU slots too (record their codes).
   Positive control: right after `CN` the transaction reads `LOP?` and needs a non-`00` code on every connected slot
   (evidence: run manifest `cleanup.positive_control`, audit checkpoint `lop_positive_control`). Fallback when an
   idle slot reads non-`00` or the control fails: verification through `*LRN? 0` (a code change); stop here.
 - `*LRN? 31` raw text of the pre-execute snapshot recorded (async auto-calibration restore).
-- TODO(verify) (blueprint v2 7.6 items 1, 3, 4, 8, 10): the per-call bus cost (ATV-13, `bus_overhead`); `LOP?`
-  as the verification (v1 ATV-1) and the idle SPGU/WGFMU/CMU codes (ATV-23, `idle_lop`); the real FMT 1 SMU blocks
-  (`bringup capture`); the floor and offset per SMU range at this integration (they replace the simulator's noise
-  assumptions); `*TST?` and `*CAL?` durations against the kind's 120 s / 60 s estimates (`self_test_s`,
-  `self_cal_s`); a two-slot module's `LOP?` code (`lop_two_slot`); which buffer answers after an `AB`
-  (`cleanup_attempt1_clean`).
+- TODO(verify)[L1.A3, L1.A4, L1.A5, L1.A6, L1.A8]: the per-call bus cost (`bus_overhead`); `LOP?` as the verification
+  and the idle SPGU/WGFMU/CMU codes (`idle_lop`); the real FMT 1 SMU blocks (`bringup capture`); the floor and offset
+  per SMU range at this integration (they replace the simulator's noise assumptions); `*TST?` and `*CAL?` durations
+  against the kind's 120 s / 60 s estimates (`self_test_s`, `self_cal_s`); a two-slot module's `LOP?` code
+  (`lop_two_slot`); which buffer answers after an `AB` (`cleanup_attempt1_clean`).
 
 ## 5. Abort criteria
 

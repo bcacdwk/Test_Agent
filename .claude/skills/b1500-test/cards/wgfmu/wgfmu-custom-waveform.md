@@ -4,17 +4,12 @@ title: WGFMU custom waveform from CSV files and WGFMU DC spot — lab waveforms,
 family: wgfmu
 intent: [WGFMU, custom waveform, arbitrary waveform, CSV waveform, waveform file, lab waveform, lwp, fast sampling, WGFMU DC, DC spot, RSU check, known resistor]
 recipes: [wgfmu.custom_waveform, wgfmu.dc_spot]
-device_types: [nmos, pmos, igzo_tft, fefet]
-modules: [WGFMU, GNDU]
-routes: [rsu:wgfmu]
 bringup_stage: L8
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/10-wgfmu-fast-iv-noise.md#wgfmu-and-rsu-in-one-page, knowledge/11-switching-routing.md#rsu-of-the-wgfmu, knowledge/06-analysis-extraction.md#resistance-fit, knowledge/06b-analysis-time-pulse.md#pulse-plateau]
 manual: [WG p125 (4-55) "setMeasureEvent", WG p128 (4-58) "setRangeEvent", WG p142 (4-72) "6001", WG p89 (4-19) "dcforceVoltage", WG p90 (4-20) "dcmeasureValue", WG p70 (3-30) "DC"]
-debug: [wgfmu-memory-budget, wgfmu-range-overflow, wgfmu-library-error, wgfmu-rsu-route, cleanup-failed-fault]
-sources: [blueprint v2 decision 21, blueprint v2 2.7.1 builders table and dc_spot, blueprint v2 2.10 npz data contract, blueprint v2 3.4, blueprint v2 4.4 lab sample, lwp/1530 LFN_noise_meas.cpp]
-version: 1
+sources: [lwp/1530 LFN_noise_meas.cpp]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -81,7 +76,7 @@ version: 1
 | `samples` | 1 | 1..10 | 1..100 | readings per level | each a row; keep 1 for the default `resistance` fit |
 | `settle` | 1 ms | 0.1..10 ms | 0..1 s | wait after each step | settling |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: wgfmu.custom_waveform
@@ -119,8 +114,6 @@ sim_scenario: nmos_rtn
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | item | expected (source) | red flags |
 |---|---|---|
 | custom waveform | gate_V follows the file; drain_I follows the device | gate_V flat at 0: RSU not connected |
@@ -138,12 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | nmos_rtn | nmos-wgfmu | S20261124T052440Z-bb4e | needs_confirmation (unverified_topology); lab sample 5.52 ms, 55,200 points per channel at 100 ns, 110,400 N, timing exact on the 10 ns grid | - |
-| hw | pending (bring-up stage L8) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`; that run
-folder was not kept. Hardware records: `validation/hw/wgfmu.custom_waveform.yaml`, `validation/hw/wgfmu.dc_spot.yaml`
-(reviewed by a human after stage L8; drafts only from hardware `H...` runs). Until then every hardware plan needs
-`first_hw_run` confirmation.
+Hardware records: `validation/hw/wgfmu.custom_waveform.yaml`, `validation/hw/wgfmu.dc_spot.yaml` (reviewed by a
+human after stage L8; drafts only from hardware `H...` runs). Until then every hardware plan needs `first_hw_run`
+confirmation.

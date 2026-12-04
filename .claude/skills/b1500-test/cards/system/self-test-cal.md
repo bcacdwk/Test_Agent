@@ -4,18 +4,13 @@ title: Instrument self-test and self-calibration (*TST?, *CAL? or the WGFMU libr
 family: system
 intent: [self-test, self-calibration, '*TST?', '*CAL?', module check, recalibrate, WGFMU self-test, WGFMU self-calibration, instrument library]
 recipes: [system.self_test, system.self_cal, system.wgfmu_self_test, system.wgfmu_self_cal]
-device_types: []
-modules: []
-routes: []
 bringup_stage: L1
 recipe_stages: {system.wgfmu_self_test: L8, system.wgfmu_self_cal: L8}
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/02-b1500-instrument.md#self-test-self-calibration-and-auto-calibration, knowledge/02-b1500-instrument.md#status-byte-errors-and-interlock, knowledge/02-b1500-instrument.md#measurement-sequence-and-cleanup]
 manual: ['PG p540-541 (4-222) "*TST?"', 'PG p376-377 (4-58) "*CAL?"', PG p377 (4-59) "open the measurement terminals", WG p92 (4-22) "WGFMU_doSelfTest", WG p91 (4-21) "WGFMU_doSelfCalibration", WG p36 (2-14) "Open the measurement terminals", WG p129 (4-59) "600 s"]
-debug: [errx-codes, wgfmu-library-error, cleanup-failed-fault]
-sources: [blueprint 3.1, blueprint v2 3.4, blueprint 6.3, "deck slide 9 (topics only, illustrative: not evidence)", config/sim/scenarios/lab_station.yaml (slots from lwp/matlab_B1500/B1500_Config.mat)]
-version: 2
+sources: [config/sim/scenarios/lab_station.yaml (slots from lwp/matlab_B1500/B1500_Config.mat)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -66,7 +61,7 @@ Each recipe has one fixed parameter; nothing else can be set.
 | `operation` (`system.wgfmu_self_test`) | `wgfmu_self_test` | - | `wgfmu_self_test` | fixed by the recipe | library self-test of all modules |
 | `operation` (`system.wgfmu_self_cal`) | `wgfmu_self_cal` | - | `wgfmu_self_cal` | fixed by the recipe | library self-calibration of all modules |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: system.self_test
@@ -121,18 +116,8 @@ code, failed units, duration, backend. Never derive measurement offsets from the
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | resistor_100k | none | S20261118T063040Z-4171 | `system.self_test`: tier needs_confirmation (system_self_test); confirmed run completed, result 0 | - |
-| sim | 2026-11-18 | resistor_100k | none | S20261118T063040Z-45f4 | `system.self_cal`: tier needs_confirmation (system_self_cal); confirmed run completed, result 0 | - |
-| sim | 2026-11-24 | nmos_bti | none | S20261124T103806Z-0303 | `system.wgfmu_self_test`: needs_confirmation (system_self_test); result 0, WGFMU safe state verified | - |
-| sim | 2026-11-24 | nmos_bti | none | S20261124T103806Z-0296 | `system.wgfmu_self_cal`: needs_confirmation (system_self_cal); result 0 | - |
-| hw | pending (bring-up stage L1) | - | - | - | - | - |
-
-WGFMU recipes on hardware at stage L8 (the WGFMU stage), after the L0 `--wgfmu-session` probe passed. Sim rows:
-the example plan (and the same request for the other recipes) validated and run with the summary through
-`B1500Service` with temporary `B1500_CONFIG_DIR`/`B1500_DATA_DIR`; those run folders were not kept.
-Hardware records: `validation/hw/system.self_test.yaml`, `validation/hw/system.self_cal.yaml`,
+WGFMU recipes on hardware at stage L8 (the WGFMU stage), after the L0 `--wgfmu-session` probe passed. Hardware
+records: `validation/hw/system.self_test.yaml`, `validation/hw/system.self_cal.yaml`,
 `validation/hw/system.wgfmu_self_test.yaml`, `validation/hw/system.wgfmu_self_cal.yaml` (reviewed by a human after
 bring-up stage L1, the WGFMU ones after L8, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from
 simulator `S...` runs).

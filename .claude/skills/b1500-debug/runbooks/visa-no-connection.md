@@ -2,7 +2,7 @@
 id: visa-no-connection
 title: No VISA connection to the B1500A
 maturity: seed
-sources: [config/settings.example.yaml (visa block), transport/visa.py, blueprint 9.7 ATV-2 and ATV-3, UG p90 (3-12) "GPIB address", lwp/matlab_B1500/test_IdVg.m (GPIB address 17)]
+sources: [config/settings.example.yaml (visa block), transport/visa.py, UG p90 (3-12) "GPIB address", lwp/matlab_B1500/test_IdVg.m (GPIB address 17)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -20,10 +20,10 @@ disconnect or timeout in the scenario) or is a bug. Report it; nothing physical 
 ## Likely causes
 
 1. Instrument off, still booting, or EasyEXPERT still running on the B1500A itself (it must be ended there,
-   File > Exit, before external control: PG p23 (1-3), ATV-3; whether a FLEX client then sees a refusal, a timeout
+   File > Exit, before external control: PG p23 (1-3); whether a FLEX client then sees a refusal, a timeout
    or answers is `TODO(verify)[L0.A8]`, recorded at bring-up L0).
 2. Wrong resource string or GPIB address (factory default 17: UG p90 (3-12); the lab scripts use `GPIB0::17::INSTR`,
-   `lwp/matlab_B1500/test_IdVg.m`; ATV-2) in the human's `config/local/settings.yaml`.
+   `lwp/matlab_B1500/test_IdVg.m`) in the human's `config/local/settings.yaml`.
 3. VISA library missing or the wrong one (`visa.library` empty means the vendor stack); two VISA stacks installed.
 4. GPIB cable or USB-GPIB adapter loose; adapter not seen by the vendor connection tool.
 

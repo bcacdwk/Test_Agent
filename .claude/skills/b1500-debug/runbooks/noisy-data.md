@@ -4,7 +4,7 @@ title: Noisy data or a response at the noise floor
 maturity: seed
 sources: [general practice (not checked against a source), PG p33 (1-13) integration time,
   UG p63 (2-23) "Minimum range", UG p72 (2-32) "1 pA range", UG p119 (3-41) "guard", analysis/quality.py (MIN_SNR, MIN_LEVELS), analysis/common.py (transfer_checks),
-  lwp/matlab_B1500/IdVg_test_2025100*.csv (lab HRSMU floor), example case example-noisy-data (illustrative)]
+  lwp/matlab_B1500/IdVg_test_2025100*.csv (lab HRSMU floor)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -32,9 +32,8 @@ red flag.
 
 1. Nothing is connected: a probe is lifted or off its pad, so the SMU reads only its noise floor.
 2. Integration time too short (general practice; integration settings: PG p33 (1-13)).
-3. Shield box open or environmental interference (general practice). Simulator: `nmos_unshielded` (landed, raised
-   floor; long integration resolves it) against `open_drain_noisy` (not landed); example case `example-noisy-data`
-   (illustrative, SIMULATED reproduction).
+3. Shield box open or environmental interference (general practice). Simulator: `open_drain_noisy` (not landed)
+   reads only the raised floor (SIMULATED).
 4. Poor grounding (general practice).
 5. The real current is below what the module resolves: an MPSMU's smallest range is 1 nA without an ASU
    (UG p63 (2-23)); sub-pA work needs the 1 pA range of an ASU channel (UG p72 (2-32)). A fixed range far above

@@ -14,7 +14,7 @@ checks:
   - {id: id_t_samples, recipe: mosfet.id_t_sampling, quantity: samples_measured, method: kind_result, reference: 'the plan''s points', text: recorded (= points unless aborted)}
   - {id: id_t_tau, recipe: mosfet.id_t_sampling, quantity: tau, method: sampling_summary, unit: s, reference: 'EasyEXPERT or lab script (lwp IVt_sampling) on the same device', tolerance: {rel: 0.15}, text: '+-15 % of the reference fit (provisional)'}
   - {id: id_t_cleanup, recipe: mosfet.id_t_sampling, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-  - {id: time_source, recipe: mosfet.id_t_sampling, quantity: time_source, method: kind_result, reference: 'kind_result.time_source (ATV-22)', text: 'timestamp (index or host: the ATV-22 fallback, a finding)'}
+  - {id: time_source, recipe: mosfet.id_t_sampling, quantity: time_source, method: kind_result, reference: 'kind_result.time_source', text: 'timestamp (index or host: the fallback, a finding)'}
   - {id: sampling_gaps, recipe: generic.smu_sampling, quantity: index_gaps, method: kind_result, reference: 'the plan''s interval and points', tolerance: {max_abs: 0.5}, text: 0 skipped samples (grid as set)}
   - {id: sampling_cleanup, recipe: generic.smu_sampling, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
   - {id: log_points, recipe: generic.smu_sampling, quantity: samples_measured, method: kind_result, reference: 'log run (sampling_mode log25): the sampling indices the kind expects (log_indices, PG p476 (4-158))', text: 'recorded per run; the log run''s raw indices in the capture'}
@@ -67,7 +67,7 @@ hardware plan needs consent (`first_hw_run`).
    the same plan with `sampling_mode: log25` (one block): `samples_measured` and the sampling indices the
    instrument holds against the kind's `log_indices` (`log_points`).
 8. Report each value as derived (method, window, status counts, backend visa); `time_source` other than
-   `timestamp` is a finding (ATV-22 fallback: host or index time), skipped samples go to runbook
+   `timestamp` is a finding (the fallback: host or index time), skipped samples go to runbook
    `smu-sampling-skips` of skill `b1500-debug`.
 9. Hardware: `uv run b1500 bringup capture H... H... H... H...` of one `mosfet.idvg_pulsed`, one
    `mosfet.id_t_sampling`, the log `generic.smu_sampling` and one `mosfet.vth_search` run (pulsed blocks, sampling
@@ -83,7 +83,7 @@ hardware plan needs consent (`first_hw_run`).
 | `id_t_gaps`, `sampling_gaps` | skipped samples (`kind_result.index_gaps`) | 0 | the plan |
 | `id_t_samples` | samples measured | = points (recorded) | the plan |
 | `id_t_tau` | tau of the stretched exponential | +-15 % of the reference fit (provisional) | lab reference |
-| `time_source` | `timestamp` (the real blocks carry time stamps) | recorded | `kind_result` (ATV-22) |
+| `time_source` | `timestamp` (the real blocks carry time stamps) | recorded | `kind_result` |
 | `log_points` | samples of each `generic.smu_sampling` run; the log run's held indices | recorded | `kind_result`, capture |
 | `vth_search` | Vth found by the binary search | +-5 mV of the constant-current Vth (provisional) | L4 `mosfet.idvg` |
 | `idvg_pulsed_cleanup`, `idvd_pulsed_cleanup`, `pulsed_spot_cleanup`, `multi_pulsed_cleanup`, `id_t_cleanup`, `sampling_cleanup`, `search_cleanup` | every run `verified: lop` | pass/fail | manifests |
@@ -92,15 +92,15 @@ hardware plan needs consent (`first_hw_run`).
   thermally activated thin-film transistors (IGZO, a-Si) can read pulsed <= DC; trapping during DC usually lowers
   DC. For the Si reference a ratio below 1 points first at settling, range or contact: check them before accepting.
   At higher duty or longer width a difference is physics, not a failure, as long as the low-duty point agrees.
-- Basis: pulsed = DC +-2 % at low duty is the blueprint v2 7.4 L5 default (a device without fast trapping or heating
+- Basis: pulsed = DC +-2 % at low duty is the design default (a device without fast trapping or heating
   at 1 % duty); `pulsed_spot_r` takes L2's +-1 %; `id_t_tau` +-15 % and `vth_search` +-5 mV are provisional criteria
   (search method part about SS x 0.0043 at `limit_rel` 1 %, the rest device drift between L4 and L5). `TODO(owner)`:
   which tolerances does the lab accept for `id_t_tau` and `vth_search`?
 - Sampling: `time_source: timestamp` expected (TSC 1); the timer over long chains is checked at L9.
-- TODO(verify) (blueprint v2 7.6 items 3, 8): sampling time stamps from the real blocks (ATV-22, `time_source`) and
-  `MM 10` blocks read while the instrument samples (ATV-30; fallback: progress per block only); which points log
-  sampling holds (`log_points`); the real pulsed, sampling and search blocks (agent step 9); pulsed against DC
-  settling and noise at low duty.
+- TODO(verify)[L5.A2, L5.A3, L5.A7, L5.A8, L5.A9]: sampling time stamps from the real blocks (`time_source`) and `MM 10`
+  blocks read while the instrument samples (fallback: progress per block only); which points log sampling holds
+  (`log_points`); the real pulsed, sampling and search blocks (agent step 9); pulsed against DC settling and noise at
+  low duty.
 
 ## 5. Abort criteria
 

@@ -4,17 +4,12 @@ title: Diode I-V (voltage staircase or log current sweep) — Is, n, Rs, leakage
 family: smu
 intent: [diode, Is, ideality, Rs, reverse leakage, forward I-V, forward voltage, Vf, current forcing]
 recipes: [basic.diode_iv, basic.iv_force_i]
-device_types: [diode]
-modules: [HRSMU, GNDU]
-routes: []
 bringup_stage: L3
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/01-device-physics.md#pn-diode-shockley-equation-and-ideality-factor, knowledge/01-device-physics.md#diode-series-resistance-reverse-leakage-and-breakdown, knowledge/06-analysis-extraction.md#diode-fit-is-n-and-rs, knowledge/06-analysis-extraction.md#forward-voltage, knowledge/06-analysis-extraction.md#leakage-at-bias, knowledge/03-probe-station-wiring.md#guard-for-low-current]
 manual: [PG p568-569 (4-250) "WV", PG p551-552 (4-233) "WI", PG p552 (4-234) "WM"]
-debug: [compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault]
-sources: [blueprint 6.4, "deck slide 9, 10 (topics only, illustrative: not evidence)"]
-version: 1
+sources: [recipes/basic/diode_iv.yaml, recipes/basic/iv_force_i.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -68,7 +63,7 @@ Schottky diodes and to junctions with their own two-terminal pin map and diode D
 | `vcomp` (`basic.iv_force_i`) | 2 V | 1..3 V | 0.1..10 V | anode voltage limit: an open contact stops here | above the profile: confirmation |
 | `i_vf` (`basic.iv_force_i`) | 1 mA | 1 uA..10 mA | 1 pA..100 mA | current of the reported Vf (analysis only) | must lie inside the sweep |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: basic.diode_iv
@@ -118,8 +113,6 @@ Current forcing (tier `ok` on `diode_basic`): `uv run b1500 plan basic.iv_force_
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | pn junction | n between 1 (diffusion) and 2 (recombination) (textbook); Is: no checked range, area- and temperature-dependent ([01](../../knowledge/01-device-physics.md#pn-diode-shockley-equation-and-ideality-factor), `TODO(cite)`); Rs: device-specific, a two-wire value includes probes and contacts (station part `TODO(verify)[L2.A8]`); leakage: area-, material- and bias-dependent, judge it against the human's `leak_limit_a` | n < 1 (noise or wrong window); n > 2 over the whole window |
@@ -138,12 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | diode_basic | diode-generic | S20261117T174641Z-f3e0 | tier ok; n +0.03 %, Is +0.5 %, Rs -0.2 % vs model truth; leakage at `v_rev` +2 %, `pass`; N=291 | - |
-| sim | 2026-11-19 | diode_basic | diode-generic | S20261119T111102Z-8f17 | `basic.iv_force_i` tier ok; Vf at 1 mA -0.2 uV vs the model; n +0.01 %, Is +0.2 %, Rs -0.02 %; N=71 | - |
-| hw | pending (bring-up stage L3) | - | - | - | - | - |
-
-Sim runs used temporary config/data folders (not kept). Hardware records `validation/hw/basic.diode_iv.yaml`,
-`validation/hw/basic.iv_force_i.yaml` (reviewed after stage L3, skill `b1500-bringup`; only from hardware `H...`
-runs, never `S...`). Until they exist every hardware plan needs `first_hw_run` confirmation.
+Hardware records `validation/hw/basic.diode_iv.yaml`, `validation/hw/basic.iv_force_i.yaml` (reviewed after stage L3,
+skill `b1500-bringup`; only from hardware `H...` runs, never `S...`). Until they exist every hardware plan needs
+`first_hw_run` confirmation.

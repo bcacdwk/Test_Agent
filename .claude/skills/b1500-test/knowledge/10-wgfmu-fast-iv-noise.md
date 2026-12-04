@@ -5,9 +5,8 @@ sources:
   - "WGFMU Instrument Library and Sample Software User's Guide Ed. 8 (WG), PDF pages cited inline"
   - "Keysight application note 5990-3705 (RTN of advanced MOSFETs with the B1500A WGFMU; AN-RTN), pages cited inline"
   - lwp/1530/LFN_noise_meas.cpp and meas_pt.csv (the lab's LFN layout; read-only evidence)
-  - src/b1500_test_agent/catalog/waveforms.py (builders; dc_sample WP10.5), catalog/kinds/wgfmu_waveform.py
+  - src/b1500_test_agent/catalog/waveforms.py (builders, dc_sample), catalog/kinds/wgfmu_waveform.py
   - src/b1500_test_agent/analysis/noise.py, analysis/spectrum.py (it_statistics, psd_welch, rtn_levels, plot_psd)
-  - docs/design/blueprint.md v2 sections 2.7.1, 2.10, 3.4, 4.2 (noise targets), 4.4 (nmos_rtn)
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -20,22 +19,6 @@ low-frequency noise (LFN) numbers, and how to choose range, sampling and record 
 `fecap-pund`, `fefet-pulse-write-read`. Definitions of the analysis methods
 here are identical to the docstrings of `src/b1500_test_agent/analysis/noise.py` (fit numerics in `spectrum.py`);
 the code wins on any difference and a change to either must change both.
-
-## Contents
-
-- [WGFMU and RSU in one page](#wgfmu-and-rsu-in-one-page)
-- [Fast I-V pulses ramps and timing](#fast-i-v-pulses-ramps-and-timing)
-- [Constant-bias sampling dc_sample](#constant-bias-sampling-dc_sample)
-- [PUND program read and the pulse_read WGFMU path](#pund-program-read-and-the-pulse_read-wgfmu-path)
-- [Random telegraph noise physics](#random-telegraph-noise-physics)
-- [Low-frequency noise physics](#low-frequency-noise-physics)
-- [Choosing range sampling and record length](#choosing-range-sampling-and-record-length)
-- [RTN analysis rtn_levels](#rtn-analysis-rtn_levels)
-- [PSD analysis psd_welch and plot_psd](#psd-analysis-psd_welch-and-plot_psd)
-- [Record statistics it_statistics](#record-statistics-it_statistics)
-- [Module coverage and bring-up L8](#module-coverage-and-bring-up-l8)
-- [Simulator behaviour](#simulator-behaviour)
-- [Troubleshooting noise records](#troubleshooting-noise-records)
 
 ## WGFMU and RSU in one page
 
@@ -183,39 +166,6 @@ Record: one measured column `y` (default the only measured current) against `t_s
 likely two-level RTN), `noise_rel` = std/|mean|, `drift_rel` = linear slope x duration / |mean|, `sample_interval`
 (fit `jitter_rel`). Also works on SMU sampling runs (`generic.smu_sampling`, `mosfet.id_t_sampling`).
 
-## Module coverage and bring-up L8
-
-- Recipes (blueprint v2 3.4, all `sim_validated`): `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train` (card
-  `wgfmu-pulsed-iv`), `wgfmu.rtn`, `wgfmu.lfn` (`wgfmu-rtn-noise`), `wgfmu.custom_waveform`, `wgfmu.dc_spot`
-  (`wgfmu-custom-waveform`), `fecap.pund` (`fecap-pund`; `fecap.endurance_pund` at L9), `fefet.fast_program_read`
-  (`fefet-pulse-write-read`), `wgfmu.fast_bti` (`bti-stress-measure`, L9), `system.wgfmu_self_test` and
-  `system.wgfmu_self_cal` (`self-test-cal`).
-- What the kernel calls (`WgfmuApi`, bound 1:1 by `WgfmuDll`): session open/close, `initialize`, `clear`, channel
-  ids, modes, ranges, measure enable, patterns (`createPattern`, one `addVectors` per pattern), measure and range
-  events, sequences, `update`, `connect`/`disconnect` (RSU), `execute`, status polls at most 1 s apart, chunked
-  readback, DC force/measure, self-test/cal, error strings, and the warning summary after every run (library
-  defaults kept: warnings are reported in `kind_result.wgfmu_warnings`/`wgfmu_warning_text` and the audit, never
-  turned into errors; WG p138 (4-68) Table 4-4). Never: the library log file (the audit log has every call), the
-  ASCII export (`program.json`), reads while the sequencer runs, pattern edits or transforms (host builders),
-  trigger output, delay trims (coverage ledger, WP10.8).
-- Status: `completed` (10000, "all data is ready to read", WG p149 (4-79) Table 4-17) ends the polling; `done`
-  (10001, "just completed") does not: the kernel polls on and counts every measuring channel's values until
-  `completed` or all are counted (WG p111 (4-41)); `aborted` or any other end state fails the run. How often a real
-  sequencer reports `done` first is `TODO(verify)[L8.A10]` (`done_status`).
-- Order inside a library phase: `initialize`, then the SMU bias of an SMU + WGFMU plan, then the waveform (WG
-  Ex. 10). With `settings.wgfmu.flex_during_phase: close` the pre-execute reading and the cleanup's FLEX release
-  close the GPIB link too (and reopen it), not only the phase.
-- Bring-up L8 (skill `b1500-bringup`, `l8-wgfmu.md`): the library session probe, the library self-test and
-  self-calibration, DC into the 100 kOhm standard through the RSU (I(R) +-3 %), pulsed vs DC Id-Vg through the RSU
-  SMU inputs (explained), the fast ramp and a pulse train, the lab's own waveform files, RTN and LFN records, a
-  FeCap PUND, the fast FeFET program/read; a scope on the RSU V Monitor shows each waveform and 0 V after it.
-- Hardware facts behind the simulator's assumptions are bring-up L8 records; the stage file `l8-wgfmu.md`
-  (Expected values) lists them with their checks: releasing the FLEX lock is enough for the library session
-  (ATV-14; fallback `settings.wgfmu.flex_during_phase: close`), `initialize` leaves an SMU bias alone (ATV-17), the
-  RSU SMU path (ATV-32), an accepted `disconnect` = the relay opened, the error-string format, the readback time of
-  504,000 points, real noise floors and bandwidth with the lab's cables
-  (`TODO(verify)[L8.A4, L8.A6, L8.A7, L8.A10, L8.A11]`).
-
 ## Simulator behaviour
 
 - Saturation acts on each 5 ns sample before the averaging: a point whose window holds a sample beyond full scale
@@ -227,17 +177,5 @@ likely two-level RTN), `noise_rel` = std/|mean|, `drift_rel` = linear slope x du
 - `nmos_rtn` truth (simulator example, not a real-device value): gamma 1, `S_I/I^2 = 1e-5/f`, tau_c 1 ms,
   tau_e 0.5 ms, dI/I 5 % (corner 477 Hz); at the card's bias (Vg 1 V, Vd 0.1 V) Id is about 11.7 uA. The
   realisation advances with every run (persisted call counter).
-- Blueprint 4.2 targets met by the defaults: gamma +-0.1, tau_c and tau_e +-20 % (about 5,000 transitions),
-  dI/I +-10 % (tests/integration/test_recipes_noise.py). Real noise floors and bandwidths are bring-up facts
-  (`TODO(verify)[L8.A6]`); trap statistics are device facts that runs give.
-
-## Troubleshooting noise records
-
-| symptom | first check | then |
-|---|---|---|
-| `V` points, flat-topped record | range vs Id | next range up (runbook `wgfmu-range-overflow`) |
-| `rtn_levels` failed: no two levels | `it_statistics` bimodality, `plot_timeseries` of a short window | other bias; smaller range; `smooth` |
-| few transitions, large `se` | record vs tau_c + tau_e | more points or longer interval (memory budget) |
-| tau near 10 dt, `cv` < 0.6 | interval vs dwells | sample faster; check range bandwidth |
-| gamma at 0.2 or 2.5, `rms_log` high | `plot_psd` | narrow `f_min`/`f_max`; model `power_lorentzian`; line pickup (runbook `noisy-data`) |
-| PSD flat at the floor | floor vs signal | smaller range, longer `average`; contact check |
+- Real noise floors and bandwidths are bring-up facts (`TODO(verify)[L8.A6]`); trap statistics are device facts
+  that runs give.

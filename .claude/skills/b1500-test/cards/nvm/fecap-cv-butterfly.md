@@ -4,17 +4,12 @@ title: Ferroelectric capacitor C-V butterfly — coercive voltage, imprint, Ec (
 family: nvm
 intent: [FeCap, ferroelectric capacitor, C-V butterfly, coercive voltage, coercive field, Ec, Vc, imprint, HZO, small-signal C-V]
 recipes: [fecap.cv_butterfly]
-device_types: [fecap]
-modules: [MFCMU]
-routes: []
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#fecap-c-v-butterfly, knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps, knowledge/04-ferroelectric-oxide.md#fecap-p-v-and-pund, knowledge/08-capacitance-cv.md#corrections-and-the-measurement-path]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p549 (4-231) "WDCV"', 'PG p554 (4-236) "WMDCV"']
-debug: [cmu-correction-stale, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault]
-sources: [blueprint v2 3.2 (fecap.cv_butterfly), blueprint v2 4.2 (ferro FeCap), blueprint v2 6.3 (fecap-pund; split from it in WP10.6 so each card has one bring-up stage)]
-version: 1
+sources: [recipes/fecap/cv_butterfly.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -67,7 +62,7 @@ belong to the MFCMU landing.
 | `delay_s` | 0 s | 0..0.1 s | 0..10 s | slow switching | per step |
 | `integration` | medium | medium | short, medium, long | averaging | long for small C |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: fecap.cv_butterfly
@@ -100,8 +95,6 @@ estimate; PUND (WGFMU) gives the switching Ec and Pr. `plot_cv` shows both branc
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | quantity | expected (source) | red flags |
 |---|---|---|
 | `vc` | Ec·t_FE of your film; Ec unknown until measured ([04](../../knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps)) | peaks not separated: paraelectric or dead film |
@@ -121,11 +114,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | fecap_basic | fecap-generic | S20261124T054020Z-403b | `fecap.cv_butterfly`: peaks +1.001 V / -1.001 V, Vc +0.08 %, Ec +0.08 % of the model | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim row: after the corrections through `B1500Service` (`tests/integration/test_recipes_cv_variants.py`). Hardware
-record: `validation/hw/fecap.cv_butterfly.yaml` (reviewed by a human after stage L6, skill `b1500-bringup`; drafts
-only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware record: `validation/hw/fecap.cv_butterfly.yaml` (reviewed by a human after stage L6, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

@@ -2,7 +2,7 @@
 id: wgfmu-rsu-route
 title: WGFMU RSU route wrong or unread (RSU not at rest, 3001, signal missing at the DUT, SMU path through the RSU open)
 maturity: seed
-sources: [blueprint v2 2.6 (cleanup step 3, RSU states), 2.8 (R-ROUTE-01, R-PIN-01, R-WG-01), 11 (ATV-32), v2.1 plan 12 (R-RSU-01, WP21.13), WG5 p24 (1-14) "0.014 % of range", WG p16 (1-4) "SMU mode", WG p19 (1-7) "RSU", WG p20 (1-8) "From SMU", WG p85 (4-15) "WGFMU_connect", WG p152 (4-82) "3001"]
+sources: [WG5 p24 (1-14) "0.014 % of range", WG p16 (1-4) "SMU mode", WG p19 (1-7) "RSU", WG p20 (1-8) "From SMU", WG p85 (4-15) "WGFMU_connect", WG p152 (4-82) "3001"]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -17,7 +17,7 @@ sources: [blueprint v2 2.6 (cleanup step 3, RSU states), 2.8 (R-ROUTE-01, R-PIN-
   range's noise floor, `wgfmu.dc_spot` R above 1 GOhm (the analysis default open threshold), PUND without
   switching current).
 - An SMU measurement through the RSU's SMU input (the DC reference of fast I-V, `mosfet-4t` on an RSU landing) reads
-  the noise floor while the WGFMU path works (ATV-32).
+  the noise floor while the WGFMU path works.
 - An SMU plan blocked by R-RSU-01 ("From SMU input"): the SMU is recorded on an RSU input and asks for more than
   +-25 V or 100 mA (WG p20 (1-8): the RSU would be damaged), or, on hardware, an RSU input is still `null`; a run
   refused `rsu_input_exceeded` by the guard.
@@ -48,7 +48,7 @@ sources: [blueprint v2 2.6 (cleanup step 3, RSU states), 2.8 (R-ROUTE-01, R-PIN-
    current accuracy near full scale, ±(0.1 % of reading + 0.2 % of range) with averaging, WG5 p24 (1-14)); R above
    1 GOhm (analysis default) = open (cable, pad or RSU; on the 1 uA range the noise, up to 0.2 % of range without
    averaging, limits what is resolved). Same landing through the SMU input:
-   `basic.contact_resistor` with the SMU the station records on that RSU: open = From SMU cable (ATV-32).
+   `basic.contact_resistor` with the SMU the station records on that RSU: open = From SMU cable.
 5. On visa, with the human's go: `uv run b1500 doctor --probe --wgfmu-session` (read-only: channel ids, status).
 
 ## Physical checks to ask the human

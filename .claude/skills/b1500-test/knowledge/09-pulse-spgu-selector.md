@@ -2,12 +2,11 @@
 domain: 09-pulse-spgu-selector
 maturity: seed
 sources:
-  - "blueprint v2 0 (decision 9, sources without compliance), 2.7 (kind spgu_pulse), 2.8 (R-PULSE-01..03, R-SPGU-01), 2.9 (pulse summary), 11 (ATV-19, ATV-20)"
   - "B1500 Programming Guide Ed. 15 (PG), PDF pages cited inline"
   - lwp/matlab_B1500/lib/SPGU_pulse.m, test_SPGU.m (ERMOD 1, ERSSP p,2, SIM 0, SPRM, SPPER, SER, SPM, SPT, SPV, SPUPD, SRP, SPST? polling)
-  - src/b1500_test_agent/models/spgu.py, driver/ops/spgu.py (WP9.1), catalog/kinds/spgu_train.py, catalog/blocks.py spgu_burst (WP9.3)
-  - src/b1500_test_agent/catalog/kinds/pulse_read.py, pulse_sources.py, catalog/blocks.py smu_pulse_burst, analysis/nvm.py (WP9.4)
-  - blueprint v2 1.2 (HV-SPGU and 16440A coverage), skill b1500-bringup stages/l7-spgu-selector.md (WP9.6)
+  - src/b1500_test_agent/models/spgu.py, driver/ops/spgu.py, catalog/kinds/spgu_train.py, catalog/blocks.py spgu_burst
+  - src/b1500_test_agent/catalog/kinds/pulse_read.py, pulse_sources.py, catalog/blocks.py smu_pulse_burst, analysis/nvm.py
+  - skill b1500-bringup stages/l7-spgu-selector.md
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -18,19 +17,6 @@ How the kernel puts pulse trains and arbitrary linear waveforms on a pad with th
 the pad depends on the declared load, and what bounds every output. Routing through the 16440A selector is
 [11 switching and routing](11-switching-routing.md); program/erase and read sequences are kind `pulse_read`
 ([Program and read](#program-and-read)).
-
-## Contents
-
-- [HV-SPGU output and the SER load](#hv-spgu-output-and-the-ser-load)
-- [PG pulse trains](#pg-pulse-trains)
-- [ALWG waveforms](#alwg-waveforms)
-- [Running a train](#running-a-train)
-- [Readings during a train](#readings-during-a-train)
-- [Guard and rules](#guard-and-rules)
-- [Program and read](#program-and-read)
-- [Simulator behaviour](#simulator-behaviour)
-- [Module coverage and bring-up L7](#module-coverage-and-bring-up-l7)
-- [Troubleshooting pulses](#troubleshooting-pulses)
 
 ## HV-SPGU output and the SER load
 
@@ -80,7 +66,7 @@ the pad depends on the declared load, and what bounds every output. Routing thro
    `ODSW`, `STGP` (or `ALW`/`ALS` blocks), each channel checked by the guard first; `SPUPD` (the base level appears),
    `ERRX?` drain, `SRP`.
 4. `SPST?` polls (every 0.1-1 s, abort checks between) until 0 at the end of the count or duration
-   (PG p142 (2-54) "SPST?"). ATV-19 fallback: still 1 after the planned time plus 2 s (or 5 %) -> `SPP`, verified
+   (PG p142 (2-54) "SPST?"). Fallback: still 1 after the planned time plus 2 s (or 5 %) -> `SPP`, verified
    by `SPST?` 0, counted in `kind_result.spp_fallbacks`; a fault latches if it will not stop.
 5. `ERRX?` drain; phase `rest` (selector back to open, read back); the cleanup (`SPP` if active, `DZ`, routes to
    rest, `CL`, verify `SPST?` 0 and every selector port) runs whatever happened.
@@ -108,12 +94,12 @@ the pad depends on the declared load, and what bounds every output. Routing thro
 
 ## Program and read
 
-Kind `pulse_read` (WP9.4; card `nvm/fefet-pulse-write-read`, recipes `fefet.pulse_write_read`,
+Kind `pulse_read` (card `nvm/fefet-pulse-write-read`, recipes `fefet.pulse_write_read`,
 `spgu.program_smu_read`): route -> pulse source -> route back -> read, per operation and cycle; no step language,
 the recipe picks everything by parameters.
 
 - **Roles.** One pulse role: `pgu` (HV-SPGU source), `pulse_v` (SMU pulse source; HR/MP/HPSMU widths 500 us to 2 s,
-  PG p486 (4-168) "PT") or `wgfmu` (the WGFMU source arrives in WP10.6: such a plan is refused at plan time). Read
+  PG p486 (4-168) "PT") or `wgfmu` (WGFMU source). Read
   roles are SMU roles (`sweep_v`, `bias_v`, `ground`, `measure_only`). The SMU that reads the pulsed gate is a second
   role on the same pad: `gate_read` with `terminal: gate`; pin map `fefet-sel` puts `gate` on `SEL1.OUT1`, so the
   PGU input carries the pulses and the SMU input the read (Force only through the selector: no Kelvin read there).
@@ -135,7 +121,7 @@ the recipe picks everything by parameters.
   (the operation the read follows: `program` or `erase`; `read` for the reference read).
 - **Long plans** (many cycles, long pulses) run asynchronously with a checkpoint per read and per 10 s of pulse
   output; `safe_shutdown` cancels at the next checkpoint (selector back to rest, verified).
-- **Schedules** (WP9.5, parameter `schedule`): `cycles` (above; endurance reads only at log-spaced or listed
+- **Schedules** (parameter `schedule`): `cycles` (above; endurance reads only at log-spaced or listed
   checkpoints, the cycles between run as three-level SPGU bursts, phase `cycling`: the first operation's pulse, the
   other half a `cycle_period` later, at most 1,000,000 periods per burst), `grid` (reset, then one pulse per
   amplitude x width point; ISPP: amplitudes cumulatively) and `retention` (each state written once, reads at log
@@ -147,46 +133,10 @@ the recipe picks everything by parameters.
 
 ## Simulator behaviour
 
-- The level at the pad follows the SER divider exactly; a run drives the circuit in virtual time (FeFET switching
-  kinetics), `SPST?` reads 1 until the count/duration ends; pulses are 50 %-width rectangles (edges only in the
-  checks and in the charge-pumping energy window). Faults `spgu_no_stop` (ignores stops until an `SPP`) and
-  `spgu_load_mismatch` (a different load than declared).
+- The level at the pad follows the SER divider exactly; `SPST?` reads 1 until the count or duration ends; pulses are
+  50 %-width rectangles (edges only in the checks and in the charge-pumping energy window). Faults `spgu_no_stop`
+  (ignores stops until an `SPP`) and `spgu_load_mismatch` (a different load than declared).
 - An SMU reading while a train runs is the time average over one period plus the charge-pumping current of a MOSFET
   with interface traps (scenario `nmos_cv`); `MM 10` sampling still sees the static levels.
-- On the simulator a selector input recorded `null` in the station profile takes the scenario's cabling (rehearsal);
-  on hardware it blocks until a human records it at L7.
-
-## Module coverage and bring-up L7
-
-- Recipes (blueprint v2 3.3, all `sim_validated`): `system.selector_check` (card `selector-check`),
-  `spgu.pulse_train` and `spgu.alwg_sequence` (`spgu-pulse-train`), `mosfet.charge_pumping` (`charge-pumping`),
-  `fefet.pulse_write_read` and `spgu.program_smu_read` (`fefet-pulse-write-read`), `fefet.switching_kinetics`
-  (`fefet-switching-kinetics`), `fefet.endurance` and `fefet.retention` (`fefet-endurance-retention`, stage L9).
-- What the kernel sends: PG/ALWG setup (`SIM`, `SPRM` count or duration, `SPPER`, `SER`, `SPM`, `SPT`, `SPV`,
-  `ODSW`, `STGP`, `ALW`/`ALS`), `SPUPD`, `SRP`, `SPP`, `SPST?`, `CORRSER?` mode 0, and for the selector `ERMOD 1`,
-  `ERSSP`, `ERSSP?`. Never sent: free run (`SPRM 0`), the setup queries (`SPV?` etc.: the driver writes every
-  setting itself), the SPGU as a sampling source (`MSP`), raw digital I/O (`ERM`, `ERC`, `ERS?`), each out of
-  scope by blueprint v2 1.2. An SPGU DC output is not built: DC bias comes from an SMU.
-- Bring-up L7 (skill `b1500-bringup`, stage file `l7-spgu-selector.md`): the selector check with the human at the
-  relays, the human records the input wiring, pulses into a 1 MOhm load read on a scope (set level at SER 1 MOhm,
-  twice the level at SER 50 Ohm: ATV-20; `spp_fallbacks` 0: ATV-19), then the FeFET: the pulse memory window
-  compared with the DC dual-sweep window of the same device (the same sign expected; the size differs with the
-  stimulus, so the stage's tolerance is a provisional criterion without a basis that the owner confirms before
-  signing), the switching kinetics, charge pumping.
-- Hardware facts L7 records (`TODO(verify)[L7.A4]`): `SPST?` falls to 0 by itself at the end of a count (a stop
-  condition of PG p142 (2-54); ATV-19), the `ALW`/`ALS` binary block over VISA, edges and overshoot at the shortest
-  widths, and whether the kernel's 10 ms selector settle suffices. `DZ`/`AB` are not among the stop conditions of
-  PG p142 (2-54); the L9 cancel drill shows it on hardware (`TODO(verify)[L9.A8]`). Hardware records replace the
-  simulator's assumptions only through a reviewed record.
-
-## Troubleshooting pulses
-
-| symptom | likely cause | first safe check |
-|---|---|---|
-| plan blocked R-SPGU-01 "high_z but SER" | `load_ohm` 50 Ohm on a gate | declare 1 MOhm (`load_ohm`), never raise the DUT limit |
-| pulses had no effect on the device | selector not on PGU, wrong port, amplitude/width too small | runbook `spgu-pulse-no-effect` |
-| level at the pad differs from the set level | load is not the declared `SER` | runbook `spgu-load-mismatch` |
-| `spp_fallbacks` > 0, or SPST? stuck | ATV-19: status not falling at the end | runbook `spgu-selector-state`; `safe_shutdown` |
-| plan blocked "is pgu, not its rest state" | a run left the selector on PGU | `safe_shutdown`; runbook `spgu-selector-state` |
-| reads after program and erase identical | pulses below the coercive voltage, or the read on the wrong path | audit `routes` (pgu before, smu after each operation); runbook `spgu-pulse-no-effect` |
-| plan refused "WGFMU source arrives in WP10.6" | a `wgfmu` pulse role or `read_kind: wgfmu` | use the HV-SPGU (`pgu`) or an SMU pulse (`pulse_v`) |
+- A selector input recorded `null` in the station profile takes the scenario's cabling (rehearsal); on hardware it
+  blocks until a human records it at L7.

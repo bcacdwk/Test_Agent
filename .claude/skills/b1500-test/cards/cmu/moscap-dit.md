@@ -5,17 +5,12 @@ family: cmu
 intent: [QSCV, quasi-static C-V, low-frequency C-V, leakage compensation, Dit, interface traps, high-low, conductance method, Dit profile, multi-frequency C-V, Gp/w, SCUU same landing]
 recipes: [moscap.qscv, moscap.cv_multi_freq]
 analysis: [cv_cox, dit_high_low, dit_conductance, plot_cv]
-device_types: [moscap]
-modules: [MPSMU, HRSMU, MFCMU, GNDU]
-routes: [scuu:smu, scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#quasi-static-c-v, knowledge/08-capacitance-cv.md#dit-over-the-band-gap, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v, knowledge/02b-smu-modes.md#quasi-static-c-v-mm-13]
 manual: ['PG p115 (2-27) "Quasi-static CV"', 'PG p497 (4-179) "QSV"', 'PG p496 (4-178) "QST"', 'PG p493 (4-175) "QSL"', 'PG p499 (4-181) "QSZ"', 'PG p520 (4-202) "SSP"']
-debug: [noisy-data, compliance-hit, cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, errx-codes, cleanup-failed-fault]
-sources: [blueprint v2 2.7 (kind smu_qscv), blueprint v2 2.10 (dit_high_low, dit_conductance), blueprint v2 3.2 (moscap.qscv, moscap.cv_multi_freq), blueprint v2 4.2 (moscap Dit)]
-version: 1
+sources: [recipes/moscap/qscv.yaml, recipes/moscap/cv_multi_freq.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -81,7 +76,7 @@ Without an SCUU: QSCV on an SMU landing (gate SMU, bulk GNDU), HF C-V on its own
 | `delay_s` (`moscap.cv_multi_freq`) | 0 s | 0..0.1 s | 0..10 s | settle per step | WTDCV delay |
 | `integration` (`moscap.cv_multi_freq`) | medium | medium | short, medium, long | MFCMU averaging | long for small G |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: moscap.qscv
@@ -115,8 +110,6 @@ in `fit` (`e<k>`, `dit<k>`, window `psi_min`..`psi_max`; options `cox_f`, `psi_m
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | quantity | expected (source) | red flags |
 |---|---|---|
 | QSCV `cox` | close to the HF Cox of the same landing (tolerance `TODO(verify)[L6.A6]`) | low: series R, leak not compensated |
@@ -138,14 +131,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | moscap_dit | moscap-generic | S20261124T101200Z-c4d7 | `moscap.qscv`: Cox -0.03 % of the model | - |
-| sim | 2026-11-24 | moscap_dit | moscap-generic | S20261124T101201Z-af29 | offset cancelled; with HF run S20261124T101201Z-b52e `dit_high_low`: Dit(midgap) +2.5 %, profile -4..+8 % | - |
-| sim | 2026-11-24 | moscap_dit | moscap-generic | S20261124T101201Z-7ace | `moscap.cv_multi_freq`: `dit_conductance` 11 biases, -9..-4 % | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim rows: the example request (offset measured, then cancelled; corrections before the C-V runs) through
-`B1500Service` (temporary dirs, not kept; `tests/integration/test_recipes_qscv.py` repeats them). Hardware records:
-`validation/hw/moscap.qscv.yaml`, `validation/hw/moscap.cv_multi_freq.yaml` (reviewed by a human after stage L6, skill
-`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware records: `validation/hw/moscap.qscv.yaml`, `validation/hw/moscap.cv_multi_freq.yaml` (reviewed by a human
+after stage L6, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

@@ -2,27 +2,26 @@
 domain: 06b-analysis-time-pulse
 maturity: seed
 sources:
-  - src/b1500_test_agent/analysis/reliability.py (sampling_summary, time_to_breakdown, weibull_fit; WP7.4)
-  - src/b1500_test_agent/analysis/pulse.py (pulsed_vs_dc, pulse_plateau; WP7.3; vth_search_value, breakdown_voltage; WP7.5)
-  - src/b1500_test_agent/analysis/nvm.py (memory_window_pulse; WP9.4; switching_kinetics_fit, endurance_summary, retention_fit; WP9.5)
-  - src/b1500_test_agent/analysis/nls.py (NLS fit core; WP9.5)
-  - src/b1500_test_agent/analysis/pund.py (pund_polarization, plot_pund; WP10.6)
+  - src/b1500_test_agent/analysis/reliability.py (sampling_summary, time_to_breakdown, weibull_fit)
+  - src/b1500_test_agent/analysis/pulse.py (pulsed_vs_dc, pulse_plateau, vth_search_value, breakdown_voltage)
+  - src/b1500_test_agent/analysis/nvm.py (memory_window_pulse, switching_kinetics_fit, endurance_summary, retention_fit)
+  - src/b1500_test_agent/analysis/nls.py (NLS fit core)
+  - src/b1500_test_agent/analysis/pund.py (pund_polarization, plot_pund)
   - src/b1500_test_agent/analysis/registry.py (two-run methods, options.reference_run)
-  - docs/design/blueprint.md sections 2.9 (analyze_run reference_run) and 2.10 (pulse.py)
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
 # Analysis of time series, pulsed and search runs (knowledge domain 6b)
 
-Split from [06](06-analysis-extraction.md) when it reached 300 lines (WP7.3); trust classes, the quality gate and the
-reporting rules there apply here too. Definitions here are identical to the docstrings of
-`src/b1500_test_agent/analysis/reliability.py`, `pulse.py` and `nvm.py`; the code wins on any difference and a change
-to either must change both. PUND: `pund.py` (section [PUND](#pund)).
+Trust classes, the quality gate and the reporting rules of [06](06-analysis-extraction.md) apply here too.
+Definitions here are identical to the docstrings of `src/b1500_test_agent/analysis/reliability.py`, `pulse.py` and
+`nvm.py`; the code wins on any difference and a change to either must change both. PUND: `pund.py` (section
+[PUND](#pund)).
 
 ## Sampling summary and relaxation fit
 
-Implemented (`sampling_summary`, WP7.4; kind `smu_sampling`). Over the trusted points of one column `y` (default the
+Implemented (`sampling_summary`; kind `smu_sampling`). Over the trusted points of one column `y` (default the
 only measured current) against `t_s` (seconds since the bias step), inside `t_min`..`t_max`:
 
 - `initial`, `final` = medians of the first and last `edge` (10) points; `mean`, `std`; `drift` = (final - initial)
@@ -33,7 +32,7 @@ only measured current) against `t_s` (seconds since the bias step), inside `t_mi
 
 ## Time to breakdown and Weibull
 
-Implemented (`time_to_breakdown`, WP7.4; recipe `reliability.tddb_cvs`) and the library helper `weibull_fit`.
+Implemented (`time_to_breakdown`; recipe `reliability.tddb_cvs`) and the library helper `weibull_fit`.
 
 - t_bd = `t_s` of the first sample of `y` in compliance (`C`), or reaching `i_bd_a`, or starting a current jump:
   |I| at least `jump_factor` (10) x the median of the previous `window` (5) trusted samples, more than 10 noise
@@ -49,7 +48,7 @@ Implemented (`time_to_breakdown`, WP7.4; recipe `reliability.tddb_cvs`) and the 
 
 ## Pulsed versus DC
 
-Implemented (`pulsed_vs_dc`, WP7.3; kinds `smu_pulsed`, `wgfmu_waveform` since WP10.4): a two-run method.
+Implemented (`pulsed_vs_dc`; kinds `smu_pulsed`, `wgfmu_waveform`): a two-run method.
 `analyze_run(run_id=<pulsed run>, method="pulsed_vs_dc", options={"reference_run": "<DC run id>"})`; the reference is
 a finished DC run of the same roles and bias (`mosfet.idvg` for `mosfet.idvg_pulsed`, `wgfmu.pulsed_iv` and
 `wgfmu.fast_iv`, `mosfet.idvd` for `mosfet.idvd_pulsed`). Every two-run method refuses a reference from another
@@ -69,7 +68,7 @@ recorded DUT geometry, and warns on another DUT profile, an edited one, another 
 
 ## Pulse plateau
 
-Implemented (`pulse_plateau`, WP7.3; SMU pulsed runs; WGFMU waveforms since WP10.4).
+Implemented (`pulse_plateau`; SMU pulsed runs; WGFMU waveforms).
 
 - Time-resolved runs (`t_s`): pulses are the runs of one `cycle` (and one `event` label within it; WGFMU pulse
   trains: the pattern repeat, WGFMU pulsed sweeps: one averaged point per pulse), else of one `event` label, else
@@ -82,7 +81,7 @@ Implemented (`pulse_plateau`, WP7.3; SMU pulsed runs; WGFMU waveforms since WP10
 
 ## Threshold voltage by search
 
-Implemented (`vth_search_value`, WP7.5; recipe `mosfet.vth_search`, kind `smu_search`, MM 15 binary search).
+Implemented (`vth_search_value`; recipe `mosfet.vth_search`, kind `smu_search`, MM 15 binary search).
 
 - The instrument bisects the gate until the drain current is within `limit_rel` (1 %) of I_crit x W/L and returns the
   gate voltage there (`gate_V`, status `N`) and the drain current it read: Vth = that voltage (`fit`:
@@ -94,7 +93,7 @@ Implemented (`vth_search_value`, WP7.5; recipe `mosfet.vth_search`, kind `smu_se
 
 ## Breakdown voltage
 
-Implemented (`breakdown_voltage`, WP7.5; recipes `basic.breakdown_search`, `dielectric.bdv`), read by the search kind:
+Implemented (`breakdown_voltage`; recipes `basic.breakdown_search`, `dielectric.bdv`), read by the search kind:
 
 - Linear search (MM 14 ramp): BDV = the source voltage of the first step whose current reached the criterion
   (status `N`), within one step (`window` previous step .. BDV, `fit.step_v`); `S` with the monitor in compliance is
@@ -108,7 +107,7 @@ Implemented (`breakdown_voltage`, WP7.5; recipes `basic.breakdown_search`, `diel
 
 ## Program read memory window
 
-Implemented (`memory_window_pulse`, WP9.4; kind `pulse_read`: `fefet.pulse_write_read`, `spgu.program_smu_read`).
+Implemented (`memory_window_pulse`; kind `pulse_read`: `fefet.pulse_write_read`, `spgu.program_smu_read`).
 
 - Reads: one group of rows per `cycle` and `phase`; `read` (cycle 0) is the reference read before any pulse,
   `program` / `erase` rows are the read after that operation in that cycle (programmed / erased state).
@@ -126,7 +125,7 @@ Implemented (`memory_window_pulse`, WP9.4; kind `pulse_read`: `fefet.pulse_write
 
 ## Switching kinetics
 
-Implemented (`switching_kinetics_fit`, WP9.5; `fefet.switching_kinetics`, kind `pulse_read` schedule `grid`).
+Implemented (`switching_kinetics_fit`; `fefet.switching_kinetics`, kind `pulse_read` schedule `grid`).
 
 - Grid from the run's plan program (per point `cycle`, amplitude `level`, `width`, `row`; `grid_mode`); a point's
   value is the Vth (as above) of the read after its grid pulse; the reads after the resets give `vth_reset` (mean,
@@ -145,7 +144,7 @@ Implemented (`switching_kinetics_fit`, WP9.5; `fefet.switching_kinetics`, kind `
 
 ## Endurance
 
-Implemented (`endurance_summary`, WP9.5; `fefet.endurance`, schedule `cycles` with checkpoint reads; library helper
+Implemented (`endurance_summary`; `fefet.endurance`, schedule `cycles` with checkpoint reads; library helper
 `endurance_curve` returns MW per checkpoint).
 
 - Per checkpoint N (the `cycle` of its reads = cumulative program/erase cycles): MW(N) = Vth(erase read) -
@@ -157,7 +156,7 @@ Implemented (`endurance_summary`, WP9.5; `fefet.endurance`, schedule `cycles` wi
 
 ## Retention
 
-Implemented (`retention_fit`, WP9.5; `fefet.retention`, schedule `retention`).
+Implemented (`retention_fit`; `fefet.retention`, schedule `retention`).
 
 - Per state the reads at `t_s` > 0 (time after the write; option `t_min`): Vth = a + b log10(t / 1 s) by least
   squares: `retention_slope_program`, `retention_slope_erase` (V/dec; `fit`: `vth_1s`, `r2`, `vth_target`).
@@ -168,7 +167,7 @@ Implemented (`retention_fit`, WP9.5; `fefet.retention`, schedule `retention`).
 
 ## PUND
 
-Implemented (`pund_polarization`, `plot_pund`, WP10.6; `fecap.pund`, `fecap.endurance_pund`; physics in
+Implemented (`pund_polarization`, `plot_pund`; `fecap.pund`, `fecap.endurance_pund`; physics in
 [04](04-ferroelectric-oxide.md#fecap-p-v-and-pund)).
 
 - Data: per read (a `cycle` group) the rows of events `P`, `U`, `N`, `D`: `t_s`, forcing voltage `v` (default the

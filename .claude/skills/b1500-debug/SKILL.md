@@ -86,16 +86,12 @@ change the picture. Say what you saw, what you ruled out and what the human shou
 
 1. `annotate_run(run_id, text, tags=["debug", "<runbook id>"])` on each run involved: symptom, checks, result.
 2. Draft `.agents/skills/b1500-debug/cases/<YYYY-MM-DD>-<slug>.md` from [the case template](cases/_TEMPLATE.md):
-   `status: draft`, `reviewed_by: null`, `origin: observed`, `reproduction: null`; what only the human knows becomes
-   a numbered open question. Write only there (`.claude/skills/` is a generated copy). Tell the human it waits.
+   `status: draft`, `reviewed_by: null`; what only the human knows becomes a numbered open question. Write only
+   there (`.claude/skills/` is a generated copy). Tell the human it waits.
 3. Review is the human's (never set `status: reviewed` or edit a reviewed case): they answer the open questions in
    the sections, set `status: reviewed` with their name, run `uv run b1500 dev lint-skills`, then commit.
 
 ## 8. Iteration policy
 
-- An observed case seen twice becomes a runbook entry; a validated parameter fix becomes a card recommendation.
-  The human reviews both; any change to skill, card or rule text must pass the M3 acceptance suite again.
-- Illustrative examples (`origin: illustrative`, from the owner's planning deck: never lab evidence; SIMULATED
-  reproductions, `uv run b1500 dev cases list`): [current too high](cases/example-current-orders-too-high.md),
-  [noisy data](cases/example-noisy-data.md), [IGZO Vth drift](cases/example-igzo-vth-drift.md),
-  [C-V not S-shaped](cases/example-cv-shape-abnormal.md).
+- A case seen twice becomes a runbook entry; a validated parameter fix becomes a card recommendation. The human
+  reviews both; any change to skill, card or rule text must pass the acceptance suite again.

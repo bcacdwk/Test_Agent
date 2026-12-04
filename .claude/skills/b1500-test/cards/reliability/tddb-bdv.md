@@ -4,17 +4,12 @@ title: Dielectric and junction breakdown — TDDB constant-voltage stress, break
 family: reliability
 intent: [TDDB, time to breakdown, t_bd, dielectric breakdown, gate oxide reliability, Weibull, constant voltage stress, BDV, breakdown voltage, V-ramp, junction breakdown, avalanche]
 recipes: [reliability.tddb_cvs, dielectric.bdv, basic.breakdown_search]
-device_types: [dielectric, moscap, nmos, pmos, diode]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#tddb-constant-voltage-stress, knowledge/05-reliability-defects.md#breakdown-voltage-ramps, knowledge/06b-analysis-time-pulse.md#time-to-breakdown-and-weibull, knowledge/06b-analysis-time-pulse.md#breakdown-voltage, knowledge/02b-smu-modes.md#sampling-measurement-mm-10, knowledge/02b-smu-modes.md#search-measurements-mm-9-14-15]
 manual: [PG p472-473 (4-154) "MSC", PG p474-475 (4-156) "MT", PG p106-107 (2-18) "Quasi-Pulsed Spot", PG p365 (4-47) "BDV", PG p364 (4-46) "BDM", PG p53 (1-33) "quasi-pulsed", PG p110-111 (2-22) "Linear Search", PG p459-460 (4-141) "LSV"]
-debug: [compliance-hit, current-too-high, smu-sampling-skips, errx-codes, cleanup-failed-fault, async-run-interrupted]
-sources: [blueprint v2 3.1 and 4.2, AN-REL p5, "JEDEC JESD92 and JESD35, McPherson and Mogul J. Appl. Phys. 84 1513 (1998): not in the repository, not checked (TODO(cite))", PG examples Tables 3-10 and 3-11]
-version: 2
+sources: [AN-REL p5, "JEDEC JESD92 and JESD35, McPherson and Mogul J. Appl. Phys. 84 1513 (1998): not in the repository, not checked (TODO(cite))", PG examples Tables 3-10 and 3-11]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -76,7 +71,7 @@ Not for: non-destructive leakage ([gate-leakage](../smu/gate-leakage.md)), trans
 | `integration` (reliability.tddb_cvs) | `medium` | `short`, `medium` | `short`, `medium`, `long` | ADC preset | |
 | `integration` (dielectric.bdv, basic.breakdown_search) | `short` | - | `short`, `medium`, `long` | ADC preset | short keeps the ramp fast |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: reliability.tddb_cvs
@@ -117,8 +112,6 @@ BDV on the same film: `{recipe_id: dielectric.bdv, params: {method: linear, v_st
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | gate dielectric (TDDB) | slow leakage rise, then a hard step (physics); E_bd of your films unknown, SiO2 literature `TODO(cite)` ([05](../../knowledge/05-reliability-defects.md#breakdown-voltage-ramps)) | breakdown at the first point (site broken) |
@@ -138,14 +131,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-19 | dielectric_tddb | dielectric-generic | S20261119T103619Z-174e | destructive + long_run; t_bd 120.08 s vs model 119.43 s (one 1 s interval); abort in block 5 of 25 | - |
-| sim | 2026-11-22 | dielectric_tddb | dielectric-generic | S20261122T095613Z-c529 | `dielectric.bdv` linear: BDV 6.00 V vs model 6.00 V (+-2 %); quasi-pulsed reads `S` | - |
-| sim | 2026-11-22 | dielectric_thick | dielectric-thick | S20261122T095614Z-bc98 | `dielectric.bdv` quasi-pulsed (MM 9): BDV 24.0 V vs model 24.0 V (+-2 %), status C | - |
-| sim | 2026-11-22 | diode_basic | diode-generic | S20261122T095613Z-7dff | `basic.breakdown_search`: -12.0 V at 1 uA vs model -11.99995 V (one 0.1 V step) | - |
-| hw | pending (bring-up stage L9) | - | - | - | - | - |
-
-Sim rows: plans via `B1500Service` (temporary config and data; folders not kept). Hardware records (human-reviewed after
-L9, `b1500-bringup`; only from `H...` runs): `validation/hw/reliability.tddb_cvs.yaml`, `validation/hw/dielectric.bdv.yaml`,
+Hardware records (human-reviewed after L9, `b1500-bringup`; only from `H...` runs):
+`validation/hw/reliability.tddb_cvs.yaml`, `validation/hw/dielectric.bdv.yaml`,
 `validation/hw/basic.breakdown_search.yaml`.

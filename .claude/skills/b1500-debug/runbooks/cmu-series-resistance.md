@@ -2,7 +2,7 @@
 id: cmu-series-resistance
 title: Series resistance in MFCMU data (Cp falls with frequency in accumulation, large D at Cmax)
 maturity: seed
-sources: [PG p347 (4-29) IMP parameter pairs, UG p74 (2-34) MFCMU measurement parameters, EX p320 (4-26) error correction, "Nicollian & Brews (1982): equation number not checked, TODO(cite)", src/b1500_test_agent/analysis/cv.py (impedance_convert, rs_ohm; WP8.3)]
+sources: [PG p347 (4-29) IMP parameter pairs, UG p74 (2-34) MFCMU measurement parameters, EX p320 (4-26) error correction, "Nicollian & Brews (1982): equation number not checked, TODO(cite)", src/b1500_test_agent/analysis/cv.py (impedance_convert, rs_ohm)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 

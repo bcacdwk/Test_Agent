@@ -6,88 +6,91 @@ status (`draft`, `sim_validated`, `hw_validated`; on hardware a recipe needs `fi
 until `hw_validated`). Stage = bring-up stage (skill `b1500-bringup`). No card fits: ask the human; never
 emulate a measurement with another family's recipe.
 
+No card has checked typical values for your devices: compare a result with the human's expectation or with
+earlier runs of the same device; only physics bounds and sign rules are fixed.
+
 Families: [smu](#smu) · [cmu](#cmu) · [spgu](#spgu) · [wgfmu](#wgfmu) · [nvm](#nvm) · [reliability](#reliability) · [system](#system)
 
 ## smu
 
 SMU I-V with HRSMU/MPSMU and the GNDU: contact and resistance, diode, MOSFET DC, leakage, spot/Kelvin, pulsed, sampling, search.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| smu | compact model, SPICE, HSPICE, ngspice, model card, netlist, EKV, level 1, model fit, simulation comparison | [compact-model-spice](smu/compact-model-spice.md) | analysis only: `compact_model_fit`, `model_compare`, `export_spice_netlist` | sim_validated | HRSMU, MPSMU, GNDU | L4 |
-| smu | contact check, landing, resistance, open/short, 2-wire R | [contact-resistor-check](smu/contact-resistor-check.md) | `basic.contact_resistor` | sim_validated | HRSMU, MPSMU, GNDU | L2 |
-| smu | diode, Is, ideality, Rs, reverse leakage, forward I-V, forward voltage, Vf, current forcing | [diode-iv](smu/diode-iv.md) | `basic.diode_iv`, `basic.iv_force_i` | sim_validated | HRSMU, GNDU | L3 |
-| smu | gate leakage, Ig, oxide, Ig-Vg | [gate-leakage](smu/gate-leakage.md) | `mosfet.gate_leakage` | sim_validated | HRSMU, MPSMU, GNDU | L4 |
-| smu | output curves, Id-Vd, Ron, gds, saturation | [mosfet-idvd](smu/mosfet-idvd.md) | `mosfet.idvd` | sim_validated | HRSMU, MPSMU, GNDU | L4 |
-| smu | Vth, gm, SS, Ion/Ioff, Id-Vg, transfer curve, DIBL, body effect, Vth vs Vd, saturation Vth | [mosfet-idvg](smu/mosfet-idvg.md) | `mosfet.idvg`, `mosfet.idvg_family`, `mosfet.idvg_sync`, `mosfet.body_effect` | sim_validated | HRSMU, MPSMU, GNDU | L4 |
-| smu | pulsed, pulse, pulsed IV, pulsed Id-Vg, pulsed Id-Vd, self-heating, isothermal, pulsed vs DC, trapping | [smu-pulsed-iv](smu/smu-pulsed-iv.md) | `mosfet.idvg_pulsed`, `mosfet.idvd_pulsed`, `basic.pulsed_spot`, `generic.smu_multi_pulsed` | sim_validated | HRSMU, MPSMU, HPSMU, GNDU | L5 |
-| smu | sampling, I(t), Id(t), transient, time dependence, bias-stress drift, IGZO, relaxation, tau | [smu-sampling](smu/smu-sampling.md) | `mosfet.id_t_sampling`, `generic.smu_sampling` | sim_validated | HRSMU, MPSMU, GNDU | L5 |
-| smu | Vth search, threshold voltage search, binary search, constant-current Vth, fast Vth, Vth mapping, search | [smu-search](smu/smu-search.md) | `mosfet.vth_search` | sim_validated | HRSMU, MPSMU, HPSMU, GNDU | L5 |
-| smu | spot measurement, single bias point, bias list, current forcing, Kelvin, 4-wire, low resistance, milliohm, multi-channel sweep, MM 16, several sweep terminals, WNX | [smu-spot-kelvin](smu/smu-spot-kelvin.md) | `generic.smu_spot`, `resistor.kelvin_4w`, `generic.smu_multi_sweep` | sim_validated | HRSMU, MPSMU, GNDU | L2 |
-| smu | Generic SMU staircase sweep (ad-hoc; one swept, one optional biased, one ground terminal) | no card by design: ask the human first | `generic.smu_staircase` | sim_validated | - | - |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| smu | compact model, SPICE, HSPICE, ngspice, model card, netlist, EKV, level 1, model fit, simulation comparison | [compact-model-spice](smu/compact-model-spice.md) | analysis only: `compact_model_fit`, `model_compare`, `export_spice_netlist` | sim_validated | L4 |
+| smu | contact check, landing, resistance, open/short, 2-wire R | [contact-resistor-check](smu/contact-resistor-check.md) | `basic.contact_resistor` | sim_validated | L2 |
+| smu | diode, Is, ideality, Rs, reverse leakage, forward I-V, forward voltage, Vf, current forcing | [diode-iv](smu/diode-iv.md) | `basic.diode_iv`, `basic.iv_force_i` | sim_validated | L3 |
+| smu | gate leakage, Ig, oxide, Ig-Vg | [gate-leakage](smu/gate-leakage.md) | `mosfet.gate_leakage` | sim_validated | L4 |
+| smu | output curves, Id-Vd, Ron, gds, saturation | [mosfet-idvd](smu/mosfet-idvd.md) | `mosfet.idvd` | sim_validated | L4 |
+| smu | Vth, gm, SS, Ion/Ioff, Id-Vg, transfer curve, DIBL, body effect, Vth vs Vd, saturation Vth | [mosfet-idvg](smu/mosfet-idvg.md) | `mosfet.idvg`, `mosfet.idvg_family`, `mosfet.idvg_sync`, `mosfet.body_effect` | sim_validated | L4 |
+| smu | pulsed, pulse, pulsed IV, pulsed Id-Vg, pulsed Id-Vd, self-heating, isothermal, pulsed vs DC, trapping | [smu-pulsed-iv](smu/smu-pulsed-iv.md) | `mosfet.idvg_pulsed`, `mosfet.idvd_pulsed`, `basic.pulsed_spot`, `generic.smu_multi_pulsed` | sim_validated | L5 |
+| smu | sampling, I(t), Id(t), transient, time dependence, bias-stress drift, IGZO, relaxation, tau | [smu-sampling](smu/smu-sampling.md) | `mosfet.id_t_sampling`, `generic.smu_sampling` | sim_validated | L5 |
+| smu | Vth search, threshold voltage search, binary search, constant-current Vth, fast Vth, Vth mapping, search | [smu-search](smu/smu-search.md) | `mosfet.vth_search` | sim_validated | L5 |
+| smu | spot measurement, single bias point, bias list, current forcing, Kelvin, 4-wire, low resistance, milliohm, multi-channel sweep, MM 16, several sweep terminals, WNX | [smu-spot-kelvin](smu/smu-spot-kelvin.md) | `generic.smu_spot`, `resistor.kelvin_4w`, `generic.smu_multi_sweep` | sim_validated | L2 |
+| smu | Generic SMU staircase sweep (ad-hoc; one swept, one optional biased, one ground terminal) | no card by design: ask the human first | `generic.smu_staircase` | sim_validated | - |
 
 ## cmu
 
 MFCMU (SCUU when declared): corrections, C-V, C-f, C-t, Dit, split C-V.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| cmu | phase compensation, open correction, short correction, load correction, CMU correction, R-CORR-01, ADJ, CORR? | [cmu-correction](cmu/cmu-correction.md) | `cmu.phase_compensation`, `cmu.correction_open`, `cmu.correction_short`, `cmu.correction_load` | sim_validated | MFCMU | L6 |
-| cmu | spot C, capacitance, known capacitor, 100 pF standard, Cp, Cs, impedance, Z-theta, D factor, correction check | [cmu-spot](cmu/cmu-spot.md) | `cmu.spot` | sim_validated | MFCMU | L6 |
-| cmu | C-f, frequency dispersion, conductance Gp/w, Dit, interface traps, trap time constant, C-t, transient, deep depletion, recovery, generation, inversion layer formation | [moscap-cf-ct](cmu/moscap-cf-ct.md) | `moscap.cf`, `moscap.ct` | sim_validated | MFCMU | L6 |
-| cmu | C-V, MOS capacitor, Cox, EOT, flatband Vfb, doping Nsub, hysteresis, SCUU same landing, AC level, small signal, pulsed C-V, deep depletion | [moscap-cv](cmu/moscap-cv.md) | `moscap.cv`, `moscap.cv_ac_level`, `moscap.pulsed_cv` | sim_validated | MFCMU | L6 |
-| cmu | QSCV, quasi-static C-V, low-frequency C-V, leakage compensation, Dit, interface traps, high-low, conductance method, Dit profile, multi-frequency C-V, Gp/w, SCUU same landing | [moscap-dit](cmu/moscap-dit.md) | `moscap.qscv`, `moscap.cv_multi_freq` | sim_validated | MPSMU, HRSMU, MFCMU, GNDU | L6 |
-| cmu | split C-V, split CV, Cgc, Cgd, gate capacitance, gate-channel, gate-drain, Miller, Cox\*W\*L, EOT, inversion charge | [mosfet-split-cv](cmu/mosfet-split-cv.md) | `mosfet.cgc_cv`, `mosfet.cgd_cv` | sim_validated | MFCMU, MPSMU, HRSMU, GNDU | L6 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| cmu | phase compensation, open correction, short correction, load correction, CMU correction, R-CORR-01, ADJ, CORR? | [cmu-correction](cmu/cmu-correction.md) | `cmu.phase_compensation`, `cmu.correction_open`, `cmu.correction_short`, `cmu.correction_load` | sim_validated | L6 |
+| cmu | spot C, capacitance, known capacitor, 100 pF standard, Cp, Cs, impedance, Z-theta, D factor, correction check | [cmu-spot](cmu/cmu-spot.md) | `cmu.spot` | sim_validated | L6 |
+| cmu | C-f, frequency dispersion, conductance Gp/w, Dit, interface traps, trap time constant, C-t, transient, deep depletion, recovery, generation, inversion layer formation | [moscap-cf-ct](cmu/moscap-cf-ct.md) | `moscap.cf`, `moscap.ct` | sim_validated | L6 |
+| cmu | C-V, MOS capacitor, Cox, EOT, flatband Vfb, doping Nsub, hysteresis, SCUU same landing, AC level, small signal, pulsed C-V, deep depletion | [moscap-cv](cmu/moscap-cv.md) | `moscap.cv`, `moscap.cv_ac_level`, `moscap.pulsed_cv` | sim_validated | L6 |
+| cmu | QSCV, quasi-static C-V, low-frequency C-V, leakage compensation, Dit, interface traps, high-low, conductance method, Dit profile, multi-frequency C-V, Gp/w, SCUU same landing | [moscap-dit](cmu/moscap-dit.md) | `moscap.qscv`, `moscap.cv_multi_freq` | sim_validated | L6 |
+| cmu | split C-V, split CV, Cgc, Cgd, gate capacitance, gate-channel, gate-drain, Miller, Cox\*W\*L, EOT, inversion charge | [mosfet-split-cv](cmu/mosfet-split-cv.md) | `mosfet.cgc_cv`, `mosfet.cgd_cv` | sim_validated | L6 |
 
 ## spgu
 
 HV-SPGU pulses through the 16440A selectors: pulse trains, selector check, charge pumping.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| spgu | charge pumping, Icp, interface traps, Dit, Nit, base-level sweep, gate pulses, substrate current | [charge-pumping](spgu/charge-pumping.md) | `mosfet.charge_pumping` | sim_validated | HVSPGU, HRSMU, MPSMU | L7 |
-| spgu | selector check, 16440A, ERSSP, selector wiring, relay check, SEL1, SEL2, PGU open, route check | [selector-check](spgu/selector-check.md) | `system.selector_check` | sim_validated | all installed | L7 |
-| spgu | SPGU pulse, pulse train, gate pulses, program pulse, erase pulse, ALWG, arbitrary waveform, SER, load impedance, 3-level pulse | [spgu-pulse-train](spgu/spgu-pulse-train.md) | `spgu.pulse_train`, `spgu.alwg_sequence` | sim_validated | HVSPGU | L7 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| spgu | charge pumping, Icp, interface traps, Dit, Nit, base-level sweep, gate pulses, substrate current | [charge-pumping](spgu/charge-pumping.md) | `mosfet.charge_pumping` | sim_validated | L7 |
+| spgu | selector check, 16440A, ERSSP, selector wiring, relay check, SEL1, SEL2, PGU open, route check | [selector-check](spgu/selector-check.md) | `system.selector_check` | sim_validated | L7 |
+| spgu | SPGU pulse, pulse train, gate pulses, program pulse, erase pulse, ALWG, arbitrary waveform, SER, load impedance, 3-level pulse | [spgu-pulse-train](spgu/spgu-pulse-train.md) | `spgu.pulse_train`, `spgu.alwg_sequence` | sim_validated | L7 |
 
 ## wgfmu
 
 WGFMU with RSU: fast pulsed I-V, pulse trains, RTN and 1/f noise, custom waveforms.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| wgfmu | WGFMU, custom waveform, arbitrary waveform, CSV waveform, waveform file, lab waveform, lwp, fast sampling, WGFMU DC, DC spot, RSU check, known resistor | [wgfmu-custom-waveform](wgfmu/wgfmu-custom-waveform.md) | `wgfmu.custom_waveform`, `wgfmu.dc_spot` | sim_validated | WGFMU, GNDU | L8 |
-| wgfmu | WGFMU, pulsed Id-Vg, fast IV, fast I-V, ultra-fast IV, pulse train, short pulses, self-heating, isothermal, pulsed vs DC, fast hysteresis, RSU | [wgfmu-pulsed-iv](wgfmu/wgfmu-pulsed-iv.md) | `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train` | sim_validated | WGFMU, MPSMU, HRSMU, GNDU | L8 |
-| wgfmu | RTN, random telegraph noise, trap, capture time, emission time, LFN, low-frequency noise, 1/f noise, flicker noise, PSD, noise spectrum, WGFMU | [wgfmu-rtn-noise](wgfmu/wgfmu-rtn-noise.md) | `wgfmu.rtn`, `wgfmu.lfn` | sim_validated | WGFMU, GNDU | L8 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| wgfmu | WGFMU, custom waveform, arbitrary waveform, CSV waveform, waveform file, lab waveform, lwp, fast sampling, WGFMU DC, DC spot, RSU check, known resistor | [wgfmu-custom-waveform](wgfmu/wgfmu-custom-waveform.md) | `wgfmu.custom_waveform`, `wgfmu.dc_spot` | sim_validated | L8 |
+| wgfmu | WGFMU, pulsed Id-Vg, fast IV, fast I-V, ultra-fast IV, pulse train, short pulses, self-heating, isothermal, pulsed vs DC, fast hysteresis, RSU | [wgfmu-pulsed-iv](wgfmu/wgfmu-pulsed-iv.md) | `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train` | sim_validated | L8 |
+| wgfmu | RTN, random telegraph noise, trap, capture time, emission time, LFN, low-frequency noise, 1/f noise, flicker noise, PSD, noise spectrum, WGFMU | [wgfmu-rtn-noise](wgfmu/wgfmu-rtn-noise.md) | `wgfmu.rtn`, `wgfmu.lfn` | sim_validated | L8 |
 
 ## nvm
 
 Ferroelectric memory: FeFET memory window, program/read, switching kinetics, endurance, retention; FeCap PUND.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| nvm | FeCap, ferroelectric capacitor, C-V butterfly, coercive voltage, coercive field, Ec, Vc, imprint, HZO, small-signal C-V | [fecap-cv-butterfly](nvm/fecap-cv-butterfly.md) | `fecap.cv_butterfly` | sim_validated | MFCMU | L6 |
-| nvm | FeCap, PUND, remanent polarization, Pr, Ps, coercive field, Ec, switching charge, P-V loop, endurance, fatigue, wake-up | [fecap-pund](nvm/fecap-pund.md) | `fecap.pund`, `fecap.endurance_pund` | sim_validated | WGFMU | L8 (`fecap.endurance_pund`: L9) |
-| nvm | FeFET, memory window, hysteresis, dual sweep, Vth_fwd/Vth_rev | [fefet-dual-sweep-mw](nvm/fefet-dual-sweep-mw.md) | `fefet.dual_sweep_mw` | sim_validated | HRSMU, MPSMU, GNDU | L7 |
-| nvm | FeFET, endurance, cycling, program erase cycles, wake-up, fatigue, retention, data retention, memory window versus cycles, memory window versus time, 10 years | [fefet-endurance-retention](nvm/fefet-endurance-retention.md) | `fefet.endurance`, `fefet.retention` | sim_validated | HVSPGU, HRSMU, MPSMU, GNDU | L9 |
-| nvm | FeFET, memory window from pulses, program pulse, erase pulse, write read, program verify, pulse then read, SPGU program SMU read, fast read, WGFMU program read | [fefet-pulse-write-read](nvm/fefet-pulse-write-read.md) | `fefet.pulse_write_read`, `spgu.program_smu_read`, `fefet.fast_program_read` | sim_validated | HVSPGU, HRSMU, MPSMU, GNDU, WGFMU | L7 (`fefet.fast_program_read`: L8) |
-| nvm | FeFET, switching kinetics, switching time, NLS, nucleation limited switching, pulse amplitude width map, ISPP, incremental step pulse, tau0, Merz law | [fefet-switching-kinetics](nvm/fefet-switching-kinetics.md) | `fefet.switching_kinetics` | sim_validated | HVSPGU, HRSMU, MPSMU, GNDU | L7 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| nvm | FeCap, ferroelectric capacitor, C-V butterfly, coercive voltage, coercive field, Ec, Vc, imprint, HZO, small-signal C-V | [fecap-cv-butterfly](nvm/fecap-cv-butterfly.md) | `fecap.cv_butterfly` | sim_validated | L6 |
+| nvm | FeCap, PUND, remanent polarization, Pr, Ps, coercive field, Ec, switching charge, P-V loop, endurance, fatigue, wake-up | [fecap-pund](nvm/fecap-pund.md) | `fecap.pund`, `fecap.endurance_pund` | sim_validated | L8 (`fecap.endurance_pund`: L9) |
+| nvm | FeFET, memory window, hysteresis, dual sweep, Vth_fwd/Vth_rev | [fefet-dual-sweep-mw](nvm/fefet-dual-sweep-mw.md) | `fefet.dual_sweep_mw` | sim_validated | L7 |
+| nvm | FeFET, endurance, cycling, program erase cycles, wake-up, fatigue, retention, data retention, memory window versus cycles, memory window versus time, 10 years | [fefet-endurance-retention](nvm/fefet-endurance-retention.md) | `fefet.endurance`, `fefet.retention` | sim_validated | L9 |
+| nvm | FeFET, memory window from pulses, program pulse, erase pulse, write read, program verify, pulse then read, SPGU program SMU read, fast read, WGFMU program read | [fefet-pulse-write-read](nvm/fefet-pulse-write-read.md) | `fefet.pulse_write_read`, `spgu.program_smu_read`, `fefet.fast_program_read` | sim_validated | L7 (`fefet.fast_program_read`: L8) |
+| nvm | FeFET, switching kinetics, switching time, NLS, nucleation limited switching, pulse amplitude width map, ISPP, incremental step pulse, tau0, Merz law | [fefet-switching-kinetics](nvm/fefet-switching-kinetics.md) | `fefet.switching_kinetics` | sim_validated | L7 |
 
 ## reliability
 
 Stress-measure: BTI, HCI, SILC, TDDB, breakdown voltage, IGZO bias stress (destructive ones always confirmed).
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| reliability | BTI, NBTI, PBTI, bias temperature instability, stress-measure-stress, fast BTI, ultra-fast BTI, WGFMU, Vth shift, dVth, power law, recovery | [bti-stress-measure](reliability/bti-stress-measure.md) | `reliability.bti_sms`, `wgfmu.fast_bti` | sim_validated | HRSMU, MPSMU, GNDU, WGFMU | L9 |
-| reliability | HCI, hot carrier, hot-carrier injection, drain degradation, dId/Id0, Idlin, SILC, stress-induced leakage, gate leakage growth, injected charge | [hci-silc](reliability/hci-silc.md) | `reliability.hci`, `reliability.silc` | sim_validated | HRSMU, MPSMU, GNDU | L9 |
-| reliability | IGZO, oxide TFT, bias stress, PBS, NBS, positive bias stress, negative bias stress, Vth shift, dVth(t), stretched exponential, tau, beta | [igzo-bias-stress](reliability/igzo-bias-stress.md) | `igzo.bias_stress` | sim_validated | HRSMU, MPSMU, GNDU | L9 |
-| reliability | TDDB, time to breakdown, t_bd, dielectric breakdown, gate oxide reliability, Weibull, constant voltage stress, BDV, breakdown voltage, V-ramp, junction breakdown, avalanche | [tddb-bdv](reliability/tddb-bdv.md) | `reliability.tddb_cvs`, `dielectric.bdv`, `basic.breakdown_search` | sim_validated | HRSMU, MPSMU, GNDU | L9 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| reliability | BTI, NBTI, PBTI, bias temperature instability, stress-measure-stress, fast BTI, ultra-fast BTI, WGFMU, Vth shift, dVth, power law, recovery | [bti-stress-measure](reliability/bti-stress-measure.md) | `reliability.bti_sms`, `wgfmu.fast_bti` | sim_validated | L9 |
+| reliability | HCI, hot carrier, hot-carrier injection, drain degradation, dId/Id0, Idlin, SILC, stress-induced leakage, gate leakage growth, injected charge | [hci-silc](reliability/hci-silc.md) | `reliability.hci`, `reliability.silc` | sim_validated | L9 |
+| reliability | IGZO, oxide TFT, bias stress, PBS, NBS, positive bias stress, negative bias stress, Vth shift, dVth(t), stretched exponential, tau, beta | [igzo-bias-stress](reliability/igzo-bias-stress.md) | `igzo.bias_stress` | sim_validated | L9 |
+| reliability | TDDB, time to breakdown, t_bd, dielectric breakdown, gate oxide reliability, Weibull, constant voltage stress, BDV, breakdown voltage, V-ramp, junction breakdown, avalanche | [tddb-bdv](reliability/tddb-bdv.md) | `reliability.tddb_cvs`, `dielectric.bdv`, `basic.breakdown_search` | sim_validated | L9 |
 
 ## system
 
 Instrument maintenance: self-test, self-calibration, zero check.
 
-| family | intent keywords | card | recipes | status | modules | stage |
-|---|---|---|---|---|---|---|
-| system | self-test, self-calibration, \*TST?, \*CAL?, module check, recalibrate, WGFMU self-test, WGFMU self-calibration, instrument library | [self-test-cal](system/self-test-cal.md) | `system.self_test`, `system.self_cal`, `system.wgfmu_self_test`, `system.wgfmu_self_cal` | sim_validated | all installed | L1 (`system.wgfmu_self_test`: L8; `system.wgfmu_self_cal`: L8) |
-| system | zero check, noise floor, offset current, open terminals, SMU floor, baseline | [zero-check](system/zero-check.md) | `system.zero_check` | sim_validated | HRSMU, MPSMU | L1 |
+| family | intent keywords | card | recipes | status | stage |
+|---|---|---|---|---|---|
+| system | self-test, self-calibration, \*TST?, \*CAL?, module check, recalibrate, WGFMU self-test, WGFMU self-calibration, instrument library | [self-test-cal](system/self-test-cal.md) | `system.self_test`, `system.self_cal`, `system.wgfmu_self_test`, `system.wgfmu_self_cal` | sim_validated | L1 (`system.wgfmu_self_test`: L8; `system.wgfmu_self_cal`: L8) |
+| system | zero check, noise floor, offset current, open terminals, SMU floor, baseline | [zero-check](system/zero-check.md) | `system.zero_check` | sim_validated | L1 |

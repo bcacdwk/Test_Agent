@@ -4,17 +4,12 @@ title: MOSFET split C-V — Cgc plateau (Cox*W*L, EOT), Cgd, C-V threshold volta
 family: cmu
 intent: [split C-V, split CV, Cgc, Cgd, gate capacitance, gate-channel, gate-drain, Miller, Cox*W*L, EOT, inversion charge]
 recipes: [mosfet.cgc_cv, mosfet.cgd_cv]
-device_types: [nmos, pmos]
-modules: [MFCMU, MPSMU, HRSMU, GNDU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/08-capacitance-cv.md#split-c-v-cgc-and-cgd, knowledge/08-capacitance-cv.md#threshold-voltage-from-c-v, knowledge/08-capacitance-cv.md#scuu-same-landing-i-v-and-c-v]
 manual: ['PG p256 (3-76) "CV (DC Bias) Sweep"', 'PG p470 (4-152) "MM"', 'PG p549 (4-231) "WDCV"', 'PG p396 (4-78) "DV"', 'PG p520 (4-202) "SSP"']
-debug: [cmu-correction-stale, cmu-series-resistance, cmu-cv-distortion, noisy-data, errx-codes, cleanup-failed-fault]
-sources: [blueprint v2 2.7, blueprint v2 3.2 (mosfet.cgc_cv, mosfet.cgd_cv), blueprint v2 4.2 (mosfet +cv), Koomen 1973 (split C-V; not checked in the repo; TODO(cite))]
-version: 1
+sources: [Koomen 1973 (split C-V; not checked in the repo; TODO(cite))]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -66,7 +61,7 @@ Never ground the source for Cgc (that measures Cgd).
 | `icomp_source` (`mosfet.cgd_cv`) | 1 mA | 1 uA..1 mA | 1 nA..10 mA | source SMU at 0 V | compliance only |
 | `integration` | medium | medium | short, medium, long | averaging | long for small C |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.cgc_cv
@@ -100,8 +95,6 @@ an ad-hoc analysis in `work/`.
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | quantity | expected (source) | red flags |
 |---|---|---|
 | Cgc floor | 2 x Cov (tied source) or Cov (floating source) (overlap geometry) | rising floor: source or bulk path wrong |
@@ -120,14 +113,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | nmos_cv | nmos-cv | S20261122T094617Z-6731 | `mosfet.cgc_cv`: plateau -0.74 % of Cox*W*L, onset Vth -43 mV of the model | - |
-| sim | 2026-11-22 | nmos_cv | nmos-cv | S20261122T094618Z-4b6b | `mosfet.cgd_cv`: every point = model Cgd within 0.3 %, onset Vth -43 mV | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim rows: the example requests run after the three corrections through `B1500Service` (temporary config/data dirs;
-folders not kept; `tests/integration/test_recipes_cv.py` repeats them). Hardware records:
-`validation/hw/mosfet.cgc_cv.yaml`, `validation/hw/mosfet.cgd_cv.yaml` (reviewed by a human
-after bring-up stage L6, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...`
-runs).
+Hardware records: `validation/hw/mosfet.cgc_cv.yaml`, `validation/hw/mosfet.cgd_cv.yaml` (reviewed by a human after
+bring-up stage L6, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

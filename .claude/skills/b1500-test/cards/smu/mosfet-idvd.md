@@ -4,17 +4,12 @@ title: MOSFET output curves (Id-Vd family over gate steps) — Ron, gds, saturat
 family: smu
 intent: [output curves, Id-Vd, Ron, gds, saturation]
 recipes: [mosfet.idvd]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/06-analysis-extraction.md#output-metrics-ron-and-gds, knowledge/01-device-physics.md#mosfet-output-characteristics, knowledge/02-b1500-instrument.md#data-status-codes, knowledge/02-b1500-instrument.md#integration-time-and-ranging]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM"]
-debug: [compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault]
-sources: ["deck slide 6, 10, 15 (topics only, illustrative: not evidence)", blueprint v2 3.1]
-version: 1
+sources: [recipes/mosfet/idvd.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -67,7 +62,7 @@ saturation onset Vd_sat per curve.
 | `icomp_gate` | 1 uA | - | 1 pA..1 mA | guard against a gate short | a gate short stops the loop |
 | `integration` | `medium` | `short`, `medium` | `short`, `medium`, `long` | output currents are large | `long` only for weak drive |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.idvd
@@ -115,8 +110,6 @@ sim_scenario: nmos_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | long-channel Si MOSFET | linear rise, then saturation; Vd_sat roughly Vg - Vth; Ron falls with Vg; gds small and positive (textbook square law) | curves crossing; negative gds (self-heating) |
@@ -135,12 +128,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | nmos_basic | nmos-generic | S20261117T174641Z-2537 | tier ok; 5 curves, N=1010; reported curve (Vg 1.5 V) vs analytic model: Ron +0.2 %, gds +7 %, Vd_sat +1 mV | - |
-| hw | pending (bring-up stage L4) | - | - | - | - | - |
-
-Sim rows: the example plan (or the named damaged scenario) run through `B1500Service` with temporary
-`B1500_CONFIG_DIR`/`B1500_DATA_DIR`; those run folders were not kept. Hardware record: `validation/hw/mosfet.idvd.yaml`
-(reviewed by a human after bring-up stage L4, skill `b1500-bringup`; drafts only from hardware `H...` runs,
-never from simulator `S...` runs). Until it exists every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/mosfet.idvd.yaml` (reviewed by a human after bring-up stage L4, skill `b1500-bringup`;
+drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists every hardware plan needs
+`first_hw_run` confirmation.

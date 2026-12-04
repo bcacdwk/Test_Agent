@@ -2,7 +2,7 @@
 id: async-run-interrupted
 title: Asynchronous run interrupted (harness closed, server killed at turn end, host crash, stop request)
 maturity: seed
-sources: [blueprint v2 2.6 (async runs, abort file, shutdown hook, residual), blueprint v2 7.4 stage L9, progress WP5.6, progress WP7.7 (codex-cli headless turn end), session/transaction.py (in-flight recovery), session/inflight.py (markers per resource, finalize records), catalog/running.py (orphaned and unfinalized runs), service/status.py (interrupted_run)]
+sources: [session/transaction.py (in-flight recovery), session/inflight.py (markers per resource, finalize records), catalog/running.py (orphaned and unfinalized runs), service/status.py (interrupted_run)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -26,7 +26,7 @@ sources: [blueprint v2 2.6 (async runs, abort file, shutdown hook, residual), bl
    auto-calibration restored: `cancelled`, rows in `partial.csv`. Nothing is left to recover. Windows has no
    SIGTERM: until bring-up L10 records how each harness ends its server on the lab PC, a closed session there
    counts as cause 2.
-2. The server died without its hook: codex-cli ends the MCP server at the end of every headless turn (WP7.7), a
+2. The server died without its hook: codex-cli ends the MCP server at the end of every headless turn, a
    closed session on Windows (see 1), Task Manager, a crash, a power cut. The run's transaction never ended:
    outputs stay as they were (SMU bias, SPGU output and selector route, WGFMU connection, `CM 0`) until the next
    transaction on that instrument, and its in-flight marker (one per resource) stays. That transaction (call

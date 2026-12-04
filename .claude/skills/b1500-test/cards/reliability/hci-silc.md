@@ -4,17 +4,12 @@ title: HCI and SILC — drain-current degradation b t^m under hot-carrier stress
 family: reliability
 intent: [HCI, hot carrier, hot-carrier injection, drain degradation, dId/Id0, Idlin, SILC, stress-induced leakage, gate leakage growth, injected charge]
 recipes: [reliability.hci, reliability.silc]
-device_types: [nmos, pmos]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L9
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/05-reliability-defects.md#hot-carrier-injection-hci, knowledge/05-reliability-defects.md#oxide-traps-silc-and-charge-trapping, knowledge/05-reliability-defects.md#stress-measure-analysis]
 manual: [PG p474-475 (4-156) "MT", PG p472-473 (4-154) "MSC", PG p470 (4-152) "MM", PG p396 (4-78) "DV"]
-debug: [stress-degradation-unexpected, compliance-hit, current-too-high, noisy-data, errx-codes, cleanup-failed-fault, async-run-interrupted]
-sources: [blueprint v2 3.1 2.7 and 4.2, "deck slide 14 (topics only, illustrative: not evidence)", AN-REL p6, "model forms after Takeda and Suzuki IEEE EDL 4 111 (1983) and DiMaria and Cartier JAP 78 3883 (1995), not page-checked (TODO(cite))"]
-version: 1
+sources: [AN-REL p6, "model forms after Takeda and Suzuki IEEE EDL 4 111 (1983) and DiMaria and Cartier JAP 78 3883 (1995), not page-checked (TODO(cite))"]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -86,7 +81,7 @@ leakage check ([gate-leakage](../smu/gate-leakage.md)).
 | `integration` (`reliability.hci`) | `medium` | `medium` | `short`, `medium`, `long` | read ADC | |
 | `integration` (`reliability.silc`) | `long` | `long` | `short`, `medium`, `long` | read ADC | pA leakage |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: reliability.hci
@@ -121,8 +116,6 @@ SILC: `recipe_id: reliability.silc`, `params: {vg_stress: 2.8}`, same pin map, p
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | test | expected (source) | red flags |
 |---|---|---|
 | HCI (NMOS) | dId/Id0 < 0 (degradation, AN-REL p6); m unknown for your devices ([05](../../knowledge/05-reliability-defects.md#hot-carrier-injection-hci)) | dId > 0: unexpected sign (heating, trapping) |
@@ -141,11 +134,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-20 | nmos_bti | nmos-generic | S20261120T041648Z-b07e | HCI 1.2/2.5 V, 1000 s: m 0.450 vs 0.45, b -6.45e-3 vs -6.64e-3 | - |
-| sim | 2026-11-20 | nmos_bti | nmos-generic | S20261120T041648Z-b051 | SILC 2.8 V, 1000 s: ratio 2.77 vs 2.76, exponent 0.995 vs 1 | - |
-| hw | pending (bring-up stage L9) | - | - | - | - | - |
-
-Sim rows: example plans via `B1500Service` (temporary config and data; folders not kept). Hardware records (human-reviewed
-after L9, `b1500-bringup`; only from `H...` runs): `validation/hw/reliability.hci.yaml`, `validation/hw/reliability.silc.yaml`.
+Hardware records (human-reviewed after L9, `b1500-bringup`; only from `H...` runs):
+`validation/hw/reliability.hci.yaml`, `validation/hw/reliability.silc.yaml`.

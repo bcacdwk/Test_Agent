@@ -2,12 +2,10 @@
 domain: 06-analysis-extraction
 maturity: seed
 sources:
-  - "deck slides 6, 9 and 15: topics only (illustrative, not evidence: owner 2026-11-26)"
   - src/b1500_test_agent/analysis/mosfet.py, mosfet_family.py (gm, Vth methods, SS, gm_max, Ion/Ioff, output, DIBL)
-  - src/b1500_test_agent/analysis/resistor.py, diode.py, leakage.py, fefet.py, plots.py (M2 methods, forward voltage)
+  - src/b1500_test_agent/analysis/resistor.py, diode.py, leakage.py, fefet.py, plots.py (methods, forward voltage)
   - src/b1500_test_agent/analysis/reliability.py (plot_timeseries)
-  - src/b1500_test_agent/analysis/quality.py, dataset.py, registry.py (trust, noise, run table; M1)
-  - docs/design/blueprint.md section 2.8 (M2 method names and options)
+  - src/b1500_test_agent/analysis/quality.py, dataset.py, registry.py (trust, noise, run table)
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -17,7 +15,7 @@ last_reviewed: null
 Definitions here are identical to the docstrings of the code in
 `src/b1500_test_agent/analysis/` (`quality.py`, `dataset.py`, `mosfet.py`, `mosfet_family.py`, `resistor.py`,
 `diode.py`, `leakage.py`, `fefet.py`, `plots.py`, `reliability.py`); the code wins on any difference and a change to
-either must change both (synced in WP2.5, WP5.7). `list_recipes` and `analyze_run` say which methods apply to a run.
+either must change both. `list_recipes` and `analyze_run` say which methods apply to a run.
 Time series (sampling, breakdown), pulsed and search runs (pulsed vs DC, plateau, Vth/BDV by search): [06b](06b-analysis-time-pulse.md).
 Compact models (EKV and level-1 fits, model vs run, SPICE export): [07](07-compact-models.md). Every SMU method and
 where it is defined: [06b](06b-analysis-time-pulse.md#smu-method-index).
@@ -47,7 +45,7 @@ where it is defined: [06b](06b-analysis-time-pulse.md#smu-method-index).
   `resistance` and `leakage_at` read a compliance stop as a result (short; leakage above the compliance) and a
   noise-dominated response as a measurement at the floor; the dummy rows after an automatic abort (`WM 2`, all `V`
   after a compliance row) count as `aborted`, not untrusted, and make the verdict `limited` ("Compliance stop").
-- M2 methods round derived numbers to 7 significant digits, finer than the instrument resolves.
+- The methods round derived numbers to 7 significant digits, finer than the instrument resolves.
 - `points_excluded` counts excluded rows by status letter, `missing` (empty cell) and `outside_window`.
 
 ## Quality gate and noise
@@ -96,8 +94,6 @@ Implemented (`vth_linear_extrapolation`, M1; default of `mosfet.idvg`):
 - Fails with fewer than max(`fit_points`, 3) trusted points, fewer than 2 in an explicit window, or a flat fitted line.
   Warnings: r2 < 0.99, |gm| maximum at a sweep end, Vth outside the swept range, too many limited points in the window.
 - `fit` holds `slope`, `intercept`, `r2`, `x_intercept`, `vd`, and for `max_gm` also `gm_max`, `x_at_gm_max`.
-- Deck slide 15's sketch uses `np.gradient` and a fixed 5-point slice; the code differs on purpose (local
-  quadratic derivative, |gm| for PMOS, Vd/2 correction, trust exclusion).
 
 ## Vth constant current
 
@@ -271,7 +267,7 @@ Implemented (`plot_iv`, M2; never refuses, never extracts).
   `out_dir` (default `work/<run_id>/plots/`), because run folders are written only by the server. Rendering uses a
   non-interactive backend (no display needed).
 
-Implemented (`plot_timeseries`, WP5.7; never refuses, never extracts).
+Implemented (`plot_timeseries`; never refuses, never extracts).
 
 - One figure per scale (`linear`, the default; `log`: absolute values on a log axis; `both`), one panel per value
   column (`y`, default all measured columns) against `x` = `t_s` (default when present), else `cycle`, else `step`
@@ -296,6 +292,6 @@ measured and derived apart.
 ## C-V extraction
 
 C-V methods (`cv_cox`, `cv_flatband`, `cv_doping_profile`, `cv_vth`, `cv_hysteresis`, `impedance_convert`,
-`plot_cv`; WP8.3) are defined in [08](08-capacitance-cv.md#oxide-capacitance-and-eot) (06 is at its size limit).
+`plot_cv`) are defined in [08](08-capacitance-cv.md#oxide-capacitance-and-eot).
 - Cox by accumulation extrapolation, Vfb by the flatband capacitance, doping from the 1/C^2 slope; split C-V plateau
   Cox W L and onset Vth. Corrections covering every frequency first (R-CORR-01).

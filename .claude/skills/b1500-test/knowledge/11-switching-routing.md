@@ -2,13 +2,12 @@
 domain: 11-switching-routing
 maturity: seed
 sources:
-  - blueprint v2 0 (decision 8), 0.1 (ERSSP facts), 2.3 (routing models), 2.6 (cleanup steps 5 and 8), 2.8 (R-ROUTE)
-  - "B1530A WGFMU User's Guide Ed. 8 (WG) p16, p19-20: RSU paths and the From SMU input limit (R-RSU-01, v2.1 WP21.13)"
+  - "B1530A WGFMU User's Guide Ed. 8 (WG) p16, p19-20: RSU paths and the From SMU input limit (R-RSU-01)"
   - "B1500 Programming Guide Ed. 15 (PG), PDF pages cited inline"
   - "16440A SMU/Pulse Generator Selector User's Guide Ed. 6 (SEL), PDF pages cited inline"
   - lwp/matlab_B1500/lib/SPGU_pulse.m (ERMOD 1, ERSSP 0..3 to PGU and back to SMU)
-  - src/b1500_test_agent/models/routing.py, session/routes.py, driver/ops/switch.py (v2 WP9.2)
-  - skill b1500-bringup stages/l7-spgu-selector.md (wiring record, WP9.6)
+  - src/b1500_test_agent/models/routing.py, session/routes.py, driver/ops/switch.py
+  - skill b1500-bringup stages/l7-spgu-selector.md (wiring record)
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -18,19 +17,6 @@ last_reviewed: null
 How a DUT terminal reaches an instrument resource through a switch accessory, how the kernel switches it, and why
 every run ends with every switch at rest. The human cables and records the switches; the agent only plans routes
 through declared outputs and never claims a wiring it cannot read back.
-
-## Contents
-
-- [Switches in the station profile](#switches-in-the-station-profile)
-- [Routes and phases](#routes-and-phases)
-- [The 16440A selector](#the-16440a-selector)
-- [SCUU and ASU paths](#scuu-and-asu-paths)
-- [RSU of the WGFMU](#rsu-of-the-wgfmu)
-- [Guard and rules](#guard-and-rules)
-- [Cleanup and verification](#cleanup-and-verification)
-- [Selector check and recording the wiring](#selector-check-and-recording-the-wiring)
-- [Simulator behaviour](#simulator-behaviour)
-- [Troubleshooting routes](#troubleshooting-routes)
 
 ## Switches in the station profile
 
@@ -58,7 +44,7 @@ through declared outputs and never claims a wiring it cannot read back.
 - One terminal takes one source per phase: two non-rest states of one output in one phase are blocked.
 - Kinds that route their roles: the composite `stress_measure` (ASU and selector paths, one `setup` phase) and
   `spgu_pulse` (`route_only`: the selector check; `pg`/`alwg`: phase `pulse` to PGU, phase `rest` back, see
-  [09](09-pulse-spgu-selector.md#running-a-train)). Kinds that do not route (the v1 SMU kinds, `smu_spot`) cannot use
+  [09](09-pulse-spgu-selector.md#running-a-train)). Kinds that do not route (`smu_spot`) cannot use
   a pin map with switch targets: R-PIN-01 blocks the plan instead of mis-sourcing it.
 
 ## The 16440A selector
@@ -79,7 +65,7 @@ through declared outputs and never claims a wiring it cannot read back.
   "Residual resistance"). The kernel's 42 V / 100 mA ceiling stays far below.
 - Power-on: control mode off and every output open are the initial settings (PG p419 (4-101), PG p433 (4-115));
   no tool sends `*RST`. The kernel never relies on them: every route and every cleanup sends `ERMOD 1` and reads
-  `ERSSP?` back (the hardware states: bring-up L7, ATV-18, `TODO(verify)[L7.A2]`).
+  `ERSSP?` back (the hardware states: bring-up L7, `TODO(verify)[L7.A2]`).
 - The manual gives no switching time; the kernel waits 10 ms after a selector change (relays break before make),
   a conservative choice whose sufficiency bring-up L7 checks on the scope (`TODO(verify)[L7.A4]`).
 - Lab code (`lwp` `SPGU_pulse.m`): `ERMOD 1`, all four ports `ERSSP p,2` before the pulses, `ERSSP p,1` after. The
@@ -90,7 +76,7 @@ through declared outputs and never claims a wiring it cannot read back.
 
 - SCUU: one `SSP cmu,path` sets both outputs (1 Force1 only, 2 Force2 only, 3 both SMUs, 4 CMUH/CMUL; PG p520 (4-202)
   "SSP"); output 1 is fed by the SMU in slot `cmu - 1`, output 2 by `cmu - 2`. Making a connection switches that
-  unit's output on, and SMU <-> CMU changes reset the SMU (ATV-27), so every `SSP` is a guarded route. There is no
+  unit's output on, and SMU <-> CMU changes reset the SMU, so every `SSP` is a guarded route. There is no
   `SSP?`: `*LRN? 81` reads the path back. Both outputs open (power-on) counts as rest: no `SSP` path sets it, it
   connects nothing, and the cleanup does not switch SMUs on just to reach the rest path.
 - ASU: `SAP ch,0` = SMU side (initial; `CN` and `CL` return it there), `SAP ch,1` = AUX input (PG p505 (4-187)
@@ -109,10 +95,10 @@ through declared outputs and never claims a wiring it cannot read back.
   gives the output back to the SMU path), never FLEX; FLEX snapshots do not read it, and the library cannot read the
   relay back, so a state is what the library accepted. Before execute the transaction disconnects every declared RSU
   channel (a refused disconnect leaves the output unread: R-ROUTE-01 blocks); during the run each channel's RSU is
-  on `wgfmu` (`smu` in SMU mode); cleanup step 3 (blueprint v2 2.6) aborts, initializes and disconnects every
+  on `wgfmu` (`smu` in SMU mode); cleanup step 3 aborts, initializes and disconnects every
   channel and closes the session.
 - An SMU through an RSU (the DC reference of fast I-V, the SMU bias of a combined recipe) needs that SMU's Force
-  cable on the From SMU input, recorded as `inputs.smu` (ATV-32); recabling only with the DUT lifted. The V Monitor
+  cable on the From SMU input, recorded as `inputs.smu`; recabling only with the DUT lifted. The V Monitor
   (BNC) shows the WGFMU output to a high-impedance scope and is grounded while the RSU is on its SMU path
   (WG p20 (1-8)).
 - The From SMU input takes at most +-25 V, or the RSU is damaged (WG p20 (1-8)), and the SMU path 100 mA (WG p16
@@ -143,7 +129,7 @@ through declared outputs and never claims a wiring it cannot read back.
 
 ## Cleanup and verification
 
-- Every transaction ends with the v2 cleanup: `AB` -> `SPP` -> MFCMU `DCV 0`/`ACV 0` + `DZ` -> **routes to rest**
+- Every transaction ends with the cleanup: `AB` -> `SPP` -> MFCMU `DCV 0`/`ACV 0` + `DZ` -> **routes to rest**
   (`ERMOD 1` + `ERSSP port,rest` per declared selector port; `SSP` to the rest path when an SCUU output is on a
   non-rest input; `SAP ch,0` when an ASU is on AUX) -> `CL` -> `ERRX?` drain -> verify (outputs off and **every
   declared output reads a rest state**: `ERSSP?` per port, `*LRN? 81`, `*LRN? 62`). The manifest's
@@ -161,14 +147,14 @@ through declared outputs and never claims a wiring it cannot read back.
   checked first, the envelope has no channel.
 - It needs no recorded inputs, so it is how the human maps the wiring at L7: which SMU and SPGU channel feed each
   selector input, which pad each output reaches. Until they are recorded, plans through a selector input stay
-  blocked on hardware (R-PIN-01; ATV-28).
+  blocked on hardware (R-PIN-01).
 - Recording (stage L7): the human gives the wiring in chat; the agent runs `uv run b1500 bringup propose-station`,
   writes the inputs into `work/bringup/station.proposed.yaml` (`switches[].ports.OUTn.inputs: {smu: <ch>, pgu:
   <ch>}`), shows the diff and stops; only the human adopts it into `config/local/station.yaml`. The selectors stay
   `certainty: unverified` (every routed plan confirms `unverified_topology`) until the human has seen pulses on the
   right pad at L7 and marks them `verified` in a second adoption. The agent never writes `config/local/`.
 - The 16440A is driven only by `ERMOD 1` + `ERSSP` and read by `ERSSP?`; the raw digital I/O commands (`ERM`, `ERC`,
-  `ERS?`) are out of scope (blueprint v2 1.2).
+  `ERS?`) are out of scope.
 
 ## Simulator behaviour
 
@@ -177,22 +163,10 @@ through declared outputs and never claims a wiring it cannot read back.
   with nothing on their outputs.
 - A pad on a selector output sees the channel its state connects (SMU level and current, or the SPGU's static and
   pulse levels); open, PGU open, an uncabled input or a relay within its 10 ms settle time leave it floating, so an
-  SMU on the wrong path reads its noise floor.
-- `ERSSP` without `ERMOD 1`, a bad port or status, or PGU open on CH 2 queue error 120 (simulator convention: the
-  manual names the condition but no code).
+  SMU on the wrong path reads its noise floor. `ERSSP` without `ERMOD 1`, a bad port or status, or PGU open on CH 2
+  queue error 120 (simulator convention: the manual names the condition but no code).
 - Plans bind against the station profile with one simulator-only addition: a selector input recorded `null` takes the
   scenario's cabling of that port (`ConfigBundle.planning_station`), so the lab example rehearses routed plans
   (still `unverified_topology`); an RSU's `null` From SMU input takes the scenario's `rsu_smu` (`nmos_wgfmu`,
   `nmos_bti`: SMU4 -> RSU201, SMU3 -> RSU202), so there SMU4/SMU3 stay within +-25 V (R-RSU-01). On hardware a `null`
   input blocks (R-PIN-01, R-RSU-01) until the human records it.
-
-## Troubleshooting routes
-
-| symptom | likely cause | first safe check |
-|---|---|---|
-| plan blocked "is pgu, not its rest state" | an earlier run or a human left a selector switched | `safe_shutdown`, then `station_status` |
-| run failed `RouteNotVerified` | stuck relay, control cable, adapter power | `safe_shutdown`; `system.selector_check`; ask the human to look at the LEDs |
-| fault latched, `switches_after` not open | selector will not return to rest | keep the fault; skill `b1500-debug` (`cleanup-failed-fault`) |
-| SMU read through a selector at the noise floor | route on PGU or open, wrong port wired | `station_status` switches; the pin map's switch target; selector check |
-| plan blocked "input ... not recorded" | selector input wiring `null` | bring-up L7 (selector check, human records wiring) |
-| plan blocked R-RSU-01 "From SMU input" | an SMU on an RSU input above 25 V, or the RSU input `null` (hardware) | stay within 25 V, or the human's landing on an SMU no RSU is cabled to; L8 records the RSU inputs |

@@ -2,7 +2,7 @@
 id: wgfmu-range-overflow
 title: WGFMU current or voltage at full scale (status V, clipped plateau)
 maturity: seed
-sources: [blueprint v2 2.8 (R-QUAL WGFMU flags), 4.2 (WGFMU engine saturation), WG p16 (1-4) "full scale", WG p142 (4-72) "6001", WG p128 (4-58) "setRangeEvent", WG p141 (4-71) "5 V fixed range", WG5 p24 (1-14) "0.014 % of range"]
+sources: [WG p16 (1-4) "full scale", WG p142 (4-72) "6001", WG p128 (4-58) "setRangeEvent", WG p141 (4-71) "5 V fixed range", WG5 p24 (1-14) "0.014 % of range"]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 

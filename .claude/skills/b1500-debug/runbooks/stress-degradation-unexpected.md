@@ -2,7 +2,7 @@
 id: stress-degradation-unexpected
 title: Stress-measure result unexpected (no shift, wrong sign, huge shift, early breakdown, odd exponent)
 maturity: seed
-sources: [knowledge 05 sections BTI/HCI/SILC/TDDB and "Stress-measure analysis" (skill b1500-test), src/b1500_test_agent/analysis/stress.py (WP7.6), src/b1500_test_agent/catalog/kinds/stress_measure.py, general practice (causes; not checked against a source)]
+sources: [knowledge 05 sections BTI/HCI/SILC/TDDB and "Stress-measure analysis" (skill b1500-test), src/b1500_test_agent/analysis/stress.py, src/b1500_test_agent/catalog/kinds/stress_measure.py, general practice (causes; not checked against a source)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 

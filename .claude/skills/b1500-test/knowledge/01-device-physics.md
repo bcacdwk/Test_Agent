@@ -2,7 +2,6 @@
 domain: 01-device-physics
 maturity: seed
 sources:
-  - "deck slides 4, 6, 10 and the deck text: topics only (illustrative, not evidence: owner 2026-11-26)"
   - "textbook device physics: relations, bounds and method conventions (no page-checked book in the repository;
     literature values carry TODO(cite))"
   - "manual pages cited inline: EX p317 (4-23), PG p180 (2-92), PG p337 (4-19)"
@@ -40,7 +39,7 @@ Limits come only from the DUT profile, the policy and the recipe.
   - Kelvin (four-wire) sensing removes leads and contacts for low R:
     [03](03-probe-station-wiring.md#kelvin-four-wire-connection).
   - Transfer length method (TLM): R_T(L) = 2 Rc + Rsh L / W over several pad spacings; intercept = 2 Rc, slope =
-    Rsh / W. Needs a dedicated structure and several landings (no v1 recipe).
+    Rsh / W. Needs a dedicated structure and several landings (no recipe).
 - The contact resistance of this station's tips on the owner's pads is unknown until bring-up measures it; no
   typical value is given: [03](03-probe-station-wiring.md#probe-contact-and-overdrive).
 - Shape tells the contact story: straight and symmetric = ohmic; curved or asymmetric (S-shape, rectifying) =
@@ -107,7 +106,7 @@ Background for the MFCMU cards (C-V, C-f, C-t; corrections first): knowledge [08
 - Long-channel linear region (small Vd): Id = mu Cox (W/L) (Vg - Vth - Vd/2) Vd. A straight line through the
   steepest part of Id(Vg) crosses Id = 0 at Vg0 = Vth + Vd/2, hence Vth = Vg0 - Vd/2 (linear extrapolation).
 - Saturation: Id = (mu Cox W / 2L) (Vg - Vth)^2 (1 + lambda Vd); extrapolating sqrt(Id) gives a saturation Vth
-  (no v1 method).
+  (no method).
 - Method families (code definitions in [06](06-analysis-extraction.md)):
   - linear extrapolation at maximum gm (the `mosfet.idvg` recipe's default analysis);
   - constant current: Vg where |Id| = Icrit x W/L; Icrit is a convention to report (code default 100 nA);

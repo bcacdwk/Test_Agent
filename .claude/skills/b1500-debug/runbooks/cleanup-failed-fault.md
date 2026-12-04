@@ -2,7 +2,7 @@
 id: cleanup-failed-fault
 title: Failed cleanup and the fault latch
 maturity: seed
-sources: [blueprint 2.4, 4.3 point 5 and 5.3, session/fault.py, session/cleanup.py, session/transaction.py, service/shutdown.py, adapters/cli/core.py (human-only commands)]
+sources: [session/fault.py, session/cleanup.py, session/transaction.py, service/shutdown.py, adapters/cli/core.py (human-only commands)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -32,7 +32,7 @@ record keeps the setting it had.
    every process recovers first.
 5. Hardware only: the `LOP?` positive control failed (reason "LOP? positive control failed", audit line
    `lop_positive_control`): right after `CN` an output that had just been switched on read `00`, so `LOP?` cannot
-   prove anything off on this instrument (v1 ATV-1). The run stopped before applying any level; every later run
+   prove anything off on this instrument. The run stopped before applying any level; every later run
    ends the same way. A bring-up finding for the human and the developer, not a measurement problem.
 
 ## First safe checks

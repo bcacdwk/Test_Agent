@@ -2,7 +2,7 @@
 id: wgfmu-memory-budget
 title: WGFMU stored values over the memory budget (R-WG-02 block, R-RUN-01, error 3050)
 maturity: seed
-sources: [blueprint v2 0.1 (WGFMU limits), 2.8 (R-WG-02, R-RUN-01), 2.10 (npz data contract), WG p125 (4-55) "setMeasureEvent", WG p152 (4-82) "3050"]
+sources: [WG p125 (4-55) "setMeasureEvent", WG p152 (4-82) "3050"]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 

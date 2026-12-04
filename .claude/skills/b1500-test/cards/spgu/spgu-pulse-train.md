@@ -4,17 +4,12 @@ title: HV-SPGU pulse train and ALWG waveform on a gate — bounded output, SER l
 family: spgu
 intent: [SPGU pulse, pulse train, gate pulses, program pulse, erase pulse, ALWG, arbitrary waveform, SER, load impedance, 3-level pulse]
 recipes: [spgu.pulse_train, spgu.alwg_sequence]
-device_types: [fefet, nmos, pmos, fecap, capacitor]
-modules: [HVSPGU]
-routes: [selector_16440a:pgu]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/09-pulse-spgu-selector.md#pg-pulse-trains, knowledge/09-pulse-spgu-selector.md#alwg-waveforms, knowledge/09-pulse-spgu-selector.md#running-a-train, knowledge/09-pulse-spgu-selector.md#guard-and-rules, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [PG p507 (4-189) "SER", PG p512 (4-194) "SPRM", PG p142 (2-54) "SPST", PG p146 (2-58) "3-level", PG p149 (2-61) "ALWG", PG p433 (4-115) "ERSSP"]
-debug: [spgu-pulse-no-effect, spgu-load-mismatch, spgu-selector-state, cleanup-failed-fault, async-run-interrupted]
-sources: [blueprint v2 2.7 spgu_pulse, blueprint v2 2.8 R-PULSE-01..03 and R-SPGU-01, blueprint v2 3.3, lwp SPGU_pulse.m and test_SPGU.m]
-version: 1
+sources: [lwp SPGU_pulse.m and test_SPGU.m]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -28,7 +23,7 @@ run reports the outputs, pulses and output time, and every route and stop is rea
 
 - `spgu.pulse_train`: two-level (or three-level) pulses, period, `count` or `duration`. `spgu.alwg_sequence`: one
   pattern of linear ramps (`levels`, `times`), `repeat` per sequence, sequences `count`.
-- Not for: reading the device after the pulses (card `fefet-pulse-write-read`, WP9.4); charge pumping (card
+- Not for: reading the device after the pulses (card `fefet-pulse-write-read`); charge pumping (card
   `charge-pumping`); DC stress (card `bti-stress-measure`).
 
 ## 2. Wiring, pin map, modules
@@ -82,7 +77,7 @@ run reports the outputs, pulses and output time, and every route and stop is rea
 | `times` | 100 ns, 1 us, 100 ns, 10 us, 100 ns, 1 us, 100 ns, 10 us | - | 10 ns..671.08863 ms | ALWG vector times | 10 ns grid |
 | `repeat` | 1 | 1..1000 | 1..1048576 | pattern repeats per sequence | - |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: spgu.pulse_train
@@ -110,7 +105,7 @@ sim_scenario: fefet_lab
 
 - `kind_result`: `outputs`, `pulses_planned`, `output_s_planned`, `waited_s` (SPST? polling, within one poll of the
   planned time), `spp_fallbacks` 0; cleanup verified with every selector output at rest.
-- `spp_fallbacks` > 0: `SPST?` did not fall at the end (ATV-19) and `SPP` stopped it: report it, check the train
+- `spp_fallbacks` > 0: `SPST?` did not fall at the end and `SPP` stopped it: report it, check the train
   length on a scope at L7 before trusting the count.
 
 ## 7. Analysis method
@@ -120,8 +115,6 @@ sim_scenario: fefet_lab
   recipe or `fefet.pulse_write_read`).
 
 ## 8. Expected result shape
-
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
 
 | item | expected (source) | red flags |
 |---|---|---|
@@ -141,11 +134,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | fefet_lab | fefet-lab | S20261122T092630Z-2406 | needs_confirmation (unverified_pin_map, unverified_topology); 1000 pulses 0->4 V 1 us at 10 kHz through SEL1.OUT1, FeFET programmed, cleanup verified, selectors open | - |
-| hw | pending (bring-up stage L7) | - | - | - | - | - |
-
-Sim rows: the example plan run through `B1500Service` (temporary config and data dirs; folder not kept). Hardware
-records: `validation/hw/spgu.pulse_train.yaml`, `validation/hw/spgu.alwg_sequence.yaml` (reviewed by a human after
-stage L7; drafts only from hardware `H...` runs). Until then every hardware plan needs `first_hw_run` confirmation.
+Hardware records: `validation/hw/spgu.pulse_train.yaml`, `validation/hw/spgu.alwg_sequence.yaml` (reviewed by a
+human after stage L7; drafts only from hardware `H...` runs). Until then every hardware plan needs `first_hw_run`
+confirmation.

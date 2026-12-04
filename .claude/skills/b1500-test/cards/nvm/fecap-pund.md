@@ -5,18 +5,13 @@ family: nvm
 intent: [FeCap, PUND, remanent polarization, Pr, Ps, coercive field, Ec, switching charge, P-V loop, endurance, fatigue, wake-up]
 recipes: [fecap.pund, fecap.endurance_pund]
 analysis: [pund_polarization, plot_pund]
-device_types: [fecap]
-modules: [WGFMU]
-routes: [rsu:wgfmu]
 bringup_stage: L8
 recipe_stages: {fecap.endurance_pund: L9}
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/04-ferroelectric-oxide.md#fecap-p-v-and-pund, knowledge/06b-analysis-time-pulse.md#pund, knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps, knowledge/10-wgfmu-fast-iv-noise.md#pund-program-read-and-the-pulse_read-wgfmu-path, knowledge/11-switching-routing.md#rsu-of-the-wgfmu]
 manual: [WG p125 (4-55) "setMeasureEvent", WG p126 (4-56) "average", WG p80 (4-10) "addSequence", WG p142 (4-72) "6003", WG p16 (1-4) "full scale"]
-debug: [wgfmu-range-overflow, wgfmu-library-error, wgfmu-rsu-route, wgfmu-memory-budget, noisy-data, cleanup-failed-fault, async-run-interrupted]
-sources: [blueprint v2 3.4 (fecap.pund, fecap.endurance_pund), blueprint v2 2.7.1 (builder pund), blueprint v2 2.10 (pund_polarization), blueprint v2 4.2 (ferro FeCap), blueprint v2 6.3 (fecap-pund)]
-version: 1
+sources: [recipes/fecap/pund.yaml, recipes/fecap/endurance_pund.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -80,7 +75,7 @@ capacitor (FeCap, e.g. HfZrO between two electrodes) from switching currents, an
 | `read_kind` | wgfmu | - | wgfmu | the WGFMU reads | - |
 | `wgfmu_read` | pund | - | pund | a PUND at each read | - |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: fecap.pund
@@ -120,8 +115,6 @@ sim_scenario: fecap_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | FeCap PUND | Pr, Ec, imprint unknown for your films ([04](../../knowledge/04-ferroelectric-oxide.md#ferroelectric-basics-ec-pr-ps)): report the values, compare only with the owner's references | Pr ~ 0 (paraelectric, dead film, wrong path) |
@@ -141,11 +134,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-25 | fecap_basic | fecap-generic | S20261125T112520Z-5096 | fecap.pund: needs_confirmation (unverified_pin_map, unverified_topology); Pr 17.01 vs truth 17.01 uC/cm^2 (pristine wake-up scale), Ps 20.75 vs 20.75, Ec 1.006 vs 1.000 MV/cm (+0.6 %), C_lin 66.4 pF; N=800 | - |
-| sim | 2026-11-25 | fecap_basic | fecap-generic | S20261125T112520Z-2b80 | fecap.endurance_pund: needs_confirmation (dut_envelope, long_run, soft_pulse, unverified_pin_map, unverified_topology), async ~17 min; 10^7 cycles, 22 PUND reads; Pr 17.03 -> 19.55 (wake-up, 464 cycles) -> 4.81 uC/cm^2 (truth 4.81); cycles to failure 1.10e6; N=17600 | - |
-| hw | pending (bring-up stage L8) | - | - | - | - | - |
-
-Sim rows: the example plan and the endurance defaults through `B1500Service` (folders not kept). Hardware records:
-`validation/hw/fecap.pund.yaml` (human-reviewed after L8), `validation/hw/fecap.endurance_pund.yaml` (after L9).
+Hardware records: `validation/hw/fecap.pund.yaml` (human-reviewed after L8),
+`validation/hw/fecap.endurance_pund.yaml` (after L9).

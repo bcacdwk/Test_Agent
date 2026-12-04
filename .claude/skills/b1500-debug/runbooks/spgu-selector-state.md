@@ -2,7 +2,7 @@
 id: spgu-selector-state
 title: Selector or SPGU left switched or running (off rest, SPST? 1, SPP fallback)
 maturity: seed
-sources: [blueprint v2 2.6 (cleanup steps 2, 5, 8), 2.8 (R-ROUTE-01), 11 (ATV-18, ATV-19), PG p433 (4-115) "ERSSP", PG p142 (2-54) "SPST", PG p512 (4-194) "SPRM", PG p419 (4-101) "ERMOD", SEL p15 (9), CC p48 (2-6)]
+sources: [PG p433 (4-115) "ERSSP", PG p142 (2-54) "SPST", PG p512 (4-194) "SPRM", PG p419 (4-101) "ERMOD", SEL p15 (9), CC p48 (2-6)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -20,9 +20,9 @@ sources: [blueprint v2 2.6 (cleanup steps 2, 5, 8), 2.8 (R-ROUTE-01), 11 (ATV-18
 1. An earlier run was killed (or a human used the front panel / EasyEXPERT) and left a selector on PGU or SMU.
 2. A previous program left an SPGU output running: free run is the initial `SPRM` mode, so an output started
    without a count runs until `SPP` (PG p512 (4-194)); `SPST?` reads 1 while it runs (PG p142 (2-54)).
-3. `SPST?` does not fall at the end of the count (ATV-19, verified at bring-up L7) or the output ignores stops
+3. `SPST?` does not fall at the end of the count (verified at bring-up L7) or the output ignores stops
    (simulator fault `spgu_no_stop`).
-4. The selector's control mode is off (`ERMOD` 0, the initial setting, PG p419 (4-101); after power-on, ATV-18):
+4. The selector's control mode is off (`ERMOD` 0, the initial setting after power-on, PG p419 (4-101)):
    status reads `not read`.
 
 ## First safe checks
@@ -51,4 +51,5 @@ sources: [blueprint v2 2.6 (cleanup steps 2, 5, 8), 2.8 (R-ROUTE-01), 11 (ATV-18
 ## Stop and call safe_shutdown
 
 - `cleanup_unverified` or a latched fault: the selector or the SPGU would not return; a human inspects it.
-- `spp_fallbacks` repeat on every run: ATV-19 is wrong on this station; record a case for the bring-up L7 review.
+- `spp_fallbacks` repeat on every run: `SPST?` does not fall at the end of the count on this station;
+  record a case for the bring-up L7 review.

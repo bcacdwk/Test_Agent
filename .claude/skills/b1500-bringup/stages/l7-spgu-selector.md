@@ -7,15 +7,15 @@ checks:
   - {id: selector_cleanup, recipe: system.selector_check, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, every selector output open'}
   - {id: relays_observed, quantity: relays_observed, reference: 'the human at the selectors (relay click, front-panel LED)', text: 'an LED change per step on every output; a relay click on every step but PGU on -> PGU open (semiconductor relay only, SEL p12 (6))'}
   - {id: erssp_negative, quantity: erssp_negative, reference: 'system.selector_check with the SEL1 control cable disconnected (recabled with the B1500A off, SEL p15 (9))', text: 'recorded: a read-back mismatch (ERSSP? reads the relays) or every state read back (the command only: residual)'}
-  - {id: wiring_recorded, quantity: wiring_recorded, reference: 'config/local/station.yaml switches, adopted by the human (ATV-28)', text: 'every selector input the pin maps use recorded (no null); certainty verified only after the scope check'}
-  - {id: pulse_level_1meg, quantity: pulse_level_1meg, unit: V, reference: 'oscilloscope (10:1 probe) across the 1 MOhm load, SER 1 MOhm', text: 'peak = v_peak +-5 % (ATV-20)'}
-  - {id: pulse_level_ser50, quantity: pulse_level_ser50, unit: V, reference: 'oscilloscope across the 1 MOhm load, SER 50 Ohm (50 Ohm source, PG p142 (2-54); SER, PG p507 (4-189))', text: 'peak = 2 x v_peak +-5 % (open-load doubling, ATV-20)'}
-  - {id: pulse_edges, quantity: pulse_edges, reference: 'oscilloscope (10:1 probe) across the 1 MOhm load (ATV-20)', text: 'rise time, fall time and overshoot recorded'}
+  - {id: wiring_recorded, quantity: wiring_recorded, reference: 'config/local/station.yaml switches, adopted by the human', text: 'every selector input the pin maps use recorded (no null); certainty verified only after the scope check'}
+  - {id: pulse_level_1meg, quantity: pulse_level_1meg, unit: V, reference: 'oscilloscope (10:1 probe) across the 1 MOhm load, SER 1 MOhm', text: 'peak = v_peak +-5 %'}
+  - {id: pulse_level_ser50, quantity: pulse_level_ser50, unit: V, reference: 'oscilloscope across the 1 MOhm load, SER 50 Ohm (50 Ohm source, PG p142 (2-54); SER, PG p507 (4-189))', text: 'peak = 2 x v_peak +-5 % (open-load doubling)'}
+  - {id: pulse_edges, quantity: pulse_edges, reference: 'oscilloscope (10:1 probe) across the 1 MOhm load', text: 'rise time, fall time and overshoot recorded'}
   - {id: relay_settle, quantity: relay_settle, reference: 'oscilloscope: the first pulse of each train, right after the route change', text: 'complete and at the level of the later pulses (the kernel''s selector settle wait suffices)'}
-  - {id: train_spst, recipe: spgu.pulse_train, quantity: spp_fallbacks, method: kind_result, reference: 'ATV-19: SPST? reads 0 at the end of the count', tolerance: {max_abs: 0.5}, text: '0 (every train ended by itself)'}
+  - {id: train_spst, recipe: spgu.pulse_train, quantity: spp_fallbacks, method: kind_result, reference: 'SPST? reads 0 at the end of the count', tolerance: {max_abs: 0.5}, text: '0 (every train ended by itself)'}
   - {id: train_waited, recipe: spgu.pulse_train, quantity: waited_s, method: kind_result, unit: s, reference: kind_result output_s_planned of the same run, text: recorded (planned output time plus polling)}
   - {id: train_cleanup, recipe: spgu.pulse_train, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, SPST? 0, selector at rest'}
-  - {id: alwg_spst, recipe: spgu.alwg_sequence, quantity: spp_fallbacks, method: kind_result, reference: 'ATV-19 for ALWG sequences', tolerance: {max_abs: 0.5}, text: '0 (every sequence output ended by itself)'}
+  - {id: alwg_spst, recipe: spgu.alwg_sequence, quantity: spp_fallbacks, method: kind_result, reference: 'SPST? for ALWG sequences', tolerance: {max_abs: 0.5}, text: '0 (every sequence output ended by itself)'}
   - {id: alwg_cleanup, recipe: spgu.alwg_sequence, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, SPST? 0, selector at rest'}
   - {id: dual_sweep_mw, recipe: fefet.dual_sweep_mw, quantity: memory_window, method: memory_window, unit: V, reference: 'EasyEXPERT or lab loop of the same FeFET, if any', text: recorded (the DC reference of pulse_mw)}
   - {id: dual_sweep_cleanup, recipe: fefet.dual_sweep_mw, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
@@ -35,8 +35,8 @@ version: 3
 
 # L7 - HV-SPGU and 16440A selector
 
-The selectors (SEL1 ports 0/1, SEL2 ports 2/3, card `selector-check`) with no output and their wiring record (ATV-28),
-SPGU pulses into a 1 MOhm load (`spgu-pulse-train`; ATV-19 `SPST?`, ATV-20 SER levels), the lab FeFET (`fefet-*`
+The selectors (SEL1 ports 0/1, SEL2 ports 2/3, card `selector-check`) with no output and their wiring record,
+SPGU pulses into a 1 MOhm load (`spgu-pulse-train`; `SPST?`, SER levels), the lab FeFET (`fefet-*`
 cards), charge pumping (`charge-pumping`) and a negative control of the selector read-back. The SPGU has no
 compliance: every pulse plan is bounded and checked (R-SPGU-01, R-PULSE-01..03). FeFET endurance and retention: L9.
 
@@ -100,7 +100,7 @@ compliance: every pulse plan is bounded and checked (R-SPGU-01, R-PULSE-01..03).
     `ERSSP?` reports the command only (the residual of `docs/safety-model.md` stands). Record it (`erssp_negative`),
     `safe_shutdown("L7 negative control")`, hand physical step 8 over and stop.
 12. After physical step 8: `uv run b1500 doctor --probe`: no fault, selectors at rest; the `cmu CMU1` line shows
-    whether the MFCMU corrections survived the power cycle (ATV-21).
+    whether the MFCMU corrections survived the power cycle.
 13. Hardware: `uv run b1500 bringup capture H... H...` of one `system.selector_check` (`ERMOD?`, `ERSSP?` per
     state) and one `spgu.pulse_train` run (`SPST?` 1 while the train runs) for the parser fixtures.
 14. Report every value as derived (method, window, status counts, backend visa) and each human observation as such.
@@ -126,12 +126,12 @@ compliance: every pulse plan is bounded and checked (R-SPGU-01, R-PULSE-01..03).
 - Basis: `pulse_level_*` +-5 % is scope practice (SEL p29 (23): selector overshoot < 5 % typical; SPGU amplitude
   accuracy `TODO(cite)`); `pulse_mw`'s same sign is physics, its +-20 % provisional (basis: none). `TODO(owner)`:
   which tolerances does the lab accept for `pulse_mw` against the dual-sweep MW and for the scope levels at L7?
-- TODO(verify) (blueprint v2 7.6 items 2, 3, 6, 9, 13): power-on and a device clear leave the selector outputs open
-  and need `ERMOD 1` (ATV-18; no tool sends `*RST`); `ERSSP?` reports the relay state, not only the command
-  (`erssp_negative`); the selector settle time (`relay_settle`); `SPST?` 0 at the end of a count (ATV-19); `DZ`/`AB`
-  do not stop a running SPGU (PG p142 (2-54)); the 16440A wiring map (ATV-28); pulse fidelity into the real load,
-  edges, overshoot and the SER levels (ATV-20); the FeFET's read window and switching kinetics behind the card
-  defaults; `SPST?`/`ERSSP?` answers as fixtures (agent step 13).
+- TODO(verify)[L7.A2, L7.P2, L7.A4, L7.A7, L7.A9, L7.A11, L7.A13]: power-on and a device clear leave the selector
+  outputs open and need `ERMOD 1` (no tool sends `*RST`); `ERSSP?` reports the relay state, not only the command
+  (`erssp_negative`); the selector settle time (`relay_settle`); `SPST?` 0 at the end of a count; `DZ`/`AB` do not stop
+  a running SPGU (PG p142 (2-54)); the 16440A wiring map; pulse fidelity into the real load, edges, overshoot and the
+  SER levels; the FeFET's read window and switching kinetics behind the card defaults; `SPST?`/`ERSSP?` answers as
+  fixtures (agent step 13).
 
 ## 5. Abort criteria
 

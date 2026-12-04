@@ -4,17 +4,12 @@ title: SMU zero check — every SMU at 0 V on open terminals; offset and noise f
 family: system
 intent: [zero check, noise floor, offset current, open terminals, SMU floor, baseline]
 recipes: [system.zero_check]
-device_types: []
-modules: [HRSMU, MPSMU]
-routes: []
 bringup_stage: L1
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/02b-smu-modes.md#zero-check-floor, knowledge/02-b1500-instrument.md#integration-time-and-ranging, knowledge/03-probe-station-wiring.md#guard-for-low-current, knowledge/03-probe-station-wiring.md#shielding-grounding-and-interlock, knowledge/02-b1500-instrument.md#measurement-sequence-and-cleanup]
 manual: [PG p470 (4-152) "MM", PG p501 (4-183) "RI", PG p337 (4-19) "1 pA limited auto", PG p396 (4-78) "DV"]
-debug: [noisy-data, compliance-hit, current-too-high, cleanup-failed-fault, errx-codes, async-run-interrupted]
-sources: [blueprint v2 3.1 (system.zero_check), 7.4 (stage L1 floors), "deck slide 12 (topics only, illustrative: not evidence)", lwp/matlab_B1500/IdVg_test_20251004_*.csv]
-version: 1
+sources: [lwp/matlab_B1500/IdVg_test_20251004_*.csv]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -58,7 +53,7 @@ gives per SMU the noise floor (standard deviation) of every range and the offset
 | `icomp` | 100 uA | 1 uA..100 uA | 1 nA..1 mA | compliance at 0 V | a hit means the terminal is not open |
 | `integration` | `medium` | `medium`, `long` | `short`, `medium`, `long` | floor vs time | `long`: lower floor, 16x longer |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: system.zero_check
@@ -96,8 +91,6 @@ sim_scenario: lab_station
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | SMU | floor on its lowest range (source) | red flags |
 |---|---|---|
 | HRSMU (10 pA range, 1 PLC) | lab HRSMU with open probes: about 0.07 pA rms at 1 PLC, auto ranging (`lwp/matlab_B1500/IdVg_test_20251004_*.csv`); cable, guard and shield dependent; this station's fixed-range floor `TODO(verify)[L1.A4]` | above the human's bound; offset growing with time (charging) |
@@ -116,11 +109,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-19 | lab_station | open-circuit | S20261119T105038Z-8d17 | tier ok; floors -7 to +3 % vs the scenario floor (HRSMU 1e-13 A, MPSMU 1e-11 A); N=2000 statuses | - |
-| hw | pending (bring-up stage L1) | - | - | - | - | - |
-
-Sim rows: the example plan through `B1500Service`, temporary config/data dirs (not kept). Hardware record: `validation/hw/system.zero_check.yaml` (reviewed by a human after bring-up stage
-L1, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists
-every hardware plan needs `first_hw_run` confirmation.
+Hardware record: `validation/hw/system.zero_check.yaml` (reviewed by a human after bring-up stage L1, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs). Until it exists every
+hardware plan needs `first_hw_run` confirmation.

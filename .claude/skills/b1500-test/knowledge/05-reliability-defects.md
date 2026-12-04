@@ -2,14 +2,12 @@
 domain: 05-reliability-defects
 maturity: seed
 sources:
-  - "deck slides 14 and 17 and the deck text: topics only (illustrative, not evidence: owner 2026-11-26)"
-  - recipes/reliability/tddb_cvs.yaml (WP7.4); recipes/reliability/{bti_sms,hci,silc}.yaml, recipes/igzo/bias_stress.yaml
-    and src/b1500_test_agent/analysis/stress.py (WP7.6); recipes/wgfmu/fast_bti.yaml and catalog/kinds/stress_wgfmu.py
-    (WP10.7)
+  - recipes/reliability/{tddb_cvs,bti_sms,hci,silc}.yaml, recipes/igzo/bias_stress.yaml and
+    src/b1500_test_agent/analysis/stress.py; recipes/wgfmu/fast_bti.yaml and catalog/kinds/stress_wgfmu.py
   - "manual pages cited inline: AN-REL p5-p7 (TDDB ramps, HCI, BTI stress-measure-stress), AN-TUT p165 (Icp),
     PG p337, PG p365, EX p518"
   - "Groeseneken, Maes, Beltran, De Keersmaecker, IEEE TED 31, 42, 1984 (charge pumping; not page-checked:
-    TODO(cite)); recipes/mosfet/charge_pumping.yaml, analysis/charge_pumping.py (WP9.3)"
+    TODO(cite)); recipes/mosfet/charge_pumping.yaml, analysis/charge_pumping.py"
   - "Libsch and Kanicki, APL 62, 1286, 1993 (stretched-exponential form; not page-checked: TODO(cite))"
 last_reviewed: null
 ---
@@ -17,29 +15,12 @@ last_reviewed: null
 
 # Reliability and defect physics (knowledge domain 5)
 
-The deck (slide 14) plans to extend this domain from EDTM tutorial and IRPS material. Stress tests change
-or destroy the device: every stress recipe is destructive and always confirmed (`destructive`), long ones also
-`long_run` and asynchronous. The SMU stress recipes share the composite kind `stress_measure` (WP7.6): a reference
-read, then stress holds timed by the instrument and reads at log-spaced (or listed) cumulative stress times, then
-optional recovery reads. A number without a source is left blank with a marker that says how to get it, and a
-blank is never an expectation ([README](README.md#conventions)); stress levels come from the request or the DUT
-profile, else from the human.
-
-## Scope and v1 status
-
-| Topic | v1 | Recipe |
-|---|---|---|
-| Gate leakage Ig(Vg), non-destructive | yes | `mosfet.gate_leakage` (card `gate-leakage`) |
-| BTI stress-measure-stress (SMU) | yes (WP7.6, destructive) | `reliability.bti_sms` (card `bti-stress-measure`) |
-| Fast BTI (WGFMU, µs reads) | yes (WP10.7, destructive) | `wgfmu.fast_bti` (card `bti-stress-measure`) |
-| HCI | yes (WP7.6, destructive) | `reliability.hci` (card `hci-silc`) |
-| SILC | yes (WP7.6, destructive) | `reliability.silc` (card `hci-silc`) |
-| TDDB constant-voltage stress | yes (WP7.4, destructive) | `reliability.tddb_cvs` (card `tddb-bdv`) |
-| IGZO bias stress dVth(t) (PBS/NBS) | yes (WP7.6, destructive) | `igzo.bias_stress` (card `igzo-bias-stress`) |
-| IGZO bias-stress transient Id(t) | yes (WP7.4) | `mosfet.id_t_sampling` (card `smu-sampling`) |
-| Breakdown voltage ramps (dielectric, junction) | yes (WP7.5, destructive) | `dielectric.bdv`, `basic.breakdown_search` (card `tddb-bdv`) |
-| Dit by charge pumping | yes (WP9.3) | `mosfet.charge_pumping` (card `charge-pumping`) |
-| Dit by C-V (high-low, conductance) | yes (WP8.5) | `moscap.qscv` + `moscap.cv`, `moscap.cv_multi_freq` (card `moscap-dit`) |
+Stress tests change or destroy the device: every stress recipe is destructive and always confirmed (`destructive`),
+long ones also `long_run` and asynchronous. The SMU stress recipes share the composite kind `stress_measure`: a
+reference read, then stress holds timed by the instrument and reads at log-spaced (or listed) cumulative stress
+times, then optional recovery reads. A number without a source is left blank with a marker that says how to get it,
+and a blank is never an expectation ([README](README.md#conventions)); stress levels come from the request or the
+DUT profile, else from the human.
 
 Never imitate a stress with a sweep recipe (for example a long or repeated high-voltage sweep): it bypasses the
 destructive-test confirmation and produces data without a defined stress history.
@@ -56,8 +37,8 @@ The gate-leakage card measures Ig(Vg) with drain and source grounded; it must no
 - Breakdown fields: thermal SiO2 of order 10 MV/cm (it depends on thickness, ramp rate and area; `TODO(cite)`).
   The owner's high-k and ferroelectric films: unknown (`dielectric.bdv` on sacrificial sites,
   `TODO(verify)[L9.A7]`). Long-term safe operating fields are far lower than the ramp breakdown field.
-- Safe-envelope principles (non-destructive), as `mosfet.gate_leakage` implements them (checked against the
-  recipe in WP2.5; the recipe and the card fix the actual values):
+- Safe-envelope principles (non-destructive), as `mosfet.gate_leakage` implements them (the recipe and the card
+  fix the actual values):
   - gate voltage within the DUT profile `max_abs_v` of the gate (the authority), never extended by the agent;
     a plan above it needs confirmation (`dut_envelope`); default sweep 0 → 3 V in 31 points;
   - sweep from 0 V outwards, one polarity per run, so the high-field point is reached last and briefly (the
@@ -81,8 +62,7 @@ The gate-leakage card measures Ig(Vg) with drain and source grounded; it must no
 
 ## BTI stress-measure-stress
 
-Implemented (`reliability.bti_sms` and `wgfmu.fast_bti`, kind `stress_measure`, card `bti-stress-measure`; WP7.6,
-WP10.7).
+Implemented (`reliability.bti_sms` and `wgfmu.fast_bti`, kind `stress_measure`, card `bti-stress-measure`).
 
 - Bias temperature instability: gate stress (negative for PMOS NBTI, positive for NMOS PBTI) with drain and source
   grounded, usually at elevated temperature; Vth shifts by charge trapping and interface-state generation
@@ -106,7 +86,7 @@ WP10.7).
 
 ## Hot-carrier injection HCI
 
-Implemented (`reliability.hci`, kind `stress_measure`, card `hci-silc`; WP7.6).
+Implemented (`reliability.hci`, kind `stress_measure`, card `hci-silc`).
 
 - Stress with high gate and drain voltages at the same time; energetic carriers near the drain damage the
   interface and the oxide (AN-REL p6). Monitor Vth shift, gm (peak) degradation and Ioff or Idsat change at
@@ -122,7 +102,7 @@ Implemented (`reliability.hci`, kind `stress_measure`, card `hci-silc`; WP7.6).
 
 ## TDDB constant-voltage stress
 
-Implemented (`reliability.tddb_cvs`, kind `smu_sampling`, card `tddb-bdv`; WP7.4).
+Implemented (`reliability.tddb_cvs`, kind `smu_sampling`, card `tddb-bdv`).
 
 - Constant-voltage stress on the gate while sampling the leakage current versus time; breakdown criterion: the
   stress source reaching its compliance (`icomp`, the breakdown current limit; the sampling then aborts and the
@@ -136,7 +116,7 @@ Implemented (`reliability.tddb_cvs`, kind `smu_sampling`, card `tddb-bdv`; WP7.4
 
 ## Breakdown voltage ramps
 
-Implemented (`dielectric.bdv`, `basic.breakdown_search`, kind `smu_search`, card `tddb-bdv`; WP7.5).
+Implemented (`dielectric.bdv`, `basic.breakdown_search`, kind `smu_search`, card `tddb-bdv`).
 
 - Dielectric BDV (breakdown field E_bd = BDV / t_ox; SiO2 of order 10 MV/cm, other films unknown:
   [above](#gate-leakage-and-tddb-safe-envelope)): a voltage ramp until the current jumps (V-ramp, the JEDEC
@@ -192,7 +172,7 @@ Pumping2" (SMU + SPGU, EX p518 (9-12)).
 
 - Stress-induced leakage current (SILC): leakage at low field rises after a high-field stress because the stress
   created traps that assist tunnelling. It is a damage indicator for the gate-leakage card and the measurement of
-  `reliability.silc` (card `hci-silc`; WP7.6): a high-field gate stress interrupted by low-field leakage reads at
+  `reliability.silc` (card `hci-silc`): a high-field gate stress interrupted by low-field leakage reads at
   `v_sense`; the SILC ratio (Ig - Ig0)/Ig0 grows with the injected charge (q_inj, from the stress current) and
   usually sub-linearly in time (the exponent of the owner's films `TODO(verify)[L9.A7]`, literature values
   `TODO(cite)`); a sudden jump is soft or hard breakdown (TDDB).
@@ -218,14 +198,14 @@ Drifting Vth between runs is a common symptom of oxide TFTs (no lab case is reco
   against the gate overdrive at constant mobility: the same tau and beta as Vth).
 - General practice for drifting Vth (no lab case recorded yet): control temperature and humidity, then reduce the
   sweep range, then shorten the measurement time. The full runbook is `vth-drift-igzo` in skill `b1500-debug`.
-- Bias-stress test (`igzo.bias_stress`, card `igzo-bias-stress`; WP7.6): PBS (positive gate stress) and NBS
+- Bias-stress test (`igzo.bias_stress`, card `igzo-bias-stress`): PBS (positive gate stress) and NBS
   (negative), Id-Vg reads at log-spaced stress times, dVth(t) fitted with the stretched exponential (tau, beta,
   dV_inf); recovery reads show how much relaxes. NBS under light (NBIS) is the stronger instability; the station is
   dark unless the human says otherwise.
 
 ## Stress-measure analysis
 
-Implemented (`analysis/stress.py`, WP7.6; the docstring there is the definition, this section repeats it):
+Implemented (`analysis/stress.py`; the docstring there is the definition, this section repeats it):
 
 - Reads: the rows with `phase` `read` grouped by `cycle`; cycle 0 is the reference read (`t_s` 0); a later read is a
   stress or a recovery read by the phase of its cycle's hold rows. `t_s` of a stress read = cumulative stress time;

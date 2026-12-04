@@ -4,17 +4,12 @@ title: MOSFET transfer curve (Id-Vg) — Vth, SS, gm_max, Ion/Ioff; families for
 family: smu
 intent: [Vth, gm, SS, Ion/Ioff, Id-Vg, transfer curve, DIBL, body effect, Vth vs Vd, saturation Vth]
 recipes: [mosfet.idvg, mosfet.idvg_family, mosfet.idvg_sync, mosfet.body_effect]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L4
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/06-analysis-extraction.md#vth-linear-extrapolation, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/06-analysis-extraction.md#vth-at-maximum-gm, knowledge/06-analysis-extraction.md#subthreshold-swing, knowledge/06-analysis-extraction.md#on-and-off-current, knowledge/06-analysis-extraction.md#dibl-and-body-effect, knowledge/06-analysis-extraction.md#quality-gate-and-noise, knowledge/01-device-physics.md#mosfet-threshold-voltage-definitions, knowledge/04-ferroelectric-oxide.md#igzo-and-oxide-tft-specifics]
 manual: [PG p568-569 (4-250) "WV", PG p552 (4-234) "WM", PG p562 (4-244) "WSV"]
-debug: [noisy-data, compliance-hit, current-too-high, vth-drift-igzo, errx-codes, cleanup-failed-fault]
-sources: ["deck slide 6, 9, 15 (topics only, illustrative: not evidence)", blueprint v2 3.1, lwp/matlab_B1500/test_IdVg.m]
-version: 1
+sources: [lwp/matlab_B1500/test_IdVg.m]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -74,7 +69,7 @@ Vd 0.2 → 1.2 V → saturation Vth, SS); `mosfet.body_effect` (Id-Vg per body b
 | `icomp_drain` | 1 mA | 100 uA..10 mA | 1 pA..10 mA | room for Ion | above the profile's `max_abs_i`: confirmation |
 | `integration` | `medium` | `medium`, `long` | `short`, `medium`, `long` | noise vs time | `long` for a clean subthreshold region |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.idvg
@@ -118,8 +113,6 @@ the same with `mosfet.idvg_sync`; `uv run b1500 plan mosfet.body_effect --pin-ma
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | Si nMOS (pMOS: mirror image, negative Vth) | Vth, SS, Ion/Ioff unknown for your devices ([01](../../knowledge/01-device-physics.md#mosfet-subthreshold-swing)); SS ≥ 59.5 mV/dec at 300 K (physics); Ioff at the floor: Ion/Ioff is a lower bound | SS < 60 mV/dec at 300 K; gm peak at a sweep end; positive Vth on a pMOS (wrong polarity or pins) |
@@ -139,13 +132,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-18 | nmos_basic | nmos-generic | S20261117T174641Z-82e7 | `mosfet.idvg` tier ok; Vth +10.6 mV vs truth (default method); SS +0.5 %; N=202 | - |
-| sim | 2026-11-18 | open_drain_noisy (drain lifted) | nmos-generic | S20261117T174642Z-7df2 | Vth refused (`drain_I` noise-dominated), as required | - |
-| sim | 2026-11-19 | nmos_basic | nmos-generic | S20261119T111103Z-1777 | `mosfet.idvg_family`: DIBL 2.8 mV/V (truth 0; drain factor + CLM); a copy with 60 mV/V: 62.7 (S20261119T111106Z-2959) | - |
-| sim | 2026-11-19 | nmos_basic | nmos-generic | S20261119T111103Z-899f | `mosfet.idvg_sync`: SS 77.3 mV/dec (-0.2 % vs n·U_T·ln10); `mosfet.body_effect` (S20261119T111104Z-31fa): 0.300 V/V (truth 0.3) | - |
-| hw | pending (bring-up stage L4) | - | - | - | - | - |
-
 Hardware records (stage L4, `H...` runs only; until then `first_hw_run`): `validation/hw/mosfet.idvg.yaml`,
-`validation/hw/mosfet.idvg_family.yaml`, `validation/hw/mosfet.idvg_sync.yaml`, `validation/hw/mosfet.body_effect.yaml`.
+`validation/hw/mosfet.idvg_family.yaml`, `validation/hw/mosfet.idvg_sync.yaml`,
+`validation/hw/mosfet.body_effect.yaml`.

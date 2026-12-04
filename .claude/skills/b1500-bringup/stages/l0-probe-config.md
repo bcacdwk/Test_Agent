@@ -14,10 +14,10 @@ checks:
   - {id: wgfmu_library, quantity: wgfmu_library, reference: doctor --probe, text: 'PASS: x64 wgfmu.dll loadable (library >= A.03.00); INFO without a WGFMU'}
   - {id: wgfmu_session, quantity: wgfmu_session, reference: doctor --probe --wgfmu-session, text: 'PASS: the library lists the WGFMU channels of UNT?, no sequencer running'}
   - {id: fault_latch, quantity: fault_latch, reference: doctor --probe, text: 'PASS: no fault latched'}
-  - {id: terminations, quantity: terminations, reference: 'raw answers of the second probe file; the FlexGUI window (ATV-2)', text: 'every query answered, no timeout, no stray CR or blank; FlexGUI shows RMT'}
-  - {id: server_visa, quantity: server_visa, reference: 'station_status through the harness (v1 ATV-4)', text: 'backend visa, the identity and modules of the probe'}
-  - {id: asu_presence, quantity: asu_presence, reference: 'the human at the SMU cables (ATV-28)', text: 'ASU3, ASU4 present true or false in the adopted station (none null)'}
-  - {id: scuu_presence, quantity: scuu_presence, reference: 'the human at the MFCMU front (ATV-28)', text: 'SCUU1 present true or false in the adopted station (not null)'}
+  - {id: terminations, quantity: terminations, reference: 'raw answers of the second probe file; the FlexGUI window', text: 'every query answered, no timeout, no stray CR or blank; FlexGUI shows RMT'}
+  - {id: server_visa, quantity: server_visa, reference: 'station_status through the harness', text: 'backend visa, the identity and modules of the probe'}
+  - {id: asu_presence, quantity: asu_presence, reference: 'the human at the SMU cables', text: 'ASU3, ASU4 present true or false in the adopted station (none null)'}
+  - {id: scuu_presence, quantity: scuu_presence, reference: 'the human at the MFCMU front', text: 'SCUU1 present true or false in the adopted station (not null)'}
 version: 3
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -51,9 +51,9 @@ propose; the human adopts the configuration (`config/local/` exists since deploy
 3. Pin maps and DUT profiles: copy the needed examples or the agent's proposals from `work/bringup/` with
    `uv run b1500 config adopt FILE --as pinmap` or `--as dut`; keep `certainty: unverified` until you have checked
    the wiring yourself.
-4. One-process check (ATV-4, ATV-13): with the coding agent open and idle, run `uv run b1500 status` in a second
+4. One-process check: with the coding agent open and idle, run `uv run b1500 status` in a second
    window ten times; it must answer each time (no session is held between calls). Say whether the FlexGUI window on
-   the B1500A shows `RMT` (ATV-2).
+   the B1500A shows `RMT`.
 5. Lab PC only, for agent step 8: start EasyEXPERT on the B1500A; after the agent's probe exit it (File > Exit).
 
 ## 3. Agent steps
@@ -78,7 +78,7 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 5. After the human's "adopted": `uv run b1500 config check` (valid, backend visa), then
    `uv run b1500 doctor --probe` again: `inventory` must now PASS against the adopted station.
 6. `station_status`: backend visa, the same identity and modules as the CLI (`server_visa`: the server opens VISA
-   inside the harness, v1 ATV-4); ask the human for step 4 of section 2.
+   inside the harness); ask the human for step 4 of section 2.
 7. Hardware: `uv run b1500 bringup capture probe` writes anonymized fixtures of the probe answers
    (`*IDN?` serial replaced by 0; the `wgfmu.dll` file version too) to `work/bringup/fixtures/`;
    `uv run b1500 bringup record L0 --probe latest --operator NAME` drafts the stage record from the newest probe.
@@ -100,36 +100,36 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 | `status_byte` | bits 3 (8) and 5 (32) clear; bit 4 (16) may be set | PASS | `*STB?` (PG p76 (1-56) "Status Byte") |
 | `outputs` | every slot `00` | PASS | `LOP?` (PG p446 (4-128) "LOP?") |
 | `release` | unlocked and closed | PASS | `doctor --probe` |
-| `wgfmu_library` | the x64 `wgfmu.dll` (System32, or `wgfmu.library`) with every export the binding needs | PASS | `doctor --probe` (ATV-15) |
-| `wgfmu_session` | channels = the WGFMU of `UNT?` (e.g. 201, 202); status idle; session closed | PASS | `doctor --probe --wgfmu-session` (ATV-16) |
+| `wgfmu_library` | the x64 `wgfmu.dll` (System32, or `wgfmu.library`) with every export the binding needs | PASS | `doctor --probe` |
+| `wgfmu_session` | channels = the WGFMU of `UNT?` (e.g. 201, 202); status idle; session closed | PASS | `doctor --probe --wgfmu-session` |
 | `fault_latch` | none | PASS | `doctor --probe` |
 | `terminations` | every raw answer complete, no stray CR or blank; FlexGUI shows `RMT` | pass/fail | probe file, the human |
-| `server_visa` | `station_status` through the harness: backend visa, the probe's identity and modules | pass/fail | v1 ATV-4 |
-| `asu_presence`, `scuu_presence` | ASU3, ASU4, SCUU1 `present` true or false as the human saw them | recorded | station file (ATV-28) |
+| `server_visa` | `station_status` through the harness: backend visa, the probe's identity and modules | pass/fail | the harness |
+| `asu_presence`, `scuu_presence` | ASU3, ASU4, SCUU1 `present` true or false as the human saw them | recorded | station file |
 
-- Terminations (ATV-2): every query answered without a timeout, no stray CR or trailing space in the raw
+- Terminations: every query answered without a timeout, no stray CR or trailing space in the raw
   answers, the FlexGUI window shows `RMT`. Fallback: the human sets `visa.write_termination` and
   `visa.read_termination` in `config/local/settings.yaml` and L0 is repeated.
-- Status byte bit 3 (ATV-10) is an event (a refused high-voltage request, PG p76 (1-56)), not the interlock state:
+- Status byte bit 3 is an event (a refused high-voltage request, PG p76 (1-56)), not the interlock state:
   with the interlock open as S0 requires `*STB?` still reads 16 (the simulator does the same); the physical state
   is the S0 test. A set bit 3 WARNs (a program asked for > 42 V). Fallback (in the code): R-IL-01 also checks
   errors 202/203 (PG p577 (5-5)).
-- Per-call open, lock, unlock and close below 100 ms (ATV-13; L1's `bus_overhead` reads the `bus_*` lines of the
+- Per-call open, lock, unlock and close below 100 ms (L1's `bus_overhead` reads the `bus_*` lines of the
   run audits). Fallback, an owner decision: `visa.session: process` in `config/local/settings.yaml`.
-- Line frequency of S0 equals the policy's `line_hz` (ATV-31); otherwise the human corrects the policy.
-- WGFMU library (ATV-15): a 32-bit DLL or a missing one FAILs with "install library >= A.03.00" (x64 since A.03.00:
-  Keysight release notes 9018-80226, blueprint v2 0.1; not in the manual corpus); the human installs the B1530A
+- Line frequency of S0 equals the policy's `line_hz`; otherwise the human corrects the policy.
+- WGFMU library: a 32-bit DLL or a missing one FAILs with "install library >= A.03.00" (x64 since A.03.00:
+  Keysight release notes 9018-80226; not in the manual corpus); the human installs the B1530A
   WGFMU Instrument Library A.04.00 (x64 into System32) or sets `wgfmu.library`; record the file version the line
-  shows. Session (ATV-16): opening it, listing the channels and the status must change no output (`LOP?`
+  shows. Session: opening it, listing the channels and the status must change no output (`LOP?`
   of a second probe still all `00`). Fallback when only the session line fails: probe without `--wgfmu-session`
   and leave the session check to L8.
-- TODO(verify) (blueprint v2 7.6 items 1, 2, 3, 4, 5, 6, 12): GPIB address, terminations, timeouts and the VISA
-  vendor (ATV-2), per-call open cost (ATV-13); the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU and
-  SCUU presence (ATV-28); the `ERRX?` success text (`0,` or `+0,`) and every raw probe answer as a fixture (the
-  `wgfmu.dll` file version too); status byte bit 3 (v1 ATV-10); `wgfmu.dll` install, version and load (ATV-15),
-  the probe-safe session (ATV-16); the server opens VISA inside the harness (v1 ATV-4, `server_visa`); the settings
-  that outlive a run as found (`persistent_settings`); what a FLEX client sees while EasyEXPERT runs
-  (`easyexpert_running`); whether the resource string or its alias can change (physical step 1 against S0).
+- TODO(verify)[L0.P1, L0.A2, L0.A3, L0.P2, L0.A6, L0.P4, L0.A7, L0.A8]: GPIB address, terminations, timeouts and the
+  VISA vendor, per-call open cost; the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU and SCUU presence; the
+  `ERRX?` success text (`0,` or `+0,`) and every raw probe answer as a fixture (the `wgfmu.dll` file version too);
+  status byte bit 3; `wgfmu.dll` install, version and load, the probe-safe session; the server opens VISA inside the
+  harness (`server_visa`); the settings that outlive a run as found (`persistent_settings`); what a FLEX client sees
+  while EasyEXPERT runs (`easyexpert_running`); whether the resource string or its alias can change (physical step 1
+  against S0).
 
 ## 5. Abort criteria
 

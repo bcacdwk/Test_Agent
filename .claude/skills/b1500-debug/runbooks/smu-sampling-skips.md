@@ -2,7 +2,7 @@
 id: smu-sampling-skips
 title: SMU sampling run with skipped samples, uneven time steps, host time or an early stop
 maturity: seed
-sources: [Programming Guide Ed. 15 sampling measurement PG p112-114 (2-24), MT PG p474-476 (4-156), time stamp PG p539 (4-221), src/b1500_test_agent/catalog/kinds/smu_sampling.py (kind_result; WP7.4)]
+sources: [Programming Guide Ed. 15 sampling measurement PG p112-114 (2-24), MT PG p474-476 (4-156), time stamp PG p539 (4-221), src/b1500_test_agent/catalog/kinds/smu_sampling.py (kind_result)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -13,7 +13,7 @@ sources: [Programming Guide Ed. 15 sampling measurement PG p112-114 (2-24), MT P
 - `get_run` of a `smu_sampling` run (`generic.smu_sampling`, `mosfet.id_t_sampling`, `reliability.tddb_cvs`):
   `kind_result.index_gaps` > 0, fewer `samples_measured` than `samples_planned`, larger `t_s` steps in the table.
 - `kind_result.time_source` is `index` or `host` instead of `timestamp` (time from the sampling index or from the
-  host's trigger times: ATV-22 fallback, flagged).
+  host's trigger times: a flagged fallback).
 - `aborted: true` with `abort_reason`/`abort_t_s`, `samples_after_abort` > 0, or `stopped_early` (later blocks not
   triggered); `sampling_summary` or `time_to_breakdown` warns about the time axis.
 

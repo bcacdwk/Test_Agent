@@ -110,17 +110,17 @@ Every hardware plan needs the human's consent (`first_hw_run`; generic recipes a
   for the generic recipes).
 - Runs: outcome `completed`, every status `N`, quality `ok`. A four-wire R clearly above the standard (lead and
   contact resistance added, UG p116 (3-38)) means Sense is not landed (a two-wire reading): not passed.
-- Tolerance basis: +-1 % against the DMM reading or the certificate is the blueprint v2 7.4 L2 default (the owner may
+- Tolerance basis: +-1 % against the DMM reading or the certificate is the design default (the owner may
   tighten); the SMU's own accuracy at these levels is not in the manual corpus (module data sheets: `TODO(cite)`).
   `opposite_compliance` and `sweep_time_ratio` are recorded observations, no pass criterion.
   The 1 mV four-wire offset abort is a provisional criterion (basis: none). `TODO(owner)`: which four-wire offset
   voltage on the 1 Ohm standard does the lab accept before the Kelvin probes are checked?
-- TODO(verify) (blueprint v2 7.6 items 3, 8): the real FMT 1 blocks of a sweep and a spot measurement (agent step
-  10); DC accuracy, settling and integration noise on known resistors (they set the tolerances the simulator
-  assumes); the warm-up time the station needs (`warm_up`); the station's lead and contact resistance
-  (`contact_r_2w`, knowledge 03); the sweep time against the estimate, which sets the read timeout's ranging
-  allowance (`sweep_time_ratio`); an SMU's current at its compliance when driven from the opposite polarity, which
-  sets the envelope margin (`opposite_compliance`).
+- TODO(verify)[L2.P1, L2.A3, L2.A8, L2.A10, L2.A12, L2.A13]: the real FMT 1 blocks of a sweep and a spot measurement
+  (agent step 10); DC accuracy, settling and integration noise on known resistors (they set the tolerances the simulator
+  assumes); the warm-up time the station needs (`warm_up`); the station's lead and contact resistance (`contact_r_2w`,
+  knowledge 03); the sweep time against the estimate, which sets the read timeout's ranging allowance
+  (`sweep_time_ratio`); an SMU's current at its compliance when driven from the opposite polarity, which sets the
+  envelope margin (`opposite_compliance`).
 
 ## 5. Abort criteria
 

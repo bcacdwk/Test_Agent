@@ -4,17 +4,12 @@ title: MFCMU phase compensation and open/short/load correction — correction re
 family: cmu
 intent: [phase compensation, open correction, short correction, load correction, CMU correction, R-CORR-01, ADJ, 'CORR?']
 recipes: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short, cmu.correction_load]
-device_types: [capacitor, moscap, fecap]
-modules: [MFCMU]
-routes: [scuu:cmu]
 bringup_stage: L6
 status: sim_validated
 confirmation: always
 knowledge: [knowledge/02-b1500-instrument.md#mfcmu-phase-compensation-and-correction, knowledge/03-probe-station-wiring.md#signal-path-from-smu-to-pad]
 manual: ['PG p251 (3-71) "Data Correction"', 'PG p355 (4-37) "ADJ"', 'PG p382 (4-64) "CORR?"', 'PG p379 (4-61) "CLCORR"', 'PG p389 (4-71) "DCORR"', 'PG p384 (4-66) "CORRDT?"', 'PG p175 (2-87) "device clear"']
-debug: [cmu-correction-stale, cmu-cv-distortion, errx-codes, cleanup-failed-fault]
-sources: [blueprint v2 0 (decision 11), blueprint v2 2.6, blueprint v2 3.2, blueprint v2 4.2]
-version: 1
+sources: [recipes/cmu/phase_compensation.yaml, recipes/cmu/correction_open.yaml, recipes/cmu/correction_short.yaml, recipes/cmu/correction_load.yaml]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -75,7 +70,7 @@ blocks it otherwise and points here. The recipes measure the cables and probes, 
 | `ac_vrms` (`cmu.correction_short`) | 30 mV | 10..50 mV | 10..250 mV | use the measurement's level | above 50 mV: `soft_cmu` |
 | `ac_vrms` (`cmu.correction_load`) | 30 mV | 10..50 mV | 10..250 mV | use the measurement's level | above 50 mV: `soft_cmu` |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: cmu.correction_open
@@ -114,8 +109,6 @@ corrections with a known capacitor (card `cmu-spot`) at L6.
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | correction | expected (source) | red flags |
 |---|---|---|
 | phase | result 0 after about 30 s (PG p355 (4-37)); `after_phase` true | result 1: something touches the probes |
@@ -135,16 +128,6 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | capacitor_100p | 100 pF standard | S20261122T082459Z-9300 | `cmu.phase_compensation`: needs_confirmation (physical_setup); result 0, phase record | - |
-| sim | 2026-11-22 | capacitor_100p | 100 pF standard | S20261122T082459Z-5cae | `cmu.correction_open`: result 0, set-up rewritten, open record | - |
-| sim | 2026-11-22 | capacitor_100p | 100 pF standard | S20261122T082459Z-6109 | `cmu.correction_short`: set-up kept, open still on; then 100 pF read 100.003 pF (100 kHz), 99.969 pF (1 MHz), uncorrected about +0.3 pF | - |
-| sim | 2026-11-22 | capacitor_100p (load 100 Ohm declared) | 100 pF standard | S20261122T082510Z-82ba | `cmu.correction_load`: result 0 after phase, open, short; load record | - |
-| hw | pending (bring-up stage L6) | - | - | - | - | - |
-
-Sim rows: each recipe's request run with the summary through `B1500Service` (temporary config and data dirs), then
-a test-only spot read; folders not kept (`tests/integration/test_recipes_cmu_correction.py` repeats them). Hardware
-records: `validation/hw/cmu.phase_compensation.yaml`, `validation/hw/cmu.correction_open.yaml`,
+Hardware records: `validation/hw/cmu.phase_compensation.yaml`, `validation/hw/cmu.correction_open.yaml`,
 `validation/hw/cmu.correction_short.yaml`, `validation/hw/cmu.correction_load.yaml` (reviewed by a human after stage
 L6, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

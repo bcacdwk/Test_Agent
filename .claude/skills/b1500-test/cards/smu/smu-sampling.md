@@ -4,17 +4,12 @@ title: SMU sampling — current transients I(t) after a bias step; drift, stretc
 family: smu
 intent: [sampling, I(t), Id(t), transient, time dependence, bias-stress drift, IGZO, relaxation, tau]
 recipes: [mosfet.id_t_sampling, generic.smu_sampling]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, GNDU]
-routes: []
 bringup_stage: L5
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/02b-smu-modes.md#sampling-measurement-mm-10, knowledge/06b-analysis-time-pulse.md#sampling-summary-and-relaxation-fit, knowledge/05-reliability-defects.md#igzo-instability-mechanisms, knowledge/02-b1500-instrument.md#data-status-codes]
 manual: [PG p474-475 (4-156) "MT", PG p477 (4-159) "MV", PG p472-473 (4-154) "MSC", PG p538 (4-220) "TSC"]
-debug: [smu-sampling-skips, vth-drift-igzo, compliance-hit, noisy-data, errx-codes, cleanup-failed-fault, async-run-interrupted]
-sources: [blueprint v2 3.1 and 4.2, lwp/matlab_B1500/test_IVt_sampling.m, lwp/matlab_B1500/lib/IVt_sampling.m, PG sampling measurements p112-114]
-version: 1
+sources: [lwp/matlab_B1500/test_IVt_sampling.m, lwp/matlab_B1500/lib/IVt_sampling.m, PG sampling measurements p112-114]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -77,7 +72,7 @@ for any three terminals named `stress` (stepped), `bias` (optional constant) and
 | `bias_v` | 0 V | - | -42..42 V | optional constant terminal | |
 | `bias_icomp` | 100 uA | - | 1 pA..0.1 A | its compliance | |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.id_t_sampling
@@ -102,7 +97,7 @@ sim_scenario: igzo_transient
 - Status letters: `N` ok; `C`/`T` limited (an aborting sample, excluded); `V X F` untrusted: the summary refuses.
 - `kind_result`: `aborted` + `abort_reason` (which channel, when), `index_gaps` (samples skipped: integration longer
   than the interval or auto-range changes; the `t_s` steps show them), `time_source` (`timestamp` normally;
-  `index`/`host` = time stamps missing, ATV-22 fallback: say so).
+  `index`/`host` = time stamps missing, fallback: say so).
 - Shape sanity: a smooth monotonic relaxation after the step; noise below the drift; no step in the middle.
 - Re-measure (autonomous, at most two, stays `ok`): `interval`, `points`, `integration`, `sampling_mode`; a larger `vg` or `vd` is a new plan.
 
@@ -119,8 +114,6 @@ sim_scenario: igzo_transient
   and the derived tau, beta with the fit window ([06b](../../knowledge/06b-analysis-time-pulse.md#sampling-summary-and-relaxation-fit)).
 
 ## 8. Expected result shape
-
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
 
 | device | expected (source) | red flags |
 |---|---|---|
@@ -140,12 +133,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-19 | igzo_transient | nmos-generic | S20261119T103557Z-e73c | tier ok; N=10001; tau 4.17 s (+4 %), beta 0.513 (+0.013) vs model 4 s, 0.5 | - |
-| sim | 2026-11-19 | igzo_transient (lab defaults, `vd` 5 V) | nmos-generic | S20261119T103558Z-5925 | dut_envelope; tau 3.91 s (-2 %), beta 0.501 | - |
-| hw | pending (bring-up stage L5) | - | - | - | - | - |
-
-Sim rows: the example plan through `B1500Service`, temporary config/data dirs (not kept). Hardware records:
-`validation/hw/mosfet.id_t_sampling.yaml`, `validation/hw/generic.smu_sampling.yaml` (reviewed by a human after
-stage L5, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware records: `validation/hw/mosfet.id_t_sampling.yaml`, `validation/hw/generic.smu_sampling.yaml` (reviewed by a
+human after stage L5, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

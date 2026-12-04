@@ -4,17 +4,12 @@ title: SMU search — MOSFET threshold voltage by binary search at Id = I_crit x
 family: smu
 intent: [Vth search, threshold voltage search, binary search, constant-current Vth, fast Vth, Vth mapping, search]
 recipes: [mosfet.vth_search]
-device_types: [nmos, pmos, igzo_tft]
-modules: [HRSMU, MPSMU, HPSMU, GNDU]
-routes: []
 bringup_stage: L5
 status: sim_validated
 confirmation: never
 knowledge: [knowledge/02b-smu-modes.md#search-measurements-mm-9-14-15, knowledge/06b-analysis-time-pulse.md#threshold-voltage-by-search, knowledge/06-analysis-extraction.md#vth-constant-current, knowledge/02-b1500-instrument.md#data-status-codes]
 manual: [PG p108-109 (2-20) "Binary Search", PG p366 (4-48) "BGI", PG p370 (4-52) "BSM", PG p374-375 (4-56) "BSV", PG p223 (3-43) "Binary Search"]
-debug: [compliance-hit, noisy-data, current-too-high, errx-codes, cleanup-failed-fault]
-sources: [blueprint v2 3.1, 2.7 and 4.2, PG binary search p108-109, PG example Table 3-12 p222-223]
-version: 1
+sources: [PG binary search p108-109, PG example Table 3-12 p222-223]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -68,7 +63,7 @@ curve. Fast for wafer maps, Vth tracking between stress reads and many devices.
 | `delay_s` | 0 s | 0..50 ms | 0..10 s | per point before the reading | slow (trap-rich) devices: longer |
 | `integration` | `medium` | `medium`, `long` | `short`, `medium`, `long` | ADC preset of the drain | longer: less noise near the target |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: mosfet.vth_search
@@ -105,8 +100,6 @@ sim_scenario: nmos_basic
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | n-type MOSFET, 100 nA x W/L, Vd 50 mV | Vth unknown for your devices: from the human or an earlier Id-Vg of the same device ([01](../../knowledge/01-device-physics.md#mosfet-subthreshold-swing)); repeatability unknown until two searches on one rested device give it (search vs Id-Vg on the reference device: `TODO(verify)[L5.A4]`) | `G` (Vth outside the range) |
@@ -125,10 +118,5 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-22 | nmos_basic | nmos-generic | S20261122T095613Z-1640 | tier ok; N=2; Vth 0.31299 V vs constant-current Vth 0.31301 V of an Id-Vg (S20261122T095613Z-0657; -0.02 mV) and model 0.31301 V | - |
-| hw | pending (bring-up stage L5) | - | - | - | - | - |
-
-Sim rows: the example plan through `B1500Service`, temporary config/data dirs (not kept). Hardware record: `validation/hw/mosfet.vth_search.yaml` (reviewed by a human after bring-up stage
-L5, skill `b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).
+Hardware record: `validation/hw/mosfet.vth_search.yaml` (reviewed by a human after bring-up stage L5, skill
+`b1500-bringup`; drafts only from hardware `H...` runs, never from simulator `S...` runs).

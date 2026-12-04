@@ -33,7 +33,7 @@ checks:
   - {id: retention_cleanup, recipe: fefet.retention, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run, selector at rest'}
   - {id: fast_bti_n, recipe: wgfmu.fast_bti, quantity: n, method: fast_bti_shift, unit: '1', reference: 'the lab''s fast-BTI data of a sister device at the same read delay (not bti_n: slower SMU reads recover more)', tolerance: {absolute: 0.05}, text: '+-0.05 of the reference exponent (provisional)'}
   - {id: fast_vs_smu, recipe: wgfmu.fast_bti, quantity: dvth, method: fast_bti_shift, unit: V, reference: 'dvth of reliability.bti_sms on a sister device at the same stress and time', text: 'fast dVth >= SMU dVth (less recovery during the reads); ratio recorded'}
-  - {id: rsu_smu_path, recipe: wgfmu.fast_bti, quantity: vth0, unit: V, reference: 'mosfet.idvg on mosfet-4t through the RSU SMU inputs (ATV-32), same 1 uA criterion', tolerance: {absolute: 0.02}, text: 'fast reference read Vth = DC Vth +-20 mV (provisional)'}
+  - {id: rsu_smu_path, recipe: wgfmu.fast_bti, quantity: vth0, unit: V, reference: 'mosfet.idvg on mosfet-4t through the RSU SMU inputs, same 1 uA criterion', tolerance: {absolute: 0.02}, text: 'fast reference read Vth = DC Vth +-20 mV (provisional)'}
   - {id: fast_bti_cleanup, recipe: wgfmu.fast_bti, quantity: cleanup, reference: run manifests, text: 'WGFMU channels disconnected, session closed, FLEX relocked; SMUs verified'}
   - {id: run_boundary, recipe: wgfmu.fast_bti, quantity: run_boundary, reference: audit time stamps between two WGFMU executions, text: 'host time per boundary recorded; output stays at the stress level (V Monitor or scope)'}
   - {id: pund_wake_fatigue, recipe: fecap.endurance_pund, quantity: fatigue, method: pund_polarization, unit: '1', reference: 'lab FeCap endurance data of the film, if any', text: 'recorded with pr_initial (consistent with L8 pund_pr), wake_up, cycles_to_failure and the cycles reached'}
@@ -98,7 +98,7 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
    poll `get_run`; `endurance_summary`), then `fefet.retention` on a fresh FeFET (`retention_fit`); report MW(N),
    wake-up, fatigue, the retention slopes and any extrapolation as derived. Drills: one `fefet.endurance` cancelled
    and one killed as in steps 3 and 5 (`cancel_drill_spgu`, `recovery_drill_spgu`: `SPST?` 0, `SEL1.OUT1` open).
-9. Fast BTI (physical step 6): `mosfet.idvg` on `mosfet-4t` (DC reference through the RSU SMU path, ATV-32), then
+9. Fast BTI (physical step 6): `mosfet.idvg` on `mosfet-4t` (DC reference through the RSU SMU path), then
    `wgfmu.fast_bti` (`stress_time: 600`, same stress as step 2): `fast_bti_shift`; compare `n`, `dvth` with step 4's
    `bti_power_law`; the audit's time stamps between two WGFMU executions give `run_boundary`.
 10. FeCap (physical step 7): `fecap.endurance_pund` (card defaults: 10^7 cycles, PUND reads per decade; `long_run`,
@@ -107,7 +107,7 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
     `recovery_drill_wgfmu`: channels disconnected, session closed, `RSU201.OUT`/`RSU202.OUT` open).
 11. Timer over hours (physical step 8): the L5 `generic.smu_sampling` plan, linear, with an `interval` and `points`
     that span hours (the owner chooses, within the policy's points cap; asynchronous, poll `get_run`): at the end
-    `kind_result.time_source` is still `timestamp` (`timer_hours`); index or host is the ATV-22 fallback.
+    `kind_result.time_source` is still `timestamp` (`timer_hours`); index or host is the fallback.
 12. Correction drift (physical step 9): `cmu.phase_compensation`, `cmu.correction_open` and `cmu.correction_short`
     on the L6 reference-capacitor pin map as at L6: `open_cp_f` and `short_rs_ohm` against the L6 values and the
     days between (`correction_drift`, the basis of `corrections.max_age_h`: the owner's decision).
@@ -125,16 +125,16 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 | `tddb_tbd` | time to breakdown | one sample interval of the compliance row | the run |
 | `bdv`, `breakdown_search` | breakdown voltage of the ramp (same ramp rate); of the diode (same current criterion) | +-5 % of the reference (provisional) | EasyEXPERT |
 | `bti_cleanup`, `igzo_cleanup`, `hci_cleanup`, `silc_cleanup`, `tddb_cleanup`, `bdv_cleanup`, `search_bd_cleanup`, `endurance_cleanup`, `retention_cleanup` | every run `verified: lop` | pass/fail | manifests |
-| `fast_bti_n`, `fast_vs_smu`, `rsu_smu_path` | fast exponent; fast dVth >= SMU dVth; fast reference Vth = DC Vth through the RSU SMU path (ATV-32) | +-0.05 (provisional); recorded; +-20 mV (provisional) | lab fast BTI; SMU BTI; `mosfet.idvg` on `mosfet-4t` |
+| `fast_bti_n`, `fast_vs_smu`, `rsu_smu_path` | fast exponent; fast dVth >= SMU dVth; fast reference Vth = DC Vth through the RSU SMU path | +-0.05 (provisional); recorded; +-20 mV (provisional) | lab fast BTI; SMU BTI; `mosfet.idvg` on `mosfet-4t` |
 | `fast_bti_cleanup`, `run_boundary`, `pund_wake_fatigue`, `pund_endurance_cleanup` | WGFMU safe state verified; boundary time; Pr versus cycles (wake-up, fatigue) | pass/fail; recorded | manifest, audit, `pund_polarization` |
 
 - Basis: none (provisional criteria): exponents depend on read delay and recovery, breakdown spreads device to device
   and with the ramp rate, `rsu_smu_path` is drift beyond a few-mV instrument part (WG5 p24 (1-14)). `TODO(owner)`:
   which tolerances does the lab accept for `bti_n`, `fast_bti_n`, `rsu_smu_path`, `bdv` and `breakdown_search`?
-- TODO(verify) (blueprint v2 7.6 items 7, 8, 10, 13): the timer runs on for hours (`timer_hours`), host overhead
-  per hold block, auto-calibration over hours with outputs off; MFCMU correction drift over days (`correction_drift`);
-  WGFMU: the next execution keeps the stress level, the RSU SMU path reaches the DUT (ATV-32; fallback: separate SMU
-  wiring in the pin map); IGZO drift, FeFET retention and endurance behind the card defaults; `power_plan`.
+- TODO(verify)[L9.P1, L9.A4, L9.A7, L9.A8, L9.A9, L9.A11, L9.A12]: the timer runs on for hours (`timer_hours`), host
+  overhead per hold block, auto-calibration over hours with outputs off; MFCMU correction drift over days
+  (`correction_drift`); WGFMU: the next execution keeps the stress level, the RSU SMU path reaches the DUT (fallback:
+  separate SMU wiring in the pin map); IGZO drift, FeFET retention and endurance behind the card defaults; `power_plan`.
 
 ## 5. Abort criteria
 

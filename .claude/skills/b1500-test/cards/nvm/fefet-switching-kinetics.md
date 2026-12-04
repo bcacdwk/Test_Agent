@@ -4,17 +4,12 @@ title: FeFET switching kinetics — amplitude x width grid or ISPP of gate pulse
 family: nvm
 intent: [FeFET, switching kinetics, switching time, NLS, nucleation limited switching, pulse amplitude width map, ISPP, incremental step pulse, tau0, Merz law]
 recipes: [fefet.switching_kinetics]
-device_types: [fefet]
-modules: [HVSPGU, HRSMU, MPSMU, GNDU]
-routes: [selector_16440a:pgu, selector_16440a:smu]
 bringup_stage: L7
 status: sim_validated
 confirmation: conditional
 knowledge: [knowledge/04-ferroelectric-oxide.md#pulse-switching-kinetics, knowledge/06b-analysis-time-pulse.md#switching-kinetics, knowledge/09-pulse-spgu-selector.md#program-and-read, knowledge/09-pulse-spgu-selector.md#hv-spgu-output-and-the-ser-load, knowledge/11-switching-routing.md#the-16440a-selector]
 manual: [PG p433 (4-115) "ERSSP", PG p507 (4-189) "SER", PG p512 (4-194) "SPRM", PG p146 (2-58) "3-level", PG p142 (2-54) "SPST"]
-debug: [spgu-pulse-no-effect, spgu-selector-state, spgu-load-mismatch, compliance-hit, noisy-data, cleanup-failed-fault]
-sources: [blueprint v2 2.7 pulse_read, blueprint v2 2.10 nvm.py, blueprint v2 3.3, blueprint v2 4.2 ferro, "NLS model form after Tagantsev et al., Phys. Rev. B 66, 214109 (2002), not page-checked (TODO(cite))"]
-version: 1
+sources: ["NLS model form after Tagantsev et al., Phys. Rev. B 66, 214109 (2002), not page-checked (TODO(cite))"]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -86,7 +81,7 @@ Id-Vg read gives Vth. The nucleation-limited-switching fit gives `tau0`, `Va`, `
 | `samples` | 1 | - | 1..100 | spot readings per read | - |
 | `integration` | `medium` | `medium` | `short`, `medium`, `long` | read ADC preset | keep fixed between devices |
 
-Example plan (validated on the simulator by `b1500 dev lint-skills`):
+Example plan:
 
 ```yaml
 recipe_id: fefet.switching_kinetics
@@ -122,8 +117,6 @@ sim_scenario: fefet_lab
 
 ## 8. Expected result shape
 
-No checked typical values for your devices: compare with the human's expectation or earlier runs of the same device; only physics bounds and sign rules are fixed.
-
 | device | expected (source) | red flags |
 |---|---|---|
 | FeFET, NLS grid | tau falls with the amplitude (Merz form, physics); tau(V) and beta unknown for your films ([04](../../knowledge/04-ferroelectric-oxide.md#pulse-switching-kinetics)) | no switching at any width (selector, amplitude) |
@@ -142,10 +135,4 @@ No checked typical values for your devices: compare with the human's expectation
 
 ## 10. Validation record
 
-| backend | date | scenario or station | DUT | run_id | result | reviewer |
-|---|---|---|---|---|---|---|
-| sim | 2026-11-24 | fefet_lab | fefet-lab | S20261124T094145Z-887b | needs_confirmation (unverified_pin_map, unverified_topology); tau0 9.98e-10 s vs truth 1e-9 s, beta 0.9996 vs 1.0, Va 8.001 V vs 8 V; 55 points, N=10434, routes PGU -> SMU per pulse, rest verified | - |
-| hw | pending (bring-up stage L7) | - | - | - | - | - |
-
-Sim row: the example plan through `B1500Service` (temporary config/data; folder not kept). Hardware record:
-`validation/hw/fefet.switching_kinetics.yaml` (human-reviewed after L7).
+Hardware record: `validation/hw/fefet.switching_kinetics.yaml` (human-reviewed after L7).

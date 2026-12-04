@@ -3,20 +3,19 @@ domain: 02b-smu-modes
 maturity: seed
 sources:
   - "B1500 Series Programming Guide Ed. 15 (PG), pages cited inline"
-  - src/b1500_test_agent/catalog/kinds (smu_sampling, smu_pulsed, smu_search, stress_measure; WP7.3-WP7.6)
-  - src/b1500_test_agent/analysis/floor.py (zero_floor; v2 WP7.1)
-  - src/b1500_test_agent/driver/flex/smu.py (FL, SSR, AZ, AV, RM, WNCC; WP7.7)
-  - src/b1500_test_agent/driver/flex/qscv.py, catalog/kinds/smu_qscv.py (QSCV MM 13; WP8.5)
-  - docs/design/blueprint.md sections 1.2 (SMU scope), 2.6 (async runs, R-CAL-02) and 7.4 (L5, L9)
+  - src/b1500_test_agent/catalog/kinds (smu_sampling, smu_pulsed, smu_search, stress_measure)
+  - src/b1500_test_agent/analysis/floor.py (zero_floor)
+  - src/b1500_test_agent/driver/flex/smu.py (FL, SSR, AZ, AV, RM, WNCC)
+  - src/b1500_test_agent/driver/flex/qscv.py, catalog/kinds/smu_qscv.py (QSCV MM 13)
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
 # SMU measurement modes, conditioning and long runs (knowledge domain 2b)
 
-Split from [02](02-b1500-instrument.md) when it reached 300 lines (WP7.7): the SMU modes beyond the staircase, the
-zero-check floor, the conditioning settings and long SMU runs. Module table, channel numbering, status letters,
-integration and ranging, cleanup and errors stay in 02. PDF page numbers are physical PDF pages.
+The SMU modes beyond the staircase, the zero-check floor, the conditioning settings and long SMU runs. Module
+table, channel numbering, status letters, integration and ranging, cleanup and errors stay in
+[02](02-b1500-instrument.md). PDF page numbers are physical PDF pages.
 
 Contents: [Sampling MM 10](#sampling-measurement-mm-10) · [Pulsed](#pulsed-measurements-mm-3-4-5-27-28) ·
 [Search](#search-measurements-mm-9-14-15) · [QSCV MM 13](#quasi-static-c-v-mm-13) ·
@@ -91,10 +90,9 @@ budget).
 
 ## SMU output conditioning
 
-Blueprint v2 1.2 puts `RM`, `AV`, `AZ`, `FL` and `SSR` in the SMU scope (WP7.7). They are driver operations
-(`set_filter`, `set_series_resistor`, `set_adc_zero`, `set_averaging`, `set_range_mode`; `WNCC` =
-`clear_sweep_sources`), simulated and in the coverage ledger; no v2 recipe sends them, so every run keeps the
-initial settings below (a kind that uses one restores it in its cleanup).
+`RM`, `AV`, `AZ`, `FL` and `SSR` are driver operations (`set_filter`, `set_series_resistor`, `set_adc_zero`,
+`set_averaging`, `set_range_mode`; `WNCC` = `clear_sweep_sources`), simulated and in the coverage ledger; no recipe
+sends them, so every run keeps the initial settings below (a kind that uses one restores it in its cleanup).
 
 - `FL mode[,ch...]` (PG p436 (4-118) "FL"): SMU output filter, initial **disconnected** (0) on the B1500; connected it
   removes spikes and overshoot but slows the source. Never sent to "all channels" by the driver.
@@ -116,7 +114,7 @@ initial settings below (a kind that uses one restores it in its cleanup).
 - A plan above `max_sync_run_s` (300 s) runs asynchronously: `run_plan`/`run_confirmed_plan` returns `running`,
   `get_run(include=[progress])` follows it, `safe_shutdown` (any process, also `uv run b1500 shutdown`) cancels it at
   the next checkpoint (outcome `cancelled`, verified cleanup, rows so far in `partial.csv`); above
-  `long_run_confirm_s` (600 s) the plan needs `long_run` consent (blueprint v2 2.6).
+  `long_run_confirm_s` (600 s) the plan needs `long_run` consent.
 - Sampling runs and stress holds are chains of MM 10 blocks of at most 25 s (one checkpoint each, the time stamps run
   on); a hold forces the stress level with one monitor sample per block (`stress_measure`, card
   `bti-stress-measure`).

@@ -2,18 +2,17 @@
 domain: 08-capacitance-cv
 maturity: seed
 sources:
-  - blueprint v2 2.7 (kind cmu_measure), 2.10 (cv.py), 3.2 (MFCMU catalogue), 4.2 (moscap, mosfet +cv targets)
   - "B1500 Programming Guide Ed. 15 (PG), PDF pages cited inline"
   - "AN-CV: IV and CV with the MFCMU and SCUU (application note), PDF pages cited inline"
-  - src/b1500_test_agent/analysis/cv.py, catalog/kinds/cmu_measure.py (v2 WP8.3)
-  - src/b1500_test_agent/analysis/cv_variants.py, catalog/kinds/cmu_variants.py (v2 WP8.4)
-  - src/b1500_test_agent/analysis/qscv.py, dit.py, catalog/kinds/smu_qscv.py (v2 WP8.5; QSCV, Dit over the gap)
+  - src/b1500_test_agent/analysis/cv.py, catalog/kinds/cmu_measure.py
+  - src/b1500_test_agent/analysis/cv_variants.py, catalog/kinds/cmu_variants.py
+  - src/b1500_test_agent/analysis/qscv.py, dit.py, catalog/kinds/smu_qscv.py (QSCV, Dit over the gap)
   - "literature, not checked against a copy (TODO(cite)): Nicollian & Brews, MOS Physics and Technology (Wiley 1982)
     ch. 5, 9; Sze & Ng, Physics of Semiconductor Devices (2007) ch. 4; Koomen, Solid-State Electron. 16, 801 (1973)
     and Sodini et al., Solid-State Electron. 25, 833 (1982) (split C-V); Zerbst, Z. Angew. Phys. 22, 30 (1966)
     (C-t); Miller et al., J. Appl. Phys. 68, 6463 (1990) (FeCap C-V); Castagne & Vapaille, Surf. Sci. 28, 157 (1971)
     (high-low); Nicollian & Goetzberger, BSTJ 46, 1055 (1967) (conductance)"
-  - CMU closure (v2 WP8.6) - correction data read-back (CORRDT?), bring-up stage L6, runbooks cmu-cv-distortion and cmu-series-resistance
+  - correction data read-back (CORRDT?), bring-up stage L6, runbooks cmu-cv-distortion and cmu-series-resistance
 last_reviewed: null
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -26,43 +25,10 @@ band gap. The definitions are those of `analysis/cv.py`, `cv_variants.py`, `qscv
 docstrings are the source); every value they return is derived. Debugging is skill `b1500-debug`: runbooks
 `cmu-cv-distortion`, `cmu-series-resistance`, `cmu-correction-stale`.
 
-## Contents
-
-- [Scope and status](#scope-and-status)
-- [Impedance models Cp-G Cs-Rs Z-theta](#impedance-models-cp-g-cs-rs-z-theta)
-- [Corrections and the measurement path](#corrections-and-the-measurement-path)
-- [High-frequency C-V of a MOS capacitor](#high-frequency-c-v-of-a-mos-capacitor)
-- [Oxide capacitance and EOT](#oxide-capacitance-and-eot)
-- [Doping from 1/C^2](#doping-from-1c2)
-- [Flatband voltage](#flatband-voltage)
-- [Threshold voltage from C-V](#threshold-voltage-from-c-v)
-- [Hysteresis](#hysteresis)
-- [Split C-V Cgc and Cgd](#split-c-v-cgc-and-cgd)
-- [SCUU same-landing I-V and C-V](#scuu-same-landing-i-v-and-c-v)
-- [AC level dependence](#ac-level-dependence)
-- [Pulsed C-V](#pulsed-c-v)
-- [C-f and frequency dispersion](#c-f-and-frequency-dispersion)
-- [C-t and deep-depletion recovery](#c-t-and-deep-depletion-recovery)
-- [Quasi-static C-V](#quasi-static-c-v)
-- [Dit over the band gap](#dit-over-the-band-gap)
-- [FeCap C-V butterfly](#fecap-c-v-butterfly)
-- [Reporting C-V results](#reporting-c-v-results)
-
-## Scope and status
-
-- Recipes (kind `cmu_measure`): `cmu.spot` (MM 17 spot C), `moscap.cv` (MM 18 C-V, single or double),
-  `mosfet.cgc_cv`, `mosfet.cgd_cv` (split C-V); `moscap.cv_ac_level` (MM 23), `moscap.pulsed_cv` (MM 20, MM 19 for
-  one point), `moscap.cf` (MM 22), `moscap.ct` (MM 26), `moscap.cv_multi_freq` (MM 18 per frequency),
-  `fecap.cv_butterfly` (MM 18 double); kind `smu_qscv`: `moscap.qscv` (MM 13, SMU quasi-static C-V). Methods:
-  `cv_cox`, `cv_flatband`, `cv_doping_profile`, `cv_vth`, `cv_hysteresis`, `impedance_convert`, `plot_cv`;
-  `cv_ac_dependence`, `cv_pulsed_vs_dc`, `cf_dispersion`, `ct_recovery`, `cv_butterfly`; `dit_high_low`,
-  `dit_conductance` (card `cmu/moscap-dit`).
-- Every C-V run needs fresh phase, open and short corrections of the same pin map (rule R-CORR-01; card
-  `cmu/cmu-correction`).
-- All 15 MFCMU recipes are `sim_validated` (the module closed with WP8.6); on hardware they are validated at bring-up
-  stage L6 (skill `b1500-bringup`: corrections, a reference capacitor within 1 % of its certificate, MOS-C against
-  EasyEXPERT, QSCV
-  against the HF Cox of the same landing), until then every hardware plan needs `first_hw_run` confirmation.
+Every C-V run needs fresh phase, open and short corrections of the same pin map (rule R-CORR-01; card
+`cmu/cmu-correction`). All 15 MFCMU recipes are `sim_validated`; on hardware they are validated at bring-up stage L6
+(skill `b1500-bringup`: corrections, a reference capacitor within 1 % of its certificate, MOS-C against EasyEXPERT,
+QSCV against the HF Cox of the same landing), until then every hardware plan needs `first_hw_run` confirmation.
 
 ## Impedance models Cp-G Cs-Rs Z-theta
 

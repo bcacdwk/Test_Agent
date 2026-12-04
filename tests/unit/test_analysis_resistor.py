@@ -1,5 +1,5 @@
-"""``resistance`` on analytic I-V lines (WP2.2): R, linearity and offset, the open/short/in_range classification
-with its thresholds, the compliance and noise-floor readings, and the trust rules."""
+"""``resistance`` on analytic I-V lines: R, linearity and offset, the open/short/in_range classification, the
+compliance and noise-floor readings, and the trust rules."""
 
 from __future__ import annotations
 

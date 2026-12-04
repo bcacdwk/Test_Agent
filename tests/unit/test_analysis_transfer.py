@@ -1,6 +1,5 @@
-"""M2 transfer-curve methods on analytic curves (WP2.2): vth_constant_current, vth_max_gm, subthreshold_swing,
-gm_max and ion_ioff recover the known truth; C/T are excluded, untrusted data and noise-dominated responses are
-refused unless forced, exactly like vth_linear_extrapolation."""
+"""Transfer-curve methods on analytic curves: vth_constant_current, vth_max_gm, subthreshold_swing, gm_max and
+ion_ioff recover the truth; C/T are excluded, untrusted and noise-dominated data refused unless forced."""
 
 from __future__ import annotations
 

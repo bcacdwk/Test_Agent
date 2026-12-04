@@ -1,8 +1,5 @@
-"""``pund_polarization`` and ``plot_pund`` (``analysis/pund.py``; WP10.6) against analytic PUND data with known truth:
-a Miller-tanh play-operator film (Pr, Ps at the peak field, Vc) plus a linear dielectric, sampled as window means of
-the current like the WGFMU (one point per interval), measured on either electrode (sign), with leakage, with a flat
-top; endurance series (wake-up, fatigue, cycles to failure); and the refusals (missing geometry, untrusted samples
-and ``force``, a table without PUND events) and the registry entries."""
+"""``pund_polarization`` and ``plot_pund`` (``analysis/pund.py``) on analytic PUND data (play-operator film plus a
+dielectric, WGFMU window means): Pr, Ps, Vc, sign, leakage, endurance series, refusals and registry entries."""
 
 from __future__ import annotations
 

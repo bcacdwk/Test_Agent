@@ -1,5 +1,5 @@
-"""``plot_timeseries`` (blueprint v2 2.10 ``reliability.py``; WP5.7): x choice (t_s, cycle, step), one curve per
-phase, log axes, trust markers, min/max decimation of long records, options through the registry, file output."""
+"""``plot_timeseries`` (``analysis/reliability.py``): x choice, one curve per phase, log axes, trust markers, min/max
+decimation of long records, options through the registry, file output."""
 
 from __future__ import annotations
 

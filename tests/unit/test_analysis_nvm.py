@@ -1,7 +1,5 @@
-"""``memory_window_pulse`` on synthetic program/read tables with known truth (WP9.4, blueprint v2 2.10 ``nvm.py``):
-read grouping by cycle and phase, the Vth window per cycle and its spread, spot read currents and their ratio, the
-default ``x`` of a ``gate_read`` sweep, a program-only sequence, refusals and unusable calls, and the registry
-entry."""
+"""``memory_window_pulse`` on synthetic program/read tables: read grouping, the Vth window per cycle, spot read
+currents, a program-only sequence, refusals, unusable calls and the registry entry."""
 
 from __future__ import annotations
 

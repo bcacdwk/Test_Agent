@@ -1,5 +1,5 @@
-"""``leakage_at`` on analytic leakage curves (WP2.2): value at the bias, pass/fail against the limit, plan
-parameters as defaults, the compliance lower bound, the noise-floor upper bound and the trust rules."""
+"""``leakage_at`` on analytic leakage curves: value at the bias, pass/fail against the limit, plan parameters as
+defaults, the compliance and noise-floor bounds and the trust rules."""
 
 from __future__ import annotations
 

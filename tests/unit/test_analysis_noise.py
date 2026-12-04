@@ -1,9 +1,5 @@
-"""Noise analysis (``analysis/noise.py``, ``analysis/spectrum.py``; blueprint v2 2.10, WP10.5) against analytic data
-with known truth, generated here (no simulator): the Welch PSD normalization (white noise, a sine), log bins, the PSD
-fit (exact on model spectra; gamma of synthetic 1/f^gamma records; the Lorentzian of a telegraph signal only when it
-is there), ``rtn_levels`` on a two-state Markov signal (tau_c, tau_e, dI/I, hysteresis, level tracking under a slow
-drift, polarity, refusals and failures), ``it_statistics`` on a line plus noise, record selection (events,
-windows, non-uniform sampling), ``psd_welch`` results and units, and ``plot_psd``."""
+"""Noise analysis (``analysis/noise.py``, ``analysis/spectrum.py``) on analytic data: Welch PSD normalization, log
+bins, PSD fits, ``rtn_levels``, ``it_statistics``, record selection, ``psd_welch`` results and ``plot_psd``."""
 
 from __future__ import annotations
 

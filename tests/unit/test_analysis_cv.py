@@ -1,7 +1,5 @@
-"""C-V analysis (``analysis/cv.py``; WP8.3) against analytic curves with known truth: the exact 1-D MOS
-electrostatics of the simulator's ``moscap`` and ``mosfet`` models (no instrument, no noise unless stated) and
-closed-form impedance conversions. Also the refusals: missing geometry (naming the field), untrusted points (and
-``force``), a single sweep for ``cv_hysteresis``, an unknown frequency."""
+"""C-V analysis (``analysis/cv.py``) on the exact MOS electrostatics of the simulator's ``moscap``/``mosfet``
+models and closed-form impedance conversions, plus its refusals."""
 
 from __future__ import annotations
 

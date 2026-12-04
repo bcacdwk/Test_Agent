@@ -1,7 +1,5 @@
-"""``dibl``, ``body_effect`` (``analysis/mosfet_family.py``) and ``forward_voltage`` (``analysis/diode.py``) on analytic
-curves with known truth (WP7.2; knowledge file 06 "DIBL and body effect", "Forward voltage"): the constant-current
-Vth of an exponential subthreshold curve is exact (log-linear interpolation), so DIBL and dVth/dVsb come back to
-rounding; refusals, failures, p-type signs, step and column detection."""
+"""``dibl``, ``body_effect`` (``analysis/mosfet_family.py``) and ``forward_voltage`` (``analysis/diode.py``) on
+analytic curves whose constant-current Vth is exact; refusals, p-type signs, step and column detection."""
 
 from __future__ import annotations
 

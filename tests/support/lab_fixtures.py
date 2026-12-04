@@ -27,6 +27,8 @@ from tests.support.world import World
 
 LAB_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "lab"
 REAL_IDVG = LAB_DIR / "idvg_real.csv"
+"""A slow, thin-film-like device (lwp ``test_IdVg.m``: gate -2..2 V in 61 steps, 1 PLC): SS about 212 mV/dec, gm
+peaking at 0.36 uS near Vg 0.7 V, about 77 kOhm series resistance, off state at the +-2e-13 A floor."""
 REAL_VD = 0.1
 """Drain bias of the lab curve (V; lwp ``test_IdVg.m`` line 19, column ``V_D``)."""
 
@@ -205,4 +207,5 @@ def kernel_preview(world: World) -> list[str]:
 
 
 I_CRIT_A = 1e-8
-"""Constant-current criterion for this device (module docstring)."""
+"""Constant-current criterion of the lab curve: its drain current at threshold (no geometry is recorded, so no W/L
+scaling); the 100 nA recipe default lies 0.39 V higher, in the linear region of this low-gm device."""

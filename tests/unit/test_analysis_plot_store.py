@@ -1,5 +1,5 @@
-"""Plots of ``plot_iv`` stored through the archive (WP2.2): ``RunFolder.add_plot`` never overwrites and refuses odd
-names; ``analysis_payload`` records the stored paths of a ``PlotSet``."""
+"""Plots of ``plot_iv`` stored through the archive: ``RunFolder.add_plot`` never overwrites and refuses odd names;
+``analysis_payload`` records the stored paths of a ``PlotSet``."""
 
 from __future__ import annotations
 

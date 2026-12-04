@@ -1,9 +1,5 @@
-"""Null cases of the analysis gates: data from which a method must not report a confident value (review items T04,
-T05, T31, T32, T33, T47, T48, T95; reviewer R4's repros). Every method is tested where it must refuse, not only where
-it works: a noise-floor oxide reads no breakdown, an open device gives no threshold, a fine noisy sweep gives no
-sub-thermionic swing without a warning, a compliance stop is "limited" (not "untrusted"), a floor Ioff is never
-exact, an open probe with few points is open, and the HCI read shifts by linear extrapolation need no drain bias.
-"""
+"""Null cases of the analysis gates: noise floors, open devices, fine noisy sweeps, compliance stops and few points,
+where a method must refuse or bound its value instead of reporting a confident one."""
 
 from __future__ import annotations
 
@@ -40,13 +36,11 @@ def tddb_run(currents: np.ndarray, *, status: list[str] | None = None, dt: float
     return RunData(manifest(recipe_id="reliability.tddb_cvs", kind="smu_sampling", params={}), with_trust(table))
 
 
-# -- T04: time_to_breakdown on a noise floor ------------------------------------------------------------------------
+# -- time_to_breakdown on a noise floor ------------------------------------------------------------------------------
 
 
 def test_a_healthy_oxide_at_the_noise_floor_reads_no_breakdown() -> None:
-    """R4 tbd.py: 2,000-sample constant-voltage stress records of a film whose leakage sits at the SMU floor (mean
-    20 fA, sigma 50 fA) gave 50/50 false breakdowns (a median of five |noise| samples far below sigma made a 2-3 sigma
-    sample a "10x jump"). Now none, each a right-censored life with the reason named."""
+    """Stress records at the SMU floor (mean 20 fA, sigma 50 fA) are right-censored lives, never breakdowns."""
     for seed in range(50):
         rng = np.random.default_rng(seed)
         result = time_to_breakdown(tddb_run(rng.normal(2e-14, 5e-14, 2000)))
@@ -56,7 +50,7 @@ def test_a_healthy_oxide_at_the_noise_floor_reads_no_breakdown() -> None:
 
 @pytest.mark.parametrize(("sigma", "lsb"), [(1e-13, 5e-14), (3e-15, 1e-15), (5e-15, 1e-15), (1e-14, 1e-15)])
 def test_a_quantized_noise_floor_reads_no_breakdown(sigma: float, lsb: float) -> None:
-    """The same on a fixed range (readings quantized to ``lsb``; R4: 24/50 and 50/50 false breakdowns)."""
+    """The same on a fixed range (readings quantized to ``lsb``)."""
     for seed in range(50):
         rng = np.random.default_rng(seed)
         readings = np.round(rng.normal(0.0, sigma, 2000) / lsb) * lsb
@@ -64,8 +58,7 @@ def test_a_quantized_noise_floor_reads_no_breakdown(sigma: float, lsb: float) ->
 
 
 def test_a_hard_breakdown_below_the_compliance_is_still_found() -> None:
-    """A noisy floor, then a persistent jump to 1 nA at sample 1,200: breakdown there (criterion 2), with the
-    reference level and the noise scale it was judged against."""
+    """A persistent jump to 1 nA at sample 1,200 is a breakdown there, with its reference and noise scale."""
     rng = np.random.default_rng(4)
     currents = rng.normal(2e-14, 5e-14, 2000)
     currents[1200:] = 1e-9 + rng.normal(0.0, 1e-11, 800)
@@ -76,8 +69,7 @@ def test_a_hard_breakdown_below_the_compliance_is_still_found() -> None:
 
 
 def test_a_spike_is_no_breakdown_and_a_jump_needs_to_persist() -> None:
-    """A leaking film (a clear current, not noise-dominated) with a single 100x spike: no breakdown; the same jump
-    held for ``JUMP_PERSIST`` samples is one."""
+    """A single 100x spike is no breakdown; the same jump held for ``JUMP_PERSIST`` samples is one."""
     rng = np.random.default_rng(5)
     base = 1e-10 * (1 + 0.5 * np.linspace(0, 1, 400)) + rng.normal(0.0, 1e-13, 400)
     spike = base.copy()
@@ -94,8 +86,7 @@ def test_a_spike_is_no_breakdown_and_a_jump_needs_to_persist() -> None:
 
 
 def test_a_fixed_range_record_of_exact_zeros_works_like_an_auto_ranged_one() -> None:
-    """Fixed ranging: exact zeros with single-digit flickers is no breakdown, even a flicker held for three samples
-    (judged against the reading resolution); a jump from exact zeros to a persistent current is one."""
+    """Exact zeros with one-digit flickers are no breakdown; a persistent jump from zeros is one."""
     lsb = 1e-12
     zeros = np.zeros(1000)
     zeros[[100, 400, 401, 402, 700]] = [lsb, lsb, lsb, 2 * lsb, -lsb]
@@ -106,12 +97,11 @@ def test_a_fixed_range_record_of_exact_zeros_works_like_an_auto_ranged_one() -> 
     assert result.classification == "breakdown" and result.value == pytest.approx(601 * 0.5)
 
 
-# -- T05: an open device gives no threshold -------------------------------------------------------------------------
+# -- an open device gives no threshold -------------------------------------------------------------------------------
 
 
 def test_an_open_device_read_as_exact_zeros_gives_no_threshold() -> None:
-    """R4 zero.py: a 61-point open device on a coarse fixed range (exact zeros, three one-digit flickers) gave Vth
-    0.957 V ok (sigma = 0 was "noise-free"). Now every transfer method refuses: the noise is not estimable."""
+    """An open device read as exact zeros: every transfer method refuses (noise not estimable)."""
     current = np.zeros(61)
     current[[20, 41, 42]] = [1e-11, 1e-11, 2e-11]
     data = transfer_run(VG61, current)
@@ -124,9 +114,7 @@ def test_an_open_device_read_as_exact_zeros_gives_no_threshold() -> None:
 
 
 def test_an_open_device_with_a_settling_transient_gives_no_threshold() -> None:
-    """R4 synth_transfer.py: the same open device with a 3 pA transient at the sweep start (the real lab curve starts
-    2.35, 0.8, 0.25 pA) passed the SNR test (53) and gave Vth -0.61 V ok. Its |Id| rises only about one decade above
-    the floor of its off branch: no Vth, no gm, no Ion/Ioff."""
+    """An open device with a 3 pA start transient, one decade above its floor: no Vth, gm or Ion/Ioff."""
     rng = np.random.default_rng(1)
     k = np.arange(61)
     current = 3e-12 * np.exp(-k / 2.0) + np.round(rng.normal(0.0, 7e-14, 61) / 5e-14) * 5e-14
@@ -138,8 +126,7 @@ def test_an_open_device_with_a_settling_transient_gives_no_threshold() -> None:
 
 
 def test_a_settling_transient_on_a_real_device_is_warned_and_its_ioff_is_a_bound() -> None:
-    """The lab curve (2.35 pA at the first point, decaying into the 0.1 pA floor): Vth unchanged, every transfer
-    result warns about the transient, Ioff is an upper bound (was 2.35 pA exact, ratio 1.8e5 exact)."""
+    """The lab curve's start transient: Vth unchanged, a warning, Ioff an upper bound."""
     data = real_idvg_run()
     vth = first(mosfet.vth_linear_extrapolation(data))
     assert vth.outcome == "ok" and vth.value == pytest.approx(0.3489, abs=2e-3)
@@ -149,13 +136,11 @@ def test_a_settling_transient_on_a_real_device_is_warned_and_its_ioff_is_a_bound
     assert any("noise floor" in w for w in ioff.warnings)
 
 
-# -- T31: subthreshold swing ----------------------------------------------------------------------------------------
+# -- subthreshold swing ----------------------------------------------------------------------------------------------
 
 
 def test_the_subthreshold_swing_is_unbiased_on_a_fine_noisy_sweep() -> None:
-    """R4 ss_mc.py: truth 70 mV/dec, 2 mV steps, 2 % noise: the minimum over 5-point windows had median 57.0 and
-    33/40 seeds below the 59.5 mV/dec thermionic limit, silently. The decade window: median within 10 % of the
-    truth, and no value below the limit without a warning."""
+    """Truth 70 mV/dec, 2 mV steps, 2 % noise: median within 10 %, never below the limit unwarned."""
     vg = np.arange(-0.5, 1.5, 0.002)
     truth = 1e-12 * 10 ** ((vg + 0.5) / 0.070)
     truth = 1 / (1 / truth + 1 / 1e-5)
@@ -171,8 +156,7 @@ def test_the_subthreshold_swing_is_unbiased_on_a_fine_noisy_sweep() -> None:
 
 
 def test_a_sub_thermionic_swing_is_warned_about() -> None:
-    """An ideal 40 mV/dec curve (impossible for a thermionic MOSFET at 300 K): reported with the warning and the
-    limit in ``fit``; at 77 K the limit is 15.3 mV/dec and the same value is plausible."""
+    """40 mV/dec is warned at 300 K (limit in ``fit``) and plausible at 77 K (limit 15.3 mV/dec)."""
     vg = np.linspace(-0.5, 1.5, 401)
     current = 1 / (1 / (1e-12 * 10 ** ((vg + 0.5) / 0.040)) + 1 / 1e-5)
     data = transfer_run(vg, current + np.random.default_rng(2).normal(0.0, 1e-15, vg.size), vd=0.05)
@@ -184,13 +168,11 @@ def test_a_sub_thermionic_swing_is_warned_about() -> None:
     assert cold.fit["thermionic_limit_mv"] == pytest.approx(15.28, abs=0.01) and not cold.warnings
 
 
-# -- T32 / T95: the quality verdict ---------------------------------------------------------------------------------
+# -- the quality verdict ---------------------------------------------------------------------------------------------
 
 
 def test_a_compliance_stop_is_limited_and_the_short_is_a_result() -> None:
-    """R4 short.py: a 10 Ohm contact check aborting at its first point: quality said "untrusted (95 %)" while
-    ``resistance`` classified the short. Now: verdict ``limited`` ("compliance stop"), the 20 dummy rows counted as
-    aborted, and ``resistance`` ok, short."""
+    """A 10 Ohm contact stopping at its first point: verdict ``limited``, 20 rows aborted, a short."""
     v = np.linspace(-0.1, 0.1, 21)
     i = np.full(21, 199.999e99)
     i[0] = 1e-3
@@ -207,8 +189,7 @@ def test_a_compliance_stop_is_limited_and_the_short_is_a_result() -> None:
 
 
 def test_a_pure_noise_response_is_not_quality_ok() -> None:
-    """R4-9: the analysed response at its noise floor (an open drain) read "quality ok" next to refused
-    extractions. The run's analysed response (``primary_columns``) at the floor makes it ``limited``."""
+    """An analysed response (``primary_columns``) at its noise floor makes the verdict ``limited``."""
     noise = 1e-11 * np.random.default_rng(11).standard_normal(VG61.size)
     data = transfer_run(VG61, noise)
     report = run_method("quality_report", data)
@@ -228,13 +209,11 @@ def test_the_analysed_response_follows_the_recipe(recipe_id: str, kind: str, exp
     assert primary_columns(data) == expected
 
 
-# -- T33: HCI reads by linear extrapolation -------------------------------------------------------------------------
+# -- HCI reads by linear extrapolation -------------------------------------------------------------------------------
 
 
 def test_hci_threshold_shifts_by_linear_extrapolation_need_no_drain_bias() -> None:
-    """R4 hci.py: ``degradation_vs_time`` with ``vth_method: linear_extrapolation`` on a ``reliability.hci`` run (read
-    bias parameter ``vd_read``) raised "pass vd=" for an option that does not exist. The reads now keep their Vd/2,
-    which cancels in the shift: the power law of the shifts 10, 20, 40, 80 mV comes out."""
+    """HCI reads by linear extrapolation keep their Vd/2, which cancels in the shift."""
     rows: list[dict[str, object]] = []
     step = 0
     vg = np.linspace(-0.2, 1.5, 35)
@@ -256,12 +235,11 @@ def test_hci_threshold_shifts_by_linear_extrapolation_need_no_drain_bias() -> No
     assert found["m"].value == pytest.approx(np.log10(2.0), abs=1e-3)
 
 
-# -- T47: Ioff at the end of a floor --------------------------------------------------------------------------------
+# -- Ioff at the end of a floor --------------------------------------------------------------------------------------
 
 
 def test_an_ioff_on_the_noise_floor_is_never_exact() -> None:
-    """R4 floor_dbg.py: a 0.1 pA Gaussian floor at ``v_off`` (200 seeds): 29 Ioff were "exact" (a 9-point window
-    smooth by chance, or a noise estimate from 7 samples), some at 0.3 sigma. The whole off branch decides now."""
+    """An Ioff on a 0.1 pA Gaussian floor is an upper bound for every seed (the whole off branch decides)."""
     vg = np.linspace(-1.0, 3.0, 101)
     for seed in range(200):
         rng = np.random.default_rng(seed)
@@ -271,14 +249,12 @@ def test_an_ioff_on_the_noise_floor_is_never_exact() -> None:
         assert ion.bound == "exact", seed
 
 
-# -- T48: an open probe with few points -----------------------------------------------------------------------------
+# -- an open probe with few points -----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("points", [5, 6])
 def test_an_open_probe_with_few_points_is_open(points: int) -> None:
-    """R4: a 5-point open probe (+-0.1 V, 50 fA noise) "failed: not a resistor (check the wiring)", a 6-point one was
-    an exact 1.6 TOhm. Without a noise estimate (fewer than 7 points) the slope is judged against its standard error:
-    open, with a lower bound."""
+    """Fewer than 7 points: the slope is judged against its standard error, open with a lower bound."""
     rng = np.random.default_rng(3)
     v = np.linspace(-0.1, 0.1, points)
     data = run_of(iv_table({"a_V": v}, {"a_I": rng.normal(0.0, 5e-14, points)}), "basic.contact_resistor")

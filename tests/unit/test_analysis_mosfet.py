@@ -1,5 +1,5 @@
-"""MOSFET extraction (WP1.5 AC): analytic Vth error < 5 mV with/without the Vd/2 correction, C/T exclusion,
-untrusted refusal unless forced, window at max gm."""
+"""MOSFET extraction (``analysis/mosfet.py``): analytic Vth error < 5 mV with and without the Vd/2 correction,
+C/T exclusion, untrusted refusal unless forced, the window at max gm."""
 
 from __future__ import annotations
 

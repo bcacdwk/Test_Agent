@@ -1,5 +1,5 @@
-"""``output_metrics`` on an analytic square-law Id-Vd family (WP2.2): Ron, gds and Vd_sat per curve, the reported
-curve, family values in ``fit``, per-curve refusal and the trust rules."""
+"""``output_metrics`` on an analytic square-law Id-Vd family: Ron, gds and Vd_sat per curve, the reported curve,
+family values in ``fit``, per-curve refusal and the trust rules."""
 
 from __future__ import annotations
 

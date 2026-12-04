@@ -1,21 +1,5 @@
-"""Calibration of the simulator scenario ``lab_nmos_2025`` against the lab's own Id-Vg curve (blueprint v2 4.4,
-10.2 row 6.2 AC "calibration test within tolerance").
-
-``mosfet.idvg`` runs through ``B1500Service`` on the scenario with the lab script's measurement (lwp
-``test_IdVg.m``: pin map ``mosfet-3t-lab``, gate -2..2 V in 61 steps, Vd 0.1 V, 1 PLC) and the simulated curve is
-compared with ``tests/fixtures/lab/idvg_real.csv``. Stated tolerances:
-
-- above the floor (the 37 lab points above 5 pA, Vg >= -0.4 V): log10 Id within **0.05 decade rms** and **0.12
-  decade** at any point (the fit leaves 0.022 / 0.08; the simulated noise adds less than 0.005);
-- off state (Vg <= -0.9 V): both curves at the pA floor (|Id| < 2.5 pA), the simulated one inside **+-3e-13 A**
-  (the lab's open-circuit floor is +-2e-13 A for 99 % of its readings; the scenario's sigma is 7e-14 A);
-- the v1 extractions of the simulated run against those of the lab curve: Vth **30 mV** (linear extrapolation),
-  **50 mV** (maximum gm change), **15 mV** (constant current at 10 nA); subthreshold swing **10 %**; gm max
-  **12 %**. Measured: +24 mV, +36 mV, +5 mV, -6.8 %, +8.4 %. These are the limits of the EKV compact model, not
-  of the fit: its weak inversion is one exponential (205 mV/dec here), while the lab device's local swing runs
-  from 212 to about 270 mV/dec within one decade (a trap-limited, oxide-TFT-like turn-on), so the shape-sensitive
-  definitions (curvature of gm) differ most. Closer agreement would need a different device model, not a refit.
-"""
+"""Calibration of the simulator scenario ``lab_nmos_2025`` against the lab's Id-Vg curve: ``mosfet.idvg`` with the
+lab script's measurement (lwp ``test_IdVg.m``) matches ``tests/fixtures/lab/idvg_real.csv`` within stated tolerances."""
 
 from __future__ import annotations
 
@@ -39,10 +23,17 @@ LAB_REQUEST = {"recipe_id": "mosfet.idvg", "pin_map": "mosfet-3t-lab", "dut_prof
 LOG_RMS_DECADES = 0.05
 LOG_MAX_DECADES = 0.12
 ABOVE_FLOOR_A = 5e-12
+"""log10 Id error on the 37 lab points above ``ABOVE_FLOOR_A`` (Vg >= -0.4 V), rms and largest: the fit leaves 0.022
+and 0.08 decade, the simulated noise adds less than 0.005."""
 OFF_GATE_V = -0.9
 OFF_LIMIT_A = 3e-13
+"""Off state (Vg <= ``OFF_GATE_V``): the lab's open-circuit floor is +-2e-13 A for 99 % of its readings, the
+scenario's sigma 7e-14 A."""
 VTH_TOLERANCE_V = {"vth_linear_extrapolation": 0.030, "vth_max_gm": 0.050, "vth_constant_current": 0.015}
 RELATIVE_TOLERANCE = {"subthreshold_swing": 0.10, "gm_max": 0.12}
+"""Extractions of the simulated run vs the lab curve (measured +24, +36, +5 mV; SS -6.8 %, gm +8.4 %): limits of the
+EKV model, not of the fit. Its weak inversion is one exponential (205 mV/dec) while the lab device's local swing runs
+from 212 to about 270 mV/dec (a trap-limited turn-on), so the gm-curvature definitions differ most."""
 
 
 def simulated_run(world: World) -> RunData:

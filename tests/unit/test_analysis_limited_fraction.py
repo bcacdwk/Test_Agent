@@ -1,9 +1,5 @@
-"""The fit-window rule (``analysis/common.py``, "Limited rows in a fit window"; knowledge 06
-``max_limited_fraction_in_fit``): every window method warns when more limited (``C``/``T``) rows lie inside its fit
-window than the criteria allow, stays quiet at or below that fraction, and reads the fraction from the criteria.
-
-Each case builds the method's analytic data twice, clean and with every other row of the analysed curve limited
-(``T``: another channel in compliance), so that any fit window holds limited rows between its usable ones."""
+"""The fit-window rule (``analysis/common.py``): every window method warns when more limited (``C``/``T``) rows lie
+in its window than the criteria allow; each case runs clean and with every other row limited (``T``)."""
 
 from __future__ import annotations
 
@@ -134,8 +130,7 @@ def as_list(found: ExtractionResult | list[ExtractionResult] | object) -> list[E
 
 @dataclass(frozen=True)
 class Case:
-    """One window method: its data, the call and the results that rest on a fit window (``fitted``); the others
-    (``quiet``) are not window fits and never carry the warning."""
+    """One window method: its data, the call, the window-fit results (``fitted``) and the others (``quiet``)."""
 
     method: str
     data: Callable[[bool], RunData]

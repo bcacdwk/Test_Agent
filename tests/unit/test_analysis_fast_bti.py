@@ -1,7 +1,5 @@
-"""``fast_bti_shift`` (analysis/stress.py; WP10.7) on synthetic fast-BTI tables with known truth: coarse 50 mV sense
-staircases of a smooth EKV-like curve rigidly shifted by dVth = A t^n; the local cubic crossing recovers every shift
-(where linear interpolation of log Id would be biased), the reference-curve method for spot reads, ``auto``, the read
-duration facts and warning, recovery, refusals and unusable calls."""
+"""``fast_bti_shift`` (``analysis/stress.py``) on coarse sense staircases of an EKV-like curve shifted by
+dVth = A t^n: the cubic crossing and reference-curve methods, read-duration warnings, recovery and refusals."""
 
 from __future__ import annotations
 

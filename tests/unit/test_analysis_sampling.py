@@ -1,7 +1,5 @@
-"""Sampling analyses (WP7.4, blueprint v2 2.10 ``reliability.py``) on analytic data with known truth:
-``sampling_summary`` (statistics, stretched-exponential tau and beta), ``time_to_breakdown`` (compliance, jump,
-threshold, censored) and the run-list helper ``weibull_fit`` (MLE with censoring, median ranks), including a Weibull
-population drawn from the simulator's dielectric model (its seeded sites)."""
+"""Sampling analyses (``analysis/reliability.py``) on analytic data: ``sampling_summary``, ``time_to_breakdown``
+and ``weibull_fit`` (censoring, median ranks), including a population from the simulator's dielectric model."""
 
 from __future__ import annotations
 

@@ -1,8 +1,5 @@
-"""Provenance of two-run methods (review item T30, reviewer R4's ``mixed.py``): a reference from another backend or
-with another DUT geometry is refused, so simulated data never become the reference of hardware data (or the other way
-round) and an area never comes silently from another device; a different DUT profile, pin map or DUT instance is
-named in every result's warnings. The check runs in every two-run function (agent scripts call them directly) and in
-the registry before any two-run method (``analyze_run``)."""
+"""Provenance of two-run methods: a reference from another backend or DUT geometry is refused, other profile, pin
+map or instance differences are warned, in every two-run function and in the registry."""
 
 from __future__ import annotations
 

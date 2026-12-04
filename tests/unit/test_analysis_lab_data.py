@@ -1,17 +1,5 @@
-"""The v1 MOSFET extraction on real lab data (blueprint v2 10.2 row 6.2 AC "real-data Vth stable across methods").
-
-The fixture ``tests/fixtures/lab/idvg_real.csv`` is one Id-Vg curve of the lab's transistor (lwp ``test_IdVg.m``:
-Vd 0.1 V, gate -2..2 V in 61 steps, 1 PLC): a slow, thin-film-like device (SS about 212 mV/dec, gm peaking at
-0.36 uS near Vg 0.7 V, then rolling off through about 77 kOhm of series resistance), off state at the +-2e-13 A
-floor. Every method must run on it without refusal (the lab dropped the status codes, so the rows count as ``N``).
-
-Stated spread: the three v1 threshold definitions (linear extrapolation at max gm minus Vd/2, maximum gm change
-minus Vd/2, constant current) agree within **0.10 V** (measured 0.086 V: 0.296 / 0.349 / 0.382 V). The constant-
-current criterion is **10 nA**: no geometry is recorded for this device (so no W/L scaling), and 10 nA is the drain
-current at threshold of this curve (Id at the extrapolated Vth = 15 nA). The recipe default of 100 nA lies 0.39 V
-higher, well inside the linear region of this low-gm device: there it measures a different thing (asserted below,
-so a change of the default or of the curve cannot slip through), not a spread of the methods.
-"""
+"""MOSFET extraction on the lab's real Id-Vg curve (``tests/fixtures/lab/idvg_real.csv``): every Vth method runs
+without refusal and the three definitions agree within a stated spread."""
 
 from __future__ import annotations
 
@@ -25,7 +13,7 @@ from tests.support.lab_fixtures import I_CRIT_A, real_idvg, real_idvg_run
 pytestmark = pytest.mark.smu
 
 VTH_SPREAD_V = 0.10
-"""Stated agreement of the three Vth methods on the lab curve (max - min)."""
+"""Stated agreement of the three Vth methods on the lab curve (max - min; measured 0.086 V)."""
 
 
 EXPECTED = {"vth_linear_extrapolation": 0.3489, "vth_max_gm": 0.3821, "vth_constant_current": 0.2964}
@@ -60,8 +48,7 @@ def test_real_data_vth_is_stable_across_the_three_methods() -> None:
 
 
 def test_the_constant_current_criterion_sits_at_the_current_at_threshold() -> None:
-    """Why 10 nA: the drain current at the extrapolated Vth is 10-20 nA on this curve; the 100 nA default reads
-    a gate voltage in the linear region, far above every other definition."""
+    """10 nA is the current at the extrapolated Vth; the 100 nA default reads far into the linear region."""
     table = real_idvg()
     vth = float(vth_by_method()["vth_linear_extrapolation"].value)  # type: ignore[arg-type]
     id_at_vth = float(np.exp(np.interp(vth, table["V_G"], np.log(table["I_D"].clip(lower=1e-15)))))

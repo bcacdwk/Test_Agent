@@ -1,6 +1,5 @@
-"""Stress-measure analysis on synthetic tables with known truth (WP7.6, blueprint v2 2.10): ``bti_power_law``,
-``degradation_vs_time`` and ``silc`` (analysis/stress.py): the read grouping, the power law, the stretched exponential,
-the recovery, the SILC threshold and q_inj, refusals and unusable calls."""
+"""Stress-measure analysis (``analysis/stress.py``) on synthetic tables: ``bti_power_law``,
+``degradation_vs_time`` and ``silc``: read grouping, fits, recovery, the SILC threshold, refusals and unusable calls."""
 
 from __future__ import annotations
 

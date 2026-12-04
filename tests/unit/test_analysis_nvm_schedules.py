@@ -1,7 +1,5 @@
-"""``switching_kinetics_fit``, ``endurance_summary``/``endurance_curve`` and ``retention_fit`` on synthetic pulse_read
-tables with known truth (WP9.5, blueprint v2 2.10 ``nvm.py``), and the NLS core ``nls.fit_nls``: parameter recovery
-(fixed and free alpha), ISPP step response, wake-up/fatigue/cycles to failure, log-time slopes and extrapolation,
-refused reads, unusable calls and the registry entries."""
+"""``switching_kinetics_fit``, ``endurance_summary``/``endurance_curve``, ``retention_fit`` and ``nls.fit_nls`` on
+synthetic pulse_read tables with known truth; refused reads, unusable calls and the registry entries."""
 
 from __future__ import annotations
 

@@ -1,8 +1,5 @@
-"""Dit over the band gap and the QSCV run (``analysis/dit.py``, ``analysis/qscv.py`` and their hooks in ``cv.py``;
-WP8.5) on analytic curves of the ``moscap_dit`` device model (noise-free truth from ``MoscapDevice``): the high-low
-profile within 5 % of the model's Dit(E) in its window and the conductance method within 5 % at every counted bias;
-the refusals (untrusted points, no geometry, the wrong pair of runs, a sweep that misses flatband); ``cv_cox`` on a QSCV
-run, nothing from an offset run, the other C-V methods refusing a QSCV run; ``plot_cv`` of a QSCV run."""
+"""Dit over the band gap and the QSCV run (``analysis/dit.py``, ``analysis/qscv.py``, hooks in ``cv.py``) on the
+``moscap_dit`` device model: high-low and conductance profiles within 5 %, refusals, ``cv_cox`` and ``plot_cv``."""
 
 from __future__ import annotations
 

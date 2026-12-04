@@ -1,5 +1,5 @@
-"""``memory_window`` on an analytic double sweep (WP2.2): MW = Vth_fwd - Vth_rev with each Vth method, the sign
-convention, per-branch Ion/Ioff, branch refusals and the double-sweep requirement."""
+"""``memory_window`` on an analytic double sweep: MW = Vth_fwd - Vth_rev per Vth method, the sign convention,
+per-branch Ion/Ioff, branch refusals and the double-sweep requirement."""
 
 from __future__ import annotations
 

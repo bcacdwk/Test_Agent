@@ -1,6 +1,5 @@
-"""Compact models (``analysis/model.py``): EKV and level-1 fits recover known parameters from noisy analytic curves
-(EKV Vth +-10 mV, n +-5 %); p-type mirroring, comparison metrics, point selection, refusals, the SPICE export's
-sweep reconstruction and the registry entries."""
+"""Compact models (``analysis/model.py``): EKV and level-1 fits recover known parameters (EKV Vth +-10 mV, n +-5 %);
+p-type mirroring, comparison metrics, point selection, refusals, the export's sweep and the registry entries."""
 
 from __future__ import annotations
 

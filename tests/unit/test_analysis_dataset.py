@@ -1,4 +1,4 @@
-"""Run-table contract, run lookup (derived folder and index fallback) and ``RunData`` (blueprint 2.7, 2.8)."""
+"""Run-table contract, run lookup (derived folder and index fallback) and ``RunData`` (``analysis/dataset.py``)."""
 
 from __future__ import annotations
 

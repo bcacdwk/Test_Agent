@@ -1,6 +1,5 @@
-"""Pulsed I-V analyses (``analysis/pulse.py``, WP7.3) on analytic tables with known truth, and the registry's two-run
-methods (``options.reference_run``): ``pulsed_vs_dc`` (difference, ratio, largest relative difference; bias mismatch,
-untrusted rows, families) and ``pulse_plateau`` (time-resolved pulses with edge trimming, one row per pulse)."""
+"""Pulsed I-V analyses (``analysis/pulse.py``) on analytic tables and the registry's two-run methods:
+``pulsed_vs_dc`` (difference, ratio, mismatches, families) and ``pulse_plateau`` (edge trimming, one row per pulse)."""
 
 from __future__ import annotations
 

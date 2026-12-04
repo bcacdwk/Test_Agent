@@ -1,6 +1,5 @@
-"""``kelvin_resistance`` and ``zero_floor`` (WP7.1, blueprint v2 2.10) on analytic tables with known truth: the
-four-wire line fit (R, offset voltage, r2), its open/short/in_range classification and trust rules, and the zero
-check's offset and floor per role and range label, through the registry as ``analyze_run`` calls them."""
+"""``kelvin_resistance`` and ``zero_floor`` on analytic tables: the four-wire line fit and its classification and
+trust rules, and the zero check's offset and floor per role and range label, through the registry."""
 
 from __future__ import annotations
 

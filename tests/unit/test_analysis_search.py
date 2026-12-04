@@ -1,6 +1,5 @@
-"""Search analyses (``analysis/pulse.py``: ``vth_search_value``, ``breakdown_voltage``; WP7.5) on synthetic one-row
-search tables with the kind's ``kind_result``: found / not found / stopped, linear vs quasi-pulsed status semantics,
-lower bounds, refusals and ``force``, the registry entries."""
+"""Search analyses (``analysis/pulse.py``: ``vth_search_value``, ``breakdown_voltage``) on one-row search tables:
+found / not found / stopped, status semantics, lower bounds, refusals, ``force`` and the registry entries."""
 
 from __future__ import annotations
 

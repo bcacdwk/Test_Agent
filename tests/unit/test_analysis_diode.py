@@ -1,5 +1,5 @@
-"""``diode_fit`` on analytic diode curves (WP2.2): n, Is and Rs from the forward branch, the automatic fit window
-(noise and shunt leakage from the reverse branch), compliance exclusion and the trust rules."""
+"""``diode_fit`` on analytic diode curves: n, Is and Rs from the forward branch, the automatic fit window,
+compliance exclusion and the trust rules."""
 
 from __future__ import annotations
 

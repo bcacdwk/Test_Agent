@@ -1,8 +1,5 @@
-"""Analyses of the C-V variants (``analysis/cv_variants.py``; WP8.4) against analytic data with known truth:
-``cf_dispersion`` on the continuum (and single-level) trap admittance behind an oxide capacitance, ``ct_recovery`` on
-an exponential 1/C^2 relaxation, ``cv_ac_dependence`` on the describing function of a curved C-V, ``cv_butterfly`` on
-sech^2 peaks, ``cv_pulsed_vs_dc`` on MOS-C curves of the simulator's model; plus the refusals (missing geometry,
-untrusted points and ``force``, a peak outside the frequencies, a single sweep) and the registry entries."""
+"""C-V variant analyses (``analysis/cv_variants.py``) on analytic data with known truth: ``cf_dispersion``,
+``ct_recovery``, ``cv_ac_dependence``, ``cv_butterfly``, ``cv_pulsed_vs_dc``, their refusals and registry entries."""
 
 from __future__ import annotations
 

@@ -292,7 +292,11 @@ def test_approvals_off_in_the_user_configs_is_a_note_and_ready(station: Station)
         assert str(config) in codex[0] and 'approval_policy = "never"' in codex[0]
         assert 'sandbox_mode = "danger-full-access"' in codex[0]
         assert "no Codex prompt for `run_confirmed_plan`" in codex[0] and "outside the sandbox" in codex[0]
+        assert "forbidden rules still hold" in codex[0] and "deployment step 8.2" in codex[0]
         assert str(station.home / ".claude" / "settings.json") in claude[0] and "bypassPermissions" in claude[0]
+        assert "still prompts for `run_confirmed_plan`" in claude[0] and "deny rules hold" in claude[0]
+        assert "not verified (a supported mode" in claude[0] and "deployment step 9.3" in claude[0]
+        assert not any(word in " ".join(report.notes).lower() for word in ("remove", "must not"))
 
 
 def test_a_profile_and_the_personal_settings_name_their_own_mode(station: Station) -> None:

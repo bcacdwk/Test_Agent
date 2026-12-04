@@ -1,17 +1,12 @@
 """WGFMU waveform builder ``fast_bti``: a stress with interleaved microsecond senses; pure and deterministic like
 ``waveforms.py``. Inputs: the WGFMU channels (``BtiChannel``) and the operations in time order (``BtiOp``): the
 reference read (cycle 0), then per cycle a hold and the read that ends it; ``t_s`` is the cumulative hold time, as in
-kind ``stress_measure``.
+kind ``stress_measure``. The gate leaves its stress level only for ``read_seconds`` (microseconds), so the shift
+hardly recovers before it is sensed.
 
-Program: one sequence entry per operation on every channel, then a ``tail`` (the entries stay aligned, so the 50 ns gap
-between two entries, WG p80 (4-10), falls at the same level on both sides). A read (``<role>_ref``/``_rs``/``_rr``)
-steps the swept channel through its levels (``edge``, ``width`` flat) while the others hold their sense level; each
-measuring channel takes one point per step averaged over ``width - settle`` (event ``sense``). A hold
-(``<role>_h<cycle>``) is the stress or recovery level with one ``monitor`` point at its end. The gate leaves its stress
-level only for ``read_seconds`` (microseconds), so the shift hardly recovers before it is sensed. ``batches`` cuts the
-run into WGFMU executions; each starts at the level the previous one ended at (TODO(verify)[L9.A9]: duration per
-boundary, and that ``WGFMU_update`` of the next run leaves the output at its level; the level only with the step's
-optional scope).
+``batches`` cuts the run into WGFMU executions; each starts at the level the previous one ended at
+(TODO(verify)[L9.A9]: duration per boundary, and that ``WGFMU_update`` of the next run leaves the output at its
+level; the level only with the step's optional scope).
 """
 
 from __future__ import annotations
@@ -168,12 +163,13 @@ def _check(channels: Sequence[BtiChannel], ops: Sequence[BtiOp]) -> int:
 
 def fast_bti(channels: Sequence[BtiChannel], ops: Sequence[BtiOp], *, timing: SenseTiming,
              read_kind: ReadKind = "staircase") -> BuiltWaveform:
-    """The fast-BTI program of ``ops`` on ``channels`` (module docstring).
-
-    Raises:
-        CompileError: For unusable inputs (timing, levels, an operation order other than reference read, then
-            alternating holds and reads).
-    """
+    """The fast-BTI program of ``ops`` on ``channels``: one sequence entry per operation on every channel and a
+    ``tail``, the entries aligned so the 50 ns gap between two entries (WG p80 (4-10)) falls at the same level on both
+    sides. A read (``<role>_ref``/``_rs``/``_rr``) steps the swept channel through its sense levels (``edge``,
+    ``width`` flat) while the others hold theirs, one point per step averaged over ``width - settle`` (event
+    ``sense``); a hold (``<role>_h<cycle>``) sits at the stress or recovery level with one ``monitor`` point at its
+    end. Raises ``CompileError`` for unusable inputs (timing, levels, an operation order other than reference read,
+    then alternating holds and reads)."""
     if read_kind not in READ_KINDS:
         raise CompileError(f"read_kind must be one of {list(READ_KINDS)}, got {read_kind!r}")
     steps = _check(channels, ops)

@@ -4,13 +4,10 @@ transaction's guarded driver (source levels pass the ``OutputGuard`` before the 
 come from ``driver/flex/``) and drains ``ERRX?`` before it triggers, so an instrument error aborts before ``XE``.
 Blocks never clean up: the transaction's cleanup runs on any exit.
 
-Routes (``route_steps``, ``apply_routes``): the ASU (``SAP``) and 16440A selector (``ERSSP``) routes; SCUU and RSU
-routes belong to the MFCMU and WGFMU kinds. Outputs: ``open_outputs`` and ``set_levels`` (falling levels first, so a
-phase change never passes through a bias combination above both phases). Reads: one staircase sweep or spot read as
-``smu_staircase``/``smu_spot`` compiled it. Pulses: ``spgu_burst`` (HV-SPGU), ``smu_pulse_burst`` (``MM 3``). Holds:
-chains of single-sample ``MM 10`` blocks timed by the instrument (the simulator ages its devices in virtual time just
-as long); host round trips between blocks add unrecorded stress: TODO(verify)[L9.A2, L9.A4], the time stamps of a
-long run.
+Blocks: routes (``route_steps``, ``apply_routes``), outputs (``open_outputs``, ``set_levels``), reads (one staircase
+sweep or spot read as ``smu_staircase``/``smu_spot`` compiled it), pulses (``spgu_burst``, ``smu_pulse_burst``) and
+holds (single-sample ``MM 10`` blocks timed by the instrument; host round trips between them add unrecorded stress:
+TODO(verify)[L9.A2, L9.A4], the time stamps of a long run).
 """
 
 from __future__ import annotations
@@ -90,13 +87,9 @@ class RouteStep(StrictModel):
 
 
 def route_steps(binding: ChannelBinding, station: StationProfile, *, kind_id: str) -> list[RouteStep]:
-    """The routes of the roles bound through a switch target, resolved for ``apply_routes`` (compile time, pure).
-
-    A role whose switch is undeclared or whose wiring is unknown is skipped (R-PIN-01 blocks the plan).
-
-    Raises:
-        CompileError: For a switch kind without this path (SCUU, RSU).
-    """
+    """The routes of the roles bound through a switch target, resolved for ``apply_routes`` (compile time, pure); a
+    role whose switch is undeclared or whose wiring is unknown is skipped (R-PIN-01 blocks the plan). Raises
+    ``CompileError`` for a switch kind without this path (SCUU, RSU)."""
     steps: list[RouteStep] = []
     for bound in binding.roles.values():
         if bound.via is None or bound.channel is None:
@@ -130,10 +123,9 @@ def apply_routes(tx: Transaction, steps: Sequence[RouteStep], *, phase: str = "s
     the output at the DUT.
 
     Raises:
-        ValueError: For a switch kind without this path (``route_steps`` refuses those at compile time) or a route
-            through a switch the station does not declare.
-        EnvelopeViolation: If a route is neither the plan's nor a rest state (nothing of the phase is sent).
-        RouteNotVerified: If an output does not read back the state just set.
+        ValueError: For a switch kind without this path or a switch the station does not declare.
+        EnvelopeViolation: A route is neither the plan's nor a rest state (nothing of the phase is sent).
+        RouteNotVerified: An output does not read back the state just set.
     """
     for step in steps:
         if step.switch_kind not in DRIVER_ROUTE_KINDS:
@@ -165,8 +157,9 @@ Levels = Mapping[int, float]
 
 
 def ordered(outputs: Sequence[BiasOutput], previous: Levels | None) -> list[BiasOutput]:
-    """``outputs`` with those whose |level| falls (or stays) before those whose |level| rises against ``previous``
-    (stable within each group; unchanged order without ``previous``)."""
+    """``outputs`` with those whose |level| falls (or stays) against ``previous`` before those whose |level| rises, so
+    a phase change never passes through a bias combination above both phases (stable within each group; unchanged
+    order without ``previous``)."""
     if not previous:
         return list(outputs)
     before = {norm_channel(ch): level for ch, level in previous.items()}
@@ -287,11 +280,8 @@ def read(tx: Transaction, spec: ReadSpec, previous: Levels | None = None) -> lis
 
 
 def read_blocks(spec: ReadSpec, blocks: Sequence[RawBlock], *, first_step: int) -> list[dict[str, object]]:
-    """Table rows of one read's blocks, ``step`` from ``first_step`` (``staircase_rows`` / ``SpotProgram.rows_of``).
-
-    Raises:
-        ValueError: If the blocks do not hold the programmed elements.
-    """
+    """Table rows of one read's blocks, ``step`` from ``first_step`` (``staircase_rows`` / ``SpotProgram.rows_of``);
+    raises ``ValueError`` when the blocks do not hold the programmed elements."""
     if spec.kind == "staircase":
         assert spec.staircase is not None
         if len(blocks) != 1:
@@ -518,12 +508,8 @@ class Monitor(StrictModel):
         return 2.0 * (h_bias + self.period + HOLD_OVERHEAD_S) + READ_TIMEOUT_MARGIN_S
 
     def values(self, block: RawBlock) -> list[tuple[MeasureColumn, float, str]]:
-        """``(column, value, status)`` of the block's sample, in ``MM`` order.
-
-        Raises:
-            FlexParseError: If the block is not one sample of the monitored channels.
-            ValueError: If it holds no complete sample.
-        """
+        """``(column, value, status)`` of the block's sample, in ``MM`` order; raises ``FlexParseError`` when the
+        block is not one sample of the monitored channels and ``ValueError`` when it holds no complete sample."""
         data = parse_sampling(block.points, [m.channel for m in self.measure])
         if len(data.samples) != 1:
             raise ValueError(f"a hold block holds one sample, got {len(data.samples)}")
@@ -539,11 +525,8 @@ def hold_grid(value: float) -> float:
 
 def hold_chunks(seconds: float, period: float) -> list[float]:
     """``MT h_bias`` of the blocks that hold for ``seconds``: ``SEGMENT_S`` blocks and a shorter last one, each
-    ``h_bias = length - period`` on the 10 ms grid (at least 0).
-
-    Raises:
-        ValueError: If ``seconds`` is not a positive multiple of the 10 ms grid.
-    """
+    ``h_bias = length - period`` on the 10 ms grid (at least 0); ``seconds`` must be a positive multiple of that grid
+    (``ValueError``)."""
     if not (math.isfinite(seconds) and seconds > 0) or abs(seconds / HOLD_GRID_S - round(seconds / HOLD_GRID_S)) > 1e-6:
         raise ValueError(f"a hold lasts a positive multiple of {HOLD_GRID_S} s, got {seconds!r}")
     count = max(1, math.ceil(seconds / SEGMENT_S - 1e-9))

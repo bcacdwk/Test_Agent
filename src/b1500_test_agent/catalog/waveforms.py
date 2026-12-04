@@ -4,13 +4,8 @@ WGFMU driver loads; a ``file`` parameter's bytes are the bytes the planner hashe
 
 Every vector, event, interval and average lies on the 10 ns grid (WG p125 (4-55)): the builders round to it (WG p126
 (4-56)) and refuse a time that rounds to zero. Channels run side by side from the same start; a channel repeats a
-pattern without delay and spends 50 ns between two different sequence entries (WG p80 (4-10)). Each channel takes the
-finest force range that holds its levels unless its role names one (WG p123 (4-53)); a voltage-measuring channel the
-5 V or 10 V range, a current-measuring one the recipe's range (Table 4-9, WG p142 (4-72)).
-
-``BUILDERS``: ``pulsed_iv``, ``pulse_train``, ``fast_iv_ramp``, ``dc_spot``, ``dc_sample`` and ``table`` here,
-``fast_bti`` in ``fast_bti.py``, ``pund`` and ``program_read`` in ``ferro_waveforms.py``. ``point_layout`` maps every
-stored value to its event, repeat, point, start and range; ``program_levels`` evaluates the programmed output.
+pattern without delay and spends 50 ns between two different sequence entries (WG p80 (4-10)). ``point_layout`` maps
+every stored value to its event, repeat, point, start and range; ``program_levels`` evaluates the programmed output.
 """
 
 from __future__ import annotations
@@ -47,7 +42,8 @@ from b1500_test_agent.models.sources import (
 
 BUILDERS: Final = ("pulse_train", "pulsed_iv", "fast_iv_ramp", "dc_spot", "dc_sample", "table", "fast_bti", "pund",
                    "program_read")
-"""The builders of kind ``wgfmu_waveform``."""
+"""The builders of kind ``wgfmu_waveform``: the first six here, ``fast_bti`` in ``fast_bti.py``, ``pund`` and
+``program_read`` in ``ferro_waveforms.py``."""
 
 TICK_S: Final = WGFMU_GRID_S
 GAP_HOLD_TICKS: Final = 1
@@ -85,11 +81,8 @@ def ticks(seconds: float) -> int:
 
 
 def on_grid_s(seconds: float, what: str, *, minimum: int = 1) -> float:
-    """``seconds`` rounded to the 10 ns grid (at least ``minimum`` ticks).
-
-    Raises:
-        CompileError: If the value is not finite or rounds below ``minimum`` ticks.
-    """
+    """``seconds`` rounded to the 10 ns grid; raises ``CompileError`` when it is not finite or rounds below
+    ``minimum`` ticks."""
     if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not math.isfinite(seconds):
         raise CompileError(f"{what} must be a finite time in seconds, got {seconds!r}")
     count = ticks(float(seconds))
@@ -99,11 +92,8 @@ def on_grid_s(seconds: float, what: str, *, minimum: int = 1) -> float:
 
 
 def force_range_for(levels: Iterable[float]) -> WgfmuForceRange:
-    """The finest force range that holds every level (WG p123 (4-53)).
-
-    Raises:
-        CompileError: If the levels span more than one 10 V range (e.g. -6 V and +6 V).
-    """
+    """The finest force range that holds every level (WG p123 (4-53)); raises ``CompileError`` when the levels span
+    more than one 10 V range (e.g. -6 V and +6 V)."""
     values = list(levels) or [0.0]
     for name in FORCE_RANGES:
         low, high = WGFMU_SPEC.force_ranges[name]
@@ -260,14 +250,9 @@ def pulsed_iv(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: f
               width: float, period: float, edge: float, settle: float) -> BuiltWaveform:
     """One pulse per level on ``pulsed`` (base -> level in ``edge``, ``width`` flat, back, the rest of ``period`` at
     base) with ``biases`` held; one point per pulse averaged over the flat top minus ``settle`` at both ends (WG Ex. 9
-    timing).
-
-    Timeline: every channel starts at 0 V and reaches its base/bias in ``edge``; after ``settle`` the first pulse
-    rises; after the last pulse every channel returns to 0 V in ``edge``.
-
-    Raises:
-        CompileError: For timing that leaves no averaging window, too many levels or unusable values.
-    """
+    timing). Every channel starts at 0 V, reaches its base or bias in ``edge`` and returns to 0 V in ``edge`` after
+    the last pulse. Raises ``CompileError`` without a pulse level, for timing that leaves no averaging window, or for
+    an unusable value."""
     if not levels:
         raise CompileError("pulsed_iv needs at least one pulse level")
     tm = _pulse_timing(width, period, edge, settle)
@@ -302,14 +287,10 @@ def pulsed_iv(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: f
 
 def pulse_train(pulsed: WgRole, biases: Sequence[tuple[WgRole, float]], *, base: float, peak: float, width: float,
                 period: float, edge: float, count: int, settle: float, samples: int) -> BuiltWaveform:
-    """``count`` identical pulses with ``samples`` contiguous averaged points on each flat top.
-
-    Sequence per channel: ``lead`` (0 V -> base/bias in ``edge``, held ``settle``), the one-period pattern repeated
-    ``count`` times, ``tail`` (back to 0 V in ``edge``); every channel has the same entries, so the 50 ns gaps line up.
-
-    Raises:
-        CompileError: For timing that leaves no window for ``samples`` points or unusable values.
-    """
+    """``count`` identical pulses with ``samples`` contiguous averaged points on each flat top. Per channel: ``lead``
+    (0 V -> base/bias in ``edge``, held ``settle``), the one-period pattern repeated ``count`` times, ``tail`` (back
+    to 0 V in ``edge``); every channel has the same entries, so the 50 ns gaps line up. Raises ``CompileError`` for
+    timing that leaves no window for ``samples`` points or an unusable value."""
     if isinstance(count, bool) or not isinstance(count, int) or count < 1:
         raise CompileError(f"count must be a positive integer, got {count!r}")
     if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
@@ -354,11 +335,8 @@ def fast_iv_ramp(ramped: WgRole, biases: Sequence[tuple[WgRole, float]], *, star
                  interval: float, edge: float, settle: float, double: bool, cycles: int) -> BuiltWaveform:
     """Linear ramps start -> stop (-> start with ``double``) of ``ramp`` seconds each, ``cycles`` times, sampled every
     ``interval`` with averaging over the whole interval; events ``up`` (segment ``fwd``) and ``down`` (segment
-    ``rev``).
-
-    Raises:
-        CompileError: If ``ramp`` is not a whole number (>= 2) of intervals or a value is unusable.
-    """
+    ``rev``). Raises ``CompileError`` when ``ramp`` is not a whole number (>= 2) of intervals or a value is
+    unusable."""
     if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles < 1:
         raise CompileError(f"cycles must be a positive integer, got {cycles!r}")
     if not double and cycles > 1:
@@ -406,13 +384,9 @@ def fast_iv_ramp(ramped: WgRole, biases: Sequence[tuple[WgRole, float]], *, star
 
 
 def dc_spot(channels: Sequence[tuple[WgRole, Sequence[float]]]) -> BuiltWaveform:
-    """DC mode on every channel (``WaveformProgram.dc``, WG p89 (4-19)): each channel's levels, one per DC step; a
-    channel with one level holds it for every step (at most one channel may list several).
-
-    Raises:
-        CompileError: Without channels, with no level, or with two channels listing several levels of different
-            lengths.
-    """
+    """DC mode on every channel (``WaveformProgram.dc``, WG p89 (4-19)): each channel gives one level per DC step, or
+    a single level it holds for every step. Raises ``CompileError`` without channels or a measuring role, and when
+    two channels list different numbers of levels."""
     if not channels:
         raise CompileError("dc_spot needs at least one WGFMU channel")
     steps = max(len(levels) for _, levels in channels)
@@ -441,12 +415,9 @@ def dc_sample(channels: Sequence[tuple[WgRole, float]], *, points: int, interval
               edge: float, settle: float) -> BuiltWaveform:
     """Constant bias, long sampling (RTN, low-frequency noise): every channel of ``channels`` (role, level) ramps
     0 V -> level in ``edge``, holds it ``settle`` and through one measurement event ``sample`` (``points`` points every
-    ``interval``, averaged over ``average``; 0 = one sample per point) on every measuring channel, then returns to
-    0 V in ``edge``. The event's limits (interval, average <= interval, stored values) are rule R-WG-02's.
-
-    Raises:
-        CompileError: Without channels or a measuring channel, for a non-positive ``points`` or unusable times.
-    """
+    ``interval``, averaged over ``average``; 0 = one sample per point) on every measuring channel, then returns to 0 V
+    in ``edge``. The event's limits (interval, average <= interval, stored values) are rule R-WG-02's. Raises
+    ``CompileError`` without channels or a measuring channel, for a non-positive ``points`` or unusable times."""
     if not channels:
         raise CompileError("dc_sample needs at least one WGFMU channel")
     if isinstance(points, bool) or not isinstance(points, int) or points < 1:
@@ -516,12 +487,8 @@ def _numbers(cells: Sequence[str]) -> list[float] | None:
 
 def parse_wave_csv(data: bytes, *, name: str) -> Pattern:
     """A waveform file of ``t,level`` rows as a pattern: the first row's level is ``v0``, every further row one vector
-    ``(t_i - t_(i-1), level_i)``; times are rounded to the 10 ns grid.
-
-    Raises:
-        CompileError: For a malformed file (columns, numbers, first time not 0, times not strictly increasing on the
-            10 ns grid, fewer than two rows).
-    """
+    ``(t_i - t_(i-1), level_i)``; times are rounded to the 10 ns grid. Raises ``CompileError`` for a malformed file
+    (columns, numbers, first time not 0, times not increasing by at least one tick, fewer than two rows)."""
     points: list[tuple[int, float]] = []
     for index, (number, cells) in enumerate(_rows(data, name)):
         values = _numbers(cells[:2]) if len(cells) >= 2 else None
@@ -544,11 +511,8 @@ def parse_wave_csv(data: bytes, *, name: str) -> Pattern:
 
 def parse_events_csv(data: bytes, *, name: str, channels: int) -> list[EventRow]:
     """An events file: rows ``t,points,interval,average`` plus one range code per channel (``RANGE_CODES``; missing
-    trailing codes are 0).
-
-    Raises:
-        CompileError: For a malformed row, a negative time, a range code outside 0..5 or more codes than channels.
-    """
+    trailing codes are 0). Raises ``CompileError`` for a malformed row, a negative time, a range code outside 0..5 or
+    more codes than channels."""
     rows: list[EventRow] = []
     for index, (number, cells) in enumerate(_rows(data, name)):
         values = _numbers(cells) if len(cells) >= 4 else None
@@ -574,11 +538,8 @@ def parse_events_csv(data: bytes, *, name: str, channels: int) -> list[EventRow]
 def table(waves: Sequence[tuple[WgRole, Pattern]], events: Sequence[EventRow]) -> BuiltWaveform:
     """The lab's CSV layout: one pattern per channel (named by its role, sequence count 1), measure and range events
     from the events rows (a code at time 0 is the initial range, a later one a range event outside every averaging
-    window, WG p128 (4-58)), and a 0 V lead and tail entry (``TABLE_EDGE_S``) when a first or last level is not 0 V.
-
-    Raises:
-        CompileError: For unusable event timing (an interval or average that rounds to 0 where needed).
-    """
+    window, WG p128 (4-58)), and a 0 V lead and tail entry (``TABLE_EDGE_S``) when a first or last level is not 0 V;
+    raises ``CompileError`` for unusable event timing (an interval or average that rounds to 0 where needed)."""
     if not waves:
         raise CompileError("table needs at least one waveform")
     initial: dict[str, WgfmuCurrentRange] = {}

@@ -3,13 +3,9 @@
 ``pund_vectors``, ``hold_vectors``); pure and deterministic like ``waveforms.py``, on the 10 ns grid.
 
 PUND (the switching-current method of the ferroelectric capacitor): the forcing channel outputs, from 0 V, an optional
-negative *preset* pulse, then ``P`` (+A), ``U`` (+A), ``N`` (-A), ``D`` (-A): trapezoids of ``rise``, ``top`` flat (0 =
-a triangle), ``rise`` back to 0 V, then ``delay`` at 0 V; the other channels hold 0 V (the virtual ground of the current
-measurement). Each measuring channel samples every measured pulse contiguously, so the readings times ``interval`` sum
-to the charge the pulse moved; ``I_P - I_U`` is the switching current.
-
-Program/read: per operation ``count`` trapezoid gate pulses, then a staircase read (``SenseTiming``) microseconds later;
-the other channels hold ``pulse_bias`` during the pulses and ``v`` during the reads.
+negative ``preset`` pulse, then ``P`` (+A), ``U`` (+A), ``N`` (-A), ``D`` (-A) as trapezoids; the other channels hold
+0 V (the virtual ground of the current measurement). Each measuring channel samples every measured pulse contiguously,
+so the readings times ``interval`` sum to the charge the pulse moved; ``I_P - I_U`` is the switching current.
 """
 
 from __future__ import annotations
@@ -68,11 +64,8 @@ class PulseShape(StrictModel):
 
 def op_vectors(level: float, width: float, period: float, shape: PulseShape) -> list[Vector]:
     """One pulse period from ``shape.base``: ``lead`` to ``level``, ``width`` flat, ``trail`` back to the base, the
-    rest of ``period`` at the base (the sequence count repeats it).
-
-    Raises:
-        CompileError: If the period does not exceed lead + width + trail by at least 10 ns.
-    """
+    rest of ``period`` at the base (the sequence count repeats it); the period must exceed lead + width + trail by at
+    least 10 ns (``CompileError``)."""
     lead, flat, trail = (grid_ticks(shape.lead, "lead"), grid_ticks(width, "width"), grid_ticks(shape.trail, "trail"))
     rest = grid_ticks(period, "period") - lead - flat - trail
     if rest < 1:
@@ -84,11 +77,8 @@ def op_vectors(level: float, width: float, period: float, shape: PulseShape) -> 
 def burst_vectors(first: tuple[float, float], second: tuple[float, float], period: float,
                   shape: PulseShape) -> list[Vector]:
     """One bipolar cycle: the ``first`` ``(level, width)`` pulse at the start of ``period``, the ``second`` half a
-    period later (each a trapezoid of ``shape`` back to its base).
-
-    Raises:
-        CompileError: If a pulse does not fit its half period.
-    """
+    period later (each a trapezoid of ``shape`` back to its base); raises ``CompileError`` when a pulse does not fit
+    its half period."""
     total = grid_ticks(period, "cycle_period")
     halves = (total // 2, total - total // 2)
     out: list[Vector] = []
@@ -116,11 +106,8 @@ def read_vectors(levels: Sequence[float], end: float, timing: SenseTiming) -> li
 
 def read_event(pattern: str, event: str, offset: float, steps: int, timing: SenseTiming) -> MeasureEvent:
     """The measure event of a staircase read starting ``offset`` seconds into ``pattern``: one point per step,
-    averaged over the step's ``width`` minus ``settle``.
-
-    Raises:
-        CompileError: For timing that leaves no averaging window or one longer than the WGFMU averages.
-    """
+    averaged over the step's ``width`` minus ``settle``; raises ``CompileError`` for timing that leaves no averaging
+    window or one longer than the WGFMU averages."""
     edge, width = grid_ticks(timing.edge, "edge"), grid_ticks(timing.width, "width")
     settle = grid_ticks(timing.settle, "settle", minimum=0)
     if width - settle < 1:
@@ -153,8 +140,9 @@ def duration_ticks(vectors: Sequence[Vector]) -> int:
 
 
 class PundTiming(StrictModel):
-    """A PUND sequence (module docstring): ``amplitude`` (V, > 0), ``rise`` and ``top`` (s; ``top`` 0 = triangular
-    pulses), ``delay`` at 0 V after each pulse, sampling ``interval`` (s; averaging = interval) and ``preset``."""
+    """A PUND sequence: each pulse rises in ``rise`` to ``amplitude`` (V, > 0), stays ``top`` flat (0 = a triangle)
+    and falls back to 0 V in ``rise``, followed by ``delay`` at 0 V; sampling ``interval`` (s; averaging = interval)
+    and the optional negative ``preset`` pulse."""
 
     amplitude: float = Field(gt=0)
     rise: float = Field(gt=0)
@@ -170,7 +158,7 @@ class PundTiming(StrictModel):
 
 
 class _PundTicks:
-    """``PundTiming`` in ticks, checked (module docstring)."""
+    """``PundTiming`` in ticks, checked."""
 
     def __init__(self, timing: PundTiming) -> None:
         self.rise = grid_ticks(timing.rise, "rise")
@@ -202,7 +190,7 @@ class _PundTicks:
 
 
 def pund_vectors(timing: PundTiming) -> tuple[list[Vector], dict[str, int]]:
-    """The forcing channel's PUND vectors from 0 V and the start tick of each pulse by name (module docstring)."""
+    """The forcing channel's PUND vectors from 0 V, and the start tick of each pulse by name."""
     tk = _PundTicks(timing)
     vectors: list[Vector] = []
     starts: dict[str, int] = {}
@@ -238,12 +226,9 @@ def pund_trains(timing: PundTiming, *, repeat: int = 1) -> list[PulseTrain]:
 
 
 def pund(force: WgRole, others: Sequence[WgRole], timing: PundTiming) -> BuiltWaveform:
-    """The PUND program (module docstring): ``force`` outputs the sequence, ``others`` hold 0 V; every measuring role
-    samples the four measured pulses (events ``P``, ``U``, ``N``, ``D``).
-
-    Raises:
-        CompileError: For unusable timing or levels, or when no role measures.
-    """
+    """The PUND program: ``force`` outputs the sequence, ``others`` hold 0 V; every measuring role samples the four
+    measured pulses (events ``P``, ``U``, ``N``, ``D``). Raises ``CompileError`` for unusable timing or levels, or
+    when no role measures."""
     vectors, _ = pund_vectors(timing)
     total = duration_ticks(vectors)
     patterns = {force.role: Pattern(v0=0.0, vectors=vectors)}
@@ -266,7 +251,8 @@ def pund(force: WgRole, others: Sequence[WgRole], timing: PundTiming) -> BuiltWa
 
 
 class ReadChannel(StrictModel):
-    """A non-gate WGFMU channel of ``program_read``: its role, read level ``v`` and pulse level (V)."""
+    """A non-gate WGFMU channel of ``program_read``: its role and the levels (V) it holds during the reads
+    (``read_level``) and during the gate pulses (``pulse_level``)."""
 
     role: WgRole
     read_level: float = 0.0
@@ -285,13 +271,11 @@ def program_read(gate: WgRole, others: Sequence[ReadChannel], *, sweep: Sequence
                  shape: PulseShape, period: float, count: int, timing: SenseTiming, cycles: int,
                  initial_read: bool = True) -> BuiltWaveform:
     """The fast program/read program: per operation of the sequence ``count`` trapezoid pulses on the gate (``lead``,
-    ``width`` flat, ``trail`` to ``base``, the rest of ``period`` at ``base``), then a staircase read. Patterns: an
-    optional reference read ``<role>_ref`` and the cycle ``<role>_cycle`` repeated ``cycles`` times, with
-    ``_lead``/``_tail`` ramps from and to 0 V when a rest level is not 0 V.
-
-    Raises:
-        CompileError: For unusable timing, levels or counts, an operation named twice, or when no role measures.
-    """
+    ``width`` flat, ``trail`` to ``base``, the rest of ``period`` at ``base``), then a staircase read (``timing``)
+    while the other channels hold their pulse and read levels. Patterns: an optional reference read ``<role>_ref``
+    and the cycle ``<role>_cycle`` repeated ``cycles`` times, with ``_lead``/``_tail`` ramps from and to 0 V when a
+    rest level is not 0 V. Raises ``CompileError`` for unusable timing, levels or counts, an operation named twice,
+    or when no role measures."""
     if not ops:
         raise CompileError("program_read needs at least one operation (program or erase)")
     if len({op.name for op in ops}) != len(ops):

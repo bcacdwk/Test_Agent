@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools import skills as lint_skills
 from b1500_test_agent.devtools.budget import fallback_counter
+from b1500_test_agent.devtools.skills.budgets import ALWAYS_LOADED_LIMIT
 from b1500_test_agent.devtools.skills.common import LintReport
 from b1500_test_agent.devtools.skills.markdown import slugify
 from b1500_test_agent.devtools.skills.params import parse_interval, parse_value
@@ -139,7 +140,7 @@ def test_always_loaded_budget_over_limit(tmp_path: Path) -> None:
     shutil.copytree(POSITIVE, root)
     (root / "AGENTS.md").write_text("word " * 3_000, encoding="utf-8")
     report = lint_skills.lint_skills(root, config_dir=CONFIG)
-    assert report.always_loaded is not None and report.always_loaded.total > 2_500
+    assert report.always_loaded is not None and report.always_loaded.total > ALWAYS_LOADED_LIMIT
     if report.always_loaded.warning is None:
         assert [p.code for p in report.problems] == ["budget"]
     # The chars/3.5 fallback overestimates: an excess is only a note, never a problem.

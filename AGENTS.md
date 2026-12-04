@@ -1,10 +1,8 @@
 # B1500A Test Agent
 
 Safety-gated measurement kernel for a Keysight B1500A: typed Python core (`src/b1500_test_agent/`) behind a
-10-tool MCP server and the `b1500` CLI. Backend `sim` by default; `visa` only on the lab PC. Deck layers:
-L1 physical safety (interlock, shield box) · L2 GPIB + WGFMU library → `transport/` · L3 driver → `driver/` ·
-L4 transaction → `session/`, `catalog/`, `recipes/`, `archive/` · L5 analysis → `analysis/` · L6 MCP + CLI →
-`service/`, `adapters/` · L7 skills + rules → `.agents/skills/`, `rules/`, `config/` · L8 agent → you.
+10-tool MCP server and the `b1500` CLI. Backend `sim` by default; `visa` only on the lab PC. Layers and packages:
+`docs/architecture.md`.
 
 ## Hard rules (measurement and analysis work)
 
@@ -36,21 +34,18 @@ L4 transaction → `session/`, `catalog/`, `recipes/`, `archive/` · L5 analysis
 
 ## Developer section (code changes, only when asked)
 
-- Plans and ids: `docs/design/README.md`; how we work: `docs/maintainer.md`; as built: `docs/architecture.md`.
+- History and ids: `docs/design/README.md`; how we work: `docs/maintainer.md`; as built: `docs/architecture.md`.
 - Layering (import test): `adapters → {deploy, bringup, devtools} → service → {catalog, rules, archive, analysis,
   manuals} → session → driver → transport`; `models`, `errors`, `paths` and `fsio` are leaves. Only
   `adapters/mcp_server.py` imports `fastmcp` (and the token counters of `deploy/`, `devtools/`), `transport/visa.py`
   `pyvisa`, `transport/wgfmu/dll.py` `ctypes`; FLEX mnemonics only in `driver/flex/`, `WGFMU_` names only in
-  `transport/wgfmu/` and the simulator; only kind `system` calls `*RST`; no file over 1,000 lines. Work in
-  `driver/`, `analysis/`, `transport/wgfmu/`: read its nested `AGENTS.md` first.
+  `transport/wgfmu/` and the simulator; `*RST` is never sent (lint); no file over 1,000 lines. Work in `driver/`,
+  `analysis/`, `transport/wgfmu/`: read its nested `AGENTS.md` first.
 - Safety lives in the core (rules, tiers, `OutputGuard`, verified cleanup, audit), never only in skills or
-  adapters. No raw FLEX or library tool (`b1500 dev sim-console` is sim-only). Never weaken rules, limits, tiers,
-  tests or graders to make something pass.
-- Data objects are Pydantic models in `models/`; `references/manuals/` is read-only. English comments;
-  Windows-safe code: `pathlib`, `encoding="utf-8"` on every open, no `:` in file names, no POSIX-only modules.
-- Tests: simulator, visa-loop and fake ABI only; `hardware` tests need the owner at the lab PC (M12);
-  `hw_validated` needs a reviewed record in `validation/hw/`.
-- Commit only `*.example.yaml` config and small anonymized fixtures. Edit skills in `.agents/skills/**` only;
-  generated (`uv run b1500 dev regen`): `.claude/skills/`, `cards/README.md`, the knowledge index,
-  `docs/coverage.md`, `docs/open-questions.md`.
+  adapters; no raw FLEX or library tool. Never weaken rules, limits, tiers, tests or graders to make something pass.
+- Pydantic models in `models/`; English comments; Windows-safe: `pathlib`, `encoding="utf-8"` on every open, no `:`
+  in file names. `references/manuals/` is read-only. Tests: simulator, visa-loop and fake ABI only; hardware tests
+  and `validation/hw/` records come from the owner at the lab PC.
+- Commit only `*.example.yaml` config and small anonymized fixtures. Edit skills in `.agents/skills/**`; never
+  hand-edit generated files (`.claude/skills/`, `cards/README.md`, `docs/open-questions.md`): `uv run b1500 dev regen`.
 - Gate (CI per push): `uv run b1500 dev gate`; per tag `--tier full`.

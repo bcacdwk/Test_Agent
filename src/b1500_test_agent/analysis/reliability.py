@@ -1,73 +1,12 @@
-"""Reliability and time-domain analysis (blueprint v2 2.10 ``reliability.py``): the time-series plot
-``plot_timeseries`` (WP5.7), the sampling methods ``sampling_summary`` and ``time_to_breakdown`` and the library helper
-``weibull_fit`` over a run list (WP7.4); the stress-measure methods of WP7.6 and WP10.7 (``bti_power_law``,
-``degradation_vs_time``, ``silc``, ``fast_bti_shift``) live in ``stress.py``.
+"""Time-domain analysis: the plot ``plot_timeseries``, the sampling methods ``sampling_summary`` and
+``time_to_breakdown`` and the library helper ``weibull_fit`` over a run list; the stress-measure methods are in
+``stress.py``.
 
-``plot_timeseries`` (definition; the source of knowledge file ``06-analysis-extraction.md``): one figure per scale
-(``linear``, the default; ``log``: absolute values on a log axis; ``both`` = the two), one panel per value column
-(``y``: default every measured value column of the run, in table order; any value column may be named), against
-``x`` = ``t_s`` (seconds; the default when the run has it), else ``cycle``, else ``step`` (the point index; the
-figure then says that the run has no time base). ``log_time=true`` puts x on a log axis (log-time stress or
-retention schedules). Runs with a ``phase`` column draw one curve per phase (stress, read, recovery ...), else one
-per ``segment``, else one per WGFMU ``event``; at most 12 groups get a legend. As in ``plot_iv``, trusted points are
-joined by lines, limited (``C``/``T``) points are open circles, untrusted points crosses; invalid data
-(``199.999E+99``), non-finite values and, on a log axis, values or times at or below zero are left out and counted
-in the figure's note. A curve with more than ``max_points`` points (default 5,000) is decimated by keeping the
-minimum and the maximum of each of ``max_points / 2`` equal index buckets (spikes and steps stay visible; noted on
-the figure). Plots never refuse and never extract anything.
-
-Where the files go: ``analyze_run``/``run_method("plot_timeseries", ...)`` returns a ``PlotSet`` that the server
-stores as ``plots/timeseries-<scale>-<n>.png``; agent scripts call ``plot_timeseries`` with ``out_dir`` (default
-``work/<run_id>/plots/``), because run folders are written only by the server.
-
-``sampling_summary`` (definition): statistics of one measured column ``y`` of a sampling run (default: the run's
-only measured current, else its first measured column) against ``t_s`` (seconds since the bias step; required).
-Over the trusted points inside ``[t_min, t_max]`` (default: all): ``initial`` and ``final`` = medians of the first
-and the last ``edge`` points (default 10, at most a tenth of the points), ``mean``, ``std`` (sample standard
-deviation) and ``drift`` = (final - initial) / |initial| (unit ``1``). With ``fit="stretched_exp"`` it also fits the
-relaxation ``y(t) = y_inf + (y0 - y_inf) exp(-(t/tau)^beta)`` (IGZO bias-stress transients, Libsch & Kanicki,
-APL 62, 1286, 1993, not page-checked; Kohlrausch law): linear least squares for ``y_inf`` and ``y0`` at each ``(tau,
-beta)`` (variable projection), a coarse grid over ``tau`` (``t``-span / 30 to 30 x the span, log) and ``beta`` (0.1 to
-1.5) on the data averaged in at most 400 log-time bins, then Levenberg-Marquardt on every point in ``(ln tau, beta)``;
-results ``tau`` (s), ``beta`` (1) and ``y_inf`` (unit of ``y``); ``fit`` holds ``y0``, ``r2``, the residual rms and
-the standard errors from the Jacobian. A ``tau`` beyond 3x the last time or a ``beta`` at a grid edge is flagged
-(poorly constrained). Trust as every method: untrusted points refuse the call unless ``force``; limited (``C``/``T``)
-points are excluded and counted.
-
-``time_to_breakdown`` (definition): the time to dielectric breakdown under constant stress from the stressed terminal's
-current ``y`` (default as ``sampling_summary``). The breakdown sample is the first sample (in ``t_s`` order) that
-reports compliance on ``y`` (criterion 1, status ``C``: the stress source current-limited by the breakdown path), or
-reaches ``i_bd_a`` when given (criterion 3), or starts a **current jump** (criterion 2, a hard breakdown below the
-compliance): its |I| is at least ``jump_factor`` (default 10) x the reference level ``m`` (the median |I| of the
-``window``, default 5, trusted samples before it), exceeds ``m`` by more than ``JUMP_SIGMAS`` x the noise scale of the
-trusted samples before it, and the jump **persists**: the next ``JUMP_PERSIST`` - 1 samples that are not untrusted meet
-both bounds too (a compliance sample counts as high). The noise scale is the robust noise estimate of the trusted
-samples before the jump (``quality.noise_sigma``, 0 with fewer than ``quality.MIN_NOISE_POINTS``), at least their
-reading resolution (the smallest step between their distinct values: the least significant digit of a fixed range); a
-history of one value has no resolution: a constant non-zero level leaves the ratio to decide, a history of exact zeros
-takes the resolution of the whole record. So the test works on auto-ranged (continuous) and fixed-range (quantized,
-exact-zero) readings alike, and a median of a few noise samples (far below the noise) no longer makes a 2-3 sigma sample
-a "10x jump". A record that is noise-dominated as a whole (``quality.signal_to_noise`` between 0 and ``MIN_SNR``: no
-current above the floor anywhere) has no jump test: only compliance and ``i_bd_a`` count, with a warning (a record whose
-noise is not estimable, quantized readings, keeps the test against its resolution); a jump that the record ends before
-confirming is named in a warning. ``t_bd`` = the breakdown sample's ``t_s``: the breakdown happened after the previous
-sample, so the resolution is one sampling interval (``fit.t_prev_s``, ``fit.resolution_s``); a breakdown at the very
-first sample is flagged (the site may have been broken before the stress). ``classification`` ``breakdown``; with no
-breakdown sample the result is the last time with ``bound="lower"`` and ``classification`` ``no_breakdown`` (a
-right-censored life for ``weibull_fit``). ``fit`` also holds the current before and at breakdown, the criterion and, for
-a jump, the reference level ``i_ref_a`` and the noise scale ``noise_a``. Untrusted points before the breakdown sample
-refuse the call unless ``force``; points after it are ignored (post-breakdown data).
-
-``weibull_fit`` (library helper, not an ``analyze_run`` method: it reads a list of runs, e.g. one TDDB run per site
-at one stress): ``time_to_breakdown`` of each run (options passed through), then the two-parameter Weibull
-``F(t) = 1 - exp(-(t/eta)^beta)`` by maximum likelihood with right censoring (``no_breakdown`` runs survive to their
-last time; refused or failed runs are left out and named in the warnings): ``beta`` solves
-``1/beta + mean(ln t_f) - sum(t^beta ln t)/sum(t^beta) = 0`` over all times (bisection), ``eta = (sum t^beta / r)^(1/
-beta)`` with ``r`` failures. ``method="rank"`` instead regresses ``ln(-ln(1 - F))`` on ``ln t`` with Bernard's median
-ranks ``F = (i - 0.3)/(n + 0.4)`` (failures only, censored runs refused). Results ``weibull_beta`` (1) and
-``weibull_eta`` (s); ``fit`` holds ``n``, ``failures``, ``censored`` and, for the MLE, the log-likelihood and the
-Fisher standard error of beta. It also takes plain ``times_s`` (+ ``censored`` flags) instead of runs. At least two
-failures are needed.
+Definitions: knowledge 06 §Plots (``plot_timeseries``; ``analyze_run`` stores ``plots/timeseries-<scale>-<n>.png``)
+and 06b §Sampling summary and relaxation fit, §Time to breakdown and Weibull. The stretched exponential (Kohlrausch;
+IGZO transients: Libsch & Kanicki, APL 62, 1286, 1993, not page-checked) is fitted by variable projection (``y_inf``,
+``y0`` linear) on a coarse grid over ``tau`` and ``beta`` with the data averaged in at most ``MAX_FIT_BINS`` log-time
+bins, then by Levenberg-Marquardt on every point in ``(ln tau, beta)``.
 """
 
 from __future__ import annotations
@@ -333,7 +272,7 @@ def _log_bins(t: np.ndarray, y: np.ndarray, bins: int) -> tuple[np.ndarray, np.n
 
 
 def fit_stretched_exponential(t: np.ndarray, y: np.ndarray) -> dict[str, float]:
-    """Least-squares ``y = y_inf + (y0 - y_inf) exp(-(t/tau)^beta)`` (module docstring): returns ``tau``, ``beta``,
+    """Least-squares ``y = y_inf + (y0 - y_inf) exp(-(t/tau)^beta)``: returns ``tau``, ``beta``,
     ``y_inf``, ``y0``, ``r2``, ``rms`` and the standard errors ``tau_se``, ``beta_se``.
 
     Raises:
@@ -413,8 +352,9 @@ def sampling_summary(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Statistics (and optionally the stretched-exponential relaxation) of one column of a sampling run (module
-    docstring): ``initial``, ``final``, ``mean``, ``std``, ``drift`` [+ ``tau``, ``beta``, ``y_inf``]."""
+    """Statistics (and optionally the stretched-exponential relaxation) of one column of a sampling run (default
+    the only measured current, else the first measured column): ``initial``, ``final`` (``edge`` at most a tenth of
+    the points), ``mean``, ``std`` (n - 1), ``drift`` [+ ``tau``, ``beta``, ``y_inf``]."""
     policy = trust_policy(criteria)
     _time_column(d, "sampling_summary")
     y = _default_y(d, y, "sampling_summary")
@@ -500,7 +440,9 @@ def _resolution(values: np.ndarray) -> float:
 
 
 def _noise_scale(history: np.ndarray, record_resolution: float) -> float:
-    """Noise scale of the trusted samples before a jump candidate (module docstring)."""
+    """Noise scale of the trusted samples before a jump candidate: their robust noise, at least their reading
+    resolution; a history of one value has none (a constant non-zero level leaves the ratio to decide), a history
+    of exact zeros takes the whole record's resolution."""
     sigma = noise_sigma(history) or 0.0
     if np.unique(history).size >= 2:
         return max(sigma, _resolution(history))
@@ -522,7 +464,10 @@ def time_to_breakdown(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Time to breakdown under constant stress (module docstring). One ``ExtractionResult`` ``t_bd`` (s)."""
+    """Time to breakdown under constant stress: one ``t_bd`` result (s). A compliance sample counts as high in the
+    persistence test; untrusted points before the breakdown sample refuse unless ``force``, points after it are
+    ignored; ``fit`` holds the current before and at breakdown, the criterion and, for a jump, ``i_ref_a`` and
+    ``noise_a``."""
     policy = trust_policy(criteria)
     t_all = _time_column(d, "time_to_breakdown")
     y = _default_y(d, y, "time_to_breakdown")
@@ -613,7 +558,9 @@ def time_to_breakdown(
 
 
 def _weibull_mle(times: np.ndarray, failed: np.ndarray) -> tuple[float, float, float, float]:
-    """``(beta, eta, log-likelihood, beta standard error)`` of the right-censored two-parameter Weibull MLE."""
+    """``(beta, eta, log-likelihood, beta standard error)`` of the right-censored two-parameter Weibull MLE: ``beta``
+    solves ``1/beta + mean(ln t_f) - sum(t^beta ln t)/sum(t^beta) = 0`` (bisection), ``eta = (sum t^beta / r)^(1/beta)``
+    with ``r`` failures."""
     logs = np.log(times)
     r = int(failed.sum())
     mean_log_f = float(logs[failed].mean())
@@ -659,8 +606,10 @@ def weibull_fit(
     criteria: TrustPolicy | None = None,
     **options: Any,
 ) -> list[ExtractionResult]:
-    """Weibull ``beta`` and ``eta`` of breakdown times (module docstring): from ``runs`` (``time_to_breakdown`` with
-    ``options``) or from ``times_s`` with optional ``censored`` flags. Returns ``weibull_beta`` and ``weibull_eta``.
+    """Weibull ``beta`` and ``eta`` of breakdown times from ``runs`` (``time_to_breakdown`` with ``options``;
+    refused or failed runs are left out and named) or from ``times_s`` with optional ``censored`` flags: results
+    ``weibull_beta`` and ``weibull_eta``. ``method="rank"`` regresses ``ln(-ln(1 - F))`` on ``ln t`` with Bernard's
+    median ranks ``F = (i - 0.3)/(n + 0.4)`` (failures only, censored data refused).
 
     Raises:
         InvalidInputError: Neither or both of ``runs`` and ``times_s``, mismatched ``censored``, a bad time.

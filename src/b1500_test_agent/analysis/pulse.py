@@ -1,66 +1,10 @@
-"""Pulsed I-V and search analyses (blueprint v2 2.10 ``pulse.py``; cards ``smu-pulsed-iv``, ``smu-search``,
-``tddb-bdv``): ``pulsed_vs_dc`` (a two-run method: ``analyze_run`` ``options.reference_run``), ``pulse_plateau``,
-``vth_search_value`` and ``breakdown_voltage`` (WP7.5).
+"""Pulsed I-V and search analyses (cards ``smu-pulsed-iv``, ``smu-search``, ``tddb-bdv``): ``pulsed_vs_dc`` (two-run:
+``options.reference_run``), ``pulse_plateau``, ``vth_search_value`` and ``breakdown_voltage``.
 
-Definitions (the source of knowledge file ``06b-analysis-pulse-stress.md``; change both together):
-
-- **pulsed_vs_dc** compares a pulsed run ``d`` (kind ``smu_pulsed``) with a DC reference run of the same device and
-  bias conditions (``reference``: e.g. ``mosfet.idvg`` for ``mosfet.idvg_pulsed``, ``mosfet.idvd`` for
-  ``mosfet.idvd_pulsed``, ``basic.contact_resistor``/``generic.smu_spot`` for ``basic.pulsed_spot``). ``x``
-  defaults to the swept voltage (the source voltage column with the most values), ``y`` to the only measured current,
-  else the only current of another role (Id of a gate sweep), else the swept terminal's own; both runs must have
-  them. Constant
-  source columns present in both runs (e.g. ``drain_V``) must agree within 1 mV + 0.1 % (else ``failed``: a comparison
-  at other bias conditions means nothing). For an output family (another varying source column, e.g. ``gate_V`` of an
-  Id-Vd family) one curve is compared: ``curve`` (its step level; default the largest |level| present in both runs).
-  Over the common x window the reference is linearly interpolated at the pulsed run's x values (trusted rows of both,
-  ``segment``); ``Delta(x) = y_pulsed(x) - y_dc(x)``, ``r(x) = Delta / |y_dc|`` where ``|y_dc| >= min_current_a``
-  (default 1 % of the largest |y_dc| in the window). Results: ``pulsed_minus_dc`` (unit of ``y``) and
-  ``pulsed_over_dc`` (ratio) at ``v`` (default: the x of the largest |y_pulsed|, the highest power and the strongest
-  self-heating), and ``max_rel_difference`` (the largest |r| over the window, its x in ``fit``). A positive difference
-  on an n-type transistor at high power is DC self-heating (mobility loss) removed by the pulses; a difference at
-  negligible power points to charge trapping (slow traps charge during DC) or to a mismatch of the two runs.
-- **pulse_plateau** reads the plateau level of pulses. A time-resolved table (``t_s``, e.g. a WGFMU waveform) is cut
-  into pulses: by its ``cycle`` column when it has one (each run of one cycle, and of one event label within it, is a
-  pulse: a WGFMU pulse train's pattern repeat, or one averaged point per pulse of a WGFMU pulsed sweep), else by its
-  ``event`` column (each run of one event label is a pulse), else on the pulsed voltage ``x``: rows more than
-  ``threshold`` (V, default 0.05) away from the base level (the first row's ``x``), split where ``x`` jumps by more
-  than ``threshold`` between samples (pulses that do not return to base); each pulse's plateau drops the ``edge``
-  fraction of its samples at both ends (at least one sample stays) and averages ``y`` over its trusted samples. A
-  table with one row per pulse (SMU pulsed spot/sweep: the instrument already measured at the pulse end over the
-  pulsed ADC time) uses every row as one plateau. Result ``plateau_current`` (A) or ``plateau_voltage`` (V) of the
-  pulse at level ``v`` (interpolated between pulse levels), of pulse number ``pulse`` (0-based; negative counts from
-  the end), or by default of the pulse with the largest |level|; ``fit``: ``level_v``, ``samples``, ``std``,
-  ``pulses``, ``plateau_s`` (time-resolved only); ``window``: the plateau's ``t_s`` span.
-
-- **vth_search_value** reads the result of a threshold-voltage search (kind ``smu_search``, e.g. ``mosfet.vth_search``):
-  the one-row table's search column ``x`` (``kind_result.result_column``, default ``gate_V``: ``Data_search``, the gate
-  voltage the instrument forced at the point closest to the target) and the monitor's reading ``y``
-  (``kind_result.monitor_column``, default ``drain_I``). Status ``N`` of ``x``: Vth = ``x`` (``quantity="vth"``, V;
-  ``fit``: ``i_measured_a``, ``i_target_a`` = ``kind_result.target``, ``rel_error`` of the reading against it). It is
-  the constant-current Vth at I_crit x W/L (``vth_constant_current``) within the search tolerance (``limit_rel`` of the
-  target, i.e. ``limit_rel`` / ln 10 decades: 1 % ~ 0.4 mV at 80 mV/dec), without its interpolation between sweep
-  points. ``G`` (target not reached between start and stop) -> ``failed`` (widen the search range); ``S`` (stopped
-  by the automatic abort) and an untrusted reading refuse the call unless ``force``.
-- **breakdown_voltage** reads a breakdown search (kind ``smu_search``: ``basic.breakdown_search``,
-  ``dielectric.bdv``) by ``kind_result.search`` (``quantity="bdv"``, V, signed as forced: a reverse junction
-  breakdown is negative; ``fit.magnitude_v`` = its absolute value):
-  - ``linear`` (MM 14 ramp): ``x`` = ``Data_search`` (the source voltage of the first step whose current reached the
-    criterion ``kind_result.target``), ``y`` = ``Data_sense``. ``N``: BDV = ``x`` within one step (``fit.step_v``,
-    ``window`` = previous step .. ``x``); ``S`` with the monitor in compliance (``C``) is the breakdown step stopped
-    by the compliance (same value, warning); ``G``: no breakdown up to stop -> ``x`` (the stop value) as a ``lower``
-    bound, ``classification="no_breakdown"``.
-  - ``quasi_pulsed`` (MM 9): ``x`` = the measured voltage of the source. ``C`` (the source reached its compliance:
-    the breakdown): BDV = ``x``; ``N`` (it reached stop): ``lower`` bound, ``no_breakdown``; ``S`` (compliance before
-    a 10 V change from start, or too slow a slew) and ``G`` (detection timeout) refuse: use ``method: linear`` or a
-    lower start (``S``), the long detection interval (``G``). A quasi-pulsed run that measured current (``BDM`` mode
-    1) has no BDV (``failed``).
-  ``classification``: ``breakdown`` or ``no_breakdown``. Other untrusted statuses (``V``, ``X`` ...) refuse unless
-  ``force``.
-
-Trust as every method (``mosfet.py`` docstring): untrusted rows refuse the call unless ``force`` (flagged); limited
-rows (``C``/``T``) are excluded. The search methods read their status letters explicitly (above): a search's ``G``,
-``S`` and its expected compliance ``C`` carry its result.
+Definitions: knowledge 06b §Pulsed versus DC to §Breakdown voltage. Untrusted rows refuse the call unless ``force``
+(flagged) and limited rows are excluded (``common.py``); the search methods read their status letters explicitly: a
+search's ``G``, ``S`` and its expected compliance ``C`` carry its result. A quasi-pulsed breakdown run that measured
+current (``BDM`` mode 1) has no BDV (failed).
 """
 
 from __future__ import annotations
@@ -174,8 +118,8 @@ def pulsed_vs_dc(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Pulsed minus DC current (module docstring): ``pulsed_minus_dc``, ``pulsed_over_dc`` at ``v`` and
-    ``max_rel_difference`` over the common window."""
+    """Pulsed minus DC current: ``pulsed_minus_dc``, ``pulsed_over_dc`` at ``v`` and ``max_rel_difference`` over the
+    common window (its x in ``fit``)."""
     policy = trust_policy(criteria)
     provenance = reference_check("pulsed_vs_dc", d, reference)
     x, y = sweep_columns(d, x, y if y is not None else _output_current(d, x), "pulsed_vs_dc")
@@ -270,8 +214,7 @@ def pulsed_vs_dc(
 def _pulse_runs(x: np.ndarray, threshold: float, events: np.ndarray | None,
                 cycles: np.ndarray | None = None) -> list[np.ndarray]:
     """Index arrays of the pulses: runs of one ``(cycle, event)`` pair or of one ``events`` label, else runs of rows
-    more than ``threshold`` away from the base (the first ``x``) split at jumps above ``threshold`` (module
-    docstring)."""
+    more than ``threshold`` away from the base (the first ``x``) split at jumps above ``threshold``."""
     runs: list[np.ndarray] = []
     if cycles is not None:
         labels = pd.Series(cycles).astype(str)
@@ -310,7 +253,8 @@ def pulse_plateau(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Plateau level of a pulse (module docstring): ``plateau_current`` (A) or ``plateau_voltage`` (V)."""
+    """Plateau level of a pulse: ``plateau_current`` (A) or ``plateau_voltage`` (V) at level ``v``, of pulse number
+    ``pulse`` (0-based, negative from the end) or of the largest |level|; at least one sample stays per plateau."""
     policy = trust_policy(criteria)
     table = d.table
     if x is None:
@@ -425,7 +369,7 @@ def vth_search_value(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Threshold voltage of a binary or linear search run (module docstring): ``vth`` (V)."""
+    """Threshold voltage of a binary or linear search run: ``vth`` (V)."""
     policy = trust_policy(criteria)
     x, y, row = _search_row(d, "vth_search_value", x, y, need_y=True)
     assert y is not None
@@ -465,7 +409,7 @@ def breakdown_voltage(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> ExtractionResult:
-    """Breakdown voltage of a linear search or quasi-pulsed run (module docstring): ``bdv`` (V)."""
+    """Breakdown voltage of a linear search or quasi-pulsed run (``kind_result.search``): ``bdv`` (V)."""
     policy = trust_policy(criteria)
     result = d.manifest.kind_result
     search_kind = str(result.get("search", "linear"))

@@ -1,75 +1,12 @@
-"""Stress-measure analysis (blueprint v2 2.10, the ``reliability.py`` methods of WP7.6 and WP10.7 in their own module so
-that ``reliability.py`` stays small): ``bti_power_law``, ``degradation_vs_time``, ``silc`` and ``fast_bti_shift`` on
-runs of kind ``stress_measure`` (``reliability.bti_sms``, ``igzo.bias_stress``, ``reliability.hci``,
-``reliability.silc``, ``wgfmu.fast_bti``).
+"""Stress-measure analysis of ``stress_measure`` runs (``reliability.bti_sms``, ``igzo.bias_stress``,
+``reliability.hci``, ``reliability.silc``, ``wgfmu.fast_bti``): ``bti_power_law``, ``degradation_vs_time``, ``silc``
+and ``fast_bti_shift``.
 
-Definitions (the single source of the section "Stress-measure analysis" of knowledge file
-``05-reliability-defects.md`` of skill ``b1500-test``; change both together):
-
-- **Reads.** The rows with ``phase == "read"`` grouped by ``cycle`` (the run-table contract of kind
-  ``stress_measure``): cycle 0 is the reference read before any stress (``t_s = 0``); a later read is a *stress read*
-  or a *recovery read* by the phase of the hold rows of its cycle (``stress`` or ``recovery``). A read's time is its
-  ``t_s``: the cumulative stress time for stress reads; for recovery reads the recovery time is
-  ``t_rec = t_s - t_stress`` with ``t_stress`` the time of the last stress read. ``t_min``/``t_max`` restrict the
-  stress reads used by the fits (the reference read is always used).
-- **Per-read quantity** ``X``: ``vth`` = the threshold voltage of a staircase read (x default ``gate_V``, y default
-  ``drain_I``, segment ``fwd``) by the ``mosfet.py`` method ``vth_method``: ``constant_current`` (default; ``i_crit_a``
-  x ``w_over_l``, 100 nA by default as in ``mosfet.py``, log10|Id| interpolated) or ``linear_extrapolation`` (the
-  max-gm tangent's gate-voltage intercept Vg0 = Vth + Vd/2: every read has the same read bias, so the Vd/2 term
-  cancels in the shift and no drain-bias parameter is needed; the reference value in ``fit`` (``x0``,
-  ``vth0_v``) and a relative change are that intercept);
-  ``id``/``ig`` = the current ``y`` at the read: the mean of a spot read's trusted samples, or the value of a
-  staircase read at ``x = at_v`` (linear interpolation between the bracketing trusted points; a read that does not
-  sweep ``x`` has no ``vth``). Each read is judged like the method it
-  uses: untrusted points refuse that read unless ``force`` (forced reads are flagged); limited (``C``/``T``) points
-  never enter. A refused or failed read drops out with a warning; a refused or failed reference read refuses or fails
-  every result.
-- **Change** ``Δ(t) = X(t) - X(0)`` against the reference read; ``relative`` divides by ``|X(0)|`` (unit ``1``).
-- **Power law** (``fit="power_law"``): ``|Δ| = b·t^m`` by least squares of ``log10|Δ|`` on ``log10 t`` over the stress
-  reads whose change has the majority sign and ``|Δ| >= min_change`` (below it the change is lost in the read
-  noise); at least 3 such reads, else failed. ``b`` is the change at 1 s on the fitted line, with the sign of the
-  change (negative for a falling drain current); ``fit`` holds ``r2``, the reads used and the time window.
-- **Stretched exponential** (``fit="stretched_exp"``, IGZO bias stress, Libsch & Kanicki, APL 62, 1286, 1993, not
-  page-checked):
-  ``Δ(t) = Δ∞·(1 - exp(-(t/τ)^β))`` fitted to the stress reads (reference included as ``Δ = 0``) by
-  ``reliability.fit_stretched_exponential`` (at least 8 reads); results ``tau`` (s), ``beta`` (1) and ``delta_inf``.
-- **Recovery** (runs with recovery reads): ``recovery`` = ``1 - Δ(t_rec,last)/Δ(t_stress)``, the recovered fraction of
-  the shift at the last recovery read; ``recovery_rate`` (``bti_power_law``) = minus the least-squares slope of
-  ``Δ(t_rec)/Δ(t_stress)`` against ``log10(t_rec)`` (fraction recovered per decade, log-recovery law).
-
-Methods:
-
-- ``bti_power_law``: ``X = vth``; results ``n`` (1, the power-law exponent), ``a`` (V, ``|ΔVth|`` at 1 s), ``dvth``
-  (V, the signed shift at the last stress read; positive = threshold up: nMOS PBTI, negative = pMOS NBTI) and, with
-  recovery reads, ``recovery`` and ``recovery_rate``; ``min_change`` default 1 mV.
-- ``degradation_vs_time``: ``quantity`` ``id`` (default; ``relative`` default true: HCI ``ΔId/Id0``), ``vth``
-  (``relative`` default false) or ``ig``; ``fit`` ``power_law`` (default: results ``b`` and ``m``), ``stretched_exp``
-  (``tau``, ``beta``, ``delta_inf``) or ``none``; always ``delta`` (the change at the last stress read) and, with
-  recovery reads, ``recovery``. ``min_change`` default 1e-3 (relative) or 1 mV / 1 pA (absolute).
-- ``fast_bti_shift`` (WGFMU fast BTI: microsecond senses): ``ΔVth`` per read by ``vth_method`` ``constant_current``
-  (the read's own staircase at ``i_crit_a`` x ``w_over_l``, 1 uA by default: a fast sense averages microseconds, so the
-  criterion sits well above its noise; then ``Δ = Vth(t) - Vth(0)``) or ``reference_curve`` (every trusted row of the
-  read whose current lies inside the reference read's monotonic range is mapped onto the reference Id-Vg:
-  ``Δ = x - x_ref(|y|)``, averaged over the rows; a rigid shift of the curve, the method for spot reads of one level);
-  ``auto`` (default) takes ``constant_current`` when every stress and recovery read sweeps ``x``, else
-  ``reference_curve``. Both find a crossing on the monotonic stretch of log10|y| (down from the largest current to the
-  noise floor) with the cubic through the four sense levels around it (linear when the stretch has fewer): a fast
-  staircase is coarse (50 mV steps at the recipe defaults), and linear interpolation of log10|y| would bias each shift
-  by a few percent of a step depending on where in the step it falls. Then as ``bti_power_law``: results ``n``, ``a``,
-  ``dvth`` [+ ``recovery``, ``recovery_rate``]; every ``fit`` also holds ``read_s`` (the time each read kept the gate
-  off its stress level, from the run's ``kind_result``) and ``read_fraction`` = ``read_s`` / the first stress read's
-  time: above 2 % a warning says that the reads themselves may have let the shift recover.
-- ``silc``: ``X`` = ``|Ig|`` at ``v_sense`` (``y`` default ``gate_I``; ``v_sense`` default: the plan parameter
-  ``v_sense``, else the spot read level of the gate); the SILC ratio ``r(t) = (|Ig(t)| - |Ig0|)/|Ig0|``. Results
-  ``silc_ratio`` (1, at the last stress read), ``silc_exponent`` (1, the power-law slope of ``r`` over the stress
-  reads with ``|Ig(t)| - |Ig0| >= max(min_ratio x |Ig0|, 3·sqrt(2)·sem0)``, sem0 = the standard error of the
-  reference read's samples; at least 3, else failed), ``ig0`` (A, the leakage before the stress) and ``q_inj``
-  (C, the charge through the stressed gate: the trapezoid integral of ``|y|`` of the stress monitor rows over
-  ``t_s`` from 0, the current before the first monitor sample taken as that sample's).
-
-Every result is derived (``ExtractionResult``) with the method, its parameters and the reads used; refusals and
-failures come back as results, never as exceptions (``InvalidInputError`` only for unusable calls: not a stress-measure
-table, unknown column).
+Definitions: knowledge 05 §Stress-measure analysis. ``t_min``/``t_max`` restrict the stress reads the fits use (the
+reference read is always used); a refused or failed reference read refuses or fails every result. The power law fits
+the reads whose change has the majority sign and ``|Δ| >= min_change`` (below it the change is lost in the read
+noise). Refusals and failures are results; ``InvalidInputError`` only for unusable calls (not a stress-measure table,
+an unknown column).
 """
 
 from __future__ import annotations
@@ -113,7 +50,7 @@ SENSE_PARAM = "v_sense"
 
 
 def stress_reads(d: RunData, method: str) -> list[Read]:
-    """The reads of a stress-measure run in cycle order (module docstring).
+    """The reads of a stress-measure run in cycle order (``phase`` ``read`` rows by ``cycle``; cycle 0 = reference).
 
     Raises:
         InvalidInputError: If the run has no ``phase``/``cycle``/``t_s`` columns or no reference read.
@@ -270,8 +207,8 @@ def bti_power_law(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """BTI threshold shift ``|ΔVth| = A·t^n`` from the reads of a stress-measure run, plus recovery (module
-    docstring): ``n``, ``a``, ``dvth`` [+ ``recovery``, ``recovery_rate``]."""
+    """BTI threshold shift ``|ΔVth| = A·t^n`` plus recovery: ``n``, ``a``, ``dvth`` (positive = threshold up: nMOS
+    PBTI; negative: pMOS NBTI) [+ ``recovery``, ``recovery_rate``]; ``min_change`` default 1 mV."""
     policy = trust_policy(criteria)
     reads = stress_reads(d, "bti_power_law")
     out = Results("bti_power_law", {"vth_method": vth_method, "i_crit_a": i_crit_a, "w_over_l": w_over_l, "x": x,
@@ -324,7 +261,7 @@ class _Curve:
     log_i: np.ndarray
 
     def x_at(self, current: float) -> float | None:
-        """The x where the curve reaches ``current`` (module docstring: local cubic), ``None`` outside its range."""
+        """The x where the curve reaches ``current`` (local cubic), ``None`` outside its range."""
         if current <= 0:
             return None
         target = math.log10(current)
@@ -391,7 +328,7 @@ def _fast_vth(d: RunData, read: Read, *, i_crit: float, x: str, y: str, force: b
 
 def _shift_on_curve(d: RunData, read: Read, curve: _Curve, *, x: str, y: str, force: bool,
                     policy: TrustPolicy) -> ReadValue:
-    """``Δ`` of one read against the reference curve (module docstring)."""
+    """``Δ = x - x_ref(|y|)`` of one read, averaged over its trusted rows inside the reference curve's range."""
     r = analysed_rows(d.subset(read.rows), x, y, policy, segment=None)
     problems = r.problems(f"read {read.cycle}", noise=False)
     if problems and not force:
@@ -419,8 +356,10 @@ def fast_bti_shift(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """WGFMU fast BTI: ``ΔVth`` per microsecond read, ``|ΔVth| = A·t^n``, recovery (module docstring): ``n``, ``a``,
-    ``dvth`` [+ ``recovery``, ``recovery_rate``]."""
+    """WGFMU fast BTI: ``ΔVth`` per microsecond read, ``|ΔVth| = A·t^n``, recovery: ``n``, ``a``, ``dvth``
+    [+ ``recovery``, ``recovery_rate``]. Crossings use the cubic through the four sense levels around them (linear
+    with fewer): a fast staircase is coarse (50 mV steps at the recipe defaults) and linear interpolation of
+    log10|y| would bias each shift by a few percent of a step."""
     policy = trust_policy(criteria)
     reads = stress_reads(d, "fast_bti_shift")
     if y not in d.measured_columns:
@@ -471,7 +410,7 @@ def fast_bti_shift(
 
 
 def _read_timing(d: RunData, stress_times: list[float]) -> tuple[dict[str, float], list[str]]:
-    """``({read_s, read_fraction}, warnings)`` from the run's ``kind_result`` (module docstring)."""
+    """``({read_s, read_fraction}, warnings)`` from the run's ``kind_result``."""
     value = d.manifest.kind_result.get("read_s")
     if not isinstance(value, int | float) or isinstance(value, bool) or not stress_times:
         unknown = ("the run does not record how long each read took (kind_result.read_s): the recovery during the "
@@ -509,8 +448,10 @@ def degradation_vs_time(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Degradation of one read quantity against stress time (module docstring): ``delta`` [+ ``b``, ``m`` or
-    ``tau``, ``beta``, ``delta_inf``] [+ ``recovery``]."""
+    """Degradation of one read quantity against stress time: ``delta`` [+ ``b``, ``m`` or ``tau``, ``beta``,
+    ``delta_inf``] [+ ``recovery``]; ``b`` (the change at 1 s) keeps the change's sign. ``relative`` defaults to
+    false for ``vth``, else true (HCI ``ΔId/Id0``); ``min_change`` to 1e-3 (relative) or 1 mV / 1 pA; the stretched
+    exponential takes the reference as ``Δ = 0``."""
     policy = trust_policy(criteria)
     reads = stress_reads(d, "degradation_vs_time")
     column = y or ("gate_I" if quantity == "ig" else "drain_I")
@@ -595,7 +536,8 @@ def _sense_level(d: RunData, v_sense: float | None) -> float | None:
 
 
 def _q_inj(d: RunData, y: str, policy: TrustPolicy) -> tuple[float, int] | None:
-    """``(∫|y| dt over the stress monitor rows, rows used)`` (module docstring), ``None`` without monitor rows."""
+    """``(∫|y| dt over the stress monitor rows from t = 0, rows used)`` by trapezoids, the current before the first
+    monitor sample taken as that sample's; ``None`` without monitor rows."""
     table = d.table
     rows = table[table[PHASE] == "stress"]
     if rows.empty or y not in rows.columns:
@@ -621,7 +563,9 @@ def silc(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Stress-induced leakage current (module docstring): ``silc_ratio``, ``silc_exponent``, ``ig0``, ``q_inj``."""
+    """Stress-induced leakage current: ``silc_ratio``, ``silc_exponent``, ``ig0``, ``q_inj``. ``v_sense`` defaults
+    to the plan parameter ``v_sense``, else the gate's spot read level; the exponent uses the reads with
+    ``|Ig| - |Ig0| >= max(min_ratio |Ig0|, 3 sqrt(2) sem0)``, sem0 the reference read's standard error."""
     policy = trust_policy(criteria)
     reads = stress_reads(d, "silc")
     if y not in d.measured_columns:

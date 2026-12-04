@@ -1,44 +1,13 @@
-"""PUND analysis of ferroelectric capacitor runs (blueprint v2 2.10 ``nvm.py`` row: ``pund_polarization``,
-``plot_pund``; WP10.6; the module is separate from ``nvm.py`` only to keep that file small): ``fecap.pund`` (kind
-``wgfmu_waveform``, builder ``pund``) and ``fecap.endurance_pund`` (kind ``pulse_read``, WGFMU PUND reads at
-endurance checkpoints).
+"""PUND analysis of ferroelectric capacitor runs: ``pund_polarization`` and ``plot_pund`` on ``fecap.pund`` (kind
+``wgfmu_waveform``, builder ``pund``) and ``fecap.endurance_pund`` (kind ``pulse_read``, PUND reads at endurance
+checkpoints).
 
-Definitions (the single source of the section "PUND" of knowledge file ``06b-analysis-time-pulse.md`` of skill
-``b1500-test``; change both together):
-
-- **Data.** One PUND read = the rows of events ``P``, ``U``, ``N``, ``D`` (one group per ``cycle`` when the table has
-  that column, e.g. the endurance checkpoints): per row the time ``t_s``, the forcing voltage ``v`` (default the
-  ``_V`` source column that varies: the programmed top-electrode level at the sample) and the measured current ``i``
-  (default the only measured ``_I`` column: the bottom electrode). Each sample is the mean current over one
-  sampling interval ``dt`` (the median spacing of ``t_s`` within the pulse), so the charge a pulse moves up to sample
-  ``k`` is ``Q(k) = s sum_{j<=k} I_j dt``. The sign ``s`` orients the current so that charge follows voltage: the
-  sign of the U pulse's extreme charge times the sign of its voltage (a capacitor's displacement charge has the
-  voltage's sign whichever electrode is measured).
-- **Remanent polarization** ``pr`` (uC/cm^2): ``Pr+ = (Q_P - Q_U) / 2A`` with the whole-pulse charges (the switched
-  charge stays, the dielectric and reversible charge return), ``Pr- = -(Q_N - Q_D) / 2A``; ``pr`` = their mean
-  (``fit``: ``pr_pos``, ``pr_neg``, ``q_switch_c`` = the mean switched charge ``2 Pr A`` in C). Needs the area
-  (``geometry.area_um2`` of the DUT profile, or option ``area_um2``).
-- **Linear dielectric** ``c_lin`` (F): the slope of ``Q`` against ``V`` of the U and D pulses (which do not switch)
-  on their rising part between ``c_window`` = (10 %, 50 %) of their peak |V| by least squares; the mean of the two.
-- **Saturation polarization** ``ps`` (uC/cm^2): the polarization at the peak field reached from the opposite
-  remanent state, the dielectric charge removed: ``Ps+ = ((Qmax_P + Qmax_U) / 2 - C_lin |V_P|) / A`` with ``Qmax``
-  the largest charge during the pulse (at the end of its rise or flat top), ``Ps-`` alike from N and D; ``ps`` =
-  their mean.
-- **Coercive voltage and field**: the switching current ``s (I_P - I_U)`` (sample by sample: P and U see the same
-  voltage) peaks at ``Vc+``, ``s (I_N - I_D)`` at ``Vc-`` (a parabola through the five samples around each peak);
-  ``vc = (Vc+ - Vc-) / 2`` (V), ``v_imprint = (Vc+ + Vc-) / 2`` (V), ``ec = vc / t`` (MV/cm) with the film thickness
-  ``t`` (``geometry.tox_nm`` or option ``thickness_nm``). The peak needs a triangular or trapezoid ramp (a step has
-  no voltage at which it switches): a peak at a ramp end is flagged.
-- **Trust**: every sample of a read enters the integrals, so a read with an untrusted sample (``V``: the WGFMU range
-  saturated) is refused unless ``force``; limited samples (``C``/``T``, an SMU measurement) are refused alike.
-- **Several reads** (endurance): ``pr``, ``ps``, ``ec`` and the other quantities are those of the last usable read
-  (its ``cycle`` in ``fit``), plus ``pr_initial`` (the first usable read), ``pr_max``, ``wake_up = pr_max /
-  pr_initial - 1``, ``fatigue = 1 - pr_final / pr_max`` and ``cycles_to_failure`` (the first cycle count after the
-  maximum where Pr falls below ``fail_fraction`` x ``pr_max``, interpolated in log10 N; never reached: a lower bound
-  at the last read). Every value is derived (``ExtractionResult``); the window is the forcing voltage span.
-
-``plot_pund``: the last read's current against time per pulse, its polarization (or charge, without the area)
-against voltage (P, U, N, D, each starting from its remanent level), and Pr against cycles for several reads.
+Definitions: knowledge 06b §PUND (physics: knowledge 04). The sampling interval ``dt`` is the median spacing of
+``t_s`` within a pulse; the sign ``s`` is the sign of the U pulse's extreme charge times that of its voltage (a
+capacitor's displacement charge has the voltage's sign whichever electrode is measured). The coercive peak needs a
+triangular or trapezoid ramp (a step has no switching voltage). ``plot_pund``: the last read's current against time
+per pulse, its polarization (charge without an area) against voltage per pulse from its remanent level, and Pr
+against cycles for several reads.
 """
 
 from __future__ import annotations
@@ -195,7 +164,7 @@ def _c_lin(pulse: Pulse, sign: float, window: tuple[float, float]) -> float | No
 
 
 def _evaluate(read: Read, window: tuple[float, float]) -> None:
-    """The per-read quantities (module docstring) in ``read.values`` (charges in C, voltages in V)."""
+    """The per-read quantities in ``read.values`` (charges in C, voltages in V)."""
     p = read.pulses
     u = p["U"]
     q_u = u.charge
@@ -234,8 +203,8 @@ def pund_polarization(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Pr, Ps, Ec (Vc, imprint, C_lin) of a PUND run; over several reads also wake-up, fatigue and cycles to failure
-    (module docstring)."""
+    """Pr, Ps, Ec (Vc, imprint, C_lin) of a PUND run; over several reads (values of the last usable read) also
+    wake-up, fatigue and cycles to failure."""
     if not 0.0 <= c_window[0] < c_window[1] <= 1.0:
         raise InvalidInputError(f"c_window must be 0 <= low < high <= 1 (fractions of the peak |V|), got {c_window}")
     policy = trust_policy(criteria)

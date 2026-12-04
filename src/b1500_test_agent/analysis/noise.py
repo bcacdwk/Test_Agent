@@ -1,77 +1,12 @@
-"""Noise analysis of sampled records (blueprint v2 2.10 ``noise.py``; WP10.5): ``it_statistics``, ``psd_welch``,
-``rtn_levels`` and the plot ``plot_psd``; library helpers ``welch_psd``, ``log_bins``, ``fit_psd`` and ``two_level``
-for agent scripts.
+"""Noise analysis of sampled records: ``it_statistics``, ``psd_welch``, ``rtn_levels`` and the plot ``plot_psd``;
+library helpers ``welch_psd``, ``log_bins``, ``fit_psd`` (numerics in ``spectrum.py``) and ``two_level``.
 
-Definitions (the source of knowledge file ``10-wgfmu-fast-iv-noise.md``; a change to either changes both):
-
-**Record.** One measured column ``y`` (default: the run's only measured current, else its first measured column; any
-measured value column may be named) against ``t_s`` (s, required), the trusted rows inside ``[t_min, t_max]`` and,
-with ``event``, of that measurement event only (default: the event with the most rows, named in a warning when a run
-has several). The sampling interval ``dt`` is the median spacing of ``t_s``; the methods use the longest stretch whose
-spacings all lie within 10 % of ``dt`` (a warning names how many points were left out; they count as
-``non_uniform``). Untrusted points (WGFMU ``V``: over-range) refuse the call unless ``force`` (then only the trusted
-points are used and a removed point splits the record); limited points (``C``/``T``) are excluded and counted. Noise
-is the signal here, so no signal-to-noise refusal applies. A record needs at least 64 points.
-
-**it_statistics.** ``mean`` (median, min, max, 1st/99th percentiles in ``fit``), ``std`` (sample standard deviation;
-``fit``: ``white_estimate`` = std of the first differences / sqrt 2, which is the white part when the record is
-oversampled, ``skewness``, ``excess_kurtosis`` and Sarle's ``bimodality`` coefficient (skew^2 + 1) / (excess
-kurtosis + 3); above 5/9 the distribution is likely bimodal: a two-level RTN, warned), ``noise_rel`` = std / |mean|,
-``drift_rel`` = slope of the least-squares line through ``y(t)`` x duration / |mean| (``fit``: ``slope`` per s,
-``r2``) and ``sample_interval`` (``dt``; ``fit``: points, duration, ``jitter_rel`` = std of the spacings / dt).
-
-**psd_welch.** One-sided power spectral density by Welch's method: ``segments`` (default 8) Hann-windowed segments of
-equal length ``2 n / (segments + 1)`` overlapping by half, each with its mean removed; ``S(f) = 2 dt |X(f)|^2 /
-sum(w^2)`` averaged over the segments (unit^2/Hz; white noise of variance s^2 gives ``2 s^2 dt``); ``S/mean^2`` (1/Hz)
-is the normalized PSD. The frequency resolution is ``f_res = 1 / (segment length x dt)``. The fit window is ``[f_min,
-f_max]`` (defaults ``3 f_res`` and ``1 / (10 dt)``: above it the averaging window's sinc^2 response and aliasing bend
-the spectrum); there the PSD is averaged in log-spaced bins (10 per decade; bin value = mean of its FFT bins, bin
-frequency = their geometric mean, ``ln`` corrected by ``+1/(2 K m)`` for the bias of the log of a mean of ``m`` bins
-over ``K`` segments) and ``ln S`` is fitted by weighted least squares (weight = FFT bins in the log bin: the inverse
-variance of its ``ln``) with the model ``S(f) = A / f^gamma + W`` (``power``) or ``A / f^gamma + B / (1 + (f/fc)^2) +
-W`` (``power_lorentzian``: one random-telegraph Lorentzian of corner ``fc = (1/tau_c + 1/tau_e) / (2 pi)``); a coarse
-grid over ``gamma`` (0.2..2.5) and ``fc`` with non-negative linear amplitudes (relative residuals), then
-Levenberg-Marquardt in log space (numerics in ``spectrum.py``). ``model="auto"`` (default) takes ``power_lorentzian``
-when its Bayesian information criterion is lower by more than 10, ``fc`` lies within the window (x/÷ 3) and the
-Lorentzian at ``fc`` is at least twice the 1/f part (a visible bump). Results: ``gamma`` (1; ``fit``: ``gamma_se``,
-``a`` = the 1/f part at 1 Hz, ``white``, ``rms_log`` residual, bins, segments; classification = the model),
-``flicker_norm_1hz`` = A / mean^2 (1/Hz: the normalized 1/f part at 1 Hz, Hooge-type), ``psd_at_f_ref`` (the measured
-log-binned PSD, log-log interpolated, at ``f_ref``; default the lowest power of ten inside the window, else its
-geometric centre) and ``norm_psd_at_f_ref`` (1/Hz); with a Lorentzian ``corner_frequency`` (Hz; ``fit``: ``plateau``,
-``plateau_norm``, ``tau_rtn_s`` = 1 / (2 pi fc)); with ``gm_s`` (the transconductance at the bias, S) on a current
-record ``input_noise_at_f_ref`` = S_I / gm^2 (V^2/Hz, the input-referred gate-voltage noise). A ``gamma`` at a grid end
-is flagged (poorly constrained); ``rms_log`` above 0.3 is warned (not a power law in the window).
-
-**rtn_levels.** Two-level random telegraph noise: (1) the two levels and their spreads from a two-Gaussian mixture
-(EM on a 512-bin histogram, started at the 10th and 90th percentiles) of the record and, unless ``baseline_s`` is 0,
-of the record minus its moving mean over +-n/200 points (at least 128); the better separated mixture starts the
-classification (a slow drift or strong 1/f wander hides the steps in the raw histogram); (2) each point is
-classified with hysteresis (a Schmitt trigger: the state changes only when a point passes ``lo + (1 + h)/2 dI``
-upwards or ``lo + (1 - h)/2 dI`` downwards, ``h`` = ``hysteresis``, default 0.5, i.e. thresholds at 25 % and 75 % of
-the step); (3) unless ``baseline_s`` is 0, the levels are then followed in time: each level's moving mean over
-``baseline_s`` (default 50 mean dwells, at least 64 points) of the points classified in it, interpolated where a
-window holds fewer than 5, and the points are classified again against these local levels (twice; this removes
-1/f wander and drift slower than the window); (4) ``smooth`` > 1 first takes a moving average over that many points.
-The trap is empty in the state with the larger |y| unless ``occupied="high"`` (a captured carrier lowers the channel
-current: number fluctuation). Dwell times run between transition times (midway between the last point of a state and
-the first of the next); the first and the last dwell are censored and dropped. Results: ``tau_c`` (s) = mean dwell in
-the trap-empty state (time to capture), ``tau_e`` (s) = mean dwell in the occupied state (time to emission; both
-maximum-likelihood exponential means, ``fit``: dwells ``n``, ``se`` = tau / sqrt(n), ``tau_fit_s`` from a log-linear
-fit of the dwell survival function above 2 dt, ``cv`` = std/mean of the dwells, 1 for a single Markov trap),
-``delta_i`` (``delta_v`` for a voltage) = mean difference of the local levels and ``delta_i_rel`` = delta /
-|empty-trap level|; ``fit`` of every result holds ``transitions``, ``occupancy`` (time fraction occupied),
-``separation`` (delta / per-point noise sigma, robust), ``dt_s``, ``duration_s``, ``baseline_s``. Failed when no
-mixture resolves two levels (less than 2 sigma apart or a level below 1 % of the points), when the tracked levels are
-less than 3 sigma apart or a state has fewer than 3 complete dwells. Warned: fewer than 200 transitions (statistical
-error 1/sqrt(n) per tau; the blueprint 4.2 target needs >= 200), a tau below 10 dt (dwells shorter than about 2
-points are missed), separation below 5, a ``cv`` outside 0.6..1.4 (not one Markov trap: several traps or levels),
-``tau_fit_s`` more than 25 % from ``tau``.
-
-**plot_psd.** One figure ``psd``: S(f) and S/mean^2 against f on log-log axes: the Welch estimate (thin line), the
-log-binned points used by the fit (markers), the fitted model and its parts (1/f, Lorentzian, white; dashed) and the
-fit window (shaded). Plots never refuse: untrusted points are left out and noted; without a usable record the figure
-says why. ``analyze_run`` stores it as ``plots/psd-<n>.png``; agent scripts call ``plot_psd`` with ``out_dir`` (default
-``work/<run_id>/plots/``).
+Definitions: knowledge 10 §RTN analysis rtn_levels, §PSD analysis psd_welch and plot_psd and §Record statistics
+it_statistics. A record (``noise_record``) is one measured column ``y`` against ``t_s`` (required): its trusted rows
+inside ``[t_min, t_max]`` of one ``event`` (default the one with the most rows, warned), the longest stretch whose
+spacings lie within 10 % of the median ``dt`` (the rest counted as ``non_uniform``), at least 64 points. Noise is the
+signal here: no signal-to-noise refusal applies. Untrusted points refuse unless ``force`` (a removed point then
+splits the record); limited points are excluded and counted. ``plot_psd`` never refuses.
 """
 
 from __future__ import annotations
@@ -121,7 +56,7 @@ F_MAX_FRACTION = 0.1
 BIMODAL_BC = 5.0 / 9.0
 """Sarle's bimodality coefficient of a uniform distribution; larger values suggest two modes."""
 MIN_TRANSITIONS = 200
-"""Transitions below which ``rtn_levels`` warns (blueprint v2 4.2: tau_c, tau_e +-20 % with >= 200 transitions)."""
+"""Transitions below which ``rtn_levels`` warns (tau_c, tau_e within +-20 % need >= 200 transitions)."""
 MIN_SEPARATION = 3.0
 WARN_SEPARATION = 5.0
 MIN_DWELLS = 3
@@ -139,8 +74,7 @@ _TINY = 1e-300
 
 @dataclass
 class NoiseRecord:
-    """The analysed record (module docstring): times, values, sampling interval and the bookkeeping of what was
-    left out."""
+    """The analysed record: times, values, sampling interval and the bookkeeping of what was left out."""
 
     y: str
     unit: Unit
@@ -192,7 +126,7 @@ def _longest_uniform(t: np.ndarray, dt: float) -> tuple[int, int]:
 
 def noise_record(d: RunData, *, y: str | None, event: str | None, t_min: float | None, t_max: float | None,
                  criteria: TrustPolicy | None, method: str) -> NoiseRecord:
-    """The record a noise method analyses (module docstring "Record").
+    """The record a noise method analyses.
 
     Raises:
         InvalidInputError: Without ``t_s``, for an unknown column or event.
@@ -285,8 +219,7 @@ def it_statistics(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Statistics of a sampled record (module docstring): ``mean``, ``std``, ``noise_rel``, ``drift_rel``,
-    ``sample_interval``."""
+    """Statistics of a sampled record: ``mean``, ``std``, ``noise_rel``, ``drift_rel``, ``sample_interval``."""
     rec = noise_record(d, y=y, event=event, t_min=t_min, t_max=t_max, criteria=criteria, method="it_statistics")
     out = Results("it_statistics", {"y": rec.y, "event": rec.event, "t_min": t_min, "t_max": t_max, "force": force,
                                     "trust_policy": policy_params(trust_policy(criteria))})
@@ -355,7 +288,7 @@ class PsdAnalysis:
 
 def analyse_psd(rec: NoiseRecord, *, segments: int, f_min: float | None, f_max: float | None,
                 model: PsdModel) -> PsdAnalysis:
-    """Welch PSD, log bins and fit of a record (module docstring "psd_welch")."""
+    """Welch PSD, log bins and fit of a record."""
     f, s, nper = welch_psd(rec.x, rec.dt, segments=segments)
     f_res = 1.0 / (nper * rec.dt)
     f_lo = f_min if f_min is not None else F_MIN_RES * f_res
@@ -403,8 +336,10 @@ def psd_welch(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Welch PSD of a record and its 1/f^gamma fit (module docstring): ``gamma``, ``flicker_norm_1hz``,
-    ``psd_at_f_ref``, ``norm_psd_at_f_ref`` [+ ``corner_frequency``] [+ ``input_noise_at_f_ref``]."""
+    """Welch PSD of a record and its 1/f^gamma fit: ``gamma``, ``flicker_norm_1hz``, ``psd_at_f_ref``,
+    ``norm_psd_at_f_ref`` [+ ``corner_frequency``] [+ ``input_noise_at_f_ref``]. ``f_res = 1 / (segment length x
+    dt)``; above ``f_max`` (default ``1 / (10 dt)``) the averaging window's sinc^2 response and aliasing bend the
+    spectrum; ``f_ref`` defaults to the lowest power of ten inside the window, else its geometric centre."""
     rec = noise_record(d, y=y, event=event, t_min=t_min, t_max=t_max, criteria=criteria, method="psd_welch")
     if gm_s is not None and rec.unit != "A":
         raise InvalidInputError(f"psd_welch: gm_s refers a drain-current PSD to the gate; {rec.y} is not a current.")
@@ -485,7 +420,7 @@ class TwoLevels:
 
 
 def two_level(x: np.ndarray, *, bins: int = 512, iterations: int = 300) -> TwoLevels:
-    """Two-Gaussian mixture by EM on a histogram of ``x`` (module docstring "rtn_levels", step 1)."""
+    """Two-Gaussian mixture by EM on a ``bins``-bin histogram of ``x``, started at its 10th and 90th percentiles."""
     lo_q, hi_q = np.percentile(x, [0.05, 99.95])
     if not hi_q > lo_q:
         return TwoLevels(float(lo_q), float(lo_q), 0.0, 0.0, 1.0)
@@ -581,8 +516,8 @@ def rtn_levels(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Two-level random telegraph noise of a record (module docstring): ``tau_c``, ``tau_e``, ``delta_i`` and
-    ``delta_i_rel`` (``delta_v`` ... for a voltage record)."""
+    """Two-level random telegraph noise of a record: ``tau_c``, ``tau_e``, ``delta_i`` and ``delta_i_rel``
+    (``delta_v`` ... for a voltage record)."""
     rec = noise_record(d, y=y, event=event, t_min=t_min, t_max=t_max, criteria=criteria, method="rtn_levels")
     delta = {"A": "delta_i", "V": "delta_v"}.get(rec.unit, "delta")
     out = Results("rtn_levels", {"y": rec.y, "event": rec.event, "t_min": t_min, "t_max": t_max,
@@ -651,7 +586,7 @@ def rtn_levels(
     warnings = []
     if transitions < MIN_TRANSITIONS:
         warnings.append(f"only {transitions} transitions: tau has a statistical error of about 1/sqrt(n) per state "
-                        f"(the blueprint target needs >= {MIN_TRANSITIONS}); record longer")
+                        f"(+-20 % needs >= {MIN_TRANSITIONS}); record longer")
     if separation < WARN_SEPARATION:
         warnings.append(f"the levels are only {separation:.2g} sigma apart: some transitions may be false or missed")
     common = {"excluded": rec.excluded, "points_used": rec.n, "window": _window(rec)}

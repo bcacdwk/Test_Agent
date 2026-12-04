@@ -1,73 +1,11 @@
-"""Non-volatile memory analysis of program/read runs (blueprint v2 2.10 ``nvm.py``) of kind ``pulse_read``: WP9.4
-``memory_window_pulse`` (``fefet.pulse_write_read``, ``spgu.program_smu_read``); WP9.5 ``switching_kinetics_fit``
-(``fefet.switching_kinetics``), ``endurance_summary`` (``fefet.endurance``) and ``retention_fit``
-(``fefet.retention``).
+"""Non-volatile memory analysis of ``pulse_read`` runs: ``memory_window_pulse`` (``fefet.pulse_write_read``,
+``spgu.program_smu_read``), ``switching_kinetics_fit`` (``fefet.switching_kinetics``), ``endurance_summary``
+(``fefet.endurance``) and ``retention_fit`` (``fefet.retention``).
 
-Definitions (the single source of the sections "Program/read memory window", "Switching kinetics", "Endurance" and
-"Retention" of knowledge file ``06b-analysis-time-pulse.md`` of skill ``b1500-test``; change both together):
-
-- **Reads.** The run table of kind ``pulse_read`` has one group of rows per read, keyed by ``cycle`` and ``phase``:
-  ``phase == "read"`` (cycle 0) is the reference read before any pulse; ``program`` / ``erase`` rows are the read
-  that follows that operation (the *programmed* and *erased* state) in that cycle, endurance checkpoint (``cycle`` =
-  the cumulative cycle count), grid point (``cycle`` = its index) or retention read (``cycle`` = its index after the
-  write, ``t_s`` = its time after the write).
-- **Per-read quantity** (``quantity``): ``vth`` = the threshold voltage of a staircase read (``x`` default ``gate_V``,
-  else the only swept source column; ``y`` default ``drain_I``) by ``vth_method`` ``constant_current`` (default;
-  ``i_crit_a`` x ``w_over_l``, 100 nA by default as in ``mosfet.py``, log10|Id| interpolated) or
-  ``linear_extrapolation`` (the max-gm tangent's gate-voltage intercept Vg0 = Vth + Vd/2: every read has the same
-  read bias, so the Vd/2 term cancels in every window and shift and no drain-bias parameter is needed; reported Vth
-  values are then that intercept); ``current`` = ``y`` at the read: the mean of a spot read's
-  trusted samples, or a sweep's value at ``x = at_v`` (default: the plan parameter ``vg_read``). ``auto`` (default)
-  takes ``vth`` when the reads sweep ``x``, else ``current``. Each read is judged like the method it uses: untrusted
-  points refuse that read unless ``force`` (forced reads are flagged); limited (``C``/``T``) points never enter. A
-  refused or failed read drops out with a warning; when every read of a state drops out its results are refused (or
-  failed). The kinetics, endurance and retention methods use ``vth`` (staircase reads; spot reads are refused).
-- **Memory window** (``vth``): ``MW = mean Vth(erase) - mean Vth(program)`` over the cycles (positive for an n-channel
-  FeFET: a positive program pulse lowers Vth); ``fit`` holds the per-cycle windows' minimum, maximum and standard
-  deviation over the cycles that have both reads (``cycles``) and the reference read's Vth. A negative window is
-  flagged (the operations' polarity or naming). With one operation only (a program-only sequence) there is no window:
-  the state's mean, first and last value are reported (cumulative programming).
-- **Read window** (``current``): ``current_ratio = |I(program)| / |I(erase)|`` of the mean read currents (> 1 when the
-  programmed state conducts more at the read level).
-- **Switching kinetics** (``switching_kinetics_fit``; schedule ``grid``): the grid comes from the run manifest's plan
-  program (``grid``: per point ``cycle``, ``level`` V, ``width`` s, ``row``; ``grid_mode``; the grid operation is
-  the second of ``sequence``); a point's value is the Vth of the read after its grid pulse, the reads after the
-  resets give ``vth_reset`` (mean, spread). ``grid_mode`` ``reset``: nucleation-limited switching (NLS; Tagantsev et
-  al., Phys. Rev. B 66, 214109, 2002, not page-checked) fitted by least squares over every usable point,
-  ``Vth(V, w) = V0 + A(V) (1 - exp(-(w / tau(V))^beta))`` with ``tau(V) = tau0 exp((Va / |V|)^alpha)``: ``V0`` (one
-  start level) and ``A(V)`` (the switched window of each amplitude) enter linearly and are projected out; ``tau0``,
-  ``Va``, ``beta`` (and ``alpha`` when the option ``alpha`` is null; default fixed at 2) by Levenberg-Marquardt from a
-  start found amplitude by amplitude (a grid over ``tau``, ``beta``). Needs at least 2 amplitudes (3 with a free
-  ``alpha``), 3 usable widths per amplitude and more points than parameters. An amplitude whose ``tau(V)`` lies
-  outside the width span constrains the fit weakly (warning). ``grid_mode`` ``ispp``: per width row the cumulative
-  ``dVth`` after each amplitude step from the row's start (its reset read, else the reference read); ``v50`` = the
-  amplitude at which ``|dVth|`` reaches half the row's final ``|dVth|`` (linear interpolation; mean over the rows),
-  ``ispp_slope`` = the largest ``|dVth step / amplitude step|`` (V/V); the NLS parameters need ``reset``.
-- **Endurance** (``endurance_summary``; schedule ``cycles`` with checkpoint reads): per checkpoint ``N`` (the
-  ``cycle`` of its reads) ``MW(N) = Vth(erase read) - Vth(program read)`` when both reads are usable. ``wake_up`` =
-  ``MW_max / MW_initial - 1`` (the first checkpoint's window), ``fatigue`` = ``1 - MW_final / MW_max``,
-  ``cycles_to_failure`` = the first cycle count after the maximum where MW falls below the criterion (``mw_fail`` V,
-  else ``fail_fraction`` x ``MW_max``, default 0.5), interpolated linearly in ``log10 N`` between checkpoints; never
-  reached: a lower bound at the last checkpoint.
-- **Retention** (``retention_fit``; schedule ``retention``): per state the reads at ``t_s > 0`` (and ``>= t_min``),
-  ``Vth = a + b log10(t / 1 s)`` by least squares: ``retention_slope_program``/``retention_slope_erase`` = ``b``
-  (V/decade); ``MW(t) = Vth_erase - Vth_program`` of the reads with the same index (the same ``t_s``) fitted the
-  same way: ``memory_window_slope``, ``memory_window_at_target`` (the fit at ``target_time_s``, default 10 years =
-  3.156e8 s, a common non-volatile-memory convention: set it per product; a warning when that is more than two decades
-  beyond the last read), ``retention_time`` (s: where the MW fit reaches ``mw_min`` V, else ``fail_fraction`` x the
-  first read's MW, default 0.5; a window that does not decay gives a lower bound at the target time). Extrapolations
-  are derived values, never measurements.
-
-Results: ``memory_window_pulse``: ``vth``: ``memory_window`` (V, when both operations ran), ``vth_program``,
-``vth_erase`` (V; ``fit``: ``first``, ``last``, ``std``, ``reads``) and ``vth_initial`` (V, the reference read);
-``current``: ``i_program``, ``i_erase``, ``i_initial`` (A) and ``current_ratio`` (1, when both operations ran).
-``switching_kinetics_fit``: ``tau0`` (s), ``beta`` (1), ``va`` (V), ``alpha`` (1, when fitted), ``vth_reset`` (V) or,
-for ISPP, ``v50`` (V), ``ispp_slope`` (1) and ``vth_reset``. ``endurance_summary``: ``memory_window_initial``,
-``memory_window_max``, ``memory_window_final`` (V), ``wake_up``, ``fatigue``, ``cycles_to_failure`` (1).
-``retention_fit``: ``retention_slope_program``, ``retention_slope_erase``, ``memory_window_slope`` (V/dec),
-``memory_window_at_target`` (V), ``retention_time`` (s). Every result is derived (``ExtractionResult``) with the
-method, its parameters and the reads used; refusals and failures come back as results, never as exceptions
-(``InvalidInputError`` only for unusable calls: not a ``pulse_read`` table, not the schedule the method needs, unknown
+Definitions: knowledge 06b §Program read memory window to §Retention. ``quantity`` ``auto`` takes ``vth`` when the
+reads sweep ``x``, else ``current``; the kinetics, endurance and retention methods need ``vth`` (spot reads are
+refused). When every read of a state drops out its results are refused (or failed). Refusals and failures are
+results; ``InvalidInputError`` only for unusable calls (not a ``pulse_read`` table, another schedule, an unknown
 column, a sweep read without ``at_v``).
 """
 
@@ -105,7 +43,8 @@ READ_LEVEL_PARAM = "vg_read"
 
 
 def pulse_reads(d: RunData, method: str) -> list[Read]:
-    """The reads of a ``pulse_read`` run in acquisition order (module docstring).
+    """The reads of a ``pulse_read`` run in acquisition order, one per ``cycle`` and ``phase`` (``cycle``: the
+    checkpoint's cumulative cycle count, the grid point's or retention read's index).
 
     Raises:
         InvalidInputError: If the run has no ``phase``/``cycle`` columns or no program/erase read.
@@ -161,7 +100,7 @@ def memory_window_pulse(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Memory window (or read-current window) of a program/read run (module docstring)."""
+    """Memory window (or read-current window) of a program/read run."""
     policy = trust_policy(criteria)
     reads = pulse_reads(d, "memory_window_pulse")
     x_col = x or _default_x(d, y)
@@ -221,7 +160,7 @@ def memory_window_pulse(
 
 def _window(out: Results, chosen: str, by_state: dict[State, list[tuple[int, ReadValue]]],
             means: dict[State, float], unit: Unit) -> ExtractionResult:
-    """``memory_window`` (vth) or ``current_ratio`` (current) from the per-state means (module docstring)."""
+    """``memory_window`` (vth) or ``current_ratio`` (current) from the per-state means."""
     name: str = "memory_window" if chosen == "vth" else "current_ratio"
     result_unit: Unit = unit if chosen == "vth" else "1"
     if "program" not in means or "erase" not in means:
@@ -260,7 +199,7 @@ def _window(out: Results, chosen: str, by_state: dict[State, list[tuple[int, Rea
 
 YEAR_S = 3.15576e7
 DEFAULT_TARGET_S = 10 * YEAR_S
-"""Default retention target: 10 years."""
+"""Default retention target: 10 years (a common non-volatile-memory convention: set it per product)."""
 
 
 def _program(d: RunData) -> dict[str, Any]:
@@ -332,7 +271,8 @@ def switching_kinetics_fit(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """NLS switching kinetics of an amplitude x width grid run, or the ISPP step response (module docstring)."""
+    """NLS switching kinetics of an amplitude x width grid run (``nls.py``), or the ISPP step response; the grid is
+    the plan program's ``grid`` (the second operation of ``sequence``)."""
     policy = trust_policy(criteria)
     program = _schedule(d, "switching_kinetics_fit", "grid")
     grid = {int(p["cycle"]): p for p in program.get("grid", [])}
@@ -467,8 +407,7 @@ def _checkpoints(d: RunData, out: Results, **kw: Any) -> list[Checkpoint]:
 def endurance_curve(d: RunData, *, vth_method: VthMethod = "constant_current", i_crit_a: float = DEFAULT_I_CRIT_A,
                     w_over_l: float | None = None, x: str | None = None, y: str = "drain_I", force: bool = False,
                     criteria: TrustPolicy | None = None) -> list[Checkpoint]:
-    """The checkpoints of an endurance run in cycle order (module docstring; library helper of
-    ``endurance_summary``)."""
+    """The checkpoints of an endurance run in cycle order (library helper of ``endurance_summary``)."""
     policy = trust_policy(criteria)
     _schedule(d, "endurance_curve", "cycles", endurance=True)
     return _checkpoints(d, _base("endurance_curve", policy), vth_method=vth_method, i_crit_a=i_crit_a,
@@ -489,7 +428,7 @@ def endurance_summary(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Memory window versus program/erase cycles: wake-up, fatigue, cycles to failure (module docstring)."""
+    """Memory window versus program/erase cycles: wake-up, fatigue, cycles to failure."""
     policy = trust_policy(criteria)
     _schedule(d, "endurance_summary", "cycles", endurance=True)
     out = _base("endurance_summary", policy, vth_method=vth_method, i_crit_a=i_crit_a, w_over_l=w_over_l,
@@ -567,7 +506,7 @@ def retention_fit(
     force: bool = False,
     criteria: TrustPolicy | None = None,
 ) -> list[ExtractionResult]:
-    """Vth of each written state and the memory window versus log10(t) after the write (module docstring)."""
+    """Vth of each written state and the memory window versus log10(t) after the write."""
     policy = trust_policy(criteria)
     _schedule(d, "retention_fit", "retention")
     if T_S not in d.table.columns:

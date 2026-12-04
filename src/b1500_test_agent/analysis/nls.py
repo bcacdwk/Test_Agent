@@ -1,19 +1,13 @@
-"""Least-squares fit of nucleation-limited switching (NLS) over an amplitude x width grid (the numerical core of
-``nvm.switching_kinetics_fit``; definitions in the ``nvm.py`` docstring and knowledge ``06b-analysis-time-pulse.md``).
+"""Least-squares fit of nucleation-limited switching (NLS) over an amplitude x width grid, the numerical core of
+``nvm.switching_kinetics_fit`` (model: knowledge 06b §Switching kinetics; Tagantsev et al., Phys. Rev. B 66, 214109,
+2002, not page-checked). ``y`` is the read quantity after one pulse of amplitude ``V`` and width ``w`` from the reset
+state, ``V0`` one reset level for all points, ``A(V)`` one saturated window per amplitude.
 
-Model (Tagantsev et al., Phys. Rev. B 66, 214109, 2002, not page-checked; with a field-dependent switching time):
-``y = V0 + A(V) (1 - exp(-(w / tau(V))^beta))``, ``tau(V) = tau0 exp((Va / |V|)^alpha)``, where ``y`` is the read
-quantity after one pulse of amplitude ``V`` and width ``w`` from the reset state (Vth of a FeFET), ``V0`` the reset
-level (one for all points) and ``A(V)`` the window an amplitude switches at saturation (one per distinct amplitude:
-the quasi-static loop limits it below the coercive voltage).
-
-Algorithm (deterministic, numpy only): variable projection: for given nonlinear parameters ``q = (ln tau0, ln Va,
-ln beta[, ln alpha])`` the linear ones (``V0``, every ``A(V)``) come from linear least squares, so the residual is a
-function of ``q`` alone. Start: per amplitude a grid over ``(ln tau, beta)`` with its own linear offset and window
-(the switched-fraction curve of that amplitude), ``beta`` = the median of the amplitudes that switch inside the width
-span, then ``ln tau(V) = ln tau0 + Va^alpha |V|^-alpha`` by a straight-line fit in ``|V|^-alpha``. Then Levenberg-
-Marquardt on ``q`` (forward-difference Jacobian, multiplicative damping). Standard errors from ``sigma^2 (J^T J)^-1``
-with ``sigma^2 = SSE / (n - parameters)``.
+Variable projection (numpy only): for the nonlinear ``q = (ln tau0, ln Va, ln beta[, ln alpha])`` the linear ``V0``
+and ``A(V)`` come from linear least squares. Start: per amplitude a grid over ``(ln tau, beta)``, ``beta`` = the
+median of the amplitudes that switch inside the width span, then a line of ``ln tau(V)`` in ``|V|^-alpha``. Then
+Levenberg-Marquardt on ``q`` (forward-difference Jacobian, multiplicative damping); standard errors from
+``sigma^2 (J^T J)^-1`` with ``sigma^2 = SSE / (n - parameters)``.
 """
 
 from __future__ import annotations
@@ -188,7 +182,7 @@ def _levenberg_marquardt(p: _Problem, q: np.ndarray) -> tuple[np.ndarray, np.nda
 
 
 def fit_nls(levels: np.ndarray, widths: np.ndarray, y: np.ndarray, *, alpha: float | None = 2.0) -> NlsFit | str:
-    """Fit the NLS model (module docstring) to points ``(levels[i], widths[i], y[i])``; ``alpha`` fixed (default 2)
+    """Fit the NLS model to points ``(levels[i], widths[i], y[i])``; ``alpha`` fixed (default 2)
     or fitted (``None``). Returns the fit, or why it is not possible (too few amplitudes, widths or points, no
     convergence)."""
     levels = np.asarray(levels, dtype=float)

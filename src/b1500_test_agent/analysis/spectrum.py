@@ -1,14 +1,8 @@
-"""Spectral estimation and the PSD model fit behind ``psd_welch`` and ``plot_psd`` (``noise.py``; WP10.5). The
-definitions are in the ``noise.py`` docstring ("psd_welch"); this module holds the numerics (numpy only):
-
-- ``welch_psd``: one-sided Welch PSD (Hann, half-overlapping segments, mean removed per segment);
-- ``log_bins``: log-spaced averaging of a PSD inside a window;
-- ``fit_psd``: ``A/f^gamma + W`` (``power``) or ``A/f^gamma + B/(1 + (f/fc)^2) + W`` (``power_lorentzian``) fitted to
-  ``ln S`` by weighted least squares: a grid over ``gamma`` (and ``fc``) with non-negative amplitudes solved for the
-  relative residuals (every subset of the optional amplitudes), then Levenberg-Marquardt in log space (two starts of
-  the white floor, the better kept); ``auto`` keeps the Lorentzian only when the Bayesian information criterion drops
-  by more than ``BIC_MARGIN``, its corner lies inside the window (x/÷ 3) and at its corner it is at least
-  ``BUMP_FACTOR`` x the 1/f part (a visible bump).
+"""Spectral estimation and the PSD model fit behind ``psd_welch`` and ``plot_psd`` (definitions: knowledge 10 §PSD
+analysis psd_welch and plot_psd); numpy only. ``welch_psd``: one-sided Welch PSD; ``log_bins``: log-spaced averaging
+inside a window; ``fit_psd``: ``power`` or ``power_lorentzian`` fitted to ``ln S`` by weighted least squares, a grid
+over ``gamma`` (and ``fc``) with non-negative amplitudes solved for the relative residuals (every subset of the
+optional amplitudes), then Levenberg-Marquardt in log space.
 """
 
 from __future__ import annotations
@@ -44,7 +38,7 @@ _TINY = 1e-300
 
 def welch_psd(values: Sequence[float] | np.ndarray, dt: float, *, segments: int = 8
               ) -> tuple[np.ndarray, np.ndarray, int]:
-    """One-sided PSD of ``values`` sampled every ``dt`` (module docstring "psd_welch"): returns the frequencies
+    """One-sided PSD of ``values`` sampled every ``dt``: returns the frequencies
     (0 .. Nyquist, Hz), the PSD (unit^2/Hz) and the segment length in points.
 
     Raises:
@@ -210,7 +204,7 @@ def _refine(theta: np.ndarray, f: np.ndarray, ln_s: np.ndarray, w: np.ndarray, p
 
 
 def fit_psd(f: np.ndarray, s: np.ndarray, weights: np.ndarray, *, model: PsdModel = "auto") -> PsdFit:
-    """Fit the log-binned PSD ``s`` at ``f`` (module docstring "psd_welch"). With ``auto`` both models are fitted and
+    """Fit the log-binned PSD ``s`` at ``f``. With ``auto`` both models are fitted and
     the Lorentzian kept only when the information criterion and the corner allow it.
 
     Raises:

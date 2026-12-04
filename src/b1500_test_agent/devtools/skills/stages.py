@@ -1,15 +1,13 @@
 """Bring-up skill checks (problem codes ``stage`` and ``steps``): the ``b1500-bringup/SKILL.md`` budget; every stage
-file (file name of its stage id, ``StageFrontmatter`` of ``models/validation.py``, the six numbered sections,
-budget, registered recipes, every check id named in "Expected values"); ``records/`` holding only the draft-record
-template, with an empty ``reviewer`` and hardware ``H…`` runs (drafts live in ``work/bringup/records/``, reviewed
-records in ``validation/hw/``).
+file (file name of its stage id, ``StageFrontmatter`` of ``models/validation.py``, the six numbered sections, budget,
+registered recipes, every check id named in "Expected values"); ``records/`` holding only the draft-record template,
+with an empty ``reviewer`` and hardware ``H…`` runs.
 
-``steps.yaml`` (``check_steps``) validates as ``StepsFile``; every stage with a stage file has steps and vice versa;
-every numbered item of a stage file (physical ``P<n>``, agent ``A<n>``) has exactly one step and every step names an
-item (plus the review step ``<stage>.R``) or gives its own ``text``, never both; a step's recipes are registered and
-run by its stage or an earlier one; its ``params`` are parameters of each recipe; ``feeds`` are check ids of the stage
-and every check is fed; ``on_fail`` names existing runbooks; the ``b1500`` commands of the deployment and session
-steps exist.
+``steps.yaml`` (``check_steps``) validates as ``StepsFile`` and pairs with the stage files: every stage has steps and
+vice versa, every numbered item (physical ``P<n>``, agent ``A<n>``) has exactly one step, and every step names an item
+(plus the review step ``<stage>.R``) or gives its own ``text``, never both. A step's recipes are registered and run by
+its stage or an earlier one, its ``params`` are parameters of each recipe, its ``feeds`` are check ids of the stage and
+every check is fed, ``on_fail`` names existing runbooks, and its ``b1500`` commands exist.
 """
 
 from __future__ import annotations

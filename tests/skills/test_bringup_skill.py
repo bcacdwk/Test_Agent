@@ -63,10 +63,6 @@ def test_record_template_is_a_draft_without_reviewer_or_runs() -> None:
     assert sorted(p.name for p in (SKILL_DIR / "records").iterdir()) == ["_TEMPLATE.yaml"]
 
 
-def test_skill_stays_within_its_budget() -> None:
-    assert len(_skill_text().splitlines()) <= 120
-
-
 def test_working_a_stage_is_the_next_do_done_loop() -> None:
     """Part 3 walks the step sequence: ``bringup next``, the step, ``bringup done`` (one call per step) with the
     evidence and the human's own words (never a human-only command in them), ``bringup check`` at the session end;

@@ -75,13 +75,12 @@ def test_a_reviewed_matching_record_satisfies_the_rule(tmp_path: Path) -> None:
 
 
 def test_the_promotion_itself_does_not_invalidate_the_record(tmp_path: Path) -> None:
-    """Status, provenance, card and comments are outside the digest; parameters are inside."""
+    """Comments are outside the digest, parameters inside (``test_recipe_digest.py`` covers every excluded key)."""
     root = _tree(tmp_path)
     digest = _digest(root)
     path = root / "recipes" / RECIPE
     text = path.read_text(encoding="utf-8")
-    path.write_text("# promoted after the L2 review\n" + text.replace("validation_runs: []",
-                                                                      f"validation_runs: [{RUN}]"), encoding="utf-8")
+    path.write_text("# promoted after the L2 review\n" + text, encoding="utf-8")
     assert _digest(root) == digest
     _write(root, "basic.contact_resistor.yaml", _record(digest))
     assert _check(root).ok
@@ -154,11 +153,9 @@ def test_committed_statuses_follow_the_promotion_rule() -> None:
 
 
 def test_the_repository_holds_no_hardware_record() -> None:
-    """Guardrail 6: until the owner's hardware session ``validation/hw/`` holds only its README, and no recipe is
-    ``hw_validated``. A tripwire with an end: it retires with the first reviewed record. The change that commits that
-    record (after the owner's review and transfer at M12, ``validation/hw/README.md``) deletes this test; from then on
-    ``b1500 dev recipe-check`` (``hw_validated`` iff a reviewed, passing record with the current digest; the rule tests
-    above) checks every record, and no other test pins a recipe's status."""
+    """Until the owner's hardware session (M12) ``validation/hw/`` holds only its README and no recipe is
+    ``hw_validated``. A tripwire with an end: the change that commits the first reviewed record deletes this test, and
+    ``b1500 dev recipe-check`` (the rule tests above) checks every record from then on."""
     assert sorted(p.name for p in (ROOT / "validation" / "hw").iterdir()) == ["README.md"]
     report = check_recipes()
     assert report.ok and report.records == [] and report.validation_dir == "validation/hw"

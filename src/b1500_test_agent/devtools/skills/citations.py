@@ -1,15 +1,13 @@
 """Manual citation lint (problem code ``citation``) over the skills, recipes, source docstrings and comments
 (``src/**/*.py`` and the nested ``*.md``) and the docs, against ``references/manuals/catalog.yaml`` and, when it
-exists, the page corpus (``references/`` itself and the generated ``.claude/skills/`` copy are not linted).
+exists, the page corpus (``references/`` itself and the generated ``.claude/skills/`` copy are not linted). Without a
+corpus only ids and page ranges are checked, without a catalog nothing (a note says which).
 
-- Canonical: ``<ID> p<N>[-<M>] [(<printed>)] ["<keyword>"]``, e.g. ``PG p433 (4-115) "ERSSP"``. ``ID`` is a catalog
-  id or any ``AN-<TOPIC>``; ``1 <= N <= M <= pages``; the printed label is the corpus label of page ``N``; the
-  keyword (any case, whitespace-insensitive) occurs on pages ``N..M``.
-- Legacy: ``<ID> [Ed. <E>] PDF <N>[-<M>][, <K>...] [, printed <X>[ to <Y>]]``, the same page and label checks for
-  every listed page; ``Ed. <E>`` selects the catalog edition (``WG Ed. 5`` = ``WG5``).
-
-Without a corpus only ids and page ranges are checked, without a catalog nothing (a note says which).
-"""
+- Canonical: ``<ID> p<N>[-<M>] [(<printed>)] ["<keyword>"]``, e.g. ``PG p433 (4-115) "ERSSP"``. ``ID`` is a catalog id
+  or any ``AN-<TOPIC>``; ``1 <= N <= M <= pages``; the printed label is the corpus label of page ``N``; the keyword
+  (any case, whitespace-insensitive) occurs on pages ``N..M``.
+- Legacy: ``<ID> [Ed. <E>] PDF <N>[-<M>][, <K>...] [, printed <X>[ to <Y>]]``, the same page and label checks for every
+  listed page; ``Ed. <E>`` selects the catalog edition (``WG Ed. 5`` = ``WG5``)."""
 
 from __future__ import annotations
 

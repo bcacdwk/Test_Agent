@@ -24,7 +24,6 @@ CARD_PATH = ROOT / ENTRY / "cards" / f"{CARD}.md"
 CARD_RECIPES: tuple[str, ...] = tuple(
     yaml.safe_load(CARD_PATH.read_text(encoding="utf-8").split("---\n")[1])["recipes"])
 """The card's recipes in its order (several: one promoted alone, all but the last, all)."""
-RUN = "H20261201T093012Z-1a2b"
 STATUS_LINE = re.compile(r"(?m)^status: \w+$")
 
 
@@ -62,8 +61,8 @@ def test_the_problem_names_the_recipes_that_hold_the_card() -> None:
 
 def _lint_card(tmp_path: Path, promoted: tuple[str, ...], card_status: str) -> list[LintProblem]:
     """The card checks of ``smu/mosfet-idvg`` in a temporary copy of the entry skill and ``recipes/`` where the
-    ``promoted`` recipes are ``hw_validated`` (status and run, as a promotion edits them), the card's other recipes
-    ``sim_validated``, and the card says ``card_status``."""
+    ``promoted`` recipes are ``hw_validated`` (the status a promotion sets), the card's other recipes
+    ``sim_validated`` and the card says ``card_status``."""
     root = tmp_path / "root"
     shutil.copytree(ROOT / ENTRY, root / ENTRY)
     shutil.copytree(ROOT / "recipes", root / "recipes")
@@ -73,8 +72,7 @@ def _lint_card(tmp_path: Path, promoted: tuple[str, ...], card_status: str) -> l
         status = "hw_validated" if recipe_id in promoted else "sim_validated"
         edited, count = STATUS_LINE.subn(f"status: {status}", path.read_text(encoding="utf-8"))
         assert count == 1, recipe_id
-        path.write_text(edited.replace("validation_runs: []", f"validation_runs: [{RUN}]") if status == "hw_validated"
-                        else edited, encoding="utf-8")
+        path.write_text(edited, encoding="utf-8")
     card = root / ENTRY / "cards" / f"{CARD}.md"
     edited, count = STATUS_LINE.subn(f"status: {card_status}", card.read_text(encoding="utf-8"))
     assert count == 1

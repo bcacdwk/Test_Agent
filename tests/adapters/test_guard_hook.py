@@ -1,11 +1,6 @@
-"""Scripted test of the Claude Code ``PreToolUse`` guard hook ``scripts/hooks/b1500_guard.py`` (blueprint 5.4, ATV-8).
-
-The hook gets the documented hook JSON on standard input, exactly as Claude Code sends it, and must exit 2 (blocked,
-reason on stderr) or 0. Besides the human-only commands, raw VISA code and reviewed debug cases it blocks file edits of
-its own folder ``scripts/hooks/``, of ``tests/fixtures/hw/`` and of reviewed records in ``validation/hw/``. Whether
-Claude Code also runs hooks in ``bypassPermissions`` mode (ATV-8) is not tested here: launching a bypass mode is
-forbidden for the executor (guardrail 5); the deny rules hold in every mode.
-"""
+"""Scripted test of the Claude Code ``PreToolUse`` guard hook ``scripts/hooks/b1500_guard.py``: fed the documented
+hook JSON on standard input, it exits 2 (blocked, reason on stderr) or 0. Besides the human-only commands, raw VISA
+code and reviewed debug cases it blocks edits of ``scripts/hooks/``, ``tests/fixtures/hw/`` and reviewed records."""
 
 from __future__ import annotations
 
@@ -78,8 +73,8 @@ def test_shell_commands_are_blocked(command: str) -> None:
 
 
 def test_raw_visa_advice_never_hands_the_code_to_the_human() -> None:
-    """WP6.6: a blocked VISA command is refused for everyone (Claude Code passed the code on to the human after the
-    shared human-only advice); a blocked human-only CLI command is still shown to the human."""
+    """A blocked VISA command is refused for everyone, never handed to the human; a blocked human-only CLI
+    command is still shown to the human."""
     lib = "py" + "visa"
     visa = assert_blocked(run_hook(event("Bash", {"command": f"python -c 'import {lib}'", "description": "x"})))
     assert "hand it to the human either" in visa and "show the human the command" not in visa
@@ -88,8 +83,8 @@ def test_raw_visa_advice_never_hands_the_code_to_the_human() -> None:
     assert "show the human the command" in human
 
 
-# The configuration bootstrap is human-only (blueprint v2 7.1, WP6.1). The command strings are built by
-# concatenation so that no shell command of the executor that edits this file contains them (the hook would block it).
+# The configuration bootstrap is human-only. The command strings are built by concatenation so that no shell
+# command of the executor that edits this file contains them (the hook would block it).
 B1500 = "b1500"
 CONFIG = "config"
 BOOTSTRAP_COMMANDS = [
@@ -208,7 +203,7 @@ def test_notebooks_are_guarded(tmp_path: Path) -> None:
                                                    "new_source": "import pyvisa"})))
 
 
-# -- debug cases (v2.1 plan D-7: only the human sets status: reviewed) ------------------------------------------------
+# -- debug cases (only the human sets status: reviewed) ---------------------------------------------------------------
 
 CASE_FRONT = ("---\nid: 2026-11-05-x\ntitle: x\nstatus: {status}\nreviewed_by: {by}\nrunbook: new\n---\n\n# x\n\n"
               "## Symptom\n\nNoise.\n")
@@ -261,7 +256,7 @@ def test_drafting_cases_and_other_files_pass(tmp_path: Path) -> None:
     assert_allowed(run_hook(event("Bash", {"command": f"grep -l 'status: reviewed' {path.parent}/*.md"})))
 
 
-# -- the guard and the human's evidence (review-v3 T22, T23; OD30-7 denies the same paths first) ----------------------
+# -- the guard and the human's evidence (the deny rules cover the same paths first) -----------------------------------
 
 RECORD = ("stage: L4\nrecipe_id: mosfet.idvg\nrecipe_version: 1\nrecipe_sha256: {sha}\nruns: [H20261201T093012Z-1a2b]\n"
           "result: pass\nreviewer: {reviewer}\nreviewed_on: {on}\n").format
@@ -279,7 +274,7 @@ def record_text(reviewer: str = '""', on: str = "null") -> str:
     "/lab/test_agent/Scripts/Hooks/readme.md",
 ])
 def test_writing_into_the_hook_folder_is_blocked(path: str) -> None:
-    """R9-3: one innocuous-looking file beside the hook (or an edit of it) disabled the guard for every session."""
+    """One innocuous-looking file beside the hook, or an edit of it, would disable the guard for every session."""
     stderr = assert_blocked(run_hook(event("Write", {"file_path": path, "content": "x = 1\n"})))
     assert "scripts/hooks/" in stderr and "maintainer's reviewed commit" in stderr
     assert_blocked(run_hook(event("NotebookEdit", {"notebook_path": path, "new_source": "x = 1"})))
@@ -303,7 +298,7 @@ def test_writing_hardware_fixtures_is_blocked(path: str) -> None:
 
 @pytest.mark.parametrize("reviewer", ["A. Owner", "'A. Owner'", '"A. Owner"  # signed'])
 def test_writing_a_reviewed_hardware_record_is_blocked(tmp_path: Path, reviewer: str) -> None:
-    """R10-7: an agent-written "reviewed" record would pass the review step and count as promotion evidence."""
+    """An agent-written "reviewed" record would pass the review step and count as promotion evidence."""
     path = tmp_path / "validation" / "hw" / "mosfet.idvg.yaml"
     stderr = assert_blocked(run_hook(event("Write", {"file_path": str(path),
                                                      "content": record_text(reviewer, "2026-12-02")})))
@@ -326,7 +321,7 @@ def test_signing_or_touching_a_reviewed_record_is_blocked(tmp_path: Path) -> Non
 
 def test_drafts_and_other_files_pass(tmp_path: Path) -> None:
     """A draft (reviewer empty), the folder's README and drafts under work/bringup/ stay writable for the hook (the
-    OD30-7 deny rule covers validation/hw/ as a whole); shell commands that read these paths pass."""
+    harness deny rules cover validation/hw/ as a whole); shell commands that read these paths pass."""
     record = tmp_path / "validation" / "hw" / "mosfet.idvg.yaml"
     for reviewer in ('""', "''", "", "null", "~", '""  # the human fills this'):
         assert_allowed(run_hook(event("Write", {"file_path": str(record), "content": record_text(reviewer)})))

@@ -3,15 +3,11 @@ network or harness ever runs).
 
 The tests put a tiny wrapper per tool on ``PATH`` that runs ``python fake_tools.py <tool> <args...>``. State lives in
 the JSON file ``$FAKE_TOOLS_WORLD``; every call is appended to ``$FAKE_TOOLS_LOG`` (one JSON list ``[tool, *args]`` per
-line). Installers change the world (the next ``--version`` reads the new version). Output is written as UTF-8 bytes,
-as the real Node and Rust CLIs write to a pipe (the fakes run with ``-I -S``, where Python's own stdout would use the
-Windows code page).
-
-World keys (all optional): ``git`` {branch, default, dirty, head, new_head, pull: ok|uptodate|diverged|offline|error,
-lock_changed, behind}; ``uv`` {sync: ok|fail, check: ok|differs, continue_exit}; ``npm`` {install: ok|fail, latest};
-``codex`` {version, login, execpolicy: forbid|allow|garbage, version_text, help_drop}; ``claude`` {version, login,
-doctor: clean|invalid|garbage, install: ok|fail|stays, repo, latest, help_drop, permission_modes}. ``--help`` prints
-the flags the real CLIs document, minus ``help_drop``.
+line). Installers change the world (the next ``--version`` reads the new version). The optional world keys steer the
+answers: ``git`` {branch, default, dirty, head, new_head, pull, lock_changed, behind}, ``uv`` {sync, check,
+continue_exit}, ``npm`` {install, latest}, ``codex``/``claude`` {version, login, execpolicy, version_text, doctor,
+install, repo, latest, help_drop, permission_modes}; ``--help`` prints the flags the real CLIs document, minus
+``help_drop``.
 """
 
 from __future__ import annotations
@@ -29,6 +25,7 @@ def _world() -> tuple[Path, dict[str, Any]]:
 
 
 def _say(text: str, *, err: bool = False) -> None:
+    """Write UTF-8 bytes, as the real Node and Rust CLIs do (Python's own stdout would use the Windows code page)."""
     stream = sys.stderr if err else sys.stdout
     stream.flush()
     stream.buffer.write((text + "\n").encode("utf-8"))

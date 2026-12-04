@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 import yaml
 
-from b1500_test_agent.devtools.skills.cards import run_corrections
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import BoundChannel, ChannelEnvelope, ParamFile, PlanRecord
 from b1500_test_agent.models.policy import Policy
@@ -21,6 +20,7 @@ from b1500_test_agent.models.spgu import SPGU_PROGRAMS_KEY, SpguChannel, SpguPul
 from b1500_test_agent.rules.engine import RuleContext
 from b1500_test_agent.service import B1500Service
 from tests.support.plans import IDVG, SEL1_SMU, context, cv, engine, pin_map, recipe, spgu, station, wgfmu
+from tests.support.visa_world import correct
 from tests.support.world import REPO_ROOT, World, make_world
 
 IDVG_4T = {"recipe_id": "mosfet.idvg", "pin_map": "mosfet-4t"}
@@ -94,7 +94,7 @@ def test_pads_the_profile_does_not_describe_block(world: World) -> None:
 def test_a_mos_capacitor_profile_without_its_low_side_pad_blocks(world: World) -> None:
     svc = service(world, "moscap_basic", **{"pinmaps/moscap-cmu-v.yaml": verified("moscap-cmu"),
                                              "duts/moscap-nobulk.yaml": with_terminals("moscap-generic", bulk=None)})
-    assert run_corrections(svc, "moscap-cmu-v")
+    correct(svc, "moscap-cmu-v")
     result = svc.validate_plan(recipe_id="moscap.cv", pin_map="moscap-cmu-v", dut_profile="moscap-nobulk")
     assert result.tier == "blocked" and [f.rule_id for f in result.findings if f.severity == "block"] == ["R-DUT-01"]
     assert [s for s, _, _ in dut_findings(result, "block")] == ["bulk"]
@@ -124,7 +124,7 @@ WIDE_GATE = {"max_abs_v": 3.0, "max_abs_i": 1e-2, "impedance": "high_z", "ac": {
 def _cv(world: World, dut: dict[str, Any], **params: Any) -> PlanValidation:
     svc = service(world, "moscap_basic", **{"pinmaps/moscap-cmu-v.yaml": verified("moscap-cmu"),
                                              "duts/moscap-wide.yaml": dut})
-    assert run_corrections(svc, "moscap-cmu-v")
+    correct(svc, "moscap-cmu-v")
     return svc.validate_plan(recipe_id="moscap.cv", pin_map="moscap-cmu-v", dut_profile="moscap-wide",
                              params=params or None)
 

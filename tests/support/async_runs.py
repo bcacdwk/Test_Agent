@@ -239,6 +239,21 @@ def spawn_child(target: Callable[..., None], state_dir: Path, *args: Any, code: 
     assert ready.is_set() and child.exitcode == code
 
 
+def spawn_and_wait(world: World, target: Callable[..., None], *args: Any, timeout_s: float = 180.0) -> str:
+    """Run ``target(pickled world, report, *args)`` in a ``spawn`` child (as on Windows) over a copy of ``world``
+    without its open executors and services; the child must write to ``report`` and die with ``os._exit(CRASH_EXIT)``,
+    i.e. without any cleanup. Returns what it wrote."""
+    pickled, report = world.root / "child-world.pkl", world.root / "child-run.txt"
+    pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
+    report.unlink(missing_ok=True)
+    child = SPAWN.Process(target=target, args=(str(pickled), str(report), *args))
+    child.start()
+    child.join(timeout_s)
+    found = report.read_text(encoding="utf-8") if report.is_file() else None
+    assert child.exitcode == CRASH_EXIT and found is not None, (child.exitcode, found)
+    return found
+
+
 def sim_auto_calibration(state_dir: Path, scenario: str) -> bool:
     """The auto-calibration switch of the persisted simulator state of ``scenario``."""
     state = load_state_file(sim_state_file(state_dir, scenario))
@@ -246,7 +261,7 @@ def sim_auto_calibration(state_dir: Path, scenario: str) -> bool:
     return state.auto_calibration
 
 
-def _crash_child(pickled: str, request: dict[str, Any], checkpoints: int, report: str) -> None:
+def _crash_child(pickled: str, report: str, request: dict[str, Any], checkpoints: int) -> None:
     """Child target (spawn): start ``request`` asynchronously through an MCP-adapter service of the pickled world, wait
     until the run has passed ``checkpoints`` checkpoints (outputs on, simulator state saved), write its run id to
     ``report`` and die without any cleanup."""
@@ -273,15 +288,9 @@ def crash_inside_an_async_run(world: World, request: dict[str, Any] | None = Non
     ``world`` (a ``timed_world`` with a scaled timing) that dies with ``os._exit`` once the run passed ``checkpoints``
     checkpoints; returns the run id. Left behind, as after a hard kill: the run's in-flight marker, the outputs on in
     the persisted simulator state, no manifest."""
-    pickled, report = world.root / "crash-world.pkl", world.root / "crash-run.txt"
-    pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
-    report.unlink(missing_ok=True)
-    child = SPAWN.Process(target=_crash_child, args=(str(pickled), request or IDVD_LONG, checkpoints, str(report)))
-    child.start()
-    child.join(180)
-    found = report.read_text(encoding="utf-8") if report.is_file() else None
-    assert child.exitcode == CRASH_EXIT and found is not None and found.startswith("S"), (child.exitcode, found)
-    return found
+    run_id = spawn_and_wait(world, _crash_child, request or IDVD_LONG, checkpoints)
+    assert run_id.startswith("S"), run_id
+    return run_id
 
 
 # -- aborting a run at a checkpoint ----------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ confirmation).
 | What | Where |
 |---|---|
 | Schema | `Recipe` in `src/b1500_test_agent/models/recipe.py`; loaded and checked against the kinds by `RecipeRegistry` (`src/b1500_test_agent/catalog/registry.py`) |
-| List them | `uv run b1500 recipes` (families), `uv run b1500 recipes --family smu`; per module: [docs/coverage.md](../docs/coverage.md) |
+| List them | `uv run b1500 recipes` (families), `uv run b1500 recipes --family smu` |
 | Check them | `uv run b1500 dev recipe-check` (schema, kind, card, analysis methods, `$param` references, waveform files, hardware promotion); part of `uv run b1500 dev gate` |
 | Their cards | `.agents/skills/b1500-test/cards/<family>/` (each recipe names its card; the card lists its recipes) |
 | Their analysis methods | the recipe lists in `src/b1500_test_agent/analysis/registry.py` |

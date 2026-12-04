@@ -1,10 +1,10 @@
 # Driver map: legacy v0.2 taxonomy → new B1500Driver and WgfmuDriver
 
-Frozen history (blueprint v2 §0 row 1, §9). The v0.2 fake MCP server exposed 379 tools (282 atoms, 97 flows; git
-tag `archive/v0.2-fake-mcp`). The re-architecture (`docs/design/blueprint.md`) replaces them with a 10-tool server
-over one `B1500Driver` (§2.3) and one `WgfmuDriver`. This folder records what each legacy atom did, which FLEX
-commands it named, where that capability then lived, and, for every atom, flow and manual command, whether v2 maps it
-or leaves it out of scope with a written reason. Since WP11.2 no entry is open: every family is closed.
+Frozen history. The v0.2 fake MCP server exposed 379 tools (282 atoms, 97 flows; git tag `archive/v0.2-fake-mcp`).
+The re-architecture replaces them with a 10-tool server over one `B1500Driver` and one `WgfmuDriver`. This folder
+records what each legacy atom did, which FLEX commands it named, where that capability then lived, and, for every
+atom, flow and manual command, whether v2 maps it or leaves it out of scope with a written reason. No entry is open:
+every family is closed.
 
 **Frozen in v3 (2026-12-03)**, last regenerated when the mainframe settings commands `TM`, `HSS`, `WAT` and `PAD`
 were mapped; driver method and builder names may have changed since. Nothing regenerates the map any more and

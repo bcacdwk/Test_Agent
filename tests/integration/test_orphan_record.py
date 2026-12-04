@@ -4,8 +4,6 @@ rewrote the stored plan's tier and summary. The killed run is a ``spawn`` child 
 
 from __future__ import annotations
 
-import dataclasses
-import multiprocessing
 import os
 import pickle
 import threading
@@ -20,19 +18,19 @@ from b1500_test_agent.catalog.planner import PlanStore
 from b1500_test_agent.models.run import RunStart
 from b1500_test_agent.service.common import ENV_SESSION_TAG
 from tests.support.async_runs import (
+    CRASH_EXIT,
     hold_at,
     idvd_long,
     in_thread,
     manifest_of,
     progress_of,
     run_dir,
+    spawn_and_wait,
     timed_world,
     wait_for,
 )
 from tests.support.world import IDVG, World
 
-SPAWN = multiprocessing.get_context("spawn")
-KILLED = 9
 CONFIRMED = idvd_long(vg_stop=3.5)
 """An asynchronous ``mosfet.idvd`` whose gate exceeds the DUT profile: ``needs_confirmation`` (``dut_envelope``)."""
 
@@ -40,7 +38,7 @@ CONFIRMED = idvd_long(vg_stop=3.5)
 def _confirm_then_die(pickled: str, report: str) -> None:
     """Child (spawn): the human's consent to ``CONFIRMED`` through the MCP tools of a tagged harness session, a run
     with a DUT instance, then death mid-run (two checkpoints done, outputs on)."""
-    os.environ[ENV_SESSION_TAG] = "s-r6"
+    os.environ[ENV_SESSION_TAG] = "s-killed"
     world = pickle.loads(Path(pickled).read_bytes())
     service = world.service(adapter="mcp")
     plan = service.validate_plan(**CONFIRMED, label="wafer 7")
@@ -54,18 +52,12 @@ def _confirm_then_die(pickled: str, report: str) -> None:
 
     wait_for(passed, timeout_s=120)
     time.sleep(1.2)  # a checkpoint saved the simulator state with the outputs on
-    os._exit(KILLED)
+    os._exit(CRASH_EXIT)
 
 
 def test_a_killed_confirmed_run_keeps_the_consent_given_at_its_start(world: World) -> None:
     timed_world(world, timing="scaled(0.05)")
-    pickled, report = world.root / "r6-world.pkl", world.root / "r6-run.txt"
-    pickled.write_bytes(pickle.dumps(dataclasses.replace(world, executors=[], services=[])))
-    child = SPAWN.Process(target=_confirm_then_die, args=(str(pickled), str(report)))
-    child.start()
-    child.join(180)
-    assert child.exitcode == KILLED, child.exitcode
-    run_id, tier, approved, outcome = report.read_text(encoding="utf-8").split("\n")
+    run_id, tier, approved, outcome = spawn_and_wait(world, _confirm_then_die).split("\n")
     assert (tier, outcome) == ("needs_confirmation", "running") and "dut_envelope" in approved
 
     service = world.service(adapter="mcp")
@@ -83,7 +75,7 @@ def test_a_killed_confirmed_run_keeps_the_consent_given_at_its_start(world: Worl
     assert manifest.confirmed_summary == approved == manifest.plan.summary
     assert manifest.confirmed_via == "run_confirmed_plan"
     assert manifest.dut_instance == "W7-D3" and manifest.plan.request.label == "wafer 7"
-    assert manifest.client.adapter == "mcp" and manifest.client.session_tag == "s-r6"
+    assert manifest.client.adapter == "mcp" and manifest.client.session_tag == "s-killed"
     assert manifest.identity is not None and manifest.identity.model == "B1500A"
     assert manifest.inventory is not None and manifest.persistent_settings
     assert {f.key for f in manifest.config_files} >= {"settings", "station", "policy", "pinmaps/mosfet-4t"}

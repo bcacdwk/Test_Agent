@@ -12,7 +12,6 @@ from b1500_test_agent.catalog.kinds import default_kinds
 from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind, check_sequence
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.catalog.schema import CompileError
-from b1500_test_agent.devtools.skills.cards import recipe_routes
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import ChannelBinding
 from b1500_test_agent.models.routing import SELECTOR_SETTLE_S, Route
@@ -103,5 +102,6 @@ def test_a_route_only_recipe_has_no_roles() -> None:
 def test_checkpoints_and_card_routes() -> None:
     plan = KIND.compile(RECIPE, params(), BINDING, STATION)
     assert plan.estimate.checkpoints == 14
-    assert recipe_routes(RECIPE) == set()  # no role: no route from a resource
-    assert recipe_routes(RECIPE, KIND) == {"selector_16440a:smu", "selector_16440a:pgu", "selector_16440a:pgu_open"}
+    assert RECIPE.roles == {}  # no role, so the card lint derives no route from a role's resource
+    assert set(KIND.switch_routes(RECIPE)) == {"selector_16440a:smu", "selector_16440a:pgu",
+                                               "selector_16440a:pgu_open"}

@@ -61,7 +61,7 @@ def test_committed_tree_is_clean() -> None:
 
 def test_every_committed_recipe_runs_on_both_backends() -> None:
     """Every recipe's kind has a code path on the simulator and on hardware; the rest of a recipe's standing is
-    checked where it is decided (promotion rule, model-truth coverage, skill lint, ``b1500 dev coverage``)."""
+    checked where it is decided (promotion rule, model-truth coverage, skill lint)."""
     registry = RecipeRegistry.load(RECIPES, repo_root=REPO_ROOT)
     assert [r for r in registry.ids() if not (registry.runnable(r, "sim") and registry.runnable(r, "visa"))] == []
     assert all(kind.implemented_on == {"sim", "visa"} for kind in default_kinds().values())

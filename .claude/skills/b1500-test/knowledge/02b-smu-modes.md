@@ -90,9 +90,8 @@ budget).
 
 ## SMU output conditioning
 
-`RM`, `AV`, `AZ`, `FL` and `SSR` are driver operations (`set_filter`, `set_series_resistor`, `set_adc_zero`,
-`set_averaging`, `set_range_mode`; `WNCC` = `clear_sweep_sources`), simulated and in the coverage ledger; no recipe
-sends them, so every run keeps the initial settings below (a kind that uses one restores it in its cleanup).
+No recipe changes `RM`, `AV`, `AZ`, `FL`, `SSR` or `WNCC`: every run keeps the initial settings below
+(`apply_settings` writes `AZ 0`, `RM ch,1`, `FL 0` and, on channels with a series resistor, `SSR ch,0` at its start).
 
 - `FL mode[,ch...]` (PG p436 (4-118) "FL"): SMU output filter, initial **disconnected** (0) on the B1500; connected it
   removes spikes and overshoot but slows the source. Never sent to "all channels" by the driver.
@@ -105,9 +104,9 @@ sends them, so every run keeps the initial settings below (a kind that uses one 
   set the same ADC with `AIT` presets instead.
 - `RM ch,mode[,rate]` (PG p502 (4-184) "RM"): auto-range operation of a current measurement: 1 (initial), 2 (range up
   after a reading above range x rate/100), 3 (also down below range x rate/1000); rate 11-100, default 50.
-- Out of scope with a reason in the ledger: high-speed spot (`TI`/`TV`), timer-start sources (`TDV`/`TDI`),
-  signal monitor (`DSMPL*`), parallel measurement (`PAD`), the HRSMU PLC operation type (`AITM`), the wait-time
-  factor (`WAT`), HV/HC units and expanders (the developers' coverage ledger records each reason).
+- Out of scope: high-speed spot (`TI`/`TV`), timer-start sources (`TDV`/`TDI`), signal monitor (`DSMPL*`), parallel
+  measurement (`PAD`), the HRSMU PLC operation type (`AITM`), the wait-time factor (`WAT`), HV/HC units and
+  expanders.
 
 ## Long SMU runs
 

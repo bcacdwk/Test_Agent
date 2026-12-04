@@ -29,9 +29,9 @@ the pad depends on the declared load, and what bounds every output. Routing thro
 - Short-circuit current behind the terminal's series resistance: `V_open / (50 + min_series_ohm)`; 4 V open gives
   0.08 A into a short. A DUT terminal declared `impedance: high_z` makes this an accepted residual the plan summary
   shows (`Isc<=0.08 A residual`); otherwise it must stay within the hard current limit (R-SPGU-01).
-- `CORRSER?` measures the load during one pulse (PG p386 (4-68) "CORRSER?"); the kernel uses only mode 0 (no
-  automatic `SER` change) and no recipe runs it yet: it needs a load of 40 Ohm to at most 5 kOhm (PG p142 (2-54)), so
-  bring-up L7 checks pulses into a known 1 MOhm load on a scope instead.
+- `CORRSER?` measures the load during one pulse (PG p386 (4-68) "CORRSER?"); the kernel never sends it (manual fact
+  only): it needs a load of 40 Ohm to at most 5 kOhm (PG p142 (2-54)), so bring-up L7 checks pulses into a known
+  1 MOhm load on a scope instead.
 
 ## PG pulse trains
 

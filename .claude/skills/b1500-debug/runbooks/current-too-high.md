@@ -23,7 +23,7 @@ sources: [general practice (not checked against a source), CC p44 (2-2) "leakage
    leakage: CC p44 (2-2), UG p119 (3-41)).
 3. Wrong pin map or swapped terminals; wrong die (the `dut_instance` label does not match what is landed).
 4. Device already broken down, shorted or defective (general practice); simulator scenario `gd_short` models a
-   gate-drain short (SIMULATED).
+   gate-drain short.
 
 ## First safe checks
 

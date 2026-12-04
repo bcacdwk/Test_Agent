@@ -25,9 +25,9 @@ sources: [User Guide (PDF 55, 92), PG p442 (4-124) "INTLKVTH", Programming Guide
    simulator scenarios model this open interlock (`SIMULATED open (scenario)`), so that label is expected there.
 2. `interlock_open` is status-byte bit 3, on hardware and on the simulator: it is set only when a voltage output
    or voltage compliance above the interlock-open limit was requested while the interlock was open, and clears on
-   a serial poll, `*RST` or device clear (Programming Guide PDF 76; confirmed at hardware bring-up). A clear
-   bit is not "closed": the station never uses the interlock (label "not used at this station"). The tool never
-   plans above 42 V, so treat a set bit (`OPEN`) like error 202.
+   a serial poll, `*RST` or device clear (Programming Guide PDF 76; ATV-10, to be confirmed at bring-up L0). A
+   clear bit is not "closed": the station never uses the interlock (label "not used at this station"). The tool
+   never plans above 42 V, so treat a set bit (`OPEN`) like error 202.
 3. Errors 202 or 203: something asked for a high-voltage output or voltage compliance. Plans here cannot, so this
    is a bug or a tampered setup.
 4. Error 310: the interlock opened while an output was in a high-voltage state and the instrument initialized

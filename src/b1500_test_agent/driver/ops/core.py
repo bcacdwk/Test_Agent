@@ -1,16 +1,10 @@
-"""Core driver operations: plumbing, queries, state, data format, ``CN`` and ``XE`` (blueprint 2.5).
+"""Core driver operations: plumbing, queries, state, data format, ``CN`` and ``XE`` + read.
 
-``DriverBase`` owns the transport, the optional ``OutputGuard`` and the write/query discipline every family mixin
-uses: one command per write (never ``;``-joined), and between ``XE`` and the end of its read nothing but ``AB`` is
-sent (PG ``AB`` remarks, PDF 352). ``CoreOps`` holds the family-independent methods, grouped as A (queries), B (state)
-and C (measurement). Every command text comes from ``driver/flex/``. ``zero``/``disconnect`` send ``AB`` first while
-a measurement is pending so cleanup never stalls; the cleanup order itself (``AB`` -> ``DZ`` -> ``CL`` -> ``ERRX?``
-drain -> verify) belongs to ``session/cleanup.py``. ``reset`` (``*RST``) is called only by kind ``system`` (lint
-``tests/unit/test_lint_rst.py``).
-
-The transport is only typed here; ``transport/`` is imported for type checking only, so the driver has no runtime
-dependency on it. Query responses go through ``Transport.query``; measurement data is read with ``Transport.read``
-after ``XE`` (query and measurement buffers stay separate).
+``DriverBase`` owns the transport, the optional ``OutputGuard`` and the write discipline of every family mixin: one
+command per write (never ``;``-joined), and between ``XE`` and the end of its read nothing but ``AB`` (PG PDF 352).
+Query answers come from ``Transport.query``, measurement data from ``Transport.read`` after ``XE``. ``zero`` and
+``disconnect`` send ``AB`` first while a measurement is pending, so cleanup never stalls; the cleanup order belongs to
+``session/cleanup.py``. ``transport/`` is imported for type checking only.
 """
 
 from __future__ import annotations
@@ -45,12 +39,10 @@ if TYPE_CHECKING:
 class RawBlock:
     """One measurement read after ``XE``: the exact text received, the parsed elements and timing.
 
-    ``points`` holds every element in order (measurement data, then ``Source_data`` when ``FMT`` mode requests it;
-    ``Time`` elements first when ``TSC`` is on). ``complete`` is false when fewer or more elements arrived than
-    ``expected_points`` (for example after ``AB``, which returns only the data measured before the abort).
-    ``xe_at`` is the wall-clock time of the trigger (records; it steps when the host clock is set) and
-    ``xe_monotonic`` the host's monotonic clock then (``time.monotonic()``: never steps; only differences between
-    blocks of one process mean anything; ``None`` for a block built elsewhere).
+    ``points`` holds every element in order (``Time`` first when ``TSC`` is on, ``Source_data`` when ``FMT`` mode
+    asks for it); ``complete`` is false after ``AB`` or any count mismatch. ``xe_at`` is the wall-clock trigger time
+    (records), ``xe_monotonic`` the host's ``time.monotonic()`` then (only differences within one process mean
+    anything; ``None`` for a block built elsewhere).
     """
 
     raw: str
@@ -87,8 +79,8 @@ class DriverBase:
         self._measurement_pending = False
         self._format: tuple[int, int] = (1, 0)  # instrument default without FMT: FMT 1,0 (PG PDF 436)
         self.last_inventory: ModuleInventory | None = None
-        """The ``UNT?`` answer this driver read last (``modules``), ``None`` before; the transaction cleanup uses it
-        to know whether an SPGU is installed without asking again (blueprint v2 2.6 step 2)."""
+        """The ``UNT?`` answer read last (``modules``), ``None`` before; cleanup uses it to know whether an SPGU is
+        installed without asking again."""
 
     # -- internal ---------------------------------------------------------------------------------------------
 
@@ -99,7 +91,7 @@ class DriverBase:
 
     @property
     def data_format(self) -> tuple[int, int]:
-        """The ``FMT`` format and mode last sent (``(1, 0)`` until ``set_format`` or after ``reset``)."""
+        """The ``FMT`` format and mode last sent (``(1, 0)`` until ``set_format``)."""
         return self._format
 
     def _require_idle(self, what: str) -> None:
@@ -117,8 +109,7 @@ class DriverBase:
         return self.transport.query(cmd, timeout_s=timeout_s).strip()
 
     def _write_block(self, header: str, block: bytes) -> None:
-        """Send a command header followed by its binary data block (``ALW``/``ALS``); the link must support it
-        (``transport.base.BlockWriter``)."""
+        """Send a command header and its binary data block (``ALW``/``ALS``) over a ``BlockWriter`` link."""
         self._require_idle(f"write {header!r}")
         if ";" in header:  # defensive: builders never join commands
             raise DriverStateError(f"refusing a combined command string: {header!r}")
@@ -128,8 +119,8 @@ class DriverBase:
         writer(header, block)
 
     def host_wait(self, seconds: float) -> None:
-        """Let ``seconds`` pass on the host side without bus traffic (between status polls): the link's ``wait`` when
-        it has one (the simulator advances its virtual clock; the VISA link sleeps), else a real sleep."""
+        """Let ``seconds`` pass without bus traffic: the link's ``wait`` when it has one (the simulator's virtual
+        clock), else a sleep."""
         if not (isinstance(seconds, int | float) and math.isfinite(seconds) and seconds >= 0):
             raise ValueError(f"host_wait needs a non-negative number of seconds, got {seconds!r}")
         waiter = getattr(self.transport, "wait", None)
@@ -144,8 +135,8 @@ class DriverBase:
         return self.guard
 
     def _outputs_initialized(self, chs: Sequence[int]) -> None:
-        """Called after ``CL`` of ``chs`` (every channel when empty), ``*RST`` (``chs`` empty) and a device clear
-        (``chs`` empty): a family mixin that remembers what it programmed forgets those channels (``CmuOps``)."""
+        """Hook after ``CL`` of ``chs`` (all when empty) or a device clear: a mixin that remembers what it
+        programmed forgets those channels (``CmuOps``)."""
 
 
 class CoreOps(DriverBase):
@@ -192,7 +183,7 @@ class CoreOps(DriverBase):
         return parse_status_byte(self._query(flex.STB_Q))
 
     def output_state(self) -> dict[int, ChannelOutput]:
-        """``LOP?`` -> ``{slot: ChannelOutput}`` (PG PDF 446-447; ATV-1, see ``driver/discovery.py``)."""
+        """``LOP?`` -> ``{slot: ChannelOutput}`` (PG PDF 446-447)."""
         return parse_lop(self._query(flex.LOP_Q))
 
     def auto_calibration(self) -> bool:
@@ -204,13 +195,11 @@ class CoreOps(DriverBase):
         return parse_auto_calibration(self._query(flex.lrn_q(flex.LRN_SETTINGS)))
 
     def learn(self, kind: int) -> str:
-        """``*LRN? type``: the answer as received (PG PDF 447-453, printed 4-129 to 4-135). A query; the caller parses
-        what it needs (``auto_calibration`` reads type 31)."""
+        """``*LRN? type``: the answer as received, for the caller to parse (PG PDF 447-453)."""
         return self._query(flex.lrn_q(kind))
 
     def set_auto_calibration(self, on: bool) -> None:
-        """``CM 1|0``: auto-calibration ON/OFF (PG PDF 379). Not a source command (no guard); asynchronous runs turn
-        it off for their duration and restore it afterwards (blueprint v2 2.6, R-CAL-02)."""
+        """``CM 1|0``: auto-calibration ON/OFF (PG PDF 379); not a source command, so no guard (R-CAL-02)."""
         self._write(flex.cm(1 if on else 0))
 
     # -- B: state ---------------------------------------------------------------------------------------------
@@ -221,10 +210,8 @@ class CoreOps(DriverBase):
         self._measurement_pending = False
 
     def read_partial(self, *, timeout_s: float) -> str:
-        """Read what an ``AB`` left in the output buffer: after ``AB`` during a measurement the B1500 "returns only the
-        measurement data obtained before abort" (PG PDF 352), and the buffer holds measurement data and query answers
-        alike (``BC``, PDF 364), so the cleanup reads it before its first query. Raises what the link raises (a
-        timeout when nothing came)."""
+        """Read what ``AB`` left in the output buffer (the data measured before the abort, PG PDF 352) before the
+        cleanup's first query; raises what the link raises."""
         return self.transport.read(timeout_s=timeout_s)
 
     def device_clear(self) -> None:
@@ -235,8 +222,7 @@ class CoreOps(DriverBase):
         self._outputs_initialized(())
 
     def zero(self, chs: Sequence[int] = ()) -> None:
-        """``DZ``: set the channels (all when empty) to 0 V (PG PDF 397). Never gated; aborts a pending measurement
-        first."""
+        """``DZ``: set the channels (all when empty) to 0 V (PG PDF 397); never gated, aborts a pending measurement."""
         cmd = flex.dz(chs)
         if self._measurement_pending:
             self.abort()
@@ -251,8 +237,8 @@ class CoreOps(DriverBase):
         self._outputs_initialized(chs)
 
     def self_test(self, *, timeout_s: float | None = None) -> int:
-        """``*TST?``: self-test and self-calibration of all modules (PG PDF 540-541); 0 = passed, else failure bits
-        (``driver.errors.failed_units``). Modules end in the ``CL`` state."""
+        """``*TST?``: self-test of all modules (PG PDF 540-541); 0 = passed, else failure bits
+        (``driver.errors.failed_units``)."""
         return parse_self_test_result(self._query(flex.TST_Q, timeout_s=timeout_s))
 
     def self_calibrate(self, *, timeout_s: float | None = None) -> int:

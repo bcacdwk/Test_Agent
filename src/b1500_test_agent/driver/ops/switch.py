@@ -1,45 +1,12 @@
-"""Switch operations: 16440A SMU/PGU selector state over the digital I/O port, the ASU of an SMU and the SCUU paths
-(blueprint v2 2.5, 2.6).
+"""Switch operations: 16440A selector routes, ASU and SCUU paths, their read-back and the cleanup's rest step.
 
-``SwitchOps`` is a mixin of ``B1500Driver``. WP6.1 adds the queries the bring-up probe and the cleanup verification
-read (``ERMOD?``, ``ERSSP?``); WP7.1 the ASU: the guarded path change ``set_asu_path`` (``SAP``, checked by
-``OutputGuard.check_route``: a path change connects or disconnects the SMU output at the DUT), the 1 pA auto-range
-switch ``set_asu_1pa_auto`` (``SAR``) and the indicator ``set_asu_indicator`` (``SAL``), which change no output, and
-the read-backs ``asu_paths``/``asu_1pa_auto`` (``*LRN? 62``/``63``); WP8.1 the SCUU as a switch kind: the guarded
-``scuu_route`` (``SSP``, every route checked by ``OutputGuard.check_route``), the path read back through ``*LRN? 81``
-(the manual has no ``SSP?``) and the indicator ``SSL``. Queries need no guard.
-
-WP9.2 adds the selector routes and the switch-wide operations the transaction uses:
-
-- ``set_selector_control`` (``ERMOD 1``, the 16440A control mode ``ERSSP`` needs; a mode setting, no output change)
-  and the guarded ``route_selector`` (``ERSSP port,status``);
-- ``apply_routes(routes, switches)``: one phase of routes over any declared switches (selector, SCUU, ASU): every
-  route (an SCUU's implied opens included) passes ``OutputGuard.check_route`` before the first byte is written, then
-  ``ERMOD 1`` once, one ``ERSSP`` per selector output, one ``SSP`` per SCUU, one ``SAP`` per ASU output. RSU routes
-  belong to the WGFMU library (``WgfmuDriver``) and are refused here;
-- ``switch_states(switches)``: the read-back of every declared output (``ERSSP?`` while the control mode is on,
-  ``*LRN? 81``, ``*LRN? 62``); outputs that cannot be read (control mode off, unit not answering, RSU) are left out;
-- ``rest_switch(switch)``: return one declared switch to its ``rest`` state with a guard that admits nothing but
-  rest states (cleanup step 5, any transaction, with or without a plan): a selector always gets ``ERMOD 1`` and
-  ``ERSSP port,rest`` on every declared port; an SCUU or ASU is read first and switched only when an output is
-  connected to a non-rest input (an SCUU whose outputs are both open, its power-on state, is left as it is: no
-  ``SSP`` path opens both, and making the rest path would switch its SMUs on, ``SwitchSpec.at_rest``); one that
-  does not answer its read-back is not installed (nothing to restore).
-
-SCUU facts (PG p520 (4-202), p37 (1-17)): one ``SSP chnum,path`` sets both outputs at once (``flex.SSP_PATHS``:
-1 Force1 only, 2 Force2 only, 3 both SMUs, 4 CMUH/CMUL), ``chnum`` being the MFCMU; output 1 (CMUH/Force1) is fed by
-the SMU in slot ``cmu_slot - 1``, output 2 (CMUL/Force2) by ``cmu_slot - 2`` (``models.station.scuu_side``). Making
-a connection switches that unit's output on; switching an output from SMU to MFCMU sets the SMU to 0 V, 100 V range,
-20 mA compliance, series resistor off; back to SMU: 0 V, 20 V range, 100 uA (ATV-27, the manual's text). Every
-``SSP`` is therefore an output change and goes through the guard. Use ``SSP`` instead of ``CN`` for the SCUU's modules
-(error 323, PG p583 (5-11)).
-
-Selector facts (PG p433-434 (4-115, 4-116), p154 (2-66)): ``ERSSP`` needs ``ERMOD 1``; port 0/1 = first selector
-output 1/2, 2/3 = second selector output 1/2; PGU open only on CH 1 (ports 0, 2); the SMU input carries Force only.
-Power-on and a device clear leave the control mode off and every output open (ATV-18: designed around, every route
-and every cleanup sends ``ERMOD 1`` first and verifies with ``ERSSP?``; TODO(verify)[L0.A2, L7.A2, L7.A12]). No
-tool sends
-``*RST`` (only kind ``system`` may, and does not), so its effect is moot (v2.1 plan §4.6).
+Every route (an SCUU's implied opens included) passes ``OutputGuard.check_route`` before the first byte of its phase is
+written; ``rest_switch`` uses a guard that admits nothing but rest states. RSU routes belong to the WGFMU library and
+are refused here. Every ``SSP`` switches a unit's output, so it is guarded; use ``SSP``, not ``CN``, for the SCUU's
+modules (error 323, PG p583 (5-11)). Power-on and a device clear leave the selector control mode off and every output
+open, so every route and cleanup sends ``ERMOD 1`` first and verifies with ``ERSSP?``
+(TODO(verify)[L0.A2, L7.A2, L7.A12]). An SCUU at its power-on state (both outputs open) is left as it is: no ``SSP``
+path opens both.
 """
 
 from __future__ import annotations
@@ -113,8 +80,8 @@ def scuu_plan(switch: SwitchSpec, routes: Sequence[Route]) -> tuple[int, int, li
 
 
 def rest_guard(switches: Sequence[SwitchSpec]) -> OutputGuard:
-    """A guard that admits no source and no route but the ``rest`` state of ``switches`` (cleanup step 5, which runs
-    in every transaction, also without a plan envelope)."""
+    """A guard that admits no source and no route but the ``rest`` state of ``switches`` (the cleanup, also without a
+    plan envelope)."""
     return OutputGuard(CompiledEnvelope(channels={}), switches=switches)
 
 
@@ -145,24 +112,22 @@ class SwitchOps(DriverBase):
     """Selector control and routes, the ASU operations and the guarded SCUU path of ``B1500Driver``."""
 
     def selector_control_mode(self) -> int:
-        """``ERMOD?`` -> the sum of the enabled digital I/O control modes (PG PDF 420-421); bit value
-        ``flex.ERMOD_SELECTOR`` (1) = 16440A selector control. 0 after power-on and ``*RST`` (ATV-18)."""
+        """``ERMOD?`` -> the sum of the enabled digital I/O control modes, ``flex.ERMOD_SELECTOR`` (1) = 16440A
+        (PG PDF 420-421); 0 after power-on and ``*RST``."""
         return parse_ermod(self._query(flex.ERMOD_Q))
 
     def selector_state(self, port: int) -> SwitchState:
-        """``ERSSP? port`` -> the state of one selector output (``open``, ``smu``, ``pgu``, ``pgu_open``; PG
-        PDF 434); ports 0/1 = first selector output 1/2, 2/3 = second selector output 1/2."""
+        """``ERSSP? port`` -> the state of one selector output (PG PDF 434)."""
         return parse_erssp(self._query(flex.erssp_q(port)))
 
     def set_selector_control(self) -> None:
-        """``ERMOD 1``: enable the 16440A selector control mode of the digital I/O port (PG PDF 419-420), which
-        ``ERSSP`` needs. Other enabled modes stay on (``ERMOD?`` answers the sum). A mode setting, no output change:
-        no guard."""
+        """``ERMOD 1``: enable the 16440A control mode ``ERSSP`` needs; other modes stay on (PG PDF 419-420). No output
+        change, no guard."""
         self._write(flex.ermod(flex.ERMOD_SELECTOR))
 
     def route_selector(self, route: Route, switch: SwitchSpec, *, guard: OutputGuard | None = None) -> None:
-        """Guarded ``ERSSP port,status`` for one declared selector output (PG PDF 433); the control mode must be on
-        (``set_selector_control``). ``guard`` replaces the driver's guard (the cleanup's rest-only guard).
+        """Guarded ``ERSSP port,status`` for one declared selector output (PG PDF 433), after ``set_selector_control``;
+        ``guard`` replaces the driver's guard (the cleanup's rest-only guard).
 
         Raises:
             ValueError: If ``route`` is not an output of ``switch``, a selector, or a selector state.
@@ -181,10 +146,9 @@ class SwitchOps(DriverBase):
     # -- routes over every switch kind --------------------------------------------------------------------------------
 
     def apply_routes(self, routes: Sequence[Route], switches: Mapping[str, SwitchSpec]) -> list[str]:
-        """Apply one phase of routes (module docstring): every route is checked by the guard before the first write,
-        then ``ERMOD 1`` (once, with selector routes), ``ERSSP`` per selector output, one ``SSP`` per SCUU (its other
-        declared outputs are opened, so a phase names every output it needs), ``SAP`` per ASU output. Returns the
-        targets switched (``SEL1.OUT1`` ...), in order. No settle wait (the caller waits).
+        """Apply one phase of routes, all checked before the first write: ``ERMOD 1`` once, ``ERSSP`` per selector
+        output, one ``SSP`` per SCUU (its unnamed outputs open), ``SAP`` per ASU output. Returns the targets switched
+        (``SEL1.OUT1`` ...) in order; the caller waits for settling.
 
         Raises:
             ValueError: If a route names an undeclared switch or output, an RSU (WGFMU library), or one output twice.
@@ -228,12 +192,10 @@ class SwitchOps(DriverBase):
 
     def switch_states(self, switches: Sequence[SwitchSpec], *, control_on: bool | None = None) \
             -> dict[str, SwitchState]:
-        """The state of every declared output that can be read (module docstring), keyed ``"<switch>.<output>"``:
-        selectors by ``ERSSP?`` (only while ``ERMOD?`` shows the 16440A control mode: the manual defines no answer
-        otherwise), SCUUs from ``*LRN? 81`` (both outputs ``open`` when it reports path 0; nothing when the SCUU does
-        not answer or its wiring is incomplete), ASUs from ``*LRN? 62`` (nothing for an SMU without an ASU). RSU
-        states come from the WGFMU library and are not read here. Queries only; ``control_on`` = the selector
-        control mode when the caller already knows it (``None``: ``ERMOD?`` is read).
+        """The state of every declared output that can be read, keyed ``"<switch>.<output>"``: selectors by ``ERSSP?``
+        (only while ``ERMOD?`` shows the 16440A mode), SCUUs by ``*LRN? 81``, ASUs by ``*LRN? 62``; silent units,
+        incomplete SCUU wiring and RSUs are left out. ``control_on``: the selector control mode if known (``None``:
+        ``ERMOD?`` is read).
 
         Raises:
             FlexParseError: If an answer does not match the manual's format.
@@ -268,10 +230,11 @@ class SwitchOps(DriverBase):
         return states
 
     def rest_switch(self, switch: SwitchSpec) -> str:
-        """Return ``switch`` to its ``rest`` state (cleanup step 5; module docstring) through a rest-only guard;
-        returns what was done (audit detail). RSUs are left to the WGFMU library cleanup (step 3). An SCUU or ASU that
-        does not answer its read-back is not installed: nothing to restore (an ASU also returns to its SMU side with
-        every ``CL``, PG p505 (4-187)).
+        """Return ``switch`` to its ``rest`` state through a rest-only guard (cleanup); returns the audit detail.
+
+        A selector always gets ``ERMOD 1`` and ``ERSSP port,rest`` on every port; an SCUU or ASU is read first and
+        switched only when away from rest, and one that does not answer is not installed (an ASU also returns to its SMU
+        side with every ``CL``, PG p505 (4-187)). RSUs are the WGFMU library cleanup's.
 
         Raises:
             DriverError: If an SCUU's wiring is incomplete (``scuu_geometry``).
@@ -329,10 +292,8 @@ class SwitchOps(DriverBase):
         return parse_asu_1pa(self._query(flex.lrn_q(flex.LRN_ASU_1PA)))
 
     def set_asu_path(self, route: Route, ch: int, *, guard: OutputGuard | None = None) -> None:
-        """Guarded ``SAP ch,path`` (PG PDF 505-506): ``route`` is the ASU output in state ``smu`` (path 0) or ``cmu``
-        (path 1, the AUX input), ``ch`` the SMU channel the ASU belongs to (``SwitchPort.index``). The guard admits
-        a route of the plan or the switch's ``rest`` state (``OutputGuard.check_route``); ``guard`` replaces the
-        driver's guard (the cleanup's rest-only guard).
+        """Guarded ``SAP ch,path`` (PG PDF 505-506): ``route`` is the ASU output in state ``smu`` or ``cmu`` (AUX
+        input), ``ch`` its SMU channel; ``guard`` replaces the driver's guard (the cleanup's rest-only guard).
 
         Raises:
             ValueError: If the route's state is not an ASU path.
@@ -346,10 +307,9 @@ class SwitchOps(DriverBase):
     # -- SCUU -------------------------------------------------------------------------------------------------------
 
     def scuu_route(self, switch: SwitchSpec, routes: Sequence[Route], *, guard: OutputGuard | None = None) -> int:
-        """Guarded ``SSP cmu,path`` (PG PDF 519-521): ``routes`` give the state of the SCUU's declared outputs (an
-        output not named is opened). Every route, the implied opens included, passes ``OutputGuard.check_route`` (a
-        route of the plan or the switch's rest state) before the command is written; ``guard`` replaces the driver's
-        guard (the cleanup's rest-only guard). Returns the path sent.
+        """Guarded ``SSP cmu,path`` (PG PDF 519-521): ``routes`` set the SCUU's declared outputs, unnamed ones open.
+        Every route, the implied opens included, passes the guard first; ``guard`` replaces the driver's guard. Returns
+        the path sent.
 
         Raises:
             ValueError: If a route names another switch or an undeclared output, an output twice, or a state pair no
@@ -365,6 +325,6 @@ class SwitchOps(DriverBase):
         return path
 
     def scuu_path(self, cmu: int) -> int | None:
-        """``*LRN? 81`` -> the SSP path (1-4) of the SCUU on MFCMU ``cmu``, ``None`` when its outputs are open (the
-        power-on state) or no SCUU answers (PG PDF 452). A query."""
+        """``*LRN? 81`` -> the ``SSP`` path (1-4) of the SCUU on MFCMU ``cmu``, ``None`` when both outputs are open or
+        no SCUU answers (PG PDF 452)."""
         return parse_scuu_path(self._query(flex.lrn_q(flex.LRN_SCUU_PATH)), cmu)

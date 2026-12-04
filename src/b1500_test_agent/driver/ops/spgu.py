@@ -1,32 +1,12 @@
-"""HV-SPGU operations (blueprint v2 2.5): guarded PG and ALWG setup, apply, start, stop, status polling and the
-terminal-voltage (load) measurement.
+"""HV-SPGU operations: guarded PG and ALWG setup, apply, start, stop and status polling.
 
-``SpguOps`` is a mixin of ``B1500Driver``; its method names carry the family (``pulse``/``spgu``) because every
-family mixin shares the facade's namespace. Every operation that can put a level on an SPGU output passes
-``OutputGuard.check_pulse`` for every channel it touches before anything is written, with the channel's guard view
-(``models.spgu``: ``program.guard_train(ch)``, whose level is the open-load level ``|V| (SER + 50) / SER``):
-
-- ``configure_pulse(program)`` (PG ``SpguPulseProgram``) and ``configure_alwg(program)`` (``AlwgProgram``), both
-  ``configure_spgu``: build every command first (builders refuse values outside the manual's syntax domain), check
-  every channel, then write ``SIM``, ``SPRM`` (count or duration, never free run), ``SPPER`` (PG), and per channel
-  ``SER``, ``SPM``/``SPT``/``SPV`` (PG) or the ``ALW`` pattern block (ALWG), ``ODSW``, ``STGP``; ALWG ends with the
-  ``ALS`` sequence block. Nothing is output yet.
-- ``apply_pulse_setup(chs)`` (``SPUPD``): only channels configured by this driver; they output their base level,
-  which the configure check covered.
-- ``start_pulses()`` (``SRP``): re-checks every applied channel, then starts them.
-- ``set_pulse_load(ch, ohm)`` (``SER``): checks the channel with the new load first (a smaller ``SER`` raises the
-  open-load level).
-- ``measure_pulse_load(ch, ...)`` (``CORRSER?`` mode 0): it outputs the applied channels' first pulse, so it
-  re-checks them like ``start_pulses``; it never lets the instrument set ``SER`` itself (mode 1), so every load
-  change passes the guard.
-- ``stop_pulses()`` (``SPP``) is never gated; ``pulse_output_active()`` (``SPST?``) and ``wait_pulses_stopped(...)``
-  (poll ``SPST?`` with host waits between polls and a caller check, e.g. ``tx.check_abort``, at least once a second)
-  only read. ATV-19 (``SPST?`` = 1 while running, 0 after the count/duration, PG PDF 142) is
-  TODO(verify)[L7.A4, L7.A13]; its fallback is the caller's: after ``wait_pulses_stopped`` raises
-  ``SpguStillActive``, send ``SPP`` and let the cleanup verify.
-
-``pulse_setup_commands``/``alwg_setup_commands``/``spgu_preview`` are pure (``spgu_preview`` is a kind's FLEX
-preview); ``ALW``/``ALS`` appear there as their command header (the block follows on the bus).
+Every write that can put a level on an SPGU output first passes ``OutputGuard.check_pulse`` for each channel it touches,
+with the channel's guard view (``program.guard_train(ch)``: the open-load level ``|V| (SER + 50) / SER``):
+``configure_spgu`` checks every channel before its first write, ``apply_pulse_setup`` takes only configured channels,
+``start_pulses`` re-checks every applied one. ``SPRM`` is a count or a duration, never free run; ``stop_pulses`` is
+never gated. TODO(verify)[L7.A4, L7.A13]: ``SPST?`` reads 1 while running and 0 after the count or duration
+(PG PDF 142); fallback: when ``wait_pulses_stopped`` raises ``SpguStillActive`` the caller sends ``SPP``, the cleanup
+verifies.
 """
 
 from __future__ import annotations
@@ -43,8 +23,7 @@ Write = str | tuple[str, bytes]
 """One SPGU setup write: a command, or a command header with its binary block."""
 
 DEFAULT_POLL_S = 0.1
-"""Host wait between two ``SPST?`` polls of ``wait_pulses_stopped`` (the lab code polls every 0.1 s, lwp
-``SPGU_pulse.m``)."""
+"""Host wait between two ``SPST?`` polls of ``wait_pulses_stopped`` (as the lab code ``SPGU_pulse.m``)."""
 
 
 def _spm_mode(channel: SpguChannel) -> int:
@@ -133,8 +112,8 @@ class SpguOps(DriverBase):
                               train.load_ohm)
 
     def configure_spgu(self, program: SpguProgram) -> None:
-        """Check every channel of ``program`` against the guard, then write its setup (module docstring); the
-        channels output nothing new until ``apply_pulse_setup``.
+        """Check every channel of ``program`` against the guard, then write its setup; nothing new is output until
+        ``apply_pulse_setup``.
 
         Raises:
             EnvelopeViolation: A channel is outside its pulse envelope (nothing written).
@@ -191,7 +170,7 @@ class SpguOps(DriverBase):
         self._write(flex.SPP)
 
     def pulse_output_active(self) -> bool:
-        """``SPST?`` -> ``True`` while an SPGU pulse or ALWG sequence output is active (PG PDF 513-514; ATV-19)."""
+        """``SPST?`` -> ``True`` while an SPGU pulse or ALWG sequence output is active (PG PDF 513-514)."""
         return parse_spst(self._query(flex.SPST_Q))
 
     def wait_pulses_stopped(self, *, timeout_s: float, poll_s: float = DEFAULT_POLL_S,

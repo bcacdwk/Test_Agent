@@ -1,22 +1,11 @@
-"""SMU search operations (``MM 14`` linear search, ``MM 15`` binary search, ``MM 9`` quasi-pulsed spot): the setup
-models and their guarded writes (blueprint v2 2.5, 2.7 kind ``smu_search``; WP7.5).
+"""SMU search operations (``MM 14`` linear, ``MM 15`` binary search, ``MM 9`` quasi-pulsed spot): the setup models and
+their guarded writes.
 
-``SearchOps`` is a mixin of ``B1500Driver``. ``search_setup`` checks every source before the first byte is written:
-the search source with ``OutputGuard.check`` at its start and its stop value against its compliance (every value it
-can force lies between them), the synchronous source at ``polarity x start + offset`` and ``polarity x stop +
-offset``. ``quasi_pulse_setup`` checks the quasi-pulse source at start and stop the same way. Command texts come from
-``driver/flex/search.py`` and ``driver/flex/core.py``; ``XE`` and the data read are ``CoreOps.execute_and_read`` (the
-data: ``driver/search.py``).
-
-Setup order (PG examples Table 3-10 p217, 3-11 p220, 3-12 p223; the order of setting commands before ``XE`` is free
-except that the synchronous source follows its search source, which clears it):
-
-- MM 14: ``MM 14``, ``LSM``, ``LSVM 1``, ``LSTM``, ``LGI``/``LGV``, ``LSV``/``LSI``, ``LSSV``/``LSSI``;
-- MM 15: ``MM 15``, ``BSM``, ``BSVM 1``, ``BST``, ``BGI``/``BGV``, ``BSV``/``BSI``, ``BSSV``/``BSSI``;
-- MM 9: ``MM 9,ch``, ``BDT``, ``BDM``, ``BDV``.
-
-The monitor measures its compliance side: current (``LGI``/``BGI``) on a voltage-forcing channel, voltage
-(``LGV``/``BGV``) on a current-forcing one (error 279, PG p582); the kind knows which channel forces what.
+``search_setup`` checks the search source at its start and stop against its compliance (every value it forces lies
+between them) and the synchronous source at its two corresponding values; ``quasi_pulse_setup`` checks the ``BDV``
+source the same way; both before the first byte is written. Setup order: PG Tables 3-10 to 3-12 (p217-223); a
+synchronous source follows its search source, which clears it. The monitor measures its compliance side (error 279,
+PG p582); the kind knows which channel forces what. ``XE`` and the read: ``CoreOps.execute_and_read``.
 """
 
 from __future__ import annotations
@@ -112,13 +101,13 @@ class SearchMonitor(StrictModel):
 
 
 class SearchSetup(StrictModel):
-    """One linear (``mode`` 14) or binary (``mode`` 15) search (module docstring for the command order).
+    """One linear (``mode`` 14) or binary (``mode`` 15) search.
 
     Linear: ``step`` (from start towards stop, at most 1001 steps) and ``judge`` (``above``: the first step with a
-    reading ``>= target``; ``below``: ``<= target``; default from the target's sign, i.e. ``|reading| >= |target|``
-    for a target of either polarity). Binary: exactly one of ``limit`` (stop at ``target +/- limit``) and ``repeats``
-    (1-16 output changes); ``control`` normal (start, stop, then halving from stop) or cautious (start, start +/- D/2,
-    then halving; never forces the stop value first). ``hold``/``delay``: ``LSTM``/``BST``; ``auto_abort``/``post``:
+    reading ``>= target``; ``below``: ``<= target``; default from the target's sign, i.e. ``|reading| >= |target|`` for
+    a target of either polarity). Binary: exactly one of ``limit`` (stop at ``target +/- limit``) and ``repeats`` (1-16
+    output changes); ``control`` normal (start, stop, then halving from stop) or cautious (start, start +/- D/2, then
+    halving; never forces the stop value first). ``hold``/``delay``: ``LSTM``/``BST``; ``auto_abort``/``post``:
     ``LSM``/``BSM`` (an abort forces the start values); ``sense``: ``LSVM``/``BSVM`` 1 (``Data_sense`` returned).
     """
 
@@ -187,7 +176,7 @@ class SearchSetup(StrictModel):
         return lines
 
     def commands(self) -> list[str]:
-        """Every setup command in sending order (module docstring); ``XE`` is not part of the setup."""
+        """Every setup command in sending order; ``XE`` is not part of the setup."""
         mon = self.monitor
         if self.mode == flex.LINEAR_SEARCH_MODE:
             monitor = flex.lgi if mon.quantity == "I" else flex.lgv
@@ -239,7 +228,7 @@ class QuasiPulseSetup(StrictModel):
         return [self.start, self.stop]
 
     def commands(self) -> list[str]:
-        """``MM 9,ch``, ``BDT``, ``BDM``, ``BDV`` (module docstring)."""
+        """``MM 9,ch``, ``BDT``, ``BDM``, ``BDV``."""
         return [flex.mm(flex.QUASI_PULSED_SPOT_MODE, [self.measured_channel]), flex.bdt(self.hold, self.delay),
                 flex.bdm(self.interval, self.measure),
                 flex.bdv(self.channel, self.range, self.start, self.stop, self.icomp)]
@@ -250,8 +239,7 @@ class SearchOps(DriverBase):
 
     def search_setup(self, setup: SearchSetup) -> None:
         """Guarded linear/binary search setup (``SearchSetup.commands``): the search source at start and stop, the
-        synchronous source at its two corresponding values, before anything is written. ``XE`` is sent by
-        ``execute_and_read``."""
+        synchronous source at its two corresponding values, before anything is written."""
         src = setup.source
         guard = self._require_guard("search_setup", src.channel)
         for level in src.levels():

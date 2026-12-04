@@ -1,20 +1,11 @@
-"""SMU quasi-static C-V operations (``MM 13``): the setup model and its guarded writes, and the capacitance offset
-measurement (blueprint v2 2.5, 2.7 kind ``smu_qscv``; WP8.5).
+"""SMU quasi-static C-V operations (``MM 13``): the setup model, its guarded writes and the offset measurement.
 
-``QscvOps`` is a mixin of ``B1500Driver``. ``qscv_setup`` checks the sweep source with ``OutputGuard.check`` at its
-start and stop value against its compliance (every value it forces, ``V_N +/- cvoltage/2`` included, lies between
-them, because start and stop are never measured and ``cvoltage`` is at most the step) and the measurement channel
-against the plan's allowlist before the first byte is written. Command texts come from ``driver/flex/qscv.py`` and
-``driver/flex/core.py``; ``XE`` and the data read are ``CoreOps.execute_and_read`` (the data: ``driver/qscv.py``).
-
-Setup order (PG Table 3-17, p242-243 (3-62 to 3-63)): ``MM 13,ch``, ``QSC``, ``QSO 0`` (normal mode only: QSO needs
-``QSC 0``), ``QSL``, ``QSM``, ``QSR``, ``QST``, ``QSV``, then ``QSZ`` (``MM 13`` must precede it, error 243). The
-smart operation (``QSO 1``) lets a dedicated SMU force a current of the instrument's choosing; no kind enables it
-(the guard could bound only its voltage compliance), so the setup always switches it off.
-
-``measure_qscv_offset`` sends ``QSZ 2`` after the setup: the instrument measures the capacitance offset of the path
-with the measurement terminals open at the device end (the human lifts the probes first; the plan carries the
-``physical_setup`` confirmation) and returns one ``C`` datum; ``QSZ 1`` in a later setup subtracts it.
+``qscv_setup`` checks the sweep source at its start and stop against its compliance (every value it forces, ``V_N +/-
+cvoltage/2`` included, lies between them: start and stop are not measured and ``cvoltage`` is at most the step) and the
+measurement channel against the allowlist before the first byte is written. Setup order: PG Table 3-17, p242-243 (3-62).
+No kind enables the smart operation (``QSO 1`` lets an SMU force a current of the instrument's choosing; the guard could
+bound only its compliance), so the setup always sends ``QSO 0``. ``measure_qscv_offset`` sends ``QSZ 2`` with the
+terminals open at the device end (the plan's ``physical_setup`` confirmation).
 """
 
 from __future__ import annotations
@@ -112,12 +103,12 @@ class QscvSource(StrictModel):
 
 
 class QscvSetup(StrictModel):
-    """One quasi-static C-V measurement (module docstring for the command order).
+    """One quasi-static C-V measurement.
 
-    ``measure_channel``: the ``MM 13`` channel (``None``: the source measures). ``cinteg``/``linteg``: integration
-    times of the capacitance and leakage measurements (s); ``hold``, ``delay1``, ``delay2`` (``QST``). ``leakage_data``
-    / ``compensation``: ``QSL``. ``operation``: ``QSC`` normal or 4155C/4156C ``compatible``. ``range_code``: ``QSR``
-    -9 (10 pA) .. -14 (1 uA). ``auto_abort``/``post``: ``QSM``. ``offset``: ``off`` (``QSZ 0``), ``cancel`` (``QSZ 1``:
+    ``measure_channel``: the ``MM 13`` channel (``None``: the source measures). ``cinteg``/``linteg``: integration times
+    of the capacitance and leakage measurements (s); ``hold``, ``delay1``, ``delay2`` (``QST``). ``leakage_data`` /
+    ``compensation``: ``QSL``. ``operation``: ``QSC`` normal or 4155C/4156C ``compatible``. ``range_code``: ``QSR`` -9
+    (10 pA) .. -14 (1 uA). ``auto_abort``/``post``: ``QSM``. ``offset``: ``off`` (``QSZ 0``), ``cancel`` (``QSZ 1``:
     subtract the offset measured earlier) or ``measure`` (``QSZ 0``; the run sends ``QSZ 2`` instead of ``XE``).
     """
 
@@ -181,7 +172,7 @@ class QscvSetup(StrictModel):
         return self.step_time_s(True)
 
     def commands(self) -> list[str]:
-        """Every setup command in sending order (module docstring); ``XE``/``QSZ 2`` are not part of the setup."""
+        """Every setup command in sending order; ``XE``/``QSZ 2`` are not part of the setup."""
         src = self.source
         lines = [flex.mm(flex.QSCV_MODE, [self.measured_channel]), flex.qsc(self.operation)]
         if self.operation == "normal":
@@ -199,7 +190,7 @@ class QscvOps(DriverBase):
 
     def qscv_setup(self, setup: QscvSetup) -> None:
         """Guarded QSCV setup (``QscvSetup.commands``): the sweep source at start and stop against its compliance and
-        the measurement channel in the plan, before anything is written. ``XE`` is sent by ``execute_and_read``."""
+        the measurement channel in the plan, before anything is written."""
         src = setup.source
         guard = self._require_guard("qscv_setup", src.channel)
         for level in src.levels():

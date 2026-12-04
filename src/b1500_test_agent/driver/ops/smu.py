@@ -1,9 +1,8 @@
-"""SMU operations: A/D converter, ranging, guarded DC force (voltage and current), spot measurement and staircase
-sweep setup (blueprint 2.5).
+"""SMU operations: ADC, ranging, conditioning settings, guarded DC force, spot and staircase sweep setup.
 
-``SmuOps`` is a mixin of ``B1500Driver``. Source operations (``force_v``, ``force_i``, ``staircase``) refuse without
-an ``OutputGuard`` and check every channel and value against it before the first byte is written; command texts come
-from ``driver/flex/smu.py`` and ``driver/flex/core.py`` (``MM``). ``spot_setup`` (``MM 1``, ``CMM``) sets no level.
+``SmuOps`` is a mixin of ``B1500Driver``. Source operations (``force_v``, ``force_i``, ``staircase``) refuse without an
+``OutputGuard`` and check every channel and level against it before the first byte is written. ``spot_setup`` sets no
+level.
 """
 
 from __future__ import annotations
@@ -43,13 +42,10 @@ def _same_polarity(start: float, stop: float) -> bool:
 
 
 class SweepSource(StrictModel):
-    """A sweep source that follows the primary sweep step by step (PG PDF 97, 102): the synchronous ``WSV``/``WSI``
-    source of an MM 2 sweep (same output mode as the primary) or a ``WNX`` source of an MM 16 sweep (either mode).
+    """A source that follows the primary sweep's steps and mode (PG PDF 97, 102): the synchronous ``WSV``/``WSI``
+    source of an MM 2 sweep or a ``WNX`` source of an MM 16 sweep; ``start`` = ``stop`` is a constant source.
 
-    ``source`` is what the channel forces (``V`` or ``I``); it goes from ``start`` to ``stop`` in the primary's steps
-    and sweep mode (linear/log, single/double); ``start`` = ``stop`` is a constant source. ``comp`` is the compliance
-    (A for a voltage source, V for a current source; non-zero, polarity automatic), ``range`` the output ranging code
-    (Table 4-4 for V, Table 4-5 for I; 0 = auto).
+    ``comp`` is the compliance (A for ``V``, V for ``I``; non-zero), ``range`` the output ranging code (0 = auto).
     """
 
     channel: Channel
@@ -74,22 +70,14 @@ class SweepSource(StrictModel):
 
 
 class StaircaseSetup(StrictModel):
-    """One staircase sweep: ``MM 2`` or ``MM 16``, ``CMM``, the primary ``WV``/``WI``, a synchronous ``WSV``/``WSI``
-    (MM 2) or ``WNX`` sources (MM 16), ``WT``, ``WM`` (PG PDF 470-471, 380, 568-569, 551-552, 556-563, 564-565,
-    552-553).
+    """One staircase sweep, ``MM 2`` or ``MM 16`` (PG PDF 470-471, 551-569): the primary ``WV``/``WI``, a
+    synchronous ``WSV``/``WSI`` (MM 2) or ``WNX`` sources (MM 16), ``CMM``, ``WT``, ``WM``.
 
-    The primary ``channel`` forces ``source`` (``V``: ``WV`` with current compliance ``icomp`` (A) on voltage output
-    range code ``vrange``; ``I``: ``WI`` with voltage compliance ``vcomp`` (V) on current output range code
-    ``irange``) from ``start`` to ``stop`` in ``points`` steps, ``sweep`` linear or log, ``double`` (start-stop-start,
-    2 x points steps). ``sync`` is the one synchronous source of an MM 2 sweep (output mode = the primary's, PG PDF
-    97); ``multi_channel`` selects MM 16, whose ``sources`` are the ``WNX`` sources ``N`` = 2, 3, ... in this order
-    (either output mode; MM 16 without them is a legal one-source multi-channel sweep, PG Table 3-13). Every source
-    follows the primary's steps and sweep mode; log sweeps need every source's start and stop non-zero and of one
-    polarity. ``measure`` lists the measurement channels in measurement order (data order in each step).
-    ``operation`` sets ``CMM`` for some of them (0 compliance side, 1 current, 2 voltage, 3 force side, 4
-    synchronous I/V); unlisted channels keep their mode. ``auto_abort`` enables ``WM`` abort (stop on compliance,
-    overflow or oscillation; data after the abort read ``199.999E+99``) and ``post`` chooses the output after a
-    normal end.
+    The primary ``channel`` forces ``source`` from ``start`` to ``stop`` in ``points`` steps (``double``: and back) with
+    ``icomp``/``vrange`` (``V``) or ``vcomp``/``irange`` (``I``). ``sync`` uses the primary's output mode; ``sources``
+    are ``WNX`` ``N`` = 2, 3, ... (MM 16 without them is legal, PG Table 3-13). Log sweeps need every source's start and
+    stop non-zero and of one polarity. ``measure`` is the measurement (and data) order; ``operation`` sets ``CMM`` for
+    some of them; ``auto_abort`` and ``post`` set ``WM``.
     """
 
     channel: Channel
@@ -170,8 +158,7 @@ class StaircaseSetup(StrictModel):
         return (1 if self.sweep == "linear" else 2) + (2 if self.double else 0)
 
     def commands(self) -> list[str]:
-        """The setup commands in sending order: ``MM``, ``CMM`` per ``operation``, ``WV``/``WI``, ``WSV``/``WSI`` or
-        ``WNX`` (after the primary, which clears them), ``WT``, ``WM``. ``XE`` is not part of the setup."""
+        """The setup commands in sending order (the primary clears its followers, so they come after it)."""
         timing = self.timing
         if self.source == "V":
             primary = flex.wv(self.channel, self.wv_mode, self.vrange, self.start, self.stop, self.points,
@@ -198,12 +185,9 @@ class StaircaseSetup(StrictModel):
 
 
 class SmuOps(DriverBase):
-    """SMU operations of ``B1500Driver``: integration, ranging, guarded ``DV``/``DI``, the spot setup (``MM 1``) and
-    the staircase sweep setup (``WV``/``WI`` primary, ``WSV``/``WSI`` synchronous or ``WNX`` multi-channel sources);
-    the conditioning settings ``FL``/``SSR`` (channel allowlist checked), ``AZ``, ``AV``, ``RM`` and ``WNCC``, and
-    ``HSS``, ``WAT``, ``PAD``. No kind changes a conditioning setting from its initial value: every kind's ``acquire``
-    first sets the plan's ``MainframeSettings`` to their initial values (``apply_settings``), because these settings
-    outlive a transaction (only power-on, ``*RST`` or a device clear reset them, PG PDF 175)."""
+    """SMU operations of ``B1500Driver``. The conditioning settings (``FL``, ``SSR``, ``AZ``, ``RM``, ``HSS``,
+    ``WAT``, ``PAD``) outlive a transaction (only power-on, ``*RST`` or a device clear reset them, PG PDF 175), so every
+    kind's ``acquire`` first returns them to their initial values (``apply_settings``) and no kind changes them."""
 
     def set_integration(self, adc: int, mode: int, n: float, *, chs: Sequence[int] = ()) -> None:
         """``AAD ch,adc`` for each of ``chs``, then ``AIT adc,mode,n`` (PG PDF 351, 356-359)."""
@@ -224,14 +208,12 @@ class SmuOps(DriverBase):
         else:
             raise ValueError(f"quantity must be 'I' or 'V', got {quantity!r}")
 
-    # -- conditioning (WP7.7, blueprint v2 1.2: RM, AV, AZ, FL, SSR) ------------------------------------------------
+    # -- conditioning ---------------------------------------------------------------------------------------------
 
     @staticmethod
     def settings_commands(settings: MainframeSettings) -> list[str]:
-        """The writes of ``apply_settings``, in order (the FLEX preview of a plan starts with them): ``TM 1``; with
-        SMUs ``AZ 0``, ``PAD 0``, ``HSS 0`` (``response_mode``), ``WAT 1,1,0``, ``WAT 2,1,0``; with an MFCMU
-        ``WAT 3,1,0``; ``SSR ch,0`` per series-resistor channel, ``RM ch,1`` per SMU and one ``FL 0`` over the SMUs (the
-        initial values, PG p180 (2-92) Table 2-13 and PDF 548)."""
+        """The writes of ``apply_settings`` in order: the initial values of PG p180 (2-92) Table 2-13 and PDF 548.
+        A plan's FLEX preview starts with them."""
         n, offset = flex.WAT_INITIAL
         lines = [flex.tm(flex.TM_INITIAL)]
         if settings.smu:
@@ -261,15 +243,12 @@ class SmuOps(DriverBase):
         self._write(flex.dv(ch, rng, v, icomp))
 
     def force_i(self, ch: int, i: float, *, vcomp: float, rng: int = 0) -> None:
-        """Guarded ``DI ch,rng,i,vcomp`` (PG PDF 391-392): the current against the channel's current envelope, the
-        voltage compliance against its voltage envelope."""
+        """Guarded ``DI ch,rng,i,vcomp`` (PG PDF 391-392)."""
         self._require_guard("force_i", ch).check(ch, "I", i, vcomp)
         self._write(flex.di(ch, rng, i, vcomp))
 
     def spot_setup(self, measure: Sequence[int], operation: Mapping[int, int]) -> None:
-        """Spot measurement setup: ``MM 1,<measure>`` and ``CMM`` per ``operation`` (PG PDF 470-471, 380). Not a
-        source command (the channels' levels were set by ``force_v``/``force_i``); ``XE`` is sent by
-        ``execute_and_read``. ``operation`` may only name measured channels."""
+        """Spot measurement setup, ``MM 1,<measure>`` and ``CMM`` per ``operation`` (PG PDF 470-471, 380); no level."""
         if not set(operation) <= set(measure):
             raise ValueError("operation names a channel that is not measured")
         self._write(flex.mm(1, measure))
@@ -277,9 +256,8 @@ class SmuOps(DriverBase):
             self._write(flex.cmm(ch, op))
 
     def staircase(self, setup: StaircaseSetup) -> None:
-        """Guarded staircase sweep setup (``StaircaseSetup.commands``: ``MM 2|16``, ``CMM``, ``WV``/``WI``,
-        ``WSV``/``WSI`` or ``WNX``, ``WT``, ``WM``). Both end points of every source are checked against the guard
-        before anything is written; ``XE`` is sent by ``execute_and_read``."""
+        """Guarded staircase sweep setup (``StaircaseSetup.commands``): both end points of every source pass the
+        guard before anything is written."""
         guard = self._require_guard("staircase", setup.channel)
         guard.check(setup.channel, setup.source, setup.start, setup.comp)
         guard.check(setup.channel, setup.source, setup.stop, setup.comp)

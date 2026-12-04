@@ -1,30 +1,11 @@
-"""SMU pulsed operations (``MM 3``, ``4``, ``5``, ``27``, ``28``): the pulsed setup model and its guarded writes
-(blueprint v2 2.5, 2.7 kind ``smu_pulsed``).
+"""SMU pulsed operations (``MM 3``, ``4``, ``5``, ``27``, ``28``): the pulsed setup model and its guarded writes.
 
-``PulsedOps`` is a mixin of ``B1500Driver``. ``pulsed_setup`` checks every source before the first byte is written:
-each pulse source with ``OutputGuard.check`` at its base and every peak/sweep level against its compliance, and with
-``OutputGuard.check_pulse`` for the train one ``XE`` starts (width, period, pulses per trigger, the extreme level);
-every staircase (``WV``/``WI``/``WNX``) and synchronous (``WSV``/``WSI``) source with ``check`` at both end points.
-A current pulse source (``PI``/``PWI``, mode 2 of ``MCPNX``/``MCPWNX``) is checked by ``check_pulse`` at its voltage
-compliance, the most the DUT can see during the pulse. ``pulsed_update`` re-programs only the pulse sources between
-two triggers (a host list of pulse levels), guarded the same way. Command texts come from ``driver/flex/pulsed.py``,
-``driver/flex/smu.py`` and ``driver/flex/core.py``; ``XE`` and the data read are ``CoreOps.execute_and_read``.
-
-Setup order (PG examples Tables 3-4, 3-8, 3-9, 3-14, 3-15, PDF 196, 210, 214, 230, 234; the order of setting commands
-before ``XE`` is free): ``AIT 2,3,<meas_time>`` (pulsed ADC), then
-
-- MM 3: ``MM 3,ch``, ``CMM``, ``PT``, ``PV``/``PI``;
-- MM 4: ``MM 4,ch``, ``CMM``, ``PT``, ``PWV``/``PWI``, ``WSV``/``WSI`` (after the pulsed sweep, which clears it),
-  ``WM``;
-- MM 5: ``MM 5,ch``, ``CMM``, ``PT``, ``WV``/``WI``, ``WSV``/``WSI``, ``PV``/``PI``, ``WM`` (``WT`` is not effective for
-  pulsed measurements, PDF 565, so it is not sent);
-- MM 27: ``MCPT``, ``MCPNT`` per pulse channel, ``MCPNX`` per pulse source, ``MM 27,chs``, ``CMM``;
-- MM 28: ``MCPT``, ``MCPNT`` per pulse channel, ``MCPWS``, ``MCPWNX``/``MCPNX`` per pulse source, ``WNX`` per
-  staircase source, ``MM 28,chs``, ``CMM``, ``WM``.
-
-Source numbers ``N`` of MM 27/28: the pulsed sweep sources 1, 2, ..., then the ``WNX`` staircase sources, then the
-pulsed bias sources (each group in setup order), so the first sweeping source is always N = 1 and its value per step
-comes with ``FMT 1,1``.
+``pulsed_setup`` and ``pulsed_update`` check every source before the first byte is written: each pulse source with
+``OutputGuard.check`` at its base and every peak or sweep level, and with ``check_pulse`` for the train one ``XE``
+starts (a current pulse at its voltage compliance, the most the DUT can see); every staircase and synchronous source at
+both end points. Setup order: PG Tables 3-4, 3-8, 3-9, 3-14, 3-15 (PDF 196-234), ``AIT 2,3`` first, a synchronous source
+after the pulsed sweep that clears it, no ``WT`` (not effective, PDF 565). MM 27/28 source numbers: pulsed sweeps 1, 2,
+..., then ``WNX`` staircases, then pulsed biases, so N = 1 sweeps and its value comes with ``FMT 1,1``.
 """
 
 from __future__ import annotations
@@ -117,13 +98,13 @@ class PulseSource(StrictModel):
 
 
 class PulsedSetup(StrictModel):
-    """One pulsed measurement (``MM 3/4/5/27/28``; module docstring for the command order).
+    """One pulsed measurement (``MM 3/4/5/27/28``).
 
     ``mode``: the ``MM`` mode. ``measure``: measurement channels (MM 3/4/5: exactly one; 27/28: one to ten, measured in
     parallel, data in this order) with ``operation`` their ``CMM`` modes. ``hold``/``period``: ``PT``/``MCPT`` hold and
     period; ``meas_time``: the pulsed ADC's measurement time (``AIT 2,3``; it ends at the pulse end, so it is at most
-    the width). ``pulses``: the pulse sources (MM 3/5: one pulsed bias; MM 4: one pulsed sweep; MM 27: pulsed biases;
-    MM 28: pulsed sweeps and biases). ``staircase``: the ``WV``/``WI`` primary of MM 5; ``sync``: the synchronous
+    the width). ``pulses``: the pulse sources (MM 3/5: one pulsed bias; MM 4: one pulsed sweep; MM 27: pulsed biases; MM
+    28: pulsed sweeps and biases). ``staircase``: the ``WV``/``WI`` primary of MM 5; ``sync``: the synchronous
     ``WSV``/``WSI`` source of MM 4/5 (same output mode as the primary sweep); ``wnx``: the staircase sources of MM 28.
     ``points``, ``sweep`` (linear/log) and ``double``: the steps of every sweep source (``PWV``/``PWI``, ``WV``/``WI``,
     ``MCPWS``). ``average``: ``MCPT`` averaging (MM 27/28). ``auto_abort``/``post``: ``WM`` of the sweep modes.
@@ -301,7 +282,7 @@ class PulsedSetup(StrictModel):
         return out + (self._sync_command() if self.mode == flex.PULSED_SWEEP_MODE else [])
 
     def commands(self) -> list[str]:
-        """Every setup command in sending order (module docstring); ``XE`` is not part of the setup."""
+        """Every setup command in sending order; ``XE`` is not part of the setup."""
         lines = [flex.ait(flex.PULSE_ADC, flex.PULSE_ADC_TIME_MODE, self.meas_time)]
         mm = [flex.mm(self.mode, self.measure), *(flex.cmm(ch, op) for ch, op in self.operation.items())]
         wm = [flex.wm(2 if self.auto_abort else 1, 1 if self.post == "start" else 2)] if self.mode in SWEEP_MODES \
@@ -354,16 +335,14 @@ class PulsedOps(DriverBase):
                 guard.check(source.channel, source.source, level, source.comp)
 
     def pulsed_setup(self, setup: PulsedSetup) -> None:
-        """Guarded pulsed measurement setup (``PulsedSetup.commands``); every source passes the guard first (module
-        docstring). ``XE`` is sent by ``execute_and_read``."""
+        """Guarded pulsed measurement setup (``PulsedSetup.commands``); every source passes the guard first."""
         self._check_pulsed("pulsed_setup", setup)
         for cmd in setup.commands():
             self._write(cmd)
 
     def pulsed_update(self, setup: PulsedSetup) -> None:
-        """Re-program the pulse sources of a set-up pulsed measurement between two triggers (a new pulse level of a
-        host list): ``PulsedSetup.source_commands`` after the same guard checks. Mode, timing, measurement channels
-        and staircase sources stay as set up."""
+        """Re-program the pulse sources between two triggers (a host list of pulse levels) after the same guard checks;
+        mode, timing, measurement channels and staircase sources stay as set up."""
         self._check_pulsed("pulsed_update", setup, sources_only=True)
         for cmd in setup.source_commands():
             self._write(cmd)

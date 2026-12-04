@@ -1,24 +1,11 @@
-"""MFCMU operations (blueprint v2 2.5): signal, measurement setups of MM 17-26, phase compensation, data correction
-and the cleanup zeroing (WP8.1).
+"""MFCMU operations: signal, MM 17-26 setups, phase compensation, data correction and cleanup zeroing.
 
-``CmuOps`` is a mixin of ``B1500Driver``, grouped as A (queries: correction state, frequency list and standards,
-phase compensation mode and result), B (settings without an output change: ``IMP``, ``RC``, ``ACT``, ``LMN``,
-``ADJ``, the correction list, standards and switches), C (guarded sources: every ``FC``/``ACV``/``DCV`` and sweep,
-pulse or sampling source goes through ``OutputGuard.check_ac`` with the channel's resulting frequency, AC level and
-DC bias before anything is written; the correction and phase compensation measurements apply the signal too) and D
-(measurement: ``MM`` + ``XE`` + parse into ``CmuReading``s). Command texts come from ``driver/flex/cmu.py`` (and
-``core.mm``).
-
-The driver remembers, per transaction, what it programmed on each MFCMU (``CmuTracking``): the signal (starting
-from the ``CN`` condition 1 kHz, 0 V rms, 0 V, PG PDF 382/442), the channels it set to a non-zero AC level or DC
-bias, the ``IMP`` mode and ``LMN`` setting (for the data layout) and the correction frequency list it wrote (a
-``CORR?`` applies the AC level at every listed frequency, so it is refused unless this driver wrote the list, or read
-it back with ``correction_frequencies``, and the guard admits every frequency). ``zero_cmu`` (cleanup step 4,
-blueprint v2 2.6) sends ``DCV ch,0`` and ``ACV ch,0`` to every channel this driver drove, whatever ``LOP?`` says: the
-only ``LOP?`` code of an MFCMU is ``40`` "MFCMU applies DC bias" (Table 4-26, PG p446 (4-128)), so a module at 0 V DC
-bias with its AC level on may read ``00`` (TODO(verify)[L6.A2]); a code-based choice would skip exactly that module.
-A channel leaves the record when this driver initialised it: ``CL`` (DC bias 0 V, AC level 0 V, 1 kHz, PG p378
-(4-60)), ``*RST`` or a device clear (PG p175 (2-87)), ``ADJ`` (the module's own initialisation, PG PDF 355).
+Every source passes ``OutputGuard.check_ac`` with the channel's resulting frequency, AC level and DC bias before
+anything is written. ``CmuTracking`` records what this driver programmed per MFCMU (signal from the ``CN`` condition
+1 kHz, 0 V rms, 0 V, PG PDF 382; driven channels; ``IMP``/``LMN``; the correction list): ``CORR?`` applies the AC level
+at every listed frequency, so it is refused unless the list was written or read back here. ``zero_cmu`` zeroes every
+driven channel whatever ``LOP?`` says: an MFCMU's only ``LOP?`` code is ``40`` (DC bias, PG p446 (4-128)), so AC on at
+0 V DC may read ``00`` (TODO(verify)[L6.A2]). ``CL``, a device clear and ``ADJ`` drop a channel (PG p378).
 """
 
 from __future__ import annotations
@@ -279,21 +266,17 @@ class CmuOps(DriverBase):
         return parse_corrst(self._query(flex.corrst_q(ch, corr)))
 
     def phase_compensation_result(self, ch: int) -> int:
-        """``ADJ? ch,0`` -> the result of the last phase compensation without measuring (PG PDF 355-356): 0
-        completed, 1 failed, 2 aborted, 3 not performed (``flex.ADJ_RESULTS``). Never sends mode 1, which measures
-        for about 30 s and resets the MFCMU."""
+        """``ADJ? ch,0`` -> the last phase compensation result, ``flex.ADJ_RESULTS`` (PG PDF 355-356); never mode 1,
+        which measures and resets the MFCMU."""
         return parse_adj(self._query(flex.adj_q(ch, flex.ADJ_READ_LAST)))
 
     def phase_compensation_mode(self, ch: int) -> int:
-        """``*LRN? 90`` -> the phase compensation mode of MFCMU ``ch``: 0 auto, 1 manual, 2 load adaptive (PG
-        PDF 452, 355). A query."""
+        """``*LRN? 90`` -> the phase compensation mode of MFCMU ``ch`` (``flex.ADJ_MODES``, PG PDF 452)."""
         return parse_adj_mode(self._query(flex.lrn_q(flex.LRN_ADJ_MODE)), ch)
 
     def correction_state(self, ch: int) -> CmuCorrectionLive:
-        """``CORRST?`` for open, short and load, ``ADJ? ch,0`` and ``*LRN? 90``: the live correction state of one
-        MFCMU. ``phase`` is True when phase compensation data are in effect: the load adaptive mode (compensated
-        before every measurement), or the manual mode with a completed compensation; in the auto mode (initial
-        setting, restored by ``*RST``) the measured compensation data are not used."""
+        """The live correction state of one MFCMU: ``CORRST?`` per function; ``phase`` when compensation data are in
+        effect (load adaptive mode, or manual mode with a completed compensation; the auto mode ignores them)."""
         corr_state = {corr: self.correction_enabled(ch, corr) for corr in flex.CORRECTION_CODES}
         result = self.phase_compensation_result(ch)
         mode = self.phase_compensation_mode(ch)
@@ -301,29 +284,24 @@ class CmuOps(DriverBase):
         return CmuCorrectionLive(corr_state=corr_state, phase=phase)
 
     def correction_frequencies(self, ch: int) -> tuple[float, ...]:
-        """``CORRL? ch`` and ``CORRL? ch,index`` for every entry: the correction frequency list stored in the MFCMU,
-        sorted (PG PDF 385). Queries only. The list read back is remembered like one written by
-        ``set_correction_frequencies``, so ``measure_correction`` can check every listed frequency against the guard
-        without rewriting the list (which would clear the data of the other corrections, WP8.2)."""
+        """``CORRL?`` queries: the stored correction frequency list, sorted (PG PDF 385). It is remembered like a
+        written list, so ``measure_correction`` can check it without rewriting it (which clears the other
+        corrections)."""
         count = parse_corrl_count(self._query(flex.corrl_q(ch)))
         freqs = tuple(sorted({parse_corrl_frequency(self._query(flex.corrl_q(ch, i))) for i in range(1, count + 1)}))
         self.cmu_tracking.corr_freqs[_canonical(ch)] = freqs
         return freqs
 
     def correction_standard(self, ch: int, corr: CorrectionFunction) -> tuple[int, float, float]:
-        """``DCORR? ch,corr`` -> ``(mode, primary, secondary)``: the reference value of the open (100: Cp, G), short or
-        load (400: Ls, Rs) standard (PG PDF 389-390). A query."""
+        """``DCORR? ch,corr`` -> ``(mode, primary, secondary)`` of a standard (PG PDF 389-390)."""
         return parse_dcorr(self._query(flex.dcorr_q(ch, corr)))
 
     def correction_data(self, ch: int, index: int) -> CorrectionData:
-        """``CORRDT? ch,index`` -> the correction data of the ``index``-th listed frequency (1 = first): open G, B;
-        short and load R, X (PG PDF 384). A query: nothing is cleared or switched."""
+        """``CORRDT? ch,index`` -> the correction data of the ``index``-th listed frequency (PG PDF 384)."""
         return parse_correction_data(self._query(flex.corrdt_q(ch, index)))
 
     def correction_data_list(self, ch: int) -> tuple[CorrectionData, ...]:
-        """``CORRL? ch`` (the number of listed frequencies), then ``CORRDT? ch,index`` for each: the correction data of
-        the whole list in list order (PG PDF 384-385). Queries only; an empty list (corrections lost with a power
-        cycle) answers no data instead of asking for an index the instrument does not have."""
+        """``CORRDT?`` for every listed frequency in list order (PG PDF 384-385); an empty list gives no data."""
         count = parse_corrl_count(self._query(flex.corrl_q(ch)))
         return tuple(self.correction_data(ch, index) for index in range(1, count + 1))
 
@@ -348,8 +326,7 @@ class CmuOps(DriverBase):
         self.cmu_tracking.monitor = on
 
     def set_phase_compensation_mode(self, ch: int, mode: int) -> None:
-        """``ADJ ch,mode``: 0 auto, 1 manual, 2 load adaptive (PG PDF 355). The command initializes the MFCMU, so the
-        tracked signal returns to the ``CN`` condition."""
+        """``ADJ ch,mode`` (PG PDF 355); it initializes the MFCMU, so the record forgets the channel."""
         self._write(flex.adj(ch, mode))
         self._initialized(ch)
 
@@ -359,17 +336,15 @@ class CmuOps(DriverBase):
         tracking.active.discard(_canonical(ch))
 
     def set_correction_frequencies(self, ch: int, freqs: Sequence[float] = (), *, defaults: bool = False) -> None:
-        """``CLCORR ch,1`` (or ``ch,2`` with ``defaults``: the 23 default frequencies, PG PDF 379), then ``CORRL ch,f``
-        for each of ``freqs`` (PG PDF 384). Both turn the correction functions off and clear the correction data. The
-        list is remembered for ``measure_correction``'s guard check."""
+        """``CLCORR ch,1`` (``ch,2`` with ``defaults``), then ``CORRL ch,f`` per frequency (PG PDF 379, 384); both clear
+        the correction data. The list is remembered for ``measure_correction``."""
         cmds = [flex.clcorr(ch, 2 if defaults else 1), *(flex.corrl(ch, f) for f in freqs)]
         self._write_all(cmds)
         base = flex.CLCORR_DEFAULT_FREQS_HZ if defaults else ()
         self.cmu_tracking.corr_freqs[_canonical(ch)] = tuple(sorted({*base, *(float(f) for f in freqs)}))
 
     def set_correction_standard(self, ch: int, corr: CorrectionFunction, primary: float, secondary: float) -> None:
-        """``DCORR ch,corr,mode,primary,secondary``: the open (Cp F, G S) or short/load (Ls H, Rs Ohm) standard's
-        reference value (PG PDF 389). Turns the correction functions off and clears the correction data."""
+        """``DCORR``: a standard's reference value (PG PDF 389); clears the correction data."""
         self._write(flex.dcorr(ch, corr, flex.DCORR_MODES[corr], primary, secondary))
 
     def set_correction(self, ch: int, corr: CorrectionFunction, on: bool) -> None:
@@ -398,8 +373,7 @@ class CmuOps(DriverBase):
         self._write(flex.mm(17, [ch]))
 
     def cv_sweep(self, setup: CvSweepSetup) -> None:
-        """Guarded C-V (DC bias) sweep setup: ``MM 18,ch[,smu...]``, ``FC``, ``ACV``, ``WTDCV``, ``WMDCV``, ``WDCV``
-        (PG PDF 470, 435, 354, 566, 554, 549). Both DC end points are checked at the sweep's frequency and level."""
+        """Guarded MM 18 setup (PG PDF 549, 554, 566): both DC end points pass the guard at its frequency and level."""
         ends = [CmuSignal(freq_hz=setup.freq_hz, ac_vrms=setup.ac_vrms, dc_v=v) for v in (setup.start, setup.stop)]
         self._check("cv_sweep", setup.channel, *ends)
         ch = setup.channel
@@ -411,8 +385,8 @@ class CmuOps(DriverBase):
         self._track_sweep(ch, ends, setup.post)
 
     def cf_sweep(self, setup: CfSweepSetup) -> None:
-        """Guarded C-f sweep setup: ``MM 22,ch``, ``ACV``, ``DCV``, ``WTFC``, ``WMFC``, ``WFC`` (PG PDF 470, 354, 390,
-        567, 555, 550). Both frequency end points are checked at the sweep's level and bias."""
+        """Guarded MM 22 setup (PG PDF 550, 555, 567): both frequency end points pass the guard at its level and
+        bias."""
         ends = [CmuSignal(freq_hz=f, ac_vrms=setup.ac_vrms, dc_v=setup.dc_v) for f in (setup.start_hz, setup.stop_hz)]
         self._check("cf_sweep", setup.channel, *ends)
         ch = setup.channel
@@ -424,8 +398,7 @@ class CmuOps(DriverBase):
         self._track_sweep(ch, ends, setup.post)
 
     def ac_level_sweep(self, setup: AcLevelSweepSetup) -> None:
-        """Guarded C-V (AC level) sweep setup: ``MM 23,ch``, ``FC``, ``DCV``, ``WTACV``, ``WMACV``, ``WACV`` (PG
-        PDF 470, 435, 390, 565, 553, 547). Both AC end points are checked at the sweep's frequency and bias."""
+        """Guarded MM 23 setup (PG PDF 547, 553, 565): both AC end points pass the guard at its frequency and bias."""
         ends = [CmuSignal(freq_hz=setup.freq_hz, ac_vrms=v, dc_v=setup.dc_v)
                 for v in (setup.start_vrms, setup.stop_vrms)]
         self._check("ac_level_sweep", setup.channel, *ends)
@@ -438,8 +411,7 @@ class CmuOps(DriverBase):
         self._track_sweep(ch, ends, setup.post)
 
     def pulsed_spot_c(self, setup: PulsedSpotCSetup) -> None:
-        """Guarded pulsed spot C setup: ``MM 19,ch``, ``FC``, ``ACV``, ``PTDCV``, ``PDCV`` (PG PDF 470, 435, 354,
-        487, 484). Base and pulse are checked; the MFCMU returns to the base after the pulse."""
+        """Guarded MM 19 setup (PG PDF 484, 487): base and pulse pass the guard; the MFCMU returns to the base."""
         levels = [CmuSignal(freq_hz=setup.freq_hz, ac_vrms=setup.ac_vrms, dc_v=v) for v in (setup.base, setup.pulse)]
         self._check("pulsed_spot_c", setup.channel, *levels)
         ch = setup.channel
@@ -451,8 +423,7 @@ class CmuOps(DriverBase):
         self.cmu_tracking.active.add(_canonical(ch))
 
     def pulsed_cv_sweep(self, setup: PulsedCvSweepSetup) -> None:
-        """Guarded pulsed sweep C-V setup: ``MM 20,ch``, ``FC``, ``ACV``, ``WMDCV``, ``PTDCV``, ``PWDCV`` (PG PDF 470,
-        435, 354, 554, 487, 489). Base, start and stop are checked."""
+        """Guarded MM 20 setup (PG PDF 487-490): base, start and stop pass the guard."""
         levels = [CmuSignal(freq_hz=setup.freq_hz, ac_vrms=setup.ac_vrms, dc_v=v)
                   for v in (setup.base, setup.start, setup.stop)]
         self._check("pulsed_cv_sweep", setup.channel, *levels)
@@ -466,8 +437,7 @@ class CmuOps(DriverBase):
         self.cmu_tracking.active.add(_canonical(ch))
 
     def ct_sampling(self, setup: CtSamplingSetup) -> None:
-        """Guarded C-t sampling setup: ``MM 26,ch``, ``FC``, ``ACV``, ``MTDCV``, ``MDCV`` (PG PDF 470, 435, 354, 476,
-        467). Base, bias and post are checked."""
+        """Guarded MM 26 setup (PG PDF 467, 476): base, bias and post pass the guard."""
         dcs = [setup.base, setup.bias] + ([] if setup.post is None else [setup.post])
         levels = [CmuSignal(freq_hz=setup.freq_hz, ac_vrms=setup.ac_vrms, dc_v=v) for v in dcs]
         self._check("ct_sampling", setup.channel, *levels)
@@ -486,21 +456,19 @@ class CmuOps(DriverBase):
             self.cmu_tracking.active.add(_canonical(ch))
 
     def measure_phase_compensation(self, ch: int, *, timeout_s: float = PHASE_COMPENSATION_TIMEOUT_S) -> int:
-        """``ADJ? ch,1``: measure the phase compensation data (about 30 s; the human has opened the terminals at the
-        device end; needs ``set_phase_compensation_mode(ch, 1)`` first; resets the MFCMU; PG PDF 355-356) and return
-        the result (``flex.ADJ_RESULTS``). The channel must be in the guard's allowlist (the MFCMU drives its own
-        signal during it)."""
+        """``ADJ? ch,1``: measure the phase compensation data, return ``flex.ADJ_RESULTS`` (PG PDF 355-356).
+
+        About 30 s with the terminals open at the device end, after ``set_phase_compensation_mode(ch, 1)``; resets the
+        MFCMU. The channel must be in the guard's allowlist (the MFCMU drives its own signal).
+        """
         self._require_guard("measure_phase_compensation", ch).check_channel(ch)
         result = parse_adj(self._query(flex.adj_q(ch, flex.ADJ_MEASURE), timeout_s=timeout_s))
         self._initialized(ch)
         return result
 
     def measure_correction(self, ch: int, corr: CorrectionFunction, *, timeout_s: float | None = None) -> int:
-        """``CORR? ch,corr``: measure the open, short or load correction data at every listed frequency with the
-        present AC level (PG PDF 382-383) and return 0 completed, 1 failed, 2 aborted. The human has connected the
-        standard (or opened/shorted the terminals at the device end) first. Refused unless this driver wrote the
-        frequency list (``set_correction_frequencies``) or read it back (``correction_frequencies``) and the guard
-        admits the AC level and DC bias at every listed frequency.
+        """``CORR? ch,corr``: measure one correction's data at every listed frequency at the present AC level
+        (PG PDF 382-383); returns 0 completed, 1 failed, 2 aborted. The human connects the standard first.
 
         Raises:
             DriverStateError: If this driver neither wrote nor read the frequency list.
@@ -546,11 +514,10 @@ class CmuOps(DriverBase):
         return sorted(self.cmu_tracking.active)
 
     def zero_cmu(self) -> list[int]:
-        """Cleanup step 4 (blueprint v2 2.6): ``DCV ch,0`` and ``ACV ch,0`` (AC off before the relays open) for every
-        channel of ``cmu_channels_in_use``, whatever ``LOP?`` reads (module docstring: the MFCMU's ``LOP?`` code does
-        not show an AC level at 0 V DC bias). A channel this driver drove keeps its output switch on until this
-        driver's ``CL``, ``*RST`` or device clear, which drop it from the record (``_outputs_initialized``); one the
-        instrument switched off itself (error 320) answers ``DCV``/``ACV`` with an instrument error that the cleanup's
+        """Cleanup: ``DCV ch,0``, then ``ACV ch,0`` for every channel of ``cmu_channels_in_use``, whatever ``LOP?``
+        reads.
+
+        A channel the instrument switched off itself (error 320) answers with an instrument error the cleanup's
         ``ERRX?`` drain records. Never gated (it only lowers levels); aborts a pending measurement first. Returns the
         channels zeroed.
         """
@@ -566,8 +533,8 @@ class CmuOps(DriverBase):
         return channels
 
     def _outputs_initialized(self, chs: Sequence[int]) -> None:
-        """``CL`` of ``chs`` (every channel when empty), ``*RST`` or a device clear: the MFCMUs among them are at
-        0 V DC bias, 0 V rms, 1 kHz (PG p378 (4-60), p175 (2-87)), so the record forgets them."""
+        """``CL`` of ``chs`` (all when empty) or a device clear left those MFCMUs at 0 V, 0 V rms, 1 kHz
+        (PG p378 (4-60)): the record forgets them."""
         tracking = self.cmu_tracking
         self._forget_cmu([*tracking.active, *tracking.signals] if not chs else [_canonical(ch) for ch in chs])
 

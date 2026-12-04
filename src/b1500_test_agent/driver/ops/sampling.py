@@ -1,11 +1,8 @@
-"""SMU sampling operations (``MM 10``): time stamps, guarded synchronous sources and the sampling setup (blueprint v2
-2.5, 2.7 kind ``smu_sampling``).
+"""SMU sampling operations (``MM 10``): time stamps, guarded synchronous sources and the sampling setup.
 
-``SamplingOps`` is a mixin of ``B1500Driver``. ``sampling_setup`` and ``sampling_update`` check every synchronous
-source (``MV``: base and bias against Icomp; ``MI``: base and bias against Vcomp) with the ``OutputGuard`` before the
-first byte is written; time stamps (``TSC``/``TSR``), timing and abort settings are not source commands. Command texts
-come from ``driver/flex/sampling.py`` and ``driver/flex/core.py`` (``MM``, ``TSC``, ``TSR``). ``XE`` and the data read
-are ``CoreOps.execute_and_read``; ``driver/sampling.py`` parses the blocks.
+``sampling_setup`` and ``sampling_update`` check every ``MV``/``MI`` source (base and bias against its compliance) with
+the ``OutputGuard`` before the first byte is written; time stamps, timing and abort settings are not source commands.
+``XE`` and the read are ``CoreOps.execute_and_read``; ``driver/sampling.py`` parses the blocks.
 """
 
 from __future__ import annotations

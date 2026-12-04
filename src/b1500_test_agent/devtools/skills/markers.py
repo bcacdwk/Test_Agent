@@ -1,18 +1,13 @@
 """Blank markers: the ``TODO(owner)`` / ``TODO(verify)[<step ids>]`` / ``TODO(cite)`` lint of ``b1500 dev
-lint-skills``; ``questions.py`` lists the owner questions. The grammar (knowledge ``README.md`` "Conventions"):
-
-- ``TODO(owner): <question>?``: a colon (after the closing backtick in Markdown), then one question ending with ``?``
-  within ``MAX_QUESTION_CHARS`` characters (a ``?`` inside a code span does not end it); it may run over the
-  following lines of its paragraph or comment block.
-- ``TODO(verify)[<step ids>]``: the brackets name existing steps of ``b1500-bringup/steps.yaml`` (``L6.A2``, several
-  separated by commas).
-- ``TODO(cite)``: a literature or data-sheet value that needs a checked source.
-
-Mentions pass: the combined form ``TODO(owner|verify|cite)``, placeholders (``TODO(verify)[<step ids>]``,
-``TODO(owner): <question ending with ?>``) and the ``CONVENTION_FILES``. Anything else is a problem (``todo_verify``,
-``todo_owner``, ``todo_marker`` for an unknown kind or a bare ``TODO``). Scope (``marker_files``): skills, ``src``,
-current docs, ``README.md``, ``AGENTS.md``, ``CLAUDE.md``, recipes and committed config; never tests,
-``config/local/`` or the generated files.
+lint-skills``; ``questions.py`` lists the owner questions. Grammar (``docs/maintainer.md``, Provenance):
+``TODO(owner)`` takes a colon (after the closing backtick in Markdown) and one question ending with ``?`` within
+``MAX_QUESTION_CHARS`` characters (a ``?`` inside a code span does not end it; the question may run over the next
+lines of its paragraph or comment block); ``TODO(verify)`` brackets existing steps of ``b1500-bringup/steps.yaml``
+(``L6.A2``, several separated by commas); ``TODO(cite)`` stands alone. Mentions pass: ``TODO(owner|verify|cite)``,
+placeholders (``<step ids>``, ``<question ending with ?>``) and the ``CONVENTION_FILES``; anything else is a problem
+(``todo_verify``, ``todo_owner``, ``todo_marker`` for an unknown kind or a bare ``TODO``). Scope (``marker_files``):
+skills, ``src``, current docs, ``README.md``, ``AGENTS.md``, ``CLAUDE.md``, recipes and committed config; never
+tests, ``config/local/`` or the generated files.
 """
 
 from __future__ import annotations
@@ -32,7 +27,7 @@ STEP_ID: Final = re.compile(r"^(?:[DRE]\d+|(?:S0|L\d+)\.(?:[PA]\d+|R))$")
 """Shape of a ``steps.yaml`` id (``D3``, ``R1``, ``E2``, ``L6.A2``, ``S0.P5``, ``L4.R``)."""
 
 CONVENTION_FILES: Final[tuple[str, ...]] = (
-    ".agents/skills/b1500-test/knowledge/README.md",  # defines the markers (section "Conventions")
+    ".agents/skills/b1500-test/knowledge/README.md",  # names the markers (section "Conventions")
     ".agents/skills/*/records/_TEMPLATE.yaml",
     "src/b1500_test_agent/devtools/*",  # the lint and the generator name the markers
 )
@@ -120,7 +115,7 @@ def scan_text(text: str, rel: str) -> tuple[list[Marker], list[MarkerProblem]]:
     for match in _BARE.finditer(text):
         problems.append(MarkerProblem("todo_marker", rel, _line_of(text, match.start()),
                                       "a bare TODO: use TODO(owner): <question>?, TODO(verify)[<step ids>] or "
-                                      "TODO(cite) (knowledge README, Conventions)"))
+                                      "TODO(cite) (docs/maintainer.md, Provenance)"))
     for match in _MARKER.finditer(text):
         body, line = match.group("body"), _line_of(text, match.start())
         if _COMBINED.match(body):

@@ -2,12 +2,9 @@
 domain: 07-compact-models
 maturity: seed
 sources:
-  - src/b1500_test_agent/analysis/model.py (compact_model_fit, model_compare, export_spice_netlist; WP7.7)
-  - src/b1500_test_agent/analysis/spice.py (SPICE export grammar; WP7.7)
-  - docs/design/blueprint.md section 0 row 26, 2.10 (model.py) and 12 (OD-6)
-  - "deck slides 7 and 16: plans only (level-1 first, BSIM4 and Verilog-A later; illustrative, not evidence)"
+  - src/b1500_test_agent/analysis/model.py (compact_model_fit, model_compare, export_spice_netlist)
+  - src/b1500_test_agent/analysis/spice.py (SPICE export grammar)
   - "lab: the offline EKV fit of the October 2025 lwp Id-Vg (config/sim/scenarios/lab_nmos_2025.yaml)"
-  - "former 07-hspice-simulation.md (v1 reserved workflow, rewritten here; hspice.compare retired)"
 last_reviewed: null
 ---
 
@@ -17,21 +14,19 @@ A compact model condenses a measured Id-Vg or Id-Vd run into a few parameters th
 Three `analyze_run` methods do it on archived runs, never on the instrument: `compact_model_fit`, `model_compare`
 and `export_spice_netlist` (card [compact-model-spice](../cards/smu/compact-model-spice.md)). Definitions here are
 identical to the docstrings of `src/b1500_test_agent/analysis/model.py` and `spice.py`; the code wins on any
-difference and a change to either must change both. Replaces the v1 reserved HSPICE workflow (`hspice.compare` is
-retired).
+difference and a change to either must change both.
 
 Contents: [Status and boundaries](#status-and-boundaries) · [Workflow](#workflow) ·
 [Level-1 model](#level-1-model) · [EKV model](#ekv-model) · [Points and trust](#points-and-trust) ·
 [Fit](#fit) · [Comparing a model with a run](#comparing-a-model-with-a-run) · [SPICE export](#spice-export) ·
-[Example files](#example-files) · [Reading the results](#reading-the-results) ·
-[BSIM4 and Verilog-A later](#bsim4-and-verilog-a-later)
+[Reading the results](#reading-the-results)
 
 ## Status and boundaries
 
 - Analysis only: the methods read finished runs; they never source, never take the instrument lock and change no
   rule, limit or plan. A model is a derived result: report it with method, model, fit window, points and error.
-- Running a SPICE simulator (HSPICE licence, ngspice install) is not part of v2 (OD-6). `export_spice_netlist`
-  writes ready-to-run files; the human runs them. `model_compare` is the built-in evaluation of the model.
+- No simulator runs here (HSPICE licence, ngspice install): `export_spice_netlist` writes ready-to-run files and
+  the human runs them; `model_compare` is the built-in evaluation of the model.
 - Models: SPICE level 1 (square law) and a long-channel EKV interpolation with a constant slope factor (the model
   the simulator's `mosfet_ekv` uses). No BSIM, no short-channel effects, no temperature scaling beyond `U_T`.
 - Devices: MOSFET-like three/four-terminal devices with `gate_V` and `drain_V` columns (`mosfet.idvg`,
@@ -136,28 +131,6 @@ Long-channel EKV interpolation with a constant slope factor; voltages referred t
 - The header carries run id, recipe, backend (SIMULATED data for sim) and the error on the run. A SPICE-syntax
   parser test checks both dialects and that the deck's DC sweep reproduces the built-in model.
 
-## Example files
-
-Level-1 netlist from a simulated Id-Vg at Vd = 50 mV (values illustrative, not a real device):
-
-```text
-nch_level1 reproduces run S20261124T051045Z-81f2 (mosfet.idvg)
-* b1500-test-agent compact model export (level1, ngspice); derived values, not measurements
-.model nch_level1 NMOS (LEVEL=1 VTO=0.34 KP=0.0013 LAMBDA=0
-+ GAMMA=0 PHI=0.6)
-M1 d g s s nch_level1 W=1u L=1u
-VG g 0 DC -1
-VD d 0 DC 0.05
-VS s 0 DC 0
-.dc VG -1 3 0.04
-.print dc I(VD)
-.end
-```
-
-EKV (excerpt): `.subckt nch_ekv d g s b`, `RD d di 20`, `RS s si 20`,
-`B1 di si I=3.47e-06*(ln(1+exp((((V(g,b)-(0.42))/1.3)-V(si,b))/0.0517))*...`, `.ends nch_ekv`, then
-`X1 d g s s nch_ekv` and `.dc VD 0 3 0.03 VG 0.5 1.5 0.25` for an Id-Vd family.
-
 ## Reading the results
 
 - Fit quality: the code warns above `rms_log` 0.1 (natural-log units, about 10 % RMS relative error). No reference
@@ -170,12 +143,3 @@ EKV (excerpt): `.subckt nch_ekv d g s b`, `RD d di 20`, `RS s si 20`,
 - A parameter at its bound, a large standard error or a poor-fit warning: the data do not support the model (too
   few decades, compliance-limited strong inversion, a damaged device); re-check the run quality first.
 - IGZO TFTs: hysteresis and drift move the curve between sweeps; fit one segment and note the sweep direction.
-
-## BSIM4 and Verilog-A later
-
-- BSIM4 brings short-channel, DIBL and mobility models but needs many parameters and a dedicated extraction flow;
-  not part of v2. DIBL and body effect are measured directly
-  ([06](06-analysis-extraction.md#dibl-and-body-effect)).
-- Verilog-A device models (FeFET polarization, oxide TFT traps) can run in HSPICE next to the exported cards; the
-  deck plans experiment-simulation co-tuning with them (deck slides 7 and 16). Running any simulator remains the
-  human's step (OD-6).

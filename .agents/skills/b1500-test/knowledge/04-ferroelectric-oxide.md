@@ -2,7 +2,6 @@
 domain: 04-ferroelectric-oxide
 maturity: seed
 sources:
-  - "deck slides 7 and 13 and the deck text: topics only (illustrative, not evidence: owner 2026-11-26)"
   - references/manuals/structured/README.md (the WGFMU manual has no FeFET, FeCap or PUND workflows)
   - "NLS model form: A. K. Tagantsev et al., Phys. Rev. B 66, 214109 (2002) (not page-checked: TODO(cite))"
   - "AN-NVM (Keysight Advanced NVM Application Tests User's Guide): PUND, wiring, endurance; pages cited inline"
@@ -16,19 +15,8 @@ last_reviewed: null
 FeFETs and FeCaps on hafnia-based ferroelectrics, and IGZO/ITO oxide TFTs. The physics below is textbook and
 qualitative; the film, stack and device values of the owner's samples are unknown until the owner names them or a
 run measures them. A number without a source is left blank with a marker that says how to get it, and a blank is
-never an expectation ([README](README.md#conventions)). Limits come from the DUT profile.
-
-## Scope and v1 status
-
-- v1 measures FeFETs only by an SMU double (dual) sweep: recipe `fefet.dual_sweep_mw`, card `fefet-dual-sweep-mw`.
-- Pulse programming with the HV-SPGU through the 16440A selector and SMU reads: `fefet.pulse_write_read` (memory
-  window from program/erase pulses) and `spgu.program_smu_read` (generic), card `fefet-pulse-write-read` (WP9.4);
-  `fefet.switching_kinetics` (amplitude x width grid or ISPP, card `fefet-switching-kinetics`), `fefet.endurance`
-  and `fefet.retention` (card `fefet-endurance-retention`) (WP9.5). Through the WGFMU (WP10.6):
-  `fefet.fast_program_read` (microsecond pulses and fast Id-Vg reads in one sequencer run, card
-  `fefet-pulse-write-read`), FeCap PUND `fecap.pund` and its endurance `fecap.endurance_pund` (card `fecap-pund`).
-  Never emulate them with sweep recipes.
-- Oxide TFTs use the MOSFET recipes (`mosfet.idvg` lists `igzo_tft`); their quirks are below.
+never an expectation ([README](README.md#conventions)). Limits come from the DUT profile. Oxide TFTs use the
+MOSFET recipes (`mosfet.idvg` lists `igzo_tft`); never emulate the pulse recipes below with sweep recipes.
 
 ## Ferroelectric basics Ec Pr Ps
 
@@ -61,7 +49,7 @@ never an expectation ([README](README.md#conventions)). Limits come from the DUT
 
 - Double sweep at a small constant drain bias: gate from low to high (forward, `segment` fwd) and straight back
   from high to low (reverse, `segment` rev). Vth is extracted on each branch with the same method and window rule.
-- Definition used by v1: MW = Vth_fwd - Vth_rev (code: [06](06-analysis-extraction.md#memory-window)).
+- Definition: MW = Vth_fwd - Vth_rev (code: [06](06-analysis-extraction.md#memory-window)).
 - Sign is physics: for an n-channel FeFET, ferroelectric switching makes the forward branch turn on later than the
   reverse branch, so MW > 0. Charge trapping alone gives the opposite order (MW < 0); a mixture shrinks MW. Report
   the sign, never only the magnitude. The sign follows the sweep direction, not the channel type: swept upward
@@ -88,15 +76,15 @@ never an expectation ([README](README.md#conventions)). Limits come from the DUT
 - The first loop after landing or after a long pause can differ from later loops (wake-up, relaxation, imprint);
   record which loop a value comes from.
 - Sweep rate: ferroelectric switching is time dependent (nucleation-limited switching), and trapping/detrapping is
-  slow, so the MW depends on how long each point takes. In v1 the effective rate follows from the number of points,
+  slow, so the MW depends on how long each point takes. The effective rate follows from the number of points,
   the integration preset and hold/delay times; keep them fixed when comparing devices.
 - Displacement current (C dV/dt of the gate stack) and switching current flow in the gate during the sweep; drain
   current is the measured quantity, so keep the drain bias small and the gate compliance low.
 
 ## Pulse write read endurance and retention
 
-Implemented: pulse write/read (`fefet.pulse_write_read`, WP9.4, card `fefet-pulse-write-read`), endurance and
-retention (`fefet.endurance`, `fefet.retention`, WP9.5, card `fefet-endurance-retention`); the mechanics are in
+Implemented: pulse write/read (`fefet.pulse_write_read`, card `fefet-pulse-write-read`), endurance and
+retention (`fefet.endurance`, `fefet.retention`, card `fefet-endurance-retention`); the mechanics are in
 [09](09-pulse-spgu-selector.md#program-and-read).
 
 - Program and erase with short gate pulses (HVSPGU through the 16440A selector, or the WGFMU), read with an SMU
@@ -119,7 +107,7 @@ retention (`fefet.endurance`, `fefet.retention`, WP9.5, card `fefet-endurance-re
 
 ## Pulse switching kinetics
 
-Recipe `fefet.switching_kinetics` (WP9.5, card `fefet-switching-kinetics`); fit definitions in
+Recipe `fefet.switching_kinetics` (card `fefet-switching-kinetics`); fit definitions in
 [06b](06b-analysis-time-pulse.md#switching-kinetics).
 
 - Polycrystalline hafnia switches by nucleation-limited switching (NLS): independent regions nucleate reversed
@@ -143,7 +131,7 @@ Recipe `fefet.switching_kinetics` (WP9.5, card `fefet-switching-kinetics`); fit 
 
 ## Retention
 
-Recipe `fefet.retention` (WP9.5, card `fefet-endurance-retention`); fit definitions in
+Recipe `fefet.retention` (card `fefet-endurance-retention`); fit definitions in
 [06b](06b-analysis-time-pulse.md#retention).
 
 - After a write the polarization relaxes: depolarization field (the interfacial layer cannot fully compensate the
@@ -159,7 +147,7 @@ Recipe `fefet.retention` (WP9.5, card `fefet-endurance-retention`); fit definiti
 
 ## FeCap P-V and PUND
 
-Implemented (WP10.6): `fecap.pund` and `fecap.endurance_pund` (card `fecap-pund`); the small-signal coercive voltage
+Implemented: `fecap.pund` and `fecap.endurance_pund` (card `fecap-pund`); the small-signal coercive voltage
 also by the MFCMU C-V butterfly (`fecap.cv_butterfly`, card `fecap-cv-butterfly`;
 [08](08-capacitance-cv.md#fecap-c-v-butterfly)).
 

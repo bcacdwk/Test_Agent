@@ -2,7 +2,6 @@
 domain: 02-b1500-instrument
 maturity: seed
 sources:
-  - "deck slides 3, 8, 9 and 11: topics only (illustrative, not evidence: owner 2026-11-26)"
   - "B1500 Series Programming Guide Ed. 15 (PG), PDF pages cited inline"
   - "B1500A User's Guide Ed. 17 (UG), PDF pages cited inline"
   - references/manuals/structured (command parameters, command summary, error codes, initial settings)
@@ -45,7 +44,7 @@ run it); there is no raw-command tool and none may be improvised. PDF page numbe
 
 ## SMU and module table
 
-From the User's Guide (page per row). DC values; v1 sources DC only.
+From the User's Guide (page per row). DC values; the kernel sources DC only.
 
 | Type | Model | Slots | Max DC V / I / P | Smallest ranges | Notes |
 |---|---|---|---|---|---|
@@ -61,7 +60,7 @@ From the User's Guide (page per row). DC values; v1 sources DC only.
   PDF 70; PG Tables 4-6/4-7, PDF 341-342). Rule R-LIM-01 checks every plan against these corners.
 - The lab's `UNT?` snapshot (`lwp/matlab_B1500/B1500_Config.mat`) lists no MCSMU: slots 1-7 hold SPGU, WGFMU, two
   HRSMUs, two MPSMUs and the MFCMU; slots 8-10 are not recorded until bring-up L0 reads them.
-- On top of module ratings, v1 caps every plan at 42 V and 100 mA in code; the example policy asks for confirmation
+- On top of module ratings, the code caps every plan at 42 V and 100 mA; the example policy asks for confirmation
   above 10 V or 10 mA compliance. `station_status` shows the live limits; the human owns them.
 - Low current: prefer an HRSMU (smallest native range 10 pA) on the terminal whose current matters (drain for
   Ioff/SS, gate for leakage). The example station has SMU3/SMU4 as HRSMU.
@@ -83,11 +82,10 @@ From the User's Guide (page per row). DC values; v1 sources DC only.
 
 ## Measurement modes
 
-Folded from the former mode-map stub and checked against PG Chapter 2 (PDF 91-132) and the `XE` required-command
-table (PDF 571-572). Implemented: modes 1-5, 9, 10, 14-16, 27 and 28 (WP7.2 added the current, synchronous and
-multi-channel sweeps; WP7.1 the spot, mode 1; WP7.3 the pulsed modes; WP7.5 the search modes).
+Checked against PG Chapter 2 (PDF 91-132) and the `XE` required-command table (PDF 571-572). Implemented:
+modes 1-5, 9, 10, 14-16, 27 and 28.
 
-| MM | Mode | Modules | v1 |
+| MM | Mode | Modules | in the kernel |
 |---|---|---|---|
 | — | high-speed spot (`TI`, `TV`, no `MM`/`XE`) | SMU | not used |
 | 1 | spot | SMU | `smu_spot` (all measured roles at once; host list of levels, range survey) |
@@ -98,7 +96,7 @@ multi-channel sweeps; WP7.1 the spot, mode 1; WP7.3 the pulsed modes; WP7.5 the 
 | 13 | quasi-static C-V (`QSV` sweep, charge integration, leakage compensation) | SMU | `smu_qscv` (`moscap.qscv`; [02b](02b-smu-modes.md#quasi-static-c-v-mm-13)) |
 | 14, 15 | linear / binary search (`LS*`/`LG*`, `BS*`/`BG*`) | SMU | `smu_search` (section below) |
 | 16 | multi-channel sweep (`WV`/`WI` primary + `WNX` sources, either mode; PDF 102) | SMU | `smu_staircase` with two or more sweep roles |
-| 17-20, 22, 23, 26 | spot C, C-V, pulsed C, C-f, C-V(AC level), C-t | MFCMU | driver + simulator (WP8.1); recipes M8 |
+| 17-20, 22, 23, 26 | spot C, C-V, pulsed C, C-f, C-V(AC level), C-t | MFCMU | `cmu_measure` ([08](08-capacitance-cv.md)) |
 | 27, 28 | multi-channel pulsed spot / sweep | SMU | `smu_pulsed` with two pulse or measuring roles |
 
 WGFMU waveforms run through the B1530A instrument library (WG p14 (1-2), WG p85 (4-15)) and SPGU pulses through
@@ -111,7 +109,7 @@ The SMU modes beyond the staircase (sampling, pulsed, search), the zero-check fl
 ## Measurement sequence and cleanup
 
 One I-V sweep is a fixed sequence: reset, data format, ADC, enable channels, mode, measured quantity, range,
-sweep source, trigger, wait, read, zero, disconnect. In v1 the recipe kind compiles that sequence from the plan;
+sweep source, trigger, wait, read, zero, disconnect. The recipe kind compiles that sequence from the plan;
 `validate_plan` returns it as the plan's FLEX preview (writes only) so a human can audit it.
 
 - Every run is one transaction: rules re-checked under the instrument lock, output guard on every source command,
@@ -129,7 +127,7 @@ sweep source, trigger, wait, read, zero, disconnect. In v1 the recipe kind compi
   `lop_positive_control` line of `get_run` `audit`). A control that reads `00` stops the run before any level and
   latches the fault (`cleanup_unverified`): report it, `safe_shutdown`, skill `b1500-debug`.
 - Before `XE` the instrument needs channels enabled, a mode and its sources (PG PDF 571-572); missing pieces are
-  instrument errors, which v1 drains with `ERRX?` and treats as a reason to abort before triggering.
+  instrument errors, which the kernel drains with `ERRX?` and treats as a reason to abort before triggering.
 - The pre-measurement checklist maps to rules: modules and channel map via `UNT?` (R-INV-01),
   calibration state (R-CAL-01), C-V correction (R-CORR-01), compliance set (R-COMP-01).
 
@@ -161,7 +159,7 @@ measurement as `mosfet.idvg` on pin map `mosfet-3t-lab` with these deliberate di
 | Mnemonic | Meaning | PG PDF |
 |---|---|---|
 | `*RST`, `*IDN?`, `UNT?` | reset to initial settings; identity; module inventory | 502, 440, 545 |
-| `FMT` | data output format (v1: ASCII with status header) | 436-438 |
+| `FMT` | data output format (ASCII with status header) | 436-438 |
 | `CN`, `CL` | output switch on / off for channels | 380, 378 |
 | `DV`, `DI`, `DZ` | force DC voltage / current; set channels to 0 V | 396, 391, 397 |
 | `WV`, `WT`, `WM` | staircase voltage sweep; hold/delay times; abort and post-sweep output | 568, 564, 552 |
@@ -184,7 +182,7 @@ measurement as `mosfet.idvg` on pin map `mosfet-3t-lab` with these deliberate di
 
 Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
 
-| Letter | Meaning (manual) | v1 trust class |
+| Letter | Meaning (manual) | trust class |
 |---|---|---|
 | `N` | no status error | ok |
 | `T` | another channel reached its compliance | limited (excluded from fits) |
@@ -204,7 +202,7 @@ Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
 - Severity for SMUs: N < G < S < T < C < V < X; for the quasi-pulsed spot N < T < C < V < X < G or S (PG p51 (1-31)).
 - In `data.csv` each measured value has a `<role>_<V|I>_status` column; trust and refusal rules:
   [06](06-analysis-extraction.md#run-table-and-trust-classes).
-- v1 warns when more than 5 % of the points inside a fit window are limited (a software default) and refuses
+- The kernel warns when more than 5 % of the points inside a fit window are limited (a software default) and refuses
   extraction on any untrusted point.
 
 ## Integration time and ranging
@@ -212,7 +210,7 @@ Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
 - ADC types (`AAD`, PG PDF 351): high-speed (initial setting, every SMU), high-resolution (not on MCSMU, HCSMU,
   HVSMU), high-speed for pulses. Integration (`AIT`, PG PDF 356-359): auto, manual sample count, power-line cycles
   (PLC, 1-100), or time.
-- v1 recipes expose only an `integration` preset: `short` = high-speed ADC auto with N = 1 (fastest, noisiest),
+- Recipes expose only an `integration` preset: `short` = high-speed ADC auto with N = 1 (fastest, noisiest),
   `medium` (default) = 1 PLC, `long` = 16 PLC. Time estimates assume 50 Hz (20 ms per PLC), the code's assumption
   until bring-up records the lab's line frequency (`TODO(verify)[S0.P5]`).
 - Longer integration lowers noise and improves repeatability at the cost of time; low currents and low voltages
@@ -235,8 +233,8 @@ Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
   HPSMU: outputs switched off), 600-699 setup conflicts. Lookup:
   `references/manuals/structured/b1500a-error-codes.yaml` (partial).
 - Interlock: with the Interlock terminal open, SMU output is limited to ±42 V (UG PDF 55); a red LED lights above
-  ±42 V (UG PDF 49); the interlock function must be checked daily (UG PDF 142). v1 never exceeds 42 V, so no v1
-  workflow needs a closed interlock (deck slide 8 rule kept as R-IL-01 for later).
+  ±42 V (UG PDF 49); the interlock function must be checked daily (UG PDF 142). The code ceiling is
+  42 V, so no workflow needs a closed interlock (rule R-IL-01 never triggers).
 - `station_status.interlock` says what the reading means: on the simulator the scenario's state (`SIMULATED
   open`); on hardware "not used at this station". Both add status bit 3 when set: the B1500A (and the simulator)
   sets it only for a refused request above 42 V with the interlock open (PG PDF 76), so a clear bit never means
@@ -264,22 +262,8 @@ Measurement status letter `A` of each data element (PG Table 1-10, PDF 53):
   384, 389): the recipes read the list and standards back and rewrite them only when they differ. `*RST`, a device
   clear or a power cycle switch every correction off (PG PDF 175, 388). `CORRDT?` (PG PDF 384) reads the data
   of a listed frequency back (open G, B; short and load R, X): each data correction reports their medians
-  (`open_cp_f`, `short_rs_ohm`, ...) as a plausibility check of the probe state (v2 WP8.6).
+  (`open_cp_f`, `short_rs_ohm`, ...) as a plausibility check of the probe state.
 - The server keeps a record per correction (`data/state/corrections/<alias>.json`: frequencies, time, `*IDN?`, pin
   map and station hashes). Rule R-CORR-01 blocks a capacitance plan without fresh phase/open/short records for its
   pin map and frequencies (`policy.corrections.max_age_h`, default 8 h) and, before the run, when `CORRST?`/`ADJ?`
   show them lost. `station_status.corrections` shows the freshness per MFCMU.
-
-## Manual extracts and page conventions
-
-Structured extracts (read-only, outside this skill; open them by path):
-
-- `references/manuals/structured/b1500a-command-parameters.md`: channel numbers, modes, FMT, status/channel/type
-  codes, status byte, ranging, timing.
-- `references/manuals/structured/b1500a-command-summary.yaml`: command lookup with PDF pages.
-- `references/manuals/structured/b1500a-error-codes.yaml`: error codes (partial, sampled).
-- `references/manuals/structured/b1500a-initial-settings.md`: reset defaults (Table 2-13).
-- `references/manuals/structured/b1530a-*`: WGFMU library, timing and errors (knowledge 10).
-
-"PDF N" is the physical 1-based page of the PDF; printed pages look like `4-62`. For PG chapter 4,
-PDF = printed + 318 (see `references/manuals/b1500a-programming-guide-index.md`).

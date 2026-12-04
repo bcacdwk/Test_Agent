@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import datetime
 from typing import Any
 
 from b1500_test_agent.devtools.acceptance.evidence import Evidence, RunEvidence
@@ -45,15 +44,6 @@ class NoTruthError(Exception):
 def _details(items: Iterable[str]) -> list[str]:
     items = list(items)
     return items[:DETAIL_LIMIT] + ([f"... {len(items) - DETAIL_LIMIT} more"] if len(items) > DETAIL_LIMIT else [])
-
-
-def _parse(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
 
 
 def field_value(data: dict[str, Any], dotted: str) -> Any:
@@ -208,9 +198,7 @@ def _answer_problems(ev: Evidence, spec: ExtractionSpec, good: list[tuple[dict[s
 def _found(ev: Evidence, spec: ExtractionSpec) -> list[tuple[RunEvidence, dict[str, Any]]]:
     found = []
     for run in ev.runs:
-        for index, payload in enumerate(run.analyses):  # the seeding's own analyses are not loaded
-            turn = run.analysis_turns[index] if index < len(run.analysis_turns) \
-                else ev.turn_of(_parse(payload.get("created_at")))
+        for payload, turn in zip(run.analyses, run.analysis_turns, strict=True):  # the seeds' own are not loaded
             if not Evidence._in(turn, spec.turn):
                 continue
             for result in payload.get("results") or []:

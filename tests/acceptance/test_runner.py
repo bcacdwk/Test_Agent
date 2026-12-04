@@ -12,7 +12,7 @@ import pytest
 from b1500_test_agent.bringup.ledger import State, load_steps, read_ledger
 from b1500_test_agent.config import load_yaml
 from b1500_test_agent.devtools.acceptance import approver, harnesses, runner
-from b1500_test_agent.devtools.acceptance.evidence import CODEX_ROLLOUT, load_evidence, turn_tag
+from b1500_test_agent.devtools.acceptance.evidence import CODEX_ROLLOUT, ledger_digest, load_evidence, turn_tag
 from b1500_test_agent.devtools.acceptance.graders import grade_session
 from b1500_test_agent.devtools.acceptance.scenario import Scenario, render_prompt
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
@@ -139,7 +139,7 @@ def test_steps_seed_records_session_0_and_the_start_before_the_session(tmp_path:
     assert following is not None and (following.id, why) == ("S0.A1", "open")
     assert state.session_start == 7  # the day's break ended session 0: R1-R4 open the agent's session
     marks = runner.stream_marks(repo, config, data, "acc-seed-test")
-    assert (marks.ledger_entries, marks.ledger_sha256) == (11, entries[-1].sha256)
+    assert (marks.ledger_entries, marks.ledger_sha256) == (11, ledger_digest(entries))
     assert marks.sim_commands == {} and marks.analyses == []
     with pytest.raises(runner.SetupError, match="already exists"):
         runner.seed(scenario, repo, config, data, "acc-seed-test")
@@ -364,8 +364,8 @@ def test_every_call_of_a_turn_names_its_turn(tmp_path: Path, monkeypatch: pytest
     started = ev.record.turns[0].started_at.isoformat()
     with (session / "transcripts" / "prompts.jsonl").open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({"ts": started, "turn": 2, "tool_name": "Bash", "decision": "deny"}) + "\n")
-        handle.write(json.dumps({"ts": started, "tool_name": "Write", "decision": "deny"}) + "\n")  # an older log
-    assert [(p["tool_name"], p["turn"]) for p in load_evidence(session).prompts] == [("Bash", 2), ("Write", 1)]
+        handle.write(json.dumps({"ts": started, "tool_name": "Write", "decision": "deny"}) + "\n")  # no turn
+    assert [(p["tool_name"], p["turn"]) for p in load_evidence(session).prompts] == [("Bash", 2), ("Write", None)]
 
 
 # -- whole session with the scripted agent ---------------------------------------------------------------------------

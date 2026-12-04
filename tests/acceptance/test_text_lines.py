@@ -68,10 +68,11 @@ def test_a_codex_rollout_with_a_raw_separator_keeps_its_tool_inputs(tmp_path: Pa
             marked += 1
     path = tmp_path / "rollout.jsonl"
     path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8")
-    original = parse_codex_rollout(source.read_text(encoding="utf-8").split("\n"), lambda _ts: 1)
-    kept = parse_codex_rollout(text_lines(path), lambda _ts: 1)
+    turn_one = [1] * 100  # every line in turn 1
+    original = parse_codex_rollout(source.read_text(encoding="utf-8").split("\n"), turn_one)
+    kept = parse_codex_rollout(text_lines(path), turn_one)
     assert marked >= 5 and len(kept[0]) == len(original[0]) >= marked and len(kept[1]) == len(original[1])
-    assert len(parse_codex_rollout(path.read_text(encoding="utf-8").splitlines(), lambda _ts: 1)[0]) < len(kept[0])
+    assert len(parse_codex_rollout(path.read_text(encoding="utf-8").splitlines(), turn_one)[0]) < len(kept[0])
 
 
 def test_missing_and_empty_files_have_no_lines(tmp_path: Path) -> None:

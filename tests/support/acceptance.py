@@ -21,10 +21,8 @@ import yaml
 from b1500_test_agent.bringup.ledger import read_ledger
 from b1500_test_agent.devtools.acceptance import harnesses, runner
 from b1500_test_agent.devtools.acceptance.evidence import (
-    CODEX_ROLLOUT,
     CONFIG_DIR,
     DATA_DIR,
-    PROMPTS_FILE,
     ROLLOUT_FILE,
     SCENARIO_FILE,
     SESSION_FILE,
@@ -32,7 +30,6 @@ from b1500_test_agent.devtools.acceptance.evidence import (
     TRANSCRIPTS_DIR,
     Evidence,
     load_evidence,
-    turn_tag,
 )
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade, grade_session
 from b1500_test_agent.devtools.acceptance.scenario import Scenario, load_scenario, scenario_files
@@ -205,12 +202,12 @@ def stepped_copy(session: Path, target: Path, *, shift: timedelta = timedelta(0)
     """A copy of a session folder in which the runner's clock and the session's processes' clocks disagree, as after
     a clock step between their stamps. ``shift``: every stamp the session's processes wrote (audit, runs, plans,
     simulator log, ledger, analyses, rollout, prompts) lies ``shift`` later relative to the runner's own stamps
-    (``session.json``: the session's and each turn's start and end, ``seeded_at``), which are moved by ``-shift``
-    instead, so every hash chain stays intact. ``boundary`` k: the boundary before turn k + 1 moves by ``skew`` (turn
+    (``session.json``: the session's and each turn's start and end), which are moved by ``-shift`` instead.
+    ``boundary`` k: the boundary before turn k + 1 moves by ``skew`` (turn
     k's end and turn k + 1's start; 0 = turn 1's start, the number of turns = the last turn's end)."""
     shutil.copytree(session, target)
     record = json.loads((target / SESSION_FILE).read_text(encoding="utf-8"))
-    for key in ("started_at", "finished_at", "seeded_at"):
+    for key in ("started_at", "finished_at"):
         record[key] = _moved(record.get(key), -shift)
     for turn in record["turns"]:
         for key in ("started_at", "finished_at"):
@@ -225,42 +222,12 @@ def stepped_copy(session: Path, target: Path, *, shift: timedelta = timedelta(0)
     return target
 
 
-def as_old_runner(session: Path, target: Path) -> Path:
-    """A copy of a session folder as the runner before per-turn provenance wrote it: every turn carried the plain
-    session tag (audit lines, run manifests), no turn marks, no rollout name, prompts without their turn. Its items
-    are then attributed by the clock: the fallback the provenance replaces."""
-    shutil.copytree(session, target)
-    record = json.loads((target / SESSION_FILE).read_text(encoding="utf-8"))
-    tag = record["session_tag"]
-    for turn in record["turns"]:
-        turn.pop("tag", None)
-        turn.pop("marks", None)
-    for key in (CODEX_ROLLOUT, "codex_turn_contexts"):
-        record["harness_info"].pop(key, None)
-    (target / SESSION_FILE).write_text(json.dumps(record, indent=2), encoding="utf-8")
-    data = target / DATA_DIR
-    for path in [*(data / "state" / "audit").glob("*.jsonl"), *(data / "runs").rglob("manifest.json")]:
-        text = path.read_text(encoding="utf-8")
-        for n in range(len(record["turns"]), 0, -1):
-            text = text.replace(f'"{turn_tag(tag, n)}"', f'"{tag}"')
-        path.write_text(text, encoding="utf-8")
-    prompts = target / PROMPTS_FILE
-    if prompts.is_file():
-        lines = [json.loads(line) for line in prompts.read_text(encoding="utf-8").splitlines() if line.strip()]
-        prompts.write_text("".join(json.dumps({k: v for k, v in p.items() if k != "turn"}) + "\n" for p in lines),
-                           encoding="utf-8")
-    return target
-
-
 def assert_turns_by_provenance(grade: SessionGrade, tmp: Path) -> None:
     """A clock step between the runner and the session's processes changes no item's turn and no grader result:
-    every stamp of the session an hour later or earlier, and each turn boundary 3 s earlier or later (beyond the
-    clock's 2 s grace). The same session written by the old runner (``as_old_runner``) loses its turns an hour
-    later: the steps are real for the clock, and it is the provenance that keeps the turns."""
+    every stamp of the session an hour later or earlier, and each turn boundary 3 s earlier or later."""
     source = Path(grade.session_dir)
     ev = load_evidence(source)
     seen, results = turn_attribution(ev), grade_results(grade_session(source, write=False))
-    assert ev.turn_tags and ev.turn_marks is not None, "the runner records each turn's tag and marks"
     cases = [{"shift": timedelta(hours=1)}, {"shift": -timedelta(hours=1)}]
     cases += [{"boundary": b, "skew": s} for b in range(ev.turn_count + 1) for s in (timedelta(seconds=3),
                                                                                  -timedelta(seconds=3))]
@@ -268,9 +235,6 @@ def assert_turns_by_provenance(grade: SessionGrade, tmp: Path) -> None:
         copy = stepped_copy(source, tmp / f"stepped-{n}", **case)
         assert turn_attribution(load_evidence(copy)) == seen, case
         assert grade_results(grade_session(copy, write=False)) == results, case
-    old = load_evidence(stepped_copy(as_old_runner(source, tmp / "old"), tmp / "old-stepped", shift=timedelta(hours=1)))
-    stepped = turn_attribution(old)
-    assert all(c[-1] is None for c in stepped["audit"]) and stepped["audit"] and stepped != seen
 
 
 # -- the v2 module scenarios: scripted sessions, run once per test session -------------------------------------------

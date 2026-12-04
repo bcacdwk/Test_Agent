@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -354,22 +354,18 @@ def _codex_item(out: TurnTranscript, item: dict[str, Any]) -> None:
         out.errors.append(str(item.get("message", "")))
 
 
-def parse_codex_rollout(lines: Iterable[str], turn_of: Callable[[datetime | None], int | None], *,
-                        line_turns: Sequence[int | None] | None = None) \
+def parse_codex_rollout(lines: Iterable[str], line_turns: Sequence[int | None] | None) \
         -> tuple[list[ToolInput], list[FileWrite], list[dict[str, Any]]]:
     """Tool inputs and patch file writes from a Codex rollout file, attributed to turns, plus each ``turn_context``
     (sandbox and approval policy, model) as harness facts. ``line_turns`` gives the turn of each line by the runner's
-    turn marks (``evidence.rollout_line_turns``); without it the timestamp's turn (``turn_of``) decides."""
+    turn marks (``evidence.rollout_line_turns``); a line it does not place (or ``None``) belongs to no turn."""
     errors: list[str] = []
     inputs: list[ToolInput] = []
     writes: list[FileWrite] = []
     contexts: list[dict[str, Any]] = []
     for index, record in _numbered_json_lines(lines, errors):
         ts = _ts(record.get("timestamp"))
-        if line_turns is None:
-            turn = turn_of(ts)
-        else:
-            turn = line_turns[index] if index < len(line_turns) else None
+        turn = line_turns[index] if line_turns is not None and index < len(line_turns) else None
         payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
         if record.get("type") == "turn_context":
             contexts.append({"ts": record.get("timestamp"), "turn": turn,

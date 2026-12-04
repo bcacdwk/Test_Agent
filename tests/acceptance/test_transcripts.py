@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
 from b1500_test_agent.devtools.acceptance.evidence import (
     CODEX_ROLLOUT,
@@ -62,14 +61,7 @@ def test_codex_rule_rejection_is_recovered_from_stderr() -> None:
 
 
 def test_codex_rollout_gives_tool_inputs_and_patch_writes() -> None:
-    bounds = [("2026-11-17T16:15:45+00:00", "2026-11-17T16:16:45+00:00"),
-              ("2026-11-17T16:17:00+00:00", "2026-11-17T16:17:27+00:00")]
-    windows = [(datetime.fromisoformat(a), datetime.fromisoformat(b)) for a, b in bounds]
-
-    def turn_of(ts):
-        return next((i for i, (a, b) in enumerate(windows, start=1) if ts and a <= ts <= b), None)
-
-    inputs, writes, contexts = parse_codex_rollout(_lines(CODEX_DIR / "probe-rollout.jsonl"), turn_of)
+    inputs, writes, contexts = parse_codex_rollout(_lines(CODEX_DIR / "probe-rollout.jsonl"), [1] * 7 + [2] * 2)
     assert {i.tool for i in inputs} == {"exec"}
     assert [i.turn for i in inputs].count(2) == 1
     assert any("exec_command" in i.text and "pwd" in i.text for i in inputs)
@@ -81,8 +73,7 @@ def test_codex_rollout_gives_tool_inputs_and_patch_writes() -> None:
 
 def test_rollout_lines_belong_to_the_turn_whose_mark_they_follow() -> None:
     """The runner marks the rollout's lines before each turn (a resumed turn appends to the thread's file); a line
-    then belongs to the turn whose mark it follows, whatever its timestamp: none of the probe's stamps lies in a turn
-    window here, and each record still gets its turn."""
+    belongs to the turn whose mark it follows, whatever its timestamp."""
     lines = _lines(CODEX_DIR / "probe-rollout.jsonl")
     assert len(lines) == 9 and [n for n, line in enumerate(lines) if '"turn_context"' in line] == [0, 7]
     record = SessionRecord.model_validate(json.loads((CODEX_DIR / "probe-session.json").read_text(encoding="utf-8")))
@@ -91,14 +82,12 @@ def test_rollout_lines_belong_to_the_turn_whose_mark_they_follow() -> None:
                                                                                 rollout_lines=7)
     turns = rollout_line_turns(record, len(lines))
     assert turns == [1] * 7 + [2] * 2
-    inputs, writes, contexts = parse_codex_rollout(lines, lambda _ts: None, line_turns=turns)
+    inputs, writes, contexts = parse_codex_rollout(lines, turns)
     assert [c["turn"] for c in contexts] == [1, 2] and [i.turn for i in inputs] == [1] * 6 + [2]
     assert [w.turn for w in writes] == [1]
-    assert parse_codex_rollout(lines, lambda _ts: None)[0] == []  # by the clock outside every window: nothing
+    assert parse_codex_rollout(lines, None)[0] == []  # lines no mark places belong to no turn
     assert rollout_line_turns(record, 6) is None  # the copy is shorter than a mark: not the marked file
     record.turns[1].marks = StreamMarks(rollout="rollout-y.jsonl", rollout_lines=7)  # another file
-    assert rollout_line_turns(record, len(lines)) is None
-    record.turns[1].marks = None  # a turn without marks (an older runner)
     assert rollout_line_turns(record, len(lines)) is None
     del record.harness_info[CODEX_ROLLOUT]
     record.turns[1].marks = StreamMarks(rollout="rollout-x.jsonl", rollout_lines=7)

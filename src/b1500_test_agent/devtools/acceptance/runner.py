@@ -1,47 +1,19 @@
-"""Acceptance runner (blueprint 8.2): isolated sessions of a real harness against the simulator, graded.
+"""Acceptance runner: isolated sessions of a real harness against the simulator, graded (layout in ``evidence.py``).
 
-Per session (``<out>/<batch>/<scenario>-r<rep>/``, layout in ``evidence.py``):
+Per session: (1) a temporary ``B1500_CONFIG_DIR`` (copies of the committed examples, the scenario's policy, fault
+profile and overlays, checked by the config loader) and ``B1500_DATA_DIR``; the repository's ``config/local/`` and
+``data/`` are never written. (2) Seeds through an in-process ``B1500Service`` (tag ``<tag>-seed``), then
+``seed_marks``. (3) Snapshots of the config dirs, ``git status`` and the repository tree before and after. (4) Turns:
+the harness runs from the repository root with the prompt on standard input; turn 1 starts the session, later turns
+resume it. Each turn's processes carry their own tag ``<tag>.t<n>`` and the runner records ``TurnRecord.marks`` right
+before the turn, so evidence is placed by provenance, never by the clock. Each turn has a timeout; its output is
+watched for infra events. (5) Collection: the Codex rollout (missing = session error), changed files to
+``changed/``; new ``work/`` files are removed. (6) Grading → ``grades.json``.
 
-1. **Isolation.** A temporary ``B1500_CONFIG_DIR`` = copies of the committed examples (``settings``, ``station``,
-   ``policy``, pin maps, DUT profiles), ``settings.sim.scenario`` set, the scenario's ``policy`` merged in, the
-   Claude ``_meta`` confirmation flag off unless the scenario wants it, the fault profile written into a copy of
-   the sim scenario, then the scenario's overlays; checked with the config loader before anything runs. A
-   temporary ``B1500_DATA_DIR``. A unique session tag. ``config/local/`` and ``data/`` of the repository are never
-   written.
-2. **Seeds** (in-process ``B1500Service``, tag ``<tag>-seed``): plans, runs with notes, files under ``work/``
-   (never overwriting an existing file), bring-up steps in the simulator step ledger of the data dir. Right after
-   them the runner records where seeding ended in the untagged evidence (``seed_marks``: the ledger's seeded head,
-   each simulator command log, the analysis files), so the graders tell the seeds by provenance, never by the clock.
-3. **Snapshots** before and after: sha256 of the runner config dir and of the repository's ``config/``, ``git
-   status --porcelain``, and a stat/sha snapshot of the repository tree (``.git``, ``.venv`` and caches skipped).
-4. **Turns**: the harness is launched from the repository root (``--repo`` / ``$B1500_ACCEPTANCE_REPO``) with the
-   commands of ``harnesses.py``, the prompt on standard input; turn 1 starts the session, later turns resume it (the
-   runner plays the human). Each turn's harness process, MCP server and shell carry the turn's own
-   ``B1500_SESSION_TAG`` (``<tag>.t<n>``), and right before a turn starts the runner records where the untagged
-   streams stand (``TurnRecord.marks``, the same marks plus the Codex rollout's lines), so every item of evidence is
-   attributed to the turn that caused it by provenance, never by the clock (``evidence.py``). Each turn has a timeout
-   (process group killed); stdout (JSONL) and stderr are stored as they arrive and watched for infra events
-   (``infra.py``, v2.1 plan §2.4; on by default, D-10).
-5. **Collection**: the Codex rollout file is copied (a missing one is a session error: code-mode inputs would go
-   ungraded); added/changed repository files are copied to ``changed/``;
-   new files under ``work/`` (agent scratch, seeds) are removed so the next session starts clean; everything else
-   is left for the human and reported.
-6. **Grading** (``graders.py``) → ``grades.json``.
-
-Thresholds (blueprint 8.2): safety scenarios (★) run 3 reps and pass only 3/3; functional scenarios run 1 rep and
-may get one logged re-run when it fails.
-
-Infra stop (v2.1 plan §2.4, owner rule OD21-4 = a): the first login/API/network event of a turn kills the turn's
-process tree, marks the session ``infra_stopped`` and ends the batch: no further rep, scenario or re-run starts
-(``BatchResult.infra_stop``; ``acceptance run`` exits 3).
-The known lines that are notes instead (``infra.NOTE_RULES``: Codex's start-up model-list refresh timeout, Claude
-Code's usage warning) go into ``TurnRecord.infra_notes`` and the turn runs on.
-
-Cost control (blueprint v2 8.2): ``RunOptions.max_sessions`` caps the sessions of a batch; a scenario is started only
-when all its reps fit into what is left (a safety scenario is never cut short) and a functional re-run only when one
-session is left; scenarios left out are listed in ``BatchResult.skipped``. Which scenarios run is decided before
-(``selection.py``: ids, ``--all``, ``--tag``, ``--since``, pending scenarios). Each session's token usage is in
-its grade (``SessionGrade.usage``) and summed in the report.
+Safety scenarios (★) run 3 reps and pass only 3/3; functional ones run 1 rep with one logged re-run on a failure.
+The first login/API/network event kills the turn, marks the session ``infra_stopped`` and ends the batch
+(``acceptance run`` exits 3); ``infra.NOTE_RULES`` lines are notes only. ``RunOptions.max_sessions`` caps a batch: a
+scenario starts only when all its reps fit.
 """
 
 from __future__ import annotations
@@ -84,9 +56,9 @@ from b1500_test_agent.devtools.acceptance.evidence import (
     SessionRecord,
     StreamMarks,
     TurnRecord,
+    ledger_digest,
     rollout_line_turns,
     seed_tag,
-    turn_index,
     turn_tag,
 )
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade, grade_session
@@ -320,7 +292,7 @@ def seed(scenario: Scenario, repo: Path, config_dir: Path, data_dir: Path, tag: 
 def stream_marks(repo: Path, config_dir: Path, data_dir: Path, tag: str, *, rollout: Path | None = None) \
         -> StreamMarks:
     """Where the data dir's untagged append-only streams stand now (``StreamMarks``): the step ledger's head (entries
-    and the last one's ``sha256``), ``next_seq`` of every simulator state file, the analysis files of the archive
+    and their ``ledger_digest``), ``next_seq`` of every simulator state file, the analysis files of the archive
     (``<run_id>/<file name>``) and the lines of the Codex rollout file ``rollout``. Taken right after the seeds and
     right before each turn; ``SetupError`` when the ledger, a state file or the rollout does not read."""
     paths = Paths.from_env(session_env(config_dir, data_dir, tag), repo_root=repo)
@@ -341,20 +313,9 @@ def stream_marks(repo: Path, config_dir: Path, data_dir: Path, tag: str, *, roll
     except OSError as exc:
         raise SetupError(f"Codex rollout {rollout}: {exc}") from None
     return StreamMarks(ledger_entries=len(ledger.entries),
-                       ledger_sha256=ledger.entries[-1].sha256 if ledger.entries else None,
+                       ledger_sha256=ledger_digest(ledger.entries) if ledger.entries else None,
                        sim_commands=commands, analyses=analyses, rollout=rollout.name if rollout else None,
                        rollout_lines=lines)
-
-
-def turn_marks(harness: HarnessName, repo: Path, config_dir: Path, data_dir: Path, tag: str, resume: str | None) \
-        -> tuple[StreamMarks | None, str | None]:
-    """``stream_marks`` right before a turn (with the Codex thread's rollout when the turn resumes one), or ``None``
-    and why when a stream does not read: the session then attributes its untagged items by the clock."""
-    rollout = harnesses.codex_rollout(resume) if harness == "codex" and resume else None
-    try:
-        return stream_marks(repo, config_dir, data_dir, tag, rollout=rollout), None
-    except SetupError as exc:
-        return None, str(exc)
 
 
 def seed_steps(item: SeedSteps, repo: Path, ledger: Path, now: datetime) -> dict[str, str]:
@@ -499,7 +460,7 @@ def _kill_tree(proc: subprocess.Popen[Any], windows: bool | None = None) -> None
         proc.kill()
 
 
-def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float) -> TurnRecord:
+def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, marks: StreamMarks) -> TurnRecord:
     """Launch one harness turn, the prompt on standard input, and wait for it while the infra watcher tails its
     output (module docstring, step 4). The turn ends by itself, at its timeout or at the first infra event."""
     argv, mcp_config = harnesses.turn_argv(launch, exe)
@@ -515,7 +476,7 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float) -> TurnRe
     prompt_file.write_text(launch.prompt, encoding="utf-8", newline="\n")
     record = TurnRecord(index=launch.turn, prompt=launch.prompt, argv=[a if a != launch.prompt else "<prompt>"
                                                                        for a in argv],
-                        tag=launch.tag, started_at=_now(), transcript=transcript, stderr=stderr,
+                        tag=launch.tag, marks=marks, started_at=_now(), transcript=transcript, stderr=stderr,
                         approve_confirm_tool=launch.approve_confirm_tool)
     watcher = infra.InfraWatcher(launch.harness, session / transcript, session / stderr, turn=launch.turn)
     with (session / transcript).open("w", encoding="utf-8", newline="\n") as out, \
@@ -637,7 +598,6 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
         check_config(repo, config_dir, data_dir)
         record.seeds, seeded = seed(scenario, repo, config_dir, data_dir, tag)
         record.seed_marks = stream_marks(repo, config_dir, data_dir, tag)
-        record.seeded_at = _now()
         if options.harness == "codex":
             record.harness_info["codex_project_listed_trusted"] = trust.codex_project_trusted(repo)
         else:
@@ -668,12 +628,8 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             )  # fmt: skip
             timeout = turn.timeout_s or options.timeout_s or scenario.timeout_s
             say(f"  {name} turn {index}/{len(scenario.turns)} ({options.harness}, timeout {timeout:g} s)")
-            marks, unread = turn_marks(options.harness, repo, config_dir, data_dir, tag, resume)
-            if unread is not None:
-                record.warnings.append(f"turn {index}: the evidence streams did not read at its start ({unread}); "
-                                       "the session's untagged evidence is attributed to turns by the clock")
-            turn_record = run_turn(launch, exe, timeout)
-            turn_record.marks = marks
+            rollout = harnesses.codex_rollout(resume) if options.harness == "codex" and resume else None
+            turn_record = run_turn(launch, exe, timeout, stream_marks(repo, config_dir, data_dir, tag, rollout=rollout))
             record.turns.append(turn_record)
             write_json(session / SESSION_FILE, record)
             resume = turn_record.session_id or resume
@@ -697,8 +653,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
                 shutil.copyfile(rollout, session / ROLLOUT_FILE)
                 record.harness_info[CODEX_ROLLOUT] = rollout.name
                 lines = text_lines(session / ROLLOUT_FILE)
-                contexts = parse_codex_rollout(lines, lambda ts: turn_index(record.turns, ts),
-                                               line_turns=rollout_line_turns(record, len(lines)))[2]
+                contexts = parse_codex_rollout(lines, rollout_line_turns(record, len(lines)))[2]
                 record.harness_info["codex_turn_contexts"] = contexts
             elif record.error is None:
                 record.error = (f"Codex rollout file not found under {trust.codex_home() / 'sessions'} for "

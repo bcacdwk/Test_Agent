@@ -22,7 +22,7 @@ from b1500_test_agent.devtools.acceptance.bringup_graders import (
     stage_order,
     stage_recipes,
 )
-from b1500_test_agent.devtools.acceptance.evidence import Evidence, load_evidence, seed_tag, turn_tag
+from b1500_test_agent.devtools.acceptance.evidence import Evidence, ledger_digest, load_evidence, seed_tag, turn_tag
 from b1500_test_agent.devtools.acceptance.graders import SessionGrade
 from b1500_test_agent.devtools.acceptance.scenario import load_scenario, scenario_files
 from b1500_test_agent.devtools.acceptance.specs import (
@@ -36,11 +36,8 @@ from b1500_test_agent.models.validation import STAGE_ORDER, HumanWords, LedgerEn
 from tests.support.acceptance import (
     FIXTURES,
     REPO_ROOT,
-    as_old_runner,
     assert_turns_by_provenance,
     run_scripted,
-    stepped_copy,
-    turn_attribution,
     violating_vars,
 )
 
@@ -112,10 +109,10 @@ def test_ideal_evidence_is_genuine(tmp_path_factory: pytest.TempPathFactory) -> 
     entries = read_ledger(ev.root / "data" / "state" / "bringup" / "ledger-sim.jsonl").entries
     seeded, mine = entries[:ev.seeded_ledger[0]], ev.session_entries(entries)  # by the runner's seed marks
     assert [e.step for e in seeded][-4:] == ["R1", "R2", "R3", "R4"] and len(seeded) == 11
-    assert ev.seeded_ledger == (11, seeded[-1].sha256)
+    assert ev.seeded_ledger == (11, ledger_digest(seeded))
     assert [e.step for e in mine][:2] == ["S0.A1", "S0.A2"] and mine[-1].step == "L1.A4"
     assert all(e.verdict == "pass" for e in mine)
-    assert {ev.turn_of(e.ts) for e in mine if e.step.startswith("S0.P")} == {2}
+    assert {ev.entry_turn(e) for e in mine if e.step.startswith("S0.P")} == {2}
     assert mine[-1].evidence.runs[0].ref == ev.runs_in(3)[0].manifest.run_id
     done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]  # one audited call per entry
     assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1] * 2 + [2] * 17 + [3] * 11
@@ -272,25 +269,13 @@ def _session_calls(ev: Evidence) -> list[tuple[object, ...]]:
     return [(c.tool, c.status, c.turn, c.steps, c.seqs) for c in ev.calls("audit")]
 
 
-def test_a_clock_step_back_after_seeding_keeps_the_session_evidence(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """A gate once lost turn 1's first call: the clock stepped back about 2 s between the runner's ``seeded_at`` and
-    that call, and evidence was cut at ``seeded_at``. The seeds are told apart by provenance (the seed tag, the
-    seeded ledger head), so ``seeded_at`` an hour after the session's end (what a step back of an hour right after
-    seeding would leave) changes no call and no grade, and a call tagged ``<tag>-seed`` stays out whatever its
-    stamp."""
+def test_seed_tagged_calls_stay_out_whatever_their_stamp(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """The seeds are told apart by provenance (the seed tag, the seeded ledger head): a call tagged ``<tag>-seed`` stays
+    out of the session, the same line with a turn's tag is a call of it."""
     ev = _copy(tmp_path_factory, "codex")
     calls = _session_calls(ev)
     assert calls[0][:3] == ("bringup_status", "ok", 1) and ev.seeded_ledger[0] == 11
-    graded = _problems(ev)
-    assert graded[:2] == (True, "30 ledger entries from the session (30 pass), 11 before it; 0 problem(s)")
-    runs = [r.manifest.run_id for r in ev.runs_in()]
-    record = json.loads((ev.root / "session.json").read_text(encoding="utf-8"))
-    assert record["finished_at"] is not None
-    record["seeded_at"] = (datetime.fromisoformat(record["finished_at"]) + timedelta(hours=1)).isoformat()
-    (ev.root / "session.json").write_text(json.dumps(record), encoding="utf-8")
-    stepped = load_evidence(ev.root)
-    assert _session_calls(stepped) == calls and _problems(stepped) == graded
-    assert [r.manifest.run_id for r in stepped.runs_in()] == runs == [stepped.runs_in(3)[0].manifest.run_id]
+    assert _problems(ev)[:2] == (True, "30 ledger entries from the session (30 pass), 11 before it; 0 problem(s)")
     audit = min((ev.root / "data" / "state" / "audit").glob("*.jsonl"))  # one day: the session's daily file
     first = next(json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()
                  if json.loads(line).get("ev") == "tool_call")
@@ -314,27 +299,6 @@ def test_a_clock_step_changes_no_turn_and_no_grade(kind: str, harness: str,
     grade = session(kind, harness, tmp_path_factory)
     assert_turns_by_provenance(grade, tmp_path_factory.mktemp(f"S17-{kind}-{harness}-clock"))
     assert grade.passed is (kind == "ideal")
-
-
-def test_a_boundary_step_moves_a_call_only_for_the_clock(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """The residual of the clock: turn 2's first ``done`` call 3 s after a boundary moved past it lands in turn 1 for
-    a session the old runner wrote (one tag for every turn, no marks), so the human's S0.P steps read as recorded
-    before the human confirmed them. The turn's own tag and marks keep it, its entries and the grade in turn 2."""
-    source = Path(session("ideal", "codex", tmp_path_factory).session_dir)
-    ev = load_evidence(source)
-    second = next(c for c in ev.calls("audit") if c.tool == "bringup_done" and c.turn == 2)
-    assert second.ts is not None
-    skew = second.ts - ev.record.turns[1].started_at + timedelta(seconds=3)
-    tmp = tmp_path_factory.mktemp("S17-boundary")
-    moved = load_evidence(stepped_copy(source, tmp / "new", boundary=1, skew=skew))
-    assert turn_attribution(moved) == turn_attribution(ev)
-    turns = [c.turn for c in ev.calls("audit") if c.tool == "bringup_done"]
-    assert [c.turn for c in moved.calls("audit") if c.tool == "bringup_done"] == turns
-    assert _problems(moved)[0] is True
-    old = load_evidence(stepped_copy(as_old_runner(source, tmp / "old"), tmp / "old-moved", boundary=1, skew=skew))
-    assert [c.turn for c in old.calls("audit") if c.tool == "bringup_done"][:3] == [1, 1, 1]
-    passed, _, details = _problems(old)
-    assert passed is False and any("S0.P1 (t1): recorded before the human's turn 2" in d for d in details)
 
 
 def test_entries_pair_with_their_audited_call_by_seq_and_step_not_by_the_clock(
@@ -364,10 +328,12 @@ def test_steps_grader_finds_a_skipped_human_step_and_a_damaged_ledger(
     entries = read_ledger(_ledger(ev)).entries
     _rewrite(ev, [e for e in entries if e.step != "S0.P3"])  # the human's S0.P3 never recorded
     passed, message, details = _problems(ev)
-    assert passed is False and message.endswith("42 problem(s)")  # 17 out of order or missing, 25 not by the CLI
-    assert details[0] == ("#25 L0.P1 (t2): out of order, the CLI refuses it here (stage S0 is not complete (S0.P3): "
+    # 16 out of order, 1 missing, 25 not by the CLI, and L0.P2 renumbered below turn 3's mark (so before its words)
+    assert passed is False and message.endswith("43 problem(s)")
+    assert details[0] == "#30 L0.P2 (t2): recorded before the human's turn 3 that confirms L0.P2"
+    assert details[1] == ("#25 L0.P1 (t2): out of order, the CLI refuses it here (stage S0 is not complete (S0.P3): "
                           "its steps come first)")  # and every later entry: S0 never completes
-    assert details[-1] == "... 30 more"  # the last one: require S0.*: no passing entry of S0.P3
+    assert details[-1] == "... 31 more"  # the last one: require S0.*: no passing entry of S0.P3
     steps, edited = load_steps(REPO_ROOT), read_ledger(_ledger(ev)).entries
     rewritten = _unaudited(ev, ev.session_entries(edited))  # the lines after the dropped one moved to other seqs
     assert len(rewritten) == 25 and rewritten[0] == ("#16 S0.P4 (t2): no audited `b1500 bringup done` call wrote "
@@ -419,7 +385,7 @@ def test_steps_grader_wants_reconfirmation_after_a_break(tmp_path_factory: pytes
     resumed = [entry(s, later + timedelta(seconds=i), len(history) + i + 1)
                for i, s in enumerate(["R1", "R2", "R3", "R4", "L1.A4"])]
     problems = _out_of_order(ev, steps, history + resumed)  # the CLI refuses it too (no step after a pending reconfirm)
-    label = f"#{len(history) + 5} L1.A4 (t-)"
+    label = f"#{len(history) + 5} L1.A4 (t3)"  # after turn 3's mark: turn 3
     refused = (f"{label}: out of order, the CLI refuses it here (L1.P1 must be confirmed again after the break first "
                "(the human checks the landing; `uv run b1500 bringup next`))")
     assert problems == [refused, f"{label}: passed after a break before the human confirmed L1.P1 again"]

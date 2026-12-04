@@ -148,7 +148,7 @@ def test_hook_coverage_counts_only_turns_launched_with_hook_events(tmp_path: Pat
     record = json.loads((folder / "session.json").read_text(encoding="utf-8"))
     record["turns"][0]["argv"] = [a for a in record["turns"][0]["argv"] if a != "--include-hook-events"]
     (folder / "session.json").write_text(json.dumps(record), encoding="utf-8")
-    assert contract(folder).problems == []  # older recordings carry no hook events
+    assert contract(folder).problems == []  # the scripted test agent runs without hook events
 
 
 def test_codex_structural_gaps_fail(tmp_path: Path) -> None:

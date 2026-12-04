@@ -36,8 +36,8 @@ sources: [PG p141 (2-53) "Output impedance", PG p142 (2-54) "CORRSER", PG p507 (
 
 - What is on the pulsed pad: a gate, a capacitor, a resistor, a 50 Ohm termination? Anything in parallel?
 - At bring-up L7: scope the selector output into a known 1 MOhm load and into 50 Ohm, compare with the set level.
-- `CORRSER?` (load measurement, mode 0) is a bring-up check only; no recipe runs it yet. It needs a load of 40 Ohm
-  to at most 5 kOhm depending on the level (PG p142 (2-54)): it cannot characterise a high-impedance gate.
+- `CORRSER?` (load measurement): the kernel never sends it (manual fact only). It needs a load of 40 Ohm to at most
+  5 kOhm depending on the level (PG p142 (2-54)): it cannot characterise a high-impedance gate.
 
 ## Do not
 

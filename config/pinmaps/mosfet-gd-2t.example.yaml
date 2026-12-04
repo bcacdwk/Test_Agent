@@ -6,7 +6,7 @@
 # current-too-high, First safe checks 3; debug case example-current-orders-too-high, simulator scenario gd_short).
 #
 # certainty: verified here because this map matches the gate (SMU4) and drain (SMU3) wiring of the mosfet-4t
-# simulator scenarios (nmos_basic, gd_short, open_drain_noisy, nmos_unshielded). On a real station set `unverified`
+# simulator scenarios (nmos_basic, gd_short, open_drain_noisy). On a real station set `unverified`
 # until a human has checked the wiring; every plan using an unverified map needs confirmation (unverified_pin_map,
 # rule R-PIN-02). The visa backend never reads this example file.
 

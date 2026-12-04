@@ -126,8 +126,9 @@ budget).
   supply or other instruments. A floating chuck or a chuck tied to a noisy ground shows up as mains-frequency noise.
 - Vibration and air flow move probes and cables (triboelectric currents); let the setup settle after touching it.
 - Interlock: the shield box door switch must open the B1500A Interlock terminal; while it is open SMU output is
-  limited to ±42 V (UG PDF 55). Check the interlock function daily (UG PDF 142). The kernel's code ceiling stays at or below 42 V, and
-  whether the station's interlock is wired is recorded as `interlock.available` (unknown until bring-up).
+  limited to ±42 V (UG PDF 55). Check the interlock function daily (UG PDF 142). The kernel's code ceiling stays
+  at or below 42 V, and whether the station's interlock is wired is recorded as `interlock.available` (unknown
+  until bring-up).
 
 ## Probe contact and overdrive
 

@@ -42,7 +42,7 @@ with `-m "not acceptance"`.
 | `.claude/skills/` (copy of `.agents/skills/`) | `uv run b1500 dev sync-harness` (`deploy/sync_harness.py`) | `uv run b1500 dev sync-harness --check` |
 | `.codex/config.example.toml`, `.mcp.example.json` | `uv run b1500 dev regen` (`deploy/harness.py` from the templates in `config/harness/`) | `uv run b1500 harness init --codex --claude --check`, `tests/adapters/test_harness.py` |
 | `references/manuals/corpus/` (page corpus) | `uv run b1500 manual build` (needs the PDFs; not part of regen) | `uv run b1500 manual status` (gate), `uv run b1500 manual build --check` |
-| `C_SIGNATURES` in `src/b1500_test_agent/transport/wgfmu/dll.py` | `uv run python scripts/gen_wgfmu_signatures.py` | its `--check`, `tests/wgfmu_abi/test_signatures.py` |
+| `C_SIGNATURES` in `src/b1500_test_agent/transport/wgfmu/dll.py` | edited by hand together with `api.C_FUNCTIONS` | `tests/wgfmu_abi/test_signatures.py` |
 | `config/harness/validated.yaml` | only `uv run b1500 dev harness qualify` on a PASS | `doctor` line `harness versions` |
 | goldens under `tests/fixtures/` | per golden ([tests/README.md](../tests/README.md)) | their tests |
 
@@ -61,8 +61,8 @@ machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are gitigno
   and the hook (owner decisions only), tests and graders. A deleted test assertion names the check that covers it.
 - **Code**: data objects are Pydantic models in `models/`; layering, file size, FLEX, `pyvisa`, `ctypes` and
   encoding rules are tests (architecture §"Dependency direction"); Windows-safe (`pathlib`, `encoding="utf-8"` on
-  every open, no `:` in file names); English comments. Read the nested `AGENTS.md` of `driver/`, `analysis/` and
-  `transport/wgfmu/` before working there.
+  every open, no `:` in file names, no POSIX-only modules); English comments. Read the nested `AGENTS.md` of
+  `driver/`, `analysis/` and `transport/wgfmu/` before working there.
 - **Tests and evidence**: simulator, visa-loop and fake ABI only. Hardware evidence (`validation/hw/`,
   `tests/fixtures/hw/`, `hw_validated`) comes only from the lab PC and the owner's review. Commit only
   `*.example.yaml` configuration and small anonymized fixtures, never PDFs, `config/local/` or `data/`.

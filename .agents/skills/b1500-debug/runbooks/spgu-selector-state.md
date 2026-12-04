@@ -19,8 +19,8 @@ sources: [PG p433 (4-115) "ERSSP", PG p142 (2-54) "SPST", PG p512 (4-194) "SPRM"
 1. An earlier run was killed (or a human used the front panel / EasyEXPERT) and left a selector on PGU or SMU.
 2. A previous program left an SPGU output running: free run is the initial `SPRM` mode, so an output started
    without a count runs until `SPP` (PG p512 (4-194)); `SPST?` reads 1 while it runs (PG p142 (2-54)).
-3. `SPST?` does not fall at the end of the count (verified at bring-up L7) or the output ignores stops
-   (simulator fault `spgu_no_stop`).
+3. `SPST?` does not fall at the end of the count (ATV-19, to be verified at bring-up L7) or the output ignores
+   stops (simulator fault `spgu_no_stop`).
 4. The selector's control mode is off (`ERMOD` 0, the initial setting after power-on, PG p419 (4-101)):
    status reads `not read`.
 

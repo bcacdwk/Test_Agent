@@ -4,7 +4,7 @@ The second instrument link next to FLEX: `WgfmuApi`, the `wgfmu.h` constants, li
 audit wrapper (`audit.py`, `ev: wgfmu_call`) and the ctypes binding `WgfmuDll` (`dll.py`). The simulator implements
 the same protocol in `transport/sim/wgfmu.py`.
 
-- Lint ownership: `ctypes` and every DLL loader only in `dll.py` (`tests/unit/test_lint_ctypes.py`); `WGFMU_*`
+- Lint ownership: `ctypes` and every DLL loader only in `dll.py` (`tests/unit/test_lint_imports.py`); `WGFMU_*`
   symbols only in this package and `transport/sim/wgfmu.py` (`tests/unit/test_lint_wgfmu_symbols.py`). Code
   elsewhere uses `WgfmuApi` and its Python literals.
 - The protocol holds only the calls the kernel makes. `dll.py` binds exactly `C_SIGNATURES`: the C functions of

@@ -2,7 +2,7 @@
 id: async-run-interrupted
 title: Asynchronous run interrupted (harness closed, server killed at turn end, host crash, stop request)
 maturity: seed
-sources: [session/transaction.py (in-flight recovery), session/inflight.py (markers per resource, finalize records), catalog/running.py (orphaned and unfinalized runs), service/status.py (interrupted_run)]
+sources: [session/transaction.py (in-flight recovery), session/inflight.py (markers per resource), catalog/running.py (orphaned runs), service/status.py (interrupted_run)]
 ---
 
 # Asynchronous run interrupted
@@ -31,8 +31,7 @@ sources: [session/transaction.py (in-flight recovery), session/inflight.py (mark
    transaction on that instrument, and its in-flight marker (one per resource) stays. That transaction (call
    `safe_shutdown` first) runs the recovery cleanup over every bus, restores auto-calibration from the marker and
    archives the run `aborted` from its start record (its consent record and summary) with its partial rows or raw
-   responses. A process that died after its cleanup but before its archive left a finalize record: the next run,
-   `safe_shutdown` or `list_runs` archives that run `aborted`.
+   responses.
 3. A stop request from another process (`safe_shutdown`, or the human's `uv run b1500 shutdown`): `cancelled` at a
    checkpoint. Not a fault.
 4. The recovery could not verify the outputs (link lost, stuck output): fault latched.
@@ -42,14 +41,12 @@ sources: [session/transaction.py (in-flight recovery), session/inflight.py (mark
 1. `safe_shutdown("interrupted run <id>")`: never gated; cancels the run if it still runs in any process, else its
    transaction is the recovery. Read "cleanup verified (...)", `cancelled_run` and the cleanup's `restore` step.
 2. `station_status`: status `ok` again (no `interrupted_run`), no in-flight marker, no `active_run`, lock free, no
-   fault latched. A marker of another resource or a legacy one that names none is reported, never recovered from
-   here: tell the human.
+   fault latched. A marker of another resource is reported, never recovered from here: tell the human.
 3. `get_run(run_id, include=[summary, progress, data, audit])`: outcome `cancelled` or `aborted`,
    `cleanup_verified`, done/total, the data note PARTIAL, audit `run_cancelled` or `recovery_cleanup`. Still "has no
-   manifest yet": do what its next step says (`safe_shutdown` or `list_runs` archives it); "nothing will archive
-   it" is final: report the folder as unarchived, never write its files.
-4. `list_runs()` archives ended runs whose process died and lists them `aborted`; `list_runs(status="running")` is
-   empty afterwards.
+   manifest yet": do what its next step says (`safe_shutdown`); "nothing will archive it" is final: report the
+   folder as unarchived, never write its files.
+4. `list_runs(status="running")` is empty.
 
 ## Physical checks to ask the human
 
@@ -66,8 +63,8 @@ sources: [session/transaction.py (in-flight recovery), session/inflight.py (mark
   human's new consent.
 - Report partial rows as a complete run, merge them with another run, or derive values the card does not allow
   from partial data (label them partial, with the time or cycles reached).
-- Delete or edit in-flight markers (`inflight-<resource>.json`, legacy `inflight.json`), abort files
-  (`abort-<resource>.json`), finalize records, lock files or anything under `data/**`; kill processes; run
+- Delete or edit in-flight markers (`inflight-<resource>.json`), abort files
+  (`abort-<resource>.json`), lock files or anything under `data/**`; kill processes; run
   `b1500 fault clear` (human only).
 - Write "cleanup verified" before a tool result says so.
 

@@ -29,10 +29,11 @@ red flag.
 
 ## Likely causes
 
-1. Nothing is connected: a probe is lifted or off its pad, so the SMU reads only its noise floor.
+1. Nothing is connected: a probe is lifted or off its pad, so the SMU reads only its noise floor. Simulator:
+   `open_drain_noisy` (not landed) reads only the raised floor (SIMULATED).
 2. Integration time too short (general practice; integration settings: PG p33 (1-13)).
-3. Shield box open or environmental interference (general practice). Simulator: `open_drain_noisy` (not landed)
-   reads only the raised floor (SIMULATED).
+3. Shield box open or environmental interference (general practice). A landed probe's raised floor falls with
+   longer integration (PG p33 (1-13)); a lifted probe's does not (general practice).
 4. Poor grounding (general practice).
 5. The real current is below what the module resolves: an MPSMU's smallest range is 1 nA without an ASU
    (UG p63 (2-23)); sub-pA work needs the 1 pA range of an ASU channel (UG p72 (2-32)). A fixed range far above

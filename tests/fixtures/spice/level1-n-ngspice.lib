@@ -1,0 +1,7 @@
+* b1500-test-agent compact model export (level1, ngspice); derived values, not measurements
+* run S20261117T063012Z-7f3a, recipe mosfet.idvd, backend sim (SIMULATED data)
+* parameters given to export_spice_netlist: vto=0.5 beta=0.001 lambda=0.04; polarity n; T = 300 K
+* error on this run: rms_rel 0.01960785, rms_log 0.008600176 decades over 118 points
+* no geometry given: W = L = 1u, KP = beta
+.model nch_level1 NMOS (LEVEL=1 VTO=0.5 KP=0.001 LAMBDA=0.04
++ GAMMA=0 PHI=0.6)

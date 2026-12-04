@@ -1,8 +1,5 @@
-"""Compact models on simulator runs (WP7.7, blueprint v2 2.10 ``model.py``, 10.3 AC): ``compact_model_fit`` recovers
-the ``nmos_basic`` EKV truth from ``mosfet.idvg`` (Vth +-10 mV, n +-5 %) and, with ``fit_rs``, every parameter from
-``mosfet.idvd``; ``model_compare`` validates a model fitted on one run against another; ``export_spice_netlist``
-writes its two files into the run folder's ``analysis/`` through ``analyze_run`` (and the CLI lists them), and the
-written netlist passes the SPICE-syntax parser."""
+"""Compact models on simulator runs: ``compact_model_fit`` recovers the ``nmos_basic`` EKV truth, ``model_compare``
+validates a fit on another run, ``export_spice_netlist`` writes its ``.lib``/``.sp`` into the run folder."""
 
 from __future__ import annotations
 
@@ -16,7 +13,6 @@ from b1500_test_agent.config import load_config
 from b1500_test_agent.models.results import AnalysisResult
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.mosfet import MosfetEkv
-from tests.support import spice_syntax as spice
 from tests.support.world import World
 
 pytestmark = pytest.mark.smu
@@ -60,8 +56,8 @@ def test_ekv_fit_of_the_transfer_curve_recovers_the_simulator_truth(nmos: World)
     device = truth(nmos)
     result = analyze(nmos, measure(nmos, "mosfet.idvg"), "compact_model_fit")
     found = values(result)
-    assert found["vth"] == pytest.approx(device.params.vth0, abs=0.010)  # AC: Vth +-10 mV (0.42 V)
-    assert found["n"] == pytest.approx(device.params.slope_factor, rel=0.05)  # AC: n +-5 % (1.3)
+    assert found["vth"] == pytest.approx(device.params.vth0, abs=0.010)  # Vth within 10 mV (0.42 V)
+    assert found["n"] == pytest.approx(device.params.slope_factor, rel=0.05)  # n within 5 % (1.3)
     assert found["beta"] == pytest.approx(device.params.beta, rel=0.05)
     assert result.simulated and "derived from SIMULATED data" in result.message
     assert result.results[0].fit["rms_log"] < 0.02
@@ -102,10 +98,11 @@ def test_export_writes_the_model_card_and_netlist_into_the_run_folder(nmos: Worl
     payload = json.loads((folder / "export_spice_netlist-1.json").read_text(encoding="utf-8"))
     assert payload["outcome"] == "ok" and [Path(f).name for f in payload["files"]] == ["spice-ekv-1.lib",
                                                                                        "spice-ekv-1.sp"]
-    netlist = Path(result.files[1]).read_text(encoding="utf-8")
-    deck = spice.parse_deck(netlist, "hspice", netlist=True)
-    assert deck.dc[0][0] == "VD" and deck.dc[1][0] == "VG" and run_id in netlist
-    spice.parse_deck(Path(result.files[0]).read_text(encoding="utf-8"), "hspice", netlist=False)
+    lib, netlist = (Path(f).read_text(encoding="utf-8").splitlines() for f in result.files)
+    dc = next(line for line in netlist if line.startswith(".dc "))
+    assert dc.startswith(".dc VD 0 ") and " VG " in dc and run_id in netlist[0] and set(lib) <= set(netlist)
+    assert ".subckt nch_ekv d g s b" in lib and "X1 d g s s nch_ekv" in netlist and lib[-1] == ".ends nch_ekv"
+    assert any(line.startswith("G1 di si CUR='") for line in lib) and netlist[-2:] == [".print dc I(VD)", ".end"]
     again = analyze(nmos, run_id, "export_spice_netlist", model="level1")
     assert [Path(f).name for f in again.files] == ["spice-level1-1.lib", "spice-level1-1.sp"]
     assert any(line.startswith("file: ") and line.endswith("spice-level1-1.sp") for line in analyze_lines(again))

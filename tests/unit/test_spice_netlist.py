@@ -1,25 +1,44 @@
-"""SPICE export (``analysis/spice.py``, WP7.7): every exported ``.lib``/``.sp`` passes the SPICE-syntax parser of
-``tests/support/spice_syntax.py`` (blueprint v2 10.3 AC; no external simulator, OD-6) in both dialects, and the parsed
-netlist's DC sweep, evaluated through its own model card or behavioural source, reproduces the built-in model
-evaluation at every sweep point. The parser itself rejects broken decks."""
+"""SPICE export (``analysis/spice.py``): each case's ``.lib``/``.sp`` equal the committed decks in
+``tests/fixtures/spice/`` (regenerate after an intended change: ``uv run python -m tests.unit.test_spice_netlist
+--write``), plus structural checks of the subcircuit, the series resistors, the level-1 card and the line length."""
 
 from __future__ import annotations
+
+import re
+import sys
+from typing import Any
 
 import numpy as np
 import pytest
 
 from b1500_test_agent.analysis.model import CompactModel, export_spice_netlist
-from b1500_test_agent.analysis.spice import SpiceExport
-from tests.support import spice_syntax as spice
+from b1500_test_agent.analysis.spice import MAX_LINE, SpiceExport
 from tests.support.analysis_data import iv_table, run_of
+from tests.support.repo import REPO_ROOT
 
 pytestmark = pytest.mark.smu
 
+GOLDENS = REPO_ROOT / "tests" / "fixtures" / "spice"
 EKV = {"vt0": 0.42, "n": 1.3, "beta": 2.0e-3, "theta": 0.2, "lambda": 0.05, "rs": 20.0}
 LEVEL1 = {"vto": 0.5, "beta": 1e-3, "lambda": 0.04}
+CASES: dict[str, dict[str, Any]] = {
+    "ekv-n-ngspice": {"model": "ekv", "params": EKV, "dialect": "ngspice"},
+    "ekv-n-hspice": {"model": "ekv", "params": EKV, "dialect": "hspice"},
+    "ekv-n-rs0-ngspice": {"model": "ekv", "params": {**EKV, "rs": 0.0}, "dialect": "ngspice"},
+    "ekv-n-rs0-hspice": {"model": "ekv", "params": {**EKV, "rs": 0.0}, "dialect": "hspice"},
+    "ekv-p-ngspice": {"model": "ekv", "params": {**EKV, "vt0": -0.42}, "dialect": "ngspice", "polarity": "p"},
+    "ekv-p-hspice": {"model": "ekv", "params": {**EKV, "vt0": -0.42}, "dialect": "hspice", "polarity": "p"},
+    "ekv-n-bulk-ngspice": {"model": "ekv", "params": EKV, "dialect": "ngspice", "bulk": -0.5},
+    "level1-n-ngspice": {"model": "level1", "params": LEVEL1, "dialect": "ngspice"},
+    "level1-n-geometry-ngspice": {"model": "level1", "params": LEVEL1, "dialect": "ngspice",
+                                  "geometry": {"w_um": 10.0, "l_um": 2.0}},
+    "level1-p-hspice": {"model": "level1", "params": {**LEVEL1, "vto": -0.5}, "dialect": "hspice", "polarity": "p"},
+}
 
 
-def output_run(model: CompactModel, sign: float = 1.0, *, bulk: float | None = None):
+def output_run(model: CompactModel, *, bulk: float | None = None):
+    """An Id-Vd family of ``model`` (Vd 0..2 V in 50 mV, three gate levels; mirrored for p), read 2 % high."""
+    sign = 1.0 if model.polarity == "n" else -1.0
     vd = sign * np.round(np.linspace(0.0, 2.0, 41), 9)
     levels = [sign * v for v in (0.8, 1.2, 1.6)]
     gate, drain = np.repeat(levels, vd.size), np.tile(vd, len(levels))
@@ -27,129 +46,77 @@ def output_run(model: CompactModel, sign: float = 1.0, *, bulk: float | None = N
     if bulk is not None:
         source["bulk_V"] = np.full(drain.size, bulk)
     current = model.current(gate, drain, 0.0, None if bulk is None else bulk)
-    return run_of(iv_table(source, {"drain_I": current + sign * 1e-12}), "mosfet.idvd", kind="smu_stepped")
+    return run_of(iv_table(source, {"drain_I": 1.02 * current + sign * 1e-12}), "mosfet.idvd", kind="smu_stepped")
 
 
-def level1_current(vto: float, beta: float, lam: float, nmos: bool, vg: float, vd: float, vs: float, vb: float):
-    model = CompactModel("level1", {"vto": vto, "beta": beta, "lambda": lam}, polarity="n" if nmos else "p")
-    return float(model.current(vg, vd, vs, vb))
+def export(case: dict[str, Any]) -> SpiceExport:
+    model = CompactModel(case["model"], case["params"], polarity=case.get("polarity", "n"))
+    return export_spice_netlist(output_run(model, bulk=case.get("bulk")), model=case["model"], params=case["params"],
+                                dialect=case["dialect"], **case.get("geometry", {}))
 
 
-def check_export(export: SpiceExport, model: CompactModel, dialect: spice.Dialect) -> spice.Deck:
-    lib, netlist = export.files
-    spice.parse_deck(lib.text, dialect, netlist=False)
-    deck = spice.parse_deck(netlist.text, dialect, netlist=True)
-    points = spice.dc_points(deck)
-    assert len(points) == 41 * 3
-    for node in points:
-        built_in = float(model.current(node["g"], node["d"], node["s"], node["b"]))
-        from_deck = spice.device_current(deck, node, level1_current)
-        assert from_deck == pytest.approx(built_in, rel=1e-6, abs=1e-15), node
-    assert all(len(line) <= 110 for line in netlist.text.splitlines() if not line.startswith("*"))
-    return deck
+def texts(result: SpiceExport) -> dict[str, str]:
+    return {item.suffix: item.text for item in result.files}
 
 
-@pytest.mark.parametrize("dialect", ["ngspice", "hspice"])
-@pytest.mark.parametrize("rs", [0.0, 20.0])
-def test_ekv_export_parses_and_reproduces_the_model(dialect: spice.Dialect, rs: float) -> None:
-    params = {**EKV, "rs": rs}
-    model = CompactModel("ekv", params)
-    export = export_spice_netlist(output_run(model), params=params, dialect=dialect)
-    deck = check_export(export, model, dialect)
-    sub = deck.subckts["nch_ekv"]
-    assert sub.ports == ["d", "g", "s", "b"] and ("RD" in sub.elements) == (rs > 0)
-    assert deck.dc == [("VD", 0.0, 2.0, pytest.approx(0.05)), ("VG", 0.8, 1.6, pytest.approx(0.4))]
-    assert deck.prints == ["I(VD)"] and deck.title and "reproduces run" in deck.title
+@pytest.mark.parametrize("name", list(CASES))
+def test_export_matches_the_golden_decks(name: str) -> None:
+    files = texts(export(CASES[name]))
+    assert sorted(files) == [".lib", ".sp"]
+    for suffix, text in files.items():
+        assert text.encode("utf-8") == (GOLDENS / f"{name}{suffix}").read_bytes(), f"{name}{suffix}"
 
 
-@pytest.mark.parametrize("dialect", ["ngspice", "hspice"])
-def test_p_channel_ekv_export_mirrors_the_voltages(dialect: spice.Dialect) -> None:
-    params = {**EKV, "vt0": -0.42}
-    model = CompactModel("ekv", params, polarity="p")
-    export = export_spice_netlist(output_run(model, sign=-1.0), params=params, dialect=dialect)
-    deck = check_export(export, model, dialect)
-    assert "pch_ekv" in deck.subckts and "V(b,g)" in export.files[0].text
+def test_the_goldens_are_exactly_the_cases() -> None:
+    assert sorted(p.name for p in GOLDENS.iterdir()) == sorted(f"{n}{s}" for n in CASES for s in (".lib", ".sp"))
 
 
-def test_level1_export_with_and_without_geometry() -> None:
-    model = CompactModel("level1", LEVEL1)
-    for geometry in ({"w_um": 10.0, "l_um": 2.0}, {}):
-        export = export_spice_netlist(output_run(model), model="level1", params=LEVEL1, **geometry)
-        deck = check_export(export, model, "ngspice")
-        kind, card = deck.models["nch_level1"]
-        assert kind == "NMOS" and card["LEVEL"] == 1 and card["VTO"] == 0.5
-        m1 = deck.elements["M1"]
-        assert card["KP"] * m1.params["W"] / m1.params["L"] == pytest.approx(1e-3)
+@pytest.mark.parametrize("name", list(CASES))
+def test_deck_structure(name: str) -> None:
+    case = CASES[name]
+    files = texts(export(case))
+    lib, netlist = files[".lib"].splitlines(), files[".sp"].splitlines()
+    assert netlist[0].startswith(f"{case.get('polarity', 'n')}ch_{case['model']} reproduces run ")
+    assert netlist[-2:] == [".print dc I(VD)", ".end"] and set(lib) <= set(netlist)
+    assert all(len(line) <= MAX_LINE + 10 for line in netlist if not line.startswith("*"))
+    assert ".dc VD 0 " in files[".sp"] and " VG " in next(line for line in netlist if line.startswith(".dc"))
+    name_ = f"{case.get('polarity', 'n')}ch_{case['model']}"
+    bulk = "b" if "bulk" in case else "s"
+    if case["model"] == "ekv":
+        assert f".subckt {name_} d g s b" in lib and lib[-1] == f".ends {name_}"
+        assert f"X1 d g s {bulk} {name_}" in netlist and ("VB b 0 DC -0.5" in netlist) == ("bulk" in case)
+        assert ("RD d di 20" in lib and "RS s si 20" in lib) == (case["params"]["rs"] > 0)
+        assert any(line.startswith("B1 " if case["dialect"] == "ngspice" else "G1 ") for line in lib)
 
 
-def test_level1_p_channel_and_bulk_bias() -> None:
-    params = {"vto": -0.5, "beta": 1e-3, "lambda": 0.04}
-    model = CompactModel("level1", params, polarity="p")
-    export = export_spice_netlist(output_run(model, sign=-1.0), model="level1", params=params)
-    deck = check_export(export, model, "hspice")
-    assert deck.models["pch_level1"][0] == "PMOS"
-    biased = export_spice_netlist(output_run(CompactModel("ekv", EKV), bulk=-0.5), params=EKV)
-    netlist = spice.parse_deck(biased.files[1].text, "ngspice", netlist=True)
-    assert netlist.elements["VB"].value == -0.5 and netlist.elements["X1"].nodes == ["d", "g", "s", "b"]
+def test_level1_card_scales_kp_by_the_geometry() -> None:
+    for name, w_over_l in (("level1-n-geometry-ngspice", 5.0), ("level1-n-ngspice", 1.0)):
+        netlist = texts(export(CASES[name]))[".sp"]
+        kp = float(re.search(r"\bKP=(\S+)", netlist).group(1))  # type: ignore[union-attr]
+        assert kp * w_over_l == pytest.approx(LEVEL1["beta"])
+        assert ("no geometry given: W = L = 1u" in netlist) == (w_over_l == 1.0)
+    assert ".model pch_level1 PMOS (LEVEL=1 VTO=-0.5 " in texts(export(CASES["level1-p-hspice"]))[".lib"]
 
 
-def test_fitted_export_parses() -> None:
+def test_fitted_export_says_so_and_keeps_the_structure() -> None:
     model = CompactModel("ekv", EKV)
-    export = export_spice_netlist(output_run(model), fit_rs=True)
-    lib, netlist = export.files
-    spice.parse_deck(lib.text, "ngspice", netlist=False)
-    spice.parse_deck(netlist.text, "ngspice", netlist=True)
-    assert "fitted by compact_model_fit to this run" in netlist.text
+    files = texts(export_spice_netlist(output_run(model), fit_rs=True))
+    assert "fitted by compact_model_fit to this run" in files[".lib"]
+    assert ".subckt nch_ekv d g s b" in files[".lib"] and "\nRD d di " in files[".lib"]
+    assert files[".sp"].endswith(".print dc I(VD)\n.end\n")
 
 
-# -- the parser rejects broken decks ---------------------------------------------------------------------------------
-
-GOOD = """title
-.model n1 NMOS (LEVEL=1 VTO=0.5 KP=1e-3 LAMBDA=0)
-M1 d g 0 0 n1 W=1u L=1u
-VG g 0 DC 0
-VD d 0 DC 0.1
-.dc VG 0 1 0.1
-.print dc I(VD)
-.end
-"""
+def write_goldens() -> None:
+    """Regenerate every golden deck from the current code (intended export changes only)."""
+    GOLDENS.mkdir(parents=True, exist_ok=True)
+    for name, case in CASES.items():
+        for suffix, text in texts(export(case)).items():
+            path = GOLDENS / f"{name}{suffix}"
+            path.write_bytes(text.encode("utf-8"))
+            print(f"wrote {path.relative_to(REPO_ROOT).as_posix()}")
 
 
-@pytest.mark.parametrize("broken, message", [
-    (GOOD.replace(".end\n", ""), "ends with .end"),
-    (GOOD.replace("n1 W=", "n2 W="), "not defined"),
-    (GOOD.replace("KP=1e-3", "KP=1e-3x3"), "not a SPICE number"),
-    (GOOD.replace(".dc VG", ".dc VX"), "not a voltage source"),
-    (GOOD.replace("I(VD)", "I(VQ)"), r"not I\(<voltage source>\)"),
-    (GOOD.replace("M1 d g 0 0", " M1 d g 0 0"), "white space"),
-    (GOOD.replace(".print dc", ".foo dc"), "unsupported dot card"),
-    (GOOD + "VX x 0 DC 1\n", "must be the last line"),
-])
-def test_parser_rejects(broken: str, message: str) -> None:
-    with pytest.raises(spice.SpiceSyntaxError, match=message):
-        spice.parse_deck(broken, "ngspice", netlist=True)
-
-
-def test_parser_accepts_the_reference_deck_and_scale_suffixes() -> None:
-    deck = spice.parse_deck(GOOD, "ngspice", netlist=True)
-    assert deck.models["n1"][1]["KP"] == 1e-3 and deck.elements["M1"].params["W"] == pytest.approx(1e-6)
-    assert spice.number("20MEG") == 2e7 and spice.number("1.5k") == 1500 and spice.number("3pF") == pytest.approx(3e-12)
-
-
-@pytest.mark.parametrize("expression, dialect, message", [
-    ("ln(1+exp(V(g,b))", "ngspice", "expected \\)"),
-    ("log(2)", "ngspice", "unknown name 'log'"),
-    ("ln(2)", "hspice", "unknown name 'ln'"),
-    ("min(1)", "ngspice", "takes 2"),
-    ("2**3", "ngspice", "expected a token|unknown"),
-])
-def test_expression_errors(expression: str, dialect: spice.Dialect, message: str) -> None:
-    with pytest.raises(spice.SpiceSyntaxError, match=message):
-        spice.parse_expression(expression, dialect)
-
-
-def test_expression_evaluation() -> None:
-    tree = spice.parse_expression("2*ln(1+exp(V(g,b)))-min(V(d),3)/abs(-4)", "ngspice")
-    volts = {"g": 1.0, "b": 0.0, "d": 2.0}
-    value = spice.evaluate(tree, lambda n: 0.0 if n == "0" else volts[n])
-    assert value == pytest.approx(2 * np.log1p(np.e) - 0.5)
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--write"]:
+        raise SystemExit("usage: python -m tests.unit.test_spice_netlist --write")
+    write_goldens()

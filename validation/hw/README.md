@@ -15,7 +15,8 @@ step ledger's entries of the stage when the draft was made (step, how it was ver
 evidence in one line). The ledger itself (`data/state/bringup/ledger-visa.jsonl`, written only by `uv run b1500
 bringup done`) stays on the lab PC; the step list travels with the record. The station block keeps the instrument's
 serial number only as `serial_sha256` (sha256 of the `*IDN?` serial field); `idn` has the serial replaced by 0, model
-and firmware stay in clear (records are committed and pushed).
+and firmware stay in clear (records are committed and pushed). Each run in `evidence` carries the
+`software_version` it ran with (from its manifest), so a record shows whether its runs came before or after a fix.
 
 Each ledger entry records the sha256 of the evidence it was verified against, as the files were when `done` ran:
 each run's `manifest.json`, the probe record, drafts, JUnit reports, fixture folders and adopted configuration.
@@ -30,27 +31,36 @@ is not a pass).
    runs the stage's plans (each confirmed by the human) and drafts the record with `uv run b1500 bringup record
    STAGE --run H... --operator NAME` into `work/bringup/records/`. The command refuses simulator runs (`S...`), a
    station on backend sim, runs whose files or recipe changed since the run, and runs of another backend. Measured
-   values are copied from the run archive; references the human gave are added with
-   `--reference CHECK=VALUE`; the ledger's steps of the stage are copied into `steps`; `reviewer` stays empty. Draft
-   the stage record last: a stage record lists every step of the stage except the ones that come with or after the
-   draft (record and review steps, `after_record` in `steps.yaml`), and the draft names any step still missing.
-2. The human reviewer opens the draft next to the raw runs (`data/runs/.../<run_id>/`: `manifest.json`,
-   `audit.jsonl`, `raw/`, `data.csv`, `analysis/`) and checks every value, reference, tolerance and run id, and the
-   step list against `uv run b1500 bringup check STAGE` (exit 0: no damaged ledger line, no owed end step and a
-   passing latest entry for every required step of the stage). Items the stage leaves to observation (S0 checklist,
-   L1 drill) are filled in from the reviewer's own observations.
-3. The reviewer sets `result` (`pass` or `fail`), fills `reviewer` and `reviewed_on` and moves the file to the
-   name its header gives: `validation/hw/<recipe_id>.yaml` or `validation/hw/stage-<stage>.yaml`. A failing
-   record is not moved; the stage is repeated.
-4. `uv run b1500 bringup done <stage>.R --human "..." --by NAME` records the review step. `uv run b1500 bringup
-   status` shows the stage `signed` only when every record of the stage is reviewed and every step passed (in the
-   ledger of the lab PC, or in the step lists of the stage's reviewed records on another machine); a simulator
-   rehearsal ends `rehearsed`, never `signed`. Fixtures from `uv run b1500 bringup capture` go to
-   `tests/fixtures/hw/` after the same review.
-5. Transfer (owner decision OD30-9): the lab PC never commits. Copy `validation/hw/` and `tests/fixtures/hw/` to
-   the shared folder; the maintainer commits them on the Mac and pushes. Before the next `uv run b1500 update` on
-   the lab PC, delete the copies there: `git pull` refuses to overwrite untracked files that an incoming commit
-   adds, and `update` then stops with "git pull failed".
+   values and each run's `software_version` are copied from the run archive; references the human gave are added
+   with `--reference CHECK=VALUE`; the ledger's steps of the stage are copied into `steps`; `reviewer` stays empty.
+   `result` is set only when every judged check is decided; a miss of a check whose criterion says "(provisional)"
+   leaves it empty for the reviewer. Draft the stage record last: a stage record lists every step of the stage
+   except the ones that come with or after the draft (record and review steps, `after_record` in `steps.yaml`), and
+   the draft names any step still missing; a step the human deferred is listed in its `notes`, never as passed.
+2. The human reviews in batches, one stage at a time, at the session's end (step E5); `uv run b1500 bringup status`
+   lists the stage's drafts and the records it still needs. Per draft:
+   - Open it next to its raw runs (`data/runs/.../<run_id>/`: `manifest.json`, `audit.jsonl`, `raw/`, `data.csv`,
+     `analysis/`): every run id is an `H...` run of this stage, and its `software_version` is the code you expect
+     (after a fix: one that contains it).
+   - Check every value, reference, tolerance and run id; fill the items the stage leaves to observation (S0
+     checklist, L1 drill) from your own observations.
+   - `result`: `pass` when every judged check passed, else `fail`. A provisional criterion has no checked basis yet:
+     after a miss of one you decide, and say why in `notes`.
+   - Fill `reviewer` and `reviewed_on` (`YYYY-MM-DD`).
+   - Move a passing record to the name its header gives: `validation/hw/<recipe_id>.yaml` or
+     `validation/hw/stage-<stage>.yaml`. A failing record is not moved; the stage's step is repeated.
+3. After the stage's last record: `uv run b1500 bringup check STAGE` (exit 0: no damaged ledger line, no owed end
+   step and a passing latest entry for every required step of the stage), then `uv run b1500 bringup done <stage>.R
+   --human "..." --by NAME` records the review step. `uv run b1500 bringup status` shows the stage `signed` only when
+   every record of the stage is reviewed and every step passed (in the ledger of the lab PC, or in the step lists of
+   the stage's reviewed records on another machine); a simulator rehearsal ends `rehearsed`, never `signed`.
+   Fixtures from `uv run b1500 bringup capture` go to `tests/fixtures/hw/` after the same review.
+4. A deferred step keeps its stage unsigned: `bringup check STAGE` lists it as a gap, its recipe has no hardware run
+   to record, and the stage record is not set to `pass` while its `notes` list a deferred step (draft it again once
+   the step has passed). Review and move the stage's other records as usual.
+5. Transfer (owner decision OD30-9): the lab PC never commits. What travels with the records and fixtures, and when
+   the lab copies are deleted: [operator.md](../../docs/operator.md) §"End of the measurement day". The maintainer
+   commits the records and fixtures on the Mac and pushes.
 6. Promotion is a later developer change on the Mac: `status: hw_validated` in the recipe file and its reviewed record
    here (the record lists the hardware runs); the generated files follow (`uv run b1500 dev gen-index`,
    `uv run b1500 dev sync-harness`). No test pins a recipe's status (the commit with the first record also deletes

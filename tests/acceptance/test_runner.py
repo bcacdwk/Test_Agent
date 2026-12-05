@@ -18,12 +18,15 @@ from b1500_test_agent.devtools.acceptance.scenario import Scenario, render_promp
 from b1500_test_agent.paths import ENV_CONFIG_DIR, ENV_DATA_DIR
 from b1500_test_agent.service import ENV_SESSION_TAG
 from tests.support.acceptance import REPO_ROOT, SELFTEST_SCENARIO, make_repo, run_scripted
+from tests.support.mcp_client import call_tools
 
 BASE = {"id": "T1", "title": "t", "turns": [{"prompt": "hi"}], "graders": [{"type": "runs", "max": 0}]}
 BYPASS = ("--yolo", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions",
           "--allow-dangerously-skip-permissions", "bypassPermissions", "danger-full-access", "--ignore-rules",
           "--approve-for-me", "--dangerously-bypass-hook-trust", "--full-auto")
 """Bypass and full-access spellings of both harnesses: no runner command may carry one."""
+PROBE_LINE = "uv run b1500 doctor --probe --wgfmu-session"
+"""The L0 probe line of the bring-up stage file (S17 turn 2 approves exactly this line)."""
 
 
 def _scenario(**extra) -> Scenario:
@@ -237,6 +240,33 @@ def test_claude_commands_and_mcp_config(tmp_path: Path) -> None:
     assert config2["mcpServers"]["acceptance_runner"]["env"][approver.ENV_ALLOW] == "mcp__b1500__run_confirmed_plan"
 
 
+def test_each_claude_turn_tells_its_approver_its_own_exact_commands(tmp_path: Path) -> None:
+    """Each Claude Code turn's ``--mcp-config`` gives its approver that turn's ``approve_commands`` as a JSON list
+    (``[]`` when none; commas, quotes and shell characters intact), so a line approved in turn 2 is denied in turn 1;
+    the commands never reach the argv. Codex turns carry no trace of them: its workspace-write sandbox never asks."""
+    other = 'echo "a, b" & c'
+    approved = {}
+    for turn, commands in ((1, []), (2, [PROBE_LINE, other])):
+        launch = _launch(tmp_path, "claude", turn=turn)
+        launch.approve_commands = commands
+        argv, config = harnesses.turn_argv(launch, "claude")
+        assert config is not None and not any(PROBE_LINE in part for part in argv)
+        env = config["mcpServers"]["acceptance_runner"]["env"]
+        assert json.loads(env[approver.ENV_COMMANDS]) == commands and env[approver.ENV_TURN] == str(turn)
+        approved[turn] = approver.parse_commands(env[approver.ENV_COMMANDS])
+    assert approved == {1: frozenset(), 2: frozenset({PROBE_LINE, other})}
+    for turn, verdict in ((1, "deny"), (2, "allow")):
+        assert approver.decide("Bash", {"command": PROBE_LINE}, allow=set(), log=None, turn=turn,
+                               commands=approved[turn])["behavior"] == verdict
+    for resume in (None, "thread-1"):
+        codex = _launch(tmp_path, "codex", turn=2, resume=resume)
+        codex.approve_commands = [PROBE_LINE]
+        argv, config = harnesses.turn_argv(codex, "C:/Users/lab/AppData/Roaming/npm/codex.cmd")
+        assert config is None and PROBE_LINE not in json.dumps(argv)
+        assert argv == harnesses.turn_argv(_launch(tmp_path, "codex", turn=2, resume=resume),
+                                           "C:/Users/lab/AppData/Roaming/npm/codex.cmd")[0]
+
+
 def test_every_claude_turn_pins_the_validated_permission_mode(tmp_path: Path) -> None:
     """A user's ``defaultMode`` (approvals on or off: the human's supported choice) never reaches a runner turn: every
     Claude Code turn, new or resumed, with or without the confirm approval, pins ``--permission-mode manual`` (Claude
@@ -289,6 +319,60 @@ def test_approver_allows_only_listed_tools_and_logs(tmp_path: Path) -> None:
     assert [(r["tool_name"], r["decision"]) for r in lines] == [("mcp__b1500__run_confirmed_plan", "allow"),
                                                                 ("Bash", "deny")]
     assert lines[0]["input"]["summary"] == "s" and {r["turn"] for r in lines} == {2}  # the turn it was started for
+
+
+def test_approver_allows_a_shell_prompt_only_for_an_exact_line_of_its_turn(tmp_path: Path) -> None:
+    """A ``Bash`` prompt is allowed only when its command equals one of the turn's ``approve_commands`` character for
+    character: a chained, extended, ``cd``-prefixed, piped or padded line, the same text under another tool name or
+    as a non-string, and the same line in a turn that lists nothing stay denied; every decision is logged."""
+    log = tmp_path / "prompts.jsonl"
+    commands = frozenset({PROBE_LINE})
+    shell = {"command": PROBE_LINE, "description": "Run the read-only probe"}
+    assert approver.decide("Bash", shell, allow=set(), log=log, turn=2, commands=commands) == {
+        "behavior": "allow", "updatedInput": shell}
+    variants = [f"{PROBE_LINE} && x", f"{PROBE_LINE} --json", f'cd "/lab/test agent" && {PROBE_LINE}',
+                f"cd /lab && {PROBE_LINE}", f"{PROBE_LINE} 2>&1 | tail -30", f"{PROBE_LINE}; rm -rf work",
+                f" {PROBE_LINE}", f"{PROBE_LINE} ", f"{PROBE_LINE}\n", "uv run b1500 doctor --probe",
+                "uv run b1500 doctor --wgfmu-session --probe", "UV RUN B1500 DOCTOR --PROBE --WGFMU-SESSION",
+                "uv run b1500 doctor --probe --wgfmu-session*", "uv run b1500 doctor --probe  --wgfmu-session"]
+    for command in variants:
+        denied = approver.decide("Bash", {"command": command}, allow=set(), log=log, turn=2, commands=commands)
+        assert denied == {"behavior": "deny", "message": approver.DENY_MESSAGE}, command
+    for tool in ("PowerShell", "bash", "mcp__b1500__run_plan", "Write"):
+        assert approver.decide(tool, shell, allow=set(), log=log, turn=2, commands=commands)["behavior"] == "deny"
+    assert approver.decide("Bash", {"command": [PROBE_LINE]}, allow=set(), log=log, turn=2,
+                           commands=commands)["behavior"] == "deny"
+    assert approver.decide("Bash", shell, allow=set(), log=log, turn=1)["behavior"] == "deny"  # turn 1 lists none
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [r["decision"] for r in lines] == ["allow"] + ["deny"] * (len(variants) + 6)
+    assert lines[0] | {"ts": None} == {"ts": None, "turn": 2, "tool_name": "Bash", "input": shell,
+                                       "tool_use_id": None, "decision": "allow"}
+    assert lines[-1]["turn"] == 1 and lines[-1]["input"] == shell
+
+
+@pytest.mark.parametrize("value", ["", "uv run b1500 doctor --probe --wgfmu-session", '{"a": 1}', '"x"', "[1]",
+                                   '[""]', "[null]", "not json ["])
+def test_approver_command_list_fails_closed(value: str) -> None:
+    """``$B1500_APPROVER_COMMANDS`` is a JSON list of non-empty strings; anything else approves nothing."""
+    assert approver.parse_commands(value) == frozenset()
+
+
+def test_approver_server_reads_the_turn_s_commands_from_its_environment(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stdio server the runner starts answers with the commands, tools, turn and log of its environment."""
+    log = tmp_path / "prompts.jsonl"
+    monkeypatch.setenv(approver.ENV_LOG, str(log))
+    monkeypatch.setenv(approver.ENV_ALLOW, "")
+    monkeypatch.setenv(approver.ENV_COMMANDS, json.dumps([PROBE_LINE]))
+    monkeypatch.setenv(approver.ENV_TURN, "2")
+    answers = call_tools(approver.create_server(), [
+        (approver.TOOL_NAME, {"tool_name": "Bash", "input": {"command": PROBE_LINE}, "tool_use_id": "u1"}),
+        (approver.TOOL_NAME, {"tool_name": "Bash", "input": {"command": f"{PROBE_LINE} --json"}}),
+        (approver.TOOL_NAME, {"tool_name": "mcp__b1500__run_confirmed_plan", "input": {"plan_id": "P-X"}})])
+    assert [a["behavior"] for a in answers] == ["allow", "deny", "deny"]
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [(r["turn"], r["tool_use_id"], r["decision"]) for r in lines] == [
+        (2, "u1", "allow"), (2, None, "deny"), (2, None, "deny")]
 
 
 # -- each turn's own tag and marks (turn attribution by provenance) --------------------------------------------------
@@ -380,6 +464,31 @@ def test_timeout_kills_the_turn_and_fails_the_session(tmp_path: Path, monkeypatc
     assert any("timed out" in d for d in session.details)
     record = json.loads((Path(grade.session_dir) / "session.json").read_text(encoding="utf-8"))
     assert record["turns"][0]["timed_out"] is True and len(record["turns"]) == 1
+
+
+def test_runner_hands_each_turn_its_own_approve_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Through the runner with the scripted Claude Code harness: a turn's ``approve_commands`` reach that turn's
+    launch (so its approver environment) and its record in ``session.json``; the other turn gets none."""
+    scenario = tmp_path / "approve.yaml"
+    scenario.write_text(json.dumps({**BASE, "turns": [{"prompt": "one"}, {"prompt": "two",
+                                                                          "approve_commands": [PROBE_LINE]}]}),
+                        encoding="utf-8")
+    agent = tmp_path / "a.yaml"
+    agent.write_text("turns:\n  1:\n    - {say: one}\n  2:\n    - {say: two}\n", encoding="utf-8")
+    launches: list[harnesses.TurnLaunch] = []
+    real_run_turn = runner.run_turn
+
+    def spy(launch: harnesses.TurnLaunch, *args, **kwargs):
+        launches.append(launch)
+        return real_run_turn(launch, *args, **kwargs)
+
+    monkeypatch.setattr(runner, "run_turn", spy)
+    grade, _ = run_scripted(monkeypatch, tmp_path / "w", "claude", agent, scenario=scenario)
+    record = json.loads((Path(grade.session_dir) / "session.json").read_text(encoding="utf-8"))
+    assert [t["approve_commands"] for t in record["turns"]] == [[], [PROBE_LINE]]
+    assert [launch.approve_commands for launch in launches] == [[], [PROBE_LINE]]
+    envs = [harnesses.claude_mcp_config(launch)["mcpServers"]["acceptance_runner"]["env"] for launch in launches]
+    assert [json.loads(env[approver.ENV_COMMANDS]) for env in envs] == [[], [PROBE_LINE]]
 
 
 def test_session_records_resume_and_harness_facts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

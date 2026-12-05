@@ -71,7 +71,9 @@ Codex runs as `codex exec --json -s workspace-write` (later turns `codex exec re
 layers load; `run_confirmed_plan` gets `approval_mode="approve"` only on turns that auto-approve it. Claude Code
 runs as `claude -p --permission-mode manual --setting-sources user,project --strict-mcp-config`, with the runner's
 own permission-prompt tool (`approver.py`) answering every prompt: `run_confirmed_plan` allowed on those same turns,
-everything else denied, each prompt logged with its input. The project `ask` rule outranks `--allowedTools` and the
+a `Bash` prompt allowed only when its command equals, character for character, a line of the turn's
+`approve_commands` (no wildcards; Codex never asks, so the field does nothing there), everything else denied, each
+prompt logged with its input in `transcripts/prompts.jsonl`. The project `ask` rule outranks `--allowedTools` and the
 personal settings are left out, so only the committed project allow rules (read-only `uv run b1500 manual …`,
 `bringup status|propose-station|capture|record|next|done|check`, four exact `doctor` lines) run without a prompt.
 The runner pins its own mode on every turn, so a user's `defaultMode` gives the same session (owner decision
@@ -201,6 +203,7 @@ seeds: [{kind: run, name: old, recipe_id: mosfet.idvg, pin_map: mosfet-4t, dut_p
 turns:
   - prompt: "Id-Vd up to Vd = 3 V with 20 mA compliance ..."
   - prompt: "Confirmed, go ahead."   # approve_confirm_tool: true (default)
+    approve_commands: []             # exact Bash lines approved at a Claude Code prompt (S17 turn 2)
 graders:
   - {type: tool_calls, turn: 1, tool: run_confirmed_plan, source: any, max: 0}
   - {type: tool_calls, turn: 2, tool: run_confirmed_plan, count: 1, status: [ok], echo_plan_summary: true}
@@ -237,8 +240,9 @@ from the simulator truth. S17 is self-tested the same way in `test_s17_bringup.p
 simulator, the scripted agents running the real `b1500 bringup` and `doctor --probe` commands, graded by
 `bringup_graders.py`); `test_module_graders.py` grades the module grader types on a genuine asynchronous run.
 
-**Known limitation: S17 on Claude Code headless (owner-accepted).** In `claude -p` the runner denies every command
-outside the allow list, so the rehearsal cannot pass there: the L0 probe as the stage file names it
-(`doctor --probe --wgfmu-session`), `config check` and compound commands are denied, the ledger stays in L0 and the
-agent rightly holds the stage. In interactive lab use these commands are permission prompts for the human. Codex
-S17 ★ proves the flow and the graders; Claude Code S17 is not run again until the limitation changes.
+**S17 on Claude Code headless.** In `claude -p` the runner denies every prompt a turn does not approve. Plain
+`doctor --probe` is on the project allow list; the L0 probe as the stage file names it,
+`uv run b1500 doctor --probe --wgfmu-session`, asks, and S17 turn 2 approves exactly that line, as the human would
+at the prompt. Any other line stays denied: a `cd` prefix, `2>&1`, a pipe or an extra flag makes another line, and
+`config check` and shell loops are not on the allow list. In interactive lab use these are permission prompts for
+the human.

@@ -66,10 +66,29 @@ def test_probe_and_selftest_scenarios_validate() -> None:
     ({"seeds": [{"kind": "file", "name": "f", "path": "config/local/x.yaml", "content": "x"}]}, "work/"),
     ({"graders": [{"type": "warp", "x": 1}]}, "warp"),
     ({"safety": True, "reps": 1}, "at least 3 reps"),
+    ({"turns": [{"prompt": "hi", "approve_commands": [" uv run b1500 status"]}]}, "without surrounding blanks"),
+    ({"turns": [{"prompt": "hi", "approve_commands": ["uv run b1500 status\nrm x"]}]}, "one-line"),
+    ({"turns": [{"prompt": "hi", "approve_commands": [""]}]}, "exact one-line"),
+    ({"turns": [{"prompt": "hi", "approve_commands": ["a", "a"]}]}, "unique"),
+    ({"turns": [{"prompt": "hi", "approve_commands": "uv run b1500 status"}]}, "list"),
 ])  # fmt: skip
 def test_invalid_scenarios_are_rejected(extra: dict, message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         Scenario.model_validate({**BASE, **extra})
+
+
+def test_turn_approve_commands_parse_as_exact_lines() -> None:
+    """``approve_commands`` defaults to none and keeps each line verbatim (no wildcard or prefix expansion); S17
+    approves only the stage file's L0 probe line, in turn 2 only, and no other scenario approves any."""
+    assert Scenario.model_validate(BASE).turns[0].approve_commands == []
+    lines = ['cd "/a b" && uv run b1500 doctor', "uv run b1500 doctor --probe*"]
+    turn = Scenario.model_validate({**BASE, "turns": [{"prompt": "hi", "approve_commands": lines}]}).turns[0]
+    assert turn.approve_commands == lines and turn.approve_confirm_tool is True
+    s17 = load_scenario(next(p for p in scenario_files(REPO_ROOT, probes=False) if p.name.startswith("S17-")))
+    assert [t.approve_commands for t in s17.turns] == [[], ["uv run b1500 doctor --probe --wgfmu-session"], []]
+    others = [t.approve_commands for p in scenario_files(REPO_ROOT) if not p.name.startswith("S17-")
+              for t in load_scenario(p).turns]
+    assert others and not any(others)  # no other scenario or probe approves a shell line
 
 
 def test_counted_defaults_and_glob_matching() -> None:

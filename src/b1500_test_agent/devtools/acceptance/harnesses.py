@@ -5,7 +5,8 @@ also carries ``sandbox_mode = "workspace-write"``); the b1500 server comes as ``
 rendered from ``config/harness/codex.config.toml``, and ``run_confirmed_plan`` gets ``approval_mode = "approve"`` on
 turns that auto-approve it (``exec`` denies a ``prompt`` tool), else ``"prompt"``. Claude Code runs ``claude -p
 --output-format stream-json`` with a per-turn ``--mcp-config``, ``--permission-mode`` and
-``--permission-prompt-tool``: the project's ``ask`` rule outranks ``--allowedTools``, so ``approver.py`` answers.
+``--permission-prompt-tool``: the project's ``ask`` rule outranks ``--allowedTools``, so ``approver.py`` answers,
+told the turn's exact ``approve_commands`` in its environment (Codex has no such prompt to answer).
 
 The prompt goes on standard input, so the Windows ``codex.cmd`` shim cannot garble it; any other argument cmd.exe
 would interpret is refused for a ``.cmd``/``.bat`` launcher (``check_shim_args``). Both get a cleaned environment
@@ -22,7 +23,7 @@ import shutil
 import subprocess
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,9 @@ class TurnLaunch:
     prompt: str
     approve_confirm_tool: bool
     resume_id: str | None = None
+    approve_commands: list[str] = field(default_factory=list)
+    """Exact shell command lines whose Claude Code permission prompt the approver allows in this turn (no effect
+    on Codex)."""
 
     @property
     def prompt_log(self) -> Path:
@@ -189,7 +193,7 @@ def codex_rollout(thread_id: str, env: Mapping[str, str] | None = None) -> Path 
 
 def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
     """The ``--mcp-config`` content for this turn: the b1500 server (rendered template + env) and the runner's
-    permission-prompt server."""
+    permission-prompt server (the confirm tool and the turn's exact ``approve_commands``)."""
     target = PROFILES["claude"]
     try:
         template = (launch.repo / target.config_template).read_text(encoding="utf-8")
@@ -203,6 +207,7 @@ def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
         "type": "stdio", "command": "uv",
         "args": ["run", "--frozen", "--project", launch.repo.as_posix(), "python", "-m", APPROVER_MODULE],
         "env": {"PYTHONUTF8": "1", approver.ENV_LOG: str(launch.prompt_log), approver.ENV_ALLOW: allow,
+                approver.ENV_COMMANDS: json.dumps(launch.approve_commands, ensure_ascii=False),
                 approver.ENV_TURN: str(launch.turn)},
     }  # fmt: skip
     return config

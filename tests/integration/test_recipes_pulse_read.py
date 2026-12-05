@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
@@ -26,8 +25,9 @@ from tests.support.pulse_read import (
     fresh_fefet,
     mw_truth,
     recipes_with_fixture,
+    without_retention,
 )
-from tests.support.world import REPO_ROOT, World
+from tests.support.world import World
 
 pytestmark = pytest.mark.spgu
 
@@ -35,21 +35,6 @@ EXAMPLE_SUMMARY = ("fefet.pulse_write_read@1 | drain=SMU4(HRSMU) bias 0.05 V Ico
                    "pulse 0->-4..4 V 1 us x2 @100 kHz SER 1 MOhm Isc<=0.08 A residual; gate_read=SMU3(HRSMU) via "
                    "SEL1.OUT1 sweep -0.5..1.8 V Icomp 1 uA | DUT fefet-lab | pins fefet-sel | sim | ~8 s 141 pts | "
                    "R-PIN-02 unverified_pin_map, R-ROUTE-02 unverified_topology")
-NO_RETENTION = f"{SCENARIO}_no_retention"
-"""The simulator resource of ``without_retention``: its state file and command log."""
-
-
-def without_retention(world: World) -> str:
-    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0); returns its name."""
-    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
-        encoding="utf-8"))
-    for model in scenario["models"].values():
-        model["params"] = {**model["params"], "retention_rate": 0.0}
-    world.write_config(f"sim/scenarios/{NO_RETENTION}.yaml", scenario)
-    world.use_scenario(NO_RETENTION)
-    return NO_RETENTION
-
-
 def confirmed(world: World, request: dict[str, Any], **params: Any) -> tuple[Any, Any]:
     service = world.service()
     validation = service.validate_plan(**request, params=params)

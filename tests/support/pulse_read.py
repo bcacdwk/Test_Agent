@@ -8,6 +8,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
@@ -17,6 +19,7 @@ from tests.support.plans import T0
 from tests.support.safety_harness import Harness, HookTransport
 from tests.support.scenarios import REPO_ROOT, load_scenario
 from tests.support.spgu_pulse import pulse_harness, repo_bundle
+from tests.support.world import World
 
 SCENARIO = "fefet_lab"
 FIXTURE_RECIPE = REPO_ROOT / "tests" / "fixtures" / "recipes" / "generic" / "smu_pulse_read.yaml"
@@ -25,6 +28,9 @@ WRITE_READ = {"recipe_id": "fefet.pulse_write_read", **BASE}
 PROGRAM_READ = {"recipe_id": "spgu.program_smu_read", **BASE}
 SMU_PULSE_READ = {"recipe_id": "generic.smu_pulse_read", **BASE}
 """The card example requests (``fefet_lab``) and the SMU-pulse source request."""
+
+NO_RETENTION = f"{SCENARIO}_no_retention"
+"""The simulator resource of ``without_retention``: its state file and command log."""
 
 AT_REST = {"SEL1.OUT1": "open", "SEL1.OUT2": "open", "SEL2.OUT1": "open", "SEL2.OUT2": "open"}
 
@@ -74,3 +80,14 @@ def drain_current(p: float, vg: float, vd: float = 0.05) -> float:
     device = fresh_fefet()
     device.p = p
     return device.instant_currents({"gate": vg, "drain": vd, "source": 0.0, "bulk": 0.0})["drain"]
+
+
+def without_retention(world: World) -> str:
+    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0); returns its name."""
+    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
+        encoding="utf-8"))
+    for model in scenario["models"].values():
+        model["params"] = {**model["params"], "retention_rate": 0.0}
+    world.write_config(f"sim/scenarios/{NO_RETENTION}.yaml", scenario)
+    world.use_scenario(NO_RETENTION)
+    return NO_RETENTION

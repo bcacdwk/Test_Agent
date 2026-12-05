@@ -11,7 +11,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-import yaml
 
 from b1500_test_agent.analysis import load_run, pulse_reads, vth_constant_current
 from b1500_test_agent.catalog.kinds.pulse_read import spgu_flat_top_s, stored_program
@@ -19,8 +18,8 @@ from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.support.async_runs import abort_at, assert_async_invariant, manifest_of, partial_rows, progress_of
-from tests.support.pulse_read import AT_REST, BASE, SCENARIO, fresh_fefet
-from tests.support.world import REPO_ROOT, World
+from tests.support.pulse_read import AT_REST, BASE, SCENARIO, fresh_fefet, without_retention
+from tests.support.world import World
 
 pytestmark = pytest.mark.spgu
 
@@ -58,16 +57,6 @@ def count_terminal_accounting(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]
     monkeypatch.setattr(Circuit, "note_applied", counting_note)
     monkeypatch.setattr(Circuit, "_keep_in_full", counting_full)
     return counts
-
-
-def without_retention(world: World) -> None:
-    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0)."""
-    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
-        encoding="utf-8"))
-    for model in scenario["models"].values():
-        model["params"] = {**model["params"], "retention_rate": 0.0}
-    world.write_config(f"sim/scenarios/{SCENARIO}_no_retention.yaml", scenario)
-    world.use_scenario(f"{SCENARIO}_no_retention")
 
 
 def manifest(world: World, run_id: str) -> dict[str, Any]:

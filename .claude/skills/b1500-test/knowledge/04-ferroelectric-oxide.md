@@ -140,9 +140,9 @@ Recipe `fefet.retention` (card `fefet-endurance-retention`); fit definitions in
   of each state drifts roughly linearly in `log t`; the window closes from both sides or, with imprint, mostly from
   one.
 - Measure both states (write, then reads at log-spaced times, the gate unbiased between reads), first read at
-  `first_read` (recipe default 1 s, a software default). Report each read's duration: when it is not small against
-  the elapsed time, early points are blurred, and any read reaching into the switching region disturbs the state.
-  Report the slope per decade of each state and of the window, and any extrapolation (to 10 years = 3.2 x 10^8 s)
+  `first_read` (recipe default 3 s, above one read's estimated span). Report each read's duration: when it is not small
+  against the elapsed time, early points are blurred, and any read reaching into the switching region disturbs the
+  state. Report the slope per decade of each state and of the window, and any extrapolation (to 10 years = 3.2 x 10^8 s)
   as a derived value with the decades extrapolated; data beyond the last read are a model, not a measurement.
 - Temperature accelerates retention loss; this station measures at room temperature only.
 

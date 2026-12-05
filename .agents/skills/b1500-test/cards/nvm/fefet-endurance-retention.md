@@ -57,7 +57,7 @@ reads; long runs (asynchronous: `running`, poll `get_run`, cancel with `safe_shu
 | `cycle_period` (`fefet.endurance`) | 1 ms | 10 us..10 ms | 40 ns..1 s | one bipolar cycle in a burst | sets the run time |
 | `cycle_period` (`fefet.retention`) | 10 us | 4 us..1 ms | 40 ns..1 s | one wake-up cycle | - |
 | `retention_time` | 10000 s | 1000..30000 s | 20 ms..43200 s | last read after each write | both states: 2x the time |
-| `first_read` | 1 s | 1..10 s | 20 ms..3600 s | first read after the write | earlier: read disturb |
+| `first_read` | 3 s | 1..10 s | 20 ms..3600 s | first read after the write | earlier: read disturb; below `read_est_s`: late reads (R-READ-01) |
 | `precycles` (`fefet.retention`) | 0 | 0..10000 | 0..1000000 | wake-up before the writes | woken film |
 | `sequence` (`fefet.endurance`) | erase_program | - | erase_program, program_erase | operation order per cycle | - |
 | `sequence` (`fefet.retention`) | program_erase | - | program_erase, erase_program, program, erase | states written in turn | one state: no MW |
@@ -107,8 +107,8 @@ sim_scenario: fefet_lab
 - Reads: `N` ok; `C`/`T` limited; `V X F D G S U` untrusted (the read drops out). A compliance in a read or hold
   stops the run (`stop_reason`); cancelled rows are PARTIAL. `kind_result`: `cycles_done`, `burst_cycles_done`
   (endurance), `hold_blocks`, `held_s`, `hold_i_max_a` (retention); `spp_fallbacks` 0; cleanup verified.
-- Retention: Vth lies in [`t_s`, `t_s` + `read_duration_s`]; `first_read` above `validate_plan`'s `read_est_s`
-  (one read, estimated); a first `read_duration_s` above `first_read` or `late_reads` > 0: rerun with a larger one.
+- Retention: Vth lies in [`t_s`, `t_s` + `read_duration_s`]; keep `first_read` above `read_est_s` when you change
+  the read settings; a first `read_duration_s` above `first_read` or `late_reads` > 0: rerun with a larger one.
 
 ## 7. Analysis method
 

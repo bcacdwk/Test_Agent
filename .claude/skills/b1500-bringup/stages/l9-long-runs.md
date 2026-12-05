@@ -94,9 +94,9 @@ part 2, endurance, retention, fast BTI, FeCap endurance, timer and drift (physic
    `dielectric.bdv` (`breakdown_voltage`), `basic.breakdown_search` on the diode (`breakdown_voltage`).
 8. FeFET (physical step 5), new consent per run: `fefet.endurance` (`soft_pulse`, `dut_envelope`, `long_run`; poll
    `get_run`; `endurance_summary`), then `fefet.retention` on a fresh FeFET with `params {retention_time: 1000}` (the
-   recipe's recommended low end; `retention_fit` on `t_s` from the write's end); `first_read` above `validate_plan`'s
-   `read_est_s`: a first `read_duration_s` above `first_read` or `late_reads` > 0 -> again with a larger one, new
-   consent; report MW(N), wake-up, fatigue, retention slopes, extrapolation as derived. Drills: one `fefet.endurance`
+   recommended low end; `retention_fit` on `t_s` from the write's end); keep `first_read` above `read_est_s` when you
+   change the read settings; a first `read_duration_s` > `first_read` or `late_reads` > 0 -> again with a larger one,
+   new consent; report MW(N), wake-up, fatigue, retention slopes, extrapolation (derived). Drills: one `fefet.endurance`
    cancelled, one killed as in steps 3 and 5 (`cancel_drill_spgu`, `recovery_drill_spgu`: `SPST?` 0, `SEL1.OUT1` open).
 9. Fast BTI (physical step 6): `mosfet.idvg` on `mosfet-4t` (DC reference through the RSU SMU path), then
    `wgfmu.fast_bti` (`stress_time: 600`, same stress as step 2): `fast_bti_shift`; compare `n`, `dvth` with step 4's

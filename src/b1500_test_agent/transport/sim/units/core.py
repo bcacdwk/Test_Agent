@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from typing import ClassVar
 
-from b1500_test_agent.models.station import SMU_TYPES
+from b1500_test_agent.models.station import SMU_TYPES, TWO_SLOT_TYPES
 from b1500_test_agent.transport.sim import flex
 from b1500_test_agent.transport.sim.state import ChannelState
 from b1500_test_agent.transport.sim.units.base import CMU_TYPES, DEFAULT_ICOMP, SPGU_TYPES, Unsupported, handles, learns
@@ -101,7 +101,8 @@ class CoreUnit:
     def _cmd_lop(self, cmd: flex.Command) -> str:
         """``LOP?``: ``LOP`` + ten two-digit slot codes, written as the manual's example ``LOP00,11,00,...`` (Table
         4-26, PDF 446-447): SMU 00 off, 01 forcing V, 02/03 forcing +/-I, 11 V compliance, 12/13 +/-I compliance;
-        MFCMU on 40; HVSPGU/WGFMU 00 (no code in the table)."""
+        MFCMU on 40; HVSPGU/WGFMU 00 (no code in the table). A two-slot module (``TWO_SLOT_TYPES``, installed at its
+        smaller slot) answers 00 there and its code in the higher slot (PG p447 (4-129), stated for the HPSMU)."""
         flex.arity(cmd, 0, 0)
         forced = self._on_currents()
         clamped: set[int] | None = None
@@ -126,6 +127,9 @@ class CoreUnit:
                 codes.append("40")
             else:
                 codes.append("00")
+        for slot in range(1, 10):  # codes[slot] is the higher slot (slot + 1) of the module in ``slot``
+            if self._module_type(slot) in TWO_SLOT_TYPES and self._module_type(slot + 1) is None:
+                codes[slot], codes[slot - 1] = codes[slot - 1], "00"
         return "LOP" + ",".join(codes)
 
     def _selftest_slot(self, arg: str) -> None:

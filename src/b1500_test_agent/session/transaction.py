@@ -36,7 +36,14 @@ from b1500_test_agent.models.run import (
     LockHolder,
     PositiveControl,
 )
-from b1500_test_agent.models.station import InstrumentError, LiveState, channel_slot
+from b1500_test_agent.models.station import (
+    MODULE_TYPE_BY_MODEL,
+    TWO_SLOT_TYPES,
+    InstrumentError,
+    LiveState,
+    ModuleInventory,
+    channel_slot,
+)
 from b1500_test_agent.session.cleanup import run_cleanup, sim_instrument, spgu_installed
 from b1500_test_agent.session.fault import (
     CleanupUnverified,
@@ -113,6 +120,20 @@ def read_persistent_settings(driver: B1500Driver) -> dict[str, str]:
 def _codes_text(codes: dict[int, str]) -> str:
     """``slot 3 01, slot 4 01`` (``LOP?`` codes by slot) for audit details and messages."""
     return ", ".join(f"slot {slot} {code}" for slot, code in sorted(codes.items()))
+
+
+def lop_slot(channel: int, inventory: ModuleInventory | None) -> tuple[int, str | None]:
+    """The ``LOP?`` slot that reports ``channel``'s output switch and, for a two-slot module, its type. A two-slot
+    module (``TWO_SLOT_TYPES``, named by its smaller slot) answers ``00`` in that slot and its status in the higher one
+    (PG p447 (4-129), stated for the HPSMU; TODO(verify)[L1.A4]: the HCSMU and HVSMU are assumed to answer the same).
+    The type comes from the ``UNT?`` model in the channel's slot; an unknown inventory reads the channel's own slot,
+    which fails closed on a two-slot module (``00``)."""
+    slot = channel_slot(channel)
+    model = inventory.model_in_slot(slot) if inventory is not None else None
+    module = MODULE_TYPE_BY_MODEL.get(model) if model is not None else None
+    if module in TWO_SLOT_TYPES:
+        return slot + 1, module
+    return slot, None
 
 
 # -- Transaction ------------------------------------------------------------------------------------------------------
@@ -423,20 +444,25 @@ class Transaction:
     def lop_positive_control(self, channels: Sequence[int]) -> PositiveControl | None:
         """The hardware ``LOP?`` positive control: call right after ``CN`` of ``channels`` (SMU or MFCMU; Table 4-26
         has no code for SPGU/WGFMU slots) and before any source level; ``None`` on the simulator (no I/O), the first
-        result again when called twice. ``PositiveControlFailed`` when a slot of ``channels`` reads ``00``, which
-        leaves the cleanup unverified (latch)."""
+        result again when called twice. A two-slot module is read at its higher slot (``lop_slot``).
+        ``PositiveControlFailed`` when a slot of ``channels`` reads ``00``, which leaves the cleanup unverified
+        (latch)."""
         if self.positive_control is not None:
             return self.positive_control
         if sim_instrument(self.driver.transport) is not None or not channels:
             return None
+        inventory = self._inventory()
+        read = {int(ch): lop_slot(int(ch), inventory) for ch in channels}
         states = self.driver.output_state()
-        slots = sorted({channel_slot(int(ch)) for ch in channels})
+        slots = sorted({slot for slot, _ in read.values()})
         codes = {slot: states[slot].state if slot in states else "missing" for slot in slots}
         off = [slot for slot in slots if slot not in states or not states[slot].output_on]
         listed = ", ".join(str(ch) for ch in channels)
-        detail = (f"{_codes_text(codes)} with the output switches of channels {listed} on" if not off else
+        higher = "".join(f"; slot {slot} reports the {module} of channel {ch} (its higher slot)"
+                         for ch, (slot, module) in sorted(read.items()) if module is not None)
+        detail = (f"{_codes_text(codes)} with the output switches of channels {listed} on{higher}" if not off else
                   f"slot(s) {', '.join(str(slot) for slot in off)} read 00 although the run had switched on the "
-                  f"output switches of channels {listed} ({_codes_text(codes)})")
+                  f"output switches of channels {listed} ({_codes_text(codes)}{higher})")
         control = PositiveControl(channels=[int(ch) for ch in channels], codes=codes, ok=not off, detail=detail)
         self.positive_control = control
         self._emit("checkpoint", {"label": "lop_positive_control", "ok": control.ok, "detail": detail},
@@ -444,6 +470,20 @@ class Transaction:
         if not control.ok:
             raise PositiveControlFailed(control)
         return control
+
+    def _inventory(self) -> ModuleInventory | None:
+        """This driver's or the session's last ``UNT?`` inventory, else ``UNT?`` read now (a query; an unreadable
+        answer leaves it unknown, so a two-slot module's control fails closed)."""
+        if self.driver.last_inventory is not None:
+            return self.driver.last_inventory
+        live = self._session.last_live
+        if live is not None and live.inventory is not None:
+            return live.inventory
+        try:
+            return self.driver.modules()
+        except DriverError as exc:
+            self._warn("lop_inventory_unreadable", exc)
+            return None
 
     def _warn(self, what: str, exc: BaseException) -> None:
         self._emit("checkpoint", {"label": what}, error=f"{type(exc).__name__}: {exc}")

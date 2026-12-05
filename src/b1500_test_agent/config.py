@@ -670,11 +670,12 @@ AGENT_POLICY = ("the safety policy is the human's to adopt in their own terminal
 """The refusal of ``config adopt --as policy`` run by an agent, with or without ``--by``."""
 
 
-def init_local(paths: Paths | None = None, *, visa: bool = False, actor: AdminActor = "human",
+def init_local(paths: Paths | None = None, *, actor: AdminActor, visa: bool = False,
                by: str | None = None) -> ConfigInitReport:
     """``b1500 config init [--visa]``: copy every missing core example to ``bootstrap_dir`` and create ``pinmaps/``
-    and ``duts/``; never overwrites. ``visa`` sets ``backend: visa`` in a settings file it creates. ``actor`` and
-    ``by`` go into the report; an agent without ``by`` is refused before anything is written."""
+    and ``duts/``; never overwrites. ``visa`` sets ``backend: visa`` in a settings file it creates. ``actor``
+    (required: no caller is the human by default) and ``by`` go into the report; an agent without ``by`` is refused
+    before anything is written."""
     paths = paths if paths is not None else Paths.from_env()
     target = bootstrap_dir(paths)
     who = reviewer(by)
@@ -764,13 +765,13 @@ def _breaks(paths: Paths, key: str, destination: Path, text: str) -> list[str]:
     return broken
 
 
-def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None, *, actor: AdminActor = "human",
+def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None, *, actor: AdminActor,
           by: str | None = None) -> ConfigAdoptReport:
     """``b1500 config adopt FILE --as KIND``: validate ``source``, refuse it when it would break the configuration
     (``_breaks``; nothing written), back the replaced file up as ``<file>.bak``, copy the exact text (LF line ends;
-    CRLF compares equal) into ``bootstrap_dir`` and run the check. ``actor`` and ``by`` go into the report; an agent
-    without ``by``, or adopting the policy (it decides which plans need the human's consent), is refused before the
-    file is read."""
+    CRLF compares equal) into ``bootstrap_dir`` and run the check. ``actor`` (required: no caller is the human by
+    default) and ``by`` go into the report; an agent without ``by``, or adopting the policy (it decides which plans
+    need the human's consent), is refused before the file is read."""
     paths = paths if paths is not None else Paths.from_env()
     source = Path(source)
     shown = paths.display(source)

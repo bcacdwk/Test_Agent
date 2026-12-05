@@ -89,7 +89,11 @@ FAULT_PROFILES: dict[str, dict[str, Any]] = {
                         "faults": [{"kind": "cleanup_failure"}]},
 }
 LONG_ZERO = {"integration": "long", "samples": 50}
-"""L1 agent step 5 (and L10's session end): the long zero check, asynchronous."""
+"""L1 agent steps 5 and 6: the long zero check (synchronous or asynchronous by the station's SMU count and
+``max_sync_run_s``)."""
+SESSION_END_ZERO = {"integration": "long", "samples": 250}
+"""L10 agent step 2 (the session end during a long run): the long zero check with enough samples to run
+asynchronously on every station, from one SMU up."""
 BTI_10_MIN = {"stress_time": 600.0}
 """L9's BTI plan: 10 min of stress, asynchronous (``long_run``), so the drills act on a running run."""
 OPEN_TERMINALS = {"pin_map": "open-smus", "dut_profile": "open-circuit"}
@@ -111,7 +115,7 @@ OVERRIDES: dict[tuple[str, str], Override] = {
     ("L9.A8", "fefet.endurance"): Override(drills=(Override(abort_at=1), Override(kill_at=1))),
     ("L9.A10", "fecap.endurance_pund"): Override(drills=(Override(abort_at=1), Override(kill_at=1))),
     ("L9.A11", "generic.smu_sampling"): Override(params={"points": 101}),
-    ("L10.A2", "system.zero_check"): Override(params=LONG_ZERO),
+    ("L10.A2", "system.zero_check"): Override(params=SESSION_END_ZERO),
 }
 """Where a step runs a recipe otherwise than its visa-loop case (the stage file's agent step says so)."""
 CAPTURE_RUNS = frozenset({"L1.A8"})
@@ -503,7 +507,7 @@ class VisaRehearsal(Rehearsal):
         return {"drafts": tuple(drafts)}
 
     def adopt(self, source: Path, kind: str) -> str:
-        report = config.adopt(source, kind, self.world.paths)  # type: ignore[arg-type]
+        report = config.adopt(source, kind, self.world.paths, actor="human")  # type: ignore[arg-type]
         assert report.ok, report.problems
         return source.relative_to(self.root).as_posix()
 

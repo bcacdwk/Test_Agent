@@ -328,7 +328,7 @@ def test_a_latch_set_between_the_shutdown_and_the_clear_survives(world: World,
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(FaultLatch, "clear", clear)
-    result = B1500Admin(service).fault_clear(by="tester")
+    result = B1500Admin(service).fault_clear(by="tester", actor="human")
     assert (result.ok, result.error_code, result.cleared) == (False, "cleanup_unverified", False)
     assert "changed during the clear" in result.message and "second fault" in result.message
     now = latch.get()
@@ -358,7 +358,7 @@ def test_the_clear_runs_inside_the_hold_of_its_shutdowns_instrument_lock(world: 
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(FaultLatch, "clear", clear)
-    result = B1500Admin(service).fault_clear(by="tester")
+    result = B1500Admin(service).fault_clear(by="tester", actor="human")
     assert result.ok and result.cleared and seen == ["held"]
     assert FaultLatch(world.state_dir, audit=MemoryAuditSink(), backend="sim").get() is None
     cleared = [e for e in world.audit_events() if e.ev == "fault_cleared"]
@@ -377,7 +377,7 @@ def test_a_corrupt_latch_is_still_cleared(world: World, content: bytes) -> None:
     latch = FaultLatch(world.state_dir, audit=MemoryAuditSink(), backend="sim")
     first, second = latch.get(), latch.get()
     assert first is not None and second is not None and first.set_at == second.set_at
-    result = B1500Admin(service).fault_clear(by="tester")
+    result = B1500Admin(service).fault_clear(by="tester", actor="human")
     assert result.ok and result.cleared and not path.exists()
 
 
@@ -396,7 +396,7 @@ def test_a_clear_whose_shutdown_ran_no_cleanup_is_refused(world: World, monkeypa
         raise TransportError("link down (test)")
 
     monkeypatch.setattr(SimTransport, "open", fail_open)
-    result = B1500Admin(service).fault_clear(by="tester")
+    result = B1500Admin(service).fault_clear(by="tester", actor="human")
     assert (result.ok, result.error_code, result.cleared) == (False, "cleanup_unverified", False)
     assert result.reasons and "could not verify" in result.reasons[0]
     now = FaultLatch(world.state_dir, audit=MemoryAuditSink(), backend="sim").get()

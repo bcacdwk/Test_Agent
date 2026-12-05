@@ -213,7 +213,7 @@ def test_adopt_of_a_pin_map_naming_an_undeclared_switch_writes_nothing(tmp_path:
     repo = _repo(tmp_path)
     paths = Paths.from_env({}, repo_root=repo)
     source = write_text(tmp_path / "probe-a.yaml", "certainty: unverified\nterminals: {gate: SEL9.OUT1, drain: 3}\n")
-    report = adopt(source, "pinmap", paths)
+    report = adopt(source, "pinmap", paths, actor="human")
     assert not report.ok and not report.adopted
     assert any("the file would be disabled" in p and "switch 'SEL9' is not declared" in p for p in report.problems)
     assert listing(repo) == []  # nothing written, no backup
@@ -226,7 +226,7 @@ def test_adopt_of_a_station_that_disables_a_local_pin_map_writes_nothing(tmp_pat
     copy_example(repo, "pinmaps", "fefet-sel", local(repo, "pinmaps", "fefet-sel.yaml"))
     station = read_yaml(repo / "config" / "station.example.yaml")
     station["switches"] = [s for s in station["switches"] if s["id"] != "SEL1"]
-    report = adopt(write_yaml(tmp_path / "station.proposed.yaml", station), "station", paths)
+    report = adopt(write_yaml(tmp_path / "station.proposed.yaml", station), "station", paths, actor="human")
     assert not report.ok and not report.adopted
     assert any(p.startswith("it would disable pin map fefet-sel: config/local/pinmaps/fefet-sel.yaml does not "
                             "load: terminals.") and "SEL1" in p for p in report.problems), report.problems
@@ -237,13 +237,14 @@ def test_adopt_of_visa_settings_before_station_and_policy_writes_nothing(tmp_pat
     repo = _repo(tmp_path)
     paths = Paths.from_env({}, repo_root=repo)
     settings = read_yaml(repo / "config" / "settings.example.yaml")
-    report = adopt(write_yaml(tmp_path / "settings.yaml", {**settings, "backend": "visa"}), "settings", paths)
+    report = adopt(write_yaml(tmp_path / "settings.yaml", {**settings, "backend": "visa"}), "settings", paths,
+                   actor="human")
     assert not report.ok and not report.adopted
     assert any("Backend visa requires config/local/station.yaml" in p for p in report.problems), report.problems
     assert listing(repo) == []
     for item in ("station", "policy"):
-        assert adopt(repo / "config" / f"{item}.example.yaml", item, paths).adopted  # type: ignore[arg-type]
-    final = adopt(tmp_path / "settings.yaml", "settings", paths)
+        assert adopt(repo / "config" / f"{item}.example.yaml", item, paths, actor="human").adopted  # type: ignore[arg-type]
+    final = adopt(tmp_path / "settings.yaml", "settings", paths, actor="human")
     assert final.adopted and final.ok and final.check is not None and final.check.backend == "visa"
 
 
@@ -252,10 +253,10 @@ def test_adopt_is_not_refused_for_problems_the_configuration_already_has(tmp_pat
     repo = _repo(tmp_path)
     paths = Paths.from_env({}, repo_root=repo)
     write_text(local(repo, "policy.yaml"), "soft_limits: {voltage_v: 50}\n")  # above the hard limit: invalid
-    pin_map = adopt(repo / "config" / "pinmaps" / "diode-2t.example.yaml", "pinmap", paths)
+    pin_map = adopt(repo / "config" / "pinmaps" / "diode-2t.example.yaml", "pinmap", paths, actor="human")
     assert pin_map.adopted and not pin_map.ok and pin_map.check is not None
     assert [p.file for p in pin_map.check.problems] == ["config/local/policy.yaml"]
-    fixed = adopt(repo / "config" / "policy.example.yaml", "policy", paths)
+    fixed = adopt(repo / "config" / "policy.example.yaml", "policy", paths, actor="human")
     assert fixed.adopted and fixed.ok and fixed.backup == "config/local/policy.yaml.bak"
 
 

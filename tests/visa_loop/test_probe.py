@@ -269,7 +269,7 @@ def test_proposed_station_validates_and_equals_the_lab_station_inventory(world: 
     assert all(e.ev == "query" for e in io_events(world))
     assert {e.cmd for e in io_events(world)} == {"*IDN?", "UNT?"}
     # the human adopts it; the configuration stays valid and the next proposal matches the local file
-    adopted = adopt(path, "station", world.paths)
+    adopted = adopt(path, "station", world.paths, actor="human")
     assert adopted.ok and adopted.adopted and adopted.backup == "config/local/station.yaml.bak"
     assert adopted.check is not None and adopted.check.ok and adopted.check.backend == "visa"
     again = bringup_station.propose_station(world.service(bus))

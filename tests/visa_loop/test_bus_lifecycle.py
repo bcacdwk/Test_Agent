@@ -104,7 +104,7 @@ def test_bus_locked_fault_refuses_the_run_keeps_the_audit_trail_and_latches_an_u
     assert "BusLocked" in shutdown.cleanup.steps[0].detail
     assert len(bus.instrument.command_log) == before
     bus.clear_faults()
-    cleared = B1500Admin(service).fault_clear(by="owner")  # the human's command, exercised in a test
+    cleared = B1500Admin(service).fault_clear(by="owner", actor="human")  # the human's command, exercised in a test
     assert cleared.ok and cleared.cleared and cleared.cleanup.verified == "lop"
     assert run_case(service, IDVG).ok
 

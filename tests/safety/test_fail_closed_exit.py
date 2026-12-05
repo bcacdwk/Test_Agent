@@ -323,7 +323,7 @@ def test_status_lock_status_safe_shutdown_and_fault_clear_work_with_non_utf8_fil
         shutdown = svc.safe_shutdown("operator")
         assert shutdown.ok and shutdown.cleanup is not None and shutdown.cleanup.verified == "sim_state"
         assert not marker_files(world.state_dir)
-        cleared = admin.fault_clear(by="owner")
+        cleared = admin.fault_clear(by="owner", actor="human")
         assert cleared.ok and cleared.cleared and not (world.state_dir / "fault.json").exists()
         assert svc.validate_plan(**IDVG).tier == "ok"
     finally:

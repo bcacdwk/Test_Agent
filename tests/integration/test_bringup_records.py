@@ -12,12 +12,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import yaml
 
 from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup.ledger import append_entry
 from b1500_test_agent.models.validation import (
-    EXCEPTIONS_DIR,
     LEDGER_DIR,
     STAGE_FILES_DIR,
     HumanWords,
@@ -28,6 +26,7 @@ from b1500_test_agent.models.validation import (
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
+from tests.support.bringup import write_exception
 from tests.support.ledger import with_bringup_files
 from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
 
@@ -135,28 +134,19 @@ def test_the_stage_record_lists_deferred_steps_and_never_counts_them(visa: VisaW
     assert "L2.A3" not in missing  # named once, as deferred
 
 
-def _write_exception(world: VisaWorld, step: str, **fields: str) -> None:
-    """An exception file as the owner writes it, under the test world's own tree."""
-    folder = world.root.joinpath(*EXCEPTIONS_DIR)
-    folder.mkdir(parents=True, exist_ok=True)
-    data = {"step": step, "reason": "no second resistor on this station", "accepted_by": "Owner",
-            "accepted_on": "2026-12-04", **fields}
-    (folder / f"{step}.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
-
-
 def test_the_deferred_note_marks_an_owner_accepted_exception(visa: VisaWorld) -> None:
     service = visa.service(visa.bus(CONTACT["scenario"]))
     _defer(visa, "L2.A3")
     _defer(visa, "L2.A4")
-    _write_exception(visa, "L2.A3")
-    _write_exception(visa, "L2.A5")  # never deferred: not counted
+    write_exception(visa.root, "L2.A3")
+    write_exception(visa.root, "L2.A5")  # never deferred: not counted
     draft = bringup_records.record(service, "L2", [])
     assert draft.ok and draft.record is not None, draft.message
     remark = next(n for n in draft.notes if n.startswith("deferred: L2: "))
     assert remark.startswith("deferred: L2: L2.A3 (owner-accepted exception), L2.A4 (the human's deferral")
     assert "never counts as passed" in remark
     named = ("owner-accepted exception (never passed; its stage is only signed with exceptions): L2.A3 accepted by "
-             "Owner on 2026-12-04 (no second resistor on this station)")
+             "Owner on 2026-12-04 (no 1 Ohm standard on this station)")
     assert remark in draft.record.notes and named in draft.record.notes and named in draft.notes
     assert any(n.startswith("validation/hw/exceptions/L2.A5.yaml: ") and n.endswith("(not counted)")
                for n in draft.notes), draft.notes
@@ -173,15 +163,15 @@ def test_the_l10_stage_record_lists_every_accepted_exception(visa: VisaWorld) ->
     assert "owner-accepted exceptions: none" in none.record.notes
     _defer(visa, "L2.A3")
     _defer(visa, "L3.A2")
-    _write_exception(visa, "L2.A3")
-    _write_exception(visa, "L3.A2", reason="no zener diode in the kit", accepted_by="Lab Lead",
-                     accepted_on="2026-12-05")
+    write_exception(visa.root, "L2.A3")
+    write_exception(visa.root, "L3.A2", reason="no zener diode in the kit", accepted_by="Lab Lead",
+                    accepted_on="2026-12-05")
     draft = bringup_records.record(service, "L10", [])
     assert draft.ok and draft.record is not None, draft.message
     listed = [n for n in draft.record.notes if n.startswith("owner-accepted exception")]
     assert listed == [
         ("owner-accepted exception (never passed; its stage is only signed with exceptions): L2.A3 accepted by Owner "
-         "on 2026-12-04 (no second resistor on this station)"),
+         "on 2026-12-04 (no 1 Ohm standard on this station)"),
         ("owner-accepted exception (never passed; its stage is only signed with exceptions): L3.A2 accepted by Lab "
          "Lead on 2026-12-05 (no zener diode in the kit)")]
     assert all(n in draft.notes for n in listed)

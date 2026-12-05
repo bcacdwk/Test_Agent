@@ -234,14 +234,14 @@ class B1500Admin:
     def __init__(self, service: B1500Service) -> None:
         self.service = service
 
-    def fault_clear(self, by: str | None, *, reason: str | None = None,
-                    actor: AdminActor = "human") -> FaultClearResult:
+    def fault_clear(self, by: str | None, *, actor: AdminActor, reason: str | None = None) -> FaultClearResult:
         """Run a safe shutdown and clear the fault latch only when it verified the safe state (outputs off at 0 V,
         ``ERRX?`` read and empty), in the same hold of the instrument lock and only while the latch is still the one
-        read first; otherwise refuse with the reasons (``cleanup_unverified``). ``actor``: ``human`` in the human's
-        own terminal, else ``agent``; an agent must name ``by`` (whose review it acts on) and ``reason`` (refused
-        with nothing done otherwise). The ``fault_cleared`` event, the shutdown's intent and the ``tool_call`` event
-        name the actor (the call's event also carries ``by`` and the reason ``why``, refused or not)."""
+        read first; otherwise refuse with the reasons (``cleanup_unverified``). ``actor`` (required: no caller is the
+        human by default): ``human`` in the human's own terminal, else ``agent``; an agent must name ``by`` (whose
+        review it acts on) and ``reason`` (refused with nothing done otherwise). The ``fault_cleared`` event, the
+        shutdown's intent and the ``tool_call`` event name the actor (the call's event also carries ``by`` and the
+        reason ``why``, refused or not)."""
         who = " ".join(str(by or "").split())[:80]
         why = clip(printable_text(" ".join(str(reason or "").split())), CLEAR_WHY_MAX)
         args = {"by": who or "unknown", "actor": actor, "why": why}

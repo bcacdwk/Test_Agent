@@ -1,5 +1,6 @@
 # FeFET microsecond program and fast read (card nvm/fefet-pulse-write-read, bring-up stage L8):
-# kind wgfmu_waveform, builder program_read (catalog/ferro_waveforms.py). The gate (WGFMU 201 through RSU201, Fast IV)
+# kind wgfmu_waveform, builder program_read (catalog/ferro_waveforms.py). The gate (WGFMU 201 through RSU201, Fast IV;
+# gate_mode pg: PG mode)
 # and the drain (WGFMU 202 through RSU202, current on `irange`) run ONE sequencer program: per cycle the erase pulse
 # (v_erase, `width` flat, `t_edge` edges, rest of `period` at 0 V), a fast Id-Vg read (the gate steps vg_start ->
 # vg_stop in vg_points levels, `read_edge` between them, `read_width` flat, each point averaged after `read_settle`;
@@ -22,7 +23,7 @@ roles:
     function: wgfmu
     module_types: [WGFMU]
     settings: {program: $v_program, erase: $v_erase, base: 0.0, width: $width, lead: $t_edge, trail: $t_edge,
-               start: $vg_start, stop: $vg_stop, points: $vg_points}
+               start: $vg_start, stop: $vg_stop, points: $vg_points, mode: $gate_mode}
   drain:
     function: wgfmu
     measure: [I]
@@ -39,14 +40,18 @@ params:
             doc: "Erase pulse amplitude at the gate (n-FeFET: negative, raises Vth): example default (simulator
               FeFET); from the request or the DUT profile, else ask."}
   width: {unit: s, default: 1.0e-6, range: [1.0e-8, 1.0e-3],
-          doc: "Flat time of the program and erase pulses: example default (simulator FeFET); from the request or
-            the DUT profile, else ask. WGFMU minimum pulse width 100 ns in PG mode, 300 ns in Fast IV mode
-            (WG p16 (1-4))."}
+          doc: "Flat time of the program and erase pulses (this kernel's WGFMU width: the time at the level, edges
+            outside it): example default (simulator FeFET); from the request or the DUT profile, else ask. WGFMU
+            minimum pulse width 100 ns in PG mode (gate_mode pg), 300 ns in Fast IV mode (WG p16 (1-4))."}
   period: {unit: s, default: 1.0e-5, recommended: [1.0e-6, 1.0e-3], range: [2.0e-8, 1.0],
            doc: "Pulse period (> 2 t_edge + width): its rest at 0 V is the wait before the read."}
   count: {type: int, default: 1, recommended: [1, 10], range: [1, 100], doc: Pulses per operation.}
   t_edge: {unit: s, default: 1.0e-7, recommended: [7.0e-8, 1.0e-6], range: [1.0e-8, 1.0e-4],
            doc: "Leading and trailing time of the pulses."}
+  gate_mode: {type: enum, choices: [fastiv, pg], default: fastiv,
+              doc: "Gate channel operation mode for the pulses and the read steps: fastiv (Fast IV) or pg (PG mode,
+                50 Ohm output, open-load level, 5 V ranges, no gate measurement; WG p16 (1-4)). The drain read stays
+                Fast IV."}
   sequence: {type: enum, choices: [erase_program, program_erase], default: erase_program,
              doc: "Operations of one cycle, each followed by a read."}
   cycles: {type: int, default: 1, recommended: [1, 5], range: [1, 50], doc: Repetitions of the sequence.}

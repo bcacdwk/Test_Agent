@@ -28,6 +28,9 @@ capacitor (FeCap, e.g. HfZrO between two electrodes) from switching currents, an
   run): Pr per checkpoint, wake-up, fatigue, cycles to failure.
 - Not for: the small-signal coercive voltage ([fecap-cv-butterfly](fecap-cv-butterfly.md), MFCMU), a FeFET
   ([fefet-pulse-write-read](fefet-pulse-write-read.md)), leakage (`gate-leakage`).
+- A wake-up test is `fecap.endurance_pund` with a small `cycles` (its first decades are the wake-up). A wake-up
+  before another measurement is `precycles` where the recipe has it. A wake-up at other levels than the cycling is a
+  separate run whose cycles the next run does not count: note it in the run notes.
 
 ## 2. Wiring, pin map, modules
 
@@ -53,7 +56,7 @@ capacitor (FeCap, e.g. HfZrO between two electrodes) from switching currents, an
 | param | default | recommended | recipe range | why | effect |
 |---|---|---|---|---|---|
 | `builder` | pund | - | pund | the PUND waveform | - |
-| `v_max` | 3 V | - | 0.1..10 V | PUND amplitude beyond Vc: the request, else the DUT profile (`v_max`), else ask; example default | too low: Pr under-read |
+| `v_max` | 3 V | - | 0.1..10 V | PUND amplitude beyond Vc: the request, else the DUT profile (`v_max`), else ask; example default | too low: Pr under-read; bipolar, so at most 5 V: a waveform crossing 0 V fits only the 3 V or 5 V force range (WG p123 (4-53), WG p140 (4-70)); more is refused at compile |
 | `rise` | 10 us | 1..100 us | 100 ns..10 ms | ramp 0 V -> v_max | current ~ dV/dt |
 | `plateau` | 0 s | 0..10 us | 0..10 ms | flat top (0 = triangle) | triangle resolves Vc best |
 | `delay` | 10 us | 1 us..1 ms | 100 ns..1 s | at 0 V after each pulse | relaxation |
@@ -65,9 +68,9 @@ capacitor (FeCap, e.g. HfZrO between two electrodes) from switching currents, an
 | `reads_per_decade` | 3 | 2..5 | 1..20 | PUND reads per decade | more: longer run |
 | `read_cycles` | [1, 10, 100, 1000, 10000, 100000, 1000000] | - | 1..1000000000 | listed reads | integers |
 | `cycle_period` | 100 us | 10 us..1 ms | 100 ns..1 s | one bipolar cycle | sets the run time |
-| `v_program` | 3 V | - | -10..10 V | first cycling pulse: example default | positive polarization |
+| `v_program` | 3 V | - | -10..10 V | first cycling pulse: example default | positive polarization; bipolar with `v_erase`: at most ±5 V (WG p123 (4-53)) |
 | `v_erase` | -3 V | - | -10..10 V | second cycling pulse: example default | negative polarization |
-| `width` | 10 us | 1..100 us | 10 ns..1 ms | flat time per cycling pulse | duty = width / cycle_period |
+| `width` | 10 us | 1..100 us | 10 ns..1 ms | flat time per cycling pulse (WGFMU: the flat top, edges outside it); at least 300 ns, the Fast IV minimum (WG p16 (1-4)): the recipe has no PG-mode switch | duty = width / cycle_period |
 | `t_edge` | 1 us | 100 ns..10 us | 10 ns..1 ms | cycling edges | half period > 2 t_edge + width |
 | `sequence` | program_erase | - | program_erase, erase_program | cycling polarity order | - |
 | `initial_read` | false | - | - | must stay false | the first read is cycle 1 |

@@ -25,7 +25,9 @@ the code wins on any difference and a change to either must change both.
 - Two channels per module (201, 202 in the lab), each with an RSU near the probe tips (AN-RTN p4 (4)): one RSU on
   the gate, one on the drain, source and bulk on the common (GNDU) - the lab's and the application note's RTN set-up.
 - Modes: Fast IV (voltage out, voltage or current measured), PG (50 Ohm, voltage only), DC (static force/measure),
-  SMU pass-through (WG p16 (1-4)). Force ranges 3 V, 5 V, -10..0 V, 0..10 V; the lab uses 5 V.
+  SMU pass-through (WG p16 (1-4)). Force ranges 3 V, 5 V, -10..0 V, 0..10 V; the lab uses 5 V. A bipolar waveform
+  (crossing 0 V, e.g. a PUND or bipolar cycling) therefore stays within ±5 V (WG p123 (4-53), WG p140 (4-70)); the
+  compiler refuses more. PG mode has the 3 V and 5 V ranges only.
 - Current ranges 1 uA, 10 uA, 100 uA, 1 mA, 10 mA (WG p142 (4-72) "6003" = 100 uA), no compliance: a reading
   beyond full scale saturates and is flagged `V` (untrusted; the kernel flags a reading at full scale). What a real
   WGFMU reads for a point whose averaging window holds an over-range sample, and so whether that threshold holds,
@@ -33,8 +35,11 @@ the code wins on any difference and a change to either must change both.
   range (AN-RTN p5 (5)); bandwidth falls with the range: 10 mA ~16 MHz, 1 mA ~8 MHz, 100 uA ~2.4 MHz, 10 uA
   ~600 kHz, 1 uA ~80 kHz (AN-RTN p7 (7), 25 pF load; cables lower it).
 - Sampling: 10 ns grid, interval 10 ns..1.34217728 s, averaging 10 ns..20.97 ms (<= the interval), about 4,000,000
-  values per channel (AN-RTN p5 (5), WG p125 (4-55) "setMeasureEvent"). The time stamp of an averaged point is
-  the centre of its window (WG p126 (4-56)). Readback runs in 100,000-value chunks (the lab code and the kernel).
+  values per channel (AN-RTN p5 (5), WG p125 (4-55) "setMeasureEvent"). The time stamp (`t_s`) of an averaged
+  point is the start of its window (WG p111 (4-41), "the measurement start time") or its centre (WG p126 (4-56),
+  "10 ns = (0+20)/2"): the manual says both; the first hardware `wgfmu.custom_waveform` run records which
+  (`TODO(verify)[L8.A5]`), and the kernel accepts both. Readback runs in 100,000-value chunks (the lab code and the
+  kernel).
 - The RSU switches between its SMU input and the WGFMU; the kernel connects it only for the waveform and returns it
   in the cleanup (knowledge 11, RSU of the WGFMU). Its From SMU input takes at most +-25 V (WG p20 (1-8): above it
   the RSU is damaged) and the SMU path 100 mA, in any RSU state: the SMU cabled there stays within that in every
@@ -42,6 +47,10 @@ the code wins on any difference and a change to either must change both.
 
 ## Fast I-V pulses ramps and timing
 
+- A WGFMU recipe's `width` is the flat top: the time at the level, with the edges (`t_edge`, `lead`/`trail`)
+  outside it (this kernel's vector convention). An HV-SPGU `width` is the SPT width instead (start of the leading
+  edge to start of the trailing edge, PG p145 (2-57)), so a WGFMU pulse's FWHM is one edge longer for the same
+  value (knowledge 09). Minimum WGFMU width 100 ns in PG mode, 300 ns in Fast IV (WG p16 (1-4)).
 - `wgfmu.pulsed_iv`: one gate pulse per level, Id averaged over the flat top minus `settle` at both ends: the
   transfer curve with less self-heating and less slow-trap charging than DC (reduced, not removed); compare with DC
   Id-Vg (`pulsed_vs_dc`, knowledge 06b).

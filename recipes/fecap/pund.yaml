@@ -32,7 +32,9 @@ params:
   v_max: {unit: V, default: 3.0, range: [0.1, 10.0],
           doc: "PUND pulse amplitude: example default for a film with Vc about 1 V (simulator example, scenario
             fecap_basic, not a real-device value); set about 2-3 x your Vc (rule of thumb, not checked) from
-            the request or the DUT profile, else ask; within the DUT envelope."}
+            the request or the DUT profile, else ask; within the DUT envelope. Bipolar (+-v_max): at most 5 V, since
+            a waveform crossing 0 V fits only the 3 V or 5 V force range (the 10 V ranges are 0..10 V and -10..0 V;
+            WG p123 (4-53), Table 4-6 WG p140 (4-70)); a larger level is refused at compile."}
   rise: {unit: s, default: 1.0e-5, recommended: [1.0e-6, 1.0e-4], range: [1.0e-7, 1.0e-2],
          doc: "Ramp time 0 V -> v_max (and back): sets dV/dt, so the displacement and switching currents."}
   plateau: {unit: s, default: 0.0, recommended: [0.0, 1.0e-5], range: [0.0, 1.0e-2],

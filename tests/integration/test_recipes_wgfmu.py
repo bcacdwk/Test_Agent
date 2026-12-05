@@ -194,6 +194,30 @@ def test_pulse_train_in_pg_mode_reads_the_same_plateaus(world: World) -> None:
     service.close()
 
 
+FAST_PROGRAM = {"pin_map": "fefet-wgfmu", "dut_profile": "fefet-lab"}
+
+
+def test_fast_program_read_gate_mode_pg_allows_the_100_ns_pg_minimum(world: World) -> None:
+    """``fefet.fast_program_read`` ``gate_mode: pg``: a 100 ns program/erase width, which R-WG-02 blocks in Fast IV
+    (300 ns minimum, WG p16 (1-4)), plans and runs with the gate in PG mode; the drain read stays Fast IV."""
+    world.use_scenario("fefet_lab")
+    service = world.service()
+    fast_iv = service.validate_plan(recipe_id="fefet.fast_program_read", **FAST_PROGRAM, params={"width": 1e-7})
+    assert fast_iv.tier == "blocked" and any(f.rule_id == "R-WG-02" for f in fast_iv.findings)
+    default = validate(service, "fefet.fast_program_read", FAST_PROGRAM)
+    explicit = validate(service, "fefet.fast_program_read", FAST_PROGRAM, gate_mode="fastiv")
+    assert default.summary == explicit.summary  # the default is Fast IV, as before
+    _, result = run_confirmed(service, "fefet.fast_program_read", FAST_PROGRAM, width=1e-7, gate_mode="pg",
+                              reasons={"unverified_pin_map", "unverified_topology"})
+    program = read_program(run_dir(world, result.run_id))
+    assert program is not None
+    channels = program.programs["waveform"].spec["channels"]
+    assert isinstance(channels, dict)
+    assert {ch: setup["mode"] for ch, setup in channels.items()} == {"201": "pg", "202": "fastiv"}  # type: ignore[index]
+    assert not channels["201"]["measure_enabled"] and channels["202"]["measure_enabled"]  # type: ignore[index]
+    service.close()
+
+
 def test_pulse_train_long_confirms_soft_pulse(world: World) -> None:
     world.use_scenario("nmos_wgfmu")
     service = world.service()

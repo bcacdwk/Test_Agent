@@ -52,14 +52,16 @@ FeFET memory window from program/erase pulses, each followed by a read: MW = Vth
 | `v_program` (`spgu.program_smu_read`) | 4 V | - | -20..20 V | program level: example default | set level at the pad (SER = load) |
 | `v_erase` (`fefet.pulse_write_read`, `fefet.fast_program_read`) | -4 V | - | -10..10 V | negative: raises Vth; the request, else the DUT profile (`v_erase`), else ask; example default | asymmetric levels shift both states |
 | `v_erase` (`spgu.program_smu_read`) | -4 V | - | -20..20 V | erase level: example default | used when the sequence erases |
-| `width` (`fefet.pulse_write_read`, `fefet.fast_program_read`) | 1 us | - | 10 ns..1 ms | time at the pulse level: the request, else the DUT profile (`width`), else ask; example default; WGFMU Fast IV pulses >= 300 ns (WG p16 (1-4)) | NLS: switched fraction grows with log width |
-| `width` (`spgu.program_smu_read`) | 1 us | - | 10 ns..1 s | program width: example default | - |
+| `width` (`fefet.pulse_write_read`) | 1 us | - | 10 ns..1 ms | the request, else the DUT profile (`width`), else ask; example default; SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the 10-90 % time (error 2111, PG p591 (5-19)) | NLS: switched fraction grows with log width |
+| `width` (`fefet.fast_program_read`) | 1 us | - | 10 ns..1 ms | WGFMU: the flat top (time at the level; edges outside it); the request, else the DUT profile, else ask; example default; >= 300 ns in Fast IV, >= 100 ns with `gate_mode: pg` (WG p16 (1-4)) | the WGFMU pulse's FWHM is one edge longer than an SPGU pulse of the same `width` |
+| `width` (`spgu.program_smu_read`) | 1 us | - | 10 ns..1 s | program width: example default; SPT width as for `fefet.pulse_write_read` | - |
 | `period` | 10 us | 1 us..1 ms | 20 ns..1 s | repetition (count > 1) | >= width + t_edge / 0.8 (PG p591 (5-19)) |
 | `count` (`fefet.pulse_write_read`) | 1 | 1..10 | 1..1000 | pulses per operation | soft band 10,000 per run |
 | `count` (`spgu.program_smu_read`) | 1 | 1..100 | 1..100000 | pulses per operation | soft band 10,000 per run |
 | `count` (`fefet.fast_program_read`) | 1 | 1..10 | 1..100 | pulses per operation | 4 vectors each |
 | `t_edge` (`fefet.pulse_write_read`, `spgu.program_smu_read`) | 20 ns | 20 ns..1 us | 8 ns..0.4 s | rise and fall | width >= t_edge / 0.8 |
 | `t_edge` (`fefet.fast_program_read`) | 100 ns | 70 ns..1 us | 10 ns..100 us | WGFMU edges (>= 70 ns limits overshoot, WG5 p25 (1-15)) | period > 2 t_edge + width |
+| `gate_mode` (`fefet.fast_program_read`) | `fastiv` | - | `fastiv`, `pg` | `pg`: gate in PG mode (50 Ohm output, open-load level, 5 V ranges, no gate measurement; WG p16 (1-4)); the drain read stays Fast IV | levels beyond ±5 V: blocked in `pg` (R-WG-02) |
 | `load_ohm` | 1 MOhm | 1 kOhm..1 MOhm | 0.1 Ohm..1 MOhm | declared load SER | 50 Ohm doubles the level on the open gate |
 | `sequence` (`fefet.pulse_write_read`, `fefet.fast_program_read`) | erase_program | - | erase_program, program_erase | order per cycle | each operation is followed by a read |
 | `sequence` (`spgu.program_smu_read`) | program_erase | - | program_erase, erase_program, program, erase | order per cycle | `program`: cumulative program pulses |

@@ -43,7 +43,10 @@ params:
                                                 1.0e-5, 1.0e-4],
            range: [1.0e-8, 1.0e-3],
            doc: "Grid pulse widths (on the 2.5 ns SPGU resolution, UG p76 (2-36); at least t_edge / 0.8,
-             PG p591 (5-19) error 2111)."}
+             PG p591 (5-19) error 2111). SPT width: start of the leading edge to start of the trailing edge
+             (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width -
+             lead/0.8, where lead (t_edge) is the 10-90 % time (error 2111, PG p591 (5-19)). At width = t_edge/0.8 the
+             pulse is a triangle with no time at the full level; the table's flat_top_s gives that time."}
   grid_mode: {type: enum, choices: [reset, ispp], default: reset,
               doc: "reset: reset before every point; ispp: one reset per width, amplitudes cumulatively in order."}
   reset_read: {type: bool, default: true, doc: A read after every reset (checks that the reset is complete).}
@@ -55,8 +58,8 @@ params:
             doc: "Reset (erase) level before each point and of the pre-cycles (n-FeFET: negative, raises Vth):
               example default (simulator FeFET); from the request or the DUT profile, else ask."}
   width: {unit: s, default: 1.0e-6, range: [1.0e-8, 1.0e-3],
-          doc: "Width of the reset pulses and of the pre-cycle pulses (long enough to saturate): example default
-            (simulator FeFET); from the request or the DUT profile, else ask."}
+          doc: "Width of the reset pulses and of the pre-cycle pulses (long enough to saturate; SPT width as widths):
+            example default (simulator FeFET); from the request or the DUT profile, else ask."}
   period: {unit: s, default: 1.0e-3, recommended: [1.0e-4, 1.0e-2], range: [2.0e-8, 1.0],
            doc: "Pulse period of the reset and grid pulses (> the longest width + t_edge / 0.8)."}
   count: {type: int, default: 1, recommended: [1, 1], range: [1, 100], doc: Pulses per reset or grid operation.}

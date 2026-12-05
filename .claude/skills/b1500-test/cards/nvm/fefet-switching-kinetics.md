@@ -47,7 +47,10 @@ Id-Vg read gives Vth. The nucleation-limited-switching fit gives `tau0`, `Va`, `
 - `station_status` clean (no fault, no active run, selector outputs at rest, SPGU stopped).
 - DUT profile with the gate's `pulse` envelope reviewed by the human (largest amplitude x SER gain within it: 4.8 V
   at SER 1 MOhm puts 4.80024 V on the open gate); a DC loop first shows the coercive region.
-- Shortest width >= `t_edge` / 0.8 (10 ns at 8 ns edges; PG p514 (4-196), PG p591 (5-19)); `period` above the longest width.
+- `width`/`widths` are the SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57),
+  Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the
+  10-90 % time (error 2111, PG p591 (5-19)), per point in the table's `flat_top_s`. Shortest width `t_edge` / 0.8
+  (10 ns at 8 ns edges, PG p514 (4-196)): a triangle. `period` above the longest width; the fit's axis is the width.
 
 ## 4. Recipe and parameters
 

@@ -57,7 +57,8 @@ sources: [lwp/1530 LFN_noise_meas.cpp]
   shortest rise time WG5 p25 (1-15) recommends against overshoot, so the RSU relay connects at 0 V and the channels
   stay aligned (the shipped `lwp_sample*` waveforms start and end at 0 V: no lead, no tail).
 - Every waveform level within the DUT profile (`nmos-wgfmu`: gate +-5 V, drain +-3 V); the lab's gate waveform
-  (`lwp/1530/ch1_wave_pt.csv`) swings to +-4 V.
+  (`lwp/1530/ch1_wave_pt.csv`) swings to +-4 V. A bipolar waveform (crossing 0 V) stays within ±5 V: only the 3 V and
+  5 V force ranges span 0 V (the 10 V ranges are 0..10 V and -10..0 V; WG p123 (4-53), WG p140 (4-70)).
 - A file under `work/waveforms/` makes the plan `adhoc_recipe`: show the human the summary (levels, points, files).
 
 ## 4. Recipe and parameters
@@ -103,8 +104,10 @@ sim_scenario: nmos_rtn
 - Status `V`: a reading at its range's full scale; `N` expected. Tables above 200,000 rows are `data.npz` with a
   2,000-row `preview.csv`; `get_run` shows at most 200 rows (downsampled); the raw readback is
   `raw/wgfmu-<ch>-000.npz` and the program `program.json`.
-- `t_s` is the library's time stamp (centre of each averaging window) from the run start: with a lead entry 120 ns
-  (70 ns ramp + 50 ns) after the file's own times. The event timing is exact on the 10 ns grid.
+- `t_s` is the library's time stamp from the run start: the start of each averaging window (WG p111 (4-41), "the
+  measurement start time") or its centre (WG p126 (4-56), "10 ns = (0+20)/2"); the first hardware run records which
+  (`TODO(verify)[L8.A5]`); the kernel accepts both. With a lead entry 120 ns (70 ns ramp + 50 ns) after the file's own
+  times. The event timing is exact on the 10 ns grid.
 
 ## 7. Analysis method
 

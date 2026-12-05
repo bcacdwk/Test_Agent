@@ -26,6 +26,9 @@ reads; long runs (asynchronous: `running`, poll `get_run`, cancel with `safe_shu
   `retention_time` (gate and drain held at 0 V between reads). Vth and MW versus log t, slopes, 10-year extrapolation.
 - Not for: one MW measurement ([fefet-pulse-write-read](fefet-pulse-write-read.md)), kinetics
   ([fefet-switching-kinetics](fefet-switching-kinetics.md)); FeCap endurance by PUND ([fecap-pund](fecap-pund.md)).
+- A wake-up test is `fefet.endurance` with a small `cycles` (its first decades are the wake-up). A wake-up before
+  another measurement is `precycles` where the recipe has it. A wake-up at other levels than the cycling is a separate
+  run whose cycles the next run does not count: note it in the run notes.
 
 ## 2. Wiring, pin map, modules
 
@@ -57,12 +60,12 @@ reads; long runs (asynchronous: `running`, poll `get_run`, cancel with `safe_shu
 | `cycle_period` (`fefet.retention`) | 10 us | 4 us..1 ms | 40 ns..1 s | one wake-up cycle | - |
 | `retention_time` | 10000 s | 1000..30000 s | 20 ms..43200 s | last read after each write | both states: 2x the time |
 | `first_read` | 1 s | 1..10 s | 20 ms..3600 s | first read after the write | earlier: read disturb |
-| `precycles` | 0 | 0..10000 | 0..1000000 | wake-up before the writes | woken film |
+| `precycles` (`fefet.retention`) | 0 | 0..10000 | 0..1000000 | wake-up before the writes | woken film |
 | `sequence` (`fefet.endurance`) | erase_program | - | erase_program, program_erase | operation order per cycle | - |
 | `sequence` (`fefet.retention`) | program_erase | - | program_erase, erase_program, program, erase | states written in turn | one state: no MW |
 | `v_program` | 4 V | - | -10..10 V | program level (n-FeFET positive): the request, else the DUT profile (`v_program`), else ask; example default | - |
 | `v_erase` | -4 V | - | -10..10 V | erase level: the request, else the DUT profile (`v_erase`), else ask; example default | - |
-| `width` | 1 us | - | 10 ns..1 ms | program/erase width: the request, else the DUT profile (`width`), else ask; example default | - |
+| `width` | 1 us | - | 10 ns..1 ms | program/erase width: the request, else the DUT profile (`width`), else ask; example default; the SPT width ([fefet-pulse-write-read](fefet-pulse-write-read.md)): time at the full level = width − t_edge/0.8 | - |
 | `period` | 10 us | 1 us..1 ms | 20 ns..1 s | period with count > 1 | - |
 | `count` | 1 | 1..10 | 1..1000 | pulses per write | - |
 | `t_edge` | 20 ns | 20 ns..1 us | 8 ns..0.4 s | rise and fall | width >= t_edge / 0.8 (PG p591 (5-19)) |

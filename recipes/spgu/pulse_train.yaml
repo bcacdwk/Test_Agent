@@ -37,7 +37,10 @@ params:
   v_peak: {unit: V, default: 4.0, recommended: [-5.0, 5.0], range: [-40.0, 40.0],
            doc: "Peak level (set level; SER-adjusted): example default; a device's program level comes from the
              request or the DUT profile."}
-  width: {unit: s, default: 1.0e-6, recommended: [1.0e-7, 1.0e-3], range: [1.0e-8, 10.0], doc: Pulse width (time at the peak level).}
+  width: {unit: s, default: 1.0e-6, recommended: [1.0e-7, 1.0e-3], range: [1.0e-8, 10.0],
+          doc: "Pulse width. SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57),
+            Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width - lead/0.8, where lead
+            (t_edge) is the 10-90 % time (error 2111, PG p591 (5-19))."}
   delay: {unit: s, default: 0.0, range: [0.0, 10.0], doc: Pulse delay within the period.}
   t_edge: {unit: s, default: 2.0e-8, recommended: [2.0e-8, 1.0e-6], range: [8.0e-9, 0.4],
            doc: "Leading and trailing transition time (width >= t_edge / 0.8, PG p591 (5-19) error 2111)."}
@@ -51,7 +54,7 @@ params:
   three_level: {type: bool, default: false, doc: Add pulse source 2 (three-level output = sum of both sources).}
   v_base2: {unit: V, default: 0.0, range: [-40.0, 40.0], doc: Base level of source 2 (three-level only).}
   v_peak2: {unit: V, default: -4.0, range: [-40.0, 40.0], doc: Peak level of source 2 (three-level only).}
-  width2: {unit: s, default: 1.0e-6, range: [1.0e-8, 10.0], doc: Pulse width of source 2 (three-level only).}
+  width2: {unit: s, default: 1.0e-6, range: [1.0e-8, 10.0], doc: Pulse width of source 2 (three-level only; SPT width as width).}
   delay2: {unit: s, default: 2.0e-6, range: [0.0, 10.0], doc: Pulse delay of source 2 (three-level only).}
 quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}
 analysis_defaults: []

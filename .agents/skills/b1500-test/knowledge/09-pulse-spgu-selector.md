@@ -39,6 +39,10 @@ the pad depends on the declared load, and what bounds every output. Routing thro
   source: delay, width, leading and trailing time (`SPT`), base and peak (`SPV`).
 - Timing limits (R-PULSE-01): width >= leading / 0.8; period >= delay + width + trailing / 0.8 (errors 2111/2112,
   PG p591-592 (5-19)); transitions 8 ns to 0.4 s, levels on 1 mV (UG p76 (2-36)).
+- SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31); with equal edges
+  it equals the FWHM; time at the full level = width − lead/0.8, where lead is the 10-90 % time (error 2111,
+  PG p591 (5-19)). A recipe's `width` for an SPGU role is this value, sent unchanged; at width = lead/0.8 the pulse
+  is a triangle.
 - Every output is bounded: `SPRM 1,count` (1 to 1,000,000 pulses) or `SPRM 2,duration` (PG p512 (4-194) "SPRM").
   Free run (`SPRM 0`, the power-on setting) is never built; a recipe picks `bound: count|duration`.
 - Recipe `spgu.pulse_train` (card `spgu/spgu-pulse-train`): one gate, 2- or 3-level, count or duration. The guard
@@ -103,7 +107,9 @@ the recipe picks everything by parameters.
   role on the same pad: `gate_read` with `terminal: gate`; pin map `fefet-sel` puts `gate` on `SEL1.OUT1`, so the
   PGU input carries the pulses and the SMU input the read (Force only through the selector: no Kelvin read there).
 - **Operations.** `program` and `erase` levels (set levels, SER-adjusted), `width` (and `erase_width`), `period`,
-  `count` pulses per operation; `sequence` `erase_program` (erase, read, program, read), `program_erase`,
+  `count` pulses per operation (`width` per source: `pgu` the SPT width above; `wgfmu` the flat top at the level,
+  edges outside it, so its FWHM is one edge longer; `pulse_v` the `PT` width, PG p486 (4-168), whose edge
+  definition is not mapped here); `sequence` `erase_program` (erase, read, program, read), `program_erase`,
   `program` or `erase`; `cycles` repeats it; `initial_read` adds a reference read first. Every operation is a
   bounded SPGU output (`SPRM 1,count`) or `count` single SMU pulses (MM 3, one per `XE`; the pulse-end current is
   recorded in `kind_result`, a compliance stops the run).

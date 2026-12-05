@@ -62,7 +62,10 @@ through declared outputs and never claims a wiring it cannot read back.
   role never goes through a selector: R-ROUTE-01 blocks it.
 - Ratings: SMU input 200 V / 1 A, PGU input 40 V / 0.4 A peak to peak into 50 Ohm (SEL p27 (21) "Maximum Voltage");
   residual resistance 0.2 Ohm (SMU path) and 3.4 Ohm (PGU path), leakage below 100 fA at 100 V (SEL p29 (23)
-  "Residual resistance"). The kernel's 42 V / 100 mA ceiling stays far below.
+  "Residual resistance"). The SPGU has no compliance, so the PGU input's rating can be reached: R-SPGU-01 blocks a
+  plan whose short at the pad would draw more than 0.4 A through the PGU input, `V_open / (50 + 3.4 + series) Ohm`
+  (SEL p27 (21), p29 (23)), whatever the terminal's declared impedance (`high_z` included); the remedy is a lower
+  SPGU level.
 - Power-on: control mode off and every output open are the initial settings (PG p419 (4-101), PG p433 (4-115));
   no tool sends `*RST`. The kernel never relies on them: every route and every cleanup sends `ERMOD 1` and reads
   `ERSSP?` back (the hardware states: bring-up L7, `TODO(verify)[L7.A2]`).

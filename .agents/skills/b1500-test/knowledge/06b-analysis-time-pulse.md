@@ -126,7 +126,10 @@ Implemented (`memory_window_pulse`; kind `pulse_read`: `fefet.pulse_write_read`,
 
 Implemented (`switching_kinetics_fit`; `fefet.switching_kinetics`, kind `pulse_read` schedule `grid`).
 
-- Grid from the run's plan program (per point `cycle`, amplitude `level`, `width`, `row`; `grid_mode`); a point's
+- Grid from the run's plan program (per point `cycle`, amplitude `level`, `width`, `row`; `grid_mode`). `width` and
+  the fit's `w` are the SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57),
+  Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the
+  10-90 % time (error 2111, PG p591 (5-19)), reported as `flat_top_s` (0 at width = lead/0.8: a triangle). A point's
   value is the Vth (as above) of the read after its grid pulse; the reads after the resets give `vth_reset` (mean,
   spread: a large spread means incomplete resets).
 - `reset` grids: NLS least squares over every usable point, `Vth = V0 + A(V) (1 - exp(-(w / tau(V))^beta))`,

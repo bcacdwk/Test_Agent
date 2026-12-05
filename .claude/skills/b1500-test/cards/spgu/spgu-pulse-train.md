@@ -57,7 +57,7 @@ run reports the outputs, pulses and output time, and every route and stop is rea
 | `mode` (spgu.alwg_sequence) | alwg | alwg | alwg | fixed kind mode | ALWG waveform |
 | `v_base` | 0 V | - | -40..40 V | level between pulses (example) | set level; SER-adjusted |
 | `v_peak` | 4 V | - | -40..40 V | pulse level: the request, else the DUT profile (`v_program`), else ask; example default; module +-40 V open load, +-20 V into 50 Ohm (UG p76 (2-36)) | pad sees it at SER = load |
-| `width` | 1 us | - | 10 ns..10 s | time at the peak (example) | >= t_edge / 0.8 (error 2111, PG p591 (5-19)) |
+| `width` | 1 us | - | 10 ns..10 s | example; SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the 10-90 % time (error 2111, PG p591 (5-19)) | >= t_edge / 0.8: at equality a triangle |
 | `delay` | 0 s | - | 0..10 s | position in the period | - |
 | `t_edge` | 20 ns | 20 ns..1 us | 8 ns..0.4 s | rise and fall (module 8 ns..400 ms, UG p76 (2-36)) | period >= delay + width + t_edge / 0.8 (error 2112, PG p592 (5-20)) |
 | `period` | 100 us | 1 us..1 s | 20 ns..10 s | repetition (module 20 ns..10 s, UG p76 (2-36)) | 10 ns grid |
@@ -70,7 +70,7 @@ run reports the outputs, pulses and output time, and every route and stop is rea
 | `three_level` | false | - | - | add source 2 | output = source 1 + source 2 |
 | `v_base2` | 0 V | - | -40..40 V | source 2 base | three-level only |
 | `v_peak2` | -4 V | - | -40..40 V | source 2 peak | three-level only |
-| `width2` | 1 us | - | 10 ns..10 s | source 2 width | three-level only |
+| `width2` | 1 us | - | 10 ns..10 s | source 2 width (SPT width as `width`) | three-level only |
 | `delay2` | 2 us | - | 0..10 s | source 2 delay | three-level only |
 | `v_initial` | 0 V | - | -40..40 V | ALWG start and idle level | base of the waveform |
 | `levels` | 4, 4, 0, 0, -4, -4, 0, 0 V | - | -40..40 V | ALWG vector levels | each vector ramps to its level |

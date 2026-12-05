@@ -15,7 +15,8 @@ IDVG = next(c for c in DATA_CASES if c["recipe_id"] == "mosfet.idvg")
 def test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault(world: VisaWorld) -> None:
     """The run stops right after ``CN`` (no level, no trigger), zeroes and disconnects the outputs, refuses to call
     that cleanup verified (``00`` proves nothing on such an instrument), latches the fault and says why; a later run
-    is refused until a human clears it. The simulated outputs really are off: only ``LOP?`` is blind."""
+    is refused until the latch is cleared (``fault clear --by --reason``, by the agent or the human, after a verified
+    safe shutdown). The simulated outputs really are off: only ``LOP?`` is blind."""
     bus = world.bus(IDVG["scenario"])
     bus.lop_reads_off = True
     service = world.service(bus)
@@ -49,7 +50,7 @@ def test_a_lop_that_never_shows_an_output_on_stops_the_run_and_latches_the_fault
     status = service.station_status()
     assert status.fault is not None and "positive control failed" in status.fault.reason
 
-    again = service.validate_plan(recipe_id=IDVG["recipe_id"], **IDVG["request"])  # refused until a human clears it
+    again = service.validate_plan(recipe_id=IDVG["recipe_id"], **IDVG["request"])  # refused until the latch is cleared
     assert again.tier == "blocked" and any(f.rule_id == "R-FAULT-01" for f in again.findings)
 
 

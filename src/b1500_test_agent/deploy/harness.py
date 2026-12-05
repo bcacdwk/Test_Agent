@@ -7,8 +7,8 @@ templates rendered with ``<ABS_REPO>``. The committed, path-free files are check
 ``.claude/settings.json`` (allow exactly the nine other tools plus ``CLAUDE_ALLOW_COMMANDS``, ask exactly
 ``CLAUDE_ASK``, deny at least ``CLAUDE_DENY``, the guard hook run by ``python -I -B -S``), ``.codex/rules/b1500.rules``
 (a ``prompt`` rule for every ``PROMPT_PREFIXES``) and the guard hook (byte for byte the committed one, alone in
-``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files. Since owner
-decision D-12 (v3.3) the admin commands (``fault clear``, ``config init|adopt``, ``update``) run under the CLI's own
+``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files. Since v3.3,
+by the owner's decision, the admin commands (``fault clear``, ``config init|adopt``, ``update``) run under the CLI's own
 guards and no rule names them; only ``run --confirm``, ``run_confirmed_plan`` from the CLI, is asked for. A spelling
 no prefix rule can name still runs a plan only with the exact summary of a fresh validation (the CLI's agent path).
 """
@@ -74,7 +74,7 @@ CLAUDE_DENY = frozenset({
 """The protected paths: direct edits stay denied (``config adopt`` is the guarded way into ``config/local/``)."""
 HOOK_TOOLS = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
 CONFIRM_COMMAND: tuple[str, ...] = ("run", "--confirm")
-"""``b1500 run --confirm``: ``run_confirmed_plan`` from the CLI, the one CLI command the harnesses ask for (D-12)."""
+"""``b1500 run --confirm``: ``run_confirmed_plan`` from the CLI, the one CLI command the harnesses ask for."""
 LAUNCHERS: tuple[tuple[str, ...], ...] = (
     ("b1500",), ("uv", "run", "b1500"), ("b1500.exe",), ("uv", "run", "b1500.exe"), ("uv.exe", "run", "b1500"),
     ("uv.exe", "run", "b1500.exe"), ("uv", "run", "--frozen", "b1500"), ("uv", "run", "--frozen", "b1500.exe"),

@@ -258,7 +258,7 @@ stages:
   L10:
     - {id: L10.A1, who: agent, verify: observation, rehearsal: run_sim, keys: [stage_states]}
     - {id: L10.P1, who: human, verify: confirm, rehearsal: human_done}
-    - {id: L10.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], outcomes: [aborted, cancelled, completed], keys: [outcomes], feeds: [session_end_async], on_fail: [async-run-interrupted, cleanup-failed-fault]}
+    - {id: L10.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], pin_map: open-smus, params: {integration: long, samples: 250}, outcomes: [aborted, cancelled, completed], keys: [outcomes], feeds: [session_end_async], on_fail: [async-run-interrupted, cleanup-failed-fault]}
     - {id: L10.P2, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
     - {id: L10.P3, who: human, verify: observation, rehearsal: human_done, keys: [s1_vth, s4_confirm, s12_program_read, hooks_listed, cli_no_prompt, shell_tool, codex_writes_codex, allow_redirect], feeds: [s1_vth, s4_confirm, s12_program_read, hooks_listed, cli_no_prompt]}
     - {id: L10.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvg, mosfet.idvd, fefet.pulse_write_read], optional: [fefet.pulse_write_read], feeds: [s1_vth, s4_confirm, s12_program_read]}

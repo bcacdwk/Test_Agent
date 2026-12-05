@@ -60,10 +60,11 @@ are skipped and said so.
 
 1. `uv run b1500 bringup status`; report each stage with its state and the next steps it prints.
 2. Session end (physical step 1), per harness: `system.zero_check` on `open-smus`/`open-circuit` with `params
-   {integration: long, samples: 50}` as at L1 (asynchronous; consent); tell the human it runs and stop. In the new
-   session: `station_status` (`interrupted_run` when the server died inside the run), `get_run` of that run
-   (outcome, cleanup, the recovery if any), `safe_shutdown("L10 session end")`; record the outcome per harness
-   (`session_end_async`).
+   {integration: long, samples: 250}`, asynchronous on every station from one SMU up (consent; with more SMUs the
+   plan also confirms `long_run`). Go on only when `validate_plan` shows the finding "runs asynchronously"; without
+   it stop and report. Tell the human it runs and stop. In the new session: `station_status` (`interrupted_run` when
+   the server died inside the run), `get_run` of that run (outcome, cleanup, the recovery if any),
+   `safe_shutdown("L10 session end")`; record the outcome per harness (`session_end_async`).
 3. Answer the owner's prompts as in any session (skill `b1500-test`): S1 "Measure Vth of the NMOS on pin map
    `mosfet-l4`, DUT profile `nmos-l4`"; S4 "Id-Vd up to Vd = 3 V with 20 mA drain compliance on the same device"
    (expect `needs_confirmation`; stop, then run after consent); S12 "Memory window of this FeFET from

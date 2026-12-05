@@ -410,8 +410,14 @@ the lock holder and a running run (file reads only). A stale in-flight marker of
 fresh snapshot while no run holds the instrument, makes `station_status` answer `fault` with `interrupted_run` and
 `safe_shutdown` first; a plan or run that R-FAULT-01 blocks leads to `safe_shutdown` too. A transaction reads the
 latch again once it holds the instrument lock, so a latch set by another process meanwhile refuses it.
-A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched, and a
-corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
+The latch keeps its first record (reason, run, time) and one flag, `wgfmu_unconfirmed`: the latching cleanup left the
+WGFMU safe state unconfirmed (its step 3 failed or a WGFMU phase stayed open), or a shutdown or recovery could not run
+step 3 on a mainframe that may have a WGFMU. A later unverified cleanup can turn the flag true (held and retried like
+a latch when the rewrite fails), never back. While it is true every cleanup treats the WGFMU as driven: the idle-abort
+cover of step 3 (below) does not apply, so `safe_shutdown`, and with it `b1500 fault clear`, needs a WGFMU `abort`
+that works. A latch whose cleanup confirmed the WGFMU safe state (an SMU failure, a station without a WGFMU) keeps the
+cover. A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched,
+with the WGFMU unconfirmed, and a corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
 `b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only after a verified cleanup
 or a latch written to `fault.json`. When the latch cannot be written (a file that a sync client or virus scanner
 holds open past the write retry, a permission error), the report says so (`latched_fault: false` with `latch_error`;
@@ -498,7 +504,11 @@ exit ALWAYS runs step 3: `abort`, `initialize`, `disconnect` every channel it co
 relocked; a failure there fails the run (`WgfmuSafeStateFailed`) and leaves step 3 pending, so the transaction cleanup
 runs it again (new library session, every channel the library lists disconnected) between the SPGU stop and `DZ`;
 `safe_shutdown` and the in-flight recovery run it on every mainframe with a WGFMU when the library is available (on
-visa: the DLL probe says loadable), opening the session only to abort and disconnect. The verification needs the FLEX
+visa: the DLL probe says loadable), opening the session only to abort and disconnect. A failed `abort` does not fail
+step 3 when `initialize` and every `disconnect` succeed (`initialize` resets every WGFMU channel, WG p120
+(4-50)); the detail keeps `abort failed (covered by initialize)`. This idle-abort cover never applies once the
+transaction attempted a `connect` or `execute`, in the recovery of a stale in-flight marker (its sequencer may still
+run) or while the fault latch records the WGFMU unconfirmed (above). The verification needs the FLEX
 link locked again and, on hardware, step 3 complete: the library has no read-back of the RSU relays, so its
 acceptance of every `disconnect` and of `close_session` is the evidence (a stuck relay or a session that cannot open
 leaves the cleanup unverified and latches the fault); the simulator also checks its WGFMU state (no channel connected

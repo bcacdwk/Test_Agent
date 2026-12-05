@@ -42,6 +42,17 @@ ASU_1PA_SETTING = "asu_1pa"
 ASU_1PA_FULL_SCALE_A = 1e-12
 """Full scale of the ASU's 1 pA range (PG Table 4-3, PDF 337)."""
 
+AUTO_RANGE = "auto"
+"""The ``irange`` enum token of full auto ranging: the same as no ``irange`` at all."""
+
+CURRENT_RANGE_TOKENS: dict[str, float] = {
+    "1pa": 1e-12, "10pa": 1e-11, "100pa": 1e-10, "1na": 1e-9, "10na": 1e-8, "100na": 1e-7, "1ua": 1e-6,
+    "10ua": 1e-5, "100ua": 1e-4, "1ma": 1e-3, "10ma": 1e-2, "100ma": 0.1, "1a": 1.0,
+}  # fmt: skip
+"""The ``irange`` enum tokens of the SMU current measurement ranges and their full scales in A: the 1 pA (ASU) to 1 A
+ranges of the HR, MP and HP SMUs, codes 8-20 (PG p337 (4-19) Table 4-3). Which of them a channel has, and whether
+it needs an ASU, R-ASU-01 judges."""
+
 PULSE_FUNCTIONS = frozenset({"pulse_v", "pgu"})
 """Role functions that apply pulse trains; a WGFMU channel is a pulse channel when it carries a pulse envelope."""
 
@@ -291,8 +302,12 @@ def scalar(value: object) -> str | int | float | bool | None:
 
 def measure_range_a(role: RoleSpec, params: Mapping[str, Quantity]) -> object:
     """The current measurement range a role asks for (full scale in A): ``irange`` when given, else the 1 pA range
-    when ``asu_1pa`` is true, else ``None`` (auto); unchecked (R-ASU-01 judges it)."""
+    when ``asu_1pa`` is true, else ``None`` (auto); unchecked (R-ASU-01 judges it). An ``irange`` enum token maps to
+    its full scale (``CURRENT_RANGE_TOKENS``); ``auto`` counts as no ``irange``; any other text is returned as given,
+    so R-ASU-01 blocks it."""
     explicit = setting_value(role, MEASURE_RANGE_SETTING, params)
+    if isinstance(explicit, str):
+        explicit = None if explicit == AUTO_RANGE else CURRENT_RANGE_TOKENS.get(explicit, explicit)
     if explicit is not None:
         return explicit
     asu = setting_value(role, ASU_1PA_SETTING, params)

@@ -39,6 +39,8 @@ MW = Vth_fwd - Vth_rev, and Ion/Ioff per branch. This is the card for "memory wi
 
 - Example pin map `mosfet-4t` with DUT profile `fefet-generic` (gate 5 V, drain 1 V, 1 mA).
 - Routes: none in every phase (direct SMU and GNDU wiring; no selector, SCUU, ASU or RSU in the path).
+- Gate behind a selector output (`SEL*.OUT*`): R-PIN-01 blocks this kind (it sets no route); for the MW use
+  `fefet.pulse_write_read`, or ask the human to land the gate on an SMU (their pin map).
 
 ## 3. Pre-run checklist
 

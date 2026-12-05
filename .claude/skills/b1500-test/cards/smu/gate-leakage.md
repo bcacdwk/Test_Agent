@@ -41,6 +41,8 @@ gate compliance, automatic abort on compliance, gate range inside the DUT profil
 - ASU option (`asu_1pa: true`): the gate SMU's ASU (station `switches`, e.g. `ASU4`, `kind: asu`) must be declared
   `present: true` by the human (R-ASU-01 blocks otherwise; the example station says `null`). It stays on its SMU side.
 - Routes: none in every phase (direct SMU and GNDU wiring; no selector, SCUU or RSU; an ASU path is never switched).
+- Gate behind a selector output (`SEL*.OUT*`): R-PIN-01 blocks this kind (it sets no route); for the MW use
+  `fefet.pulse_write_read`, or ask the human to land the gate on an SMU (their pin map).
 
 ## 3. Pre-run checklist
 

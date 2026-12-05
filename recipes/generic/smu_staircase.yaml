@@ -2,6 +2,7 @@
 # to pin-map terminals of the same name, so a pin map (and DUT profile) naming the terminals `sweep`, `bias` and
 # `ground` is required; a human writes those in config/local/. On hardware every plan needs confirmation
 # (adhoc_recipe, plus first_hw_run until it is hw_validated). Prefer a device-specific recipe whenever one exists.
+# irange/bias_irange (default auto) limit the auto ranging of a slow low-current sweep.
 id: generic.smu_staircase
 version: 1
 title: Generic SMU staircase sweep (ad-hoc; one swept, one optional biased, one ground terminal)
@@ -14,12 +15,12 @@ roles:
   sweep:
     function: sweep_v
     measure: [I]
-    settings: {start: $start, stop: $stop, points: $points, icomp: $icomp, mode: $mode}
+    settings: {start: $start, stop: $stop, points: $points, icomp: $icomp, mode: $mode, irange: $irange}
   bias:
     function: bias_v
     measure: [I]
     optional: true
-    settings: {v: $bias_v, icomp: $bias_icomp}
+    settings: {v: $bias_v, icomp: $bias_icomp, irange: $bias_irange}
   ground: {function: ground, allow_gndu: true}
 params:
   start: {unit: V, default: 0.0, range: [-42, 42], doc: Sweep start.}
@@ -29,6 +30,20 @@ params:
   mode: {type: enum, choices: [single, double], default: single, doc: single = start->stop; double = and back.}
   bias_v: {unit: V, default: 0.0, range: [-42, 42], doc: Bias of the optional bias terminal.}
   bias_icomp: {unit: A, default: 1.0e-4, range: [1.0e-12, 0.1], doc: Current compliance of the bias terminal.}
+  irange:
+    type: enum
+    choices: [auto, 1pa, 10pa, 100pa, 1na, 10na, 100na, 1ua, 10ua, 100ua, 1ma, 10ma, 100ma]
+    default: auto
+    doc: "Lowest swept-terminal current measurement range: limited auto ranging from this range up (RI ch,+code; PG
+      p337 (4-19) Table 4-3), which shortens a slow low-current sweep; auto = full auto ranging. A range the SMU
+      lacks, or an ASU range (1pa; 10pa-100pa on an MPSMU) without a present ASU, is blocked (R-ASU-01)."
+  bias_irange:
+    type: enum
+    choices: [auto, 1pa, 10pa, 100pa, 1na, 10na, 100na, 1ua, 10ua, 100ua, 1ma, 10ma, 100ma]
+    default: auto
+    doc: "Lowest bias-terminal current measurement range: limited auto ranging from this range up (RI ch,+code; PG
+      p337 (4-19) Table 4-3), which shortens a slow low-current sweep; auto = full auto ranging. A range the SMU
+      lacks, or an ASU range (1pa; 10pa-100pa on an MPSMU) without a present ASU, is blocked (R-ASU-01)."
   integration: {type: enum, choices: [short, medium, long], default: medium, doc: ADC preset.}
 quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}
 analysis_defaults: []

@@ -59,6 +59,8 @@ saturation onset Vd_sat per curve.
 | `vg_points` | 5 | 3..6 | 1..21 | number of gate steps | each step is one drain sweep |
 | `icomp_drain` | 1 mA | 100 uA..10 mA | 1 pA..100 mA | output current limit | above 10 mA or the profile: confirmation |
 | `icomp_gate` | 1 uA | - | 1 pA..1 mA | guard against a gate short | a gate short stops the loop |
+| `irange_drain` | `auto` | `auto` | `auto`, `1pa`, `10pa`, `100pa`, `1na`, `10na`, `100na`, `1ua`, `10ua`, `100ua`, `1ma`, `10ma`, `100ma` | lowest drain range: limited auto ranging from it up (`RI drain,+code`, PG p337 (4-19) Table 4-3) | a slow sweep ends sooner; currents below it read no finer than that range |
+| `irange_gate` | `auto` | `auto` | `auto`, `1pa`, `10pa`, `100pa`, `1na`, `10na`, `100na`, `1ua`, `10ua`, `100ua`, `1ma` | the same for the gate current | a range the SMU lacks, or an ASU range without a present ASU: blocked (R-ASU-01) |
 | `integration` | `medium` | `short`, `medium` | `short`, `medium`, `long` | output currents are large | `long` only for weak drive |
 
 Example plan:

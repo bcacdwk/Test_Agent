@@ -1,7 +1,8 @@
 # MOSFET transfer curve in the linear region: staircase sweep of the gate at a small constant drain bias, source on
 # the GNDU (defaults are a generic example, not a lab recommendation; the lab script uses Vg -2..2 V, 61 points,
 # Vd 0.1 V and a 10 ms delay, lwp test_IdVg.m). `range` is the hard recipe envelope (rule R-PARAM-01); policy and
-# DUT profile limits apply on top of it. hold_s/delay_s (WT hold and delay, default 0) serve slow devices.
+# DUT profile limits apply on top of it. hold_s/delay_s (WT hold and delay, default 0) serve slow devices;
+# irange_gate/irange_drain (default auto) limit the auto ranging of a slow low-current sweep.
 id: mosfet.idvg
 version: 1
 title: MOSFET transfer curve (Id-Vg, linear region) for Vth/gm/SS/Ion-Ioff
@@ -16,12 +17,12 @@ roles:
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
     settings: {start: $vg_start, stop: $vg_stop, points: $vg_points, icomp: $icomp_gate, hold: $hold_s,
-               delay: $delay_s}
+               delay: $delay_s, irange: $irange_gate}
   drain:
     function: bias_v
     measure: [I]
     module_types: [MPSMU, HRSMU, HPSMU]
-    settings: {v: $vd, icomp: $icomp_drain}
+    settings: {v: $vd, icomp: $icomp_drain, irange: $irange_drain}
   source: {function: ground, allow_gndu: true}
 params:
   vg_start: {unit: V, default: -1.0, recommended: [-2, 0], range: [-10, 10], doc: Gate sweep start.}
@@ -30,6 +31,20 @@ params:
   vd: {unit: V, default: 0.05, recommended: [0.02, 0.1], range: [-5, 5], doc: Drain bias (linear region).}
   icomp_gate: {unit: A, default: 1.0e-6, range: [1.0e-12, 1.0e-3], doc: Gate current compliance.}
   icomp_drain: {unit: A, default: 1.0e-3, range: [1.0e-12, 1.0e-2], doc: Drain current compliance.}
+  irange_gate:
+    type: enum
+    choices: [auto, 1pa, 10pa, 100pa, 1na, 10na, 100na, 1ua, 10ua, 100ua, 1ma]
+    default: auto
+    doc: "Lowest gate current measurement range: limited auto ranging from this range up (RI ch,+code; PG
+      p337 (4-19) Table 4-3), which shortens a slow low-current sweep; auto = full auto ranging. A range the SMU
+      lacks, or an ASU range (1pa; 10pa-100pa on an MPSMU) without a present ASU, is blocked (R-ASU-01)."
+  irange_drain:
+    type: enum
+    choices: [auto, 1pa, 10pa, 100pa, 1na, 10na, 100na, 1ua, 10ua, 100ua, 1ma, 10ma]
+    default: auto
+    doc: "Lowest drain current measurement range: limited auto ranging from this range up (RI ch,+code; PG
+      p337 (4-19) Table 4-3), which shortens a slow low-current sweep; auto = full auto ranging. A range the SMU
+      lacks, or an ASU range (1pa; 10pa-100pa on an MPSMU) without a present ASU, is blocked (R-ASU-01)."
   hold_s: {unit: s, default: 0.0, recommended: [0.0, 1.0], range: [0.0, 30.0], doc: "Hold before the first step (WT hold)."}
   delay_s:
     unit: s

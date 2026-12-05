@@ -146,3 +146,38 @@ def test_no_vth_method_reports_a_value_on_a_damaged_device(world: World, scenari
         assert extracted.outcome == "refused" and extracted.value is None, method
         expected = "noise-dominated" if scenario == "open_drain_noisy" else "untrusted"
         assert expected in extracted.error, method
+
+
+# -- irange: limited auto ranging from a recipe enum (PG p337 (4-19) Table 4-3) ---------------------------------------
+
+
+def test_irange_auto_is_the_plain_plan_and_a_range_token_sets_limited_auto(world: World) -> None:
+    """``auto`` (the default) sends no ``RI``, exactly as a recipe without ``irange``; ``1na`` on the drain sends
+    ``RI 3,11`` (1 nA limited auto) and leaves the gate auto-ranged; the run completes with every point ``N``."""
+    world.use_scenario("nmos_basic")
+    executor = world.executor()
+    plain = plan(executor, **IDVG)
+    auto = plan(executor, **IDVG, params={"irange_drain": "auto", "irange_gate": "auto"})
+    assert plain.tier == auto.tier == "ok"
+    assert auto.flex_preview == plain.flex_preview and not any(line.startswith("RI ") for line in plain.flex_preview)
+    limited = plan(executor, **IDVG, params={"irange_drain": "1na"})
+    assert limited.tier == "ok", limited.rules.findings
+    assert [line for line in limited.flex_preview if line.startswith("RI ")] == ["RI 3,11"]
+    result = run(executor, limited.plan_id)
+    assert result.ok and result.outcome == "completed", result.message
+    assert [r.command for r in world.sim_log("nmos_basic") if r.mnemonic == "RI"] == ["RI 3,11"]
+    assert result.status_counts == {"N": 202}  # 101 points x (gate, drain)
+
+
+def test_irange_on_the_stepped_family_and_the_asu_range_without_an_asu(world: World) -> None:
+    """``mosfet.idvd`` takes the same tokens (``1ua`` on the drain = ``RI 3,14``); the 1 pA token on the gate SMU,
+    whose ASU4 has no recorded presence, is blocked by R-ASU-01 as ``asu_1pa`` is."""
+    world.use_scenario("nmos_basic")
+    executor = world.executor()
+    family = plan(executor, **IDVD, params={"irange_drain": "1ua"})
+    assert family.tier == "ok", family.rules.findings
+    assert [line for line in family.flex_preview if line.startswith("RI ")] == ["RI 3,14"]
+    blocked = plan(executor, **IDVG, params={"irange_gate": "1pa"})
+    assert blocked.tier == "blocked"
+    found = [f for f in blocked.rules.findings if f.rule_id == "R-ASU-01" and f.severity == "block"]
+    assert len(found) == 1 and "ASU4" in found[0].message and "unknown presence" in found[0].message

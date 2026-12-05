@@ -62,6 +62,9 @@ Schottky diodes and to junctions with their own two-terminal pin map and diode D
 | `vcomp` (`basic.iv_force_i`) | 2 V | 1..3 V | 0.1..10 V | anode voltage limit: an open contact stops here | above the profile: confirmation |
 | `i_vf` (`basic.iv_force_i`) | 1 mA | 1 uA..10 mA | 1 pA..100 mA | current of the reported Vf (analysis only) | must lie inside the sweep |
 
+`basic.iv_force_i` has no `irange`: its anode forces the current and measures voltage, and a current output channel
+measures current on its output range whatever `RI` says (PG p337 (4-19) Table 4-3 note a).
+
 Example plan:
 
 ```yaml

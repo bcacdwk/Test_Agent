@@ -71,6 +71,8 @@ def card_id(card: str | None) -> str | None:
 
 SPAN_MIN: Final = 8
 """A list parameter with more values shows as a span in a ``validate_plan`` result trimmed to the budget."""
+READ_ESTIMATE_KEY: Final = "read_estimate_s"
+"""The program key of one read's estimated span (``PulseReadProgram``, ``StressProgram``): ``resolved.read_est_s``."""
 SEVERITY_ORDER: Final = {"block": 0, "confirm": 1, "warn": 2, "info": 3}
 """The findings a trimmed ``validate_plan`` result keeps first."""
 
@@ -550,8 +552,10 @@ class B1500Service:
             if isinstance(quantity.value, list) and len(quantity.value) > SPAN_MIN:
                 spans[name] = span(quantity.value, quantity.unit)
         routes = {phase: [str(r) for r in items] for phase, items in plan.routes_by_phase.items()}
+        read_s = plan.program.get(READ_ESTIMATE_KEY)
         resolved = ResolvedPlan(channels=channels, max_v=plan.envelope.max_abs_v, max_i=plan.envelope.max_abs_i,
                                 points=plan.estimate.points, est_s=round(plan.estimate.duration_s, 3),
+                                read_est_s=round(float(read_s), 3) if isinstance(read_s, float | int) else None,
                                 mode=plan.mode, routes=routes, params=params)
         return fit_plan_validation(PlanValidation(
             ok=ok, status=result_status, error_code=code, **self._envelope(backend), message=clip(message),

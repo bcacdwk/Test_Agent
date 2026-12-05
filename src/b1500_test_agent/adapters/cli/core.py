@@ -274,6 +274,8 @@ def plan_lines(result: PlanValidation) -> list[str]:
         lines.append("channels: " + ", ".join(f"{k}={v}" for k, v in res.channels.items())
                      + f"; max |V| {res.max_v:g} V, max |I| {max_i}; {res.points} points, ~{res.est_s:g} s"
                      + (" (asynchronous)" if res.mode == "async" else ""))
+        if res.read_est_s is not None:
+            lines.append(f"one read: ~{res.read_est_s:g} s (estimate, not measured)")
         if res.routes:
             lines.append("routes: " + "; ".join(f"{phase} {', '.join(items)}" for phase, items in res.routes.items()))
     for finding in result.findings:

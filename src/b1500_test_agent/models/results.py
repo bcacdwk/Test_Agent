@@ -203,13 +203,19 @@ class RecipeList(ResultEnvelope):
 
 class ResolvedPlan(StrictModel):
     """What a plan will do: role → channel (``SMU1(MPSMU)`` or ``GNDU``), largest |V| and |I|, points, duration
-    estimate, the switch routes per phase and the resolved parameters (value with unit)."""
+    estimate, the estimated span of one read, the switch routes per phase and the resolved parameters (value with
+    unit)."""
 
     channels: dict[str, str] = Field(default_factory=dict)
     max_v: float = 0.0
     max_i: float = 0.0
     points: int = 0
     est_s: float = 0.0
+    read_est_s: float | None = None
+    """The planner's estimate of one read's span (s; derived from the read's points, integration and allowances, not
+    measured) for kinds that read between pulses or holds (``pulse_read``, ``stress_measure`` over SMUs); ``None``
+    for other plans. A retention or stress plan's ``first_read`` should exceed it; a retention run reports each read's
+    measured span (``read_duration_s`` in ``kind_result``)."""
     mode: Literal["sync", "async"] = "sync"
     """``async``: ``run_plan`` returns ``running`` at once; follow with ``get_run`` (R-RUN-02)."""
     routes: dict[str, list[str]] = Field(default_factory=dict)

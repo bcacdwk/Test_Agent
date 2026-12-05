@@ -108,7 +108,8 @@ sim_scenario: fefet_lab
 - Reads: `N` ok; `C`/`T` limited; `V X F D G S U` untrusted (the read drops out). A compliance in a read or hold
   stops the run (`stop_reason`); cancelled rows are PARTIAL. `kind_result`: `cycles_done`, `burst_cycles_done`
   (endurance), `hold_blocks`, `held_s`, `hold_i_max_a` (retention); `spp_fallbacks` 0; cleanup verified.
-- Retention: Vth lies in [`t_s`, `t_s` + `read_duration_s`]; `first_read` above a previous run's `read_duration_s`.
+- Retention: Vth lies in [`t_s`, `t_s` + `read_duration_s`]; `first_read` above `validate_plan`'s `read_est_s`
+  (one read, estimated); a first `read_duration_s` above `first_read` or `late_reads` > 0: rerun with a larger one.
 
 ## 7. Analysis method
 
@@ -137,5 +138,4 @@ sim_scenario: fefet_lab
 
 ## 10. Validation record
 
-Hardware records: `validation/hw/fefet.endurance.yaml`, `validation/hw/fefet.retention.yaml` (human-reviewed
-after L9).
+Hardware records: `validation/hw/fefet.endurance.yaml`, `validation/hw/fefet.retention.yaml` (human-reviewed after L9).

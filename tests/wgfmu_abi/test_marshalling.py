@@ -7,8 +7,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from b1500_test_agent.transport.audit import MemoryAuditSink
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import C_FUNCTIONS, WgfmuError
+from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from b1500_test_agent.transport.wgfmu.dll import C_SIGNATURES, WgfmuDll, argtypes_of
 from tests.support.fake_wgfmu import array, ctype_name, load
 from tests.wgfmu_abi.conftest import Binding
@@ -196,6 +198,28 @@ def test_out_parameters_are_read_back(binding: Binding) -> None:
     dll.connect(101)
     assert dll.dc_measure_value(101) == pytest.approx(0.75)
     assert dll.self_test() == 0 and dll.last_detail == "PASS"
+
+
+@pytest.mark.full
+def test_the_self_test_detail_reaches_the_audit_and_the_caller(binding: Binding) -> None:
+    """``_maintenance`` returns ``(result, detail)``; the detail is ``last_detail`` and goes into the audit event
+    (``data.detail``); a failed call leaves no stale detail. The simulator keeps an empty one."""
+    sink = MemoryAuditSink()
+    wg = AuditingWgfmu(binding.dll, sink, backend="visa")
+    wg.open_session(ADDRESS)
+    assert binding.dll._maintenance("self_test", "WGFMU_doSelfTest") == (0, "PASS")
+    assert wg.self_calibration() == 0 and wg.last_detail == binding.dll.last_detail == "PASS"
+    event = sink.events[-1]
+    assert event.cmd == "WGFMU_doSelfCalibration" and event.resp == "0"
+    assert event.data == {"fn": "self_calibration", "rc": 0, "detail": "PASS"}
+    binding.lib.fail("WGFMU_doSelfTest", api.UNIDENTIFIED_ERROR, "doSelfTest: failed")
+    with pytest.raises(WgfmuError):
+        wg.self_test()
+    assert wg.last_detail == "" and "detail" not in (sink.events[-1].data or {})
+    sim, sim_sink = binding.st.sim, MemoryAuditSink()
+    assert sim._maintenance("self_test") == (0, "")
+    assert AuditingWgfmu(sim, sim_sink, backend="sim").self_test() == 0 and sim.last_detail == ""
+    assert sim_sink.events[-1].data == {"fn": "self_test", "rc": 0, "detail": ""}
 
 
 def test_the_fake_checks_marshalling_like_ctypes(bind, monkeypatch: pytest.MonkeyPatch) -> None:

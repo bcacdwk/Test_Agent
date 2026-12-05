@@ -8,6 +8,9 @@ never raises. A negative return code raises ``WgfmuError`` with the library's la
 (``WGFMU_getErrorSize``/``WGFMU_getError``, WG p97 (4-27)); an argument C cannot take is refused before the library
 (``ArgumentRefused``); a crash of the call is ``WGFMU_LIBRARY_ERROR``; ``measure_values`` reads ``READBACK_CHUNK``
 values per call. TODO(verify)[L8.A10, L8.A11]: error-string and warning-summary formats, real firmware codes.
+TODO(verify)[L8.A10]: whether ``WGFMU_getError`` pops the string it reads (WG p97 (4-27) says only that ``clear``
+clears it); the drain stops when the same string comes back twice in a row, so a library that does not pop cannot
+fill the drain with copies of its oldest string.
 TODO(verify)[L0.A2, L0.A7]: the version resource form of the installed library.
 """
 
@@ -465,7 +468,8 @@ class WgfmuDll:
         self._loader = loader
         self._lib: Any = None
         self.last_detail = ""
-        """Detail string of the last ``self_test``/``self_calibration``."""
+        """Detail string of the last ``self_test``/``self_calibration`` (empty until one succeeds; a failed call
+        clears it). Read by ``AuditingWgfmu`` and the ``system`` kind."""
 
     @classmethod
     def locate(cls, settings: Settings | WgfmuSettings, *, platform: str | None = None,
@@ -527,7 +531,10 @@ class WgfmuDll:
         return WgfmuError(code, text or f"{fn}: {error_text(code)}", rc=rc, function=fn)
 
     def _drain_errors(self) -> list[str]:
-        """Every error string in the library's queue, oldest first (failures to read end the drain quietly)."""
+        """Every error string in the library's queue, oldest first (failures to read end the drain quietly). The
+        drain also ends when a read returns the string just read: a library whose read does not pop would otherwise
+        return its oldest string until ``MAX_ERRORS`` (module docstring; two equal queued strings in a row are kept
+        once and the rest stays queued)."""
         lib = self._lib
         found: list[str] = []
         try:
@@ -539,7 +546,10 @@ class WgfmuDll:
                 length = ctypes.c_int(size.value + 1)
                 if int(lib.WGFMU_getError(buffer, ctypes.byref(length))) < 0:
                     break
-                found.append(buffer.value.decode("ascii", errors="replace").strip())
+                text = buffer.value.decode("ascii", errors="replace").strip()
+                if found and text == found[-1]:
+                    break
+                found.append(text)
         except Exception:  # noqa: BLE001 - the original failure is reported either way
             return found
         return found
@@ -698,19 +708,23 @@ class WgfmuDll:
         self._call(fn, "WGFMU_dcmeasureValue", _int(fn, ch, "channel"), ctypes.byref(value))
         return value.value
 
-    def _maintenance(self, fn: str, name: str) -> int:
+    def _maintenance(self, fn: str, name: str) -> tuple[int, str]:
+        """``(result, detail)`` of ``WGFMU_doSelfTest``/``WGFMU_doSelfCalibration`` (WG p91-92 (4-21, 4-22))."""
         result = ctypes.c_int(0)
         detail = ctypes.create_string_buffer(DETAIL_CHARS)
         size = ctypes.c_int(DETAIL_CHARS)
         self._call(fn, name, ctypes.byref(result), detail, ctypes.byref(size))
-        self.last_detail = detail.value.decode("ascii", errors="replace").strip()
-        return result.value
+        return result.value, detail.value.decode("ascii", errors="replace").strip()
 
     def self_test(self) -> int:
-        return self._maintenance("self_test", "WGFMU_doSelfTest")
+        self.last_detail = ""
+        result, self.last_detail = self._maintenance("self_test", "WGFMU_doSelfTest")
+        return result
 
     def self_calibration(self) -> int:
-        return self._maintenance("self_calibration", "WGFMU_doSelfCalibration")
+        self.last_detail = ""
+        result, self.last_detail = self._maintenance("self_calibration", "WGFMU_doSelfCalibration")
+        return result
 
     def warnings(self) -> list[str]:
         fn = "warnings"

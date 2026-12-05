@@ -14,7 +14,9 @@ WGFMU operations run inside ``tx.wgfmu_phase()`` (``WGFMU_doSelfTest``/``WGFMU_d
 4-22); the library times the call out after 600 s, WG p129 (4-59)); the source plan says ``library: true``, so R-WG-01
 needs a loadable library that lists a WGFMU channel. The result bitmask is the ``*TST?`` one (``2^(N-1)`` slot N, 1024
 mainframe); a failed module stays disabled until ``RCV`` (PG p541 (4-223)): the run fails and names the slots. No
-``data.csv``: ``kind_result`` keeps the result code and the failed units.
+``data.csv``: ``kind_result`` keeps the result code and the failed units, and for a library operation the library's
+own ``detail`` string (the ``WGFMU_doSelfTest``/``WGFMU_doSelfCalibration`` output, also in the ``wgfmu_call`` audit
+event; empty on the simulator).
 """
 
 from __future__ import annotations
@@ -79,9 +81,11 @@ class SystemKind(MeasurementKind):
         apply_plan_settings(tx, plan)
         timeout = 2.0 * plan.estimate.duration_s + 10.0
         tx.mark(f"{operation} started")
+        detail = ""
         if operation in LIBRARY_OPERATIONS:
             with tx.wgfmu_phase() as wg:
                 result = wg.maintenance(LIBRARY_OPERATIONS[operation])
+                detail = str(getattr(wg.api, "last_detail", ""))  # read only: the call above is the library call
         elif operation == "self_test":
             result = tx.driver.self_test(timeout_s=timeout)
         else:
@@ -92,6 +96,7 @@ class SystemKind(MeasurementKind):
         facts: dict[str, object] = {"operation": operation, "result": result, "failed_units": ", ".join(failed)}
         if operation in LIBRARY_OPERATIONS:
             facts["via"] = "WGFMU instrument library"
+            facts["detail"] = detail
         return RawAcquisition(kind_result=facts, ok=result == 0, message=message)
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> None:

@@ -281,8 +281,12 @@ def plan_lines(result: PlanValidation) -> list[str]:
         lines.append(f"summary: {result.summary}")
     if result.resolved is not None:
         res = result.resolved
+        max_i = f"{res.max_i:g} A"
+        if res.max_i == 0 and any("WGFMU" in v for v in res.channels.values()):  # WGFMU roles set no max_i
+            irange = res.params.get("irange")
+            max_i = "n/a (WGFMU" + (f", range {irange})" if irange is not None else ")")
         lines.append("channels: " + ", ".join(f"{k}={v}" for k, v in res.channels.items())
-                     + f"; max |V| {res.max_v:g} V, max |I| {res.max_i:g} A; {res.points} points, ~{res.est_s:g} s"
+                     + f"; max |V| {res.max_v:g} V, max |I| {max_i}; {res.points} points, ~{res.est_s:g} s"
                      + (" (asynchronous)" if res.mode == "async" else ""))
         if res.routes:
             lines.append("routes: " + "; ".join(f"{phase} {', '.join(items)}" for phase, items in res.routes.items()))

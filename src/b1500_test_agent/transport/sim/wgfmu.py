@@ -145,6 +145,9 @@ class SimWgfmu:
         self._synced_at: float | None = None
         self.poll_quantum_s: float | None = None
         """Virtual time per status poll; ``None`` = ``POLL_QUANTUM_S`` (tests set 0 to read a run at exact times)."""
+        self.last_detail = ""
+        """Detail string of the last ``self_test``/``self_calibration``, as ``WgfmuDll.last_detail``: always empty
+        here (the simulator invents no library text; the real format is recorded at bring-up step L8.A2)."""
         instrument.wgfmu_unit = self
 
     # -- helpers: errors, warnings, faults -----------------------------------------------------------------------------
@@ -757,7 +760,9 @@ class SimWgfmu:
 
     # -- self-test, self-calibration, errors ---------------------------------------------------------------------------
 
-    def _maintenance(self, fn: str) -> int:
+    def _maintenance(self, fn: str) -> tuple[int, str]:
+        """``(result, detail)`` as ``WgfmuDll._maintenance``; the detail is empty (see ``last_detail``)."""
+        self.last_detail = ""
         self._gate(fn)
         self._online(fn)
         try:
@@ -769,13 +774,15 @@ class SimWgfmu:
         self._reset_channels()
         self._pending.clear()
         self._commit_static()
-        return 0
+        return 0, ""
 
     def self_test(self) -> int:
-        return self._maintenance("self_test")
+        result, self.last_detail = self._maintenance("self_test")
+        return result
 
     def self_calibration(self) -> int:
-        return self._maintenance("self_calibration")
+        result, self.last_detail = self._maintenance("self_calibration")
+        return result
 
     def warnings(self) -> list[str]:
         self._gate("warnings")

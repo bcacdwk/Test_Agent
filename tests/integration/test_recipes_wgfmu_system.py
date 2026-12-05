@@ -1,6 +1,8 @@
 """``system.wgfmu_self_test`` and ``system.wgfmu_self_cal`` (kind ``system`` through the WGFMU library): tier
 ``needs_confirmation`` with no FLEX command, a WGFMU phase between FLEX unlock and relock, a library failure failing
-the run with the WGFMU safe state verified, and a scenario without a WGFMU blocked (R-WG-01)."""
+the run with the WGFMU safe state verified, and a scenario without a WGFMU blocked (R-WG-01). The facts carry the
+library's detail string (empty on the simulator). Also: the CLI plan text of a WGFMU waveform plan shows no
+``max |I| 0 A``."""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ import json
 import pytest
 import yaml
 
+from b1500_test_agent.adapters.cli.core import plan_lines
 from b1500_test_agent.analysis.dataset import find_run
 from tests.support.async_runs import run_events
 from tests.support.world import REPO_ROOT, World, plan, run
@@ -43,7 +46,7 @@ def test_wgfmu_system_recipes_on_the_simulator(world: World, recipe_id: str, rea
     folder = find_run(result.run_id, data_root=world.data)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["kind_result"] == {"operation": operation, "result": 0, "failed_units": "",
-                                       "via": "WGFMU instrument library"}
+                                       "via": "WGFMU instrument library", "detail": ""}
     assert not (folder / "data.csv").exists()
     pre = next(r for r in manifest["rules"] if r["phase"] == "pre_execute")
     assert not [f for f in pre["findings"] if f["rule_id"] == "R-WG-01" and f["severity"] == "block"]
@@ -84,3 +87,14 @@ def test_a_mainframe_without_a_wgfmu_is_blocked_before_execution(world: World) -
     result = run(executor, record.plan_id, record.summary)
     assert not result.ok and result.error_code in ("blocked_by_rules", "precondition_failed"), result
     assert "R-WG-01" in (result.message or "")
+
+
+def test_the_cli_plan_text_of_a_wgfmu_plan_shows_no_zero_current(world: World) -> None:
+    """A WGFMU waveform plan sets no ``max_i``: the CLI prints ``n/a (WGFMU, range <irange>)``, not ``0 A``; an SMU
+    plan keeps its number."""
+    validation = world.service().validate_plan(recipe_id="wgfmu.pulsed_iv", pin_map="mosfet-wgfmu")
+    assert validation.resolved is not None and validation.resolved.max_i == 0
+    (line,) = [x for x in plan_lines(validation) if x.startswith("channels:")]
+    assert "WGFMU1(WGFMU)" in line and "max |I| n/a (WGFMU, range 1ma);" in line and "0 A" not in line
+    smu = world.service().validate_plan(recipe_id="mosfet.idvg", pin_map="mosfet-4t")
+    assert any("max |I| 0.001 A;" in x for x in plan_lines(smu))

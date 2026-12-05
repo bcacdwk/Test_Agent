@@ -356,7 +356,9 @@ class WgfmuApi(Protocol):
         ...
 
     def initialize(self) -> None:
-        """Reset every WGFMU channel: SMU mode, disconnected, 0 V; the software setup stays (WG p120 (4-50))."""
+        """Reset every WGFMU channel; the software setup stays (WG p120 (4-50)). TODO(verify)[L8.A10]: the state a
+        reset channel is in (assumed SMU mode, disconnected, 0 V) is not stated there; ``WgfmuDriver.safe_state``
+        disconnects each channel explicitly after it."""
         ...
 
     def clear(self) -> None:

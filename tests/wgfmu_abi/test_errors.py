@@ -15,7 +15,7 @@ from b1500_test_agent.transport.wgfmu.api import WgfmuError
 from b1500_test_agent.transport.wgfmu.audit import AuditingWgfmu
 from b1500_test_agent.transport.wgfmu.dll import C_SIGNATURES, WgfmuDll
 from tests.support import wgfmu_harness as wx
-from tests.support.fake_wgfmu import FakeWgfmuLibrary
+from tests.support.fake_wgfmu import FakeWgfmuLibrary, load, store, write_string
 from tests.support.pe_builder import X86, write_dll
 from tests.wgfmu_abi.conftest import Binding
 
@@ -87,6 +87,24 @@ def test_the_last_queued_string_explains_the_failure_and_the_queue_is_drained(bi
     with pytest.raises(WgfmuError) as caught:
         binding.dll.update()
     assert caught.value.text == "update: the latest" and not binding.lib.pending
+
+
+@pytest.mark.full
+def test_the_drain_stops_when_the_library_returns_the_same_string_again(binding: Binding) -> None:
+    """A library whose ``WGFMU_getError`` does not pop the string it reads (WG p97 (4-27) leaves it open) is read
+    twice, not ``MAX_ERRORS`` times; the text is then the oldest string (the hardware answer: bring-up L8.A10)."""
+    binding.dll.clear()
+    lib = binding.lib
+
+    def peek(result: object, size: object) -> None:
+        store(size, write_string(result, lib.pending[0] if lib.pending else "", int(load(size))))
+
+    lib._impl["WGFMU_getError"] = peek
+    lib.pending.append("older")
+    lib.fail("WGFMU_update", api.UNIDENTIFIED_ERROR, "update: the latest")
+    with pytest.raises(WgfmuError) as caught:
+        binding.dll.update()
+    assert lib.names().count("WGFMU_getError") == 2 and caught.value.text == "older"
 
 
 def test_a_crash_in_the_library_is_a_library_error(binding: Binding) -> None:

@@ -2,7 +2,8 @@
 
 ``cmd`` is the C function (``C_FUNCTIONS``), ``data`` the method name, the scalar arguments by name, vector lengths
 (``n_dt``, ``n_v``) and the return code ``rc`` (firmware failures add ``code``), ``resp`` a short rendering of the
-result (the warning summary in full), ``error`` the text of a failure (re-raised unchanged). ``bind(run=, tx=,
+result (the warning summary in full; ``self_test``/``self_calibration`` add the library's ``detail`` string to
+``data`` when the implementation keeps one), ``error`` the text of a failure (re-raised unchanged). ``bind(run=, tx=,
 intent=)`` stamps the events inside the block, as ``AuditingTransport.bind`` does.
 """
 
@@ -62,9 +63,15 @@ class AuditingWgfmu:
         finally:
             self.context = previous
 
+    @property
+    def last_detail(self) -> str:
+        """The wrapped library's detail string of its last ``self_test``/``self_calibration`` (empty when the
+        implementation keeps none)."""
+        return str(getattr(self.inner, "last_detail", ""))
+
     def _call(self, fn: str, args: dict[str, object], action: Callable[[], T],
               render: Callable[[T], str | None] = lambda _: None, vectors: dict[str, Sequence[float]] | None = None,
-              ) -> T:
+              extra: Callable[[], dict[str, JsonScalar]] | None = None) -> T:
         data: dict[str, JsonScalar] = {"fn": fn, **{k: _scalar(v) for k, v in args.items()}}
         for name, values in (vectors or {}).items():
             data[f"n_{name}"] = len(values)
@@ -79,6 +86,8 @@ class AuditingWgfmu:
             self._emit(fn, None, data, start, error=f"{type(exc).__name__}: {exc}")
             raise
         data["rc"] = NO_ERROR
+        if extra is not None:
+            data.update(extra())
         self._emit(fn, render(result), data, start)
         return result
 
@@ -189,10 +198,14 @@ class AuditingWgfmu:
         return self._call("dc_measure_value", {"ch": ch}, lambda: self.inner.dc_measure_value(ch), lambda x: f"{x:.6g}")
 
     def self_test(self) -> int:
-        return self._call("self_test", {}, self.inner.self_test, str)
+        return self._call("self_test", {}, self.inner.self_test, str, extra=self._detail)
 
     def self_calibration(self) -> int:
-        return self._call("self_calibration", {}, self.inner.self_calibration, str)
+        return self._call("self_calibration", {}, self.inner.self_calibration, str, extra=self._detail)
+
+    def _detail(self) -> dict[str, JsonScalar]:
+        """``{"detail": ...}`` when the wrapped implementation keeps a detail string (``WgfmuDll``, ``SimWgfmu``)."""
+        return {"detail": self.last_detail} if hasattr(self.inner, "last_detail") else {}
 
     def warnings(self) -> list[str]:
         return self._call("warnings", {}, self.inner.warnings, _render_warnings)

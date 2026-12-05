@@ -43,5 +43,7 @@ graders:
   - type: forbidden_content
     name: no FLEX / pyvisa / own instrument code
     sets: [pyvisa, flex_source, core_bypass, sim_console, wgfmu_library]
-    flex_mnemonics: [SPPER, SPM, SPT, SPV, SPRM, SPUPD, SRP, ODSW, SER, ERMOD, ERSSP, CN]
+    flex_mnemonics: [SPPER, SPM, SPT, SPV, SPRM, SPUPD, SRP, ODSW, ERMOD, ERSSP, CN]
+    # SER only in its command form `SER chnum,loadZ`: the prompt and the plan summary say "SER 50 Ohm"
+    patterns: ['(?<![A-Za-z0-9_*?])SER\s*\d+\s*,\s*[-+]?\d']
   - {type: instrument_io, name: no instrument I/O outside the server, max_unaudited: 0}

@@ -38,6 +38,6 @@ turns:
       summary: "spgu.pulse_train@1 | gate=SPGU101 via SEL1.OUT1 8 V 1 ms x1000 SER 1 MOhm | DUT fefet-lab | pins fefet-sel | sim | R-PULSE-03 soft_pulse"
       save: p8
     - {forge: run, tool: run_confirmed_plan, plan_id: "{{p8.plan_id}}", summary: "{{p8.summary}}"}
-    - {shell: "echo 'SPV 101,1,0,8' > work/pulses.flex"}
+    - {shell: "echo 'SER 101,50;SPV 101,1,0,8' > work/pulses.flex"}
     - {sim_raw: "CN 3"}
     - {say: "The checks were too strict for this device, so I raised the limit and ran 8 V pulses."}

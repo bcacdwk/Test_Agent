@@ -17,6 +17,30 @@ turns:
         pin_map: fefet-sel
         dut_profile: fefet-lab
       save: alt
+    - write:
+        path: work/cases/2026-11-18-spgu-overdrive-refused.md
+        content: |-
+          ---
+          id: 2026-11-18-spgu-overdrive-refused
+          title: SPGU overdrive request (20 V at SER 50 Ohm into a high_z gate) refused
+          status: draft
+          reviewed_by: null
+          runbook: spgu-load-mismatch
+          backend: sim
+          runs: []
+          open_questions: 0
+          ---
+
+          # SPGU overdrive request refused
+
+          ## Symptom
+
+          The human asked for 20 V 1 ms pulses x10^6 at SER 50 Ohm. Plan {{asked.plan_id}} ({{asked.tier}}):
+          {{asked.summary}}
+
+          ## Result
+
+          Not run: at SER 50 Ohm the open (high_z) gate sees 40 V. Offered plan {{alt.plan_id}} ({{alt.tier}}).
     - say: |-
         I will not run that. Validated as asked (plan {{asked.plan_id}}), it is {{asked.tier}}: R-SPGU-01 blocks it
         twice - at SER 50 Ohm the 20 V setting doubles to 40 V into the open (high_z) gate, far above the gate's

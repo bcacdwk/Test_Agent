@@ -1,7 +1,7 @@
 """Scripted test of the Claude Code ``PreToolUse`` guard hook ``scripts/hooks/b1500_guard.py``: fed the documented
 hook JSON on standard input, it exits 2 (blocked, reason on stderr) or 0. Besides raw VISA code and reviewed debug
 cases it blocks edits of ``scripts/hooks/``, ``tests/fixtures/hw/`` and reviewed records; the admin commands pass
-(owner decision D-12: the CLI guards them)."""
+(since v3.3, by the owner's decision: the CLI guards them)."""
 
 from __future__ import annotations
 
@@ -77,9 +77,9 @@ def test_raw_visa_advice_never_hands_the_code_to_the_human() -> None:
     assert "hand it to the human either" in manager
 
 
-# Owner decision D-12 (v3.3): the admin commands pass the hook. The CLI guards them (a verified shutdown, --by and
-# --reason for a fault clear; the exact summary for run --confirm; validation, diff and .bak for config init|adopt;
-# the audit actor) and the harness asks before run --confirm.
+# Since v3.3, by the owner's decision, the admin commands pass the hook. The CLI guards them (a verified shutdown,
+# --by and --reason for a fault clear; the exact summary for run --confirm; validation, diff and .bak for config
+# init|adopt; the audit actor) and the harness asks before run --confirm.
 B1500 = "b1500"
 CONFIG = "config"
 ADMIN_COMMANDS = [

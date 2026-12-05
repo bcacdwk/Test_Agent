@@ -71,7 +71,7 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
     tools = sorted(f"mcp__b1500__{t}" for t in TOOL_NAMES if t != "run_confirmed_plan")
     assert sorted(perms["allow"]) == sorted([*tools, *harness.CLAUDE_ALLOW_COMMANDS])
     assert set(perms["deny"]) == harness.CLAUDE_DENY
-    assert all(rule.startswith("Edit(") for rule in perms["deny"])  # D-12: the admin commands are not denied
+    assert all(rule.startswith("Edit(") for rule in perms["deny"])  # the admin commands are not denied
     assert all("run_confirmed_plan" not in rule and "--confirm" not in rule for rule in perms["allow"] + perms["deny"])
 
 
@@ -110,7 +110,7 @@ def test_rules_check_detects_a_missing_or_weakened_rule() -> None:
     text = (ROOT / ".codex" / "rules" / "b1500.rules").read_text(encoding="utf-8")
     assert harness.codex_rules_problems(text) == []
     assert harness.decision_prefixes(text, "prompt") == set(harness.PROMPT_PREFIXES)
-    assert harness.decision_prefixes(text, "forbidden") == set()  # D-12: no admin command is forbidden
+    assert harness.decision_prefixes(text, "forbidden") == set()  # no admin command is forbidden
     weakened = text.replace('decision = "prompt"', 'decision = "allow"')
     assert harness.codex_rules_problems(weakened) != []
     # one rule weakened: the `uv run --frozen ... run --confirm` rule is the only one that asks for those four
@@ -140,7 +140,7 @@ def test_rule_patterns_expand_their_alternatives() -> None:
 @pytest.mark.parametrize(
     ("argv", "decision"),
     [
-        # D-12: the admin commands match no rule; `run --confirm` asks in every spelling
+        # the admin commands match no rule; `run --confirm` asks in every spelling
         (["b1500", "fault", "clear"], None),
         (["uv", "run", "b1500", "fault", "clear", "--by", "Alex", "--reason", "x"], None),
         (["b1500", "run", "--confirm", "P-X"], "prompt"),

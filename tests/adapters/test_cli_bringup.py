@@ -62,7 +62,8 @@ def test_status_on_the_simulator(cli_world: World) -> None:
     status = BringupStatus.model_validate(as_json(invoke("bringup", "status", "--json")))
     assert status.next_stage == "S0" and status.simulated and len(status.stages) == 12
     l1 = next(s for s in status.stages if s.stage == "L1")
-    assert [r.recipe_id for r in l1.records] == ["system.self_test", "system.self_cal", None]  # WGFMU ones: L8
+    assert [r.recipe_id for r in l1.records] == ["system.zero_check", "system.self_test", "system.self_cal",
+                                                  None]  # WGFMU ones: L8
     assert _tool_calls(cli_world, "bringup_status")[-1]["status"] == "ok"
 
 

@@ -8,7 +8,8 @@ without compliance, level adjusted to the declared load ``SER``, so an open load
 short behind ``min_series_ohm`` draws ``V_open / (50 + min_series_ohm)``, within the hard compliance limit unless the
 human declared the terminal ``high_z`` (an accepted residual, shown as ``Isc<=X A residual``). Through a 16440A
 selector the same short also loads the selector's PGU input, rated 0.4 A peak to peak (SEL p27 (21)), behind its
-3.4 Ohm PGU path (SEL p29 (23)): that bound holds whatever the terminal's impedance.
+3.4 Ohm PGU path (SEL p29 (23)): that bound, taken from the channel's open-load swing (largest minus smallest level,
+0 V included), holds whatever the terminal's impedance.
 """
 
 from __future__ import annotations
@@ -320,9 +321,10 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
     min_series_ohm)`` (0 Ohm unless the terminal is ``resistive``) stays within the hard compliance limit unless the
     terminal is ``high_z``. The short-circuit bound of every channel is recorded as an info finding (``limit`` None
     = an accepted ``high_z`` residual), which the plan summary shows. A channel on the PGU input of a 16440A selector
-    (``selector_feeding``) also keeps ``V_open / (50 + 3.4 + series)`` within the input's 0.4 A, whatever the
-    terminal's impedance (a high_z residual included); a short the hard-limit check already blocks gets no second
-    block."""
+    (``selector_feeding``) also keeps the peak-to-peak short current ``V_pp / (50 + 3.4 + series)`` within the
+    input's 0.4 A peak-to-peak rating, whatever the terminal's impedance (a high_z residual included); ``V_pp`` is
+    the channel's open-load swing (``_open_swing_v``), so a train that crosses 0 V counts both polarities; a short
+    the hard-limit check already blocks gets no second block."""
     sources, _ = source_plan_of(ctx)
     hard_v, hard_v_source = hard_limit_v(ctx, env)
     hard_a, hard_a_source = hard_limit_a(ctx, env)
@@ -366,14 +368,16 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
         isc = short_circuit_current(v_open, source_ohm=SPGU_SPEC.output_ohm, series_ohm=series)
         selector = selector_feeding(ctx, pc.channel)
         if selector is not None and (impedance == "high_z" or isc <= hard_a):  # else the hard limit blocks it already
-            isel = short_circuit_current(v_open, source_ohm=SPGU_SPEC.output_ohm,
+            v_pp = _open_swing_v(ctx, pc.channel, trains)
+            isel = short_circuit_current(v_pp, source_ohm=SPGU_SPEC.output_ohm,
                                          series_ohm=SELECTOR_PGU_RESIDUAL_OHM + series)
             if isel > SELECTOR_PGU_MAX_A:
-                yield block(f"{pc.name}: a short at terminal {terminal} would draw {isel:g} A = {v_open:g} V / (50 + "
-                            f"{SELECTOR_PGU_RESIDUAL_OHM:g} + {series:g}) Ohm through the PGU input of selector "
-                            f"{selector}, above its {SELECTOR_PGU_MAX_A:g} A rating (SEL p27 (21); SPGU output 50 Ohm, "
-                            f"UG p76 (2-36); PGU path {SELECTOR_PGU_RESIDUAL_OHM:g} Ohm, SEL p29 (23)); lower the "
-                            "SPGU level", subject=pc.role, source=env.code(SELECTOR_PGU_SYMBOL), observed=isel,
+                yield block(f"{pc.name}: a short at terminal {terminal} would swing {isel:g} A peak to peak = "
+                            f"{v_pp:g} V open-load swing / (50 + {SELECTOR_PGU_RESIDUAL_OHM:g} + {series:g}) Ohm "
+                            f"through the PGU input of selector {selector}, above its {SELECTOR_PGU_MAX_A:g} A "
+                            f"peak-to-peak rating (SEL p27 (21); SPGU output 50 Ohm, UG p76 (2-36); PGU path "
+                            f"{SELECTOR_PGU_RESIDUAL_OHM:g} Ohm, SEL p29 (23)); lower the SPGU levels or their "
+                            "span", subject=pc.role, source=env.code(SELECTOR_PGU_SYMBOL), observed=isel,
                             limit=SELECTOR_PGU_MAX_A)
         if impedance == "high_z":
             yield info(f"{pc.name}: a short at terminal {terminal} would draw up to {isc:g} A; accepted residual "
@@ -387,6 +391,34 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
         else:
             yield info(f"{pc.name}: a short at terminal {terminal} would draw at most {isc:g} A", subject=pc.role,
                        source=hard_a_source, observed=isc, limit=hard_a)
+
+
+def _open_swing_v(ctx: RuleContext, channel: int, trains: list[PulseTrain]) -> float:
+    """Peak-to-peak open-load swing of an HV-SPGU channel: the largest minus the smallest signed open-load level
+    (``V (SER + 50) / SER``) over every base and pulse level of its trains and of its stored SPGU programs, 0 V
+    included (the output starts and ends there). The programs count because a three-level or ALWG channel's guard
+    train keeps only its level of largest magnitude; programs that do not validate add nothing (R-PULSE-01 blocks
+    them)."""
+    levels = [0.0]
+
+    def add(volts: float, load_ohm: float | None) -> None:
+        levels.append(math.copysign(SPGU_SPEC.open_load_v(volts, load_ohm), volts))
+
+    for train in trains:
+        for volts in (train.base_v, *train.pulse_levels):
+            add(volts, train.load_ohm)
+    try:
+        programs = spgu_programs(ctx.plan.program)
+    except ValidationError:
+        programs = []
+    key = norm_channel(channel)
+    for program in programs:
+        for ch in program.channels:
+            if norm_channel(ch) == key:
+                guard = program.guard_train(ch)
+                for volts in (guard.base_v, guard.peak_v, *program.away_levels(ch)):
+                    add(volts, guard.load_ohm)
+    return max(levels) - min(levels)
 
 
 def selector_feeding(ctx: RuleContext, channel: int) -> str | None:

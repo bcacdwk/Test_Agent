@@ -21,6 +21,7 @@ sweeping sources' programmed values, each pulsed bias role's level, constant bia
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -369,10 +370,13 @@ def _step_values(program: PulsedProgram) -> dict[str, list[float]]:
 
 def trigger_rows(program: PulsedProgram, index: int, value: float | None, block: RawBlock) -> list[dict[str, object]]:
     """Table rows of trigger ``index`` (host value ``value``), ``step`` continuing over the run (also the
-    ``partial.csv`` rows).
+    ``partial.csv`` rows). A measured slot also takes the dummy ``199.999E+99`` of an automatic abort in any status,
+    channel or data type letters (channel ``Z``, PG p54 (1-34); ``is_dummy_any_letters``): an empty cell with the
+    status letter read; in its own letters it is kept as read.
 
     Raises:
-        ValueError: If the block does not hold ``steps x width`` elements in the programmed order.
+        ValueError: If the block does not hold ``steps x width`` elements in the programmed order (an element with a
+            real value must carry its slot's channel and data type).
     """
     setup = program.setup_for(value)
     steps = setup.steps
@@ -408,13 +412,14 @@ def trigger_rows(program: PulsedProgram, index: int, value: float | None, block:
             row[column] = values[position]
         row.update(levels)
         for column, element in zip(program.measure, elements, strict=False):
-            if element.is_source or element.channel_number is None \
-                    or norm_channel(element.channel_number) != norm_channel(column.channel) \
-                    or element.data_type != column.quantity:
+            identical = not element.is_source and element.channel_number is not None \
+                and norm_channel(element.channel_number) == norm_channel(column.channel) \
+                and element.data_type == column.quantity
+            if not identical and not element.is_dummy_any_letters:
                 raise ValueError(f"step {position}: element {element.raw!r} is not {column.quantity} of channel "
                                  f"{column.channel}")
             name = f"{column.role}_{column.quantity}"
-            row[name] = element.value
+            row[name] = element.value if identical else math.nan  # a dummy in other letters: an empty cell
             row[f"{name}_status"] = str(element.status.value)
         row.update(constants)
         rows.append(row)

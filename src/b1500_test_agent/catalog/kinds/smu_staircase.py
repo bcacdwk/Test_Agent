@@ -21,6 +21,7 @@ role that measures what it forces gets no source column).
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
@@ -167,10 +168,13 @@ def follower_values(program: StaircaseProgram) -> dict[str, list[float]]:
 
 def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: int = 0) -> list[dict[str, object]]:
     """Table rows of one sweep block (module docstring), ``step`` from ``first_step``; the dummy ``199.999E+99`` of
-    an automatic abort is kept as read with status ``V`` and empties the primary source column.
+    an automatic abort is kept as read with status ``V`` and empties the primary source column. A measured slot also
+    takes the dummy in other status, channel or data type letters (channel ``Z``, PG p54 (1-34);
+    ``is_dummy_any_letters``): an empty cell with the status letter read.
 
     Raises:
-        ValueError: If the block does not hold ``steps x width`` elements in the programmed order.
+        ValueError: If the block does not hold ``steps x width`` elements in the programmed order (an element with a
+            real value must carry its slot's channel and data type).
     """
     if len(block.points) != program.steps * program.width:
         raise ValueError(f"expected {program.steps * program.width} elements ({program.steps} steps x "
@@ -193,13 +197,14 @@ def staircase_rows(program: StaircaseProgram, block: RawBlock, *, first_step: in
         for column, values in followers.items():
             row[column] = values[index]
         for column, element in zip(program.measure, elements, strict=False):
-            if element.is_source or element.channel_number is None \
-                    or norm_channel(element.channel_number) != norm_channel(column.channel) \
-                    or element.data_type != column.quantity:
+            identical = not element.is_source and element.channel_number is not None \
+                and norm_channel(element.channel_number) == norm_channel(column.channel) \
+                and element.data_type == column.quantity
+            if not identical and not element.is_dummy_any_letters:
                 raise ValueError(f"step {index}: element {element.raw!r} is not {column.quantity} of channel "
                                  f"{column.channel}")
             name = f"{column.role}_{column.quantity}"
-            row[name] = element.value
+            row[name] = element.value if identical else math.nan  # a dummy in other letters: an empty cell
             row[f"{name}_status"] = str(element.status.value)
         for column, level in constants.items():
             row[column] = level

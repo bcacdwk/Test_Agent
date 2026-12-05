@@ -170,6 +170,16 @@ class MeasurementPoint:
         return self.is_source or (self.invalid and self.status is MeasurementStatus.OVER_RANGE_OR_SWEEP_ABORTED)
 
     @property
+    def is_dummy_any_letters(self) -> bool:
+        """True when the value is the dummy ``199.999E+99``, whatever its status, channel and data type letters: the
+        element may then stand in a measured slot of a sweep step at its programmed position. After an automatic abort
+        (``WM 2``) the instrument returns the dummy "for the data after abort" (PG p553 (4-235)), and an extraneous
+        element may carry channel ``Z`` ("TSQ command response or invalid data", Table 1-11, PG p54 (1-34)); the
+        manual does not say which letters a dummy measurement element carries (bring-up L3.A6 records them). Elements
+        with a real value keep the strict identity check of their slot."""
+        return self.invalid
+
+    @property
     def source_value(self) -> float:
         """The value of a source-slot element as a table holds it: NaN (an empty cell) for the dummy, which has no
         meaning, else the source value the instrument reports."""

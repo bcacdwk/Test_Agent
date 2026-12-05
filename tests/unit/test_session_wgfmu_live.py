@@ -147,10 +147,13 @@ def test_check_session_reports_failures_and_still_closes() -> None:
 
     opened = Flaky("open_session")
     assert check_session(opened, "R").error is not None and not opened.closed  # nothing to close
-    for name in ("channel_ids", "status"):
-        flaky = Flaky(name)
-        result = check_session(flaky, "R")
-        assert result.error is not None and result.error.function == name and flaky.closed and not result.ok
+    flaky = Flaky("channel_ids")
+    result = check_session(flaky, "R")
+    assert result.error is not None and result.error.function == "channel_ids" and flaky.closed and not result.ok
+    unread = Flaky("status")  # a status failure is kept apart: the channels were read
+    result = check_session(unread, "R")
+    assert result.status_error is not None and result.status_error.function == "status"
+    assert result.error is None and result.ok and result.channels == [101] and unread.closed
     closing = check_session(Flaky("close_session"), "R")
     assert closing.channels == [101] and closing.error is None and closing.close_error is not None
     assert not closing.ok

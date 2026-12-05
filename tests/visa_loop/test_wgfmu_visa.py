@@ -144,7 +144,8 @@ def test_a_failure_after_the_open_still_closes_the_library_session(world: VisaWo
     bus.inject(WgfmuErrorFault(fn="status", code=3015))
     report = probe(world, bus, wgfmu_session=True)
     session = line(report, "wgfmu session")
-    assert session.status == "FAIL" and "3015" in session.detail and report.error_code == "instrument_error"
+    assert session.status == "INFO" and "status not read" in session.detail and "3015" in session.detail
+    assert report.error_code is None  # a status error alone sets no error code
     calls = [e.cmd for e in world.daily_events() if e.ev == "wgfmu_call"]
     assert calls == SESSION_CALLS
     assert bus.instrument.wgfmu_unit.session is None

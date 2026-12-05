@@ -276,10 +276,11 @@ def pulse_dut_envelope(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 @rule("R-PULSE-03", {"plan"})
 def pulse_soft_bands(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     """Above a ``policy.pulse`` soft band needs confirmation (``soft_pulse``): the open-load level at the DUT
-    (``soft_abs_v``), the pulses over the whole plan (``soft_count``), the total time at the pulse level
-    (``soft_on_time_s``) and the duty cycle (``max_duty``). So does a train whose base level is at least as large as
-    its pulse level (``PulseTrain.holds_base``): it holds the larger level between pulses, which width, duty and
-    on-time do not count."""
+    (``soft_abs_v``), the pulses over the whole plan (``soft_count``), the total pulse time over the programmed
+    width (``soft_on_time_s``; ``PulseTrain.on_time_s``, an upper bound of the time at the full level) and the duty
+    cycle (``max_duty``). So does a train whose base level is at least as large as its pulse level
+    (``PulseTrain.holds_base``): it holds the larger level between pulses, which width, duty and on-time do not
+    count."""
     soft = ctx.policy.pulse
     sources, _ = source_plan_of(ctx)
     for pc in pulse_channels(ctx):
@@ -299,7 +300,7 @@ def pulse_soft_bands(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
         for label, unit, value, limit, field in (
             ("pulse level at the DUT", " V", pulse.max_abs_v_dut, soft.soft_abs_v, "soft_abs_v"),
             ("pulses per run", "", count, soft.soft_count, "soft_count"),
-            ("time at the pulse level", " s", on_time, soft.soft_on_time_s, "soft_on_time_s"),
+            ("pulse time (programmed width)", " s", on_time, soft.soft_on_time_s, "soft_on_time_s"),
             ("duty", "", pulse.max_duty, soft.max_duty, "max_duty"),
         ):
             if value > limit:

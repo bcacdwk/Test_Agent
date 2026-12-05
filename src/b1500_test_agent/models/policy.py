@@ -93,7 +93,8 @@ class RunLimits(StrictModel):
 class PulsePolicy(StrictModel):
     """Soft bands for pulse sources (SPGU, SMU pulse, WGFMU): above any → ``needs_confirmation`` with reason
     ``soft_pulse`` (R-PULSE-03). ``soft_abs_v`` is the pulse amplitude at the DUT, ``soft_count`` the number of
-    pulses, ``soft_on_time_s`` the total time at the pulse level, ``max_duty`` the duty cycle."""
+    pulses, ``soft_on_time_s`` the total pulse time over the programmed width (``PulseTrain.on_time_s``, an upper
+    bound of the time at the full level), ``max_duty`` the duty cycle."""
 
     soft_abs_v: PositiveFloat = 5.0
     soft_count: int = Field(default=10_000, ge=1)

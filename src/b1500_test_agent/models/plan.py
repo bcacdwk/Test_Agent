@@ -129,8 +129,9 @@ class PulseEnvelope(StrictModel):
     """What a pulse source (SPGU, SMU pulse, WGFMU) may apply on one channel (``OutputGuard.check_pulse``).
 
     ``max_abs_v_dut`` is the worst case at the DUT including the ``SER`` divider / open-load doubling of a 50 Ohm
-    source; ``max_on_time_s`` the total time at pulse level; ``max_short_circuit_a`` = ``V_open / (R_source +
-    min_series_ohm)`` (R-SPGU-01; with a ``high_z`` terminal a residual shown in the summary).
+    source; ``max_on_time_s`` the total pulse time over the programmed width (``PulseTrain.on_time_s``; it includes
+    the HV-SPGU edges, so it bounds the time at the full level from above); ``max_short_circuit_a`` = ``V_open /
+    (R_source + min_series_ohm)`` (R-SPGU-01; with a ``high_z`` terminal a residual shown in the summary).
     """
 
     max_abs_v_dut: float = Field(ge=0)

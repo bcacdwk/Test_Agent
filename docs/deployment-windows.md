@@ -308,8 +308,8 @@ Start it from the clone root, with no extra flags.
    report backend, identity and modules." Expected: `backend: visa`, the B1500A identity and the module table. Codex
    sandboxes the commands it runs; the MCP server is expected to run outside that sandbox, which is what lets it open
    the VISA library. Fallback if it fails while `uv run b1500 status` works with Codex closed: follow the Codex
-   documentation for MCP servers that need device access and record the setting (L0.A6 `server_visa`,
-   §"Recorded results").
+   documentation for MCP servers that need device access and record the setting with step L0.A6
+   (`--observe server_visa=...`, §"Recorded results").
 5. **ATV-11 check (the approval prompt shows the summary).** Needs the DUT disconnected and the two L1 files of the
    bring-up (`open-smus` pin map, `open-circuit` DUT profile; create them now as the L1 stage file describes, or do
    this check when you reach L1). Ask: "Validate system.zero_check on pin map open-smus with DUT profile
@@ -448,11 +448,11 @@ Owner decision OD-5 (decided 2026-11-18): the configuration bootstrap is the hum
 commands need no approval. Owner decision OD21-6 (decided 2026-11-26): the three step-ledger commands
 `bringup next|done|check` need no approval either. Owner decision of 2026-11-27: the read-only `doctor` checks need
 no approval in Claude Code. Owner decision OD30-7 (decided 2026-12-02): the guard hook runs isolated, the hook's
-folder and the hardware evidence are edit-denied, the manual allow line is narrowed to the read-only queries, the
-human repair of a torn ledger tail is denied, and Codex forbids the other spellings of the human-only commands.
+folder and the hardware evidence are edit-denied, the manual allow line is narrowed to the read-only queries, and
+Codex forbids the other spellings of the human-only commands.
 Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change set was
-applied once by the maintainer, exactly as written here (the applied diffs are in the logs of
-[design/](design/README.md)). `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check
+applied once by the maintainer, exactly as written here (the applied diffs are in the work-package logs that
+[design/](design/README.md) points to). `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check
 that the files carry these lines (`deploy/harness.py`), and `tests/adapters/test_harness_permissions.py` asserts the
 applied state. Nobody adds other lines without a new owner decision.
 
@@ -488,7 +488,7 @@ because that line also allowed `manual build`, which rewrites the committed corp
 ```
 
 and, by OD21-6, the step-ledger commands (`next` reads, `done` verifies the evidence and appends to the CLI-written
-ledger under `data/state/bringup/`, `check` re-verifies it; none of them sends anything to the instrument):
+ledger under `data/state/bringup/`, `check` lists its gaps; none of them sends anything to the instrument):
 
 ```json
 "Bash(uv run b1500 bringup next*)",

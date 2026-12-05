@@ -79,7 +79,7 @@ def test_an_owner_accepted_exception_file_is_checked_not_flagged(clone: Path) ->
     ("L2.A3.yaml", {k: v for k, v in ACCEPTED.items() if k != "accepted_by"}, "not an accepted exception"),
     ("L2.A3.yaml", {**ACCEPTED, "step": "L2.X3"}, "not an accepted exception"),
     ("L2.A3.yaml", "step: [unclosed", "not an accepted exception"),
-    ("L2.A3.txt", "step: L2.A3", "holds <step>.yaml exception files only"),
+    ("L2.A3.txt", "step: L2.A3", "an exception file is <step>.yaml"),
 ])
 def test_an_invalid_exception_file_is_a_problem(clone: Path, name: str, data: dict[str, Any] | str,
                                                 problem: str) -> None:
@@ -90,3 +90,5 @@ def test_an_invalid_exception_file_is_a_problem(clone: Path, name: str, data: di
     found = [p for p in report["problems"] if p.startswith(f"validation/hw/exceptions/{name}: ")]
     assert len(found) == 1 and problem in found[0], report["problems"]
     assert not any("owner-accepted exception" in n for n in report["notes"])
+    text = runner.invoke(app, ["dev", "recipe-check"]).output
+    assert "and 1 exception file(s) in validation/hw" in text  # counted by its folder, never as a hardware record

@@ -178,7 +178,9 @@ def test_a_failure_is_recorded_and_next_stays_on_it(steps_world: World) -> None:
     failing = done(service, "D7", doctor=[("config", "FAIL", "broken"), ("python", "PASS", "")])
     assert failing.recorded and not failing.ok and failing.status == "error" and failing.entry is not None
     assert failing.entry.verdict == "fail" and "doctor: FAIL config" in failing.entry.reason
-    assert any(step.startswith('stop: safe_shutdown("D7 failed') for step in failing.next_steps)
+    assert failing.next_steps[0].startswith("stop: quote the doctor's FAIL and WARN lines (doctor: FAIL config)")
+    assert bringup_steps.UPDATE_ROUTE in failing.next_steps
+    assert not any("safe_shutdown(" in step or "b1500 fault clear" in step for step in failing.next_steps)
     stays = bringup_steps.next_step(service)
     assert stays.step is not None and stays.step.id == "D7" and stays.step.state == "failed"
     assert stays.step.last_reason is not None and "FAIL config" in stays.step.last_reason
@@ -600,17 +602,26 @@ def test_next_names_the_active_run_before_an_owed_end_step(steps_world: World,
     assert busy.next_steps[0] == ACTIVE_RUN_ROUTE
 
 
-def test_a_doctor_failure_names_the_update_and_keeps_the_stop(steps_world: World) -> None:
+def test_a_doctor_failure_names_the_doctors_fix_and_no_instrument_stop(steps_world: World) -> None:
     service = steps_world.service()
     for step_id in rehearsable(STEPS.deployment):
         record(service, step_id)
     failed = done(service, "R1", doctor=[("harness versions", "WARN", "2.1.336, validated 2.1.333")])
     assert failed.entry is not None and failed.entry.verdict == "fail"
-    assert failed.next_steps[0].startswith('stop: safe_shutdown("R1 failed')
-    assert bringup_steps.UPDATE_ROUTE in failed.next_steps
-    assert bringup_steps.UPDATE_ROUTE.startswith("run `uv run b1500 update` first (`--with-fault` only to pull a fix")
+    assert failed.next_steps[0].startswith(
+        "stop: quote the doctor's FAIL and WARN lines (doctor: must PASS: harness versions WARN)")
+    assert "no safe_shutdown, no physical check, no fault clear" in failed.next_steps[0]
+    assert bringup_steps.HARNESS_ROUTE in failed.next_steps and bringup_steps.UPDATE_ROUTE not in failed.next_steps
+    assert "`uv run b1500 dev harness qualify`" in bringup_steps.HARNESS_ROUTE
+    assert not any("safe_shutdown(" in step or "b1500 fault clear" in step for step in failed.next_steps)
+    assert failed.next_steps[-1].startswith("then record R1 again")
     shown = bringup_steps.next_step(service)
-    assert bringup_steps.UPDATE_ROUTE in shown.next_steps
+    assert bringup_steps.HARNESS_ROUTE in shown.next_steps
+    r1 = STEPS.get("R1")
+    assert r1 is not None
+    both = bringup_steps.abort_steps(r1, "doctor", "doctor: FAIL config; must PASS: harness versions WARN")
+    assert bringup_steps.HARNESS_ROUTE in both and f"the other lines: {bringup_steps.UPDATE_ROUTE}" in both
+    assert bringup_steps.UPDATE_ROUTE.startswith("run `uv run b1500 update` first (`--with-fault` only to pull a fix")
 
 
 # -- owner-accepted exceptions ----------------------------------------------------------------------------------------
@@ -870,8 +881,9 @@ def test_an_invalid_exception_file_changes_nothing_in_check_next_or_the_review(s
     assert [n for n in checked.notes if n not in unlisted] == before.notes
     assert not any("owner-accepted" in n for n in checked.notes)
     shown = bringup_steps.next_step(service)
-    assert (shown.step, shown.notes, shown.awaiting_review) == (shown_before.step, shown_before.notes,
-                                                                 shown_before.awaiting_review)
+    assert (shown.step, shown.awaiting_review) == (shown_before.step, shown_before.awaiting_review)
+    assert [n for n in shown.notes if n not in unlisted] == shown_before.notes
+    assert sorted(n for n in shown.notes if n in unlisted) == sorted(unlisted)  # next lists them too
     assert review_l2(service, steps_world) == review_before and review_before[0] == "fail"
 
 

@@ -25,7 +25,7 @@ from b1500_test_agent.bringup.ledger import (
     effective_kind,
     load_record,
     load_stage,
-    needed_record_keys,
+    record_needs,
 )
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
@@ -529,7 +529,7 @@ def verify_review(ctx: Ctx) -> Verdict:
     problems = []
     specs, ran = ctx.steps.stages.get(ctx.spec.group, []), run_lookup(ctx.service, ctx.bundle)
     excepted = frozenset(accepted_exceptions(ctx.repo, ctx.steps, ctx.entries))
-    keys = needed_record_keys(front, specs, ran, excepted)
+    keys, optional, accepted = record_needs(front, specs, ran, excepted)
     for key in keys:
         name = f"{key or 'stage-' + ctx.spec.group.lower()}.yaml"
         path = folder / name
@@ -545,9 +545,6 @@ def verify_review(ctx: Ctx) -> Verdict:
         problems += [f"{name}: {p}" for p in reviewed_record_problems(record, name)]
     if problems:
         return "fail", "; ".join(problems)
-    plain = needed_record_keys(front, specs, ran)
-    optional = [str(k) for k in front.record_keys() if k not in plain]
-    accepted = [str(k) for k in plain if k not in keys]
     return "pass", f"{len(keys)} reviewed record(s) in validation/hw/" + (
         f"; no record needed for {', '.join(optional)} (optional, no run)" if optional else "") + (
         f"; no record needed for {', '.join(accepted)} (only owner-accepted exceptions need it, no run)"

@@ -703,6 +703,11 @@ class AcceptedException(StrictModel):
     accepted_by: NonBlankStr
     accepted_on: dt.date
 
+    def describe(self) -> str:
+        """``<step> accepted by <name> on <date> (<reason>)``: how status notes and records name the exception."""
+        return (f"{self.step} accepted by {self.accepted_by.strip()} on {self.accepted_on.isoformat()} "
+                f"({self.reason.strip()})")
+
 
 # == Results of b1500 bringup next | done | check ======================================================================
 

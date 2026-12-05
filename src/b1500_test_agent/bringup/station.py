@@ -27,7 +27,7 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import accepted_exceptions, load_record, load_stage, needed_record_keys
+from b1500_test_agent.bringup.ledger import accepted_exceptions, load_record, load_stage, record_needs
 from b1500_test_agent.bringup.records import _bringup_dir
 from b1500_test_agent.models.bringup import StationProposal
 from b1500_test_agent.models.common import Backend, ErrorCode
@@ -47,7 +47,6 @@ from b1500_test_agent.models.validation import (
     STAGE_ORDER,
     STAGES,
     VALIDATION_DIR,
-    AcceptedException,
     BringupStatus,
     RecordItemState,
     StageProgress,
@@ -317,11 +316,6 @@ DONE_STATES: frozenset[StageStateName] = frozenset({"signed", "signed_with_excep
 """The stage states ``status`` counts as done (it moves on to the next stage)."""
 
 
-def _exception_text(accepted: AcceptedException) -> str:
-    return (f"{accepted.step} accepted by {accepted.accepted_by} on {accepted.accepted_on.isoformat()} "
-            f"({accepted.reason.strip()})")
-
-
 def _status(service: B1500Service, bundle: Any) -> BringupStatus:
     backend: Backend = bundle.backend
     try:
@@ -346,16 +340,13 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
             continue
         items = []
         specs = found.steps.stages.get(stage, [])
-        needed = needed_record_keys(front, specs, found.ran, exceptions)
-        skipped = [key for key in front.record_keys() if key is not None and key not in needed]
-        without = needed_record_keys(front, specs, found.ran)
-        optional = [key for key in skipped if key not in without]
+        needed, optional, only_accepted = record_needs(front, specs, found.ran, exceptions)
         if optional:
             notes.append(f"{stage}: no record needed for {', '.join(optional)} (optional in every step of the stage, "
                          "no run on this backend)")
-        if len(optional) < len(skipped):
-            notes.append(f"{stage}: no record needed for {', '.join(k for k in skipped if k not in optional)} (only "
-                         "steps the owner accepted as exceptions need it, no run on this backend)")
+        if only_accepted:
+            notes.append(f"{stage}: no record needed for {', '.join(only_accepted)} (only steps the owner accepted as "
+                         "exceptions need it, no run on this backend)")
         for recipe_id in needed:
             key = (stage, recipe_id)
             state: RecordItemState = "reviewed" if key in reviewed else "draft" if key in drafts else "missing"
@@ -365,7 +356,7 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
         stages.append(StageProgress(stage=stage, title=front.title, file=bundle.paths.display(path),
                                     state=_stage_state(items, done, len(accepted), total, backend), records=items,
                                     steps_done=done, steps_total=total, exceptions=accepted))
-    named = [_exception_text(exceptions[step]) for stage in stages for step in stage.exceptions]
+    named = [exceptions[step].describe() for stage in stages for step in stage.exceptions]
     if named:
         notes.append(f"owner-accepted exceptions (never passed; their stage counts as done, never plain signed): "
                      f"{'; '.join(named)}")

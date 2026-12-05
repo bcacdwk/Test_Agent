@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
-from pydantic import Field, ValidationError
+from pydantic import Field
 
+from b1500_test_agent.bringup.ledger import read_exception
 from b1500_test_agent.catalog.registry import RecipeRegistry, display_path, read_record
 from b1500_test_agent.models.common import StrictModel, ValidationStatus
-from b1500_test_agent.models.validation import EXCEPTIONS_DIR, VALIDATION_DIR, AcceptedException, ValidationRecord
+from b1500_test_agent.models.validation import EXCEPTIONS_DIR, VALIDATION_DIR, ValidationRecord
 from b1500_test_agent.paths import Paths
 
 README = "README.md"
@@ -38,7 +38,7 @@ class RecipeRow(StrictModel):
 
 class RecordRow(StrictModel):
     """One file in ``validation/hw/`` and its verdict (``problems`` empty = a valid reviewed record, or with ``step``
-    set a valid exception file)."""
+    set a valid exception file; a file of ``exceptions/`` with problems has no ``step``)."""
 
     path: str
     key: str | None = None
@@ -59,20 +59,12 @@ class RecipeCheckReport(StrictModel):
 
 
 def exception_row(path: Path, shown: str) -> RecordRow:
-    """One file of ``validation/hw/exceptions/``: an ``AcceptedException`` named ``<step>.yaml``, else its problem."""
-    if path.suffix != ".yaml":
-        return RecordRow(path=shown, problems=["validation/hw/exceptions/ holds <step>.yaml exception files only"])
-    try:
-        accepted = AcceptedException.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
-        reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
-        return RecordRow(path=shown, problems=[
-            f"not an accepted exception (step, reason, accepted_by, accepted_on): {reason}"])
-    stage = accepted.step.split(".", 1)[0]
-    if path.name != f"{accepted.step}.yaml":
-        return RecordRow(path=shown, stage=stage, step=accepted.step,
-                         problems=[f"the exception of {accepted.step} is named {accepted.step}.yaml"])
-    return RecordRow(path=shown, stage=stage, step=accepted.step)
+    """One file of ``validation/hw/exceptions/``: an ``AcceptedException`` named ``<step>.yaml``, else its problem
+    (``ledger.read_exception``)."""
+    accepted = read_exception(path)
+    if isinstance(accepted, str):
+        return RecordRow(path=shown, problems=[accepted])
+    return RecordRow(path=shown, stage=accepted.step.split(".", 1)[0], step=accepted.step)
 
 
 def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRecord], list[RecordRow]]:
@@ -163,7 +155,7 @@ def check_recipes(root: Path | None = None, *, repo_root: Path | None = None,
 
 def format_report(report: RecipeCheckReport) -> str:
     """Human-readable report: verdict, one line per recipe, the records, notes and problems."""
-    exceptions = sum(row.step is not None for row in report.records)
+    exceptions = sum(Path(row.path).parent.name == EXCEPTIONS_DIR[-1] for row in report.records)
     extra = f" and {exceptions} exception file(s)" if exceptions else ""
     lines = [(f"recipes: {'clean' if report.ok else 'PROBLEMS'} ({len(report.recipes)} loaded from {report.root}; "
              f"{len(report.records) - exceptions} hardware record(s){extra} in {report.validation_dir})")]

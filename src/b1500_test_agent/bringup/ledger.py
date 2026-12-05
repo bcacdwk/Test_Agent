@@ -233,6 +233,17 @@ def needed_record_keys(front: StageFrontmatter, specs: Sequence[StepSpec], ran: 
             if key is None or ran(key) or not unneeded_in_stage(key, specs, excepted)]
 
 
+def record_needs(front: StageFrontmatter, specs: Sequence[StepSpec], ran: Callable[[str], bool],
+                 excepted: Collection[str] = frozenset()) -> tuple[list[str | None], list[str], list[str]]:
+    """``(needed, optional, accepted)``: the records the stage needs (``needed_record_keys`` with the accepted
+    exceptions ``excepted``), the recipes that need none because every step running them has them optional (no run),
+    and the recipes that need none only because the steps needing them are accepted exceptions (no run)."""
+    needed = needed_record_keys(front, specs, ran, excepted)
+    plain = needed_record_keys(front, specs, ran)
+    return (needed, [k for k in front.record_keys() if k is not None and k not in plain],
+            [k for k in plain if k is not None and k not in needed])
+
+
 def defer_problem(spec: StepSpec, steps: StepsFile) -> str | None:
     """Why the human cannot defer ``spec`` (``None``: they can): only a stage step of L2..L9 that is neither the
     review step nor a cancel or kill drill."""
@@ -288,13 +299,29 @@ def _reviewed_verdicts(repo_root: Path) -> dict[str, set[str]]:
     return verdicts
 
 
+def read_exception(path: Path) -> AcceptedException | str:
+    """One file of ``validation/hw/exceptions/``: the ``AcceptedException`` it holds when it is ``<step>.yaml`` named
+    after its ``step``, else the problem (without the path)."""
+    if path.suffix != ".yaml":
+        return "an exception file is <step>.yaml"
+    try:
+        accepted = AcceptedException.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
+        reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
+        return f"not an accepted exception (step, reason, accepted_by, accepted_on): {reason}"
+    if path.name != f"{accepted.step}.yaml":
+        return f"the exception of {accepted.step} is named {accepted.step}.yaml"
+    return accepted
+
+
 def accepted_exceptions(repo_root: Path, steps: StepsFile, entries: Iterable[LedgerEntry],
                         notes: list[str] | None = None) -> dict[str, AcceptedException]:
     """The owner-accepted exceptions that count (step id -> exception), from ``validation/hw/exceptions/*.yaml``
     against the ledger ``entries`` (the latest per step counts) and the reviewed records. A file counts when it is an
-    ``AcceptedException`` named ``<step>.yaml``, the step can be deferred (``defer_problem``), its latest entry is the
-    deferral or a reviewed record of its stage lists it as deferred, and it has not passed since. Every other file is
-    added to ``notes`` with "(not counted)". Read only: nothing here writes an exception (the human does)."""
+    ``AcceptedException`` named ``<step>.yaml`` (``read_exception``), the step can be deferred (``defer_problem``), its
+    latest entry is the deferral or a reviewed record of its stage lists it as deferred, and it has not passed since.
+    Every other file is added to ``notes`` with "(not counted)". Read only: nothing here writes an exception (the
+    human does)."""
     folder = Path(repo_root).joinpath(*EXCEPTIONS_DIR)
     shown = "/".join(EXCEPTIONS_DIR)
     out: dict[str, AcceptedException] = {}
@@ -304,24 +331,15 @@ def accepted_exceptions(repo_root: Path, steps: StepsFile, entries: Iterable[Led
     latest = {e.step: e for e in entries}
     recorded = _reviewed_verdicts(repo_root)
     for path in sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")):
-        where = f"{shown}/{path.name}"
-        if path.suffix != ".yaml":
-            sink.append(f"{where}: an exception file is <step>.yaml (not counted)")
-            continue
-        try:
-            accepted = AcceptedException.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
-            reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
-            sink.append(f"{where}: not an accepted exception (step, reason, accepted_by, accepted_on): {reason} "
-                        "(not counted)")
+        accepted = read_exception(path)
+        if isinstance(accepted, str):
+            sink.append(f"{shown}/{path.name}: {accepted} (not counted)")
             continue
         step = accepted.step
         spec = steps.get(step)
         entry = latest.get(step)
         verdicts = recorded.get(step, set())
-        if path.name != f"{step}.yaml":
-            problem = f"the exception of {step} is named {step}.yaml"
-        elif spec is None:
+        if spec is None:
             problem = f"{step} is not a step of steps.yaml"
         elif (why := defer_problem(spec, steps)) is not None:
             problem = why
@@ -335,7 +353,7 @@ def accepted_exceptions(repo_root: Path, steps: StepsFile, entries: Iterable[Led
         else:
             out[step] = accepted
             continue
-        sink.append(f"{where}: {problem} (not counted)")
+        sink.append(f"{shown}/{path.name}: {problem} (not counted)")
     return out
 
 

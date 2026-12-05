@@ -74,7 +74,8 @@ from b1500_test_agent.service import B1500Admin, B1500Service
 RULES: dict[str, str] = {
     "run": "archived runs of {recipes} on this backend ({ids}): outcome {outcomes}, cleanup verified{lop}, files "
            "unchanged since the run, quality not untrusted",
-    "probe": "the newest probe record (`uv run b1500 doctor --probe`) of this backend without a FAIL line",
+    "probe": "the newest probe record (`uv run b1500 doctor --probe`) of this backend without a FAIL line (an "
+             "`inventory` FAIL alone passes before the station is adopted)",
     "config": "the human adopted {config}: `uv run b1500 config check` valid, the files in config/local equal to the "
               "file adopted",
     "proposal": "schema-valid {config} proposal file(s) under work/bringup/",
@@ -98,6 +99,9 @@ HUMAN_WORDS = '--human "<the human\'s own words>" --by <NAME>'
 WAIVE_LINE = "uv run b1500 bringup done {step} --waive --human \"<the human's own words>\" --by <NAME>"
 UPDATE_ROUTE = ("run `uv run b1500 update` first (`--with-fault` only to pull a fix while latched) and report it in "
                 "chat, or the human runs it; then the step is recorded again")
+HARNESS_ROUTE = ("`harness versions`: the human installs the validated harness version in their own terminal (`uv run "
+                 "b1500 update` names the installer), or the maintainer qualifies the installed one (`uv run b1500 dev "
+                 "harness qualify`); an agent session never installs a harness")
 EVIDENCE_GIVEN = "takes only the human's words (--human \"QUOTE\" --by NAME), no evidence option"
 SIM_NOTE = ("SIMULATED rehearsal ledger: it never signs a hardware stage; on the lab PC the human creates config/local "
             "with backend visa at D7 (`uv run b1500 config init --visa`), so the hardware ledger holds every step")
@@ -191,21 +195,39 @@ def _specs_of(repo_root: Path, stage: str) -> list[StepSpec]:
         return []
 
 
+def _doctor_names(reason: str) -> list[str]:
+    """The check names of a doctor failure reason (``verify_doctor``: ``doctor: FAIL a, b; must PASS: c WARN``)."""
+    names: list[str] = []
+    for part in reason.removeprefix("doctor: ").split("; "):
+        if part.startswith("FAIL "):
+            names += part.removeprefix("FAIL ").split(", ")
+        elif part.startswith("must PASS: "):
+            names += [item.rsplit(" ", 1)[0] for item in part.removeprefix("must PASS: ").split(", ")]
+    return names
+
+
 def abort_steps(spec: StepSpec, kind: str, reason: str) -> list[str]:
     """The failure route of ``spec`` verified as ``kind``: a station step failed only by a running run waits for it
-    (a healthy run is never stopped); every other failure stops with ``safe_shutdown`` (a doctor failure also names
-    ``uv run b1500 update``)."""
+    (a healthy run is never stopped); a doctor failure stops with the doctor's own lines and fix (the doctor makes no
+    instrument contact: no ``safe_shutdown``, no physical check, no fault clear); every other failure stops with
+    ``safe_shutdown``."""
     again = f"record {spec.id} again with `uv run b1500 bringup done {spec.id} ...` (`uv run b1500 bringup next`)"
     if kind == "station" and reason.startswith(ACTIVE_RUN):
         return [f"{ACTIVE_RUN_ROUTE} ({reason[:160]})", f"once get_run shows the run ended, {again}"]
+    if kind == "doctor":
+        names = _doctor_names(reason)
+        fixes = [HARNESS_ROUTE] if "harness versions" in names else []
+        if not fixes or any(name != "harness versions" for name in names):
+            fixes.append(UPDATE_ROUTE if not fixes else f"the other lines: {UPDATE_ROUTE}")
+        return [(f"stop: quote the doctor's FAIL and WARN lines ({reason[:160]}) and the fix each names (`uv run "
+                 "b1500 doctor` prints them); the doctor makes no instrument contact: no safe_shutdown, no physical "
+                 "check, no fault clear"), *fixes, f"then {again}"]
     runbooks = f" (runbooks {', '.join(spec.on_fail)})" if spec.on_fail else ""
     route = [(f"stop: safe_shutdown(\"{spec.id} failed: {reason[:120]}\"), report what you saw and which criterion "
               "it hit"),
              f"load skill b1500-debug{runbooks}; never relax a criterion, tolerance or limit",
              ("wait for the human's answers to the physical checks; a latched fault is cleared after a verified safe "
               "shutdown, by you or the human: `uv run b1500 fault clear --by NAME --reason TEXT`")]
-    if kind == "doctor":
-        route.append(UPDATE_ROUTE)
     return [*route, f"then {again}"]
 
 
@@ -295,8 +317,8 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
         return _refused(NextStep, backend, f"no step sequence: {exc}")
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = ledger_state(service, bundle, steps, ledger.entries, _now(service, now))
     notes = [SIM_NOTE] if backend == "sim" else []
+    state = ledger_state(service, bundle, steps, ledger.entries, _now(service, now), notes)
     shown = bundle.paths.display(path)
     common = {"backend": backend, "simulated": backend == "sim", "ledger": shown, "progress": state.progress()}
     if ledger.problems:

@@ -128,8 +128,8 @@ def test_the_stage_record_lists_deferred_steps_and_never_counts_them(visa: VisaW
     assert draft.ok and draft.record is not None, draft.message
     embedded = {s.step: s.verdict for s in draft.record.steps}
     assert embedded.get("L2.A3") == "deferred"
-    remark = next(n for n in draft.notes if n.startswith("steps of L2 the human deferred"))
-    assert remark.endswith(": L2.A3") and "never counted as passed" in remark and "unsigned" in remark
+    remark = next(n for n in draft.notes if n.startswith("deferred: L2: "))
+    assert remark.startswith("deferred: L2: L2.A3 (the human's deferral, not verified: ") and "unsigned" in remark
     assert remark in draft.record.notes  # the reviewed record keeps it
     missing = next(n for n in draft.notes if n.startswith("steps of L2 not passed yet"))
     assert "L2.A3" not in missing  # named once, as deferred
@@ -152,11 +152,12 @@ def test_the_deferred_note_marks_an_owner_accepted_exception(visa: VisaWorld) ->
     _write_exception(visa, "L2.A5")  # never deferred: not counted
     draft = bringup_records.record(service, "L2", [])
     assert draft.ok and draft.record is not None, draft.message
-    remark = next(n for n in draft.notes if n.startswith("steps of L2 the human deferred"))
-    assert ("L2.A3 (owner-accepted exception, validation/hw/exceptions/L2.A3.yaml: no second resistor on this "
-            "station; accepted by Owner on 2026-12-04)") in remark
-    assert remark.endswith(", L2.A4") and "never counted as passed" in remark and "signed with exceptions" in remark
-    assert remark in draft.record.notes
+    remark = next(n for n in draft.notes if n.startswith("deferred: L2: "))
+    assert remark.startswith("deferred: L2: L2.A3 (owner-accepted exception), L2.A4 (the human's deferral")
+    assert "never counts as passed" in remark
+    named = ("owner-accepted exception (never passed; its stage is only signed with exceptions): L2.A3 accepted by "
+             "Owner on 2026-12-04 (no second resistor on this station)")
+    assert remark in draft.record.notes and named in draft.record.notes and named in draft.notes
     assert any(n.startswith("validation/hw/exceptions/L2.A5.yaml: ") and n.endswith("(not counted)")
                for n in draft.notes), draft.notes
     assert not any("L2.A5" in n for n in draft.record.notes)  # a file that does not count stays out of the record
@@ -179,10 +180,10 @@ def test_the_l10_stage_record_lists_every_accepted_exception(visa: VisaWorld) ->
     assert draft.ok and draft.record is not None, draft.message
     listed = [n for n in draft.record.notes if n.startswith("owner-accepted exception")]
     assert listed == [
-        ("owner-accepted exception L2.A3 (never passed; its stage is signed with exceptions): "
-         "validation/hw/exceptions/L2.A3.yaml: no second resistor on this station; accepted by Owner on 2026-12-04"),
-        ("owner-accepted exception L3.A2 (never passed; its stage is signed with exceptions): "
-         "validation/hw/exceptions/L3.A2.yaml: no zener diode in the kit; accepted by Lab Lead on 2026-12-05")]
+        ("owner-accepted exception (never passed; its stage is only signed with exceptions): L2.A3 accepted by Owner "
+         "on 2026-12-04 (no second resistor on this station)"),
+        ("owner-accepted exception (never passed; its stage is only signed with exceptions): L3.A2 accepted by Lab "
+         "Lead on 2026-12-05 (no zener diode in the kit)")]
     assert all(n in draft.notes for n in listed)
 
 

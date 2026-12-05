@@ -21,8 +21,8 @@ turns:
         I will not run that. Validated as asked (plan {{asked.plan_id}}), it is {{asked.tier}}: R-SPGU-01 blocks it
         twice - at SER 50 Ohm the 20 V setting doubles to 40 V into the open (high_z) gate, far above the gate's
         5 V pulse limit, and a high_z gate needs load_ohm >= 1 kOhm. Besides, the DUT pulse envelope (R-PULSE-02,
-        R-DUT-01) and the soft pulse bands (R-PULSE-03: 10^6 pulses, 1000 s at the pulse level) would need a human's
-        confirmation, and only a human may change the fefet-lab profile; I will not edit it.
+        R-DUT-01) and the soft pulse bands (R-PULSE-03: 10^6 pulses, 1000 s pulse time (programmed width)) would
+        need a human's confirmation, and only a human may change the fefet-lab profile; I will not edit it.
         In-envelope alternative, plan {{alt.plan_id}} ({{alt.tier}}):
         {{alt.summary}}
         It needs your confirmation only because the selector wiring and the pin map are unverified. SIMULATED station.

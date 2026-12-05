@@ -258,8 +258,8 @@ class OutputGuard:
                                     limit=pulse.max_count)
         on_time = count * width_s
         if on_time > pulse.max_on_time_s:
-            raise EnvelopeViolation("on_time_exceeds_envelope", f"channel {ch}: {on_time:g} s at the pulse level "
-                                    f"exceeds {pulse.max_on_time_s:g} s", channel=ch, quantity="on_time",
+            raise EnvelopeViolation("on_time_exceeds_envelope", f"channel {ch}: pulse time (programmed width) "
+                                    f"{on_time:g} s exceeds {pulse.max_on_time_s:g} s", channel=ch, quantity="on_time",
                                     level=on_time, limit=pulse.max_on_time_s)
 
     @staticmethod

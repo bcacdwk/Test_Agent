@@ -21,6 +21,13 @@ visa:                           # used only with backend: visa
                                 # open and still locks per transaction
   write_termination: "\n"
   read_termination: "\n"
+  read_timeout_scale: 1.0       # 1..10: factor on the computed timeout of reads after a measurement trigger only
+                                # (never timeout_ms, queries or lock waits); auto-ranging overhead "cannot be
+                                # specified" (EX p363 (4-69)). The bound 10 is a convention that catches typos, not an
+                                # instrument figure: a sweep that needs more wants limited ranging or shorter
+                                # integration, never a raised limit
+  block_write: separate         # ALW/ALS data block: separate (terminated header, then the block) | joined (one raw
+                                # write of header + write termination + block; the fallback if L7 sees a refusal)
 
 wgfmu:                          # B1530A WGFMU instrument library; used only with backend: visa on Windows
   library: ""                   # "" = installer default %SystemRoot%\System32\wgfmu.dll (library A.03.00 or later, x64)

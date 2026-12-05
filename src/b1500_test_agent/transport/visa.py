@@ -5,7 +5,10 @@ the vendor stack ``@ivi``. Terminations (settings): write ``\\n``, read ``\\n``,
 responses decode as latin-1, so raw data archive losslessly. A lock held by another VISA client on this PC, or I/O
 refused because of it, raises ``BusLocked`` (``instrument_busy``, nothing sent); EasyEXPERT runs on the B1500A itself
 and must be ended there before FLEX control (PG p23 (1-3); what a FLEX client sees while it runs is
-TODO(verify)[L0.A8]). A timeout raises ``TransportTimeout``; the cleanup then sends a device clear. ``rm_factory``
+TODO(verify)[L0.A8]). A timeout raises ``TransportTimeout``; the cleanup then sends a device clear. A read with a
+computed timeout (the post-trigger read) waits it times ``read_timeout_scale``; a query, ``timeout_ms`` and lock waits
+are never scaled, and a timed-out read names its effective timeout (it lands in the audit event's ``error``).
+``block_write`` frames an ``ALW``/``ALS`` block (``write_block``). ``rm_factory``
 injects the resource manager (the visa-loop tests run this class against the simulator). TODO(verify)[L0.P4, L1.A4]:
 open + lock + unlock + close per transaction stays below 100 ms over GPIB (``bus_*`` audit events carry ``dur_ms``).
 """
@@ -219,21 +222,31 @@ class VisaTransport:
         self._io(f"write {cmd!r}", self._require_open().write, cmd)
 
     def read(self, *, timeout_s: float | None = None) -> str:
+        """One message. ``timeout_s`` (the computed timeout of a read after a measurement trigger) is multiplied by
+        ``read_timeout_scale``; without it the session's ``timeout_ms`` applies unscaled."""
+        return self._read(timeout_s, scale=self.cfg.read_timeout_scale)
+
+    def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
+        """``cmd`` then its answer; a query's ``timeout_s`` is never scaled."""
+        self.write(cmd)
+        return self._read(timeout_s, scale=1.0)
+
+    def _read(self, timeout_s: float | None, *, scale: float) -> str:
         inst = self._require_open()
         if timeout_s is None:
             text = self._io("read", inst.read)
         else:
+            effective_ms = max(1, round(timeout_s * scale * 1000.0))
             previous = inst.timeout
-            inst.timeout = max(1, round(timeout_s * 1000.0))
+            inst.timeout = effective_ms
             try:
                 text = self._io("read", inst.read)
+            except TransportTimeout as exc:
+                raise TransportTimeout(f"{exc} (read timeout {effective_ms / 1000.0:g} s = computed "
+                                       f"{timeout_s:g} s x read_timeout_scale {scale:g})") from exc
             finally:
                 inst.timeout = previous
         return str(text).rstrip("\r\n")
-
-    def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
-        self.write(cmd)
-        return self.read(timeout_s=timeout_s)
 
     def serial_poll(self) -> int:
         return int(self._io("serial poll", self._require_open().read_stb))
@@ -242,13 +255,18 @@ class VisaTransport:
         self._io("device clear", self._require_open().clear)
 
     def write_block(self, cmd: str, data: bytes) -> None:
-        """``cmd`` with the write termination, then ``data`` as raw bytes (``write_raw``; PG PDF 360-361 ``ALS``,
-        361-362 ``ALW``: "send the data just after the command"). TODO(verify)[L7.A4] that the B1500 takes the block
-        as the message after the terminated header; fallback: one ``write_raw`` of header + LF + block."""
+        """``cmd`` and ``data`` as raw bytes (PG p360 (4-42) ``ALS``, p361 (4-43) ``ALW``: the data go "just after"
+        the command). ``block_write: separate`` (default): ``cmd`` with the write termination, then one ``write_raw``
+        of ``data``; ``joined``: one ``write_raw`` of ``cmd`` + write termination + ``data``. TODO(verify)[L7.A4] which
+        form the B1500 takes; the human flips ``block_write`` in the settings after a refusal."""
         inst = self._require_open()
         writer = getattr(inst, "write_raw", None)
         if not callable(writer):
             raise TransportError(f"write_block {cmd!r}: the VISA resource {self.resource} has no write_raw")
+        if self.cfg.block_write == "joined":
+            frame = (cmd + self.cfg.write_termination).encode("latin-1") + bytes(data)
+            self._io(f"write {cmd!r} joined with a block of {len(data)} bytes", writer, frame)
+            return
         self._io(f"write {cmd!r}", inst.write, cmd)
         self._io(f"write block of {len(data)} bytes after {cmd!r}", writer, bytes(data))
 

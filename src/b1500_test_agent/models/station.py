@@ -155,8 +155,13 @@ def _check_model(model: str) -> ModuleType:
 class VisaSettings(StrictModel):
     """VISA connection of the real instrument; used only when ``backend`` is ``visa``.
     ``library`` goes to ``pyvisa.ResourceManager`` (empty = the vendor ``@ivi`` stack); reads after a measurement
-    trigger wait ``2 x estimate + 10 s`` instead of ``timeout_ms``. ``session: transaction`` opens, locks and closes
-    the session per transaction and snapshot, ``process`` keeps it open (lock still per transaction).
+    trigger wait the kind's computed timeout (``2 x estimate + 10 s``) times ``read_timeout_scale`` instead of
+    ``timeout_ms`` (queries, ``timeout_ms`` and lock waits are never scaled); auto-ranging overhead "cannot be
+    specified" (EX p363 (4-69)), so the human raises the scale when a slow sweep outlasts the read. ``block_write``
+    frames an ``ALW``/``ALS`` data block: ``separate`` (terminated header, then the block) or ``joined`` (one
+    ``write_raw`` of header + write termination + block), the fallback the human picks at bring-up L7.
+    ``session: transaction`` opens, locks and closes the session per transaction and snapshot, ``process`` keeps it
+    open (lock still per transaction).
     ``lock_timeout_ms``: how long a lock request waits for another VISA client on this PC before ``instrument_busy``
     (EasyEXPERT on the B1500A takes no lock here; what a FLEX client sees while it runs is TODO(verify)[L0.A8]).
     ``resource`` names the lock, in-flight marker and abort file (canonical spelling).
@@ -170,6 +175,11 @@ class VisaSettings(StrictModel):
     session: Literal["transaction", "process"] = "transaction"
     write_termination: Literal["\n", "\r\n"] = "\n"
     read_termination: Literal["\n", "\r\n"] = "\n"
+    read_timeout_scale: float = Field(default=1.0, ge=1.0, le=10.0, description=(
+        "Factor on the computed timeout of post-trigger reads only. The upper bound 10 is a stated convention that "
+        "catches typos (beyond 10x the plan is wrong: use limited ranging or shorter integration), not an "
+        "instrument figure; the owner may change it."))
+    block_write: Literal["separate", "joined"] = "separate"
 
 
 class SimSettings(StrictModel):

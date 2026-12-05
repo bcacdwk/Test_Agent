@@ -5,7 +5,8 @@ Imports only ``service``, ``models``, ``records``, ``steps`` and ``ledger``. The
 committed example while ``config/local/station.yaml`` is missing) to the live inventory: installed modules with their
 aliases kept where the type matches, switch inputs of missing modules set to ``null`` and changed switches
 ``unverified``, cables and corrections of vanished aliases dropped. It writes ``work/bringup/station.proposed.yaml``
-and returns the diff against the local file; only the human adopts it. ``bringup_status`` shows each stage's records
+and returns the diff against the local file; after the human's review it is adopted with ``b1500 config adopt --by
+NAME``. ``bringup_status`` shows each stage's records
 (reviewed in ``validation/hw/``, drafts in ``work/bringup/records/``) and steps: ``signed`` when every record is
 reviewed and every step passed, ``rehearsed`` on the simulator (never signed). A step the human deferred never counts
 as passed (its stage stays unsigned); a recipe optional in every step of its stage without a run needs no record.

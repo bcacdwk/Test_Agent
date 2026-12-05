@@ -389,7 +389,8 @@ class RunFinishing:
     def _next_steps(outcome: RunOutcome, latched: bool, quality: QualityReport | None,
                     error_code: ErrorCode | None = None, *, held: bool = False) -> list[str]:
         if latched:
-            return ["the fault latch is set: call safe_shutdown and load skill b1500-debug; only a human clears it"]
+            return [("the fault latch is set: call safe_shutdown and load skill b1500-debug; clear the latch after a "
+                     "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")]
         if held:
             return [("the cleanup could not verify the safe state and the fault latch could not be written: do not "
                      "measure; call safe_shutdown and load skill b1500-debug; a human checks the station")]

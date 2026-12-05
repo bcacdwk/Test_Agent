@@ -51,7 +51,7 @@ INSTALL_LIBRARY = ("the human installs the B1530A WGFMU Instrument Library >= A.
                    "sets wgfmu.library in config/local/settings.yaml, then b1500 doctor")
 SHUTDOWN_STEP = "b1500 shutdown (zeroes and disconnects every output, verified), then probe again"
 CLEAR_LATCH_STEP = "clear the latch after a verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`"
-"""The ``fault latch`` line's next step: a command for the human only (AGENTS.md hard rule 4)."""
+"""The ``fault latch`` line's next step: the guarded clear (an agent gives ``--by`` and ``--reason``)."""
 
 
 def library_status(probe: DllProbe, *, required: bool, windows: bool) -> ProbeStatus:
@@ -169,8 +169,9 @@ class _Probe:
         extra = [f"slot {slot} {model}" for slot, model in sorted(installed.items()) if slot not in expected]
         unknown = [f"slot {slot} {model}" for slot, model in sorted(installed.items())
                    if model not in MODULE_TYPE_BY_MODEL]
-        propose = ("run b1500 bringup propose-station, review work/bringup/station.proposed.yaml with the human; "
-                   "only the human adopts it into config/local/")
+        propose = ("run b1500 bringup propose-station, review work/bringup/station.proposed.yaml with the human, "
+                   "then adopt it: `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station --by "
+                   "NAME`")
         where = self.station_path()
         if differ:
             self.add("inventory", "FAIL", f"installed modules differ from {where}: {'; '.join(differ)} (rule "

@@ -103,7 +103,8 @@ def status_invalid(svc: B1500Service, exc: InvalidConfigError) -> StationStatus:
             notes.append(others)
         if fault is not None or stale or active is not None:
             steps.append(INTERRUPTED_STEP if stale or active is not None else (
-                "call safe_shutdown and load skill b1500-debug; only a human clears the fault (b1500 fault clear)"))
+                "call safe_shutdown and load skill b1500-debug; clear the latch after a verified safe shutdown: "
+                "`uv run b1500 fault clear --by NAME --reason TEXT`"))
         if other_step is not None:
             steps.append(other_step)
     else:
@@ -320,8 +321,8 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
     if fault is not None:
         status, code = "fault", "fault_latched"
         notes.append(f"FAULT LATCHED: {fault.reason}")
-        next_steps = [("do not measure: call safe_shutdown and load skill b1500-debug; only a human clears the "
-                      "fault (b1500 fault clear)")]
+        next_steps = [("do not measure: call safe_shutdown and load skill b1500-debug; clear the latch after a "
+                      "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")]
     elif active is not None:
         status, code = "busy", "instrument_busy"
         next_steps = [(f"get_run({active.run_id}, include=[progress]) follows the run; safe_shutdown cancels it; "

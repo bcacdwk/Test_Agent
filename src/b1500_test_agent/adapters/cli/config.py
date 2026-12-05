@@ -1,7 +1,7 @@
 """``b1500 config`` (CLI only, no MCP tool): ``check`` validates the configuration (rule R-CFG-01) and names each
 file's source; ``init`` and ``adopt`` are guarded: the actor (``core.actor``: ``human`` in the human's own terminal,
 else ``agent``) and ``--by`` go into the report, an agent without ``--by NAME`` (whose review it acts on) is refused
-before anything is written, and each call appends one ``tool_call`` event (tool ``config_init``/``config_adopt``:
+before anything is written, and each call appends one ``config_initialized``/``config_adopted`` event (status,
 kind, source, target, backup, actor, by) to the day's audit (``record_audit``). ``init`` copies the missing core
 examples into ``config/local/`` and never overwrites; ``adopt`` validates one file, shows the diff, keeps the old file
 as ``.bak`` and copies it in. With ``$B1500_CONFIG_DIR`` set they write there instead.
@@ -18,7 +18,7 @@ import typer
 from b1500_test_agent.adapters.cli.core import actor
 from b1500_test_agent.config import ConfigLoader, adopt, init_local
 from b1500_test_agent.errors import InvalidConfigError
-from b1500_test_agent.models.audit import AuditEvent
+from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.bringup import ConfigAdoptReport, ConfigInitReport, ConfigKind
 from b1500_test_agent.models.common import Backend, ConfigReport
 from b1500_test_agent.paths import Paths
@@ -77,15 +77,15 @@ def _audit_place() -> tuple[Path, Backend]:
     return bundle.paths.state_dir, bundle.backend
 
 
-def record_audit(tool: str, ok: bool, fields: dict[str, Any]) -> None:
-    """Append one ``tool_call`` event for ``config init``/``adopt`` (``tool``) to the day's audit of the state folder
-    (the session's sink): adapter, tool, session tag, status and ``fields``. Never fails the command."""
+def record_audit(ev: AuditEventName, command: str, ok: bool, fields: dict[str, Any]) -> None:
+    """Append one ``ev`` event for ``config init``/``adopt`` (``command``, e.g. ``config_init``) to the day's audit of
+    the state folder (the session's sink): adapter, session tag, status and ``fields``. Never fails the command."""
     try:
         state_dir, backend = _audit_place()
         tag = (os.environ.get(ENV_SESSION_TAG) or "").strip()[:100] or None
-        data = {"adapter": "cli", "tool": tool, "session_tag": tag, "status": "ok" if ok else "refused",
+        data = {"adapter": "cli", "session_tag": tag, "status": "ok" if ok else "refused",
                 **{key: None if value is None else str(value)[:300] for key, value in fields.items()}}
-        state_audit_sink(state_dir).emit(AuditEvent.now("tool_call", backend, intent=f"cli:{tool}", data=data))
+        state_audit_sink(state_dir).emit(AuditEvent.now(ev, backend, intent=f"cli:{command}", data=data))
     except Exception:  # noqa: BLE001, S110 - auditing must never turn the command's result into an error
         pass
 
@@ -146,10 +146,9 @@ def config_init(
     check the configuration. Exit 1 on a problem or an invalid configuration. The report and the day's audit name
     the actor; an agent must give --by (refused with nothing written otherwise)."""
     report = init_local(visa=visa, actor=actor(), by=by)
-    record_audit("config_init", report.ok, {"kind": "core", "source": "config/*.example.yaml",
-                                            "target": report.target_dir, "backup": None,
-                                            "copied": " ".join(report.copied) or None, "actor": report.actor,
-                                            "by": report.by})
+    record_audit("config_initialized", "config_init", report.ok, {
+        "kind": "core", "source": "config/*.example.yaml", "target": report.target_dir, "backup": None,
+        "copied": " ".join(report.copied) or None, "actor": report.actor, "by": report.by})
     typer.echo(report.model_dump_json(indent=2) if as_json else format_init_report(report))
     if not report.ok or (report.check is not None and not report.check.ok):
         raise typer.Exit(code=1)
@@ -168,7 +167,7 @@ def config_adopt(
     if kind not in KINDS:
         raise typer.BadParameter(f"--as must be one of {', '.join(KINDS)}", param_hint="--as")
     report = adopt(file, kind, actor=actor(), by=by)  # type: ignore[arg-type]  # checked against KINDS above
-    record_audit("config_adopt", report.adopted or report.unchanged, {
+    record_audit("config_adopted", "config_adopt", report.adopted or report.unchanged, {
         "kind": report.kind, "source": report.source, "target": report.target, "backup": report.backup,
         "actor": report.actor, "by": report.by})
     typer.echo(report.model_dump_json(indent=2) if as_json else format_adopt_report(report))

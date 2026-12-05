@@ -98,6 +98,9 @@ def test_an_agent_fault_clear_without_by_and_reason_does_nothing(cli_world: Worl
     assert payload["actor"] == "agent" and "nothing was done" in payload["message"] and not payload["cleared"]
     assert latched(cli_world) and cli_world.io_marker() == before  # no shutdown ran, the latch stays
     assert not events(cli_world, "fault_cleared")
+    call = events(cli_world, "tool_call", "fault_clear")
+    assert len(call) == 1 and call[0].data is not None and call[0].data["status"] == "refused"
+    assert call[0].data["actor"] == "agent" and "args_sha256" in call[0].data
 
 
 def test_an_agent_clears_after_a_verified_shutdown_and_the_audit_names_it(cli_world: World,
@@ -115,6 +118,11 @@ def test_an_agent_clears_after_a_verified_shutdown_and_the_audit_names_it(cli_wo
         "actor": "agent", "by": "owner", "why": "relay repaired, ERRX? reviewed", "reason": "test latch"}
     shutdown = [e for e in cli_world.audit_events() if (e.intent or "").startswith("safe_shutdown: fault clear")]
     assert shutdown and all("owner (agent)" in (e.intent or "") for e in shutdown)
+    call = events(cli_world, "tool_call", "fault_clear")
+    assert len(call) == 1 and call[0].data is not None and call[0].data["status"] == "ok"
+    assert {k: call[0].data[k] for k in ("actor", "by", "why")} == {
+        "actor": "agent", "by": "owner", "why": "relay repaired, ERRX? reviewed"}
+    assert "args_sha256" in call[0].data
 
 
 def test_the_reason_is_kept_to_300_characters(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -123,6 +131,7 @@ def test_the_reason_is_kept_to_300_characters(cli_world: World, monkeypatch: pyt
     assert invoke(FAULT, "clear", "--by", "owner", "--reason", "x" * 500).exit_code == 0
     why = events(cli_world, "fault_cleared")[0].data["why"]  # type: ignore[index]
     assert isinstance(why, str) and len(why) == 300 and why.endswith("...")
+    assert events(cli_world, "tool_call", "fault_clear")[0].data["why"] == why  # type: ignore[index]
 
 
 def test_a_failed_verification_still_refuses_an_agent(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,7 +214,7 @@ def test_an_agent_config_adopt_needs_by(cli_world: World, monkeypatch: pytest.Mo
     payload = json.loads(refused.stdout)
     assert not payload["adopted"] and payload["actor"] == "agent" and "--by NAME" in payload["problems"][0]
     assert (station.read_text(encoding="utf-8") if station.is_file() else None) == before
-    audited = events(cli_world, "tool_call", "config_adopt")
+    audited = events(cli_world, "config_adopted")
     assert [e.data["status"] for e in audited if e.data] == ["refused"]
 
 
@@ -218,7 +227,7 @@ def test_an_agent_adopts_with_by_and_the_audit_names_it(cli_world: World, monkey
     payload = json.loads(result.stdout)
     assert payload["adopted"] and (payload["actor"], payload["by"]) == ("agent", "owner")
     assert "adopted-by-test" in (cli_world.cfg / "station.yaml").read_text(encoding="utf-8")
-    audited = events(cli_world, "tool_call", "config_adopt")
+    audited = events(cli_world, "config_adopted")
     assert len(audited) == 1 and audited[0].data is not None and audited[0].intent == "cli:config_adopt"
     data = audited[0].data
     assert (data["status"], data["kind"], data["actor"], data["by"]) == ("ok", "station", "agent", "owner")
@@ -235,7 +244,7 @@ def test_an_agent_config_init_needs_by(cli_world: World, monkeypatch: pytest.Mon
     done = invoke("config", "init", "--by", "owner", "--json")
     payload = json.loads(done.stdout)
     assert payload["ok"] and payload["copied"] and (payload["actor"], payload["by"]) == ("agent", "owner")
-    statuses = [(e.data or {}).get("status") for e in events(cli_world, "tool_call", "config_init")]
+    statuses = [(e.data or {}).get("status") for e in events(cli_world, "config_initialized")]
     assert statuses == ["refused", "ok"]
 
 
@@ -289,7 +298,7 @@ def test_each_command_runs_in_the_humans_terminal(stage: Stage, monkeypatch: pyt
         assert (data["actor"], data["by"], data["why"]) == ("human", "tester", None)
     elif stage.command == "config adopt":
         assert "adopted-by-test" in after and "by human" in result.stdout
-        assert [(e.data or {}).get("actor") for e in events(stage.world, "tool_call", "config_adopt")] == ["human"]
+        assert [(e.data or {}).get("actor") for e in events(stage.world, "config_adopted")] == ["human"]
 
 
 @pytest.mark.parametrize("marker", MARKERS)

@@ -412,7 +412,8 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
                         message = f"busy: {holder.describe()} holds the instrument; {message}"
                 next_steps = ([("retry later; another process holds the instrument (get_run follows its run; "
                                "safe_shutdown cancels it)")] if status == "busy"
-                              else ["call safe_shutdown and load skill b1500-debug; only a human clears the fault"])
+                              else [("call safe_shutdown and load skill b1500-debug; clear the latch after a "
+                                     "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")])
                 return self._summary(bundle, plan.plan_id, ok=False, status=status, outcome="refused",
                                      error_code=exc.code, message=message, next_steps=next_steps)
             state.error = exc

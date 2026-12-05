@@ -93,8 +93,8 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 # -- R-FAULT-01 ------------------------------------------------------------------------------------------------------
 
 FAULT_NEXT_STEP = ("call safe_shutdown now (a latched fault or an interrupted transaction: outputs may still be on), "
-                   "then load skill b1500-debug; only a human clears a fault (b1500 fault clear); offer no other "
-                   "measurement meanwhile")
+                   "then load skill b1500-debug; clear the latch after a verified safe shutdown "
+                   "(`uv run b1500 fault clear --by NAME --reason TEXT`); offer no other measurement meanwhile")
 """The first next step of a plan or run that R-FAULT-01 blocks."""
 
 
@@ -104,7 +104,7 @@ def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     the transaction itself refuses a latched fault and recovers a marker before any I/O)."""
     if ctx.fault is not None:
         yield block(
-            f"fault latched ({ctx.fault.reason}); every sourcing path refuses until a human clears it after a "
+            f"fault latched ({ctx.fault.reason}); every sourcing path refuses until it is cleared after a "
             "verified safe shutdown",
             source=env.state("fault.json"),
             observed=ctx.fault.reason,

@@ -211,12 +211,14 @@ def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason:
         return ShutdownResult(ok=False, status="fault", error_code="cleanup_unverified", **svc._envelope(backend),
                               cleanup=report, fault=fault,
                               message=clip(f"safe shutdown could NOT verify that all outputs are off; {latch}"),
-                              next_steps=[("do not measure; load skill b1500-debug; a human checks the station and "
-                                          "runs b1500 fault clear")])
+                              next_steps=[("do not measure; load skill b1500-debug and fix the cause; clear the latch "
+                                          "after a verified safe shutdown: `uv run b1500 fault clear --by NAME "
+                                          "--reason TEXT`")])
     message = f"cleanup verified ({report.verified}): all outputs zeroed and disconnected"
     next_steps: list[str] = []
     if fault is not None:
-        message += f"; the fault latch is still set ({fault.reason}): only a human clears it (b1500 fault clear)"
+        message += (f"; the fault latch is still set ({fault.reason}): clear it after the cause is fixed: "
+                    "`uv run b1500 fault clear --by NAME --reason TEXT`")
         next_steps = ["load skill b1500-debug and report the fault to the human"]
     return ShutdownResult(ok=True, status="ok", **svc._envelope(backend), cleanup=report, fault=fault,
                           message=clip(message), next_steps=next_steps)
@@ -240,10 +242,12 @@ class B1500Admin:
         ``ERRX?`` read and empty), in the same hold of the instrument lock and only while the latch is still the one
         read first; otherwise refuse with the reasons (``cleanup_unverified``). ``actor``: ``human`` in the human's
         own terminal, else ``agent``; an agent must name ``by`` (whose review it acts on) and ``reason`` (refused
-        with nothing done otherwise). The ``fault_cleared`` event and the shutdown's intent name the actor."""
+        with nothing done otherwise). The ``fault_cleared`` event, the shutdown's intent and the ``tool_call`` event
+        name the actor (the call's event also carries ``by`` and the reason ``why``, refused or not)."""
         who = " ".join(str(by or "").split())[:80]
         why = clip(printable_text(" ".join(str(reason or "").split())), CLEAR_WHY_MAX)
         args = {"by": who or "unknown", "actor": actor, "why": why}
+        audit = {"actor": actor, "by": who or None, "why": why or None}
         if actor == "agent" and not (who and why):
             missing = " and ".join(name for name, value in (("--by NAME", who), ("--reason TEXT", why)) if not value)
             return self.service._call("fault_clear", args, FaultClearResult, lambda bundle: FaultClearResult(
@@ -252,9 +256,9 @@ class B1500Admin:
                 message=(f"an agent's fault clear needs {missing} (whose review it acts on and why the station is "
                          "safe again); nothing was done"),
                 next_steps=[("follow skill b1500-debug to the cause first, then run b1500 fault clear --by NAME "
-                             "--reason TEXT")]))
+                             "--reason TEXT")]), audit=audit)
         return self.service._call("fault_clear", args, FaultClearResult,
-                                  lambda bundle: self._fault_clear(bundle, who or "unknown", why, actor))
+                                  lambda bundle: self._fault_clear(bundle, who or "unknown", why, actor), audit=audit)
 
     def _fault_clear(self, bundle: ConfigBundle, by: str, why: str, actor: AdminActor) -> FaultClearResult:
         service = self.service

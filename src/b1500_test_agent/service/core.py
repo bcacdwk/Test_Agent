@@ -289,8 +289,10 @@ class B1500Service:
         return {"backend": backend, "simulated": backend == "sim"}
 
     def _call(self, tool: str, args: dict[str, Any], result_type: type[R], body: Callable[[ConfigBundle], R], *,
-              on_invalid_config: Callable[[InvalidConfigError], R] | None = None) -> R:
-        """Run one tool call: config reload, body, error mapping, ``tool_call`` audit."""
+              on_invalid_config: Callable[[InvalidConfigError], R] | None = None,
+              audit: Mapping[str, str | None] | None = None) -> R:
+        """Run one tool call: config reload, body, error mapping, ``tool_call`` audit (``audit``: fields the event
+        carries in clear beside the arguments' hash, e.g. the actor of an admin command)."""
         with self._lock:
             bundle: ConfigBundle | None = None
             try:
@@ -307,7 +309,7 @@ class B1500Service:
                 raise
             except Exception as exc:  # noqa: BLE001 - never raise to adapters
                 result = self._failure(result_type, exc, bundle)
-            self._audit_call(tool, args, result, bundle)
+            self._audit_call(tool, args, result, bundle, audit)
             return result
 
     def _failure(self, result_type: type[R], exc: Exception, bundle: ConfigBundle | None) -> R:
@@ -347,8 +349,9 @@ class B1500Service:
         return sink, self._report_backend()
 
     def _audit_call(self, tool: str, args: Mapping[str, Any], result: ResultEnvelope,
-                    bundle: ConfigBundle | None) -> None:
-        """Append the ``tool_call`` event; an audit failure never changes the result."""
+                    bundle: ConfigBundle | None, audit: Mapping[str, str | None] | None = None) -> None:
+        """Append the ``tool_call`` event (``audit``'s fields in clear, each at most 300 characters); an audit failure
+        never changes the result."""
         try:
             sink, backend = self._audit_sink(bundle)
             if sink is None:
@@ -356,6 +359,8 @@ class B1500Service:
             data: dict[str, Any] = {"adapter": self.adapter, "tool": tool, "args_sha256": args_digest(args),
                                     "session_tag": self.session_tag(), "status": result.status,
                                     "error_code": result.error_code}
+            for key, text in (audit or {}).items():
+                data[key] = None if text is None else str(text)[:300]
             for key in ("plan_id", "run_id", "recipe_id", "method"):
                 value = getattr(result, key, None) or args.get(key)
                 if isinstance(value, str) and value:

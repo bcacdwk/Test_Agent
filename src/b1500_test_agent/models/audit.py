@@ -27,10 +27,13 @@ AuditEventName = Literal[
     "data_block", "instrument_error", "envelope_violation", "fault", "fault_cleared",
     "cleanup_step", "cleanup_verified", "cleanup_unverified", "lock_released", "run_status", "tool_call",
     "bus_open", "bus_lock", "bus_unlock", "bus_close", "abort_requested", "run_cancelled", "probe", "wgfmu_call",
+    "config_initialized", "config_adopted",
 ]  # fmt: skip
 """Audit event names (``device_clear``: the transport-level SDC; ``bus_*``: the instrument link per transaction;
 ``abort_requested``/``run_cancelled``: an abort file and its checkpoint; ``probe``: a bring-up probe line;
-``wgfmu_call``: one WGFMU library call, ``cmd`` = the C function, ``data`` = arguments and return code ``rc``)."""
+``wgfmu_call``: one WGFMU library call, ``cmd`` = the C function, ``data`` = arguments and return code ``rc``;
+``config_initialized``/``config_adopted``: one ``b1500 config init``/``adopt`` call, refused or done, with its actor
+and ``by``)."""
 
 TRANSPORT_EVENTS: frozenset[str] = frozenset({"write", "read", "query", "poll", "device_clear"})
 """Events emitted by ``AuditingTransport`` for instrument I/O (one per I/O call)."""

@@ -86,14 +86,20 @@ def run_backend(run_id: str) -> Backend:
     return "sim" if check_run_id(run_id).startswith("S") else "visa"
 
 
-def software_version() -> str:
-    """Package version plus ``git describe --always --dirty --tags`` of the checkout the code runs from (the reason
-    instead when git is missing or the package is not inside a checkout)."""
+SOFTWARE_TAGS = "v*"
+"""Release tags ``software_version`` describes against (``v3.3``); other tags (``archive/*``, ``plan-v1``) are left
+out, so a hardware run reads ``3.3.0+v3.3-N-g<hash>`` (decision D-9)."""
+
+
+def software_version(checkout: Path | None = None) -> str:
+    """Package version plus ``git describe --always --dirty --tags --match 'v*'`` of the checkout the code runs from
+    (``checkout``: another folder, for tests), or the reason instead when git is missing or the folder is not inside
+    a checkout."""
     try:
         result = subprocess.run(
-            ["git", "describe", "--always", "--dirty", "--tags"],
-            cwd=Path(__file__).resolve().parent, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=_GIT_TIMEOUT_S, check=False,
+            ["git", "describe", "--always", "--dirty", "--tags", "--match", SOFTWARE_TAGS],
+            cwd=checkout or Path(__file__).resolve().parent, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_GIT_TIMEOUT_S, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return f"{__version__} (git unavailable)"

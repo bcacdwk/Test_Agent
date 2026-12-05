@@ -50,6 +50,10 @@ MIN_FREE_BYTES = 1 << 30
 CLONE_OWN_DIRS: Final = ("work/", "data/", "config/local/")
 """Folders of the clone that the station writes (agent scratch, run archive and state, the human's configuration):
 ``clone files`` does not list what changes there."""
+TRANSFER_RECORDS: Final = re.compile(r"^validation/hw/[^/]+\.yaml$")
+TRANSFER_FIXTURES: Final = "tests/fixtures/hw/"
+"""Untracked files the procedure itself puts in the lab clone: reviewed records (E5, L10.P4) and reviewed hardware
+fixtures, waiting for the transfer to the maintainer. ``clone files`` names them apart, still at the same level."""
 GIT_TIMEOUT_S: Final = 30.0
 SYNC_ROOT_VARS: Final = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 """Windows environment variables that hold the OneDrive root folders."""
@@ -402,9 +406,10 @@ def check_state(bundle: ConfigBundle | None, paths: Paths) -> DoctorCheck:
                                    "stale marker, or b1500 shutdown with that resource configured)")
 
 
-def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
-    """``(paths, "")``: the changed tracked files and the untracked files git does not ignore (``git status
-    --porcelain``), outside ``CLONE_OWN_DIRS``, repository-relative; ``(None, why)`` when git cannot tell."""
+def clone_status(repo_root: Path) -> tuple[list[tuple[str, str]] | None, str]:
+    """``([(XY status, path)], "")``: the changed tracked files and the untracked files (``??``) git does not ignore
+    (``git status --porcelain``), outside ``CLONE_OWN_DIRS``, repository-relative; ``(None, why)`` when git cannot
+    tell."""
     git = shutil.which("git")
     if git is None:
         return None, "git is not on PATH"
@@ -417,7 +422,7 @@ def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
         lines = out.stderr.decode("utf-8", "replace").strip().splitlines()
         return None, f"git status failed: {lines[-1] if lines else f'exit {out.returncode}'}"
     entries = out.stdout.decode("utf-8", "replace").split("\0")
-    found: list[str] = []
+    found: list[tuple[str, str]] = []
     index = 0
     while index < len(entries):
         entry = entries[index]
@@ -428,25 +433,48 @@ def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
             index += 1
         path = entry[3:]
         if not path.startswith(CLONE_OWN_DIRS):
-            found.append(path)
+            found.append((entry[:2], path))
     return found, ""
+
+
+def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
+    """``(paths, "")`` of ``clone_status``; ``(None, why)`` when git cannot tell."""
+    found, why = clone_status(repo_root)
+    return (None, why) if found is None else ([path for _, path in found], "")
+
+
+def awaits_transfer(status: str, path: str) -> bool:
+    """An untracked reviewed record (``validation/hw/<file>.yaml``) or hardware fixture (``tests/fixtures/hw/...``):
+    the files E5 and L10.P4 ask the human to put there before the maintainer commits them."""
+    return status == "??" and (TRANSFER_RECORDS.match(path) is not None or path.startswith(TRANSFER_FIXTURES))
 
 
 def check_clone_files(repo_root: Path, *, lab: bool) -> DoctorCheck:
     """``clone files``: nothing under git changed or added outside ``work/``, ``data/`` and ``config/local/``. A WARN
     on the lab station (backend visa), where nothing under git is edited or added (a planted file, an edited recipe);
-    INFO on a developer's clone."""
-    found, why = changed_clone_files(repo_root)
+    INFO on a developer's clone. Untracked reviewed records and hardware fixtures (``awaits_transfer``) keep the level
+    and are named apart, with transfer advice instead of the stop."""
+    found, why = clone_status(repo_root)
     level: CheckStatus = "WARN" if lab else "INFO"
     if found is None:
         return _check("clone files", level, f"cannot list changed files ({why})")
     if not found:
         return _check("clone files", "PASS", "nothing changed or added outside work/, data/ and config/local/")
-    detail = f"{len(found)} changed or untracked file(s) outside work/, data/ and config/local/: {_listed(found)}"
-    if lab:
-        detail += ("; on the lab PC nothing under git is edited or added: do not run measurements until the "
-                   "maintainer has seen this (git status)")
-    return _check("clone files", level, detail)
+    transfer = [path for status, path in found if awaits_transfer(status, path)]
+    other = [path for status, path in found if not awaits_transfer(status, path)]
+    parts = []
+    if other:
+        text = f"{len(other)} changed or untracked file(s) outside work/, data/ and config/local/: {_listed(other)}"
+        if lab:
+            text += ("; on the lab PC nothing under git is edited or added: do not run measurements until the "
+                     "maintainer has seen this (git status)")
+        parts.append(text)
+    if transfer:
+        parts.append(f"{len(transfer)} untracked reviewed record(s) under validation/hw/ or fixture(s) under "
+                     f"tests/fixtures/hw/: {_listed(transfer)}; they await the transfer (OD30-9): the human copies "
+                     "them to the shared folder, the maintainer commits them, and the lab copies are deleted before "
+                     "the next update (git pull refuses to overwrite them)")
+    return _check("clone files", level, "; ".join(parts))
 
 
 def check_harness_files(repo_root: Path) -> DoctorCheck:

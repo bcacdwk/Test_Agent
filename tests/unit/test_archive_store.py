@@ -160,3 +160,27 @@ def test_software_version_without_git(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store_module.subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 128, stdout="", stderr="not a repo"))
     assert software_version() == f"{__version__} (not a git checkout)"
+
+
+def _git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+                   check=True, capture_output=True, timeout=60)
+
+
+def test_software_version_describes_against_release_tags_only(tmp_path: Path) -> None:
+    """``--match 'v*'`` (D-9): a newer ``archive/*`` or ``plan-v1`` tag never names the version a run reads."""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(tmp_path, "add", "a.txt")
+    _git(tmp_path, "commit", "-q", "-m", "first")
+    assert re.fullmatch(rf"{re.escape(__version__)}\+[0-9a-f]{{4,}}", software_version(tmp_path))  # no v tag yet
+    _git(tmp_path, "tag", "-a", "v9.9", "-m", "release")
+    (tmp_path / "a.txt").write_text("b\n", encoding="utf-8")
+    _git(tmp_path, "commit", "-q", "-am", "second")
+    _git(tmp_path, "tag", "-a", "archive/v9.8-history", "-m", "archive")
+    _git(tmp_path, "tag", "plan-v1")
+    described = software_version(tmp_path)
+    assert re.fullmatch(rf"{re.escape(__version__)}\+v9\.9-1-g[0-9a-f]{{4,}}", described), described
+    (tmp_path / "a.txt").write_text("c\n", encoding="utf-8")
+    assert software_version(tmp_path).endswith("-dirty")

@@ -5,10 +5,12 @@ never block the simulator's committed examples."""
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 from b1500_test_agent.config import load_config
 from b1500_test_agent.deploy.doctor import (
+    check_clone_files,
     check_local_config,
     run_doctor,
     switch_gaps,
@@ -180,3 +182,46 @@ def test_doctor_runs_the_check_and_an_invalid_config_is_only_info(repo: Path) ->
     report = run_doctor(environ=env, windows=False)
     checks = {c.name: c for c in report.checks}
     assert checks["config"].status == "FAIL" and checks["local config"].status == "INFO"
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", *args], check=True, capture_output=True, timeout=60)
+
+
+def _lab_clone(root: Path) -> Path:
+    for rel in ("validation/hw/README.md", "recipes/a.yaml", "tests/fixtures/hw/README.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("committed\n", encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "clone")
+    return root
+
+
+def test_clone_files_names_reviewed_records_and_fixtures_apart_without_the_stop(tmp_path: Path) -> None:
+    """P-4: the WARN stays (a backstop, docs/safety-model.md), but files E5 and L10.P4 put in the lab clone get transfer
+    advice, not "do not run measurements"; anything else keeps the stop."""
+    root = _lab_clone(tmp_path)
+    (root / "validation" / "hw" / "stage-s0.yaml").write_text("stage: S0\n", encoding="utf-8")
+    (root / "tests" / "fixtures" / "hw" / "probe-x").mkdir(parents=True)
+    (root / "tests" / "fixtures" / "hw" / "probe-x" / "idn_01.txt").write_text("x\n", encoding="utf-8")
+    only = check_clone_files(root, lab=True)
+    assert only.status == "WARN"
+    assert "2 untracked reviewed record(s)" in only.detail and "await the transfer" in only.detail
+    assert "validation/hw/stage-s0.yaml" in only.detail and "tests/fixtures/hw/probe-x/idn_01.txt" in only.detail
+    assert "do not run measurements" not in only.detail
+    assert check_clone_files(root, lab=False).status == "INFO"
+    # an edited committed record, a record in a sub-folder, a non-YAML file and a changed recipe keep today's advice
+    (root / "validation" / "hw" / "README.md").write_text("edited\n", encoding="utf-8")
+    (root / "validation" / "hw" / "sub").mkdir()
+    (root / "validation" / "hw" / "sub" / "x.yaml").write_text("x\n", encoding="utf-8")
+    (root / "validation" / "hw" / "notes.txt").write_text("x\n", encoding="utf-8")
+    (root / "recipes" / "a.yaml").write_text("edited\n", encoding="utf-8")
+    mixed = check_clone_files(root, lab=True)
+    assert mixed.status == "WARN" and "4 changed or untracked file(s)" in mixed.detail
+    assert "do not run measurements until the maintainer has seen this" in mixed.detail
+    assert "2 untracked reviewed record(s)" in mixed.detail
+    stop, transfer = mixed.detail.split("; 2 untracked reviewed record(s)")
+    assert "recipes/a.yaml" in stop and "validation/hw/README.md" in stop and "validation/hw/sub/x.yaml" in stop
+    assert "validation/hw/notes.txt" in stop and "stage-s0.yaml" in transfer

@@ -7,6 +7,13 @@ TODO(verify)[L1.A6]) -> ``spgu_stop`` -> ``wgfmu`` (``session/wgfmu_phase.py``) 
 switches to rest) -> ``disconnect`` (``CL``) -> ``drain_errors`` (``ERRX?``) -> ``verify`` (outputs off and switches
 at rest); after any failed step a device clear and one retry of the whole sequence. The caller latches the fault
 when the result is unverified.
+
+The hardware verification reads ``LOP?`` (every slot ``00``), with an HV-SPGU ``SPST?`` (0), and ``*LRN? 0`` (decision
+D-7, PG p447 (4-129)): ``LOP?`` has no SPGU code, so the output switch list is what shows an SPGU channel left ON. A
+recognized answer (``CL``, or ``CN`` with channels) that lists an SMU or SPGU channel makes the cleanup unverified;
+WGFMU and MFCMU channels are not judged. An answer outside the documented forms is quoted as INFO in the step detail
+(audited with the step) and enforces nothing (the residual that ``docs/safety-model.md`` states); a transport error
+fails the step like any other verification query.
 """
 
 from __future__ import annotations
@@ -17,7 +24,7 @@ from typing import Any, Literal
 
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import B1500Driver
-from b1500_test_agent.driver.discovery import all_outputs_off
+from b1500_test_agent.driver.discovery import LRN_OUTPUT_SWITCHES, all_outputs_off, switched_on_sources
 from b1500_test_agent.models.routing import SwitchSpec
 from b1500_test_agent.models.run import CleanupReport, CleanupStep, PositiveControl
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, InstrumentError, ModuleInventory
@@ -31,6 +38,9 @@ CleanupStepName = Literal["abort", "spgu_stop", "wgfmu", "zero", "routes", "disc
 Emit = Callable[..., None]
 
 _DETAIL_LIMIT = 500
+
+_QUOTE_LIMIT = 80
+"""How much of an unrecognized ``*LRN? 0`` answer the verify detail quotes."""
 
 PARTIAL_READ_TIMEOUT_S = 1.0
 """How long the abort step waits for the data an ``AB`` left in the output buffer (host-side)."""
@@ -197,12 +207,31 @@ def run_cleanup(driver: B1500Driver, *, always_abort: bool, emit: Emit,
             return False, f"outputs on: {on}"
         if spgu and driver.pulse_output_active():
             return False, f"SPGU output still active ({flex.SPST_Q} 1)"
+        ok_switches, switches = switch_list()
+        if not ok_switches:
+            return False, switches
         if positive is not None and not positive.ok:
             return False, (f"all slots report 00, but the LOP? positive control failed ({positive.detail}): 00 does "
                            "not prove the outputs off")
         evidence = "" if positive is None else f"; positive control with the outputs on: {positive.detail}"
         spst = f"; {flex.SPST_Q} 0" if spgu else ""
-        return all_outputs_off(states), "all slots report 00" + spst + evidence
+        return all_outputs_off(states), "all slots report 00" + spst + f"; {switches}" + evidence
+
+    def switch_list() -> tuple[bool, str]:
+        """``*LRN? 0`` (D-7): ``(False, reason)`` when a recognized answer lists an SMU or SPGU channel, else
+        ``(True, what was read)``; an unrecognized answer is only quoted as INFO (shortened to
+        ``_QUOTE_LIMIT`` characters, so that it cannot push the rest of the detail out)."""
+        answer = driver.output_switches()
+        query = flex.lrn_q(LRN_OUTPUT_SWITCHES)
+        if answer.channels is None:
+            return True, (f"INFO: {query} answer {answer.raw[:_QUOTE_LIMIT]!r} not in a documented form (PG p447 "
+                          "(4-129)): not enforced")
+        if answer.channels:
+            inventory = driver.last_inventory if driver.last_inventory is not None else driver.modules()
+            if switched_on_sources(answer.channels, inventory):
+                return False, f"output switch on per {query}: {answer.raw}"
+            return True, f"{query} {answer.raw} (WGFMU/MFCMU channels only)"
+        return True, f"{query} {answer.raw}"
 
     def clear() -> tuple[bool, str]:
         driver.device_clear()

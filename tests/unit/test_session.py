@@ -33,6 +33,9 @@ from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, HwSpy, Recorder, SpyTra
 
 LOP_ON = "LOP01," + ",".join(["00"] * 9)
 
+LRN0_OFF = "CL"
+"""``*LRN? 0`` with no output switch ON (PG p447 (4-129)): what the instrument answers after the cleanup's ``CL``."""
+
 
 def holder(**changes: object) -> LockHolder:
     base = LockHolder(pid=1234, host="h", adapter="cli", since=datetime.now(UTC))
@@ -192,11 +195,11 @@ def test_two_sessions_share_the_simulator_state(tmp_path: Path) -> None:
 
 
 def test_hardware_cleanup_verifies_with_lop() -> None:
-    spy = HwSpy(answers={"ERRX?": ['305,"Excess current"', NO_ERROR], "LOP?": LOP_OFF})
+    spy = HwSpy(answers={"ERRX?": ['305,"Excess current"', NO_ERROR], "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF})
     events = Recorder()
     outcome = run_cleanup(B1500Driver(spy), always_abort=True, emit=events)
     report = outcome.report
-    assert spy.sent == ["AB", "UNT?", "DZ", "CL", "ERRX?", "ERRX?", "LOP?"]  # inventory unknown: read once
+    assert spy.sent == ["AB", "UNT?", "DZ", "CL", "ERRX?", "ERRX?", "LOP?", "*LRN? 0"]  # inventory unknown: read once
     assert report.verified == "lop" and report.outputs_after == {slot: "00" for slot in range(1, 11)}
     assert [e.code for e in report.errors] == [305] and outcome.deferred is None
     assert [d["step"] for ev, d, _ in events.events if ev == "cleanup_step" and d] == [
@@ -217,7 +220,8 @@ def test_hardware_cleanup_retries_once_then_reports_unverified() -> None:
 
 
 def test_abort_timeout_triggers_device_clear_then_abort() -> None:
-    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF}, fail_writes={"AB": [TransportTimeout("stuck")]})
+    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF},
+                fail_writes={"AB": [TransportTimeout("stuck")]})
     driver = B1500Driver(spy)
     driver._measurement_pending = True  # XE was issued and its read never completed
     outcome = run_cleanup(driver, always_abort=False, emit=Recorder())
@@ -229,7 +233,8 @@ def test_abort_timeout_triggers_device_clear_then_abort() -> None:
 
 
 def test_interrupt_inside_cleanup_is_deferred() -> None:
-    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF}, fail_writes={"DZ": [KeyboardInterrupt()]})  # type: ignore[list-item]
+    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF},
+                fail_writes={"DZ": [KeyboardInterrupt()]})  # type: ignore[list-item]
     outcome = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder())
     assert isinstance(outcome.deferred, KeyboardInterrupt)
     assert outcome.report.verified == "lop"  # the retry completed the cleanup
@@ -279,7 +284,7 @@ def test_the_bus_is_opened_and_closed_per_transaction_and_snapshot(tmp_path: Pat
 
 
 def test_process_mode_opens_once_and_locks_per_transaction(tmp_path: Path) -> None:
-    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF})
+    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF})
     settings = Settings.model_validate({"visa": {"session": "process"}})
     session = Session(settings, lambda: spy, MemoryAuditSink(), state_dir=tmp_path)
     for _ in range(2):
@@ -300,7 +305,7 @@ def test_a_failing_unlock_closes_the_bus_and_never_escapes(tmp_path: Path) -> No
             super().unlock()
             raise TransportError("unlock failed")
 
-    spy = StuckLock(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF})
+    spy = StuckLock(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF})
     settings = Settings.model_validate({"visa": {"session": "process"}})
     session = Session(settings, lambda: spy, MemoryAuditSink(), state_dir=tmp_path)
     with session.transaction(intent="x", envelope=None, run=None):

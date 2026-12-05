@@ -14,6 +14,7 @@ from b1500_test_agent.models.station import Settings
 from b1500_test_agent.session import Session
 from b1500_test_agent.session.cleanup import run_cleanup, spgu_installed
 from b1500_test_agent.transport.audit import MemoryAuditSink
+from b1500_test_agent.transport.base import TransportTimeout
 from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, UNT_NO_SPGU, HwSpy, Recorder
 
 pytestmark = pytest.mark.spgu
@@ -29,9 +30,15 @@ SETTINGS_ANSWERS = {"*LRN? 30": "FL0", "*LRN? 53": "SSR3,0;SSR4,0;SSR5,0;SSR6,0"
 """The ``*LRN?`` answers of the pre-execute snapshot's settings read-back (``flex.PERSISTENT_LRN_TYPES``)."""
 
 
-def lab_spy(spst: list[str] | str, **kwargs: object) -> HwSpy:
-    return HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": UNT_LAB, "SPST?": spst, "*STB?": "0",
-                          "*IDN?": "Agilent Technologies,B1500A,0,A.06.02.2023.0401", **SETTINGS_ANSWERS}, **kwargs)
+LRN0_OFF = "CL"
+"""``*LRN? 0`` with no output switch ON (PG p447 (4-129)): what the instrument answers after the cleanup's ``CL``."""
+
+
+def lab_spy(spst: list[str] | str, *, lrn0: str | list[str | Exception] = LRN0_OFF, lop: str = LOP_OFF,
+            **kwargs: object) -> HwSpy:
+    return HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": lop, "UNT?": UNT_LAB, "SPST?": spst, "*STB?": "0",
+                          "*LRN? 0": lrn0, "*IDN?": "Agilent Technologies,B1500A,0,A.06.02.2023.0401",
+                          **SETTINGS_ANSWERS}, **kwargs)
 
 
 def steps(report) -> list[tuple[int, str, bool]]:
@@ -41,7 +48,7 @@ def steps(report) -> list[tuple[int, str, bool]]:
 def test_an_active_output_is_stopped_before_dz_and_verified_after() -> None:
     spy = lab_spy(["1", "0"])
     report = run_cleanup(B1500Driver(spy), always_abort=True, emit=Recorder()).report
-    assert spy.sent == ["AB", "UNT?", "SPST?", "SPP", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert spy.sent == ["AB", "UNT?", "SPST?", "SPP", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"]
     assert report.verified == "lop" and "SPST? 0" in report.steps[-1].detail
     assert steps(report)[:3] == [(1, "abort", True), (1, "spgu_stop", True), (1, "zero", True)]
     assert report.steps[1].detail == "SPST? 1: SPP sent"
@@ -50,16 +57,17 @@ def test_an_active_output_is_stopped_before_dz_and_verified_after() -> None:
 def test_an_inactive_output_gets_no_spp() -> None:
     spy = lab_spy("0")
     report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder(), spgu=True).report
-    assert spy.sent == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and report.verified == "lop"
+    assert spy.sent == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"] and report.verified == "lop"
 
 
 def test_without_an_spgu_nothing_is_asked() -> None:
-    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": UNT_NO_SPGU})
+    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": UNT_NO_SPGU, "*LRN? 0": LRN0_OFF})
     report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder()).report
-    assert spy.sent == ["UNT?", "DZ", "CL", "ERRX?", "LOP?"] and "spgu_stop" not in [s.step for s in report.steps]
-    known = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF})
+    assert spy.sent == ["UNT?", "DZ", "CL", "ERRX?", "LOP?", "*LRN? 0"]
+    assert "spgu_stop" not in [s.step for s in report.steps]
+    known = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "*LRN? 0": LRN0_OFF})
     run_cleanup(B1500Driver(known), always_abort=False, emit=Recorder(), spgu=False)
-    assert known.sent == ["DZ", "CL", "ERRX?", "LOP?"]
+    assert known.sent == ["DZ", "CL", "ERRX?", "LOP?", "*LRN? 0"]
 
 
 def test_an_output_that_stops_only_on_the_second_spp_is_verified_by_the_retry() -> None:
@@ -81,7 +89,8 @@ def test_an_output_that_never_stops_is_unverified() -> None:
 
 
 def test_unreadable_state_and_inventory_still_send_spp() -> None:
-    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": "garbage", "SPST?": ["x", "0", "0", "0"]})
+    spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF, "UNT?": "garbage", "SPST?": ["x", "0", "0", "0"],
+                         "*LRN? 0": LRN0_OFF})
     report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder()).report
     assert spy.sent[:3] == ["UNT?", "SPST?", "SPP"]  # unreadable inventory counts as an SPGU; SPP sent anyway
     assert (1, "spgu_stop", False) in steps(report) and report.verified == "lop"  # the retry verified
@@ -99,8 +108,55 @@ def test_a_transaction_uses_the_inventory_it_already_read(tmp_path: Path) -> Non
     with session.transaction(intent="x", envelope=None, run=None) as tx:
         tx.snapshot()  # reads UNT? (the executor's pre-execute snapshot)
     after = spy.sent[spy.sent.index("LOP?") + 1:]
-    assert "UNT?" not in after and after[:2] == ["SPST?", "DZ"] and after[-1] == "SPST?"
+    assert "UNT?" not in after and after[:2] == ["SPST?", "DZ"] and after[-2:] == ["SPST?", "*LRN? 0"]
     spy.sent.clear()
     with session.transaction(intent="y", envelope=None, run=None):
         pass  # the session's last snapshot names the SPGU: no UNT? either
     assert "UNT?" not in spy.sent and spy.sent[1] == "SPST?"
+
+
+# -- the output switches of *LRN? 0 (decision D-7, PG p447 (4-129)) --------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", ["CN101", "CN 3,201", "CN102,701"])
+def test_a_recognized_answer_with_an_smu_or_spgu_channel_on_is_unverified(answer: str) -> None:
+    spy = lab_spy("0", lrn0=answer)
+    report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder(), spgu=True).report
+    assert report.verified == "unverified"
+    failed = [s for s in report.steps if not s.ok]
+    assert [s.step for s in failed] == ["verify", "verify"]  # the retry reads the same answer
+    assert all(s.detail == f"output switch on per *LRN? 0: {answer}" for s in failed)
+    assert spy.sent.count("*LRN? 0") == 2 and "UNT?" in spy.sent  # the inventory names each channel's module
+
+
+@pytest.mark.parametrize(("answer", "detail"), [("CL", "*LRN? 0 CL"),
+                                                ("CN201,202,701", "*LRN? 0 CN201,202,701 (WGFMU/MFCMU channels only)"),
+                                                ("CN", "*LRN? 0 CN")])
+def test_a_recognized_answer_without_an_smu_or_spgu_channel_leaves_the_verdict_to_lop_and_spst(
+        answer: str, detail: str) -> None:
+    report = run_cleanup(B1500Driver(lab_spy("0", lrn0=answer)), always_abort=False, emit=Recorder(), spgu=True).report
+    assert report.verified == "lop" and report.steps[-1].detail == f"all slots report 00; SPST? 0; {detail}"
+
+
+def test_an_unrecognized_answer_is_quoted_as_info_and_enforces_nothing() -> None:
+    events = Recorder()
+    report = run_cleanup(B1500Driver(lab_spy("0", lrn0="OUTPUTS 101 ON")), always_abort=False, emit=events,
+                         spgu=True).report
+    assert report.verified == "lop" and [s.step for s in report.steps if not s.ok] == []
+    detail = report.steps[-1].detail
+    assert "INFO: *LRN? 0 answer 'OUTPUTS 101 ON' not in a documented form" in detail and "SPST? 0" in detail
+    audited = [d for ev, d, _ in events.events if ev == "cleanup_step" and d and d["step"] == "verify"]
+    assert audited and "INFO: *LRN? 0" in str(audited[0]["detail"])  # recorded in the audit with the step
+
+
+def test_an_unrecognized_answer_never_overrides_lop() -> None:
+    spy = lab_spy("0", lrn0="garbage", lop="LOP01," + ",".join(["00"] * 9))
+    report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder(), spgu=True).report
+    assert report.verified == "unverified" and "outputs on" in report.steps[-1].detail
+
+
+def test_a_transport_error_on_the_query_fails_the_verify_step() -> None:
+    spy = lab_spy("0", lrn0=[TransportTimeout("no answer"), TransportTimeout("no answer")])
+    report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder(), spgu=True).report
+    assert report.verified == "unverified"
+    assert [s.detail for s in report.steps if not s.ok] == ["TransportTimeout: no answer"] * 2

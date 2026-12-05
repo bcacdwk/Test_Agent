@@ -8,11 +8,12 @@ included, and admits only the routes listed here or a switch's rest state). Ever
 p154 (2-66); parameter ``pgu_open``), all open, then back to rest: one phase per step (``check-NN``, one route each;
 R-ROUTE-01). Each step goes through ``Transaction.apply_routes`` (guarded ``ERMOD 1`` + ``ERSSP``, settle time,
 ``ERSSP?`` read-back: a mismatch stops the run), then holds ``dwell_s`` (the human at bring-up L7 hears the relays and
-sees the LEDs) and records a checkpoint. Before the first route ``LOP?`` must report every output switch off and,
-with an HV-SPGU, ``SPST?`` no active output: a route-only check never connects a live source. The cleanup returns
-every declared output to rest and verifies it. No data; ``kind_result`` names the outputs, the states verified and
-the sequence. It works without recorded selector inputs (nothing is sourced), which is how the human records the
-wiring at L7.
+sees the LEDs) and records a checkpoint. Before the first route ``LOP?`` must report every output switch off, with an
+HV-SPGU ``SPST?`` no active output, and a recognized ``*LRN? 0`` answer no SMU or SPGU output switch on (decision D-7,
+PG p447 (4-129); an answer outside the documented forms falls back to the first two): a route-only check never
+connects a live source. The cleanup returns every declared output to rest and verifies it. No data; ``kind_result``
+names the outputs, the states verified and the sequence. It works without recorded selector inputs (nothing is
+sourced), which is how the human records the wiring at L7.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from b1500_test_agent.catalog.kinds.spgu_train import (
 )
 from b1500_test_agent.catalog.schema import CompiledKindPlan, CompileError, RawAcquisition, param_value
 from b1500_test_agent.driver import flex
+from b1500_test_agent.driver.discovery import LRN_OUTPUT_SWITCHES, switched_on_sources
 from b1500_test_agent.driver.errors import DriverError
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.plan import ChannelBinding, CompiledEnvelope, Estimate, PlanRecord
@@ -169,12 +171,26 @@ class SpguPulseKind(MeasurementKind):
 
     @staticmethod
     def _require_outputs_off(tx: Transaction, *, spgu: bool) -> None:
-        """``LOP?`` all off and, with an SPGU, ``SPST?`` 0, before the first route (``DriverError`` otherwise)."""
-        on = {slot: out.state for slot, out in sorted(tx.driver.output_state().items()) if out.output_on}
+        """``LOP?`` all off, with an SPGU ``SPST?`` 0, and no SMU or SPGU channel in a recognized ``*LRN? 0`` answer,
+        before the first route (``DriverError`` otherwise: the run is refused, no latch). An unrecognized ``*LRN? 0``
+        answer is marked and the first two checks decide (D-7)."""
+        driver = tx.driver
+        on = {slot: out.state for slot, out in sorted(driver.output_state().items()) if out.output_on}
         if on:
             raise DriverError(f"route-only check refused: output switches on in slots {on}; run safe_shutdown first")
-        if spgu and tx.driver.pulse_output_active():
+        if spgu and driver.pulse_output_active():
             raise DriverError("route-only check refused: an SPGU pulse output is active; run safe_shutdown first")
+        switches = driver.output_switches()
+        query = flex.lrn_q(LRN_OUTPUT_SWITCHES)
+        if switches.channels is None:
+            tx.mark(f"INFO: {query} answer {switches.raw[:80]!r} not in a documented form (PG p447 (4-129)): not "
+                    "enforced, LOP? and SPST? decide")
+        elif switches.channels:
+            inventory = driver.last_inventory if driver.last_inventory is not None else driver.modules()
+            listed = switched_on_sources(switches.channels, inventory)
+            if listed:
+                raise DriverError(f"route-only check refused: output switch on per {query}: {switches.raw} (channels "
+                                  f"{', '.join(map(str, listed))}); run safe_shutdown first")
         tx.mark("outputs off before the selector check")
 
     def to_table(self, raw: RawAcquisition, plan: PlanRecord) -> pd.DataFrame | None:

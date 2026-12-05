@@ -52,9 +52,9 @@ params:
               (simulator FeFET); from the request or the DUT profile, else ask."}
   width: {unit: s, default: 1.0e-6, range: [1.0e-8, 1.0e-3],
           doc: "Pulse width of program and erase (cycling and checkpoints): example default (simulator FeFET); from
-            the request or the DUT profile, else ask. SPT width: start of the leading edge to start of the trailing
-            edge (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width -
-            lead/0.8, where lead (t_edge) is the 10-90 % time (error 2111, PG p591 (5-19))."}
+            the request or the DUT profile, else ask.
+            SPT width: leading-edge start to trailing-edge start (PG p145 (2-57)); full level = width - lead/0.8
+            (knowledge 09)."}
   period: {unit: s, default: 1.0e-5, recommended: [1.0e-6, 1.0e-3], range: [2.0e-8, 1.0],
            doc: "Pulse period of the checkpoint operations (matters only with count > 1)."}
   count: {type: int, default: 1, recommended: [1, 10], range: [1, 1000], doc: Pulses per checkpoint operation.}

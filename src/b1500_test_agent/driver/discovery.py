@@ -14,9 +14,10 @@ Formats from the B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF 
   with or without the blank the syntax prints. TODO(verify)[L0.A7]: the exact response text (the probe capture holds
   ``*LRN? 31``).
 - ``*LRN? 0`` (PDF 447, printed 4-129): the output switches, ``CN[chnum[,chnum ...]]`` (the channels whose switch is ON)
-  or ``CL`` (none ON). ``parse_output_switches`` accepts exactly these forms (surrounding whitespace and terminators
-  stripped, an optional ``+`` per number, an optional blank after the mnemonic and around each comma); anything else
-  is "unrecognized" and enforces nothing (only the documented forms enforce). The simulator answers
+  or ``CL`` (none ON). ``parse_output_switches`` accepts ``CL`` and ``CN`` with at least one channel (surrounding
+  whitespace and terminators stripped, an optional ``+`` per number, an optional blank after the mnemonic and around
+  each comma); anything else, a bare ``CN`` too (``CL`` is the documented none-ON answer, so it says nothing sure), is
+  "unrecognized" and enforces nothing (only the documented forms enforce). The simulator answers
   ``CN1,2`` (no blank). TODO(verify)[L0.A2, L1.A4]: the firmware's raw answer.
 - One-integer state queries of the bring-up probe: ``ERMOD?`` (PDF 420-421), ``ERSSP? port`` (PDF 434), ``SPST?``
   (PDF 513-514), ``CORRST? chnum,corr`` (PDF 388) and ``ADJ? chnum,mode`` (PDF 356). A leading ``+`` is accepted (the
@@ -101,13 +102,13 @@ ENFORCED_SWITCH_TYPES: frozenset[str] = SMU_TYPES | {"HVSPGU"}
 MFCMU channels are not judged by it."""
 
 OutputSwitchForm = Literal["all_off", "channels_on", "unrecognized"]
-"""What a ``*LRN? 0`` answer says: ``all_off`` (``CL``), ``channels_on`` (``CN`` with its list, possibly empty for a
-bare ``CN``) or ``unrecognized`` (any other text)."""
+"""What a ``*LRN? 0`` answer says: ``all_off`` (``CL``), ``channels_on`` (``CN`` with a list of at least one channel)
+or ``unrecognized`` (any other text, a bare ``CN`` included)."""
 
 LRN_OUTPUT_SWITCHES = flex.LRN_OUTPUT_SWITCHES
 """``*LRN?`` type 0, the output switches (PG p447 (4-129)); kept here for the callers that import it from discovery."""
 
-_LRN0_RE = re.compile(rf"^{LRN_OUTPUTS_ON_PREFIX}\s?(?P<chans>\+?\d{{1,4}}(?:\s?,\s?\+?\d{{1,4}})*)?$")
+_LRN0_RE = re.compile(rf"^{LRN_OUTPUTS_ON_PREFIX}\s?(?P<chans>\+?\d{{1,4}}(?:\s?,\s?\+?\d{{1,4}})*)$")
 _SMALL_INT_RE = re.compile(r"^\+?(?P<value>\d{1,3})$")
 _ASU_ITEM_RE = re.compile(r"^(?P<mnemonic>[A-Z]+)\s?\+?(?P<channel>\d{1,4}),\+?(?P<value>\d)$")
 
@@ -181,7 +182,7 @@ class OutputSwitches:
 
     ``raw`` is the text exactly as given to the parser (the driver's query has already stripped it); ``form`` says
     which documented form it is; ``channels`` lists the channels whose output switch is ON in answer order: ``()`` for
-    ``all_off`` and a bare ``CN``, ``None`` exactly when ``form`` is ``unrecognized``.
+    ``all_off``, at least one for ``channels_on``, ``None`` exactly when ``form`` is ``unrecognized``.
     """
 
     raw: str
@@ -189,7 +190,8 @@ class OutputSwitches:
     channels: tuple[int, ...] | None
 
     def __post_init__(self) -> None:
-        if (self.form == "unrecognized") != (self.channels is None) or (self.form == "all_off" and self.channels):
+        if (self.form == "unrecognized") != (self.channels is None) or (self.form == "all_off" and self.channels) or (
+                self.form == "channels_on" and not self.channels):
             raise ValueError(f"inconsistent output switch answer: form {self.form}, channels {self.channels}")
 
     @property
@@ -199,18 +201,17 @@ class OutputSwitches:
 
 
 def parse_output_switches(text: str) -> OutputSwitches:
-    """Parse a ``*LRN? 0`` answer (PG p447 (4-129)): ``CL`` (all off) or ``CN`` with an optional comma list of channel
-    numbers (the channels whose output switch is ON), after stripping surrounding whitespace and terminators. Never
-    raises: any other text is returned with form ``unrecognized`` and ``channels=None``, and the caller falls back to
-    its other checks."""
+    """Parse a ``*LRN? 0`` answer (PG p447 (4-129)): ``CL`` (all off) or ``CN`` with a comma list of at least one
+    channel number (the channels whose output switch is ON), after stripping surrounding whitespace and terminators.
+    Never raises: any other text, a bare ``CN`` included, is returned with form ``unrecognized`` and
+    ``channels=None``, and the caller falls back to its other checks."""
     stripped = text.strip()
     if stripped == LRN_OUTPUTS_ALL_OFF:
         return OutputSwitches(raw=text, form="all_off", channels=())
     match = _LRN0_RE.match(stripped)
     if match is None:
         return OutputSwitches(raw=text, form="unrecognized", channels=None)
-    listed = match.group("chans")
-    channels = tuple(int(part.strip().lstrip("+")) for part in listed.split(",")) if listed else ()
+    channels = tuple(int(part.strip().lstrip("+")) for part in match.group("chans").split(","))
     return OutputSwitches(raw=text, form="channels_on", channels=channels)
 
 

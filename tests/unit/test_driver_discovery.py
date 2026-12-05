@@ -195,7 +195,6 @@ def test_lrn_31_without_a_valid_cm_item_is_refused(text: str) -> None:
     ("text", "form", "channels"),
     [
         ("CL", "all_off", ()),  # no output switch ON (PG p447 (4-129))
-        ("CN", "channels_on", ()),  # bare CN: the list is optional in the syntax
         ("CN1,2", "channels_on", (1, 2)),
         ("CN 101,302,+5", "channels_on", (101, 302, 5)),
         ("  CL\r\n", "all_off", ()),
@@ -209,7 +208,9 @@ def test_lrn_0_documented_forms(text: str, form: str, channels: tuple[int, ...])
     assert switches.raw == text  # the raw text is kept as given
 
 
-@pytest.mark.parametrize("text", ["CN1,", "LOP00,00,00,00,00,00,00,00,00,00", "CL1", "CN1;CL", "", "+0"])
+# A bare CN: the syntax brackets the list, but CL is the documented none-ON answer, so a bare CN proves nothing.
+@pytest.mark.parametrize("text", ["CN", " CN \r\n", "CN1,", "LOP00,00,00,00,00,00,00,00,00,00", "CL1", "CN1;CL", "",
+                                  "+0"])
 def test_lrn_0_other_answers_are_unrecognized_not_errors(text: str) -> None:
     switches = parse_output_switches(text)
     assert (switches.form, switches.channels, switches.recognized) == ("unrecognized", None, False)
@@ -219,6 +220,8 @@ def test_lrn_0_other_answers_are_unrecognized_not_errors(text: str) -> None:
 def test_lrn_0_result_is_consistent() -> None:
     with pytest.raises(ValueError):
         type(parse_output_switches("CL"))(raw="CL", form="unrecognized", channels=())
+    with pytest.raises(ValueError):
+        type(parse_output_switches("CL"))(raw="CN", form="channels_on", channels=())
 
 
 @pytest.mark.parametrize(

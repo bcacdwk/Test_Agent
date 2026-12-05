@@ -2,5 +2,5 @@
 # kind: lrn0
 # command: *LRN? 0
 # expect: {"answer": "CN1,2", "form": "channels_on", "channels": [1, 2]}
-# note: the manual prints the syntax without an example; written without a blank after the mnemonic as in the LOP? example (PDF 447), the form the simulator answers. The parser also accepts CL, a bare CN and blanks; the firmware's raw answer is TODO(verify)[L0.A2, L1.A4].
+# note: the manual prints the syntax without an example; written without a blank after the mnemonic as in the LOP? example (PDF 447), the form the simulator answers. The parser also accepts CL and blanks; a bare CN is unrecognized (CL is the none-ON answer); the firmware's raw answer is TODO(verify)[L0.A2, L1.A4].
 CN1,2

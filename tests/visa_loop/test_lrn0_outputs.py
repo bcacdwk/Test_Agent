@@ -110,6 +110,18 @@ def test_an_unknown_answer_passes_on_lop_and_spst_with_an_info_note(
     assert h.session.fault_latch.get() is None  # type: ignore[attr-defined]
 
 
+def test_a_bare_cn_is_not_read_as_all_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``CL`` is the documented none-ON answer, so a bare ``CN`` proves nothing: INFO, and ``LOP?``/``SPST?`` decide."""
+    bus = spgu_bus(tmp_path)
+    answer_lrn0(monkeypatch, bus, "CN")
+    tx, h, raised = empty_transaction(tmp_path, bus)
+    assert raised is None and tx.cleanup.verified == "lop"  # type: ignore[attr-defined]
+    [(attempt, ok, detail)] = verify_details(tx)
+    assert attempt == 1 and ok and detail.startswith("all slots report 00; SPST? 0; ")
+    assert "INFO: *LRN? 0 answer 'CN' not in a documented form (PG p447 (4-129)): not enforced" in detail
+    assert h.session.fault_latch.get() is None  # type: ignore[attr-defined]
+
+
 SELECTOR = ROUTE_CASES[0]
 
 

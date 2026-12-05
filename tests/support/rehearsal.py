@@ -122,7 +122,6 @@ PROPOSALS: dict[str, tuple[str, ...]] = {
 """Pin map and DUT proposals the agent writes under ``work/bringup/`` (copies of the committed examples the stage
 names), for the visa-loop walk (on the simulator these steps are the human's ``done``)."""
 ADOPTED: dict[str, tuple[str, ...]] = {
-    "L0.P3": ("pinmaps/open-smus", "duts/open-circuit"),
     "L1.P2": ("pinmaps/open-smus", "duts/open-circuit"),
     "L2.P2": ("pinmaps/resistor-2t", "duts/resistor-generic"),
     "L2.P6": ("pinmaps/resistor-2t", "duts/resistor-generic"),

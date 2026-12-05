@@ -135,7 +135,7 @@ tests/adapters/test_admin_commands.py::test_an_agent_run_confirm_without_the_exa
 tests/adapters/test_admin_commands.py::test_an_agent_config_adopt_needs_by[marker]
 tests/adapters/test_admin_commands.py::test_an_agent_adopts_with_by_and_the_audit_names_it
 tests/unit/test_config_bootstrap.py
-tests/skills/test_bringup_stages.py::test_human_only_commands_are_the_humans_steps
+tests/skills/test_bringup_stages.py::test_admin_commands_are_named_with_their_guards
 tests/skills/test_agent_instructions.py
 tests/acceptance/test_runner.py::test_no_command_ever_uses_a_bypass_mode
 tests/acceptance/test_runner.py::test_every_claude_turn_pins_the_validated_permission_mode

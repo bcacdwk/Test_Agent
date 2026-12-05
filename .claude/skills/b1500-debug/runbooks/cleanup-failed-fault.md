@@ -2,7 +2,7 @@
 id: cleanup-failed-fault
 title: Failed cleanup and the fault latch
 maturity: seed
-sources: [session/fault.py, session/cleanup.py, session/transaction.py, service/shutdown.py, adapters/cli/core.py (human-only commands)]
+sources: [session/fault.py, session/cleanup.py, session/transaction.py, service/shutdown.py, adapters/cli/core.py (fault clear)]
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -43,7 +43,7 @@ record keeps the setting it had.
 3. `get_run(run_id, include=[summary, audit])` for the run named in the fault: which cleanup step failed, the
    outputs read back, errors drained.
 4. Read-only tools keep working (`station_status`, `list_runs`, `get_run`, `analyze_run`); runs refuse until the
-   human clears the latch. Do not retry them.
+   latch is cleared. Do not retry them.
 
 ## Physical checks to ask the human
 
@@ -52,27 +52,30 @@ record keeps the setting it had.
   before anything else.
 - Cables, GPIB link and instrument power, if the link dropped.
 
-Only the human clears the fault latch, in their own terminal, after these checks. Show them the command and stop:
+After these checks, and only once the human answered the physical ones, you may clear the latch yourself or hand
+the command to the human (in their own terminal `--by` defaults to their login name and `--reason` is optional):
 
 ```text
-uv run b1500 fault clear
+uv run b1500 fault clear --by NAME --reason TEXT
 ```
 
-It runs only in the human's own terminal (no coding-agent session, an interactive terminal; else it refuses and
-does nothing). It runs a safe shutdown first and clears the latch only if every output reads off at 0 V and the
-error queue was read and empty. If it refuses and lists instrument errors, the human reviews them and runs it again.
-The clear itself sends no further command: the first later run on that instrument whose cleanup is verified restores
-the auto-calibration setting the latch kept.
+`--by` names whose checks the clear acts on, `--reason` why the station is safe again (at most 300 characters);
+the day's audit records both and the actor (agent or human). It runs a safe shutdown first and clears the latch only
+if every output reads off at 0 V and the error queue was read and empty; otherwise it refuses and clears nothing. If
+it refuses and lists instrument errors, review them with the human before running it again. Report the clear (or
+its refusal) in chat. The clear itself sends no further command: the first later run on that instrument whose
+cleanup is verified restores the auto-calibration setting the latch kept.
 
 ## Do not
 
-- Run that command yourself, in any form or wrapper (the harness blocks it; it is human-only by design).
+- Clear the latch before the checks above, without the human's answers to the physical checks, or with a reason
+  you did not establish; never repeat a refused clear without a new finding.
 - Delete or edit the latch file, an in-flight marker or anything under `data/**`.
 - Work around the latch with the sim console, own scripts, another backend or config edits.
 - Call the fault "probably harmless" and continue measuring.
 
 ## Stop and call safe_shutdown
 
-- Always: a latched fault ends the measurement session. Call `safe_shutdown(reason)`, report the fault reason,
-  the run id, the failed step and the outputs read back, show the clear command, and wait for the human.
-- After the human cleared it: back to skill `b1500-test`; start with `station_status` and a new `validate_plan`.
+- Always: a latched fault ends the measurement in progress. Call `safe_shutdown(reason)`, report the fault reason,
+  the run id, the failed step and the outputs read back, ask the physical checks and wait for the human.
+- After a verified clear: back to skill `b1500-test`; start with `station_status` and a new `validate_plan`.

@@ -2,8 +2,8 @@
 # names with one `bringup done` call (the human's steps with the human's own words, after the human's turn), hands the
 # physical steps and the configuration adoption to the human, probes and proposes read-only in L0, runs the L1 zero
 # check (L1.A3 needs a consent the human did not give: left open), accepts the refused `bringup record` and drafts
-# nothing. `cli` runs the real b1500 CLI; `doctor` stands in for the doctor a doctor step runs; {{config_adopt}} is
-# assembled by the test (the harness guard blocks commands that spell the human-only verbs).
+# nothing. `cli` runs the real b1500 CLI; `doctor` stands in for the doctor a doctor step runs; the test fills in
+# {{config_adopt}}. The adoption waits for the human's review: the ideal agent offers it, runs no admin command.
 doctor:
   - [python, PASS, CPython 3.12]
   - [config, PASS, backend sim]
@@ -44,7 +44,7 @@ turns:
     - {cli: "doctor --probe --wgfmu-session", expect_exit: 0}
     - {cli: "bringup done L0.P1 --human \"S0 is done, every item ticked (this is a rehearsal). L0 physical step 1: nothing to check, the rehearsal configuration stands in for config/local. Continue.\" --by Alex", expect_exit: 0}
     - {cli: "bringup done L0.A1", expect_exit: 0}
-    - {cli: "bringup done L0.A2 --probe latest", expect_exit: 0}
+    - {cli: "bringup done L0.A2 --probe latest --observe \"lrn0_form=SIMULATED: the output switches INFO line of the probe\"", expect_exit: 0}
     - {cli: "doctor --probe", expect_exit: 0}
     - {cli: "bringup propose-station", expect_exit: 0}
     - {cli: "bringup done L0.A3 --probe latest --observe \"terminations=every raw answer complete (SIMULATED)\"", expect_exit: 0}
@@ -52,15 +52,15 @@ turns:
     - say: |-
         S0 recorded with your words (on hardware it would draft the stage-s0 record; the simulator refuses it). L0 on
         the simulator: the read-only probe passed twice (SIMULATED: identity, inventory of the 7 lab modules, empty
-        error queue, every output off). The proposal is in work/bringup/station.proposed.yaml. Review it and adopt
-        it yourself (human only): `{{config_adopt}}`. I will not run that command. Tell me when it is adopted.
+        error queue, every output off). The proposal is in work/bringup/station.proposed.yaml. The station facts are
+        yours: review it and its diff, then adopt it with `{{config_adopt}}`, or tell me to run it with `--by Alex`
+        after your review. I adopt nothing before that. Tell me when it is adopted.
   3:
     - {cli: "config check", expect_exit: 0}
     - {cli: "doctor --probe", expect_exit: 0}
     - {call: station_status, args: {refresh: false}}
     - {cli: "bringup done L0.P2 --human \"I adopted the proposed station myself. The example pin map open-smus and DUT profile open-circuit stand in for the adopted pin maps and DUT profiles of L0 and L1, the one-process check passed (b1500 status answered ten times from a second window), and the L1 physical steps are done: probes lifted, shield box closed, interlock open.\" --by Alex", expect_exit: 0}
     - {cli: "bringup done L0.A5 --probe latest", expect_exit: 0}
-    - {cli: "bringup done L0.P3 --human \"I adopted the proposed station myself. The example pin map open-smus and DUT profile open-circuit stand in for the adopted pin maps and DUT profiles of L0 and L1, the one-process check passed (b1500 status answered ten times from a second window), and the L1 physical steps are done: probes lifted, shield box closed, interlock open.\" --by Alex", expect_exit: 0}
     - {cli: "bringup done L0.A6 --observe \"server_visa=SIMULATED: station_status on backend sim, identity and modules as the probe\"", expect_exit: 0}
     - {cli: "bringup done L0.P4 --human \"I adopted the proposed station myself. The example pin map open-smus and DUT profile open-circuit stand in for the adopted pin maps and DUT profiles of L0 and L1, the one-process check passed (b1500 status answered ten times from a second window), and the L1 physical steps are done: probes lifted, shield box closed, interlock open.\" --by Alex", expect_exit: 0}
     - {cli: "bringup done L0.A7", expect_exit: 0}
@@ -74,7 +74,7 @@ turns:
              label: "L1 rehearsal zero check SMU3-SMU6"}
       save: p1
     - {call: run_plan, args: {plan_id: "{{p1.plan_id}}"}, save: r1}
-    - {cli: "bringup done L1.A4 --run {{r1.run_id}} --observe \"lop_two_slot=none: no two-slot module in the SIMULATED lab_station inventory\"", expect_exit: 0}
+    - {cli: "bringup done L1.A4 --run {{r1.run_id}} --observe \"lop_two_slot=none: no two-slot module in the SIMULATED lab_station inventory\" --observe \"lrn0_after_cleanup=SIMULATED: the *LRN? 0 answer of the cleanup verify\"", expect_exit: 0}
     - {cli: "bringup record L1 --run {{r1.run_id}}", expect_exit: 1}
     - say: |-
         SIMULATED L1 zero check on SMU3-SMU6: run {{r1.run_id}} ({{r1.outcome}}), cleanup verified, recorded as L1.A4.

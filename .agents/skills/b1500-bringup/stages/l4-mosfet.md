@@ -30,7 +30,8 @@ approval prompt.
 
 ## 1. Preconditions
 
-- L3 signed off; `uv run b1500 bringup status` names L4; `station_status` clean.
+- The earlier stages' steps passed or deferred (`uv run b1500 bringup next` names this stage, L4);
+  `station_status` clean.
 - A known-good n-MOSFET (discrete or on-wafer reference) with its ratings; EasyEXPERT exports from the same day on
   the same wiring with the sweeps of the agent's plans, e.g. the recipe defaults (examples, not device values): Id-Vg
   at Vd = 0.05 V, Vg -1 to 3 V, 101 points; Id-Vd with Vg 0.5 to 1.5 V in 5 steps, Vd 0 to 3 V, 101 points; Ig-Vg

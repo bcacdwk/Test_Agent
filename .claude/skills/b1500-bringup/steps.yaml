@@ -43,7 +43,7 @@ deployment:
 # Start of every session after session 0 (a new session begins after the end steps or after a 12 h break).
 session_start:
   - {id: R1, who: agent, verify: doctor, rehearsal: run_sim, must_pass: [harness versions],
-     text: "`uv run b1500 doctor`: no FAIL and `harness versions` PASS (else the human runs `uv run b1500 update` first)."}
+     text: "`uv run b1500 doctor`: no FAIL and `harness versions` PASS (else run `uv run b1500 update` first, from a terminal with the harness closed: Windows keeps the server's files open)."}
   - {id: R2, who: agent, verify: station, rehearsal: run_sim,
      text: "`station_status` clean: no fault latched, no lock holder, no running run."}
   - {id: R3, who: human, verify: confirm, rehearsal: human_done,
@@ -54,7 +54,7 @@ session_start:
 # End of every session.
 session_end:
   - {id: E1, who: agent, verify: station, rehearsal: run_sim,
-     text: "`safe_shutdown(\"end of session\")`, then `station_status` clean."}
+     text: "Once no run is active (a healthy run is never stopped to end a session: poll `get_run` until it ended), `safe_shutdown(\"end of session\")`, then `station_status` clean."}
   - {id: E2, who: human, verify: hw_suite, rehearsal: skip,
      text: "The human: `$env:B1500_HW = \"1\"; uv run pytest -m \"hardware and (hw_l1 or hw_l2)\" -rs --junitxml \"work\\bringup\\hw-$utc.xml\"` with one marker per stage the session touched (here L1 and L2) and `$utc` as in docs/operator.md (end of the measurement day; no `:` in the name); nothing skipped by the gate (`--draft` the JUnit file)."}
   - {id: E3, who: agent, verify: ledger, rehearsal: run_sim,
@@ -62,7 +62,7 @@ session_end:
   - {id: E4, who: human, verify: confirm, rehearsal: skip,
      text: "The human backs up data\\runs\\, config\\local\\, data\\state\\bringup\\ (the step ledger), data\\state\\audit\\ and work\\bringup\\ (docs/operator.md, end of the measurement day): a lost ledger cannot be rebuilt."}
   - {id: E5, who: human, verify: confirm, rehearsal: skip,
-     text: "The human reviews the drafts of finished stages (`<stage>.R`) and transfers records and fixtures (copies to the shared folder; the maintainer commits them)."}
+     text: "The human reviews the drafts of finished stages (`<stage>.R`) and copies to the shared folder the new records and fixtures, `work\\bringup\\`, `work\\cases\\`, the session's run folders `data\\runs\\...\\H...\\` and the day's audit `data\\state\\audit\\<date>.jsonl` (docs/hardware-bringup.md \"Files\"); the maintainer commits records and fixtures and moves reviewed cases into the debug skill; runs and audit stay outside git."}
 
 stages:
   S0:
@@ -71,7 +71,7 @@ stages:
     - {id: S0.P1, who: human, verify: confirm, rehearsal: human_done, feeds: [interlock_test]}
     - {id: S0.P2, who: human, verify: confirm, rehearsal: human_done, feeds: [interlock_state]}
     - {id: S0.P3, who: human, verify: confirm, rehearsal: human_done}
-    - {id: S0.P4, who: human, verify: confirm, rehearsal: human_done, feeds: [cables]}
+    - {id: S0.P4, who: human, verify: confirm, rehearsal: human_done, feeds: [cables, selector_io]}
     - {id: S0.P5, who: human, verify: confirm, rehearsal: human_done, feeds: [self_test, self_cal, module_list, firmware, line_frequency]}
     - {id: S0.P6, who: human, verify: confirm, rehearsal: human_done, feeds: [gpib_settings]}
     - {id: S0.P7, who: human, verify: confirm, rehearsal: human_done, feeds: [flex_released]}
@@ -84,12 +84,11 @@ stages:
   L0:
     - {id: L0.P1, who: human, verify: config, rehearsal: human_done, config: [settings]}
     - {id: L0.A1, who: agent, verify: doctor, rehearsal: run_sim}
-    - {id: L0.A2, who: agent, verify: probe, rehearsal: run_sim, feeds: [visa_resources, bus, identity, inventory, status_byte, outputs, release, wgfmu_library, wgfmu_session, fault_latch], on_fail: [visa-no-connection, wgfmu-library-error]}
+    - {id: L0.A2, who: agent, verify: probe, rehearsal: run_sim, keys: [lrn0_form], feeds: [visa_resources, bus, identity, inventory, status_byte, outputs, release, wgfmu_library, wgfmu_session, fault_latch], on_fail: [visa-no-connection, wgfmu-library-error]}
     - {id: L0.A3, who: agent, verify: probe, rehearsal: run_sim, keys: [terminations], feeds: [error_queue, terminations], on_fail: [visa-no-connection, errx-codes]}
     - {id: L0.A4, who: agent, verify: proposal, rehearsal: run_sim, config: [station]}
-    - {id: L0.P2, who: human, verify: config, rehearsal: human_done, config: [station], feeds: [asu_presence, scuu_presence]}
+    - {id: L0.P2, who: human, verify: config, rehearsal: human_done, config: [station], feeds: [asu_presence, scuu_presence, selector_presence]}
     - {id: L0.A5, who: agent, verify: probe, rehearsal: run_sim, feeds: [inventory]}
-    - {id: L0.P3, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
     - {id: L0.A6, who: agent, verify: station, rehearsal: run_sim, keys: [server_visa], feeds: [server_visa]}
     - {id: L0.P4, who: human, verify: observation, rehearsal: human_done, keys: [one_process, flexgui_rmt], feeds: [terminations]}
     - {id: L0.P5, who: human, verify: confirm, rehearsal: skip}
@@ -102,7 +101,7 @@ stages:
     - {id: L1.P1, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
     - {id: L1.P2, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
     - {id: L1.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [system.self_test, system.self_cal], feeds: [self_test_result, self_cal_result, self_test_s, self_cal_s], on_fail: [errx-codes]}
-    - {id: L1.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], pin_map: open-smus, keys: [lop_two_slot], feeds: [cleanup_lop, floor_smu3, floor_smu4, floor_smu5, floor_smu6, lop_positive_control, idle_lop, bus_overhead], on_fail: [cleanup-failed-fault, current-too-high]}
+    - {id: L1.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], pin_map: open-smus, keys: [lop_two_slot, lrn0_after_cleanup], feeds: [cleanup_lop, floor_smu3, floor_smu4, floor_smu5, floor_smu6, lop_positive_control, idle_lop, bus_overhead], on_fail: [cleanup-failed-fault, current-too-high]}
     - {id: L1.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], pin_map: open-smus, params: {integration: long, samples: 50}, feeds: [floor_smu3, floor_smu4, floor_smu5, floor_smu6], on_fail: [async-run-interrupted, noisy-data]}
     - {id: L1.P3, who: human, verify: confirm, rehearsal: human_done, feeds: [shutdown_drill]}
     - {id: L1.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [system.zero_check], pin_map: open-smus, outcomes: [aborted, cancelled, completed], outcomes_required: [[aborted, cancelled]], keys: [cleanup_attempt1_clean], feeds: [shutdown_drill, cleanup_lop], on_fail: [cleanup-failed-fault, async-run-interrupted]}
@@ -172,20 +171,6 @@ stages:
     - {id: L5.A8, who: agent, verify: observation, rehearsal: run_sim, keys: [time_source], feeds: [time_source], on_fail: [smu-sampling-skips]}
     - {id: L5.A9, who: agent, verify: capture, rehearsal: refusal, recipes: [mosfet.idvg_pulsed, mosfet.id_t_sampling, generic.smu_sampling, mosfet.vth_search]}
     - {id: L5.R, who: human, verify: review, rehearsal: skip}
-  L6:
-    - {id: L6.A1, who: agent, verify: probe, rehearsal: run_sim}
-    - {id: L6.P1, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
-    - {id: L6.P2, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
-    - {id: L6.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short, cmu.correction_load], optional: [cmu.correction_load], keys: [mfcmu_lop_0v], feeds: [phase_result, phase_cleanup, open_result, open_stray_c, open_cleanup, short_result, short_r, short_cleanup, load_r, load_cleanup], on_fail: [cmu-correction-stale]}
-    - {id: L6.P3, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
-    - {id: L6.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [cmu.spot], keys: [adj_read_only], feeds: [known_c, spot_cleanup, corrst_on, store_written, adj_read_only], on_fail: [cmu-cv-distortion, cmu-series-resistance]}
-    - {id: L6.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.cv, moscap.cv_ac_level, moscap.pulsed_cv, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [mosc_cox, mosc_vfb, mosc_nsub, mosc_hysteresis, mosc_cleanup, ac_limit, ac_level_cleanup, pulsed_dvfb, pulsed_cleanup], on_fail: [cmu-cv-distortion, cmu-correction-stale]}
-    - {id: L6.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.cf, moscap.ct, moscap.cv_multi_freq, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [cf_dit, cf_cleanup, ct_tau, ct_cleanup, multi_freq_dit, multi_freq_cleanup], on_fail: [cmu-correction-stale, async-run-interrupted]}
-    - {id: L6.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.qscv, moscap.cv, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [qscv_offset, qscv_leakage, qscv_cox, dit_mid, qscv_cleanup, scuu_rest], on_fail: [cmu-cv-distortion, current-too-high]}
-    - {id: L6.A7, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.cgc_cv, mosfet.cgd_cv, fecap.cv_butterfly, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [fecap.cv_butterfly, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [cgc_plateau, cgc_cleanup, cgd_vth, cgd_cleanup, butterfly_vc, butterfly_cleanup], on_fail: [cmu-cv-distortion]}
-    - {id: L6.A8, who: agent, verify: capture, rehearsal: refusal, recipes: [cmu.correction_open, moscap.cv, moscap.ct, moscap.qscv]}
-    - {id: L6.A9, who: agent, verify: observation, rehearsal: run_sim, keys: [correction_ages]}
-    - {id: L6.R, who: human, verify: review, rehearsal: skip}
   L7:
     - {id: L7.A1, who: agent, verify: probe, rehearsal: run_sim}
     - {id: L7.P1, who: human, verify: confirm, rehearsal: human_done}
@@ -232,6 +217,20 @@ stages:
     - {id: L8.A10, who: agent, verify: observation, rehearsal: run_sim, keys: [lock_cycle, no_fw_errors, local_config, done_status, stdio_clean], feeds: [lock_cycle, no_fw_errors], on_fail: [wgfmu-library-error]}
     - {id: L8.A11, who: agent, verify: capture, rehearsal: refusal, recipes: [wgfmu.dc_spot, wgfmu.rtn, system.wgfmu_self_test, system.wgfmu_self_cal, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train, wgfmu.custom_waveform, wgfmu.lfn, fecap.pund, fefet.fast_program_read], optional: [system.wgfmu_self_test, system.wgfmu_self_cal, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train, wgfmu.custom_waveform, wgfmu.lfn, fecap.pund, fefet.fast_program_read]}
     - {id: L8.R, who: human, verify: review, rehearsal: skip}
+  L6:
+    - {id: L6.A1, who: agent, verify: probe, rehearsal: run_sim}
+    - {id: L6.P1, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut]}
+    - {id: L6.P2, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
+    - {id: L6.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short, cmu.correction_load], optional: [cmu.correction_load], keys: [mfcmu_lop_0v], feeds: [phase_result, phase_cleanup, open_result, open_stray_c, open_cleanup, short_result, short_r, short_cleanup, load_r, load_cleanup], on_fail: [cmu-correction-stale]}
+    - {id: L6.P3, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
+    - {id: L6.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [cmu.spot], keys: [adj_read_only], feeds: [known_c, spot_cleanup, corrst_on, store_written, adj_read_only], on_fail: [cmu-cv-distortion, cmu-series-resistance]}
+    - {id: L6.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.cv, moscap.cv_ac_level, moscap.pulsed_cv, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [mosc_cox, mosc_vfb, mosc_nsub, mosc_hysteresis, mosc_cleanup, ac_limit, ac_level_cleanup, pulsed_dvfb, pulsed_cleanup], on_fail: [cmu-cv-distortion, cmu-correction-stale]}
+    - {id: L6.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.cf, moscap.ct, moscap.cv_multi_freq, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [cf_dit, cf_cleanup, ct_tau, ct_cleanup, multi_freq_dit, multi_freq_cleanup], on_fail: [cmu-correction-stale, async-run-interrupted]}
+    - {id: L6.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [moscap.qscv, moscap.cv, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [qscv_offset, qscv_leakage, qscv_cox, dit_mid, qscv_cleanup, scuu_rest], on_fail: [cmu-cv-distortion, current-too-high]}
+    - {id: L6.A7, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.cgc_cv, mosfet.cgd_cv, fecap.cv_butterfly, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], optional: [fecap.cv_butterfly, cmu.phase_compensation, cmu.correction_open, cmu.correction_short], feeds: [cgc_plateau, cgc_cleanup, cgd_vth, cgd_cleanup, butterfly_vc, butterfly_cleanup], on_fail: [cmu-cv-distortion]}
+    - {id: L6.A8, who: agent, verify: capture, rehearsal: refusal, recipes: [cmu.correction_open, moscap.cv, moscap.ct, moscap.qscv]}
+    - {id: L6.A9, who: agent, verify: observation, rehearsal: run_sim, keys: [correction_ages]}
+    - {id: L6.R, who: human, verify: review, rehearsal: skip}
   L9:
     - {id: L9.A1, who: agent, verify: station, rehearsal: run_sim}
     - {id: L9.P1, who: human, verify: confirm, rehearsal: human_done, keys: [power_plan], reconfirm: true}

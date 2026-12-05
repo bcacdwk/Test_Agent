@@ -25,7 +25,9 @@ from b1500_test_agent.models.plan import ParamInput
 from b1500_test_agent.models.recipe import RecipeId
 from b1500_test_agent.models.run import RunManifest, RunOutcome
 
-StageId = Literal["S0", "L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10"]
+StageId = Literal["S0", "L0", "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "L9", "L10"]
+"""The bring-up stages in execution order, the one source of that order. The ids keep their numbers: L7 (SPGU) and
+L8 (WGFMU) run before L6 (CMU), and L9 after L6, whose corrections it needs."""
 
 STAGE_ORDER: Final[tuple[str, ...]] = get_args(StageId)
 
@@ -37,9 +39,9 @@ STAGES: Final[dict[str, tuple[str, str]]] = {
     "L3": ("l3-diode", "voltage and current forcing, compliance"),
     "L4": ("l4-mosfet", "MOSFET DC set against EasyEXPERT"),
     "L5": ("l5-smu-advanced", "pulsed, sampling, search, QSCV leakage"),
-    "L6": ("l6-cmu", "phase compensation, open/short, known capacitor, MOS-C"),
     "L7": ("l7-spgu-selector", "selector map, pulses into 1 MOhm, FeFET program/read"),
     "L8": ("l8-wgfmu", "library session, self-test/cal, DC via RSU, fast vs DC, lwp waveform"),
+    "L6": ("l6-cmu", "phase compensation, open/short, known capacitor, MOS-C"),
     "L9": ("l9-long-runs", "async run, cancel, recovery; auto-calibration restored"),
     "L10": ("l10-harness-handoff", "acceptance prompts on hardware; records reviewed and transferred"),
 }

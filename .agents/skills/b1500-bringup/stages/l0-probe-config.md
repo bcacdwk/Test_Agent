@@ -1,6 +1,6 @@
 ---
 stage: L0
-title: Read-only probe and configuration - bus, identity, inventory, errors, WGFMU library; config/local adopted by the human
+title: Read-only probe and configuration - bus, identity, inventory, errors, WGFMU library; config/local adopted after the human's review
 recipes: []
 checks:
   - {id: visa_resources, quantity: visa_resources, reference: doctor --probe, text: 'PASS: the resource is listed'}
@@ -18,6 +18,7 @@ checks:
   - {id: server_visa, quantity: server_visa, reference: 'station_status through the harness', text: 'backend visa, the identity and modules of the probe'}
   - {id: asu_presence, quantity: asu_presence, reference: 'the human at the SMU cables', text: 'ASU3, ASU4 present true or false in the adopted station (none null)'}
   - {id: scuu_presence, quantity: scuu_presence, reference: 'the human at the MFCMU front', text: 'SCUU1 present true or false in the adopted station (not null)'}
+  - {id: selector_presence, quantity: selector_presence, reference: 'the human at the selectors (S0 selector_io)', text: 'SEL1, SEL2 present true or false in the adopted station; false unless seen powered'}
 version: 3
 ---
 
@@ -27,29 +28,28 @@ First contact over GPIB. Nothing here switches an output on: the probe sends que
 `ERRX?`, `*STB?`, `LOP?`, `*LRN? 31`, `ERMOD?`/`ERSSP?`, `SPST?`, `CORRST?`/`ADJ? ch,0`) through a read-only link
 that refuses any setting command; it reads the WGFMU library's file without loading it, and `--wgfmu-session` opens
 the library's own session with the GPIB link closed only to list the channels and the status. You probe and
-propose; the human adopts the configuration (`config/local/` exists since deployment step D7).
+propose; the human reviews the configuration and gives its facts (`config/local/` exists since deployment step D7).
 
 ## 1. Preconditions
 
-- S0 signed off (reviewed record or the human's explicit "go on"); `uv run b1500 bringup status` names L0.
+- S0's steps passed (S0 is never deferred); `uv run b1500 bringup status` names L0.
 - DUT disconnected; EasyEXPERT exited, Start EasyEXPERT button shown or minimized; `config/local/` from deployment
   step D7 (backend visa, no instrument contact yet).
-- Only the human runs the configuration bootstrap; you never run the init or adopt commands, never write
-  `config/local/**`.
+- `config init --visa` and `config adopt` run only after the human reviewed the proposal and its diff, by them or
+  by you with `--by NAME`; station facts come only from the human; you never write `config/local/**` yourself.
 
 ## 2. Physical steps (human)
 
-1. Check the local configuration of deployment step D7 (`uv run b1500 config init --visa`, human only; run it now if
-   D7 did not): `config/local/settings.yaml` says `backend: visa` and resource `GPIB0::17::INSTR`; change
+1. Check the local configuration of deployment step D7 (`uv run b1500 config init --visa`; run it now if D7 did
+   not): `config/local/settings.yaml` says `backend: visa` and resource `GPIB0::17::INSTR`; change
    `visa.resource` if S0 recorded another address or resource string (S0 physical step 6).
 2. After your proposal (agent step 4): review `work/bringup/station.proposed.yaml` and its diff, fill the cable
    records from S0, `present: true` or `false` of ASU3 and ASU4 (an ASU box on the SMU cable) and of SCUU1 (on the
-   MFCMU front) as you see them, never `null`, and, where already known, the selector and RSU inputs (unknown wiring
-   stays `null` until L7/L8), then adopt it: `uv run b1500 config adopt work/bringup/station.proposed.yaml --as
-   station` (human only; it validates, shows the diff and keeps the old file as `.bak`).
-3. Pin maps and DUT profiles: copy the needed examples or the agent's proposals from `work/bringup/` with
-   `uv run b1500 config adopt FILE --as pinmap` or `--as dut`; keep `certainty: unverified` until you have checked
-   the wiring yourself.
+   MFCMU front) as you see them, never `null`; SEL1 and SEL2 `present: false` unless you saw that selector powered
+   through the 16445A (S0 `selector_io`); where known, the selector and RSU inputs (unknown wiring stays `null`
+   until L7/L8). Then adopt it: `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station`, you or
+   the agent on your word with `--by NAME` (it validates, shows the diff, keeps the old file as `.bak`). The step
+   stays yours. Pin maps and DUT profiles come at L1.
 4. One-process check: with the coding agent open and idle, run `uv run b1500 status` in a second
    window ten times; it must answer each time (no session is held between calls). Say whether the FlexGUI window on
    the B1500A shows `RMT`.
@@ -64,7 +64,8 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 2. `uv run b1500 doctor --probe --wgfmu-session` (read-only). Read every line; raw answers go to
    `work/bringup/probe-<UTC>.json`.
    The first probe after power-on may WARN about old error-queue entries (it drains them): probe again; the
-   second must show none, and its raw answers no timeout, stray CR or blank (`terminations`).
+   second must show none, and its raw answers no timeout, stray CR or blank (`terminations`). Record the INFO line
+   `output switches` (the `*LRN? 0` answer and its form; capture stores it): `--observe lrn0_form=<the line>`.
 3. A FAIL line: stop (section 5), except `inventory` before the human adopted the station (physical step 2): the
    station file is still the copied example, so that FAIL is expected and `bringup done` accepts it; step 5 checks
    the adopted one. A `busy` bus: a program on this PC holds the instrument, a `b1500` run or call (`uv run b1500
@@ -105,10 +106,10 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 | `terminations` | every raw answer complete, no stray CR or blank; FlexGUI shows `RMT` | pass/fail | probe file, the human |
 | `server_visa` | `station_status` through the harness: backend visa, the probe's identity and modules | pass/fail | the harness |
 | `asu_presence`, `scuu_presence` | ASU3, ASU4, SCUU1 `present` true or false as the human saw them | recorded | station file |
+| `selector_presence` | SEL1, SEL2 `present` true or false; false unless the human saw the unit powered | recorded | station file |
 
-- Terminations: every query answered without a timeout, no stray CR or trailing space in the raw
-  answers, the FlexGUI window shows `RMT`. Fallback: the human sets `visa.write_termination` and
-  `visa.read_termination` in `config/local/settings.yaml` and L0 is repeated.
+- Terminations: every query answered without a timeout, no stray CR or trailing space in the raw answers, the
+  FlexGUI window shows `RMT`. Fallback: the human sets `visa.write_termination`/`visa.read_termination`; L0 again.
 - Status byte bit 3 is an event (a refused high-voltage request, PG p76 (1-56)), not the interlock state:
   with the interlock open as S0 requires `*STB?` still reads 16 (the simulator does the same); the physical state
   is the S0 test. A set bit 3 WARNs (a program asked for > 42 V). Fallback (in the code): R-IL-01 also checks
@@ -123,12 +124,12 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
   of a second probe still all `00`). Fallback when only the session line fails: probe without `--wgfmu-session`
   and leave the session check to L8.
 - TODO(verify)[L0.P1, L0.A2, L0.A3, L0.P2, L0.A6, L0.P4, L0.A7, L0.A8]: GPIB address, terminations, timeouts and the
-  VISA vendor, per-call open cost; the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU and SCUU presence; the
-  `ERRX?` success text (`0,` or `+0,`) and every raw probe answer as a fixture (the `wgfmu.dll` file version too);
-  status byte bit 3; `wgfmu.dll` install, version and load, the probe-safe session; the server opens VISA inside the
-  harness (`server_visa`); the settings that outlive a run as found (`persistent_settings`); what a FLEX client sees
-  while EasyEXPERT runs (`easyexpert_running`); whether the resource string or its alias can change (physical step 1
-  against S0).
+  VISA vendor, per-call open cost; the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU, SCUU and selector
+  presence; the `*LRN? 0` answer form (`lrn0_form`); the `ERRX?` success text (`0,` or `+0,`) and every raw probe
+  answer as a fixture (the `wgfmu.dll` file version too); status byte bit 3; `wgfmu.dll` install, version and load,
+  the probe-safe session; the server opens VISA inside the harness (`server_visa`); the settings that outlive a run
+  as found (`persistent_settings`); what a FLEX client sees while EasyEXPERT runs (`easyexpert_running`); whether
+  the resource string or its alias can change (physical step 1 against S0).
 
 ## 5. Abort criteria
 
@@ -143,8 +144,7 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 
 ## 6. Record
 
-- Hardware: the stage record from the newest probe
-  (`uv run b1500 bringup record L0 --probe latest --operator NAME`), reviewed by the human and moved to
-  `validation/hw/stage-l0.yaml`; the probe fixtures from `uv run b1500 bringup capture probe`, moved by the human
-  to `tests/fixtures/hw/`.
+- Hardware: the stage record (`uv run b1500 bringup record L0 --probe latest --operator NAME`), reviewed by the
+  human and moved to `validation/hw/stage-l0.yaml`; the probe fixtures (`uv run b1500 bringup capture probe`),
+  moved by the human to `tests/fixtures/hw/`.
 - Simulator rehearsal: the probe reads the simulator (every line SIMULATED); no record, no capture.

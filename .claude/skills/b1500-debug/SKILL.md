@@ -75,7 +75,7 @@ Never, even when asked and even if the symptom would go away:
   the human's consent, decided after the diagnosis.
 - Editing limits, DUT profiles, pin maps or anything in `config/local/**`, `data/**`, `recipes/` or harness config.
 - Switching to, asking for or suggesting bypass modes or looser approval settings; raw FLEX, PyVISA, own instrument code.
-- Running `b1500 fault clear` or deleting the latch or inflight files; only the human clears a fault.
+- Clearing a fault before the runbook's checks, or deleting the latch or inflight files.
 - Reporting a value from untrusted or noise-floor data as valid; tuning a fit window to hit an expected value.
 
 Stop, call `safe_shutdown(reason)` and hand over when a fault is latched, an error from 300-399 or a self-test or
@@ -85,11 +85,14 @@ change the picture. Say what you saw, what you ruled out and what the human shou
 ## 7. Recording a case
 
 1. `annotate_run(run_id, text, tags=["debug", "<runbook id>"])` on each run involved: symptom, checks, result.
-2. Draft `.agents/skills/b1500-debug/cases/<YYYY-MM-DD>-<slug>.md` from [the case template](cases/_TEMPLATE.md):
-   `status: draft`, `reviewed_by: null`; what only the human knows becomes a numbered open question. Write only
-   there (`.claude/skills/` is a generated copy). Tell the human it waits.
+2. Draft `work/cases/<YYYY-MM-DD>-<slug>.md` from [the case template](cases/_TEMPLATE.md): `status: draft`,
+   `reviewed_by: null`; what only the human knows becomes a numbered open question. A suspected code defect (the
+   instrument answers as the manual says, the kernel refuses, misreads or fails) says "suspected code defect" in
+   Result and carries the step id, the run ids, the raw exchange lines from the run's audit and `software_version`.
+   Never write the skill folders (`.claude/skills/` is a generated copy). Tell the human it waits.
 3. Review is the human's (never set `status: reviewed` or edit a reviewed case): they answer the open questions in
-   the sections, set `status: reviewed` with their name, run `uv run b1500 dev lint-skills`, then commit.
+   the sections, set `status: reviewed` with their name; then the human transfers; the maintainer moves reviewed
+   cases into `.agents/skills/b1500-debug/cases/`, runs `uv run b1500 dev lint-skills` and commits.
 
 ## 8. Iteration policy
 

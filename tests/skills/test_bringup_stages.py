@@ -1,6 +1,6 @@
-"""Bring-up stage files S0, L0-L10: shape, recipes agreeing with the cards, human-only commands only as the human's
-steps, the rehearsal rule of every Record section, each module stage recipe's cleanup check, and one
-``TODO(verify)[<step ids>]`` line per stage naming steps of that stage."""
+"""Bring-up stage files S0, L0-L10: shape, recipes agreeing with the cards, admin commands only with their guards
+(``run --confirm`` only in the human's own window), the rehearsal rule of every Record section, each module stage
+recipe's cleanup check, and one ``TODO(verify)[<step ids>]`` line per stage naming steps of that stage."""
 
 from __future__ import annotations
 
@@ -18,8 +18,6 @@ from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, StageFro
 ROOT = Path(__file__).resolve().parents[2]
 STAGE_DIR = ROOT.joinpath(*STAGE_FILES_DIR)
 WRITTEN = tuple(STAGES)
-HUMAN_ONLY = ("con" + "fig init", "con" + "fig adopt", "run " + "--confirm", "fa" + "ult clear")
-"""Human-only CLI verbs, assembled at run time (the harness guard blocks shell commands that spell them)."""
 CARDS_DIR = ROOT / ".agents" / "skills" / "b1500-test" / "cards"
 
 
@@ -66,21 +64,37 @@ def test_each_stage_runs_exactly_the_recipes_its_cards_put_on_it(stage: str) -> 
     assert set(_front(stage).recipes) == _placed_by_cards()[stage]
 
 
+def _commands(stage: str, title: str) -> list[str]:
+    return [" ".join(tokens) for tokens in named_commands(_section(stage, title))]
+
+
 @pytest.mark.parametrize("stage", WRITTEN)
-def test_human_only_commands_are_the_humans_steps(stage: str) -> None:
-    """The configuration bootstrap, run --confirm and fault clear never appear as an agent step; where a stage needs
-    one it is a physical step of the human (or named as the human's in an abort criterion)."""
-    agent = " ".join(" ".join(t) for t in named_commands(_section(stage, "Agent steps")))
-    assert not any(verb in agent for verb in HUMAN_ONLY), stage
-    for title in ("Preconditions", "Expected values", "Record"):
-        text = " ".join(" ".join(t) for t in named_commands(_section(stage, title)))
-        assert not any(verb in text for verb in HUMAN_ONLY), (stage, title)
+def test_admin_commands_are_named_with_their_guards(stage: str) -> None:
+    """``run --confirm`` appears only as a physical step (the human's own window; the agent's form is
+    ``run_confirmed_plan``); every ``fault clear`` names ``--by``, and ``--reason`` too outside the human's own
+    physical steps (the agent's form needs both); the configuration commands are never an agent step without
+    ``--by`` (the human's review it acts on)."""
+    for title in STAGE_SECTIONS:
+        for command in _commands(stage, title):
+            if command.startswith("run ") and "--confirm" in command.split():
+                assert title == "Physical steps (human)", (stage, title, command)
+            if command.startswith("fault clear"):
+                needed = {"--by"} if title == "Physical steps (human)" else {"--by", "--reason"}
+                assert needed <= set(command.split()), (stage, title, command)
+    for command in _commands(stage, "Agent steps"):
+        if command.startswith(("config init", "config adopt")):
+            assert "--by" in command.split(), (stage, command)
 
 
 def test_l0_hands_the_configuration_to_the_human() -> None:
-    physical = " ".join(" ".join(t) for t in named_commands(_section("L0", "Physical steps (human)")))
-    assert "con" + "fig init --visa" in physical
-    assert "con" + "fig adopt work/bringup/station.proposed.yaml --as station" in physical
+    """The station facts and the review are the human's; the adoption runs after that review, by the human or by
+    the agent with ``--by NAME``; SEL1/SEL2 are absent unless the human saw them powered."""
+    physical = " ".join(_commands("L0", "Physical steps (human)"))
+    assert "config init --visa" in physical
+    assert "config adopt work/bringup/station.proposed.yaml --as station" in physical
+    text = " ".join(_section("L0", "Physical steps (human)").split())
+    assert "with `--by NAME`" in text and "The step stays yours" in text and "`present: false` unless" in text
+    assert "station facts come only from the human" in " ".join(_section("L0", "Preconditions").split())
     agent = _section("L0", "Agent steps")
     for command in ("uv run b1500 doctor --probe", "uv run b1500 bringup propose-station", "uv run b1500 config check",
                     "uv run b1500 bringup capture probe", "uv run b1500 bringup record L0 --probe latest"):

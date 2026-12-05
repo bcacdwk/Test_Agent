@@ -66,7 +66,7 @@ sources: [session/transaction.py (in-flight recovery), session/inflight.py (mark
   from partial data (label them partial, with the time or cycles reached).
 - Delete or edit in-flight markers (`inflight-<resource>.json`), abort files
   (`abort-<resource>.json`), lock files or anything under `data/**`; kill processes; run
-  `b1500 fault clear` (human only).
+  `b1500 fault clear` before runbook [cleanup-failed-fault](cleanup-failed-fault.md)'s checks.
 - Write "cleanup verified" before a tool result says so.
 
 ## Stop and call safe_shutdown

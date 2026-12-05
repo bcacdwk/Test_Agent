@@ -11,11 +11,11 @@ page) into the linked file in place of the marker, then run `uv run b1500 dev ge
 
 ## [.agents/skills/b1500-bringup/stages/l1-smu-zero.md](../.agents/skills/b1500-bringup/stages/l1-smu-zero.md)
 
-- Which floor and offset bounds per SMU type and range does the lab accept at L1? (line 99)
+- Which floor and offset bounds per SMU type and range does the lab accept at L1? (line 102)
 
 ## [.agents/skills/b1500-bringup/stages/l2-resistors.md](../.agents/skills/b1500-bringup/stages/l2-resistors.md)
 
-- Which four-wire offset voltage on the 1 Ohm standard does the lab accept before the Kelvin probes are checked? (line 115)
+- Which four-wire offset voltage on the 1 Ohm standard does the lab accept before the Kelvin probes are checked? (line 116)
 
 ## [.agents/skills/b1500-bringup/stages/l3-diode.md](../.agents/skills/b1500-bringup/stages/l3-diode.md)
 
@@ -23,11 +23,11 @@ page) into the linked file in place of the marker, then run `uv run b1500 dev ge
 
 ## [.agents/skills/b1500-bringup/stages/l4-mosfet.md](../.agents/skills/b1500-bringup/stages/l4-mosfet.md)
 
-- Which known-good transistor is the L4 reference, and which tolerances against EasyEXPERT does the lab accept for `ron`, `gate_leakage`, `dibl`, `vth_sync`, `body_effect` and the Id points? (line 96)
+- Which known-good transistor is the L4 reference, and which tolerances against EasyEXPERT does the lab accept for `ron`, `gate_leakage`, `dibl`, `vth_sync`, `body_effect` and the Id points? (line 97)
 
 ## [.agents/skills/b1500-bringup/stages/l5-smu-advanced.md](../.agents/skills/b1500-bringup/stages/l5-smu-advanced.md)
 
-- Which tolerances does the lab accept for `id_t_tau` and `vth_search`? (line 96)
+- Which tolerances does the lab accept for `id_t_tau` and `vth_search`? (line 97)
 
 ## [.agents/skills/b1500-bringup/stages/l6-cmu.md](../.agents/skills/b1500-bringup/stages/l6-cmu.md)
 

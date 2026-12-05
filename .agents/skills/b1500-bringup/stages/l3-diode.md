@@ -23,8 +23,8 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
 
 ## 1. Preconditions
 
-- L2 signed off for the anode SMU, which must be an HRSMU (role `anode` is low-current);
-  `uv run b1500 bringup status` names L3.
+- The earlier stages' steps passed or deferred (`uv run b1500 bringup next` names this stage); L2 on the anode SMU,
+  which must be an HRSMU (role `anode` is low-current); `uv run b1500 bringup status` names L3.
 - A known silicon diode with its data sheet; an EasyEXPERT I/V export of the same diode on the same wiring from the
   same day (-5 V to 0.8 V, 291 points, 10 mA compliance, about 1 PLC); without EasyEXPERT, the data-sheet values.
 

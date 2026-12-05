@@ -11,7 +11,7 @@ checks:
   - {id: hooks_listed, quantity: hooks_listed, reference: 'Claude Code /hooks on the lab PC', text: 'the guard hook listed (or: Claude Code not used here)'}
   - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules', text: 'bringup status, next, done and check ran without a permission prompt'}
   - {id: hardware_tests, quantity: hardware_tests, reference: '$env:B1500_HW = "1"; uv run pytest -m hardware', text: pass}
-  - {id: transfer, quantity: transfer, reference: 'the shared folder', text: 'records and fixtures transferred (branch or OneDrive copy)'}
+  - {id: transfer, quantity: transfer, reference: 'the shared folder', text: 'records and fixtures copied to the shared folder (this PC never commits); the maintainer committed them'}
 version: 3
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
@@ -25,7 +25,8 @@ are skipped and said so.
 
 ## 1. Preconditions
 
-- `uv run b1500 bringup status`: every stage with a stage file is `signed` or `review` (drafts awaiting the
+- The earlier stages' steps passed or deferred (`uv run b1500 bringup next` names this stage);
+  `uv run b1500 bringup status`: every stage with a stage file is `signed` or `review` (drafts awaiting the
   human); none `open` or `in_progress`.
 - `station_status` clean; backend visa; the harness wired as in `docs/deployment-windows.md`.
 
@@ -50,9 +51,10 @@ are skipped and said so.
    fixtures you accept from `work/bringup/fixtures/` to `tests/fixtures/hw/`.
 5. `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` (read-only probe and record checks on this PC; without
    `B1500_HW=1` every test skips and the summary says `HARDWARE SUITE NOT RUN`, which is not a pass).
-6. Transfer: copy the new files of `validation/hw/` and `tests/fixtures/hw/` (with `work/bringup/`) to the
-   shared folder; the maintainer commits them on `main`. Delete your copies once committed. Back up as at the
-   session end (E4).
+6. Transfer as at E5: copy the new files of `validation/hw/` and `tests/fixtures/hw/`, `work/bringup/`,
+   `work/cases/`, the session's `data/runs/.../H.../` folders and the day's audit to the shared folder; the
+   maintainer commits records and fixtures on `main` (runs and audit stay outside git). Delete your copies of the
+   records and fixtures once committed. Back up as at the session end (E4).
 
 ## 3. Agent steps
 

@@ -34,8 +34,9 @@ hardware plan needs consent (`first_hw_run`).
 
 ## 1. Preconditions
 
-- L4 signed off; `uv run b1500 bringup status` names L5; `station_status` clean; the L4 `mosfet.idvg` and
-  `mosfet.idvd` runs of the same die (their `H...` run ids are the DC references) and the L2 100 kOhm standard.
+- The earlier stages' steps passed or deferred (`uv run b1500 bringup next` names this stage, L5);
+  `station_status` clean; the L4 `mosfet.idvg` and `mosfet.idvd` runs of the same die (their `H...` run ids are
+  the DC references) and the L2 100 kOhm standard.
 - For `mosfet.id_t_sampling`: the lab's reference transient (EasyEXPERT or the lwp `IVt_sampling` script) of the
   same device and gate step, if the owner has one; else the check is recorded only.
 

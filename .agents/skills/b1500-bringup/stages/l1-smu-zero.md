@@ -30,7 +30,8 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 
 ## 1. Preconditions
 
-- L0 signed off; `uv run b1500 bringup status` names L1; `station_status` clean (no fault, no lock holder, no run).
+- L0's steps passed (`uv run b1500 bringup status` names L1; L0 is never deferred); `station_status` clean (no
+  fault, no lock holder, no run). The RSUs on the WGFMU since S0 (outputs open): every shutdown runs the WGFMU step.
 - `config/local/` adopted; `uv run b1500 config check` valid with backend visa.
 
 ## 2. Physical steps (human)
@@ -38,9 +39,10 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 1. DUT disconnected (probes lifted or socket empty) with the production cabling; shield box closed; interlock open.
 2. Adopt the agent's proposals from `work/bringup/` (agent step 2): the pin map `open-smus` (terminal `smuN` = the SMU
    in slot N, every SMU of the station, `certainty: unverified`) and the DUT profile `open-circuit` (terminals
-   `smu1`..`smu10` at 0.1 V, 1 mA): `uv run b1500 config adopt FILE --as pinmap` and `--as dut`.
-3. Shutdown drill (agent step 6), in your own PowerShell window: `uv run b1500 run --confirm PLAN_ID` (human
-   only) with the zero-check plan the agent validated; press Ctrl+C about 10 s after it starts measuring. Repeat
+   `smu1`..`smu10` at 0.1 V, 1 mA) after your review: `uv run b1500 config adopt FILE --as pinmap` and `--as dut`
+   (or the agent runs them on your word with `--by NAME`).
+3. Shutdown drill (agent step 6), in your own PowerShell window: `uv run b1500 run --confirm PLAN_ID` with the
+   zero-check plan the agent validated; you press Ctrl+C about 10 s after it starts measuring. Repeat
    once and, instead of Ctrl+C, run `uv run b1500 shutdown --reason "L1 drill"` in a second window.
 4. Coexistence: while the coding agent is open and idle, run `uv run b1500 status` and `uv run b1500 lock status`
    in a second window.
@@ -63,7 +65,8 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
    default params (about 50 s); summary, stop, consent, `run_confirmed_plan`; `get_run` with `summary`, `quality`,
    `audit`; report the default `zero_floor` results (floor per SMU and range, offsets; derived; integration and
    samples; status counts) from your own `analyze_run(run_id, "zero_floor")`. With a two-slot module in `UNT?`,
-   record what `LOP?` read for its higher slot (`--observe lop_two_slot=<slot: code>`, else `none`).
+   record what `LOP?` read for its higher slot (`--observe lop_two_slot=<slot: code>`, else `none`), and from the
+   cleanup verify the `*LRN? 0` answer and form after this real cleanup (`--observe lrn0_after_cleanup=<both>`).
 5. Once more with `params {integration: long, samples: 50}` (about 5.5 min, asynchronous: poll `get_run`): a
    white-noise floor falls as 1/sqrt(integration time) (16 PLC against 1 PLC: about 1/4), line and 1/f noise do not
    average; report the observed ratio per SMU and range (no prior value for this station).
@@ -100,14 +103,15 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
   slots appear in the record as extra `smuN_floor` measurements.
 - `LOP?`: after `CL` every slot reads `00`, idle SPGU/WGFMU/CMU slots too (record their codes).
   Positive control: right after `CN` the transaction reads `LOP?` and needs a non-`00` code on every connected slot
-  (evidence: run manifest `cleanup.positive_control`, audit checkpoint `lop_positive_control`). Fallback when an
-  idle slot reads non-`00` or the control fails: verification through `*LRN? 0` (a code change); stop here.
+  (evidence: run manifest `cleanup.positive_control`, audit checkpoint `lop_positive_control`). An idle slot
+  non-`00` or a failed control: stop here; the verify's `*LRN? 0` read (PG p447 (4-129)) names the switches on.
 - `*LRN? 31` raw text of the pre-execute snapshot recorded (async auto-calibration restore).
 - TODO(verify)[L1.A3, L1.A4, L1.A5, L1.A6, L1.A8]: the per-call bus cost (`bus_overhead`); `LOP?` as the verification
   and the idle SPGU/WGFMU/CMU codes (`idle_lop`); the real FMT 1 SMU blocks (`bringup capture`); the floor and offset
   per SMU range at this integration (they replace the simulator's noise assumptions); `*TST?` and `*CAL?` durations
   against the kind's 120 s / 60 s estimates (`self_test_s`, `self_cal_s`); a two-slot module's `LOP?` code
-  (`lop_two_slot`); which buffer answers after an `AB` (`cleanup_attempt1_clean`).
+  (`lop_two_slot`); the `*LRN? 0` form after a real cleanup (`lrn0_after_cleanup`); which buffer answers after an
+  `AB` (`cleanup_attempt1_clean`).
 
 ## 5. Abort criteria
 
@@ -118,8 +122,8 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
   any level is applied).
 - After the drill an output still on or the lock still held.
 - Self-test or self-calibration result not 0.
-- On any of them: `safe_shutdown(reason)`, report, follow skill `b1500-debug`, wait for the human; never clear a
-  fault yourself (the latch is cleared only by the human with `uv run b1500 fault clear --by NAME`).
+- On any of them: `safe_shutdown(reason)`, report, follow skill `b1500-debug`, wait for the human. A latch clears
+  only after a verified shutdown: `uv run b1500 fault clear --by NAME --reason TEXT` (runbook `cleanup-failed-fault`).
 
 ## 6. Record
 

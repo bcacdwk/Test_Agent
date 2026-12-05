@@ -69,8 +69,10 @@ def test_stage_frontmatter_rules() -> None:
 
 
 def test_stage_table() -> None:
-    assert STAGE_ORDER == tuple(STAGES) and STAGE_ORDER[0] == "S0" and STAGE_ORDER[-1] == "L10"
+    """The pulse modules come before the CMU: L7 and L8 run before L6, the ids keep their numbers."""
+    assert STAGE_ORDER == tuple(STAGES) == ("S0", "L0", "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "L9", "L10")
     assert stage_file_name("L4") == "l4-mosfet.md" and stage_index("L10") == 11
+    assert stage_index("L7") < stage_index("L8") < stage_index("L6") < stage_index("L9")
 
 
 def _record(**changes: Any) -> dict[str, Any]:

@@ -1,5 +1,6 @@
 """Debug skill ``b1500-debug``: the runbook structure, the symptom x family router reaching every runbook a card's
-section 9 names, the long-run cards' interrupted-run row, the human-only fault clear and case recording."""
+section 9 names, the long-run cards' interrupted-run row, the guarded fault clear and case recording (drafts in
+``work/cases/``, the maintainer moves reviewed ones into the skill)."""
 
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ RUNBOOK_KEYS = ("id", "title", "maturity", "sources")
 SKILL_PARTS = ("First moves", "Triage order (general practice)", "Symptom router (family x symptom)",
                "Safe software checks", "Physical checks: ask the human", "Forbidden \"fixes\"", "Recording a case",
                "Iteration policy")
-CLEAR_COMMAND = "uv run b1500 " + "fault clear"  # built indirectly: the harness guard blocks the literal in shells
+CLEAR_COMMAND = "uv run b1500 fault clear --by NAME --reason TEXT"
 
 
 def _doc(rel: str) -> MarkdownDoc:
@@ -83,13 +84,16 @@ def test_skill_names_the_safe_checks_forbidden_fixes_and_case_recording() -> Non
                                            "integration", "validate_plan"))
     forbidden = _section(doc, "6. Forbidden \"fixes\"")
     assert all(item in forbidden for item in ("compliance", "config/local/**", "suggesting bypass modes", "PyVISA",
-                                              "fault clear"))
+                                              "Clearing a fault before the runbook's checks"))
     recording = _section(doc, "7. Recording a case")
     assert "annotate_run" in recording and "status: draft" in recording and "cases/_TEMPLATE.md" in recording
-    assert ".agents/skills/b1500-debug/cases/" in recording  # never the generated .claude/skills copy
+    assert "Draft `work/cases/<YYYY-MM-DD>-<slug>.md`" in recording  # git-ignored, travels with the transfer
+    assert all(item in recording for item in ('"suspected code defect"', "the step id", "the run ids",
+                                              "raw exchange lines", "`software_version`"))
     review = recording[recording.index("3. Review is the human's"):]
     order = [review.index(item) for item in ("answer the open questions", "set `status: reviewed` with their name",
-                                             "uv run b1500 dev lint-skills", "then commit")]
+                                             "the human transfers", ".agents/skills/b1500-debug/cases/",
+                                             "uv run b1500 dev lint-skills", "and commits")]
     assert order == sorted(order) and "never set `status: reviewed`" in review
 
 
@@ -121,11 +125,15 @@ def test_long_run_cards_name_the_interrupted_run_runbook(card: str) -> None:
     assert "async-run-interrupted" in _card_runbooks(CARDS_DIR / f"{card}.md")
 
 
-def test_only_the_human_clears_the_fault_latch() -> None:
+def test_the_fault_latch_clears_after_the_checks_under_its_guard() -> None:
+    """The clear names who and why (audited with the actor), runs only after the runbook's checks and the human's
+    answers, and verifies a safe shutdown first; the latch and in-flight files are never deleted."""
     doc = _doc("runbooks/cleanup-failed-fault.md")
-    assert any(fence.body.strip() == CLEAR_COMMAND for fence in doc.fences)  # shown to the human
-    assert "own terminal" in "\n".join(doc.lines)
-    assert "Run that command yourself" in _section(doc, "Do not")
+    assert any(fence.body.strip() == CLEAR_COMMAND for fence in doc.fences)
+    text = " ".join(" ".join(doc.lines).split())
+    assert "safe shutdown first" in text and "the actor" in text and "Report the clear" in text
+    do_not = _section(doc, "Do not")
+    assert "Clear the latch before the checks above" in do_not and "Delete or edit the latch file" in do_not
 
 
 def test_interlock_runbook_has_no_high_voltage_path() -> None:

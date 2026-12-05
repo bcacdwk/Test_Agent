@@ -1,5 +1,5 @@
-"""Rule-table row types (``F``, ``Case``) and the rows of the pulse, waveform, switch, MFCMU, run-mode, GNDU, ASU and
-RSU rules (``CASES``); ``test_rules_builtin.py`` holds the other rows and runs both."""
+"""Rule-table row types (``F``, ``Case``) and the rows of the pulse, waveform, switch, MFCMU, run-mode, retention-read,
+GNDU, ASU and RSU rules (``CASES``); ``test_rules_builtin.py`` holds the other rows and runs both."""
 
 from __future__ import annotations
 
@@ -134,6 +134,19 @@ RSU_V = f"{WG}.smu_mode_max_v (WG p20 (1-8))"
 RSU_A = f"{WG}.smu_mode_max_a (WG p16 (1-4))"
 RSU201_SMU = Route(switch="RSU201", output="OUT", state="smu")
 RSU202_SMU = Route(switch="RSU202", output="OUT", state="smu")
+READ_REC = recipe(kind="pulse_read")
+"""A ``pulse_read`` recipe for R-READ-01, which reads only the plan's kind and program."""
+READ_EST = "plan:program.read_estimate_s"
+
+
+def retention(times: list[float], estimate: float | None = 2.08, schedule: str = "retention") -> Any:
+    """A ``pulse_read`` context whose program plans ``times`` with one read's estimated span ``estimate``."""
+    program: dict[str, Any] = {"schedule": schedule, "read_times": times}
+    if estimate is not None:
+        program["read_estimate_s"] = estimate
+    return partial(context, rec=READ_REC, program=program)
+
+
 TWO_FREQ = recipe(plans.CV_REC, params={**plans.CV_REC["params"], "freq2": {"unit": "Hz", "default": 1e3}})
 
 
@@ -497,6 +510,12 @@ CASES: list[Case] = [
          partial(context, duration_s=400.0, mode="async", max_segment_s=60.0),
          (F("info", 400.0, 300.0, POL + "run_limits.max_sync_run_s"),
           F("block", 60.0, 30.0, POL + "run_limits.segment_max_s"))),
+    # R-READ-01: retention reads planned closer than one read's estimated span (first gap: the first read's time)
+    Case("read-ok-gaps-hold-one-read", "R-READ-01", retention([3.0, 6.46, 13.92, 30.0])),
+    Case("read-ok-without-an-estimate", "R-READ-01", retention([1.0, 1.12, 1.26], estimate=None)),
+    Case("read-ok-other-schedule", "R-READ-01", retention([1.0, 1.12, 1.26], schedule="cycles")),
+    Case("read-gaps-below-one-read", "R-READ-01", retention([1.0, 2.15, 4.64, 10.0]), (F("warn", 2, 0, READ_EST),)),
+    Case("read-first-gap-only", "R-READ-01", retention([1.0, 10.0, 100.0]), (F("warn", 1, 0, READ_EST),)),
     # R-CAL-02
     Case("cal2-sync-nothing", "R-CAL-02", partial(context, live=live_state()), phase="pre_execute"),
     Case("cal2-async-recorded", "R-CAL-02",

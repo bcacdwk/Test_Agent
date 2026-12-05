@@ -214,8 +214,10 @@ class ResolvedPlan(StrictModel):
     read_est_s: float | None = None
     """The planner's estimate of one read's span (s; derived from the read's points, integration and allowances, not
     measured) for kinds that read between pulses or holds (``pulse_read``, ``stress_measure`` over SMUs); ``None``
-    for other plans. A retention or stress plan's ``first_read`` should exceed it; a retention run reports each read's
-    measured span (``read_duration_s`` in ``kind_result``)."""
+    for other plans. Retention (``pulse_read``): reads planned closer than this to the one before start late (R-READ-01
+    warns), so ``first_read`` should exceed it; the run reports each read's measured span (``read_duration_s`` in
+    ``kind_result``). Stress (``stress_measure``): a read pauses the stress clock, so this is the relaxation time each
+    read adds, not a bound on ``first_read``."""
     mode: Literal["sync", "async"] = "sync"
     """``async``: ``run_plan`` returns ``running`` at once; follow with ``get_run`` (R-RUN-02)."""
     routes: dict[str, list[str]] = Field(default_factory=dict)

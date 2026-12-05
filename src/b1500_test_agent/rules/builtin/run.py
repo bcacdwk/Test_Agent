@@ -1,10 +1,11 @@
-"""Built-in rules R-RUN-01, R-RUN-02, R-ALWAYS-01, R-ERRX-01, R-CAL-01 and R-CAL-02 (table order): run size and mode,
-always-confirm recipes, pre-existing errors and calibration; plus the post-run R-QUAL-* classification
-(``quality_findings``) and the status letters of MFCMU and WGFMU points."""
+"""Built-in rules R-RUN-01, R-RUN-02, R-READ-01, R-ALWAYS-01, R-ERRX-01, R-CAL-01 and R-CAL-02 (table order): run size
+and mode, retention read gaps, always-confirm recipes, pre-existing errors and calibration; plus the post-run R-QUAL-*
+classification (``quality_findings``) and the status letters of MFCMU and WGFMU points."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import math
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Final
 
 from b1500_test_agent.driver.parser import CmuStatus
@@ -87,6 +88,41 @@ def run_mode(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
             yield block(f"segments of {segment:g} s between checkpoints exceed {limits.segment_max_s:g} s",
                         source=env.policy("run_limits.segment_max_s"), observed=segment,
                         limit=limits.segment_max_s)
+
+
+# -- R-READ-01 -------------------------------------------------------------------------------------------------------
+
+
+def _read_gaps(read_times: Sequence[float]) -> list[float]:
+    """The planned gaps of a retention schedule: the first read's time after the write, then the differences of the
+    successive planned times (s)."""
+    return [t - before for before, t in zip([0.0, *read_times[:-1]], read_times, strict=True)]
+
+
+@rule("R-READ-01", {"plan"})
+def retention_read_gaps(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
+    """A ``pulse_read`` plan with schedule ``retention`` whose program estimates one read's span
+    (``program.read_estimate_s``: derived from the read's points, integration and allowances, not measured; the WGFMU
+    path has none) warns when planned gaps (``_read_gaps``: the first read after the write, then each read after the
+    one before it, ``program.read_times``) are shorter than that span: such a read cannot start on time (the run keeps
+    the planned times in the plan, measures ``t_s`` and reports ``read_lateness_max_s`` and ``late_reads``), and a
+    first read sooner than one read after the write lasts longer than its own time since the write. A warning only
+    (no level or limit is at stake): neither the tier nor the consent summary changes."""
+    program = ctx.plan.program
+    estimate, times = program.get("read_estimate_s"), program.get("read_times")
+    if ctx.plan.kind != "pulse_read" or program.get("schedule") != "retention" or not isinstance(times, list):
+        return
+    if not isinstance(estimate, int | float) or not math.isfinite(estimate) or estimate <= 0:
+        return
+    planned = [float(t) for t in times if isinstance(t, int | float)]
+    short = sum(1 for gap in _read_gaps(planned) if gap < estimate)
+    if short:
+        yield warn(f"{short} retention read(s) are planned less than one read's estimated span "
+                   f"(~{round(estimate, 3):g} s, derived, not measured) after the previous read or the write: they "
+                   "start late, or the first outlasts its time since the write; t_s is measured, late_reads counts "
+                   "the reads that start after the next one's planned time; a larger first_read, fewer "
+                   "reads_per_decade or vg_points keeps the schedule",
+                   source=env.plan("program.read_estimate_s"), observed=short, limit=0)
 
 
 # -- R-ALWAYS-01 -----------------------------------------------------------------------------------------------------

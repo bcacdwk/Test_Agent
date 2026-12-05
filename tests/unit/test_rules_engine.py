@@ -48,6 +48,7 @@ TABLE: dict[str, set[str]] = {
     "R-GNDU-01": {"plan"},
     "R-RUN-01": {"plan"},
     "R-RUN-02": {"plan"},
+    "R-READ-01": {"plan"},
     "R-ALWAYS-01": {"plan"},
     "R-ERRX-01": {"plan", "pre_execute"},
     "R-CAL-01": {"pre_execute"},

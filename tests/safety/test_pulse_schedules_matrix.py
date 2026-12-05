@@ -24,8 +24,10 @@ BODIES: dict[str, tuple[dict[str, Any], dict[str, Any], tuple[str, ...]]] = {
                  {"amplitudes": [3.6, 4.4], "widths": [1e-8, 1e-6], "precycles": 10}, (R, P, B, D, X)),
     "endurance": ({"recipe_id": "fefet.endurance", **BASE},
                   {"cycles": 100, "reads_per_decade": 1, "cycle_period": 1e-5}, (R, P, B, D, X)),
-    "retention": ({"recipe_id": "fefet.retention", **BASE}, {"retention_time": 2.0}, (R, P, H, D, X)),
+    "retention": ({"recipe_id": "fefet.retention", **BASE}, {"retention_time": 2.0, "first_read": 1.0},
+                  (R, P, H, D, X)),
 }
+"""Small plans; the retention one sets ``first_read`` below the recipe's default, which a 2 s run cannot hold."""
 _PLANS: dict[str, PlanRecord] = {}
 
 CELLS = [(f, p, b) for b, (_, _, positions) in BODIES.items() for p in positions for f in FAULTS]

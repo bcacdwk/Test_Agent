@@ -1,6 +1,7 @@
 """``validate_plan`` shows the planner's estimate of one read's span (``resolved.read_est_s``, the program's
-``read_estimate_s``) for the kinds that compute it, over MCP and in the CLI text, so a retention or stress plan can
-pick ``first_read`` above it before its first run; other plans show ``None`` and no line."""
+``read_estimate_s``) for the kinds that compute it, over MCP and in the CLI text, so a retention plan can pick
+``first_read`` above it before its first run (a stress plan's read pauses the stress clock: there the estimate is the
+relaxation time each read adds, not a bound on ``first_read``); other plans show ``None`` and no line."""
 
 from __future__ import annotations
 

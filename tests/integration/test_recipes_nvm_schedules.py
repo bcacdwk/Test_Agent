@@ -359,13 +359,15 @@ def test_retention_slopes_match_the_log_decay_truth(recipe_id: str, world: World
     assert found["memory_window_slope"].unit == "V/dec" and found["memory_window_at_target"].warnings
     data = manifest(world, str(result.run_id))
     facts = data["kind_result"]
-    assert (facts["schedule"], facts["reads_done"], facts["retention_s_planned"]) == ("retention", 27, 10000.0)
+    # the recipe's default first_read (3 s) at 3 reads per decade up to 10^4 s: 12 reads per state, plus the reference
+    assert (facts["schedule"], facts["reads_done"], facts["retention_s_planned"]) == ("retention", 25, 10000.0)
     planned = manifest_of(world, str(result.run_id))
     assert planned is not None
     holds = [s for s in stored_program(planned.plan)[0].steps() if s.action == "hold"]
-    assert sum(s.chunks for s in holds) == 816 and sum(s.seconds for s in holds) == pytest.approx(2e4)
-    # the holds shrink by the reads' durations (each read lands on schedule where it can, none after the next one)
-    assert facts["held_s"] < 2e4 - 26 * 1.0 and facts["hold_blocks"] <= 816
+    assert sum(s.chunks for s in holds) == 812 and sum(s.seconds for s in holds) == pytest.approx(2e4)
+    # the holds shrink by the reads' durations (each read lands on schedule where it can, none after the next one;
+    # a read lasts about 1.88 s here, so the 24 reads after the writes take more than 1.5 s each off the holds)
+    assert facts["held_s"] < 2e4 - 24 * 1.5 and facts["hold_blocks"] <= 812
     assert facts["late_reads"] == 0 and 0.0 < facts["read_lateness_max_s"] < 5.0
     assert data["plan"]["mode"] == "async" and any("retention" in line for line in data["assumptions"])
     table = load_run(str(result.run_id), data_root=world.data).table

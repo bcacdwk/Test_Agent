@@ -444,8 +444,8 @@ CASES: list[Case] = [
 
 
 ROWS = [*CASES, *MODULE_ROWS]
-NEVER_BLOCK = frozenset({"R-PIN-02", "R-LIM-03", "R-PULSE-03", "R-ALWAYS-01", "R-ERRX-01", "R-CAL-01", "R-CAL-02",
-                         "R-ROUTE-02"})
+NEVER_BLOCK = frozenset({"R-PIN-02", "R-LIM-03", "R-READ-01", "R-PULSE-03", "R-ALWAYS-01", "R-ERRX-01", "R-CAL-01",
+                         "R-CAL-02", "R-ROUTE-02"})
 """The rules that only confirm, warn or inform; every other rule has a block row."""
 
 

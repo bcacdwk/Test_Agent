@@ -47,10 +47,11 @@ NVM_CASES: list[dict[str, Any]] = [
      "request": {"params": {"cycles": 1000, "reads_per_decade": 1, "cycle_period": 1e-4}, **REQUEST},
      "reasons": REASONS, "srp": 3 + 8, "reads": 9, "mm10": 0},
     {"recipe_id": "fefet.retention", "scenario": "fefet_lab",
-     "request": {"params": {"retention_time": 100.0}, **REQUEST},
+     "request": {"params": {"retention_time": 100.0, "first_read": 1.0}, **REQUEST},
      "reasons": REASONS, "srp": 2, "reads": 15, "mm10": 14, "retention": True},
 ]
-"""Small versions of the card examples (fewer points, cycles and seconds; the visa path is the same)."""
+"""Small versions of the card examples (fewer points, cycles and seconds, retention from 1 s; the visa path is the
+same)."""
 
 
 @pytest.mark.parametrize("case", NVM_CASES, ids=[c["recipe_id"] for c in NVM_CASES])

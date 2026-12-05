@@ -217,7 +217,8 @@ def test_a_cycle_period_too_short_for_both_pulses_is_refused(tmp_path: Path) -> 
 
 
 def test_retention_plan_holds_between_reads(tmp_path: Path) -> None:
-    plan = pr_plan(tmp_path, RETENTION, retention_time=100.0)
+    """The hold arithmetic of a known schedule (``first_read`` 1 s set, not the recipe's default)."""
+    plan = pr_plan(tmp_path, RETENTION, retention_time=100.0, first_read=1.0)
     program, programs = stored_program(plan)
     assert program.schedule == "retention" and program.monitor is not None and len(programs) == 2
     assert [m.role for m in program.monitor.measure] == ["gate_read", "drain"]

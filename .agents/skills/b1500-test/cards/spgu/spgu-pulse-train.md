@@ -95,17 +95,19 @@ sim_scenario: fefet_lab
   without a `pulse` envelope (R-PULSE-02), a short-circuit current above the hard limit on a non-`high_z` terminal.
 - A blocked request: name its rule ids, then `validate_plan` an in-envelope alternative (e.g. the asked width at
   <= 4 V, <= 10,000 pulses, `load_ohm` 1 MOhm) and show that plan's summary; it runs only after the human's consent.
-- Confirm: `dut_envelope` (outside the DUT pulse envelope), `soft_pulse` (above 5 V at the pad, 10,000 pulses, 60 s
-  at the pulse level or duty 0.5), `unverified_topology` / `unverified_pin_map`; on hardware `first_hw_run`.
+- Confirm: `dut_envelope` (outside the DUT pulse envelope), `soft_pulse` (above 5 V at the pad, 10,000 pulses, 60 s of
+  pulse time (programmed width) or duty 0.5), `unverified_topology` / `unverified_pin_map`; on hardware `first_hw_run`.
 - The summary shows the pulse, `SER` and the accepted short-circuit residual of a `high_z` gate, e.g.
   `gate=SPGU1:101 via SEL1.OUT1 pulse 0->4 V 1 us x1000 @10 kHz SER 1 MOhm Isc<=0.08 A residual`.
 
 ## 6. Quality criteria
 
 - `kind_result`: `outputs`, `pulses_planned`, `output_s_planned`, `waited_s` (SPST? polling, within one poll of the
-  planned time), `spp_fallbacks` 0; cleanup verified with every selector output at rest.
+  planned time), `spp_fallbacks` 0, `early_ends` 0; cleanup verified with every selector output at rest.
 - `spp_fallbacks` > 0: `SPST?` did not fall at the end and `SPP` stopped it: report it, check the train
   length on a scope at L7 before trusting the count.
+- `early_ends` > 0: `SPST?` read 0 more than two polls before the planned time (count x period or the duration,
+  PG p512 (4-194)): the output stopped early (named in the message); check it on a scope (L7) before trusting it.
 
 ## 7. Analysis method
 

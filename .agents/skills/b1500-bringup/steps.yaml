@@ -178,7 +178,7 @@ stages:
     - {id: L7.A3, who: agent, verify: proposal, rehearsal: human_done, config: [station, pinmap, dut]}
     - {id: L7.P2, who: human, verify: config, rehearsal: human_done, config: [station], feeds: [wiring_recorded]}
     - {id: L7.P3, who: human, verify: config, rehearsal: human_done, config: [pinmap, dut], reconfirm: true}
-    - {id: L7.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [spgu.pulse_train, spgu.alwg_sequence], keys: [pulse_level_1meg, pulse_level_ser50, first_pulse, pulse_edges], feeds: [pulse_level_1meg, pulse_level_ser50, pulse_edges, relay_settle, train_spst, train_waited, train_cleanup, alwg_spst, alwg_cleanup], on_fail: [spgu-load-mismatch, spgu-pulse-no-effect]}
+    - {id: L7.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [spgu.pulse_train, spgu.alwg_sequence], keys: [pulse_level_1meg, pulse_level_ser50, first_pulse, pulse_edges, fast_pulses, three_level, block_write], feeds: [pulse_level_1meg, pulse_level_ser50, pulse_edges, relay_settle, train_spst, train_waited, train_early_end, train_cleanup, alwg_spst, alwg_cleanup], on_fail: [spgu-load-mismatch, spgu-pulse-no-effect]}
     - {id: L7.P4, who: human, verify: config, rehearsal: human_done, config: [station], feeds: [wiring_recorded]}
     - {id: L7.A5, who: agent, verify: station, rehearsal: run_sim}
     - {id: L7.P5, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
@@ -192,7 +192,7 @@ stages:
     - {id: L7.P7, who: human, verify: confirm, rehearsal: skip}
     - {id: L7.A11, who: agent, verify: observation, rehearsal: skip, keys: [erssp_negative, negative_run], feeds: [erssp_negative], on_fail: [spgu-selector-state]}
     - {id: L7.P8, who: human, verify: confirm, rehearsal: skip}
-    - {id: L7.A12, who: agent, verify: probe, rehearsal: run_sim, keys: [corrections_power_off], on_fail: [cleanup-failed-fault]}
+    - {id: L7.A12, who: agent, verify: probe, rehearsal: run_sim, on_fail: [cleanup-failed-fault]}
     - {id: L7.A13, who: agent, verify: capture, rehearsal: refusal, recipes: [system.selector_check, spgu.pulse_train]}
     - {id: L7.A14, who: agent, verify: observation, rehearsal: run_sim, keys: [human_observations]}
     - {id: L7.R, who: human, verify: review, rehearsal: skip}
@@ -202,11 +202,12 @@ stages:
     - {id: L8.P2, who: human, verify: confirm, rehearsal: human_done, reconfirm: true}
     - {id: L8.A2, who: agent, verify: run, rehearsal: run_sim, recipes: [system.wgfmu_self_test, system.wgfmu_self_cal], feeds: [wgfmu_self_test_result, wgfmu_self_test_cleanup, wgfmu_self_cal_result, wgfmu_self_cal_cleanup], on_fail: [wgfmu-library-error]}
     - {id: L8.P3, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
-    - {id: L8.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, feeds: [r_wgfmu, dc_spot_cleanup], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow]}
+    - {id: L8.A3, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, params: {samples: 10}, feeds: [r_wgfmu, dc_spot_cleanup], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow]}
+    - {id: L8.A13, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.custom_waveform_2t], pin_map: resistor-wgfmu, feeds: [r_2t, custom_2t_cleanup], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow]}
     - {id: L8.A12, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.dc_spot], pin_map: resistor-wgfmu, keys: [wgfmu_overrange], on_fail: [wgfmu-range-overflow]}
     - {id: L8.P4, who: human, verify: confirm, rehearsal: human_done, feeds: [rsu_vmonitor], reconfirm: true}
     - {id: L8.A4, who: agent, verify: run, rehearsal: run_sim, recipes: [mosfet.idvg, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train], keys: [pg_level], feeds: [pulsed_vs_dc, pulsed_cleanup, fast_iv_gm, fast_iv_cleanup, train_plateau, train_cleanup, pg_level], on_fail: [wgfmu-rsu-route, wgfmu-range-overflow]}
-    - {id: L8.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.custom_waveform], feeds: [lwp_values, custom_cleanup], on_fail: [wgfmu-memory-budget]}
+    - {id: L8.A5, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.custom_waveform], keys: [t_convention], feeds: [lwp_values, custom_cleanup], on_fail: [wgfmu-memory-budget]}
     - {id: L8.A6, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.rtn, wgfmu.lfn], feeds: [rtn_tau_c, rtn_cleanup, lfn_gamma, lfn_cleanup], on_fail: [noisy-data, async-run-interrupted]}
     - {id: L8.P5, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
     - {id: L8.A7, who: agent, verify: run, rehearsal: run_sim, recipes: [wgfmu.pulsed_iv], feeds: [smu_bias_held], on_fail: [wgfmu-rsu-route]}
@@ -214,7 +215,7 @@ stages:
     - {id: L8.A8, who: agent, verify: run, rehearsal: run_sim, recipes: [fecap.pund], feeds: [pund_pr, pund_vc, pund_cleanup, pund_rate], on_fail: [wgfmu-range-overflow]}
     - {id: L8.P7, who: human, verify: config, rehearsal: human_done, config: [pinmap], reconfirm: true}
     - {id: L8.A9, who: agent, verify: run, rehearsal: run_sim, recipes: [fefet.fast_program_read], feeds: [fast_mw, fast_pr_cleanup], on_fail: [wgfmu-rsu-route]}
-    - {id: L8.A10, who: agent, verify: observation, rehearsal: run_sim, keys: [lock_cycle, no_fw_errors, local_config, done_status, stdio_clean], feeds: [lock_cycle, no_fw_errors], on_fail: [wgfmu-library-error]}
+    - {id: L8.A10, who: agent, verify: observation, rehearsal: run_sim, keys: [lock_cycle, no_fw_errors, local_config, done_status, stdio_clean, idle_abort, geterror_order], feeds: [lock_cycle, no_fw_errors], on_fail: [wgfmu-library-error]}
     - {id: L8.A11, who: agent, verify: capture, rehearsal: refusal, recipes: [wgfmu.dc_spot, wgfmu.rtn, system.wgfmu_self_test, system.wgfmu_self_cal, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train, wgfmu.custom_waveform, wgfmu.lfn, fecap.pund, fefet.fast_program_read], optional: [system.wgfmu_self_test, system.wgfmu_self_cal, wgfmu.pulsed_iv, wgfmu.fast_iv, wgfmu.pulse_train, wgfmu.custom_waveform, wgfmu.lfn, fecap.pund, fefet.fast_program_read]}
     - {id: L8.R, who: human, verify: review, rehearsal: skip}
   L6:

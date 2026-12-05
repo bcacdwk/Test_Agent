@@ -127,12 +127,12 @@ Implemented (`memory_window_pulse`; kind `pulse_read`: `fefet.pulse_write_read`,
 
 Implemented (`switching_kinetics_fit`; `fefet.switching_kinetics`, kind `pulse_read` schedule `grid`).
 
-- Grid from the run's plan program (per point `cycle`, amplitude `level`, `width`, `row`; `grid_mode`). `width` and
-  the fit's `w` are the SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57),
-  Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the
-  10-90 % time (error 2111, PG p591 (5-19)), reported as `flat_top_s` (0 at width = lead/0.8: a triangle). A point's
-  value is the Vth (as above) of the read after its grid pulse; the reads after the resets give `vth_reset` (mean,
-  spread: a large spread means incomplete resets).
+- Grid from the run's plan program (per point `cycle`, amplitude `level`, `width`, `row`; `grid_mode`). `width` and the
+  fit's `w` are the SPT width: start of the leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31); with
+  equal edges it equals the FWHM; time at the full level = width − lead/0.8, where lead is the 10-90 % time (error 2111,
+  PG p591 (5-19)), reported next to the fit as `flat_top_s@<width>s` (from the plan's `grid_flat_top_s`; 0 at width =
+  lead/0.8: a triangle). A point's value is the Vth (as above) of the read after its grid pulse; the reads after the
+  resets give `vth_reset` (mean, spread: a large spread means incomplete resets).
 - `reset` grids: NLS least squares over every usable point, `Vth = V0 + A(V) (1 - exp(-(w / tau(V))^beta))`,
   `tau(V) = tau0 exp((Va / |V|)^alpha)`; `V0` and one `A(V)` per amplitude are linear (projected out), `tau0`, `Va`,
   `beta` (and `alpha` with option `alpha: null`, else fixed at 2: an assumption, not a measured value; literature
@@ -161,12 +161,19 @@ Implemented (`endurance_summary`; `fefet.endurance`, schedule `cycles` with chec
 
 Implemented (`retention_fit`; `fefet.retention`, schedule `retention`).
 
-- Per state the reads at `t_s` > 0 (time after the write; option `t_min`): Vth = a + b log10(t / 1 s) by least
-  squares: `retention_slope_program`, `retention_slope_erase` (V/dec; `fit`: `vth_1s`, `r2`, `vth_target`).
-- MW(t) of the read pairs with the same index (same `t_s`), fitted the same way: `memory_window_slope` (V/dec),
-  `memory_window_at_target` (V at `target_time_s`, default 10 years; warning when more than two decades beyond the
-  last read), `retention_time` (s: the fit reaches `mw_min` V or `fail_fraction` x the first MW, default 0.5; a
-  window that does not decay: lower bound at the target). Extrapolations are derived values: say so in the report.
+- Time axis `t_s`: the measured time from the end of the write. `t0` (the write's end) is the host's monotonic clock
+  after `SRP` returns plus the planned output time (SMU pulses: when the pulse returns); a read's `t_s` is its `XE`
+  minus `t0`; the latency between the host's `XE` and the instrument's trigger is unverified. The planned times stay
+  in the plan (`read_times`); holds only shrink to keep the schedule. `kind_result`: `read_t_s`, `read_lateness_max_s`,
+  `late_reads` (reads that started after the next read's planned time: warned, the early decades are sampled sparser
+  than planned). The WGFMU path keeps its planned times.
+- Per state the reads at `t_s` > 0 (option `t_min`): Vth = a + b log10(t / 1 s) by least squares:
+  `retention_slope_program`, `retention_slope_erase` (V/dec; `fit`: `vth_1s`, `r2`, `vth_target`).
+- MW(t) of the read pairs with the same index, timed at the geometric mean of their two `t_s`, fitted the same way:
+  `memory_window_slope` (V/dec), `memory_window_at_target` (V at `target_time_s`, default 10 years; warning when more
+  than two decades beyond the last read), `retention_time` (s: the fit reaches `mw_min` V or `fail_fraction` x the first
+  MW, default 0.5; a window that does not decay: lower bound at the target). Extrapolations are derived values: say so
+  in the report.
 
 ## PUND
 

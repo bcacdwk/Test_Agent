@@ -1,0 +1,68 @@
+"""Recipe ``wgfmu.custom_waveform_2t`` (bring-up L8 on the 100 kOhm standard): its committed defaults (the
+``lwp_sample_drain.csv`` waveform, the one-column events file) compile to one Fast IV channel on terminal ``a`` with
+``b`` on the GNDU; the confirmed simulator run completes with a verified cleanup, the sampled current follows the
+forced voltage over the scenario's resistor, and the ``resistance`` method on the archived run reads that resistor."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from b1500_test_agent.analysis import load_run, resistance
+from b1500_test_agent.catalog.registry import RecipeRegistry
+from tests.support.world import REPO_ROOT, World
+
+pytestmark = pytest.mark.wgfmu
+
+RECIPE = "wgfmu.custom_waveform_2t"
+REQUEST = {"recipe_id": RECIPE, "pin_map": "resistor-wgfmu", "dut_profile": "resistor-generic"}
+POINTS = 55200
+"""One event over the 5.52 ms of ``lwp_sample_drain.csv``: 55,200 points every 100 ns, each averaged over 100 ns."""
+R_TRUE = 1.0e5  # scenario resistor_100k: the resistor on WGFMU 201 (RSU201.OUT), b on the GNDU
+
+
+def test_the_committed_defaults_compile_to_one_fast_iv_channel(world: World) -> None:
+    """The registry loads the recipe with its file defaults; the plan binds ``a`` to WGFMU 201 through RSU201.OUT
+    (Fast IV, current on the events file's 10 uA), ``b`` to the GNDU, and needs confirmation only for the example
+    station's unverified RSUs."""
+    registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
+    assert [p for p in registry.problems() if RECIPE in p] == []
+    world.use_scenario("resistor_100k")
+    service = world.service()
+    validation = service.validate_plan(**REQUEST, params={})
+    assert validation.ok and validation.tier == "needs_confirmation", validation.message
+    assert set(validation.confirm_reasons) == {"unverified_topology"}
+    assert validation.resolved is not None and validation.resolved.points == POINTS
+    assert validation.resolved.channels == {"a": "WGFMU1(WGFMU)", "b": "GNDU"}
+    assert validation.summary.startswith(f"{RECIPE}@1 | a=WGFMU1:201 via RSU201.OUT table 0..0.1 V")
+    plan = world.stored_plan(validation.plan_id)
+    assert {name: f.path for name, f in plan.files.items()} == {
+        "wave": "recipes/waveforms/lwp_sample_drain.csv", "events": "recipes/waveforms/two_terminal_events.csv"}
+    channels = plan.program["sources"]["waveform"]["channels"]
+    assert list(channels) == ["201"] and channels["201"]["mode"] == "fastiv"
+    assert channels["201"]["current_range"] == "10ua"
+    service.close()
+
+
+@pytest.mark.sim_truth("wgfmu.custom_waveform_2t")
+def test_the_run_reads_the_resistor_with_a_verified_cleanup(world: World) -> None:
+    """Model truth: I = V/R on every sampled point (``resistor_100k``), and ``resistance`` of the run (a_V against
+    a_I over the ramp and the plateau) gives the scenario's 100 kOhm, as L8 compares it with ``r_wgfmu``."""
+    world.use_scenario("resistor_100k")
+    service = world.service()
+    validation = service.validate_plan(**REQUEST, params={})
+    result = service.run_confirmed_plan(validation.plan_id, summary=validation.summary)
+    assert result.ok and result.outcome == "completed", result.message
+    assert result.cleanup_verified == "sim_state" and result.quality_verdict == "ok"
+    assert result.status_counts == {"N": POINTS} and result.analyses == []
+    table = load_run(result.run_id or "", data_root=world.data).table
+    assert list(table.columns) == ["step", "t_s", "event", "a_range", "a_V", "a_I", "a_I_status", "trust"]
+    assert len(table) == POINTS and set(table["a_range"]) == {"10ua"}
+    voltage, current = table["a_V"].to_numpy(), table["a_I"].to_numpy()
+    assert float(voltage.min()) < 1e-3 and float(voltage.max()) == pytest.approx(0.1)  # averaged over 100 ns
+    assert current == pytest.approx(voltage / R_TRUE, rel=0.01, abs=1e-8)
+    found = {r.quantity: r for r in resistance(load_run(result.run_id or "", data_root=world.data))}
+    assert found["resistance"].value == pytest.approx(R_TRUE, rel=0.03)
+    assert found["resistance"].classification == "in_range"
+    assert np.isfinite(found["offset_current"].value)
+    service.close()

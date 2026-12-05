@@ -1,0 +1,37 @@
+# WGFMU custom waveform on two terminals from CSV files (kind wgfmu_waveform, builder table): terminal a (one WGFMU
+# channel through its RSU, Fast IV) forces the file waveform and samples its own current (VFIM, WG p16 (1-4));
+# terminal b is the return on the GNDU. Roles bind to pin-map terminals of the same name: the repository's generic
+# two-terminal names a/b (resistor and capacitor profiles; pin map resistor-wgfmu: a on RSU201.OUT, b on GNDU). The
+# lab's CSV layout of wgfmu.custom_waveform (lwp/1530 LFN_noise_meas.cpp) with one channel: the waveform file rows
+# time,level (absolute time from 0, one vector per row) and one events file (rows t,points,interval,average,range1: a
+# measure event E<row> on terminal a, averaged when average > 0, else raw; range codes 1..5 = 1 uA..10 mA, at time 0
+# the initial range; a second range column is refused). Files come from the committed library recipes/waveforms/ or
+# from work/waveforms/ (ad hoc: every plan needs confirmation, adhoc_recipe); their sha256 is part of the plan, every
+# vector passes the OutputGuard, R-WG-02 checks the limits. Bring-up stage L8: on the 100 kOhm standard, R from the
+# run next to wgfmu.dc_spot's r_wgfmu. The default waveform is 0 -> 0.1 V in 10 us, held, back to 0 V (5.52 ms).
+id: wgfmu.custom_waveform_2t
+version: 1
+title: WGFMU custom waveform on two terminals from CSV files (current sampled on the forcing terminal a, b returns)
+family: wgfmu
+kind: wgfmu_waveform
+status: sim_validated
+card: .agents/skills/b1500-test/cards/wgfmu/wgfmu-custom-waveform-2t.md
+device_types: [resistor, capacitor]
+roles:
+  a:
+    function: wgfmu
+    measure: [I]
+    module_types: [WGFMU]
+    settings: {wave: $wave, range: $irange}
+  b: {function: ground, allow_gndu: true}
+params:
+  builder: {type: enum, choices: [table], default: table, doc: Fixed waveform builder.}
+  wave: {type: file, default: recipes/waveforms/lwp_sample_drain.csv, doc: "Waveform CSV of terminal a (time,level rows)."}
+  events: {type: file, default: recipes/waveforms/two_terminal_events.csv, doc: "Measurement rows t,points,interval,average,range1."}
+  irange: {type: enum, choices: [1ua, 10ua, 100ua, 1ma, 10ma], default: 10ua, doc: "Initial current range of terminal a unless the events file sets one at time 0."}
+quality: {limited: [C, T], untrusted: [V, X, F, D, G, S, U], max_limited_fraction_in_fit: 0.05}
+analysis_defaults: []
+provenance:
+  sources:
+    - lwp/1530 LFN_noise_meas.cpp (CSV layout, Fast IV, current sampled on a forcing channel)
+    - WGFMU guide Ed. 8 Fast IV VFIM (PDF 16), setMeasureEvent (PDF 125-126), setRangeEvent (PDF 128), current ranges Table 4-9 (PDF 142)

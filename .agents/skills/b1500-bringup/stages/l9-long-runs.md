@@ -43,14 +43,15 @@ version: 6
 
 # L9 - Long runs (SMU, HV-SPGU and WGFMU parts)
 
-Async runs with a cancel drill (`safe_shutdown` from the CLI) and a kill-and-recover drill per bus: SMU, HV-SPGU (L7
-signed off) and WGFMU (L8 signed off); the stress, breakdown, endurance and retention recipes; the sampling timer over
-hours and the drift of the L6 corrections. Destructive or long: the human's consent per run, sacrificial devices.
-The long plans of L5-L8 take the same asynchronous path (debug runbook `async-run-interrupted`).
+Async runs with a cancel drill (`safe_shutdown` from the CLI) and a kill-and-recover drill per bus (SMU, HV-SPGU,
+WGFMU); the stress, breakdown, endurance and retention recipes; the timer over hours; the drift of the L6 corrections.
+Destructive or long: consent per run, sacrificial devices; the long plans of L5-L8 take the same asynchronous path
+(runbook `async-run-interrupted`). Two sessions: part 1, drills and SMU stress (physical steps 1-4, agent steps 1-7);
+part 2, endurance, retention, fast BTI, FeCap endurance, timer and drift (physical steps 5-9, agent steps 8-12).
 
 ## 1. Preconditions
 
-- L5 signed off; `uv run b1500 bringup status` names L9; `station_status` clean; no other run active.
+- Earlier stages' steps passed or deferred (`bringup next` names this stage, after L6); `station_status` clean; no run.
 - Sacrificial devices of the L4 type (BTI, HCI, SILC), an IGZO TFT if the lab has one, a capacitor with the
   dielectric profile (TDDB, BDV) and a diode (breakdown search), each with a DUT profile whose stress envelope the
   owner signed; lab references where they exist (else recorded only); the `*LRN? 31` state of the L1 record. SMU4/SMU3
@@ -66,15 +67,12 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
    `fecap.endurance_pund` run, end the MCP server: `taskkill /F /T /PID <pid>` in your own PowerShell window (`<pid>`:
    `uv run b1500 status` shows `held by pid`); wait 1 min, restart the agent in the clone, say which run was killed.
 4. Re-land on the next sacrificial device for each recipe of agent step 7 and confirm.
-5. Land a spare FeFET (pin map `fefet-sel`, the L7 wiring; DUT profile with the gate's pulse `max_count` reviewed
-   for 2 x 10^6 pulses); confirm in chat.
+5. Land a spare FeFET (pin map `fefet-sel` of L7; DUT profile with the pulse `max_count` reviewed for 2 x 10^6 pulses).
 6. Fast BTI: a sister MOSFET on the RSU outputs (gate RSU201, drain RSU202; pin map `mosfet-wgfmu`; `mosfet-4t`
    reaches it through the From SMU inputs L8 recorded); optionally a scope on the RSU201 V Monitor; confirm in chat.
-7. Land a spare FeCap of the L8 film (top RSU201, bottom RSU202; pin map `fecap-wgfmu`, DUT profile with the pulse
-   `max_count` reviewed for 2 x 10^7 pulses); confirm.
+7. Land a spare FeCap of the L8 film (top RSU201, bottom RSU202; `fecap-wgfmu`; pulse `max_count` for 2 x 10^7 pulses).
 8. Land the 100 kOhm standard on the L5 pin map `res-sampling` (DUT profile `r100k`) for agent step 11; confirm.
-9. L6 signed off, for agent step 12: the probes of the L6 reference-capacitor pin map lifted, then on a short, each
-   when the agent asks, as at L6; confirm each.
+9. For agent step 12: the L6 reference-capacitor probes lifted, then on a short, when the agent asks; confirm each.
 
 ## 3. Agent steps
 
@@ -93,10 +91,11 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 7. One run each, new consent per run: `igzo.bias_stress` (`degradation_vs_time` quantity vth), `reliability.hci`
    (`degradation_vs_time`), `reliability.silc` (`silc`), `reliability.tddb_cvs` (`time_to_breakdown`),
    `dielectric.bdv` (`breakdown_voltage`), `basic.breakdown_search` on the diode (`breakdown_voltage`).
-8. FeFET (physical step 5), new consent per run: `fefet.endurance` (`soft_pulse`, `dut_envelope`, `long_run`;
-   poll `get_run`; `endurance_summary`), then `fefet.retention` on a fresh FeFET (`retention_fit`); report MW(N),
-   wake-up, fatigue, the retention slopes and any extrapolation as derived. Drills: one `fefet.endurance` cancelled
-   and one killed as in steps 3 and 5 (`cancel_drill_spgu`, `recovery_drill_spgu`: `SPST?` 0, `SEL1.OUT1` open).
+8. FeFET (physical step 5), new consent per run: `fefet.endurance` (`soft_pulse`, `dut_envelope`, `long_run`; poll
+   `get_run`; `endurance_summary`), then `fefet.retention` on a fresh FeFET with `params {retention_time: 1000}` (the
+   recipe's recommended low end; `retention_fit` on `t_s` measured from the write's end, late reads warned); report
+   MW(N), wake-up, fatigue, retention slopes, extrapolation as derived. Drills: one `fefet.endurance` cancelled, one
+   killed as in steps 3 and 5 (`cancel_drill_spgu`, `recovery_drill_spgu`: `SPST?` 0, `SEL1.OUT1` open).
 9. Fast BTI (physical step 6): `mosfet.idvg` on `mosfet-4t` (DC reference through the RSU SMU path), then
    `wgfmu.fast_bti` (`stress_time: 600`, same stress as step 2): `fast_bti_shift`; compare `n`, `dvth` with step 4's
    `bti_power_law`; the audit's time stamps between two WGFMU executions give `run_boundary`.
@@ -140,7 +139,7 @@ The long plans of L5-L8 take the same asynchronous path (debug runbook `async-ru
 - A cancel that does not stop within two checkpoints; a recovery cleanup not verified (any bus: SMU, SPGU `SPST?`,
   selector, WGFMU channels/RSUs); a fault latched; the lock still held after a drill; `CM` not restored.
 - Gate current at its compliance in a BTI read (premature breakdown: runbook `stress-degradation-unexpected`).
-- On any of them: `safe_shutdown(reason)`, report, skill `b1500-debug`, wait for the human; never clear a fault.
+- On any: `safe_shutdown(reason)`, report, `b1500-debug`, wait for the human; a latch: runbook `cleanup-failed-fault`.
 
 ## 6. Record
 

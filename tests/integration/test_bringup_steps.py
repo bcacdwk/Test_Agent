@@ -593,6 +593,6 @@ def test_a_doctor_failure_names_the_update_and_keeps_the_stop(steps_world: World
     assert failed.entry is not None and failed.entry.verdict == "fail"
     assert failed.next_steps[0].startswith('stop: safe_shutdown("R1 failed')
     assert bringup_steps.UPDATE_ROUTE in failed.next_steps
-    assert bringup_steps.UPDATE_ROUTE.startswith("the human runs `uv run b1500 update` first")
+    assert bringup_steps.UPDATE_ROUTE.startswith("run `uv run b1500 update` first (`--with-fault` only to pull a fix")
     shown = bringup_steps.next_step(service)
     assert bringup_steps.UPDATE_ROUTE in shown.next_steps

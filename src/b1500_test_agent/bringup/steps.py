@@ -93,7 +93,8 @@ REVIEW_TEXT = ("The human reviews the draft records of stage {stage} in work/bri
                "({keys}); fixtures go to tests/fixtures/hw/. The agent never does it.")
 HUMAN_WORDS = '--human "<the human\'s own words>" --by <NAME>'
 WAIVE_LINE = "uv run b1500 bringup done {step} --waive --human \"<the human's own words>\" --by <NAME>"
-UPDATE_ROUTE = "the human runs `uv run b1500 update` first (in their own terminal), then the step is recorded again"
+UPDATE_ROUTE = ("run `uv run b1500 update` first (`--with-fault` only to pull a fix while latched) and report it in "
+                "chat, or the human runs it; then the step is recorded again")
 EVIDENCE_GIVEN = "takes only the human's words (--human \"QUOTE\" --by NAME), no evidence option"
 SIM_NOTE = ("SIMULATED rehearsal ledger: it never signs a hardware stage; on the lab PC the human creates config/local "
             "with backend visa at D7 (`uv run b1500 config init --visa`), so the hardware ledger holds every step")

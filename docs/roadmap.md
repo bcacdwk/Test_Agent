@@ -23,10 +23,10 @@ can be done or faked without the hardware.
 3. **Developer work packages per module** on the Mac: fixture parser tests, simulator recalibration from the
    measured floors and devices, the recorded outcomes, recipe promotions to `hw_validated`.
 
-M12 ends when every stage is signed, `pytest -m hardware` passes on the lab PC and the records and fixtures are
-committed. A deferred step that can never pass on this station is an owner-accepted exception: its stage stays
-unsigned, its recipes stay `sim_validated` and an owner question names it ([hardware-bringup.md](hardware-bringup.md)
-§"After L10").
+M12 ends when every stage is signed, `$env:B1500_HW = "1"; uv run pytest -m hardware` passes on the lab PC and the
+records and fixtures are committed. A deferred step that can never pass on this station is an owner-accepted
+exception: its stage stays unsigned, its recipes stay `sim_validated` and an owner question names it
+([hardware-bringup.md](hardware-bringup.md) §"After L10").
 
 What the hardware session settles, and where (each stage file names the steps that settle its own facts in a
 `TODO(verify)[<step ids>]` line):

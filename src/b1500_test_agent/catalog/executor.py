@@ -36,7 +36,7 @@ from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend, ResultStatus
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest, printable_problem
-from b1500_test_agent.models.run import Adapter, CleanupReport, ClientInfo, RunSummary
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP, Adapter, CleanupReport, ClientInfo, RunSummary
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY
 from b1500_test_agent.models.station import LiveState
 from b1500_test_agent.rules import CalibrationState, RulesEngine
@@ -412,8 +412,7 @@ class Executor(RunAdmission, RunFinishing, RunningRuns):
                         message = f"busy: {holder.describe()} holds the instrument; {message}"
                 next_steps = ([("retry later; another process holds the instrument (get_run follows its run; "
                                "safe_shutdown cancels it)")] if status == "busy"
-                              else [("call safe_shutdown and load skill b1500-debug; clear the latch after a "
-                                     "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")])
+                              else [f"call safe_shutdown and load skill b1500-debug; {FAULT_CLEAR_STEP}"])
                 return self._summary(bundle, plan.plan_id, ok=False, status=status, outcome="refused",
                                      error_code=exc.code, message=message, next_steps=next_steps)
             state.error = exc

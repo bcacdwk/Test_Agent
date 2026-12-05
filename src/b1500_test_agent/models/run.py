@@ -8,7 +8,7 @@ once at finalize from it; ``RunProgram`` is ``<run>/program.json``; ``RunSummary
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, Field, JsonValue, model_validator
 
@@ -109,6 +109,16 @@ class FaultRecord(StrictModel):
     reason: str = Field(min_length=1)
     run_id: RunId | None = None
     set_at: AwareDatetime
+
+
+FAULT_CLEAR_AFTER: Final = ("after runbook cleanup-failed-fault's checks (the human answers the physical ones) and a "
+                            "verified safe shutdown")
+"""When a fault latch may be cleared. The clear itself verifies the shutdown; the human's answers to the runbook's
+physical checks are not machine-checked, so every agent-facing text that offers the clear names them."""
+
+FAULT_CLEAR_STEP: Final = (f"clear the latch only {FAULT_CLEAR_AFTER}: "
+                           "`uv run b1500 fault clear --by NAME --reason TEXT`")
+"""The next step that offers the guarded clear of a latched fault (an agent gives ``--by`` and ``--reason``)."""
 
 
 class AbortRequest(StrictModel):

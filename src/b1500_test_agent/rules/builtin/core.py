@@ -10,6 +10,7 @@ from b1500_test_agent.models.plan import BoundChannel
 from b1500_test_agent.models.policy import HARD_CEILING_A, HARD_CEILING_V
 from b1500_test_agent.models.recipe import CMU_SIDES, FUNCTION_INPUT, FUNCTION_MODULE_TYPES, RoleSpec, target_cmu_side
 from b1500_test_agent.models.routing import Route
+from b1500_test_agent.models.run import FAULT_CLEAR_AFTER, FAULT_CLEAR_STEP
 from b1500_test_agent.models.station import cmu_side, switch_target
 from b1500_test_agent.rules.builtin.common import (
     CEILING_A_SYMBOL,
@@ -93,8 +94,7 @@ def config_valid(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
 # -- R-FAULT-01 ------------------------------------------------------------------------------------------------------
 
 FAULT_NEXT_STEP = ("call safe_shutdown now (a latched fault or an interrupted transaction: outputs may still be on), "
-                   "then load skill b1500-debug; clear the latch after a verified safe shutdown "
-                   "(`uv run b1500 fault clear --by NAME --reason TEXT`); offer no other measurement meanwhile")
+                   f"then load skill b1500-debug; {FAULT_CLEAR_STEP}; offer no other measurement meanwhile")
 """The first next step of a plan or run that R-FAULT-01 blocks."""
 
 
@@ -104,8 +104,7 @@ def no_fault(ctx: RuleContext, env: RuleEnv) -> Iterator[Finding]:
     the transaction itself refuses a latched fault and recovers a marker before any I/O)."""
     if ctx.fault is not None:
         yield block(
-            f"fault latched ({ctx.fault.reason}); every sourcing path refuses until it is cleared after a "
-            "verified safe shutdown",
+            f"fault latched ({ctx.fault.reason}); every sourcing path refuses until it is cleared {FAULT_CLEAR_AFTER}",
             source=env.state("fault.json"),
             observed=ctx.fault.reason,
             limit="no latched fault",

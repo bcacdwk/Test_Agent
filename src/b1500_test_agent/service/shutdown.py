@@ -26,7 +26,7 @@ from b1500_test_agent.models.bringup import AdminActor, InventoryReading, ProbeR
 from b1500_test_agent.models.common import Backend, ResultEnvelope
 from b1500_test_agent.models.plan import printable_text
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
-from b1500_test_agent.models.run import AbortRequest, CleanupReport, RunSummary
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP, AbortRequest, CleanupReport, RunSummary
 from b1500_test_agent.service import probe as probing
 from b1500_test_agent.service.common import REASON_MAX, clip
 from b1500_test_agent.service.status import other_marker_notes
@@ -211,14 +211,12 @@ def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason:
         return ShutdownResult(ok=False, status="fault", error_code="cleanup_unverified", **svc._envelope(backend),
                               cleanup=report, fault=fault,
                               message=clip(f"safe shutdown could NOT verify that all outputs are off; {latch}"),
-                              next_steps=[("do not measure; load skill b1500-debug and fix the cause; clear the latch "
-                                          "after a verified safe shutdown: `uv run b1500 fault clear --by NAME "
-                                          "--reason TEXT`")])
+                              next_steps=[("do not measure; load skill b1500-debug and fix the cause; "
+                                          f"{FAULT_CLEAR_STEP}")])
     message = f"cleanup verified ({report.verified}): all outputs zeroed and disconnected"
     next_steps: list[str] = []
     if fault is not None:
-        message += (f"; the fault latch is still set ({fault.reason}): clear it after the cause is fixed: "
-                    "`uv run b1500 fault clear --by NAME --reason TEXT`")
+        message += f"; the fault latch is still set ({fault.reason}): fix the cause, then {FAULT_CLEAR_STEP}"
         next_steps = ["load skill b1500-debug and report the fault to the human"]
     return ShutdownResult(ok=True, status="ok", **svc._envelope(backend), cleanup=report, fault=fault,
                           message=clip(message), next_steps=next_steps)
@@ -255,8 +253,7 @@ class B1500Admin:
                 **self.service._envelope(bundle.backend),
                 message=(f"an agent's fault clear needs {missing} (whose review it acts on and why the station is "
                          "safe again); nothing was done"),
-                next_steps=[("follow skill b1500-debug to the cause first, then run b1500 fault clear --by NAME "
-                             "--reason TEXT")]), audit=audit)
+                next_steps=[f"follow skill b1500-debug to the cause first, then {FAULT_CLEAR_STEP}"]), audit=audit)
         return self.service._call("fault_clear", args, FaultClearResult,
                                   lambda bundle: self._fault_clear(bundle, who or "unknown", why, actor), audit=audit)
 

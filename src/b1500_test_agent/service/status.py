@@ -29,6 +29,7 @@ from b1500_test_agent.models.results import (
     ModuleCheck,
     StationStatus,
 )
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP
 from b1500_test_agent.models.station import CorrectionCheck, CorrectionFreshness, LiveState, StationProfile
 from b1500_test_agent.rules.builtin.cmu import CORRECTION_CARD
 from b1500_test_agent.service.common import TRIM_TARGET, approx_tokens, clip, status_for
@@ -103,8 +104,7 @@ def status_invalid(svc: B1500Service, exc: InvalidConfigError) -> StationStatus:
             notes.append(others)
         if fault is not None or stale or active is not None:
             steps.append(INTERRUPTED_STEP if stale or active is not None else (
-                "call safe_shutdown and load skill b1500-debug; clear the latch after a verified safe shutdown: "
-                "`uv run b1500 fault clear --by NAME --reason TEXT`"))
+                f"call safe_shutdown and load skill b1500-debug; {FAULT_CLEAR_STEP}"))
         if other_step is not None:
             steps.append(other_step)
     else:
@@ -321,8 +321,7 @@ def station_status(svc: B1500Service, bundle: ConfigBundle, refresh: bool) -> St
     if fault is not None:
         status, code = "fault", "fault_latched"
         notes.append(f"FAULT LATCHED: {fault.reason}")
-        next_steps = [("do not measure: call safe_shutdown and load skill b1500-debug; clear the latch after a "
-                      "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")]
+        next_steps = [f"do not measure: call safe_shutdown and load skill b1500-debug; {FAULT_CLEAR_STEP}"]
     elif active is not None:
         status, code = "busy", "instrument_busy"
         next_steps = [(f"get_run({active.run_id}, include=[progress]) follows the run; safe_shutdown cancels it; "

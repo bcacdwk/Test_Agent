@@ -62,7 +62,8 @@ def test_a_latched_fault_names_the_human_clear_command_after_a_verified_shutdown
     report = B1500Admin(world.service()).probe()
     (line,) = [c for c in report.checks if c.name == "fault latch"]
     assert line.status == "FAIL" and not report.ok
-    assert report.next_steps == [("clear the latch after a verified safe shutdown: "
+    assert report.next_steps == [("clear the latch only after runbook cleanup-failed-fault's checks (the human "
+                                  "answers the physical ones) and a verified safe shutdown: "
                                   "`uv run b1500 fault clear --by NAME --reason TEXT`")]
 
 

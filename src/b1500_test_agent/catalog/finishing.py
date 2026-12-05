@@ -34,6 +34,7 @@ from b1500_test_agent.models.plan import PlanRecord, RulesReport
 from b1500_test_agent.models.policy import DutGeometry
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.run import (
+    FAULT_CLEAR_STEP,
     AbortRequest,
     CleanupReport,
     ClientInfo,
@@ -389,8 +390,7 @@ class RunFinishing:
     def _next_steps(outcome: RunOutcome, latched: bool, quality: QualityReport | None,
                     error_code: ErrorCode | None = None, *, held: bool = False) -> list[str]:
         if latched:
-            return [("the fault latch is set: call safe_shutdown and load skill b1500-debug; clear the latch after a "
-                     "verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`")]
+            return [f"the fault latch is set: call safe_shutdown and load skill b1500-debug; {FAULT_CLEAR_STEP}"]
         if held:
             return [("the cleanup could not verify the safe state and the fault latch could not be written: do not "
                      "measure; call safe_shutdown and load skill b1500-debug; a human checks the station")]

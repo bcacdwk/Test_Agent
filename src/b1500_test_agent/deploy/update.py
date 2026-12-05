@@ -31,6 +31,7 @@ from b1500_test_agent.config import ConfigLoader
 from b1500_test_agent.deploy import doctor, harness, harness_versions, mcp_smoke
 from b1500_test_agent.deploy.harness_versions import HARNESSES, PROFILES, HarnessName, Installed
 from b1500_test_agent.errors import InvalidConfigError
+from b1500_test_agent.models.run import FAULT_CLEAR_AFTER, FAULT_CLEAR_STEP
 from b1500_test_agent.paths import Paths, find_repo_root
 from b1500_test_agent.session.fault import FaultLatch
 from b1500_test_agent.session.inflight import marker_files
@@ -195,7 +196,7 @@ def human_terminal_refusal(environ: Mapping[str, str], interactive: bool) -> str
 
     Two independent conditions: an agent session marker in ``environ`` and no interactive terminal. Its users:
     ``update`` (the actor its guard step notes; only the human's own terminal installs a harness version),
-    ``dev harness qualify --candidate`` (runs only in the human's own terminal) and ``adapters.cli.core.human_refusal``
+    ``dev harness qualify --candidate`` (runs only in the human's own terminal) and ``adapters.cli.core.actor``
     (the actor of the admin commands and of the bring-up ledger)."""
     markers = agent_markers(environ)
     if markers:
@@ -222,12 +223,10 @@ def _guard(ctx: UpdateContext, rec: _Record, *, check: bool) -> Actor:
 
 
 IDLE_ADVICE: Final = ("let the run end or stop it (`uv run b1500 shutdown` cancels a run of any process and recovers "
-                      "an interrupted one); a latched fault: clear it after a verified shutdown (`uv run b1500 fault "
-                      "clear --by NAME --reason TEXT`) or, to pull the fix it waits for, run `uv run b1500 update "
-                      "--with-fault` (the latch stays); close every Codex and Claude Code window, then run `uv run "
-                      "b1500 update` again; nothing was changed")
-FAULT_ACTION: Final = ("fault latched: clear it after a verified shutdown on the new code (`uv run b1500 fault clear "
-                       "--by NAME --reason TEXT`)")
+                      f"an interrupted one); a latched fault: {FAULT_CLEAR_STEP}; or, to pull the fix it waits for, "
+                      "run `uv run b1500 update --with-fault` (the latch stays); close every Codex and Claude Code "
+                      "window, then run `uv run b1500 update` again; nothing was changed")
+FAULT_ACTION: Final = f"fault latched: on the new code, {FAULT_CLEAR_STEP}"
 RESTART_ACTION: Final = ("restart the harness so the b1500 server loads the new code (close the Codex or Claude Code "
                          "session and open it again)")
 
@@ -267,7 +266,7 @@ def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool, wit
         busy, fault = [f"the state folder {state_dir.as_posix()} cannot be read ({exc})"], None
     if fault is not None and with_fault and not check and not busy:
         rec.note(f"fault latched ({fault}): --with-fault lets the update go on and the latch stays; no plan runs "
-                 "until it is cleared after a verified shutdown on the new code")
+                 f"until it is cleared on the new code {FAULT_CLEAR_AFTER}")
         rec.step("idle", "no instrument lock held, no in-flight marker; fault latched (--with-fault: kept)")
         return True
     found = [*busy, *([f"fault latched: {fault}"] if fault is not None else [])]

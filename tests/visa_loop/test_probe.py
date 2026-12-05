@@ -245,7 +245,8 @@ def test_a_latched_fault_fails_the_probe(world: VisaWorld) -> None:
     report = probe(world, world.bus("lab_station"))
     assert statuses(report)["fault latch"] == "FAIL" and not report.ok
     assert statuses(report)["identity"] == "PASS"  # read-only: the probe still reads the instrument
-    assert report.next_steps[-1] == ("clear the latch after a verified safe shutdown: "
+    assert report.next_steps[-1] == ("clear the latch only after runbook cleanup-failed-fault's checks (the human "
+                                     "answers the physical ones) and a verified safe shutdown: "
                                      "`uv run b1500 fault clear --by NAME --reason TEXT`")
 
 

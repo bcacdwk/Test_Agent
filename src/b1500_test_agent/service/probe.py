@@ -29,6 +29,7 @@ from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import InventoryReading, ProbeCheck, ProbeExchange, ProbeReport, ProbeStatus
 from b1500_test_agent.models.common import ErrorCode, ResultStatus
 from b1500_test_agent.models.routing import SwitchState
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP
 from b1500_test_agent.models.station import MODULE_TYPE_BY_MODEL, CmuCorrectionLive, DllProbe, ModuleInventory
 from b1500_test_agent.service.common import clip
 from b1500_test_agent.session import InstrumentBusy, Session
@@ -50,8 +51,6 @@ WGFMU_TYPE = "WGFMU"
 INSTALL_LIBRARY = ("the human installs the B1530A WGFMU Instrument Library >= A.03.00 (x64 wgfmu.dll in System32) or "
                    "sets wgfmu.library in config/local/settings.yaml, then b1500 doctor")
 SHUTDOWN_STEP = "b1500 shutdown (zeroes and disconnects every output, verified), then probe again"
-CLEAR_LATCH_STEP = "clear the latch after a verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`"
-"""The ``fault latch`` line's next step: the guarded clear (an agent gives ``--by`` and ``--reason``)."""
 
 
 def library_status(probe: DllProbe, *, required: bool, windows: bool) -> ProbeStatus:
@@ -494,7 +493,7 @@ def probe(svc: B1500Service, bundle: ConfigBundle, *, wgfmu_session: bool = Fals
         probe_run.session_check(svc, session, flex_ok)
     if fault is not None:
         probe_run.add("fault latch", "FAIL", f"latched since {fault.set_at.isoformat()}: {fault.reason}",
-                      step=CLEAR_LATCH_STEP)
+                      step=FAULT_CLEAR_STEP)
     else:
         probe_run.add("fault latch", "PASS", "no fault latched")
     return _finish(svc, bundle, session, probe_run, taken_at, reader, visa_resources)

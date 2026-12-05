@@ -644,8 +644,9 @@ both run them; each is guarded in code, whoever runs it (`AGENTS.md` rule 4: the
 - **`config init|adopt`** validate before they write: `init` copies only missing example files; `adopt` validates
   the file against its schema, builds the configuration it would give in memory first, shows the diff, refuses a
   file that would break the configuration (writing nothing) and keeps the replaced file as `<file>.bak`. An agent
-  must give `--by` (station facts come from the human), else nothing is written. The report and a `tool_call` event
-  in the day's audit name the actor and `--by`. Direct edits of `config/local/**` stay denied to the agents.
+  must give `--by` (station facts come from the human), else nothing is written. The report and a
+  `config_initialized` or `config_adopted` event in the day's audit name the actor and `--by`. Direct edits of
+  `config/local/**` stay denied to the agents.
   `adopt --as policy` is refused to an agent, `--by` or not, before anything is read or written: the policy sets the
   soft limits and tiers that decide which plans need the human's consent, so the human adopts it in their own
   terminal. Station, settings, pin-map and DUT files stay agent-adoptable with `--by`; `init` copies only the
@@ -670,8 +671,8 @@ raw `pyvisa` code (section "What is protected and what is not").
 - *An agent adopts wrong facts.* What holds: schema validation and the in-memory build, the diff, the `.bak` of the
   replaced file, the actor and `--by` in the audit, and the rule that station facts come only from the human.
 - *A spelling of `run --confirm` that no prefix rule names* (`uv run --project DIR ...`, `env VAR=x ...`, a
-  variable) skips the harness prompt. What holds: the CLI runs it only with the exact summary of a fresh
-  validation, and `AGENTS.md` rule 3.
+  variable, an option order such as `run PLAN --confirm`) skips the harness prompt. What holds: the CLI runs it
+  only with the exact summary of a fresh validation, and `AGENTS.md` rule 3.
 
 ## Residual risks
 

@@ -66,11 +66,13 @@ def test_examples_carry_the_placeholder_not_a_local_path() -> None:
 def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> None:
     settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     perms = settings["permissions"]
-    assert perms["ask"] == ["mcp__b1500__run_confirmed_plan"]
+    assert sorted(perms["ask"]) == sorted(harness.CLAUDE_ASK) == [
+        "Bash(b1500 run --confirm *)", "Bash(uv run b1500 run --confirm *)", "mcp__b1500__run_confirmed_plan"]
     tools = sorted(f"mcp__b1500__{t}" for t in TOOL_NAMES if t != "run_confirmed_plan")
     assert sorted(perms["allow"]) == sorted([*tools, *harness.CLAUDE_ALLOW_COMMANDS])
     assert set(perms["deny"]) == harness.CLAUDE_DENY
-    assert all("run_confirmed_plan" not in rule for rule in perms["allow"] + perms["deny"])
+    assert all(rule.startswith("Edit(") for rule in perms["deny"])  # D-12: the admin commands are not denied
+    assert all("run_confirmed_plan" not in rule and "--confirm" not in rule for rule in perms["allow"] + perms["deny"])
 
 
 @pytest.mark.parametrize(
@@ -79,6 +81,8 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
         (lambda s: s["permissions"]["allow"].append("mcp__b1500__run_confirmed_plan"), "allow must be exactly"),
         (lambda s: s["permissions"]["allow"].append("mcp__b1500"), "allow must be exactly"),
         (lambda s: s["permissions"].update(ask=[]), "ask must be exactly"),
+        (lambda s: s["permissions"]["ask"].remove("Bash(uv run b1500 run --confirm *)"), "ask must be exactly"),
+        (lambda s: s["permissions"]["deny"].append("Bash(b1500 run --confirm *)"), "must be asked, not denied"),
         (lambda s: s["permissions"]["deny"].remove("Edit(data/**)"), "deny lacks"),
         (lambda s: s["permissions"]["deny"].append("mcp__b1500__run_confirmed_plan"), "must be asked, not denied"),
         (lambda s: s["permissions"].update(defaultMode="bypassPermissions"), "bypassPermissions"),
@@ -105,50 +109,59 @@ def test_settings_check_detects_weakening(mutate: Callable[[dict], object], frag
 def test_rules_check_detects_a_missing_or_weakened_rule() -> None:
     text = (ROOT / ".codex" / "rules" / "b1500.rules").read_text(encoding="utf-8")
     assert harness.codex_rules_problems(text) == []
-    assert harness.forbidden_prefixes(text) == set(harness.FORBIDDEN_PREFIXES)
-    weakened = text.replace('decision = "forbidden"', 'decision = "prompt"')
+    assert harness.decision_prefixes(text, "prompt") == set(harness.PROMPT_PREFIXES)
+    assert harness.decision_prefixes(text, "forbidden") == set()  # D-12: no admin command is forbidden
+    weakened = text.replace('decision = "prompt"', 'decision = "allow"')
     assert harness.codex_rules_problems(weakened) != []
-    # one rule weakened: the `uv run --frozen ... fault` rule is the only one that forbids those four prefixes (the
-    # plain launchers also sit in the alternative lists, so one of their rules weakened leaves them forbidden)
+    # one rule weakened: the `uv run --frozen ... run --confirm` rule is the only one that asks for those four
+    # prefixes (the plain launchers also sit in the alternative lists, so one of their rules weakened leaves them asked)
     chunks = text.split("prefix_rule(")
-    (index,) = [i for i, c in enumerate(chunks) if '"run", "--frozen", ["b1500", "b1500.exe"], "fault"]' in c]
-    chunks[index] = chunks[index].replace('decision = "forbidden"', 'decision = "prompt"')
+    (index,) = [i for i, c in enumerate(chunks)
+                if '"run", "--frozen", ["b1500", "b1500.exe"], "run", "--confirm"]' in c]
+    chunks[index] = chunks[index].replace('decision = "prompt"', 'decision = "allow"')
     problems = harness.codex_rules_problems("prefix_rule(".join(chunks))
-    assert len(problems) == 1 and "uv run --frozen b1500 fault" in problems[0]
+    assert len(problems) == 1 and "uv run --frozen b1500 run --confirm" in problems[0]
     # a spelling dropped from an alternative list (the .exe of the first rule with alternatives)
-    narrowed = text.replace('pattern = [["b1500", "b1500.exe"], "fault"]', 'pattern = [["b1500"], "fault"]', 1)
-    assert narrowed != text and "b1500.exe fault" in harness.codex_rules_problems(narrowed)[0]
+    narrowed = text.replace('pattern = [["b1500", "b1500.exe"], "run", "--confirm"]',
+                            'pattern = [["b1500"], "run", "--confirm"]', 1)
+    assert narrowed != text and "b1500.exe run --confirm" in harness.codex_rules_problems(narrowed)[0]
 
 
 def test_rule_patterns_expand_their_alternatives() -> None:
-    assert harness.rule_prefixes([["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "fault"]) == {
-        ("uv", "run", "b1500", "fault"), ("uv", "run", "b1500.exe", "fault"), ("uv.exe", "run", "b1500", "fault"),
-        ("uv.exe", "run", "b1500.exe", "fault")}
+    assert harness.rule_prefixes([["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "run", "--confirm"]) == {
+        ("uv", "run", "b1500", "run", "--confirm"), ("uv", "run", "b1500.exe", "run", "--confirm"),
+        ("uv.exe", "run", "b1500", "run", "--confirm"), ("uv.exe", "run", "b1500.exe", "run", "--confirm")}
     assert harness.rule_prefixes(["b1500", 3]) == set()
-    assert len(harness.FORBIDDEN_PREFIXES) == len(harness.LAUNCHERS) * len(harness.HUMAN_ONLY_COMMANDS)
+    assert harness.PROMPT_PREFIXES == tuple(launcher + ("run", "--confirm") for launcher in harness.LAUNCHERS)
+    assert len(harness.PROMPT_PREFIXES) == len(set(harness.PROMPT_PREFIXES)) == 12
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="codex CLI not installed")
 @pytest.mark.parametrize(
     ("argv", "decision"),
     [
-        (["b1500", "fault", "clear"], "forbidden"),
-        (["uv", "run", "b1500", "fault", "clear"], "forbidden"),
-        (["b1500", "run", "--confirm", "P-X"], "forbidden"),
-        (["uv", "run", "b1500", "run", "--confirm", "P-X"], "forbidden"),
+        # D-12: the admin commands match no rule; `run --confirm` asks in every spelling
+        (["b1500", "fault", "clear"], None),
+        (["uv", "run", "b1500", "fault", "clear", "--by", "Alex", "--reason", "x"], None),
+        (["b1500", "run", "--confirm", "P-X"], "prompt"),
+        (["uv", "run", "b1500", "run", "--confirm", "P-X"], "prompt"),
         (["uv", "run", "b1500", "run", "P-X"], None),
         (["b1500", "status"], None),
-        (["b1500", "config", "init"], "forbidden"),
-        (["uv", "run", "b1500", "config", "init", "--visa"], "forbidden"),
-        (["b1500", "config", "adopt", "x"], "forbidden"),
-        (["uv", "run", "b1500", "config", "adopt", "x", "--as", "station"], "forbidden"),
+        (["b1500", "config", "init"], None),
+        (["uv", "run", "b1500", "config", "init", "--visa"], None),
+        (["b1500", "config", "adopt", "x"], None),
+        (["uv", "run", "b1500", "config", "adopt", "x", "--as", "station", "--by", "Alex"], None),
+        (["uv", "run", "b1500", "update", "--with-fault"], None),
         (["uv", "run", "b1500", "config", "check"], None),
         (["uv", "run", "b1500", "manual", "search", "x"], None),
         # the .exe, `uv run --frozen` and `env` spellings
-        (["b1500.exe", "fault", "clear"], "forbidden"),
-        (["uv.exe", "run", "--frozen", "b1500.exe", "run", "--confirm", "P-X"], "forbidden"),
-        (["uv", "run", "--frozen", "b1500", "config", "adopt", "x", "--as", "policy"], "forbidden"),
-        (["env", "b1500", "config", "init"], "forbidden"),
+        (["b1500.exe", "fault", "clear"], None),
+        (["b1500.exe", "run", "--confirm", "P-X"], "prompt"),
+        (["uv.exe", "run", "--frozen", "b1500.exe", "run", "--confirm", "P-X"], "prompt"),
+        (["uv", "run", "b1500.exe", "run", "--confirm", "P-X"], "prompt"),
+        (["env", "b1500", "run", "--confirm", "P-X"], "prompt"),
+        (["uv", "run", "--frozen", "b1500", "config", "adopt", "x", "--as", "policy"], None),
+        (["env", "b1500", "config", "init"], None),
         (["uv", "run", "--frozen", "b1500", "status"], None),
         (["env", "b1500.exe", "manual", "search", "x"], None),
     ],

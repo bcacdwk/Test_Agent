@@ -5,9 +5,12 @@
 gitignored) with the clone's absolute path (POSIX separators, JSON/TOML-escaped); the committed examples are the same
 templates rendered with ``<ABS_REPO>``. The committed, path-free files are checked for their wiring:
 ``.claude/settings.json`` (allow exactly the nine other tools plus ``CLAUDE_ALLOW_COMMANDS``, ask exactly
-``run_confirmed_plan``, deny at least ``CLAUDE_DENY``, the guard hook run by ``python -I -B -S``),
-``.codex/rules/b1500.rules`` (every ``FORBIDDEN_PREFIXES`` forbidden) and the guard hook (byte for byte the committed
-one, alone in ``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files.
+``CLAUDE_ASK``, deny at least ``CLAUDE_DENY``, the guard hook run by ``python -I -B -S``), ``.codex/rules/b1500.rules``
+(a ``prompt`` rule for every ``PROMPT_PREFIXES``) and the guard hook (byte for byte the committed one, alone in
+``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files. Since owner
+decision D-12 (v3.3) the admin commands (``fault clear``, ``config init|adopt``, ``update``) run under the CLI's own
+guards and no rule names them; only ``run --confirm``, ``run_confirmed_plan`` from the CLI, is asked for. A spelling
+no prefix rule can name still runs a plan only with the exact summary of a fresh validation (the CLI's agent path).
 """
 
 from __future__ import annotations
@@ -60,18 +63,18 @@ CLAUDE_ALLOW_COMMANDS = frozenset({
 step ledger). ``manual build``, ``doctor --wgfmu-session`` and every other option still ask."""
 CLAUDE_ALLOW = (frozenset(f"mcp__{SERVER_NAME}__{tool}" for tool in TOOL_NAMES if tool != CONFIRM_TOOL)
                 | CLAUDE_ALLOW_COMMANDS)
-CLAUDE_ASK = frozenset({f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"})
-CLAUDE_DENY = frozenset({
-    "Bash(b1500 fault *)", "Bash(uv run b1500 fault *)", "Bash(b1500 run --confirm *)",
-    "Bash(uv run b1500 run --confirm *)", "Bash(b1500 config init*)", "Bash(uv run b1500 config init*)",
-    "Bash(b1500 config adopt*)", "Bash(uv run b1500 config adopt*)", "Edit(config/local/**)", "Edit(data/**)",
-    "Edit(.claude/settings*.json)", "Edit(.codex/**)", "Edit(scripts/hooks/**)", "Edit(validation/hw/**)",
-    "Edit(tests/fixtures/hw/**)",
+CLAUDE_ASK = frozenset({
+    f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}", "Bash(b1500 run --confirm *)", "Bash(uv run b1500 run --confirm *)",
 })  # fmt: skip
+"""Claude Code asks before the confirm tool and its CLI form; the prompt is not the consent (AGENTS rule 3)."""
+CLAUDE_DENY = frozenset({
+    "Edit(config/local/**)", "Edit(data/**)", "Edit(.claude/settings*.json)", "Edit(.codex/**)",
+    "Edit(scripts/hooks/**)", "Edit(validation/hw/**)", "Edit(tests/fixtures/hw/**)",
+})  # fmt: skip
+"""The protected paths: direct edits stay denied (``config adopt`` is the guarded way into ``config/local/``)."""
 HOOK_TOOLS = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
-HUMAN_ONLY_COMMANDS: tuple[tuple[str, ...], ...] = (
-    ("fault",), ("run", "--confirm"), ("config", "init"), ("config", "adopt"))
-"""The human-only CLI commands; the CLI itself refuses them without a human terminal."""
+CONFIRM_COMMAND: tuple[str, ...] = ("run", "--confirm")
+"""``b1500 run --confirm``: ``run_confirmed_plan`` from the CLI, the one CLI command the harnesses ask for (D-12)."""
 LAUNCHERS: tuple[tuple[str, ...], ...] = (
     ("b1500",), ("uv", "run", "b1500"), ("b1500.exe",), ("uv", "run", "b1500.exe"), ("uv.exe", "run", "b1500"),
     ("uv.exe", "run", "b1500.exe"), ("uv", "run", "--frozen", "b1500"), ("uv", "run", "--frozen", "b1500.exe"),
@@ -79,10 +82,10 @@ LAUNCHERS: tuple[tuple[str, ...], ...] = (
     ("env", "b1500.exe"),
 )  # fmt: skip
 """The launcher spellings a prefix rule can name. Spellings with a variable word in between (``uv run --project
-DIR``, ``env VAR=x``) cannot be prefixes: the CLI's terminal check (``update.human_terminal_refusal``) stops those."""
-FORBIDDEN_PREFIXES: tuple[tuple[str, ...], ...] = tuple(
-    launcher + command for launcher in LAUNCHERS for command in HUMAN_ONLY_COMMANDS)
-"""Every argv prefix ``.codex/rules/b1500.rules`` must forbid."""
+DIR``, ``env VAR=x``) cannot be prefixes, so no harness asks before them; the CLI's agent path still runs a plan only
+with the exact summary of a fresh validation (``run_confirmed_plan``'s own check), and AGENTS rule 3 holds."""
+PROMPT_PREFIXES: tuple[tuple[str, ...], ...] = tuple(launcher + CONFIRM_COMMAND for launcher in LAUNCHERS)
+"""Every argv prefix ``.codex/rules/b1500.rules`` must answer with ``prompt``."""
 
 
 class HarnessReport(BaseModel):
@@ -231,7 +234,7 @@ def claude_settings_problems(text: str, where: str = CLAUDE_SETTINGS) -> list[st
     if not CLAUDE_DENY <= deny:
         problems.append(f"{where}: deny lacks {sorted(CLAUDE_DENY - deny)}")
     if CLAUDE_ASK & deny:
-        problems.append(f"{where}: {CONFIRM_TOOL} must be asked, not denied")
+        problems.append(f"{where}: {', '.join(sorted(CLAUDE_ASK & deny))} must be asked, not denied")
     if perms.get("defaultMode") == "bypassPermissions":
         problems.append(f"{where}: defaultMode must not be bypassPermissions")
     entries = data.get("hooks", {}).get("PreToolUse", []) if isinstance(data, dict) else []
@@ -294,13 +297,15 @@ def rule_prefixes(pattern: list[object]) -> set[tuple[str, ...]]:
     return {tuple(choice) for choice in itertools.product(*words)}  # type: ignore[arg-type]
 
 
-def forbidden_prefixes(text: str) -> set[tuple[str, ...]]:
-    """Every argv prefix the ``forbidden`` rules of a Codex rules file name (alternatives expanded)."""
+def decision_prefixes(text: str, decision: str) -> set[tuple[str, ...]]:
+    """Every argv prefix the rules with ``decision`` (``prompt``, ``forbidden``, ``allow``) of a Codex rules file name
+    (alternatives expanded)."""
     found: set[tuple[str, ...]] = set()
+    wanted = re.compile(rf"decision\s*=\s*\"{re.escape(decision)}\"")
     for match in _RULE.finditer(text):
         body = match.group("body")
         start = re.search(r"pattern\s*=\s*\[", body)
-        if start is None or not re.search(r"decision\s*=\s*\"forbidden\"", body):
+        if start is None or not wanted.search(body):
             continue
         listed = _bracketed(body, start.end() - 1)
         try:
@@ -313,13 +318,13 @@ def forbidden_prefixes(text: str) -> set[tuple[str, ...]]:
 
 
 def codex_rules_problems(text: str, where: str = CODEX_RULES) -> list[str]:
-    """Problems of the Codex rules file: each forbidden prefix (``FORBIDDEN_PREFIXES``) must be present."""
-    forbidden = forbidden_prefixes(text)
-    missing = [" ".join(prefix) for prefix in FORBIDDEN_PREFIXES if prefix not in forbidden]
+    """Problems of the Codex rules file: each prompt prefix (``PROMPT_PREFIXES``) must have a ``prompt`` rule."""
+    prompted = decision_prefixes(text, "prompt")
+    missing = [" ".join(prefix) for prefix in PROMPT_PREFIXES if prefix not in prompted]
     if not missing:
         return []
     listed = ", ".join(missing[:6]) + (f" (+{len(missing) - 6} more)" if len(missing) > 6 else "")
-    return [f"{where}: no forbidden prefix_rule for {listed}"]
+    return [f"{where}: no prompt prefix_rule for {listed}"]
 
 
 def committed_hook(repo_root: Path) -> tuple[bytes | None, str]:

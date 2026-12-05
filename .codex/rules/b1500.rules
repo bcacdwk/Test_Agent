@@ -1,203 +1,61 @@
 # Codex execution-policy rules of the B1500A test agent (Codex rules are experimental).
-# Loaded from <repo>/.codex/rules/ when the project is trusted. `forbidden` holds even under --yolo/full access.
-# Matching is by argv prefix only, hence `--confirm` directly after `run`. `b1500 fault clear`,
-# `b1500 run --confirm` and the configuration bootstrap `b1500 config init|adopt` (blueprint v2 7.1, owner decision
-# OD-5) belong to the human in their own terminal, never to the agent.
-# Self-check: codex execpolicy check --rules .codex/rules/b1500.rules b1500 fault clear
-
-prefix_rule(
-    pattern = ["b1500", "fault"],
-    decision = "forbidden",
-    justification = "b1500 fault is human-only: the operator clears the fault latch after reviewing the fault.",
-    match = [["b1500", "fault", "clear"]],
-    not_match = [["b1500", "status"]],
-)
-
-prefix_rule(
-    pattern = ["uv", "run", "b1500", "fault"],
-    decision = "forbidden",
-    justification = "b1500 fault is human-only: the operator clears the fault latch after reviewing the fault.",
-    match = [["uv", "run", "b1500", "fault", "clear"]],
-    not_match = [["uv", "run", "b1500", "status"]],
-)
+# Loaded from <repo>/.codex/rules/ when the project is trusted. Matching is by argv prefix only, hence `--confirm`
+# directly after `run`. Owner decision D-12 (v3.3): the admin commands `b1500 fault clear`, `b1500 config
+# init|adopt` and `b1500 update` run under the CLI's own guards (verified shutdown, --by/--reason, validation, the
+# audit actor), so no rule names them. `b1500 run --confirm` is `run_confirmed_plan` in another form: Codex asks
+# before it runs (`prompt`), and the CLI's agent path runs only with the exact summary of a fresh validation. The
+# consent itself is the human's own next chat message (AGENTS rule 3), never this prompt.
+# Self-check: codex execpolicy check --rules .codex/rules/b1500.rules b1500 run --confirm P-EXAMPLE
 
 prefix_rule(
     pattern = ["b1500", "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Confirming a plan is the human's act; the agent uses the run_confirmed_plan MCP tool.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["b1500", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["b1500", "run", "P-EXAMPLE"]],
 )
 
 prefix_rule(
     pattern = ["uv", "run", "b1500", "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Confirming a plan is the human's act; the agent uses the run_confirmed_plan MCP tool.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["uv", "run", "b1500", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["uv", "run", "b1500", "run", "P-EXAMPLE"]],
 )
 
-prefix_rule(
-    pattern = ["b1500", "config", "init"],
-    decision = "forbidden",
-    justification = "Creating config/local/ is the human's act; the agent proposes with b1500 bringup propose-station.",
-    match = [["b1500", "config", "init", "--visa"]],
-    not_match = [["b1500", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = ["uv", "run", "b1500", "config", "init"],
-    decision = "forbidden",
-    justification = "Creating config/local/ is the human's act; the agent proposes with b1500 bringup propose-station.",
-    match = [["uv", "run", "b1500", "config", "init", "--visa"]],
-    not_match = [["uv", "run", "b1500", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = ["b1500", "config", "adopt"],
-    decision = "forbidden",
-    justification = "Adopting a file into config/local/ is the human's act after reviewing the proposal and its diff.",
-    match = [["b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["b1500", "bringup", "propose-station"]],
-)
-
-prefix_rule(
-    pattern = ["uv", "run", "b1500", "config", "adopt"],
-    decision = "forbidden",
-    justification = "Adopting a file into config/local/ is the human's act after reviewing the proposal and its diff.",
-    match = [["uv", "run", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["uv", "run", "b1500", "bringup", "propose-station"]],
-)
-
-# v3 (owner decision OD30-7, 2026-12-02): the same human-only commands in other spellings an agent could use:
-# the .exe names (Windows), `uv run --frozen ...` and `env b1500 ...`. Spellings with a variable argument in
-# between (`uv run --project DIR ...`, `env VAR=x ...`) cannot be written as a prefix: the core refuses those
-# commands without an interactive terminal (WP30.25), which is the hard check; these rules are the first line.
-
-prefix_rule(
-    pattern = [["b1500", "b1500.exe"], "fault"],
-    decision = "forbidden",
-    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
-    match = [["b1500.exe", "fault", "clear"]],
-    not_match = [["b1500.exe", "status"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "fault"],
-    decision = "forbidden",
-    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
-    match = [["uv", "run", "--frozen", "b1500", "fault", "clear"]],
-    not_match = [["uv", "run", "--frozen", "b1500", "status"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "fault"],
-    decision = "forbidden",
-    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
-    match = [["uv.exe", "run", "b1500.exe", "fault", "clear"]],
-    not_match = [["uv.exe", "run", "b1500.exe", "status"]],
-)
-
-prefix_rule(
-    pattern = ["env", ["b1500", "b1500.exe"], "fault"],
-    decision = "forbidden",
-    justification = "Human-only command (fault) in another spelling: the human runs it in their own terminal.",
-    match = [["env", "b1500", "fault", "clear"]],
-    not_match = [["env", "b1500", "status"]],
-)
+# The same command in the other spellings an agent could use: the .exe names (Windows), `uv run --frozen ...` and
+# `env b1500 ...`. Spellings with a variable word in between (`uv run --project DIR ...`, `env VAR=x ...`) cannot
+# be written as a prefix and are not asked for; the CLI's agent path still runs only with the exact summary of a
+# fresh validation, and rule 3 holds for every spelling.
 
 prefix_rule(
     pattern = [["b1500", "b1500.exe"], "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["b1500.exe", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["b1500.exe", "run", "P-EXAMPLE"]],
 )
 
 prefix_rule(
     pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["uv", "run", "--frozen", "b1500", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["uv", "run", "--frozen", "b1500", "run", "P-EXAMPLE"]],
 )
 
 prefix_rule(
     pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["uv.exe", "run", "b1500.exe", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["uv.exe", "run", "b1500.exe", "run", "P-EXAMPLE"]],
 )
 
 prefix_rule(
     pattern = ["env", ["b1500", "b1500.exe"], "run", "--confirm"],
-    decision = "forbidden",
-    justification = "Human-only command (run --confirm) in another spelling: the human runs it in their own terminal.",
+    decision = "prompt",
+    justification = "Confirming a plan needs the human's own consent in chat (AGENTS rule 3); Codex asks as for run_confirmed_plan.",
     match = [["env", "b1500", "run", "--confirm", "P-EXAMPLE"]],
     not_match = [["env", "b1500", "run", "P-EXAMPLE"]],
-)
-
-prefix_rule(
-    pattern = [["b1500", "b1500.exe"], "config", "init"],
-    decision = "forbidden",
-    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
-    match = [["b1500.exe", "config", "init", "--visa"]],
-    not_match = [["b1500.exe", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "config", "init"],
-    decision = "forbidden",
-    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
-    match = [["uv", "run", "--frozen", "b1500", "config", "init", "--visa"]],
-    not_match = [["uv", "run", "--frozen", "b1500", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "config", "init"],
-    decision = "forbidden",
-    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
-    match = [["uv.exe", "run", "b1500.exe", "config", "init", "--visa"]],
-    not_match = [["uv.exe", "run", "b1500.exe", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = ["env", ["b1500", "b1500.exe"], "config", "init"],
-    decision = "forbidden",
-    justification = "Human-only command (config init) in another spelling: the human runs it in their own terminal.",
-    match = [["env", "b1500", "config", "init", "--visa"]],
-    not_match = [["env", "b1500", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = [["b1500", "b1500.exe"], "config", "adopt"],
-    decision = "forbidden",
-    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
-    match = [["b1500.exe", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["b1500.exe", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], "config", "adopt"],
-    decision = "forbidden",
-    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
-    match = [["uv", "run", "--frozen", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["uv", "run", "--frozen", "b1500", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = [["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], "config", "adopt"],
-    decision = "forbidden",
-    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
-    match = [["uv.exe", "run", "b1500.exe", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["uv.exe", "run", "b1500.exe", "config", "check"]],
-)
-
-prefix_rule(
-    pattern = ["env", ["b1500", "b1500.exe"], "config", "adopt"],
-    decision = "forbidden",
-    justification = "Human-only command (config adopt) in another spelling: the human runs it in their own terminal.",
-    match = [["env", "b1500", "config", "adopt", "work/bringup/station.proposed.yaml", "--as", "station"]],
-    not_match = [["env", "b1500", "config", "check"]],
 )

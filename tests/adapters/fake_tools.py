@@ -154,15 +154,15 @@ def codex(world: dict[str, Any], args: list[str]) -> int:
         _say("Not logged in")
         return 1
     if args[:3] == ["execpolicy", "check", "--rules"]:
-        mode = state.get("execpolicy", "forbid")
+        mode = state.get("execpolicy", "prompt")  # the committed rules' decision for every prefix qualify asks about
         if mode == "garbage":
             _say("error: unknown subcommand 'execpolicy'")
             return 0
-        if mode == "allow":
+        if mode == "allow":  # no rule matches
             _say('{"matchedRules":[]}')
             return 0
-        _say(json.dumps({"matchedRules": [{"prefixRuleMatch": {"matchedPrefix": args[4:], "decision": "forbidden"}}],
-                         "decision": "forbidden"}))
+        _say(json.dumps({"matchedRules": [{"prefixRuleMatch": {"matchedPrefix": args[4:], "decision": mode}}],
+                         "decision": mode}))
         return 0
     _say(f"fake codex: unsupported {args}", err=True)
     return 2

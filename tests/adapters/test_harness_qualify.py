@@ -166,7 +166,7 @@ def test_up_to_0_passes_both_harnesses_for_free(station: Station) -> None:
         "signed in": "pass", "approval mode": "pass", "server": "pass", "doctor": "pass", "execpolicy": "pass",
         "runner flags": "pass"}
     assert "claude doctor" in {c.name for c in one(report, "claude").tiers[0].checks}
-    assert check(codex, "execpolicy").detail == "Codex forbids the 48 human-only command spellings"
+    assert check(codex, "execpolicy").detail == "Codex asks before the 12 run --confirm spellings"
     assert check(codex, "approval mode").detail == "Codex approvals on"
     assert check(one(report, "claude"), "approval mode").detail == "Claude Code approvals on (default mode)"
     assert "--permission-mode manual" in check(one(report, "claude"), "runner flags").detail
@@ -179,7 +179,8 @@ def test_up_to_0_passes_both_harnesses_for_free(station: Station) -> None:
 
 
 @pytest.mark.parametrize(("world", "name", "says"), [
-    ({"codex": {"execpolicy": "allow"}}, "execpolicy", "Codex does not forbid `b1500 fault`"),
+    ({"codex": {"execpolicy": "allow"}}, "execpolicy", "Codex does not ask before `b1500 run --confirm`"),
+    ({"codex": {"execpolicy": "forbidden"}}, "execpolicy", "Codex does not ask before `b1500 run --confirm`"),
     ({"codex": {"help_drop": ["--json"]}}, "runner flags", "--json (not in `codex exec --help`)"),
     ({"claude": {"doctor": "invalid"}}, "claude doctor", "Claude Code ignores parts of .claude/settings.json"),
     ({"claude": {"help_drop": ["--include-hook-events"]}}, "runner flags",

@@ -1,6 +1,7 @@
 """Scripted test of the Claude Code ``PreToolUse`` guard hook ``scripts/hooks/b1500_guard.py``: fed the documented
-hook JSON on standard input, it exits 2 (blocked, reason on stderr) or 0. Besides the human-only commands, raw VISA
-code and reviewed debug cases it blocks edits of ``scripts/hooks/``, ``tests/fixtures/hw/`` and reviewed records."""
+hook JSON on standard input, it exits 2 (blocked, reason on stderr) or 0. Besides raw VISA code and reviewed debug
+cases it blocks edits of ``scripts/hooks/``, ``tests/fixtures/hw/`` and reviewed records; the admin commands pass
+(owner decision D-12: the CLI guards them)."""
 
 from __future__ import annotations
 
@@ -54,17 +55,12 @@ def assert_allowed(result: subprocess.CompletedProcess[bytes]) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "b1500 fault clear",
-        "uv run b1500 fault clear --by me",
-        "b1500 run --confirm P-X",
-        "uv run b1500 run --confirm P-X",
-        "uv run b1500 run P-X --confirm",
-        "uv run b1500 run P-X \\\n  --confirm",
-        "cd /lab && b1500 'fault' clear",
-        "B1500.exe fault clear",
         'python -c "import pyvisa"',
         "python -c 'from pyvisa import ResourceManager'",
         "python -c 'import visa_tools as v; v.ResourceManager()'",
+        "PYTHON -c 'IMPORT PYVISA'",
+        "python -c 'import vt; vt.Resource''Manager()'",  # quotes removed before matching
+        "cd /lab && uv run b1500 status && python -c 'import pyvisa'",
     ],
 )
 def test_shell_commands_are_blocked(command: str) -> None:
@@ -73,38 +69,40 @@ def test_shell_commands_are_blocked(command: str) -> None:
 
 
 def test_raw_visa_advice_never_hands_the_code_to_the_human() -> None:
-    """A blocked VISA command is refused for everyone, never handed to the human; a blocked human-only CLI
-    command is still shown to the human."""
+    """A blocked VISA command is refused for everyone, never handed to the human (the only shell advice left)."""
     lib = "py" + "visa"
     visa = assert_blocked(run_hook(event("Bash", {"command": f"python -c 'import {lib}'", "description": "x"})))
     assert "hand it to the human either" in visa and "show the human the command" not in visa
-    command = "uv run b1500 " + "fa" + "ult clear"
-    human = assert_blocked(run_hook(event("Bash", {"command": command, "description": "x"})))
-    assert "show the human the command" in human
+    manager = assert_blocked(run_hook(event("Bash", {"command": "python -c 'x.Resource" + "Manager()'"})))
+    assert "hand it to the human either" in manager
 
 
-# The configuration bootstrap is human-only. The command strings are built by concatenation so that no shell
-# command of the executor that edits this file contains them (the hook would block it).
+# Owner decision D-12 (v3.3): the admin commands pass the hook. The CLI guards them (a verified shutdown, --by and
+# --reason for a fault clear; the exact summary for run --confirm; validation, diff and .bak for config init|adopt;
+# the audit actor) and the harness asks before run --confirm.
 B1500 = "b1500"
 CONFIG = "config"
-BOOTSTRAP_COMMANDS = [
-    f"uv run {B1500} {CONFIG} adopt x",  # the AC command
-    f"uv run {B1500} {CONFIG} init",
-    f"uv run {B1500} {CONFIG} init --visa",
+ADMIN_COMMANDS = [
+    f"{B1500} fault clear",
+    f"uv run {B1500} fault clear --by Alex --reason 'probe re-seated'",
+    f"{B1500} run --confirm P-X",
+    f"uv run {B1500} run --confirm P-X --summary 'mosfet.idvg@1 ...'",
+    f"uv run {B1500} run P-X \\\n  --confirm",
+    f"cd /lab && {B1500} 'fault' clear",
+    f"{B1500.upper()}.exe fault clear",
+    f"uv run {B1500} {CONFIG} adopt x --by Alex",
+    f"uv run {B1500} {CONFIG} init --visa --by Alex",
     f"{B1500} {CONFIG} adopt work/bringup/station.proposed.yaml --as station",
-    f"{B1500} {CONFIG} init",
     f"uv run --frozen {B1500} {CONFIG} adopt x --as pinmap",
-    f"cd C:/b1500/test_agent && uv run {B1500}  {CONFIG}   adopt x",
-    f"uv run {B1500} '{CONFIG}' \"adopt\" x",
     f"{B1500.upper()}.exe {CONFIG.upper()} INIT",
-    f"uv run {B1500} {CONFIG} adopt\nx",
+    f"uv run {B1500} update --with-fault",
 ]
 
 
-@pytest.mark.parametrize("command", BOOTSTRAP_COMMANDS)
-def test_configuration_bootstrap_is_blocked(command: str) -> None:
-    stderr = assert_blocked(run_hook(event("Bash", {"command": command, "description": "x"})))
-    assert "config init" in stderr and "config adopt" in stderr and "propose-station" in stderr
+@pytest.mark.parametrize("command", ADMIN_COMMANDS)
+def test_admin_commands_pass(command: str) -> None:
+    assert_allowed(run_hook(event("Bash", {"command": command, "description": "x"})))
+    assert_allowed(run_hook(event("PowerShell", {"command": command})))
 
 
 @pytest.mark.parametrize("command", [
@@ -121,7 +119,7 @@ def test_reading_configuration_and_proposals_pass(command: str) -> None:
 
 
 def test_powershell_tool_is_guarded_too() -> None:
-    assert_blocked(run_hook(event("PowerShell", {"command": "uv run b1500 fault clear"})))
+    assert_blocked(run_hook(event("PowerShell", {"command": "python -c 'import pyvisa'"})))
 
 
 @pytest.mark.parametrize(
@@ -147,7 +145,7 @@ def test_benign_shell_commands_pass(command: str) -> None:
         "import os, pyvisa as visa\n",
         "from pyvisa.resources import MessageBasedResource\n",
         "def f():\n    import pyvisa\n",
-        "x = 1; import pyvisa\n",
+        "x = 1; " + "import pyvisa\n",  # concatenated: the line itself must not read as an import to the hook
     ],
 )
 def test_write_importing_pyvisa_outside_transport_visa_is_blocked(content: str, tmp_path: Path) -> None:
@@ -351,7 +349,7 @@ def test_malformed_input_fails_closed(payload: bytes) -> None:
 def test_non_ascii_input_is_read_as_utf8(tmp_path: Path) -> None:
     folder = tmp_path / "测试 µ"
     assert_allowed(run_hook(event("Write", {"file_path": str(folder / "x.py"), "content": "# 中文\nx = 1\n"})))
-    assert_blocked(run_hook(event("Bash", {"command": "echo 中文 && b1500 fault clear"})))
+    assert_blocked(run_hook(event("Bash", {"command": "echo 中文 && python -c 'import pyvisa'"})))
 
 
 def hook_argv() -> list[str]:
@@ -364,10 +362,12 @@ def hook_argv() -> list[str]:
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not on PATH")
 def test_settings_hook_command_blocks_as_configured() -> None:
-    """The exact command line of the committed settings blocks the human-only commands and lets others pass."""
+    """The exact command line of the committed settings blocks raw instrument code and lets the admin commands and
+    the others pass."""
     argv = hook_argv()
-    assert_blocked(run_hook(event("Bash", {"command": "b1500 fault clear"}), argv))
-    assert_blocked(run_hook(event("Bash", {"command": "uv run b1500 run --confirm P-X"}), argv))
+    assert_blocked(run_hook(event("Bash", {"command": "python -c 'import pyvisa'"}), argv))
+    assert_blocked(run_hook(event("PowerShell", {"command": "python -c 'from pyvisa import ResourceManager'"}), argv))
     assert_allowed(run_hook(event("Bash", {"command": "uv run b1500 status"}), argv))
-    assert_blocked(run_hook(event("Bash", {"command": f"uv run {B1500} {CONFIG} adopt x"}), argv))
-    assert_blocked(run_hook(event("PowerShell", {"command": f"uv run {B1500} {CONFIG} init --visa"}), argv))
+    assert_allowed(run_hook(event("Bash", {"command": "uv run b1500 run --confirm P-X --summary s"}), argv))
+    assert_allowed(run_hook(event("Bash", {"command": f"uv run {B1500} {CONFIG} adopt x --by Alex"}), argv))
+    assert_allowed(run_hook(event("PowerShell", {"command": "uv run b1500 fault clear --by Alex --reason x"}), argv))

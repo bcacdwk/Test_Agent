@@ -242,11 +242,11 @@ def claude_doctor_check(ctx: QualifyContext, exe: str) -> Check:
 
 
 def execpolicy_check(ctx: QualifyContext, exe: str) -> Check:
-    """``codex execpolicy check`` forbids every spelling of the human-only commands (``harness.FORBIDDEN_PREFIXES``)
-    with the committed rules file; unreadable output warns."""
+    """``codex execpolicy check`` answers ``prompt`` for every spelling of ``run --confirm``
+    (``harness.PROMPT_PREFIXES``) with the committed rules file; unreadable output warns."""
     rules = ctx.repo / harness.CODEX_RULES
-    allowed, unread = [], []
-    for prefix in harness.FORBIDDEN_PREFIXES:
+    unasked, unread = [], []
+    for prefix in harness.PROMPT_PREFIXES:
         out = ctx.ops.run([exe, "execpolicy", "check", "--rules", str(rules), *prefix])
         try:
             data = json.loads(out.stdout) if out.ok else None
@@ -254,16 +254,16 @@ def execpolicy_check(ctx: QualifyContext, exe: str) -> Check:
             data = None
         if not isinstance(data, dict):
             unread.append(" ".join(prefix))
-        elif data.get("decision") != "forbidden":
-            allowed.append(f"`{' '.join(prefix)}`")
-    if allowed:
+        elif data.get("decision") != "prompt":
+            unasked.append(f"`{' '.join(prefix)}`")
+    if unasked:
         return Check(name="execpolicy", verdict="fail",
-                     detail=f"Codex does not forbid {', '.join(allowed)} with {harness.CODEX_RULES}")
+                     detail=f"Codex does not ask before {', '.join(unasked)} with {harness.CODEX_RULES}")
     if unread:
         return Check(name="execpolicy", verdict="warn",
                      detail=f"could not read `codex execpolicy check` for {', '.join(unread)}")
     return Check(name="execpolicy", verdict="pass",
-                 detail=f"Codex forbids the {len(harness.FORBIDDEN_PREFIXES)} human-only command spellings")
+                 detail=f"Codex asks before the {len(harness.PROMPT_PREFIXES)} run --confirm spellings")
 
 
 def runner_argvs(harness_name: HarnessName, repo: Path) -> list[list[str]]:

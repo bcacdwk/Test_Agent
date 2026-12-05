@@ -57,7 +57,7 @@ def hook_event(command: str) -> bytes:
     return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}).encode("utf-8")
 
 
-HUMAN_ONLY = "uv run b1500 " + "fa" + "ult clear"
+RAW_VISA = "python -c 'import " + "py" + "visa'"
 
 
 def test_a_committed_clone_passes(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_without_a_commit_the_hook_cannot_be_verified(tmp_path: Path) -> None:
 
 def test_the_settings_run_the_hook_isolated_so_a_shadow_module_cannot_open_it(tmp_path: Path) -> None:
     """A copy of the hook with a shadow ``json.py`` beside it, run as the committed settings run the hook: the
-    human-only command stays blocked. Without ``-I`` the shadow lets it through, which is why the flags are checked."""
+    raw pyvisa command stays blocked. Without ``-I`` the shadow lets it through, which is why the flags are checked."""
     folder = tmp_path / "hooks copy"
     folder.mkdir()
     shutil.copy2(ROOT / harness.GUARD_HOOK, folder / "b1500_guard.py")
@@ -117,9 +117,9 @@ def test_the_settings_run_the_hook_isolated_so_a_shadow_module_cannot_open_it(tm
     args = [arg.replace("${CLAUDE_PROJECT_DIR}/scripts/hooks", str(folder)) for arg in hook["args"]]
     python = args.index("python")
     isolated = [sys.executable, *args[python + 1:]]
-    blocked = subprocess.run(isolated, input=hook_event(HUMAN_ONLY), capture_output=True, timeout=60, check=False)
+    blocked = subprocess.run(isolated, input=hook_event(RAW_VISA), capture_output=True, timeout=60, check=False)
     assert blocked.returncode == 2, blocked.stderr
-    shadowed = subprocess.run([sys.executable, str(folder / "b1500_guard.py")], input=hook_event(HUMAN_ONLY),
+    shadowed = subprocess.run([sys.executable, str(folder / "b1500_guard.py")], input=hook_event(RAW_VISA),
                               capture_output=True, timeout=60, check=False)
     assert shadowed.returncode == 0  # the shadow module opened the hook: the reason for -I
 

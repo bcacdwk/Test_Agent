@@ -6,11 +6,11 @@ the agent; exit code 0 lets it through. It backs the deny rules of ``.claude/set
 are not a boundary):
 
 - shell commands (``Bash``, ``PowerShell``): blocked when the command matches
-  ``b1500\\s+(fault|run\\b.*--confirm|config\\s+(init|adopt)\\b)|import\\s+pyvisa|from\\s+pyvisa|ResourceManager\\(``
-  (case-insensitive, also after removing quotes and backslashes, and also for ``b1500.exe``, with or without
-  ``uv run``); ``b1500 fault clear``, ``b1500 run --confirm`` and the configuration bootstrap ``b1500 config
-  init|adopt`` (blueprint v2 7.1, WP6.1) are the human's commands, and the instrument is reached only through the
-  MCP tools;
+  ``import\\s+pyvisa|from\\s+pyvisa|ResourceManager\\(`` (case-insensitive, also after removing quotes and
+  backslashes): the instrument is reached only through the MCP tools. The admin commands (``fault clear``,
+  ``run --confirm``, ``config init|adopt``, ``update``) pass since owner decision D-12 (v3.3): the CLI guards them
+  (a verified shutdown, the exact summary, validation, the audit actor), and the harness asks before
+  ``run --confirm``;
 - file edits (``Write``, ``Edit``, ``MultiEdit``, ``NotebookEdit``): blocked when the new text or the resulting file
   has a statement ``import pyvisa...`` / ``from pyvisa... import`` (at a line start or after ``;``) anywhere but
   ``src/b1500_test_agent/transport/visa.py``. Dynamic imports are left to the AST lint test
@@ -50,28 +50,18 @@ SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 VISA_MODULE = "src/b1500_test_agent/transport/visa.py"
 
-SHELL_PATTERN = re.compile(
-    r"b1500(?:\.exe)?\s+(?:fault|run\b.*--confirm|config\s+(?:init|adopt)\b)|import\s+pyvisa|from\s+pyvisa"
-    r"|ResourceManager\(",
-    re.IGNORECASE | re.DOTALL,
-)
+SHELL_PATTERN = re.compile(r"import\s+pyvisa|from\s+pyvisa|ResourceManager\(", re.IGNORECASE)
 PYVISA_IMPORT = re.compile(
     r"(?:^|;)[ \t]*(?:import[ \t]+(?:[\w.]+[ \t]*(?:as[ \t]+\w+[ \t]*)?,[ \t]*)*pyvisa\b|from[ \t]+pyvisa\b)",
     re.MULTILINE,
 )
 
-SHELL_ADVICE = (
-    "Reach the instrument only through the b1500 MCP tools (validate_plan, run_plan, run_confirmed_plan, "
-    "safe_shutdown). 'b1500 fault clear', 'b1500 run --confirm', 'b1500 config init' and 'b1500 config adopt' are "
-    "for the human in their own terminal; show the human the command instead of running it (proposals go to "
-    "work/bringup/, e.g. 'b1500 bringup propose-station')."
-)
 VISA_ADVICE = (
     "Reach the instrument only through the b1500 MCP tools. Own VISA or raw FLEX code is refused for everyone: do "
     "not run it, write it or hand it to the human either; offer a recipe through validate_plan instead."
 )
-"""Advice for a blocked pyvisa/ResourceManager command (WP6.6): unlike the human-only CLI commands, raw instrument
-code is not something to pass on to the human."""
+"""Advice for every blocked shell command (WP6.6): raw instrument code is refused for everyone, never passed on to
+the human."""
 EDIT_ADVICE = (
     "Only src/b1500_test_agent/transport/visa.py may import pyvisa. Use the b1500 MCP tools for measurements "
     "and b1500_test_agent.analysis for offline analysis of archived runs."
@@ -121,9 +111,7 @@ def check_shell(command: object) -> str | None:
     for text in (command, unquoted):
         match = SHELL_PATTERN.search(text)
         if match:
-            advice = VISA_ADVICE if re.search(r"pyvisa|ResourceManager", match.group(0), re.IGNORECASE) \
-                else SHELL_ADVICE
-            return f"the command contains {match.group(0)[:60]!r}. {advice}"
+            return f"the command contains {match.group(0)[:60]!r}. {VISA_ADVICE}"
     return None
 
 

@@ -27,17 +27,11 @@
       "Bash(uv run b1500 doctor --probe --json)"
     ],
     "ask": [
-      "mcp__b1500__run_confirmed_plan"
+      "mcp__b1500__run_confirmed_plan",
+      "Bash(b1500 run --confirm *)",
+      "Bash(uv run b1500 run --confirm *)"
     ],
     "deny": [
-      "Bash(b1500 fault *)",
-      "Bash(uv run b1500 fault *)",
-      "Bash(b1500 run --confirm *)",
-      "Bash(uv run b1500 run --confirm *)",
-      "Bash(b1500 config init*)",
-      "Bash(uv run b1500 config init*)",
-      "Bash(b1500 config adopt*)",
-      "Bash(uv run b1500 config adopt*)",
       "Edit(config/local/**)",
       "Edit(data/**)",
       "Edit(.claude/settings*.json)",

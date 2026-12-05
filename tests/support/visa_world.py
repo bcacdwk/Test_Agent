@@ -1,7 +1,8 @@
 """Hermetic backend-visa worlds for the visa-loop suite (``VisaWorld``, ``make_visa_world``), its recipe cases and the
 checks every visa run shares; also the per-family setup of visa runs (load standard, SCUU station, MFCMU corrections),
-the fast BTI cases, a safety harness on the visa-loop bus (``visa_harness``), the probe's FLEX lines and a WGFMU run on
-backend visa with its checks (``run_wgfmu_on_visa``).
+the fast BTI cases, a safety harness on the visa-loop bus (``visa_harness``), the probe's FLEX lines, a run's table as
+text cells for visa-against-sim comparisons (``table_text``) and a WGFMU run on backend visa with its checks
+(``run_wgfmu_on_visa``).
 """
 
 from __future__ import annotations
@@ -16,9 +17,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import yaml
 
 from b1500_test_agent.analysis import load_run
+from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.catalog.executor import BusFactory
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.config import ConfigBundle
@@ -424,6 +427,15 @@ FLEX_PART = ["visa library", "visa resources", "bus", "identity", "inventory", "
              "outputs", "output switches", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library",
              "fault latch"]
 """The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read)."""
+
+
+# -- a run's table, visa against sim ---------------------------------------------------------------------------------
+
+
+def table_text(folder: Path) -> pd.DataFrame:
+    """A run folder's ``data.csv`` as text cells (no number parsing, empty cells kept), for byte-level comparisons of
+    two runs."""
+    return pd.read_csv(folder / DATA_FILE, dtype=str, keep_default_na=False)
 
 
 # -- running a waveform recipe on backend visa -----------------------------------------------------------------------

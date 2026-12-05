@@ -21,6 +21,7 @@ from tests.support.visa_world import (
     assert_confirmation,
     assert_selectors_restored,
     assert_visa_run,
+    table_text,
     without_switch_traffic,
 )
 from tests.support.world import run_to_end, sim_data
@@ -79,10 +80,6 @@ def test_stress_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
                                     case["recovery_reads"])
     else:
         assert (folder / DATA_FILE).read_bytes() == sim
-
-
-def table_text(folder: Path) -> pd.DataFrame:
-    return pd.read_csv(folder / DATA_FILE, dtype=str, keep_default_na=False)
 
 
 def assert_recovery_matches_sim(visa: Path, sim: Path, reads: int) -> None:

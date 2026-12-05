@@ -115,13 +115,6 @@ FORMAT_PAGES: dict[str, str] = {
 }
 """Programming Guide pages of each fixture kind's response format (the fixture loader needs a ``PDF <page>``)."""
 ANONYMIZED_SERIAL = "0"
-LRN_OUTPUTS_TYPE = 0
-"""``*LRN?`` type 0: the output switch status (PG p447 (4-129)), captured as fixture kind ``lrn0``."""
-LRN_SETTINGS_TYPE = 31
-"""``*LRN?`` type 31 (PG p448 (4-130)): the type ``service/evidence.py`` maps to kind ``lrn``; it names the query
-family whose type 0 answer ``lrn0_exchanges`` picks from a probe record."""
-LRN0_NOTE = ("expect holds the answer as read, whitespace stripped; the driver's output switch parser reads it in the "
-             "parser test (CN with channel numbers, or CL)")
 
 
 def capture(service: B1500Service, sources: Sequence[str]) -> CaptureReport:
@@ -173,26 +166,6 @@ def fixture_text(exchange: CapturedExchange, source: str, notes: Sequence[str]) 
     return "\n".join([*lines, exchange.response]) + "\n"
 
 
-def is_lrn0(command: str) -> bool:
-    """The output switch query: the ``*LRN?`` command (the head ``service/evidence.py`` maps to kind ``lrn``) with
-    type 0."""
-    head, _, argument = command.strip().partition(" ")
-    if not head or argument.strip() != str(LRN_OUTPUTS_TYPE):
-        return False
-    family = evidence_reader.parse_exchange(f"{head} {LRN_SETTINGS_TYPE}", "")
-    return family is not None and family.kind == "lrn"
-
-
-def lrn0_exchanges(probe: ProbeFacts) -> list[CapturedExchange]:
-    """The probe's answers to the output switch query as kind ``lrn0`` (none when the evidence reader already maps
-    the kind, or the query failed)."""
-    if any(e.kind == "lrn0" for e in probe.exchanges):
-        return []
-    return [CapturedExchange(kind="lrn0", command=item.cmd.strip(), response=item.resp.rstrip("\r\n"),
-                             expect={"answer": item.resp.strip()})
-            for item in probe.report.transcript if item.resp is not None and is_lrn0(item.cmd)]
-
-
 def _capture_sources(bundle: Any, sources: list[str]) -> tuple[list[tuple[str, str, list[CapturedExchange]]],
                                                                 str | None]:
     """``[(tag, capture description, exchanges)]`` of every source, or a refusal message."""
@@ -215,7 +188,7 @@ def _capture_sources(bundle: Any, sources: list[str]) -> tuple[list[tuple[str, s
             tag = Path(probe.path).stem
             when = probe.report.taken_at.date().isoformat() if probe.report.taken_at else "date unknown"
             found.append((tag, (f"hardware capture of probe record {Path(probe.path).name} ({when}, b1500 bringup "
-                               "capture)"), [*probe.exchanges, *lrn0_exchanges(probe)]))
+                               "capture)"), probe.exchanges))
     return found, None
 
 
@@ -248,8 +221,6 @@ def _capture(bundle: Any, sources: list[str]) -> CaptureReport:
                 skipped.append(f"{tag}: {raw.command}: empty answer (a fixture needs a body line; the audit keeps it)")
                 continue
             exchange, notes = _anonymize(raw)
-            if exchange.kind == "lrn0" and exchange.expect == {"answer": exchange.response.strip()}:
-                notes = [*notes, LRN0_NOTE]
             counts[exchange.kind] = counts.get(exchange.kind, 0) + 1
             folder = root / tag / ("unparsed" if exchange.problem else "")
             folder.mkdir(parents=True, exist_ok=True)

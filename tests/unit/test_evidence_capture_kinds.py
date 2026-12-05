@@ -52,7 +52,9 @@ def test_correction_data_keeps_every_value_and_settings_stay_lrn() -> None:
     assert exchange.expect == dataclasses.asdict(parse_correction_data(answer))
     settings = parse_exchange(flex.lrn_q(flex.LRN_SETTINGS), "CM1;FMT1,0")
     assert settings is not None and settings.kind == "lrn"
-    assert parse_exchange(flex.lrn_q(0), "CN1") is None  # a *LRN? type without a fixture kind
+    switches = parse_exchange(flex.lrn_q(flex.LRN_OUTPUT_SWITCHES), "CN1")  # type 0: its own kind, not lrn
+    assert switches is not None and switches.kind == "lrn0" and switches.problem is None
+    assert switches.expect == {"answer": "CN1", "form": "channels_on", "channels": [1]}
 
 
 @pytest.mark.parametrize("command, response", [

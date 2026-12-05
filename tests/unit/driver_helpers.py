@@ -1,6 +1,6 @@
 """Test doubles for the driver and session tests: a spy transport that records every command and answers from scripts
-(``SpyTransport``), the same spy answering ``LOP?`` as hardware does (``HwSpy``) and a cleanup event recorder
-(``Recorder``)."""
+(``SpyTransport``), the same spy posing as hardware, answering ``UNT?`` and ``*LRN? 0`` by default (``HwSpy``), and a
+cleanup event recorder (``Recorder``)."""
 
 from __future__ import annotations
 
@@ -106,6 +106,9 @@ LOP_OFF = "LOP" + ",".join(["00"] * 10)
 
 NO_ERROR = '0,"No Error."'
 
+LRN0_ALL_OFF = "CL"
+"""``*LRN? 0`` with every output switch OFF (PG p447 (4-129)): the hardware spy's default answer."""
+
 UNT_NO_SPGU = ";".join(["B1511B,0", "B1511B,0", "B1517A,0", "B1517A,0"] + ["0,0"] * 6)
 """``UNT?`` of a mainframe without an HV-SPGU: the cleanup reads it once and skips its SPGU step."""
 
@@ -121,7 +124,8 @@ class Recorder:
 
 
 class HwSpy(SpyTransport):
-    """``SpyTransport`` posing as hardware; ``fail_writes`` maps a command to exceptions raised on its writes."""
+    """``SpyTransport`` posing as hardware (``UNT?`` without an SPGU, ``*LRN? 0`` all off, unless a test answers
+    them); ``fail_writes`` maps a command to exceptions raised on its writes."""
 
     backend = "visa"
 
@@ -129,6 +133,7 @@ class HwSpy(SpyTransport):
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.fail_writes = fail_writes or {}
         self._fixed.setdefault("UNT?", UNT_NO_SPGU)  # no SPGU unless a test answers UNT? itself
+        self._fixed.setdefault("*LRN? 0", LRN0_ALL_OFF)  # all output switches off unless a test answers it itself
 
     def write(self, cmd: str) -> None:
         failures = self.fail_writes.get(cmd)

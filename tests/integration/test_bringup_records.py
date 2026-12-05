@@ -1,7 +1,6 @@
 """``b1500 bringup record | capture`` on backend-visa evidence (the fake VISA loop): a provisional criterion's miss is
-left to the reviewer (P-7), each run's ``software_version`` is copied (P-3), the stage record lists the steps the
-human deferred and never counts them (D-1), and a probe record's output switch answer becomes an ``lrn0`` fixture
-(D-7, PG p447 (4-129))."""
+left to the reviewer, each run's ``software_version`` is copied, the stage record lists the steps the human deferred
+and never counts them, and a probe record's output switch answer becomes an ``lrn0`` fixture (PG p447 (4-129))."""
 
 from __future__ import annotations
 
@@ -24,6 +23,7 @@ from b1500_test_agent.models.validation import (
     StepEvidence,
 )
 from b1500_test_agent.service import B1500Admin, B1500Service
+from b1500_test_agent.service import evidence as evidence_reader
 from tests.support.ledger import with_bringup_files
 from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
 
@@ -149,11 +149,18 @@ def test_a_probe_records_output_switch_answer_becomes_an_lrn0_fixture(visa: Visa
         header = dict(line[2:].split(": ", 1) for line in lines[:-1] if line.startswith("# "))
         assert "PDF 447 (printed 4-129" in header["source"] and header["kind"] == "lrn0"
         bodies[lines[-1]] = json.loads(header["expect"])
-    assert bodies.get("CN1,2") == {"answer": "CN1,2"} and bodies.get("CL") == {"answer": "CL"}
+    assert bodies.get("CN1,2") == {"answer": "CN1,2", "form": "channels_on", "channels": [1, 2]}
+    assert bodies.get("CL") == {"answer": "CL", "form": "all_off", "channels": []}
     assert all(w.kind != "lrn" or w.command != OUTPUT_SWITCH_QUERY for w in capture.written)  # lrn stays type 31
 
 
+def _kind(command: str) -> str | None:
+    """The fixture kind the evidence reader gives an answer ``CL`` to ``command`` (``None``: no kind)."""
+    exchange = evidence_reader.parse_exchange(command, "CL\r\n")
+    return None if exchange is None else exchange.kind
+
+
 def test_only_the_type_0_learn_query_is_the_output_switch_query() -> None:
-    assert bringup_records.is_lrn0(OUTPUT_SWITCH_QUERY) and bringup_records.is_lrn0(" *lrn?  0 ")
-    assert not bringup_records.is_lrn0("*LRN? 31") and not bringup_records.is_lrn0("*LRN? 00x")
-    assert not bringup_records.is_lrn0("LOP? 0") and not bringup_records.is_lrn0("*LRN?")
+    assert _kind(OUTPUT_SWITCH_QUERY) == "lrn0" and _kind(" *lrn?  0 ") == "lrn0"
+    assert _kind("*LRN? 31") != "lrn0" and _kind("*LRN? 00x") != "lrn0"
+    assert _kind("LOP? 0") != "lrn0" and _kind("*LRN?") != "lrn0"

@@ -10,7 +10,7 @@ from b1500_test_agent.driver.b1500 import B1500Driver, CmuSignal
 from b1500_test_agent.driver.guard import OutputGuard
 from b1500_test_agent.models.plan import AcEnvelope, ChannelEnvelope, CompiledEnvelope
 from b1500_test_agent.session.cleanup import run_cleanup
-from tests.unit.driver_helpers import ReadTimeout, SpyTransport
+from tests.unit.driver_helpers import LRN0_ALL_OFF, ReadTimeout, SpyTransport
 
 pytestmark = pytest.mark.cmu
 
@@ -33,6 +33,7 @@ class HwSpy(SpyTransport):
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self._fixed.setdefault("UNT?", UNT_LAB)
         self._fixed.setdefault("SPST?", "0")
+        self._fixed.setdefault("*LRN? 0", LRN0_ALL_OFF)
         self.fail_writes = fail_writes or {}
 
     def write(self, cmd: str) -> None:
@@ -64,7 +65,7 @@ def test_the_mfcmu_is_zeroed_before_dz() -> None:
     events = Events()
     report = run_cleanup(driven(spy), always_abort=False, emit=events).report
     # order: SPGU stop (step 2), then the MFCMU DC/AC 0 (no LOP? first) and DZ (step 4), CL, drain, verify
-    assert spy.sent == ["UNT?", "SPST?", "DCV 7,0", "ACV 7,0", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert spy.sent == ["UNT?", "SPST?", "DCV 7,0", "ACV 7,0", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"]
     assert report.verified == "lop"
     assert events.steps[0][:2] == ("spgu_stop", True)
     assert events.steps[1] == ("zero", True, "all channels; MFCMU 7 DC 0 V, AC 0 V")
@@ -78,8 +79,8 @@ def test_a_failing_mfcmu_zero_still_sends_dz_and_retries() -> None:
     # attempt 1: the MFCMU part failed, DZ went out; attempt 2 after the device clear, which initialised the MFCMU
     # (PG p175 (2-87)): nothing of it left to zero, the rest repeated
     assert ("write-failed", "DCV 7,0") in spy.log
-    assert spy.sent[:7] == ["UNT?", "SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
-    assert spy.sent[7:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert spy.sent[:8] == ["UNT?", "SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"]
+    assert spy.sent[8:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"]
     assert events.steps[1][:2] == ("zero", False) and "DCV write timed out" in events.steps[1][2]
     assert ("device_clear", True) in [(s, ok) for s, ok, _ in events.steps]
     assert report.verified == "lop"
@@ -88,4 +89,4 @@ def test_a_failing_mfcmu_zero_still_sends_dz_and_retries() -> None:
 def test_without_an_mfcmu_the_cleanup_is_unchanged() -> None:
     spy = HwSpy(answers={"LOP?": LOP_OFF, "ERRX?": NO_ERROR})
     run_cleanup(B1500Driver(spy), always_abort=False, emit=Events())  # type: ignore[arg-type]
-    assert spy.sent == ["UNT?", "SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]  # no MFCMU step, the SPGU one
+    assert spy.sent == ["UNT?", "SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"]  # no MFCMU, the SPGU step

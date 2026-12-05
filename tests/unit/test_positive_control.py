@@ -28,7 +28,8 @@ def test_a_passed_control_is_the_evidence_next_to_the_all_off_reading() -> None:
     assert report.verified == "lop" and report.positive_control == PASSED
     verify = [d for ev, d, _ in events.events if ev == "cleanup_step" and d and d["step"] == "verify"]
     assert verify[-1]["ok"] is True
-    assert verify[-1]["detail"] == f"all slots report 00; positive control with the outputs on: {PASSED.detail}"
+    assert verify[-1]["detail"] == (f"all slots report 00; *LRN? 0 CL; positive control with the outputs on: "
+                                    f"{PASSED.detail}")
     assert CleanupReport.model_validate_json(report.model_dump_json()) == report  # manifest round trip
 
 
@@ -46,7 +47,7 @@ def test_without_a_control_the_cleanup_is_unchanged() -> None:
     spy = HwSpy(answers={"ERRX?": NO_ERROR, "LOP?": LOP_OFF})
     report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder()).report
     assert report.verified == "lop" and report.positive_control is None
-    assert [s.detail for s in report.steps if s.step == "verify"] == ["all slots report 00"]
+    assert [s.detail for s in report.steps if s.step == "verify"] == ["all slots report 00; *LRN? 0 CL"]
 
 
 def test_the_failure_names_the_slots_and_the_latch() -> None:

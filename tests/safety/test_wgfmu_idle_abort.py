@@ -2,12 +2,14 @@
 session) is covered by ``initialize`` ("resets all WGFMU channels", WG p120 (4-50)) when ``initialize`` and every
 ``disconnect`` succeed: the shutdown verifies, nothing latches and the abort's text stays in the step detail. A failed
 ``initialize`` or ``disconnect`` still leaves the cleanup unverified and latches the fault; an ``abort`` after a
-measurement is never covered. The probe's library session reports a ``status`` failure alone as INFO and still checks
+measurement is never covered, nor in the recovery of a run whose process ended (a stale in-flight marker: its
+sequencer may still run). The probe's library session reports a ``status`` failure alone as INFO and still checks
 the channels. Simulator, visa-loop and fake ABI only."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,8 @@ from b1500_test_agent.models.sim import WgfmuDisconnectFails, WgfmuErrorFault
 from b1500_test_agent.models.sources import ChannelSetup
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service.probe import _Probe
+from b1500_test_agent.session import CleanupUnverified
+from b1500_test_agent.session.inflight import InflightMarker, write_inflight
 from b1500_test_agent.session.wgfmu_live import SessionCheck, check_session
 from b1500_test_agent.transport.wgfmu import api
 from b1500_test_agent.transport.wgfmu.api import WgfmuError
@@ -84,6 +88,17 @@ def test_an_interrupt_during_the_idle_abort_is_still_handed_back() -> None:
     fake.fail["abort"] = KeyboardInterrupt()
     report = WgfmuDriver(fake, None).safe_state([TOP])  # type: ignore[arg-type]
     assert isinstance(report.deferred, KeyboardInterrupt) and report.steps[0][2].startswith(COVERED)
+
+
+def test_an_abort_after_a_run_elsewhere_is_not_covered() -> None:
+    """``assume_driven``: a measurement may have run through another driver or process, so the abort is not idle."""
+    fake = FakeApi()
+    fake.fail["abort"] = WgfmuError(api.UNIDENTIFIED_ERROR, "abort: refused", function="abort")
+    wg = WgfmuDriver(fake, None)  # type: ignore[arg-type]
+    wg.assume_driven()
+    report = wg.safe_state([TOP, BOTTOM])
+    assert not report.ok and "abort FAILED" in report.detail and COVERED not in report.detail
+    assert report.disconnected == (TOP, BOTTOM)
 
 
 def test_an_abort_after_a_connect_is_not_covered() -> None:
@@ -155,6 +170,42 @@ def test_visa_shutdown_with_a_failing_disconnect_latches(world: VisaWorld) -> No
     assert result.cleanup.latched_fault
     assert all(f"disconnect {TOP} FAILED" in s.detail and "abort FAILED" in s.detail
                for s in wgfmu_steps(result.cleanup.steps))
+
+
+def stale_marker(service: B1500Service) -> None:
+    """This resource's marker of a transaction whose process ended mid-run (pid 999999: no process, no lock held)."""
+    session = service.executor.session(service.config.get())
+    write_inflight(session.inflight_path, InflightMarker(
+        tx="T20261202T000000Z-dead", intent="crashed WGFMU run", resource=session.transport.resource,
+        backend="visa", pid=999_999, host="lab-pc", adapter="mcp", since=datetime.now(UTC)))
+
+
+def test_visa_recovery_with_a_failing_abort_is_unverified_and_latches(world: VisaWorld) -> None:
+    """The next transaction recovers the ended run: its fresh driver has not driven anything, yet the sequencer of the
+    ended run may still be running, so a failed ``abort`` stays fatal although ``initialize`` and every ``disconnect``
+    succeed."""
+    service = visa_service(world, *always("abort"))
+    stale_marker(service)
+    session = service.executor.session(service.config.get())
+    tx = session.transaction(intent="after the crash", envelope=None, run=None)
+    with pytest.raises(CleanupUnverified, match="inflight recovery"), tx:
+        pytest.fail("the body must not run")  # pragma: no cover
+    assert tx.recovery is not None and tx.recovery.verified == "unverified" and tx.recovery.latched_fault
+    assert session.fault_latch.get() is not None
+    steps = wgfmu_steps(tx.recovery.steps)
+    assert steps and all("abort FAILED" in s.detail and COVERED not in s.detail for s in steps)
+    assert all("initialize FAILED" not in s.detail and "disconnect" in s.detail for s in steps)
+
+
+def test_visa_shutdown_recovering_a_crashed_run_with_a_failing_abort_latches(world: VisaWorld) -> None:
+    """``safe_shutdown`` with this resource's stale marker: its cleanup is the recovery, so no abort is idle."""
+    service = visa_service(world, *always("abort"))
+    stale_marker(service)
+    result = service.safe_shutdown(reason="turn start")
+    assert not result.ok and result.cleanup is not None and result.cleanup.verified == "unverified"
+    assert result.cleanup.latched_fault
+    steps = wgfmu_steps(result.cleanup.steps)
+    assert steps and all("abort FAILED" in s.detail and COVERED not in s.detail for s in steps)
 
 
 # -- the probe's library session --------------------------------------------------------------------------------------

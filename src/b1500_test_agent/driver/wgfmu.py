@@ -174,8 +174,9 @@ class WgfmuDriver:
         self._program: WaveformProgram | None = None
         self._tracked = _Tracked()
         self._driven = False
-        """A ``connect`` or ``execute`` was attempted through this driver: a level may have reached the DUT or a
-        sequencer may run, so its ``safe_state`` follows a measurement and its ``abort`` is not idle."""
+        """A ``connect`` or ``execute`` was attempted through this driver (or, ``assume_driven``, before it through
+        another driver or process): a level may have reached the DUT or a sequencer may run, so its ``safe_state``
+        follows a measurement and its ``abort`` is not idle."""
 
     # -- state ---------------------------------------------------------------------------------------------------------
 
@@ -483,6 +484,10 @@ class WgfmuDriver:
 
     # -- stop and safe state -------------------------------------------------------------------------------------------
 
+    def assume_driven(self) -> None:
+        """A measurement may have run on the WGFMU through another driver or process: ``abort`` is no longer idle."""
+        self._driven = True
+
     def abort(self) -> None:
         """Stop every sequencer; the channels keep the level of that moment (WG p79 (4-9))."""
         self.api.abort()
@@ -494,10 +499,11 @@ class WgfmuDriver:
         the cleanup is complete). TODO(verify)[L8.A10]: the state a reset channel is in (assumed SMU mode,
         disconnected, 0 V) is not stated on WG p120; the explicit ``disconnect`` of each channel covers it.
 
-        An idle ``abort`` (no ``connect`` or ``execute`` through this driver: the shutdown's own library session)
-        that fails does not fail the report when ``initialize`` and every ``disconnect`` succeed: ``initialize``
-        resets every channel. Its step is then ok with the detail "abort failed (covered by initialize): ...". After a
-        measurement, or when ``initialize`` or a ``disconnect`` fails, a failed ``abort`` stays failed."""
+        An idle ``abort`` (no ``connect`` or ``execute`` through this driver, nor a run before it: the shutdown's own
+        library session) that fails does not fail the report when ``initialize`` and every ``disconnect`` succeed:
+        ``initialize`` resets every channel. Its step is then ok with the detail "abort failed (covered by
+        initialize): ...". After a measurement, or when ``initialize`` or a ``disconnect`` fails, a failed ``abort``
+        stays failed."""
         steps: list[tuple[str, bool, str]] = []
         deferred: list[BaseException] = []
 

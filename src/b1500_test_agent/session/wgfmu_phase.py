@@ -80,6 +80,9 @@ class WgfmuLink:
         """A phase ran and its safe state is not confirmed yet (the cleanup's ``wgfmu`` step must run)."""
         self.active = False
         self.driver: WgfmuDriver | None = None
+        self.after_run = False
+        """A measurement may have driven the WGFMU outside this transaction (``assume_driven``): every driver this
+        link builds starts driven, so a failed ``abort`` in its safe state is never covered as idle."""
         self.last: StepOutcome | None = None
         self.phases: list[str] = []
         """One entry per phase: how the FLEX link was released (``unlocked``, ``closed``, ``unlocked (flex_io)``)."""
@@ -142,10 +145,19 @@ class WgfmuLink:
             session.transport.lock()
         self.released = None
 
+    def assume_driven(self) -> None:
+        """The cleanups of this transaction follow a run through another process (a stale in-flight marker: its
+        sequencer may still run), so no ``abort`` here is idle."""
+        self.after_run = True
+        if self.driver is not None:
+            self.driver.assume_driven()
+
     def _driver(self, guard: OutputGuard | None) -> WgfmuDriver:
         assert self.api is not None
         if self.driver is None:
             self.driver = WgfmuDriver(self.api, guard, switches=self._tx._session.switches, wait=self.host_wait)
+            if self.after_run:
+                self.driver.assume_driven()
         return self.driver
 
     def rsu_states(self) -> dict[str, SwitchState]:

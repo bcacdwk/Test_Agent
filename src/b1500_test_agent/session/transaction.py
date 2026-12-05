@@ -305,6 +305,8 @@ class Transaction:
             raise
         try:
             self.previous_marker = read_inflight(session.inflight_path)
+            if self.previous_marker is not None:  # its run may have left a WGFMU sequencer running
+                self.wgfmu_link.assume_driven()
             self._write_marker(holder)
             if self.mode == "transaction":
                 if self.previous_marker is not None:

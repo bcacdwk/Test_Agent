@@ -5,7 +5,10 @@
   (R-ASU-01 blocks the plan otherwise);
 - ``asu_1pa`` (bool): the same with the 1 pA range (``RI ch,8``);
 - ``ranges`` (``smu_spot`` only): a range survey such as the zero check, one group of measurements per entry on the
-  smallest fixed range at or above it (``RI ch,-code``; ASU ranges only with a present ASU, so R-ASU-01 holds).
+  smallest fixed range at or above it (``RI ch,-code``; ASU ranges only with a present ASU, so R-ASU-01 holds). No
+  entry may need a range above the compliance range (the smallest range covering the role's current compliance):
+  "If the fixed range greater than the compliance value is specified, the channel uses the compliance range" (PG
+  p337 (4-19) Table 4-3 note b), so its rows would carry the label of a range never used.
 
 Without any of them the SMU auto-ranges. Codes and full scales: PG Table 4-3 (PDF 337), ``RI`` PDF 501. Labels
 (``range_label``) are the ``<role>_range`` column tokens: ``10pA`` fixed, ``1pA+`` limited auto from that range.
@@ -87,9 +90,11 @@ def has_present_asu(station: StationProfile, channel: int) -> bool:
 
 
 def survey_ranges(name: str, role: RoleSpec, params: dict[str, Quantity], bound: BoundChannel,
-                  station: StationProfile) -> list[RangeSetting] | None:
+                  station: StationProfile, *, icomp: float | None) -> list[RangeSetting] | None:
     """The fixed ``RI ch,-code`` per entry of a role's ``ranges`` survey (``None`` without one): the smallest range
-    of its SMU at or above each entry, ASU ranges only with a declared, present ASU."""
+    of its SMU at or above each entry, ASU ranges only with a declared, present ASU. ``icomp`` is the role's current
+    compliance (A; ``None`` for a role that forces current, which measures on its output range, Table 4-3 note a): an
+    entry whose range lies above the compliance range is refused (PG p337 (4-19) Table 4-3 note b)."""
     if SURVEY_SETTING not in role.settings:
         return None
     listed = setting_value(role, SURVEY_SETTING, params)
@@ -100,12 +105,20 @@ def survey_ranges(name: str, role: RoleSpec, params: dict[str, Quantity], bound:
     module, ranges = _spec_ranges(bound, name)
     usable = sorted((r for r in ranges if not r.requires_asu or has_present_asu(station, bound.channel)),
                     key=lambda r: r.full_scale)
+    compliance = None if icomp is None else next(
+        (r for r in usable if r.full_scale >= abs(icomp) * (1 - 1e-9)), None)
     found: list[RangeSetting] = []
     for index, value in enumerate(listed):
         full_scale = _number(value, f"{name}.{SURVEY_SETTING}[{index}]")
         match = next((r for r in usable if r.full_scale >= full_scale * (1 - 1e-9)), None)
         if match is None:
             raise CompileError(f"role {name}: a {module} has no current range of {full_scale:g} A or above")
+        if compliance is not None and icomp is not None and match.full_scale > compliance.full_scale * (1 + 1e-9):
+            fixed, limit = range_label(match.full_scale, fixed=True), range_label(compliance.full_scale, fixed=True)
+            raise CompileError(
+                f"role {name}: {SURVEY_SETTING}[{index}] needs the {fixed} range, above the {limit} compliance range "
+                f"of its {abs(icomp):g} A compliance; the SMU would measure on {limit} instead (PG p337 (4-19) "
+                f"Table 4-3 note b): drop the entry or raise the compliance")
         found.append(RangeSetting(channel=bound.channel, role=name, code=-match.code,
                                   label=range_label(match.full_scale, fixed=True)))
     return found

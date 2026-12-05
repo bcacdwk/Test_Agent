@@ -23,8 +23,8 @@ KELVIN = {"recipe_id": "resistor.kelvin_4w", "pin_map": "resistor-4w", "dut_prof
 ZERO = {"recipe_id": "system.zero_check", "pin_map": "open-smus", "dut_profile": "open-circuit"}
 LEAK = {"recipe_id": "mosfet.gate_leakage", "pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}
 REQUESTS = {r["recipe_id"]: r for r in (SPOT, KELVIN, ZERO, LEAK)}
-HRSMU_RANGES = ["10pA", "1nA", "100nA", "10uA", "1mA"]
-MPSMU_RANGES = ["1nA", "1nA", "100nA", "10uA", "1mA"]  # no 10 pA range without an ASU: the next one up
+HRSMU_RANGES = ["10pA", "1nA", "100nA", "10uA"]
+MPSMU_RANGES = ["1nA", "1nA", "100nA", "10uA"]  # no 10 pA range without an ASU: the next one up
 
 
 def recipe(recipe_id: str) -> pytest.MarkDecorator:
@@ -153,7 +153,7 @@ def test_zero_check_floor_per_range_is_the_scenario_floor(recipe_id: str, world:
                                                          plc: float) -> None:
     result = run_on(world, REQUESTS[recipe_id], scenario="lab_station", integration=integration)
     assert result.ok and result.outcome == "completed" and result.quality_verdict == "ok", result.message
-    assert result.status_counts == {"N": 2000}
+    assert result.status_counts == {"N": 1600}
     scenario = load_config(world.paths).sim_scenario
     assert scenario is not None
     data = load_run(result.run_id, data_root=world.data)
@@ -169,14 +169,14 @@ def test_zero_check_floor_per_range_is_the_scenario_floor(recipe_id: str, world:
         for label in dict.fromkeys(ranges):
             assert floor.fit[label] == pytest.approx(truth, rel=0.2), (role, label)
         assert abs(floor.fit["offset"]) < 4 * truth / 10  # the mean of pure noise: 100 or 200 readings
-        assert floor.fit["max_abs_offset"] < 4 * truth / 10 and floor.points_used == 500
+        assert floor.fit["max_abs_offset"] < 4 * truth / 10 and floor.points_used == 400
 
 
 @recipe("system.zero_check")
 def test_zero_check_plans_long_runs_asynchronously_and_confirms_very_long_ones(recipe_id: str, world: World) -> None:
     world.use_scenario("lab_station")
     executor = world.executor()
-    longer = plan(executor, **REQUESTS[recipe_id], params={"integration": "long", "samples": 50})
+    longer = plan(executor, **REQUESTS[recipe_id], params={"integration": "long", "samples": 63})
     assert longer.tier == "ok" and longer.mode == "async" and longer.estimate.max_segment_s is not None
     assert longer.estimate.max_segment_s <= 30  # checkpoints at most every ~10 s (R-RUN-02 segment bound)
     longest = plan(executor, **REQUESTS[recipe_id], params={"integration": "long", "samples": 1000})

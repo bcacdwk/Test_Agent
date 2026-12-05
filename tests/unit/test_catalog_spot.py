@@ -76,20 +76,20 @@ def test_zero_check_survey_maps_each_range_to_the_smu() -> None:
     assert plan.tier == "ok"
     program = SpotProgram.model_validate(plan.program)
     labels = [[r.label for r in group] for group in program.groups]
-    assert labels == [["10pA", "10pA", "1nA", "1nA"], ["1nA"] * 4, ["100nA"] * 4, ["10uA"] * 4, ["1mA"] * 4]
+    assert labels == [["10pA", "10pA", "1nA", "1nA"], ["1nA"] * 4, ["100nA"] * 4, ["10uA"] * 4]  # all <= 100 uA
     assert [r.code for r in program.groups[0]] == [-9, -9, -11, -11]
-    assert program.rows == 500 and program.chunk == 100 and plan.estimate.checkpoints == 5
+    assert program.rows == 400 and program.chunk == 100 and plan.estimate.checkpoints == 4
     assert all(env.max_abs_v == 0.0 and env.max_abs_i == 1e-4 for env in plan.envelope.channels.values())
     settings = initial_settings(3, 4, 5, 6)
     assert plan.flex_preview[:len(settings) + 2] == [*settings, "FMT 1,0", "TSC 0"]
     assert plan.flex_preview[len(settings) + 12:][:5] == ["MM 1,3,4,5,6", "CMM 3,1", "CMM 4,1", "CMM 5,1", "CMM 6,1"]
-    assert plan.flex_preview.count("XE") == 500 and plan.estimate.max_segment_s == pytest.approx(9.1)
+    assert plan.flex_preview.count("XE") == 400 and plan.estimate.max_segment_s == pytest.approx(9.1)
 
 
 def test_zero_check_long_runs_split_into_short_segments() -> None:
     plan = make_plan("system.zero_check", OPEN, OPEN_DUT, integration="long", samples=200)
     program = SpotProgram.model_validate(plan.program)
-    assert program.chunk == 7 and plan.estimate.checkpoints == 5 * 29  # 200 samples in chunks of 7
+    assert program.chunk == 7 and plan.estimate.checkpoints == 4 * 29  # 200 samples in chunks of 7
     assert plan.estimate.max_segment_s is not None and plan.estimate.max_segment_s <= 10.0
 
 

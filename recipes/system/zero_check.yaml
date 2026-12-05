@@ -5,7 +5,9 @@
 # all in one run; the DUT profile open-circuit describes the open terminals. Range survey (kind smu_spot, catalog/
 # kinds/ranging.py): each entry of `ranges` is measured on the smallest range of the SMU at or above it (an MPSMU
 # asked for 10 pA uses its 1 nA range; the 1 pA ASU range only with a declared, present ASU), recorded per row in
-# <role>_range. 0 V with a small compliance never stresses anything, so no confirmation beyond the hardware ones.
+# <role>_range. No entry may need a range above the compliance range (the smallest range covering icomp): the SMU
+# would measure on the compliance range instead (PG p337 (4-19) Table 4-3 note b), so the plan is refused. 0 V with
+# a small compliance never stresses anything, so no confirmation beyond the hardware ones.
 id: system.zero_check
 version: 1
 title: SMU zero check - every SMU at 0 V on open terminals; offset and noise floor per current range
@@ -29,9 +31,10 @@ params:
   ranges:
     type: float_list
     unit: A
-    default: [1.0e-11, 1.0e-9, 1.0e-7, 1.0e-5, 1.0e-3]
+    default: [1.0e-11, 1.0e-9, 1.0e-7, 1.0e-5]
     range: [1.0e-12, 0.1]
-    doc: Current ranges to read (full scale); each SMU uses its smallest range at or above each entry.
+    doc: "Current ranges to read (full scale); each SMU uses its smallest range at or above each entry. None may
+      need a range above the compliance range of icomp (PG p337 (4-19) Table 4-3 note b)."
   samples: {type: int, default: 100, recommended: [50, 200], range: [10, 1000], doc: Readings per range (floor statistics).}
   icomp:
     unit: A

@@ -252,7 +252,10 @@ class SmuSpotKind(MeasurementKind):
             if any(role.measure for role in recipe.roles.values()):
                 return CompiledKindPlan(envelope=envelope, estimate=Estimate(points=0, duration_s=0.0))
             raise CompileError(f"recipe {recipe.id}: no role measures anything")
-        ranges, groups = self._ranging(recipe, params, binding, station, measure)
+        compliance = {o.role: o.comp for o in outputs if o.source == "V"}  # current compliance of 0 V/bias_v roles
+        if level_list is not None and level_list.source == "V":
+            compliance[level_list.role] = level_list.comp
+        ranges, groups = self._ranging(recipe, params, binding, station, measure, compliance)
         enable = [b.channel for name in recipe.roles if (b := binding.roles.get(name)) is not None
                   and b.channel is not None]
         row_s = round(len(measure) * measurement_time_s(integration) + XE_OVERHEAD_S, 9)
@@ -286,7 +289,10 @@ class SmuSpotKind(MeasurementKind):
 
     @staticmethod
     def _ranging(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding, station: StationProfile,
-                 measure: list[MeasureColumn]) -> tuple[list[RangeSetting], list[list[RangeSetting]]]:
+                 measure: list[MeasureColumn], compliance: dict[str, float],
+                 ) -> tuple[list[RangeSetting], list[list[RangeSetting]]]:
+        """Limited ranges and survey groups; ``compliance`` = the current compliance (A) of each role that forces a
+        voltage (a survey range above its compliance range is refused, ``ranging.survey_ranges``)."""
         measures_i = {m.role for m in measure if m.quantity == "I"}
         ranges: list[RangeSetting] = []
         surveys: list[list[RangeSetting]] = []
@@ -295,7 +301,7 @@ class SmuSpotKind(MeasurementKind):
             if bound is None or bound.channel is None:
                 continue
             limited = limited_range(name, role, params, bound)
-            survey = survey_ranges(name, role, params, bound, station)
+            survey = survey_ranges(name, role, params, bound, station, icomp=compliance.get(name))
             if limited is None and survey is None:
                 continue
             if name not in measures_i:

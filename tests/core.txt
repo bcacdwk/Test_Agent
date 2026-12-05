@@ -106,7 +106,7 @@ tests/safety/test_global_matrix.py::test_global_invariant_v2[staircase-errx-exec
 tests/safety/test_global_matrix.py::test_global_invariant_v2[cmu_measure-keyboard_interrupt-execute]
 tests/safety/test_global_matrix.py::test_global_invariant_v2[stress_wgfmu-cleanup_failure-cleanup]
 tests/safety/test_global_matrix.py::test_global_invariant_v2[stress_wgfmu-abort_request-execute]
-# Safety: hook integrity and harness permission checks, human-only commands, the ten tools
+# Safety: hook integrity and harness permission checks, the admin commands' guards, the ten tools
 tests/adapters/test_hook_integrity.py::test_a_planted_file_beside_the_hook_fails_the_check
 tests/adapters/test_hook_integrity.py::test_a_bytecode_folder_beside_the_hook_fails_the_check
 tests/adapters/test_hook_integrity.py::test_a_changed_hook_fails_the_check
@@ -129,11 +129,11 @@ tests/adapters/test_mcp_server.py::test_schema_valid_outputs_for_every_tool
 tests/adapters/test_mcp_server.py::test_requires_user_interaction_follows_the_policy
 tests/adapters/test_mcp_server.py::test_errors_are_results_not_exceptions
 tests/adapters/test_parity.py::test_cli_only_groups_have_no_tool
-tests/adapters/test_human_only_terminal.py::test_the_refusal_is_one_json_object_with_json
-tests/adapters/test_human_only_terminal.py::test_each_command_refuses_inside_an_agent_session[fault clear-CLAUDECODE]
-tests/adapters/test_human_only_terminal.py::test_each_command_refuses_inside_an_agent_session[run --confirm-CLAUDECODE]
-tests/adapters/test_human_only_terminal.py::test_each_command_refuses_inside_an_agent_session[config init-CLAUDECODE]
-tests/adapters/test_human_only_terminal.py::test_each_command_refuses_inside_an_agent_session[config adopt-CLAUDECODE]
+tests/adapters/test_admin_commands.py::test_an_agent_fault_clear_without_by_and_reason_does_nothing[neither-marker]
+tests/adapters/test_admin_commands.py::test_an_agent_clears_after_a_verified_shutdown_and_the_audit_names_it
+tests/adapters/test_admin_commands.py::test_an_agent_run_confirm_without_the_exact_summary_runs_nothing[marker]
+tests/adapters/test_admin_commands.py::test_an_agent_config_adopt_needs_by[marker]
+tests/adapters/test_admin_commands.py::test_an_agent_adopts_with_by_and_the_audit_names_it
 tests/unit/test_config_bootstrap.py
 tests/skills/test_bringup_stages.py::test_human_only_commands_are_the_humans_steps
 tests/skills/test_agent_instructions.py

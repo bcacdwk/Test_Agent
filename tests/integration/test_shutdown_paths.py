@@ -401,3 +401,24 @@ def test_a_clear_whose_shutdown_ran_no_cleanup_is_refused(world: World, monkeypa
     assert result.reasons and "could not verify" in result.reasons[0]
     now = FaultLatch(world.state_dir, audit=MemoryAuditSink(), backend="sim").get()
     assert now is not None and now.reason == "a fault"
+
+
+def test_an_agent_clear_needs_by_and_reason_in_the_core(world: World) -> None:
+    """``B1500Admin.fault_clear`` itself refuses an agent without ``by`` and ``reason`` before any shutdown (the CLI
+    is not the only guard); with both it clears and the ``fault_cleared`` event names the agent."""
+    timed_world(world)
+    service = world.service()
+    assert service.station_status().ok
+    latched(world, "a fault")
+    before = world.io_marker()
+    refused = B1500Admin(service).fault_clear(by="tester", actor="agent")
+    assert (refused.ok, refused.status, refused.error_code, refused.actor) == (False, "refused", "invalid_input",
+                                                                               "agent")
+    assert "--reason TEXT" in refused.message and world.io_marker() == before
+    assert FaultLatch(world.state_dir, audit=MemoryAuditSink(), backend="sim").get() is not None
+    cleared = B1500Admin(service).fault_clear(by="tester", reason="stuck relay repaired", actor="agent")
+    assert cleared.ok and cleared.cleared and cleared.actor == "agent"
+    event = next(e for e in world.audit_events() if e.ev == "fault_cleared")
+    assert event.data is not None and (event.data["actor"], event.data["why"]) == ("agent", "stuck relay repaired")
+    calls = [e for e in world.audit_events() if e.ev == "tool_call" and (e.data or {}).get("tool") == "fault_clear"]
+    assert [(e.data or {}).get("status") for e in calls] == ["refused", "ok"]

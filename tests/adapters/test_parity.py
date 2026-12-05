@@ -48,7 +48,7 @@ def test_every_tool_has_exactly_one_command() -> None:
 
 
 CLI_ONLY = ("config", "bringup", "manual", "doctor", "probe", "fault", "lock", "update", "harness", "dev")
-"""Command groups with no MCP tool: configuration, bring-up, manuals, installation, human-only and maintainer."""
+"""Command groups with no MCP tool: configuration, bring-up, manuals, installation, admin and maintainer."""
 
 
 def test_cli_only_groups_have_no_tool() -> None:

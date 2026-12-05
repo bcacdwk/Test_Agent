@@ -16,6 +16,8 @@ from b1500_test_agent.adapters.cli import core as cli
 from b1500_test_agent.deploy import update
 from b1500_test_agent.deploy.doctor import DoctorCheck
 from b1500_test_agent.deploy.update import UpdateContext, UpdateReport
+from b1500_test_agent.session.fault import FaultLatch
+from b1500_test_agent.transport.audit import NullAuditSink
 from tests.adapters.stations import Station, make_station
 
 
@@ -76,23 +78,31 @@ def test_continue_skips_pull_and_sync(station: Station) -> None:
 
 @pytest.mark.parametrize("marker", ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT", "CODEX_SANDBOX",
                                     "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_MANAGED_BY_NPM"])
-def test_an_agent_session_is_refused_and_nothing_runs(station: Station, marker: str) -> None:
+def test_an_agent_session_is_noted_as_the_actor_and_the_update_runs(station: Station, marker: str) -> None:
     report = station.run(environ={**station.environ, marker: "1"})
-    assert report.refused and not report.ready and station.calls() == []
-    assert update.format_verdict(report) == update.REFUSAL and marker in report.steps[0].detail
+    assert report.actor == "agent" and report.ready, report.actions
+    guard = step(report, "guard")
+    assert guard.status == "ok" and marker in guard.detail and "installs no harness version" in guard.detail
+    assert station.ran("git", "pull", "--ff-only") and update.format_verdict(report).endswith("Ready.")
 
 
-def test_no_interactive_terminal_is_refused(station: Station) -> None:
+def test_no_interactive_terminal_makes_the_actor_an_agent(station: Station) -> None:
     report = station.run(interactive=False)
-    assert report.refused and station.calls() == [] and "no interactive terminal" in report.steps[0].detail
+    assert report.actor == "agent" and "no interactive terminal" in step(report, "guard").detail
+    assert report.ready and station.ran("git", "pull")
+
+
+def test_the_humans_terminal_is_the_human_actor(station: Station) -> None:
+    report = station.run()
+    assert report.actor == "human" and "actor human" in step(report, "guard").detail
 
 
 def test_powershell_environment_names_are_case_free_on_windows(station: Station) -> None:
-    """PowerShell's ``$env:`` names are case-insensitive: a marker in any case is refused when Windows is injected,
-    and the PATH is found under ``Path``."""
+    """PowerShell's ``$env:`` names are case-insensitive: a marker in any case makes the actor an agent when Windows
+    is injected, and the PATH is found under ``Path``."""
     env = {("Path" if k == "PATH" else k): v for k, v in station.environ.items()}
-    refused = station.run(windows=True, environ={**env, "Codex_Sandbox": "restricted-token"})
-    assert refused.refused and station.calls() == []
+    marked = station.run(windows=True, environ={**env, "Codex_Sandbox": "restricted-token"})
+    assert marked.actor == "agent" and "Codex_Sandbox" in step(marked, "guard").detail
     ctx = station.ctx(windows=True, environ=env)
     assert ctx.env("path") == station.environ["PATH"] and ctx.which("git") is not None
 
@@ -104,7 +114,7 @@ def test_check_runs_inside_an_agent_session_and_changes_nothing(station: Station
                       encoding="utf-8")
     drifted = config.read_text(encoding="utf-8")
     report = station.run(check=True, interactive=False, environ={**station.environ, "CLAUDECODE": "1"})
-    assert report.mode == "check" and not report.refused and not report.ready
+    assert report.mode == "check" and report.actor == "agent" and not report.ready
     assert not station.ran("git", "pull") and not station.ran("uv", "sync", "--frozen", "--project")
     assert station.ran("uv", "sync", "--frozen", "--check", "--offline")
     assert not station.ran("npm") and station.asked == [] and config.read_text(encoding="utf-8") == drifted
@@ -228,6 +238,30 @@ def test_install_no_installs_nothing_and_names_the_command(station: Station) -> 
     assert not station.ran("npm") and report.actions == [
         ("Codex 0.169.0 is not the validated 0.170.0: run `uv run b1500 update` again and answer y, or install it "
          "yourself: `npm install -g @openai/codex@0.170.0`")]
+
+
+@pytest.mark.parametrize("agent", ["no-tty", "marker"])
+def test_an_agents_update_never_asks_or_installs_and_names_the_installer(station: Station, agent: str) -> None:
+    """Owner question 25: updating the harness the agent runs in is the human's moment."""
+    station.set(codex={"version": "0.169.0"}, claude={"version": "2.1.300"})
+    station.answers = [True, True]
+    kwargs: dict[str, Any] = ({"interactive": False} if agent == "no-tty"
+                              else {"environ": {**station.environ, "AI_AGENT": "1"}})
+    report = station.run(**kwargs)
+    assert station.asked == [] and not station.ran("npm") and not station.ran("claude", "install")
+    text = actions(report)
+    assert "Codex 0.169.0 is not the validated 0.170.0: the human installs it in their own terminal with `npm " \
+           "install -g @openai/codex@0.170.0`" in text
+    assert "`claude install 2.1.328`" in text and not report.ready
+
+
+def test_continue_inside_an_agent_session_asks_for_a_harness_restart(station: Station) -> None:
+    """``--continue`` runs from code a pull changed: the harness's b1500 server still runs the old code."""
+    report = station.run(continued=True, environ={**station.environ, "CLAUDECODE": "1"})
+    assert not report.ready and report.actions == [update.RESTART_ACTION]
+    assert "restart the harness so the b1500 server loads the new code" in update.format_verdict(report)
+    assert station.run(continued=True).ready  # the human's own terminal: no restart line
+    assert station.run(environ={**station.environ, "CLAUDECODE": "1"}).ready  # nothing pulled: no restart line
 
 
 def test_a_failed_installer_is_reported(station: Station) -> None:
@@ -364,10 +398,24 @@ def test_server_and_doctor_failures_are_actions(station: Station) -> None:
 runner = CliRunner()
 
 
-def test_the_command_refuses_without_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_command_without_a_terminal_runs_as_the_agent(station: Station, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``is_interactive`` reaches the context; ``--with-fault`` reaches the idle step (a latch passes, the verdict
+    is Not ready with the clear action)."""
+    def default(**kwargs: Any) -> UpdateContext:
+        ctx = station.ctx(interactive=kwargs["interactive"])
+        ctx.say = kwargs["say"]
+        return ctx
+
+    monkeypatch.setattr(update.UpdateContext, "default", staticmethod(default))
     monkeypatch.setattr(cli, "is_interactive", lambda: False)
     result = runner.invoke(app, ["update"])
-    assert result.exit_code == 1 and update.REFUSAL in result.stdout and "guard        refused" in result.stdout
+    assert result.exit_code == 0, result.stdout
+    assert "actor agent (no interactive terminal" in result.stdout and result.stdout.rstrip().endswith("Ready.")
+    FaultLatch(station.tmp / "state", audit=NullAuditSink(), backend="sim").set("test latch", None)
+    stopped = runner.invoke(app, ["update"])
+    assert stopped.exit_code == 1 and "update --with-fault" in stopped.stdout
+    passed = runner.invoke(app, ["update", "--with-fault"])
+    assert passed.exit_code == 1 and update.FAULT_ACTION in passed.stdout and "repo " in passed.stdout
 
 
 def test_the_command_check_prints_the_verdict(station: Station, monkeypatch: pytest.MonkeyPatch) -> None:

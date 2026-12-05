@@ -1,5 +1,5 @@
-"""Every ``b1500`` operator, human-only and developer command through ``CliRunner``: ``run`` on a
-``needs_confirmation`` plan exits non-zero with ``confirmation_required``; ``run --confirm`` without a TTY runs
+"""Every ``b1500`` operator, admin and developer command through ``CliRunner``: ``run`` on a ``needs_confirmation``
+plan exits non-zero with ``confirmation_required``; ``run --confirm`` without a TTY and without ``--summary`` runs
 nothing."""
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ def test_run_confirm_without_tty_exits_non_zero(cli_world: World) -> None:
     plan = make_plan("-p", "vg_stop=3.5")
     result = invoke("run", "--confirm", plan["plan_id"], input="y\n")
     assert result.exit_code != 0
-    assert plan["summary"] in result.stdout and "interactive terminal" in result.stdout
+    assert plan["summary"] in result.stdout and "interactive terminal" in result.stdout and "--summary" in result.stdout
     as_data = invoke("run", "--confirm", plan["plan_id"], "--json", input="y\n")
     assert as_data.exit_code != 0 and as_json(as_data)["error_code"] == "confirmation_required"
     assert cli_world.run_dirs() == [] and cli_world.sim_log() == []

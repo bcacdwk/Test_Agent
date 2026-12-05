@@ -6,7 +6,8 @@ sha256. R-CFG-01 problems give ``invalid_config`` (structured, never a traceback
 no override folder and the clone's own state folder. One bad pin map or DUT profile disables that name only.
 YAML follows the 1.2 core rules (``config_yaml``). ``ConfigLoader`` re-parses only when a digest or the paths change
 and serves every thread under one lock. ``ShutdownConfig`` lets ``safe_shutdown`` and the in-flight recovery reach
-the instrument while the configuration is invalid. ``init_local``/``adopt`` are the human-only bootstrap.
+the instrument while the configuration is invalid. ``init_local``/``adopt`` are the guarded bootstrap (an agent names
+whose review it acts on; the report records the actor).
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field, ValidationError
 from b1500_test_agent.config_yaml import INT_TAG, construct_int, core_resolvers, yaml_problem
 from b1500_test_agent.errors import InvalidConfigError
 from b1500_test_agent.fsio import atomic_write_text, read_bytes
-from b1500_test_agent.models.bringup import ConfigAdoptReport, ConfigInitReport, ConfigKind
+from b1500_test_agent.models.bringup import AdminActor, ConfigAdoptReport, ConfigInitReport, ConfigKind
 from b1500_test_agent.models.common import (
     Backend,
     ConfigFile,
@@ -631,7 +632,7 @@ def check_config(paths: Paths | None = None) -> ConfigReport:
     return ConfigLoader(paths).check()
 
 
-# -- Local configuration bootstrap (human-only CLI ``config init`` / ``config adopt``) ---------------------------------
+# -- Local configuration bootstrap (CLI ``config init`` / ``config adopt``, guarded) -----------------------------------
 
 ADOPT_TARGETS: dict[ConfigKind, tuple[str, type[BaseModel]]] = {
     "settings": ("settings.yaml", Settings),
@@ -655,12 +656,28 @@ def _write_text(path: Path, text: str, *, exclusive: bool = False) -> None:
     atomic_write_text(path, text.replace("\r\n", "\n").replace("\r", "\n"), exclusive=exclusive)
 
 
-def init_local(paths: Paths | None = None, *, visa: bool = False) -> ConfigInitReport:
-    """``b1500 config init [--visa]`` (human only): copy every missing core example to ``bootstrap_dir`` and create
-    ``pinmaps/`` and ``duts/``; never overwrites. ``visa`` sets ``backend: visa`` in a settings file it creates."""
+def reviewer(by: str | None) -> str | None:
+    """``--by NAME`` of a bootstrap command as one line of at most 80 characters; ``None`` when blank."""
+    return " ".join(str(by or "").split())[:80] or None
+
+
+AGENT_NEEDS_BY = ("an agent runs it only with --by NAME (the person whose review it acts on: station facts come from "
+                  "the human); nothing was written")
+"""The refusal of ``config init``/``adopt`` run by an agent without ``--by``."""
+
+
+def init_local(paths: Paths | None = None, *, visa: bool = False, actor: AdminActor = "human",
+               by: str | None = None) -> ConfigInitReport:
+    """``b1500 config init [--visa]``: copy every missing core example to ``bootstrap_dir`` and create ``pinmaps/``
+    and ``duts/``; never overwrites. ``visa`` sets ``backend: visa`` in a settings file it creates. ``actor`` and
+    ``by`` go into the report; an agent without ``by`` is refused before anything is written."""
     paths = paths if paths is not None else Paths.from_env()
     target = bootstrap_dir(paths)
-    report = ConfigInitReport(ok=True, target_dir=paths.display(target))  # lists filled below, flags at the end
+    who = reviewer(by)
+    if actor == "agent" and who is None:
+        return ConfigInitReport(ok=False, target_dir=paths.display(target), actor=actor,
+                                problems=[f"config init: {AGENT_NEEDS_BY}"])
+    report = ConfigInitReport(ok=True, target_dir=paths.display(target), actor=actor, by=who)  # filled below
     for item in CORE_ITEMS:
         source = paths.config_dir / f"{item}{_EXAMPLE_SUFFIX}"
         destination = target / f"{item}{_LOCAL_SUFFIX}"
@@ -743,17 +760,23 @@ def _breaks(paths: Paths, key: str, destination: Path, text: str) -> list[str]:
     return broken
 
 
-def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigAdoptReport:
-    """``b1500 config adopt FILE --as KIND`` (human only): validate ``source``, refuse it when it would break the
-    configuration (``_breaks``; nothing written), back the replaced file up as ``<file>.bak``, copy the exact text
-    (LF line ends; CRLF compares equal) into ``bootstrap_dir`` and run the check."""
+def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None, *, actor: AdminActor = "human",
+          by: str | None = None) -> ConfigAdoptReport:
+    """``b1500 config adopt FILE --as KIND``: validate ``source``, refuse it when it would break the configuration
+    (``_breaks``; nothing written), back the replaced file up as ``<file>.bak``, copy the exact text (LF line ends;
+    CRLF compares equal) into ``bootstrap_dir`` and run the check. ``actor`` and ``by`` go into the report; an agent
+    without ``by`` is refused before the file is read."""
     paths = paths if paths is not None else Paths.from_env()
     source = Path(source)
     shown = paths.display(source)
+    who = reviewer(by)
+    signed = {"actor": actor, "by": who}
 
     def refused(*problems: str, target: str | None = None) -> ConfigAdoptReport:
-        return ConfigAdoptReport(ok=False, kind=kind, source=shown, target=target, problems=list(problems))
+        return ConfigAdoptReport(ok=False, kind=kind, source=shown, target=target, problems=list(problems), **signed)
 
+    if actor == "agent" and who is None:
+        return refused(f"config adopt: {AGENT_NEEDS_BY}")
     where, model = ADOPT_TARGETS[kind]
     try:
         raw = source.read_bytes()
@@ -789,7 +812,8 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigA
         return refused(f"cannot read {target}: {exc}", target=target)
     if current is not None and current == text:
         check = ConfigLoader(paths).check()
-        return ConfigAdoptReport(ok=check.ok, kind=kind, source=shown, target=target, unchanged=True, check=check)
+        return ConfigAdoptReport(ok=check.ok, kind=kind, source=shown, target=target, unchanged=True, check=check,
+                                 **signed)
     broken = _breaks(paths, key, destination, text)
     if broken:
         return refused(*broken, target=target)
@@ -807,4 +831,4 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None) -> ConfigA
         return refused(f"cannot write {target}: {exc}", target=target)
     check = ConfigLoader(paths).check()
     return ConfigAdoptReport(ok=check.ok, kind=kind, source=shown, target=target, adopted=True, backup=backup,
-                             diff=diff, check=check)
+                             diff=diff, check=check, **signed)

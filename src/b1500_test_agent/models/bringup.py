@@ -21,6 +21,10 @@ ProbeStatus = Literal["PASS", "INFO", "WARN", "FAIL"]
 ConfigKind = Literal["settings", "station", "policy", "pinmap", "dut"]
 """What ``b1500 config adopt FILE --as KIND`` installs."""
 
+AdminActor = Literal["human", "agent"]
+"""Who ran an admin command (``fault clear``, ``config init|adopt``): ``human`` only in the human's own terminal
+(interactive, no harness marker), else ``agent``."""
+
 
 class ProbeCheck(StrictModel):
     """One probe line: name, verdict and what was found."""
@@ -86,10 +90,12 @@ class StationProposal(ResultEnvelope):
 
 class ConfigInitReport(StrictModel):
     """Result of ``b1500 config init [--visa]``: which examples were copied into the local directory and which
-    local files already existed (never overwritten)."""
+    local files already existed (never overwritten); ``actor`` and ``by`` (whose review an agent acts on)."""
 
     ok: bool
     target_dir: str
+    actor: AdminActor = "human"
+    by: str | None = None
     copied: list[str] = Field(default_factory=list)
     kept: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
@@ -99,11 +105,14 @@ class ConfigInitReport(StrictModel):
 
 class ConfigAdoptReport(StrictModel):
     """Result of ``b1500 config adopt FILE --as KIND``: the schema verdict of the file, the diff against the local
-    file it replaces, where it went (and the backup of the previous one) and the configuration check afterwards."""
+    file it replaces, where it went (and the backup of the previous one), the configuration check afterwards, and
+    ``actor`` and ``by`` (whose review an agent acts on)."""
 
     ok: bool
     kind: ConfigKind
     source: str
+    actor: AdminActor = "human"
+    by: str | None = None
     target: str | None = None
     adopted: bool = False
     unchanged: bool = False

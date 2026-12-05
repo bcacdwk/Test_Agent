@@ -1,4 +1,4 @@
-"""``config.init_local`` / ``config.adopt`` (the human-only configuration bootstrap) on
+"""``config.init_local`` / ``config.adopt`` (the guarded configuration bootstrap: an agent names ``by``) on
 temporary clones; with ``$B1500_CONFIG_DIR`` set they write there, never into the clone's ``config/local/``."""
 
 from __future__ import annotations
@@ -67,6 +67,33 @@ def test_adopt_refuses_a_name_that_is_no_config_name(clone: Path, tmp_path: Path
     assert not report.ok and not report.adopted and report.target is None
     assert any(p.startswith("name:") for p in report.problems)
     assert not (clone / "config" / "local").exists() and not (clone / "config" / "escape.yaml").exists()
+
+
+def test_an_agent_without_by_writes_nothing(clone: Path, tmp_path: Path) -> None:
+    """The guard lives in the core: an agent's init or adopt without ``by`` is refused before anything is written."""
+    paths = Paths.from_env({}, repo_root=clone)
+    init = init_local(paths, actor="agent", by="  ")
+    assert not init.ok and init.actor == "agent" and init.by is None and "--by NAME" in init.problems[0]
+    assert not init.copied and not (clone / "config" / "local").exists()
+    source = tmp_path / "station.yaml"
+    source.write_text((clone / "config" / "station.example.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    refused = adopt(source, "station", paths, actor="agent")
+    assert not refused.ok and not refused.adopted and "--by NAME" in refused.problems[0]
+    assert not (clone / "config" / "local").exists()
+
+
+def test_the_reports_record_the_actor_and_by(clone: Path, tmp_path: Path) -> None:
+    paths = Paths.from_env({}, repo_root=clone)
+    init = init_local(paths, actor="agent", by=" the\nowner ")
+    assert init.ok and (init.actor, init.by) == ("agent", "the owner") and len(init.copied) == 3
+    data = yaml.safe_load((clone / "config" / "station.example.yaml").read_text(encoding="utf-8"))
+    source = tmp_path / "station.yaml"
+    source.write_text(yaml.safe_dump({**data, "name": "reviewed"}), encoding="utf-8")
+    adopted = adopt(source, "station", paths, actor="agent", by="owner")
+    assert adopted.adopted and (adopted.actor, adopted.by) == ("agent", "owner")
+    assert adopted.backup == "config/local/station.yaml.bak"
+    human = adopt(source, "station", paths)
+    assert human.unchanged and (human.actor, human.by) == ("human", None)
 
 
 def test_every_kind_has_a_target_and_a_schema() -> None:

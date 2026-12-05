@@ -1,4 +1,4 @@
-"""The bootstrap CLI: ``doctor --probe``, ``bringup propose-station`` and the human-only ``config init|adopt``, in a
+"""The bootstrap CLI: ``doctor --probe``, ``bringup propose-station`` and the guarded ``config init|adopt``, in a
 temporary clone (``config init``/``adopt`` write into ``$B1500_CONFIG_DIR`` or the clone's ``config/local/``, never the
 repository's)."""
 
@@ -27,8 +27,8 @@ runner = CliRunner()
 
 @pytest.fixture(autouse=True)
 def _human(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bootstrap commands run in the human's own terminal here; their refusal elsewhere is
-    ``test_human_only_terminal.py``."""
+    """The bootstrap commands run in the human's own terminal here; their agent guard (``--by``) is
+    ``test_admin_commands.py``."""
     as_human(monkeypatch)
 
 
@@ -239,7 +239,8 @@ def test_bringup_propose_station_diffs_against_the_active_local_station(cli_worl
     assert result.exit_code == 0 and payload["matches_local"] is False and payload["local"].endswith("station.yaml")
     assert "-  model: B1511A" in payload["diff"] and "+  model: B1511B" in payload["diff"]
     assert "slot 5: B1511A in the base profile, B1511B installed" in payload["notes"]
-    assert any("config adopt" in step and "human only" in step for step in payload["next_steps"])
+    assert any("config adopt" in step and "after their review" in step and "--by <the reviewer>" in step
+               for step in payload["next_steps"])
 
 
 def test_propose_station_refuses_an_invalid_configuration(cli_world: World) -> None:

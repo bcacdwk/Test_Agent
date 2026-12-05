@@ -29,6 +29,9 @@ OUTPUT_OFF_STATES: frozenset[str] = frozenset({"00", "off"})
 """``CleanupReport.outputs_after`` values meaning output off at 0 V: ``LOP?`` code ``00`` (hardware) or ``off``
 (simulator state)."""
 
+CLEAR_WHY_MAX = 300
+"""Characters of the clear's reason (``why``) kept in the ``fault_cleared`` event."""
+
 
 def latch_not_written(error: str) -> str:
     """What every report says when the fault latch could not be written (never "the fault latch is set")."""
@@ -235,10 +238,13 @@ class FaultLatch:
         if other.path == self.path and other.held is not None and self._held is None:
             self._held, self._held_error = other.held, other._held_error
 
-    def clear(self, *, by: str, shutdown: CleanupReport, expected: FaultRecord | None = None) -> None:
+    def clear(self, *, by: str, shutdown: CleanupReport, expected: FaultRecord | None = None,
+              actor: str = "human", why: str | None = None) -> None:
         """Clear the latch (file and held latch) with the report of the safe shutdown just run, inside its hold of the
         instrument lock. ``expected``: the latch read before the shutdown; a latch replaced meanwhile (another
-        ``set_at``) is not cleared. No-op without a latch; sends no instrument command.
+        ``set_at``) is not cleared. No-op without a latch; sends no instrument command. The ``fault_cleared`` event
+        names ``actor`` (``human`` or ``agent``), ``by`` and ``why`` (the clear's reason, at most
+        ``CLEAR_WHY_MAX`` characters) beside the cleared record's own reason.
 
         Raises:
             FaultClearRefused: Unless the shutdown is verified, all outputs are off at 0 V and ``ERRX?`` was read
@@ -258,5 +264,6 @@ class FaultLatch:
         remove_file(self.path)
         self._held = None
         self.audit.emit(AuditEvent.now("fault_cleared", self.backend, run=record.run_id, data={
-            "by": by, "reason": record.reason, "set_at": record.set_at.isoformat(), "verified": shutdown.verified,
+            "actor": actor, "by": by, "why": (why or "")[:CLEAR_WHY_MAX] or None, "reason": record.reason,
+            "set_at": record.set_at.isoformat(), "verified": shutdown.verified,
         }))

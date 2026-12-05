@@ -1,10 +1,12 @@
-"""The root ``b1500`` app: one operator command per MCP tool (``TOOL_COMMANDS``), the human-only commands, the
+"""The root ``b1500`` app: one operator command per MCP tool (``TOOL_COMMANDS``), the guarded admin commands, the
 installation and server commands, and the shared CLI plumbing.
 
-``run --confirm`` re-validates the plan, prints its summary and asks y/N only in the human's own terminal; with an
-agent session marker or without a TTY it runs nothing, and ``fault clear`` and ``config init|adopt`` refuse the same
-way (``human_refusal``). An asynchronous run stays in the foreground: progress on stderr, Ctrl-C asks it to stop and
-waits for its verified cleanup. Tests replace ``make_service`` and ``is_interactive`` on this module."""
+The actor (``actor``) is ``human`` only in the human's own terminal (interactive, no agent session marker:
+``human_refusal`` is ``None``), else ``agent``. ``run --confirm`` re-validates the plan, prints its summary and asks
+y/N in the human's own terminal; elsewhere it runs only with ``--summary TEXT``, through ``run_confirmed_plan``, whose
+own check compares it with the fresh validation's summary. ``fault clear`` (and ``config init|adopt``) take the actor;
+an agent names ``--by`` (and ``--reason``). An asynchronous run stays in the foreground: progress on stderr, Ctrl-C
+asks it to stop and waits for its verified cleanup. Tests replace ``make_service`` and ``is_interactive`` here."""
 
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ import typer
 import yaml
 
 from b1500_test_agent.deploy import doctor, harness, update
-from b1500_test_agent.models.bringup import ProbeReport
+from b1500_test_agent.models.bringup import AdminActor, ProbeReport
 from b1500_test_agent.models.common import ResultEnvelope
 from b1500_test_agent.models.plan import RunProgress
 from b1500_test_agent.models.results import (
@@ -62,7 +64,8 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
-fault_app = typer.Typer(help="Fault latch (human only).", no_args_is_help=True)
+fault_app = typer.Typer(help="Fault latch: clear it after a verified safe shutdown (audited with the actor).",
+                        no_args_is_help=True)
 app.add_typer(fault_app, name="fault")
 lock_app = typer.Typer(help="Instrument lock.", no_args_is_help=True)
 app.add_typer(lock_app, name="lock")
@@ -94,26 +97,15 @@ def is_interactive() -> bool:
 
 
 def human_refusal() -> str | None:
-    """Why a human-only command refuses in this process (an agent session marker in the environment, or no
-    interactive terminal: ``update.human_terminal_refusal``), ``None`` in the human's own terminal. Tests replace
-    ``is_interactive`` and clear the markers."""
+    """Why this is not the human's own terminal (an agent session marker in the environment, or no interactive
+    terminal: ``update.human_terminal_refusal``); decides the actor (``actor``); ``None`` in the human's own terminal.
+    Tests replace ``is_interactive`` and clear the markers."""
     return update.human_terminal_refusal(os.environ, is_interactive())
 
 
-def refuse_unless_human(command: str, as_json: bool) -> None:
-    """Stop the human-only ``command`` (``fault clear``, ``config init``, ``config adopt``) before it does anything
-    when ``human_refusal`` names a reason: the reason on standard output (``--json``: one object), exit code 1."""
-    why = human_refusal()
-    if why is None:
-        return
-    message = (f"b1500 {command} is the human's command and runs only in their own terminal ({why}); nothing was "
-               "done. Show the human the command; they run it themselves.")
-    if as_json:
-        typer.echo(json.dumps({"ok": False, "status": "refused", "command": command, "reason": why,
-                               "message": message}, indent=2))
-    else:
-        typer.echo(f"refused: {message}")
-    raise typer.Exit(code=1)
+def actor() -> AdminActor:
+    """``human`` in the human's own terminal (``human_refusal`` is ``None``), else ``agent``."""
+    return "human" if human_refusal() is None else "agent"
 
 
 def parse_value(text: str) -> Any:
@@ -454,8 +446,20 @@ def start_run(service: B1500Service, start: Callable[[], RunSummary]) -> RunSumm
     return result
 
 
-def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | None, as_json: bool) -> None:
-    """``run --confirm``: re-validate, print the summary, ask y/N on a TTY, then ``run_confirmed_plan``."""
+def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | None, as_json: bool,
+                     summary: str | None = None) -> None:
+    """``run --confirm``. The human's own terminal: re-validate, print the summary, ask y/N, then
+    ``run_confirmed_plan`` (with ``summary`` when given, else the one shown). Elsewhere: with ``summary`` straight
+    to ``run_confirmed_plan``, which re-validates and refuses any summary but the fresh one (``summary_mismatch``);
+    without it re-validate, print the summary and refuse, naming ``--summary``. The consent itself is the human's
+    own chat message (hard rule 3), never this command."""
+    why = human_refusal()
+    if why is not None and summary is not None:
+        given = summary
+        result = start_run(service, lambda: service.run_confirmed_plan(plan_id=plan_id, summary=given,
+                                                                       dut_instance=dut_instance))
+        emit(result, as_json, run_lines(result))
+        return
     checked = service.validate_plan(plan_id=plan_id)
     if not checked.ok or checked.summary is None:
         emit(checked, as_json, plan_lines(checked))
@@ -466,14 +470,15 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
     for finding in checked.findings:
         if finding.severity in ("confirm", "warn"):
             say(f"  {finding.severity}: {finding.rule_id} {finding.message}")
-    why = human_refusal()
     if why is not None:
         refusal = RunSummary(ok=False, status="needs_confirmation", backend=checked.backend,
                              simulated=checked.simulated, error_code="confirmation_required",
                              outcome="confirmation_required", plan_id=checked.plan_id, summary=checked.summary,
-                             message=f"run --confirm needs the human's own interactive terminal (TTY) where they "
-                                     f"answer y/N ({why}); nothing was run",
-                             next_steps=["the human runs this command in their own terminal"])
+                             message=f"run --confirm outside the human's own interactive terminal ({why}) runs only "
+                                     "with --summary TEXT, the exact summary above; nothing was run",
+                             next_steps=[("show the human the summary and the risks in chat and stop the turn; only "
+                                          "after their own next message consents, run it again with --summary "
+                                          "\"<the exact summary>\" (or call run_confirmed_plan)")])
         emit(refusal, as_json, [])
         return
     if not typer.confirm("Run this plan now?", default=False, err=as_json):
@@ -483,8 +488,8 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
                              message="not confirmed by the operator; nothing was run")
         emit(aborted, as_json, [])
         return
-    summary = checked.summary
-    result = start_run(service, lambda: service.run_confirmed_plan(plan_id=plan_id, summary=summary,
+    confirmed = summary if summary is not None else checked.summary
+    result = start_run(service, lambda: service.run_confirmed_plan(plan_id=plan_id, summary=confirmed,
                                                                    dut_instance=dut_instance))
     emit(result, as_json, run_lines(result))
 
@@ -492,15 +497,21 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
 @app.command("run")
 def run_command(
     plan_id: Annotated[str, typer.Argument(help="Plan id from b1500 plan.")],
-    confirm: Annotated[bool, typer.Option("--confirm", help="Human confirmation of a needs_confirmation plan "
-                                                            "(MCP run_confirmed_plan; interactive y/N).")] = False,
+    confirm: Annotated[bool, typer.Option("--confirm", help="Run a needs_confirmation plan after the human's consent "
+                                                            "(MCP run_confirmed_plan): y/N in the human's own "
+                                                            "terminal, else --summary.")] = False,
+    summary: Annotated[str | None, typer.Option("--summary", help="With --confirm: the exact plan summary the human "
+                                                                  "consented to (required outside the human's own "
+                                                                  "terminal; any other text is refused).")] = None,
     dut_instance: Annotated[str | None, typer.Option("--dut-instance", help="Die/sample label.")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Run a validated plan (MCP run_plan; with --confirm: run_confirmed_plan)."""
+    if summary is not None and not confirm:
+        raise typer.BadParameter("--summary goes with --confirm", param_hint="--summary")
     service = make_service()
     if confirm:
-        _confirm_and_run(service, plan_id, dut_instance, as_json)
+        _confirm_and_run(service, plan_id, dut_instance, as_json, summary)
         return
     result = start_run(service, lambda: service.run_plan(plan_id=plan_id, dut_instance=dut_instance))
     emit(result, as_json, run_lines(result))
@@ -647,7 +658,7 @@ def shutdown_command(
     emit(result, as_json, shutdown_lines(result))
 
 
-# -- human-only ------------------------------------------------------------------------------------------------------
+# -- admin -----------------------------------------------------------------------------------------------------------
 
 
 def _user() -> str:
@@ -659,14 +670,19 @@ def _user() -> str:
 
 @fault_app.command("clear")
 def fault_clear_command(
-    by: Annotated[str | None, typer.Option("--by", help="Who clears it (default: the login name).")] = None,
+    by: Annotated[str | None, typer.Option("--by", help="Whose review the clear acts on (required for an agent; "
+                                                        "default in the human's own terminal: the login name).")] =
+    None,
+    reason: Annotated[str | None, typer.Option("--reason", help="Why the station is safe again (audited, at most "
+                                                                "300 characters; required for an agent).")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Clear the fault latch (human only): runs a safe shutdown and clears the latch only when it verified that
-    every output is off and the error queue is empty. Refuses without an interactive terminal or inside an agent
-    session."""
-    refuse_unless_human("fault clear", as_json)
-    result = B1500Admin(make_service()).fault_clear(by=by or _user())
+    """Clear the fault latch: runs a safe shutdown and clears the latch only when it verified that every output is
+    off and the error queue is empty. The audit names the actor (human in their own terminal, else agent), --by and
+    --reason; an agent must give both (refused with nothing done otherwise)."""
+    who = actor()
+    result = B1500Admin(make_service()).fault_clear(by=by if by is not None or who == "agent" else _user(),
+                                                    reason=reason, actor=who)
     emit(result, as_json, shutdown_lines(result) if result.cleanup is not None or result.reasons else [])
 
 
@@ -723,16 +739,20 @@ def update_command(
                                                         "anywhere, also inside an agent session).")] = False,
     continued: Annotated[bool, typer.Option("--continue", help="Steps 4-8 only: update re-runs itself with this "
                                                                "from the pulled code.")] = False,
+    with_fault: Annotated[bool, typer.Option("--with-fault", help="Let a latched fault pass the idle step to pull a "
+                                                                  "fix (the latch stays; a held lock or an in-flight "
+                                                                  "marker still stops it).")] = False,
 ) -> None:
-    """Bring this clone and its harnesses up to date (human only): git pull, uv sync, harness wiring, the harness
-    versions of config/harness/validated.yaml (asks before installing), the free checks; ends with "Ready." (exit 0)
-    or a numbered list of what to do (exit 1). Refuses inside an agent session and without a terminal."""
+    """Bring this clone and its harnesses up to date: git pull, uv sync, harness wiring, the harness versions of
+    config/harness/validated.yaml (asks before installing, only in the human's own terminal), the free checks; ends
+    with "Ready." (exit 0) or a numbered list of what to do (exit 1). The guard step notes the actor; inside an agent
+    session or without a terminal it never installs a harness."""
     if check and continued:
         raise typer.BadParameter("--check changes nothing; --continue is the second half of an update")
     ctx = update.UpdateContext.default(
         interactive=is_interactive(), say=typer.echo,
         ask=lambda question: typer.confirm(question, default=False))
-    report = update.run_update(ctx, check=check, continued=continued)
+    report = update.run_update(ctx, check=check, continued=continued, with_fault=with_fault)
     if report.handed_over is not None:
         raise typer.Exit(code=report.handed_over)
     typer.echo(update.format_verdict(report))

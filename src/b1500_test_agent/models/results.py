@@ -1,4 +1,4 @@
-"""Result models of the service facade: one per MCP tool plus the human-only CLI operations.
+"""Result models of the service facade: one per MCP tool plus the CLI-only admin operations.
 
 Every model inherits ``ResultEnvelope``; every other field has a default, so a refusal or an error fits the same
 model. ``run_plan`` and ``run_confirmed_plan`` return ``models.run.RunSummary``. Responses stay small (at most about
@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field, JsonValue
 
 from b1500_test_agent.models.analysis import ExtractionResult, QualityReport, RunId, TrustLevel
+from b1500_test_agent.models.bringup import AdminActor
 from b1500_test_agent.models.common import (
     Backend,
     ConfigProblem,
@@ -369,12 +370,14 @@ class ShutdownResult(ResultEnvelope):
     cancelled_run: RunId | None = None
 
 
-# -- human-only CLI operations (never MCP tools) ---------------------------------------------------------------------
+# -- CLI-only admin operations (never MCP tools) ---------------------------------------------------------------------
 
 
 class FaultClearResult(ResultEnvelope):
-    """Result of ``b1500 fault clear``: whether the latch was cleared, the shutdown report and refusal reasons."""
+    """Result of ``b1500 fault clear``: whether the latch was cleared, the shutdown report, refusal reasons and the
+    ``actor`` (``human`` in the human's own terminal, else ``agent``)."""
 
+    actor: AdminActor | None = None
     cleared: bool = False
     fault: FaultRecord | None = None
     cleanup: CleanupReport | None = None

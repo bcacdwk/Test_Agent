@@ -63,8 +63,8 @@ ALIAS_PREFIX = {"MFCMU": "CMU", "HVSPGU": "SPGU", "WGFMU": "WGFMU"}
 HEADER = """\
 # Station profile PROPOSED by `b1500 bringup propose-station`; schema: StationProfile.
 # Generated from the live *IDN? / UNT? answers and the base profile named below; not used until a human reviews it
-# and adopts it into config/local/station.yaml (human only). Switch wiring stays null / unverified until a human
-# records it (bring-up L7).
+# and it is adopted into config/local/station.yaml (b1500 config adopt; an agent names the reviewer with --by).
+# Switch wiring stays null / unverified until a human records it (bring-up L7).
 # base: {base}
 # backend: {backend}{simulated}
 """
@@ -234,8 +234,8 @@ def propose_station(service: B1500Service, *, now: datetime | None = None) -> St
         verdict = f"differs from {local} (diff below)"
     flag = "SIMULATED " if backend == "sim" else ""
     message = f"{flag}proposal for {len(modules)} modules written to {shown}; {verdict}"
-    steps = [(f"show the human {shown} and the diff; only the human adopts it: b1500 config adopt {shown} --as "
-              "station (human only), then b1500 config check")]
+    steps = [(f"show the human {shown} and the diff; adopt it only after their review: b1500 config adopt {shown} "
+              "--as station --by <the reviewer>, then b1500 config check")]
     if any(s.get("certainty") == "unverified" for s in switches):
         steps.append("switch wiring stays null/unverified until the human records it at bring-up L7")
     return StationProposal(ok=True, status="ok", backend=backend, simulated=backend == "sim", message=message,

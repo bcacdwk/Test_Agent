@@ -1,12 +1,15 @@
 """``uv run b1500 update``: the operator's one command that brings this clone and its harnesses up to date; one line
 per step, then ``Ready.`` (exit 0) or ``Not ready. Do this:`` with numbered actions (exit 1).
 
-Steps: **guard** (``human_terminal_refusal``), **idle** (no instrument lock held, no in-flight marker, no fault
-latched), **repo** (default branch, clean tracked tree, ``git pull --ff-only``), **environment** (``uv sync --frozen``;
-after a pull the pulled code continues: ``update --continue``), **wiring** (``harness init --check``, drift
+Steps: **guard** (notes the actor: ``human`` in the human's own terminal, else ``agent``: ``human_terminal_refusal``),
+**idle** (no instrument lock held, no in-flight marker, no fault latched; ``--with-fault`` lets a latched fault pass and
+it stays latched), **repo** (default branch, clean tracked tree, ``git pull --ff-only``), **environment** (``uv sync
+--frozen``; after a pull the pulled code continues: ``update --continue``), **wiring** (``harness init --check``, drift
 re-rendered), **versions** (each installed harness to ``config/harness/validated.yaml`` with its one installer, after a
-y/N), **checks** (signed in, the approval mode as a note, the server starts as each config says, ``b1500 doctor``
-without FAIL). Output ``update`` cannot read is a note, never a block; ``--check`` changes nothing and runs anywhere.
+y/N in the human's own terminal; an agent's update never installs one), **checks** (signed in, the approval mode as a
+note, the server starts as each config says, ``b1500 doctor`` without FAIL; except with ``--check``, the fault latch
+read again and, after a pull inside an agent session, the harness restart). Output ``update`` cannot read is a note,
+never a block; ``--check`` changes nothing and runs anywhere.
 """
 
 from __future__ import annotations
@@ -38,7 +41,6 @@ AGENT_MARKERS: Final = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AI_AGENT")
 AGENT_MARKER_PREFIXES: Final = ("CODEX_SANDBOX", "CODEX_MANAGED_BY_")
 """Environment variables a harness sets in the shells of its agent (Codex's npm launcher sets ``CODEX_MANAGED_BY_*``,
 its sandboxed shells ``CODEX_SANDBOX*``)."""
-REFUSAL: Final = "Run `uv run b1500 update` yourself in a terminal window, not through the agent."
 STEPS: Final = ("guard", "idle", "repo", "environment", "wiring", "versions", "checks")
 PULL_TIMEOUT_S: Final = 300.0
 SYNC_TIMEOUT_S: Final = 1800.0
@@ -52,7 +54,8 @@ _NETWORK = ("could not resolve host", "unable to access", "failed to connect", "
 _DIVERGED = ("not possible to fast-forward", "diverg", "cannot fast-forward", "non-fast-forward")
 
 StepName = Literal["guard", "idle", "repo", "environment", "wiring", "versions", "checks"]
-StepStatus = Literal["ok", "changed", "skipped", "action", "refused"]
+StepStatus = Literal["ok", "changed", "skipped", "action"]
+Actor = Literal["human", "agent"]
 
 
 class UpdateStep(BaseModel):
@@ -68,7 +71,7 @@ class UpdateReport(BaseModel):
 
     mode: Literal["update", "check", "continue"]
     ready: bool = False
-    refused: bool = False
+    actor: Actor = Field(default="human", description="human in the human's own terminal, else agent (guard step).")
     steps: list[UpdateStep] = Field(default_factory=list)
     actions: list[str] = Field(default_factory=list, description="Numbered list of what the human does next.")
     notes: list[str] = Field(default_factory=list, description="Facts worth knowing that block nothing.")
@@ -188,12 +191,12 @@ def agent_markers(environ: Mapping[str, str]) -> list[str]:
 
 
 def human_terminal_refusal(environ: Mapping[str, str], interactive: bool) -> str | None:
-    """Why a command that belongs to the human refuses to run here, or ``None`` in the human's own terminal.
+    """Why this process is not the human's own terminal, or ``None`` in it.
 
-    Two independent conditions: an agent session marker in ``environ`` and no interactive terminal. The one check of
-    ``update``, ``dev harness qualify --candidate`` and the human-only CLI commands (``fault clear``, ``run --confirm``,
-    ``config init|adopt``): the harness rules stop the literal spellings, this check every spelling that reaches the
-    CLI from an agent's shell."""
+    Two independent conditions: an agent session marker in ``environ`` and no interactive terminal. Its users:
+    ``update`` (the actor its guard step notes; only the human's own terminal installs a harness version),
+    ``dev harness qualify --candidate`` (runs only in the human's own terminal) and ``adapters.cli.core.human_refusal``
+    (the actor of the admin commands and of the bring-up ledger)."""
     markers = agent_markers(environ)
     if markers:
         return f"agent session marker {', '.join(markers)} in the environment"
@@ -202,32 +205,36 @@ def human_terminal_refusal(environ: Mapping[str, str], interactive: bool) -> str
     return None
 
 
-def _guard(ctx: UpdateContext, rec: _Record, *, check: bool) -> bool:
-    if check:
-        rec.step("guard", "--check changes nothing and runs anywhere", skipped=True)
-        return True
+def _guard(ctx: UpdateContext, rec: _Record, *, check: bool) -> Actor:
+    """Note the actor (never refuses): ``human`` in the human's own terminal, else ``agent``."""
     why = human_terminal_refusal(ctx.environ, ctx.interactive)
-    if why is None:
-        rec.step("guard", "interactive terminal, no agent session")
-        return True
-    rec.report.refused = True
-    rec.report.steps.append(UpdateStep(step="guard", status="refused", detail=f"{why}; nothing was changed"))
-    ctx.say(f"{'guard':<12} {'refused':<8} {why}; nothing was changed")
-    return False
+    actor: Actor = "human" if why is None else "agent"
+    rec.report.actor = actor
+    who = "actor human (interactive terminal, no agent session)" if why is None else f"actor agent ({why})"
+    if check:
+        rec.step("guard", f"--check changes nothing and runs anywhere; {who}", skipped=True)
+    else:
+        rec.step("guard", who + ("" if why is None else "; it installs no harness version"))
+    return actor
 
 
 # -- idle ------------------------------------------------------------------------------------------------------------
 
 
 IDLE_ADVICE: Final = ("let the run end or stop it (`uv run b1500 shutdown` cancels a run of any process and recovers "
-                      "an interrupted one), have a latched fault reviewed and cleared by a human (`uv run b1500 fault "
-                      "clear`), close every Codex and Claude Code window, then run `uv run b1500 update` again; "
-                      "nothing was changed")
+                      "an interrupted one); a latched fault: clear it after a verified shutdown (`uv run b1500 fault "
+                      "clear --by NAME --reason TEXT`) or, to pull the fix it waits for, run `uv run b1500 update "
+                      "--with-fault` (the latch stays); close every Codex and Claude Code window, then run `uv run "
+                      "b1500 update` again; nothing was changed")
+FAULT_ACTION: Final = ("fault latched: clear it after a verified shutdown on the new code (`uv run b1500 fault clear "
+                       "--by NAME --reason TEXT`)")
+RESTART_ACTION: Final = ("restart the harness so the b1500 server loads the new code (close the Codex or Claude Code "
+                         "session and open it again)")
 
 
-def instrument_in_use(state_dir: Path) -> list[str]:
-    """What says the instrument is in use or not known to be safe, from the files of ``state_dir`` only: every held
-    instrument lock (with its holder), every in-flight marker and the fault latch (an unreadable one counts)."""
+def instrument_in_use(state_dir: Path) -> tuple[list[str], str | None]:
+    """What says the instrument is in use, from the files of ``state_dir`` only: every held instrument lock (with its
+    holder) and every in-flight marker; and the latched fault's reason (an unreadable latch counts), else ``None``."""
     state = Path(state_dir)
     found: list[str] = []
     locks = state / "locks"
@@ -241,23 +248,34 @@ def instrument_in_use(state_dir: Path) -> list[str]:
             who = f" by pid {holder.pid} on {holder.host} ({holder.adapter})" if holder is not None else ""
             found.append(f"instrument lock {lock_file.stem} held{who}")
     found += [f"in-flight marker {marker.describe(state)}" for marker in marker_files(state)]
-    fault = FaultLatch(state, audit=NullAuditSink(), backend="sim").get()
-    if fault is not None:
-        found.append(f"fault latched: {fault.reason}")
-    return found
+    return found, latched_fault(state)
 
 
-def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool) -> bool:
-    """Returns False when ``update`` stops here (never with ``check``)."""
+def latched_fault(state_dir: Path) -> str | None:
+    """The reason of the fault latched in ``state_dir`` (an unreadable or corrupt ``fault.json`` counts), else
+    ``None``."""
+    fault = FaultLatch(Path(state_dir), audit=NullAuditSink(), backend="sim").get()
+    return None if fault is None else fault.reason
+
+
+def _idle(ctx: UpdateContext, rec: _Record, state_dir: Path, *, check: bool, with_fault: bool) -> bool:
+    """Returns False when ``update`` stops here (never with ``check``). ``with_fault`` (not with ``check``): a
+    latched fault alone is a note and the update goes on; it stays latched."""
     try:
-        busy = instrument_in_use(state_dir)
+        busy, fault = instrument_in_use(state_dir)
     except OSError as exc:
-        busy = [f"the state folder {state_dir.as_posix()} cannot be read ({exc})"]
-    if not busy:
+        busy, fault = [f"the state folder {state_dir.as_posix()} cannot be read ({exc})"], None
+    if fault is not None and with_fault and not check and not busy:
+        rec.note(f"fault latched ({fault}): --with-fault lets the update go on and the latch stays; no plan runs "
+                 "until it is cleared after a verified shutdown on the new code")
+        rec.step("idle", "no instrument lock held, no in-flight marker; fault latched (--with-fault: kept)")
+        return True
+    found = [*busy, *([f"fault latched: {fault}"] if fault is not None else [])]
+    if not found:
         rec.step("idle", "no instrument lock held, no in-flight marker, no fault latched")
         return True
-    rec.action("idle", f"the instrument is in use or not known to be safe ({_listed(busy)}): {IDLE_ADVICE}")
-    rec.step("idle", f"{len(busy)} finding(s) in {state_dir.as_posix()}")
+    rec.action("idle", f"the instrument is in use or not known to be safe ({_listed(found)}): {IDLE_ADVICE}")
+    rec.step("idle", f"{len(found)} finding(s) in {state_dir.as_posix()}")
     return check
 
 
@@ -437,9 +455,16 @@ def _wiring(ctx: UpdateContext, rec: _Record, *, check: bool) -> list[HarnessNam
 
 
 def _install(ctx: UpdateContext, rec: _Record, found: Installed, want: str) -> Installed | None:
-    """Install ``want`` with the one installer of the harness after the human's y/N; the CLI read again."""
+    """Install ``want`` with the one installer of the harness after the human's y/N in their own terminal; the CLI
+    read again. Inside an agent session or without a terminal it neither asks nor installs: the action names the
+    installer command (updating the harness the agent runs in is the human's moment)."""
     name, label = found.harness, PROFILES[found.harness].label
     command = harness_versions.installer_command(name, want)
+    why = human_terminal_refusal(ctx.environ, ctx.interactive)
+    if why is not None:
+        rec.action("versions", f"{label} {found.version} is not the validated {want}: the human installs it in their "
+                               f"own terminal with `{command}` (this update installs no harness: {why})")
+        return None
     if not ctx.ask(f"Install {label} {want} now (installed: {found.version})?"):
         rec.action("versions", f"{label} {found.version} is not the validated {want}: run `uv run b1500 update` "
                                f"again and answer y, or install it yourself: `{command}`")
@@ -654,7 +679,25 @@ def _doctor(ctx: UpdateContext, rec: _Record, parts: list[str]) -> None:
         parts.append(f"doctor without FAIL ({warns} WARN)")
 
 
-def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], backend: str) -> None:
+def _finish(ctx: UpdateContext, rec: _Record, state_dir: Path, *, restart: bool, parts: list[str]) -> None:
+    """The end of every mode but ``--check``: the harness restart after a pull inside an agent session
+    (``restart``), then the fault latch read again (an unreadable latch counts): set, it is an action."""
+    if restart:
+        rec.action("checks", RESTART_ACTION)
+    try:
+        fault = latched_fault(state_dir)
+    except OSError as exc:
+        fault = f"the state folder {state_dir.as_posix()} cannot be read ({exc})"
+    if fault is None:
+        parts.append("no fault latched")
+        return
+    rec.action("checks", FAULT_ACTION)
+    parts.append(f"fault latched ({fault})")
+
+
+def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], backend: str, *,
+            finish: tuple[Path, bool] | None = None) -> None:
+    """The free checks; ``finish``: ``(state dir, restart)`` for ``_finish`` (``None`` with ``--check``)."""
     present: dict[HarnessName, str] = {n: exe for n in HARNESSES
                                        if (exe := ctx.which(PROFILES[n].executable)) is not None}
     parts: list[str] = []
@@ -663,6 +706,8 @@ def _checks(ctx: UpdateContext, rec: _Record, generated: list[HarnessName], back
     if generated:
         _servers(ctx, rec, generated, backend, parts)
     _doctor(ctx, rec, parts)
+    if finish is not None:
+        _finish(ctx, rec, finish[0], restart=finish[1], parts=parts)
     rec.step("checks", "; ".join(parts) or "nothing passed")
 
 
@@ -730,32 +775,34 @@ def station_facts(ctx: UpdateContext) -> tuple[bool, Path, str]:
     return bundle.backend == "visa", bundle.paths.state_dir, bundle.backend
 
 
-def run_update(ctx: UpdateContext, *, check: bool = False, continued: bool = False) -> UpdateReport:
-    """Run the steps (module docstring); never raises for a finding."""
+def run_update(ctx: UpdateContext, *, check: bool = False, continued: bool = False,
+               with_fault: bool = False) -> UpdateReport:
+    """Run the steps (module docstring); never raises for a finding. ``with_fault``: a latched fault passes the idle
+    step (a held lock or an in-flight marker still stops it) and stays latched; the end reads the latch again."""
     mode: Literal["update", "check", "continue"] = "check" if check else "continue" if continued else "update"
     rec = _Record(ctx, UpdateReport(mode=mode))
     ctx.say(f"b1500 update{' --check (changes nothing)' if check else ''}: clone {ctx.repo.as_posix()}")
-    if not _guard(ctx, rec, check=check):
-        return rec.report
+    _guard(ctx, rec, check=check)
     _lab, state_dir, backend = station_facts(ctx)
     if not continued:
-        if not _idle(ctx, rec, state_dir, check=check):
+        if not _idle(ctx, rec, state_dir, check=check, with_fault=with_fault):
             return rec.report
         pulled = _repo(ctx, rec, check=check)
         if pulled is None or not _environment(ctx, rec, pulled, check=check):
             return rec.report
     generated = _wiring(ctx, rec, check=check)
     _versions(ctx, rec, check=check)
-    _checks(ctx, rec, generated, backend)
+    # --continue runs only from code a pull changed: inside an agent session the harness's b1500 server still runs
+    # the old code until the harness restarts.
+    restart = continued and bool(agent_markers(ctx.environ))
+    _checks(ctx, rec, generated, backend, finish=None if check else (state_dir, restart))
     rec.report.ready = not rec.report.actions
     return rec.report
 
 
 def format_verdict(report: UpdateReport) -> str:
-    """The notes, then ``Ready.`` or ``Not ready. Do this:`` with the numbered actions (or the refusal)."""
+    """The notes, then ``Ready.`` or ``Not ready. Do this:`` with the numbered actions."""
     lines = [f"note: {note}" for note in report.notes]
-    if report.refused:
-        return "\n".join([*lines, REFUSAL])
     if report.ready:
         return "\n".join([*lines, "Ready."])
     return "\n".join([*lines, "Not ready. Do this:", *(f"{i}. {a}" for i, a in enumerate(report.actions, 1))])

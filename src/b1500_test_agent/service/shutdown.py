@@ -1,4 +1,4 @@
-"""``safe_shutdown`` of the service facade and the human-only CLI operations (``B1500Admin``).
+"""``safe_shutdown`` of the service facade and the CLI-only operations (``B1500Admin``).
 
 ``safe_shutdown`` first cancels the run holding the instrument, whichever process runs it: an audited abort request
 (this process's run: its own abort file, written before the service lock; another process's: ``abort-<resource
@@ -22,7 +22,7 @@ from b1500_test_agent.catalog.running import CANCEL_MARGIN_S, DEFAULT_SEGMENT_S,
 from b1500_test_agent.config import ConfigBundle, SessionConfig
 from b1500_test_agent.errors import B1500Error, InvalidConfigError
 from b1500_test_agent.models.audit import AuditEvent
-from b1500_test_agent.models.bringup import InventoryReading, ProbeReport
+from b1500_test_agent.models.bringup import AdminActor, InventoryReading, ProbeReport
 from b1500_test_agent.models.common import Backend, ResultEnvelope
 from b1500_test_agent.models.plan import printable_text
 from b1500_test_agent.models.results import FaultClearResult, LockStatus, ShutdownResult
@@ -38,6 +38,7 @@ from b1500_test_agent.session import (
     clear_refusals,
     latch_not_written,
 )
+from b1500_test_agent.session.fault import CLEAR_WHY_MAX
 
 if TYPE_CHECKING:
     from b1500_test_agent.service.core import B1500Service
@@ -222,7 +223,7 @@ def shutdown_with(svc: B1500Service, session: Session, backend: Backend, reason:
 
 
 class B1500Admin:
-    """CLI operations that are never MCP tools: human-only ``b1500 fault clear``; read-only ``b1500 lock status``,
+    """CLI operations that are never MCP tools: the guarded ``b1500 fault clear``; read-only ``b1500 lock status``,
     ``b1500 doctor --probe`` (``probe``) and the ``*IDN?``/``UNT?`` reading of ``b1500 bringup propose-station``
     (``read_inventory``).
 
@@ -233,18 +234,32 @@ class B1500Admin:
     def __init__(self, service: B1500Service) -> None:
         self.service = service
 
-    def fault_clear(self, by: str) -> FaultClearResult:
+    def fault_clear(self, by: str | None, *, reason: str | None = None,
+                    actor: AdminActor = "human") -> FaultClearResult:
         """Run a safe shutdown and clear the fault latch only when it verified the safe state (outputs off at 0 V,
         ``ERRX?`` read and empty), in the same hold of the instrument lock and only while the latch is still the one
-        read first; otherwise refuse with the reasons (``cleanup_unverified``)."""
-        who = " ".join(str(by or "").split())[:80] or "unknown"
-        return self.service._call("fault_clear", {"by": who}, FaultClearResult,
-                                      lambda bundle: self._fault_clear(bundle, who))
+        read first; otherwise refuse with the reasons (``cleanup_unverified``). ``actor``: ``human`` in the human's
+        own terminal, else ``agent``; an agent must name ``by`` (whose review it acts on) and ``reason`` (refused
+        with nothing done otherwise). The ``fault_cleared`` event and the shutdown's intent name the actor."""
+        who = " ".join(str(by or "").split())[:80]
+        why = clip(printable_text(" ".join(str(reason or "").split())), CLEAR_WHY_MAX)
+        args = {"by": who or "unknown", "actor": actor, "why": why}
+        if actor == "agent" and not (who and why):
+            missing = " and ".join(name for name, value in (("--by NAME", who), ("--reason TEXT", why)) if not value)
+            return self.service._call("fault_clear", args, FaultClearResult, lambda bundle: FaultClearResult(
+                ok=False, status="refused", error_code="invalid_input", actor=actor,
+                **self.service._envelope(bundle.backend),
+                message=(f"an agent's fault clear needs {missing} (whose review it acts on and why the station is "
+                         "safe again); nothing was done"),
+                next_steps=[("follow skill b1500-debug to the cause first, then run b1500 fault clear --by NAME "
+                             "--reason TEXT")]))
+        return self.service._call("fault_clear", args, FaultClearResult,
+                                  lambda bundle: self._fault_clear(bundle, who or "unknown", why, actor))
 
-    def _fault_clear(self, bundle: ConfigBundle, by: str) -> FaultClearResult:
+    def _fault_clear(self, bundle: ConfigBundle, by: str, why: str, actor: AdminActor) -> FaultClearResult:
         service = self.service
         session = service.executor.session(bundle)
-        envelope = service._envelope(bundle.backend)
+        envelope = {**service._envelope(bundle.backend), "actor": actor}
         record = session.fault_latch.get()
         if record is None:
             return FaultClearResult(ok=True, status="ok", **envelope, message="no fault is latched; nothing to clear")
@@ -252,14 +267,14 @@ class B1500Admin:
 
         def clear(shutdown: CleanupReport) -> None:  # under the instrument lock, right after the shutdown's cleanup
             try:
-                session.fault_latch.clear(by=by, shutdown=shutdown, expected=record)
+                session.fault_latch.clear(by=by, shutdown=shutdown, expected=record, actor=actor, why=why or None)
             except FaultClearRefused as exc:
                 outcome.append(exc)
             else:
                 outcome.append(None)
 
-        report = session.safe_shutdown(reason=f"fault clear by {by}", lock_timeout_s=service.lock_timeout_s,
-                                       then=clear)
+        report = session.safe_shutdown(reason=f"fault clear by {by} ({actor})" + (f": {why}" if why else ""),
+                                       lock_timeout_s=service.lock_timeout_s, then=clear)
         refused = outcome[0] if outcome else FaultClearRefused(  # no cleanup ran (no transport): unverified
             clear_refusals(report) or ["the safe shutdown ran no cleanup, so nothing proves the safe state"])
         if refused is not None:
@@ -269,7 +284,7 @@ class B1500Admin:
                                     next_steps=[("fix the cause on the station (see the reasons), then run "
                                                 "b1500 fault clear again")])
         return FaultClearResult(ok=True, status="ok", **envelope, cleared=True, cleanup=report, fault=None,
-                                message=f"fault latch cleared by {by} after a verified safe shutdown "
+                                message=f"fault latch cleared by {by} ({actor}) after a verified safe shutdown "
                                         f"({report.verified}); it was: {clip(record.reason, 300)}")
 
     def lock_status(self) -> LockStatus:

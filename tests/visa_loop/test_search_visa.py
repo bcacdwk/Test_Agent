@@ -12,6 +12,7 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -51,7 +52,7 @@ def test_search_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
 
     sent = without_switch_traffic(bus.instrument.command_log)
     assert_selectors_restored(bus.instrument.command_log)
-    assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)
     sources = {"DV", "LSV", "BSV", "BDV", "XE"}

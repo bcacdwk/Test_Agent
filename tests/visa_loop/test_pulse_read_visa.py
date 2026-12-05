@@ -15,6 +15,7 @@ from b1500_test_agent.catalog.registry import RecipeRegistry
 from tests.support.pulse_read import AT_REST, recipes_with_fixture
 from tests.support.selector_wiring import recorded_station
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     REPO_ROOT,
     VisaWorld,
     assert_confirmation,
@@ -76,7 +77,7 @@ def test_pulse_read_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
         back = sent.index("ERSSP 0,1", start)  # each output ends before the gate returns to the SMU for its read
         assert "XE" not in sent[start:back]
     assert "SPP" not in sent and sent.count("ERSSP 0,0") >= 1
-    assert without_switch_traffic(log)[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert without_switch_traffic(log)[-6:] == ["DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     assert_selectors_restored(log)
     folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))

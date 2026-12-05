@@ -12,6 +12,7 @@ import pytest
 
 from b1500_test_agent.analysis import load_run
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     LibraryCalls,
     VisaWorld,
     run_wgfmu_on_visa,
@@ -52,7 +53,7 @@ def test_waveform_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
                                                                     lock_state: LibraryCalls) -> None:
     bus, result = run_wgfmu_on_visa(world, case, lock_state)
     sent = without_switch_traffic(bus.instrument.command_log)
-    assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in sent  # WGFMU only
+    assert sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY] and "CN" not in sent  # WGFMU only
     names = [name for name, _ in lock_state]
     if case["recipe_id"] == "wgfmu.dc_spot":
         assert "WGFMU_dcforceVoltage" in names and "WGFMU_execute" not in names

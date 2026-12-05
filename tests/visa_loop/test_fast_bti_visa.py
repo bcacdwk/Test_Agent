@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis import load_run
 from tests.support.visa_world import (
     BODY,
+    CLEANUP_VERIFY,
     FAST,
     LibraryCalls,
     VisaWorld,
@@ -64,7 +65,7 @@ def test_fast_bti_runs_on_backend_visa_with_cleanup_verified(case: dict[str, Any
     assert names.count("WGFMU_execute") == runs >= 2 and names.count("WGFMU_update") == runs
     assert names.count("WGFMU_openSession") == 2  # the pre-execute channel read and the one phase of every run
     sent = without_switch_traffic(bus.instrument.command_log)
-    assert "CN" not in sent and sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert "CN" not in sent and sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     rsu = {k: v for k, v in manifest["cleanup"]["switches_after"].items() if k.startswith("RSU")}
     assert set(rsu) == {"RSU201.OUT", "RSU202.OUT"} and set(rsu.values()) == {"open"}
     visa = load_run(result.run_id or "", data_root=world.data).table

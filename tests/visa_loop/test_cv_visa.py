@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     SWITCH_LEARN,
     SWITCH_MNEMONICS,
     VisaWorld,
@@ -105,7 +106,7 @@ def test_cv_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[st
     assert set(cleanup["outputs_after"].values()) == {"00"} and cleanup["verified"] == "lop"
     sent = [r.mnemonic for r in log]
     run_part = sent[start:]
-    assert "XE" in run_part and run_part[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert "XE" in run_part and run_part[-6:] == ["DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     assert "CORRST?" in sent[:start]  # the live correction check before the run
 
     # same physics, same bytes: the visa path reproduces the simulator path

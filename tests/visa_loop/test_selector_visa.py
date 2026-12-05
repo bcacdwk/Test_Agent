@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     REPO_ROOT,
     ROUTE_CASES,
     VisaWorld,
@@ -39,9 +40,9 @@ def test_route_only_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], 
     assert not {"CN", "DV", "SRP", "SPUPD", "XE"} & {c.split(" ")[0] for c in sent}  # no output, no source
     assert not [r for r in log if r.source]
     first = sent.index("ERSSP 0,1")
-    assert sent[first - 3:first] == ["LOP?", "SPST?", "ERMOD 1"]  # outputs checked off before the first route
+    assert sent[first - 4:first] == ["LOP?", "SPST?", "*LRN? 0", "ERMOD 1"]  # outputs off before the first route
     assert sent[first:first + 3] == ["ERSSP 0,1", "ERSSP? 0", "ERSSP? 1"]  # set, then read back (both SEL1 ports)
-    assert without_switch_traffic(log)[-4:] == ["CL", "ERRX?", "LOP?", "SPST?"]
+    assert without_switch_traffic(log)[-5:] == ["CL", "ERRX?", *CLEANUP_VERIFY]
     assert_selectors_restored(log)
     folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))

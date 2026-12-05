@@ -1,4 +1,4 @@
-"""The output switches of ``*LRN? 0`` (decision D-7, PG p447 (4-129)) on backend visa through the real
+"""The output switches of ``*LRN? 0`` (PG p447 (4-129)) on backend visa through the real
 ``VisaTransport``: the cleanup's hardware verification and the selector check's precondition act only on the
 documented answer forms (``CL``, ``CN`` with a channel list). An SMU or SPGU channel listed as ON makes the cleanup
 unverified (and latches) or refuses the selector check (no latch); ``CL`` verifies; an answer in no documented form is

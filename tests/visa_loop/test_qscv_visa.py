@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     SWITCH_LEARN,
     SWITCH_MNEMONICS,
     VisaWorld,
@@ -55,7 +56,7 @@ def test_qscv_completes_on_backend_visa_with_cleanup_verified(recipe_id: str, wo
     start = commands.index("SSP 7,3")
     run_part = [r.mnemonic for r in log][start:]
     assert run_part[:5] == ["SSP", "ERRX?", "LOP?", "DV", "MM"] and "XE" in run_part
-    assert run_part[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "CN" not in run_part
+    assert run_part[-6:] == ["DZ", "CL", "ERRX?", *CLEANUP_VERIFY] and "CN" not in run_part
     assert (world.run_dir(run_id) / DATA_FILE).read_bytes() == sim_data(CASE, tmp_path / "sim")
 
 

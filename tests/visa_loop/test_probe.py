@@ -178,7 +178,7 @@ def _answers_switches_as(bus: LoopBus, monkeypatch: pytest.MonkeyPatch, text: st
 )
 def test_output_switches_line_shows_the_raw_answer_and_its_form(world: VisaWorld, monkeypatch: pytest.MonkeyPatch,
                                                                 seed, answer: str, form: str, fragment: str) -> None:
-    """D-7, bring-up L0.A2: ``*LRN? 0`` (PG p447 (4-129)) is one INFO line with the answer as received and its form:
+    """Bring-up L0.A2: ``*LRN? 0`` (PG p447 (4-129)) is one INFO line with the answer as received and its form:
     ``CL``, ``CN`` with a channel list (an SMU listed ON names the verified shutdown as the next step; an MFCMU
     channel does not) and an answer outside the documented forms, which the line names and does not judge."""
     bus = world.bus("lab_station")

@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.station import channel_slot
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     DATA_CASES,
     MEASUREMENT_CASES,
     STATUS_REASON_NAMES,
@@ -87,9 +88,9 @@ def test_recipe_completes_on_backend_visa_with_cleanup_verified(case: dict[str, 
     bus, _, result = run_on_visa(world, case, chunk_size=case.get("chunk", CHUNK))
     assert bus.stats.max_chunks > 1  # multi-chunk data reads
     sent = without_switch_traffic(bus.instrument.command_log)
-    # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify,
+    # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, verify (CLEANUP_VERIFY),
     # the declared selectors back to rest and verified (step 5 between DZ and CL, step 8 after)
-    assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "XE" in sent and "SPP" not in sent
+    assert sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY] and "XE" in sent and "SPP" not in sent
     assert_selectors_restored(bus.instrument.command_log)
     assert manifest_switches(world, result.run_id) == LAB_SWITCHES_AT_REST
 
@@ -134,7 +135,7 @@ def test_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], worl
     assert validation.summary is not None and "| visa |" in validation.summary and "no outputs" in validation.summary
     sent = without_switch_traffic(bus.instrument.command_log)
     query = SYSTEM_QUERIES[recipe_id]
-    assert sent.count(query) == 1 and sent[-4:] == ["CL", "ERRX?", "LOP?", "SPST?"]
+    assert sent.count(query) == 1 and sent[-5:] == ["CL", "ERRX?", *CLEANUP_VERIFY]
     assert_selectors_restored(bus.instrument.command_log)
     assert not {"CN", "DV", "WV", "XE", "*RST"} & set(sent)
     assert not [r for r in bus.instrument.command_log if r.source]

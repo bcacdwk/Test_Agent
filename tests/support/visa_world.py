@@ -291,6 +291,10 @@ SWITCH_LEARN = frozenset({"*LRN? 81", "*LRN? 62"})
 ``ERMOD?``/``ERMOD 1``/``ERSSP?`` and SCUU/ASU read-backs, cleanup step 5 (``ERMOD 1`` + ``ERSSP p,0`` per declared
 port, the SCUU/ASU read-backs) and step 8 (``ERSSP?`` per port, ``*LRN? 81``/``62``)."""
 
+CLEANUP_VERIFY = ["LOP?", "SPST?", "*LRN?"]
+"""The mnemonics the cleanup's hardware verification ends with (after ``CL`` and ``ERRX?``): ``LOP?``, ``SPST?`` and
+``*LRN? 0``, the output switch list (PG p447 (4-129))."""
+
 
 def ok_commands(log: list[Any]) -> list[str]:
     """Every executed command of a simulator command log, in order."""
@@ -417,7 +421,8 @@ def visa_harness(state_dir: Path, bus: LoopBus) -> Harness:
 
 
 FLEX_PART = ["visa library", "visa resources", "bus", "identity", "inventory", "error queue", "status byte",
-             "outputs", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library", "fault latch"]
+             "outputs", "output switches", "settings", "selectors", "spgu", "cmu CMU1", "release", "wgfmu library",
+             "fault latch"]
 """The probe's lines without ``--wgfmu-session``: the FLEX part, then the WGFMU library probe (a file read)."""
 
 

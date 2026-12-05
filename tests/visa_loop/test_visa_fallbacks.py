@@ -1,7 +1,7 @@
-"""The two bring-up fallbacks of ``VisaSettings`` (D-10) over the visa-loop resource: ``read_timeout_scale`` lengthens
-only the computed timeout of a post-trigger read (never a query, ``timeout_ms`` or a lock wait) and a timed-out read
-names its effective timeout in the audit; ``block_write`` frames an ``ALW``/``ALS`` block as two writes
-(``separate``, the default) or one ``write_raw`` (``joined``)."""
+"""The two bring-up fallbacks of ``VisaSettings`` (settings switches, never a raised limit) over the visa-loop
+resource: ``read_timeout_scale`` lengthens only the computed timeout of a post-trigger read (never a query,
+``timeout_ms`` or a lock wait) and a timed-out read names its effective timeout in the audit; ``block_write`` frames an
+``ALW``/``ALS`` block as two writes (``separate``, the default) or one ``write_raw`` (``joined``)."""
 
 from __future__ import annotations
 

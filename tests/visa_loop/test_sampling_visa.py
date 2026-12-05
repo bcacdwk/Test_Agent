@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.sampling import GENERIC_CONFIG
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -57,7 +58,7 @@ def test_sampling_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[s
     # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive) before DZ, LOP? + SPST? verify;
     # the declared selectors' rest/verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
-    assert sent[-4:] == ["CL", "ERRX?", "LOP?", "SPST?"] and "TSR" in sent and "MM" in sent and "SPP" not in sent
+    assert sent[-5:] == ["CL", "ERRX?", *CLEANUP_VERIFY] and "TSR" in sent and "MM" in sent and "SPP" not in sent
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)
     assert sent[cn + 1:control] == ["ERRX?"] and not {"DV", "MV", "MI", "XE"} & set(sent[:control])

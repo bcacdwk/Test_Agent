@@ -12,6 +12,7 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -53,7 +54,7 @@ def test_pulsed_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
     # cleanup on the lab mainframe: SPST?, DZ, CL, drain, LOP? + SPST? verify; the declared selectors' rest and
     # verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
-    assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     cn = sent.index("CN")
     control = sent.index("LOP?", cn)
     assert sent[cn + 1:control] == ["ERRX?"] and not {"DV", "PV", "PWV", "MCPNX", "XE"} & set(sent[:control])

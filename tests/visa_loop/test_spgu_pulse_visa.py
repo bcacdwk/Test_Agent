@@ -13,6 +13,7 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.selector_wiring import recorded_station
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -56,7 +57,7 @@ def test_pulse_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any], world
     assert sent[route + 1] == "ERSSP? 0" and route < next(i for i, c in enumerate(sent) if c.startswith("CN"))
     assert sent.index("SRP") < len(sent) - 1 - sent[::-1].index("ERSSP 0,0")
     assert "SPP" not in sent  # every output ended at its count/duration (SPST? 0), nothing to stop at cleanup
-    assert without_switch_traffic(log)[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert without_switch_traffic(log)[-6:] == ["DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     assert_selectors_restored(log)
     folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))

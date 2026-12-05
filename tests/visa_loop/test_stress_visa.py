@@ -12,6 +12,7 @@ import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -55,7 +56,7 @@ def test_stress_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
     # cleanup on the lab mainframe (SPGU in slot 1): SPST? (no SPP: inactive), DZ, CL, drain, LOP? + SPST? verify;
     # the declared selectors' rest/verify traffic is checked by assert_selectors_restored
     assert_selectors_restored(bus.instrument.command_log)
-    assert sent[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "MT" in sent and "SPP" not in sent
+    assert sent[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY] and "MT" in sent and "SPP" not in sent
     cn = sent.index("CN")
     assert sent.index("TSC") < cn  # time stamps off before the outputs: the read parsers expect none
     control = sent.index("LOP?", cn)

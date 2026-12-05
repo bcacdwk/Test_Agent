@@ -14,6 +14,7 @@ from b1500_test_agent.analysis.dataset import DATA_FILE
 from tests.support.pulse_read import AT_REST
 from tests.support.selector_wiring import recorded_station
 from tests.support.visa_world import (
+    CLEANUP_VERIFY,
     VisaWorld,
     assert_confirmation,
     assert_selectors_restored,
@@ -62,7 +63,7 @@ def test_nvm_schedule_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any]
         back = sent.index("ERSSP 0,1", start)  # every output ends before the gate returns to the SMU
         assert "XE" not in sent[start:back]
     assert sum(1 for c in sent if c.startswith("MM 10,")) == case["mm10"]
-    assert "SPP" not in sent and without_switch_traffic(log)[-5:] == ["DZ", "CL", "ERRX?", "LOP?", "SPST?"]
+    assert "SPP" not in sent and without_switch_traffic(log)[-6:] == ["DZ", "CL", "ERRX?", *CLEANUP_VERIFY]
     assert_selectors_restored(log)
     folder = world.run_dir(run_id)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))

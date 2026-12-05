@@ -57,7 +57,7 @@ def test_lwp_configuration_b_runs_on_visa_and_the_cleanup_verifies(tmp_path: Pat
     start = ok.index(LWP_B_SETUP[0])
     assert ok[start:start + len(LWP_B_SETUP)] == LWP_B_SETUP
     assert ok[start + len(LWP_B_SETUP):start + len(LWP_B_SETUP) + 2] == ["SPUPD 101,102", "SRP"]
-    assert ok[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"] and "SPP" not in ok
+    assert ok[-7:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?", "*LRN? 0"] and "SPP" not in ok
     assert bus.instrument.clock >= 2e-5  # the polls' host waits let the 2 x 10 us train end
     assert tx.cleanup.verified == "lop" and not tx.cleanup.latched_fault  # type: ignore[attr-defined]
     run = bus.instrument.spgu_runs[-1]

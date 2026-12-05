@@ -14,7 +14,13 @@ import pytest
 from b1500_test_agent.analysis.dataset import DATA_FILE
 from b1500_test_agent.models.sim import ComplianceAt
 from tests.support.lab_fixtures import FLOW_DIFFERENCES, LAB_IDVG_REQUEST, kernel_preview
-from tests.support.visa_world import VisaWorld, assert_confirmation, assert_selectors_restored, without_switch_traffic
+from tests.support.visa_world import (
+    CLEANUP_VERIFY,
+    VisaWorld,
+    assert_confirmation,
+    assert_selectors_restored,
+    without_switch_traffic,
+)
 from tests.support.world import make_world
 
 pytestmark = pytest.mark.smu
@@ -61,7 +67,7 @@ def test_the_lab_measurement_runs_on_visa_with_the_documented_flow(world: VisaWo
     cn = mnemonics.index("CN")
     assert {"*IDN?", "UNT?", "*STB?", "*LRN? 31"} <= set(queries)
     assert mnemonics[cn:cn + 3] == ["CN", "ERRX?", "LOP?"]
-    assert mnemonics[-6:] == ["SPST?", "DZ", "CL", "ERRX?", "LOP?", "SPST?"]  # the verified cleanup
+    assert mnemonics[-7:] == ["SPST?", "DZ", "CL", "ERRX?", *CLEANUP_VERIFY]  # the verified cleanup
 
     manifest = json.loads((world.run_dir(result.run_id) / "manifest.json").read_text(encoding="utf-8"))
     control = manifest["cleanup"]["positive_control"]

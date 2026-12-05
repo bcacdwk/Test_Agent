@@ -13,6 +13,7 @@ from b1500_test_agent.models.routing import SELECTOR_SETTLE_S
 from b1500_test_agent.models.sim import SelectorStuck
 from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.transport.sim import SimTransport, sim_state_file
+from tests.support.pulse_read import retention_free
 from tests.support.scenarios import errx_all, load_scenario, noiseless, run
 from tests.support.selector_wiring import selector_states
 from tests.support.spgu import LAB_SLOTS
@@ -163,9 +164,10 @@ def test_the_spgu_level_reaches_the_pad_through_the_pgu_route() -> None:
 def test_fefet_lab_programs_through_pgu_and_reads_through_smu() -> None:
     """The committed ``fefet_lab``: gate on SEL1.OUT1. A +4.5 V x 10 us SPGU train through the PGU path programs the
     FeFET (low Vth), the SMU path then reads it; the same train with the selector open, or started before the relay
-    settled, leaves it erased."""
+    settled, leaves it erased. The device keeps its polarization (no retention loss): the routes differ in how long
+    the device waits before its read, and only the selector is under test."""
     def program(route: str, settle: float = SELECTOR_SETTLE_S) -> float:
-        sim = open_sim(noiseless(load_scenario("fefet_lab")))
+        sim = open_sim(retention_free(noiseless(load_scenario("fefet_lab"))))
         run(sim, "ERMOD 1", route)
         sim.wait(settle)
         run(sim, "CN 101", "SIM 0", "SPRM 1,10", "SPPER 1E-4", "SER 101,1E6", "SPM 101,1",

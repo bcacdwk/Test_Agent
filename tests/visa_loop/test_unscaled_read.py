@@ -22,7 +22,7 @@ from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
 from tests.support.safety_harness import MemoryRun
 from tests.support.scenarios import load_scenario, noiseless
 from tests.support.spgu import open_sim
-from tests.unit.driver_helpers import LOP_OFF, NO_ERROR, HwSpy, Recorder, SpyTransport
+from tests.support.spy_transport import LOP_OFF, NO_ERROR, HwSpy, Recorder, SpyTransport
 
 
 def opened(tmp_path: Path, **cfg: object) -> tuple[LoopBus, VisaTransport]:

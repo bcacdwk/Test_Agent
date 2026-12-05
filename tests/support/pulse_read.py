@@ -13,6 +13,7 @@ import yaml
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
+from b1500_test_agent.models.station import SimScenario
 from b1500_test_agent.rules import RulesEngine
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from tests.support.plans import T0
@@ -82,12 +83,22 @@ def drain_current(p: float, vg: float, vd: float = 0.05) -> float:
     return device.instant_currents({"gate": vg, "drain": vd, "source": 0.0, "bulk": 0.0})["drain"]
 
 
-def without_retention(world: World) -> str:
-    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0); returns its name."""
-    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
-        encoding="utf-8"))
+def _keep_polarization(scenario: dict[str, Any]) -> dict[str, Any]:
+    """The scenario mapping with ``retention_rate`` 0 on every device model (``fefet_lab`` has FeFETs only)."""
     for model in scenario["models"].values():
         model["params"] = {**model["params"], "retention_rate": 0.0}
+    return scenario
+
+
+def retention_free(scenario: SimScenario) -> SimScenario:
+    """``scenario`` (a ``fefet_lab`` form) whose FeFETs keep their polarization: no ageing during reads or waits."""
+    return SimScenario.model_validate(_keep_polarization(scenario.model_dump(mode="json")))
+
+
+def without_retention(world: World) -> str:
+    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0); returns its name."""
+    scenario = _keep_polarization(yaml.safe_load(
+        (REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(encoding="utf-8")))
     world.write_config(f"sim/scenarios/{NO_RETENTION}.yaml", scenario)
     world.use_scenario(NO_RETENTION)
     return NO_RETENTION

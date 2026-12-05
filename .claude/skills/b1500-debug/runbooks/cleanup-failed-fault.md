@@ -19,8 +19,9 @@ sources: [session/fault.py, session/cleanup.py, session/transaction.py, service/
 
 After every run the core aborts, zeroes, disconnects, drains the error queue and verifies that every output is
 off. When that cannot be verified, even after a device clear and one retry, it latches the fault (`fault.json`,
-one per data folder, every instrument). Auto-calibration stays off (`CM 0`) while a human investigates; the latch
-record keeps the setting it had.
+one per data folder, every instrument). The latch record holds the reason, the run id, the time and whether that
+cleanup left the WGFMU unconfirmed (an unreadable record counts as unconfirmed); it keeps no auto-calibration
+setting, so an asynchronous run's `CM 0` can stay, also after the clear.
 
 1. The instrument link dropped or timed out during the run or the cleanup (see
    [visa-no-connection](visa-no-connection.md)).
@@ -61,10 +62,11 @@ uv run b1500 fault clear --by NAME --reason TEXT
 
 `--by` names whose checks the clear acts on, `--reason` why the station is safe again (at most 300 characters);
 the day's audit records both and the actor (agent or human). It runs a safe shutdown first and clears the latch only
-if every output reads off at 0 V and the error queue was read and empty; otherwise it refuses and clears nothing. If
-it refuses and lists instrument errors, review them with the human before running it again. Report the clear (or
-its refusal) in chat. The clear itself sends no further command: the first later run on that instrument whose
-cleanup is verified restores the auto-calibration setting the latch kept.
+if every output reads off at 0 V and the error queue was read and empty; otherwise it refuses and clears nothing.
+With the WGFMU unconfirmed, that shutdown also needs a WGFMU `abort` that works: a failed one is no longer covered
+by `initialize` and refuses the clear. If it refuses and lists instrument errors, review them with the human before
+running it again. Report the clear (or its refusal) in chat. The clear itself sends no further command and turns no
+auto-calibration back on: R-CAL-01 reports its state before each run; tell the human if it is off.
 
 Refused because the safe shutdown itself fails through a suspected code defect (the instrument answers as the
 manual says, the kernel refuses, misreads or fails): draft the case (SKILL part 7) and end the session. The fix

@@ -1,18 +1,23 @@
 """Recipe ``wgfmu.custom_waveform_2t`` (bring-up L8 on the 100 kOhm standard): its committed defaults (the
-``lwp_sample_drain.csv`` waveform, the one-column events file) compile to one Fast IV channel on terminal ``a`` with
-``b`` on the GNDU; the confirmed simulator run completes with a verified cleanup, the sampled current follows the
-forced voltage over the scenario's resistor, and the ``resistance`` method on the archived run reads that resistor.
+``lwp_sample_drain.csv`` waveform, the one-column events file) compile to one Fast IV channel on terminal ``a`` (one
+pattern named after the role, one measure event) with ``b`` on the GNDU; the confirmed simulator run completes with a
+verified cleanup, archives one raw file (channel 201), the sampled current follows the forced voltage over the
+scenario's resistor, and the ``resistance`` method on the archived run reads that resistor.
 Its events file carries one range column for the one WGFMU role: none or one, two are refused (an ad hoc events file
 in the test's ``work/waveforms/``)."""
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
 from b1500_test_agent.analysis import load_run, resistance
+from b1500_test_agent.archive.runfiles import read_program, read_wgfmu_raw
 from b1500_test_agent.catalog.kinds.wgfmu_waveform import stored
 from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.models.sources import MeasureEvent
 from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.wgfmu
@@ -30,9 +35,10 @@ ONE_EVENT = "0,55200,1e-07,1e-07"
 
 
 def test_the_committed_defaults_compile_to_one_fast_iv_channel(world: World) -> None:
-    """The registry loads the recipe with its file defaults; the plan binds ``a`` to WGFMU 201 through RSU201.OUT
-    (Fast IV, current on the events file's 10 uA), ``b`` to the GNDU, and needs confirmation only for the example
-    station's unverified RSUs."""
+    """The registry loads the recipe with its file defaults; the plan binds ``a`` by role name to WGFMU 201 through
+    RSU201.OUT (Fast IV, current on the events file's 10 uA) and ``b`` to the GNDU, and needs confirmation only for
+    the example station's unverified RSUs. ``a`` forces the file waveform as one pattern named after the role and
+    measures in the events file's one event; ``b`` gets no channel or pattern."""
     registry = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
     assert [p for p in registry.problems() if RECIPE in p] == []
     world.use_scenario("resistor_100k")
@@ -44,18 +50,27 @@ def test_the_committed_defaults_compile_to_one_fast_iv_channel(world: World) -> 
     assert validation.resolved.channels == {"a": "WGFMU1(WGFMU)", "b": "GNDU"}
     assert validation.summary.startswith(f"{RECIPE}@1 | a=WGFMU1:201 via RSU201.OUT table 0..0.1 V")
     plan = world.stored_plan(validation.plan_id)
+    assert plan.binding.roles["a"].channel == 201 and plan.binding.roles["b"].gndu
     assert {name: f.path for name, f in plan.files.items()} == {
         "wave": "recipes/waveforms/lwp_sample_drain.csv", "events": "recipes/waveforms/two_terminal_events.csv"}
-    channels = plan.program["sources"]["waveform"]["channels"]
-    assert list(channels) == ["201"] and channels["201"]["mode"] == "fastiv"
-    assert channels["201"]["current_range"] == "10ua"
+    _, waveform, _ = stored(plan)
+    assert waveform.builder == "table" and list(waveform.channels) == [201]
+    setup = waveform.channels[201]
+    assert (setup.mode, setup.measure, setup.current_range, setup.measure_enabled) == ("fastiv", "current", "10ua",
+                                                                                       True)
+    assert list(waveform.patterns) == ["a"] and waveform.sequences == {201: [("a", 1)]}
+    assert waveform.patterns["a"].levels() == [0.0, 0.1, 0.1, 0.0]
+    assert waveform.events == [MeasureEvent(pattern="a", event="E1", t=0.0, points=POINTS, interval=1e-7,
+                                            average=1e-7, raw=False)]
     service.close()
 
 
 @pytest.mark.sim_truth("wgfmu.custom_waveform_2t")
 def test_the_run_reads_the_resistor_with_a_verified_cleanup(world: World) -> None:
     """Model truth: I = V/R on every sampled point (``resistor_100k``), and ``resistance`` of the run (a_V against
-    a_I over the ramp and the plateau) gives the scenario's 100 kOhm, as L8 compares it with ``r_wgfmu``."""
+    a_I over the ramp and the plateau) gives the scenario's 100 kOhm, as L8 compares it with ``r_wgfmu``. The run
+    folder archives one program channel (201) and its sampled current as ``raw/wgfmu-201-000.npz``; ``b`` on the
+    GNDU leaves no raw file."""
     world.use_scenario("resistor_100k")
     service = world.service()
     validation = service.validate_plan(**REQUEST, params={})
@@ -69,6 +84,19 @@ def test_the_run_reads_the_resistor_with_a_verified_cleanup(world: World) -> Non
     voltage, current = table["a_V"].to_numpy(), table["a_I"].to_numpy()
     assert float(voltage.min()) < 1e-3 and float(voltage.max()) == pytest.approx(0.1)  # averaged over 100 ns
     assert current == pytest.approx(voltage / R_TRUE, rel=0.01, abs=1e-8)
+    plateau = np.isclose(voltage, 0.1, rtol=0, atol=1e-12)
+    assert plateau.sum() > 0.99 * POINTS
+    assert float(np.median(current[plateau])) == pytest.approx(0.1 / R_TRUE, rel=0.01)
+    (folder,) = world.run_dirs()
+    assert folder.name == result.run_id
+    program = read_program(folder)
+    assert program is not None and program.kind == "wgfmu_waveform"
+    assert program.programs["waveform"].channels == [201]
+    raw = read_wgfmu_raw(folder / "raw" / "wgfmu-201-000.npz")
+    assert raw.quantity == "I" and len(raw.time_s) == POINTS
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert "raw/wgfmu-201-000.npz" in manifest["files"]
+    assert not any(name.startswith("raw/wgfmu-202") for name in manifest["files"])
     found = {r.quantity: r for r in resistance(load_run(result.run_id or "", data_root=world.data))}
     assert found["resistance"].value == pytest.approx(R_TRUE, rel=0.03)
     assert found["resistance"].classification == "in_range"

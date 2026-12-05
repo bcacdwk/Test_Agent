@@ -130,27 +130,33 @@ def test_a_recognized_answer_with_an_smu_or_spgu_channel_on_is_unverified(answer
 
 
 @pytest.mark.parametrize(("answer", "detail"), [("CL", "*LRN? 0 CL"),
-                                                ("CN201,202,701", "*LRN? 0 CN201,202,701 (WGFMU/MFCMU channels only)"),
-                                                ("CN", "*LRN? 0 CN")])
+                                                ("CN201,202,701", "*LRN? 0 CN201,202,701 (WGFMU/MFCMU channels only)")])
 def test_a_recognized_answer_without_an_smu_or_spgu_channel_leaves_the_verdict_to_lop_and_spst(
         answer: str, detail: str) -> None:
     report = run_cleanup(B1500Driver(lab_spy("0", lrn0=answer)), always_abort=False, emit=Recorder(), spgu=True).report
     assert report.verified == "lop" and report.steps[-1].detail == f"all slots report 00; SPST? 0; {detail}"
 
 
-def test_an_unrecognized_answer_is_quoted_as_info_and_enforces_nothing() -> None:
+UNRECOGNIZED_LRN0 = ["OUTPUTS 101 ON", "CN"]
+"""``*LRN? 0`` answers outside the documented forms; a bare ``CN`` names no channel, so it is no sure none-ON answer
+(only ``CL`` is, PG p447 (4-129))."""
+
+
+@pytest.mark.parametrize("answer", UNRECOGNIZED_LRN0)
+def test_an_unrecognized_answer_is_quoted_as_info_and_enforces_nothing(answer: str) -> None:
     events = Recorder()
-    report = run_cleanup(B1500Driver(lab_spy("0", lrn0="OUTPUTS 101 ON")), always_abort=False, emit=events,
+    report = run_cleanup(B1500Driver(lab_spy("0", lrn0=answer)), always_abort=False, emit=events,
                          spgu=True).report
     assert report.verified == "lop" and [s.step for s in report.steps if not s.ok] == []
     detail = report.steps[-1].detail
-    assert "INFO: *LRN? 0 answer 'OUTPUTS 101 ON' not in a documented form" in detail and "SPST? 0" in detail
+    assert f"INFO: *LRN? 0 answer '{answer}' not in a documented form" in detail and "SPST? 0" in detail
     audited = [d for ev, d, _ in events.events if ev == "cleanup_step" and d and d["step"] == "verify"]
     assert audited and "INFO: *LRN? 0" in str(audited[0]["detail"])  # recorded in the audit with the step
 
 
-def test_an_unrecognized_answer_never_overrides_lop() -> None:
-    spy = lab_spy("0", lrn0="garbage", lop="LOP01," + ",".join(["00"] * 9))
+@pytest.mark.parametrize("answer", ["garbage", "CN"])
+def test_an_unrecognized_answer_never_overrides_lop(answer: str) -> None:
+    spy = lab_spy("0", lrn0=answer, lop="LOP01," + ",".join(["00"] * 9))
     report = run_cleanup(B1500Driver(spy), always_abort=False, emit=Recorder(), spgu=True).report
     assert report.verified == "unverified" and "outputs on" in report.steps[-1].detail
 

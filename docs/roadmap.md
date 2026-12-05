@@ -24,10 +24,9 @@ can be done or faked without the hardware.
    measured floors and devices, the recorded outcomes, recipe promotions to `hw_validated`.
 
 M12 ends when every stage is signed or signed with exceptions (each exception named in the L10 record),
-`$env:B1500_HW = "1"; uv run pytest -m hardware` passes on the lab PC and the records and fixtures are committed. A
-deferred step that can never pass on this station is an owner-accepted exception only through the owner's file
-`validation/hw/exceptions/<step>.yaml`: its stage is `signed_with_exceptions`, never plain `signed`, and its recipes
-stay `sim_validated` ([hardware-bringup.md](hardware-bringup.md) §"After L10").
+`$env:B1500_HW = "1"; uv run pytest -m hardware` passes on the lab PC and the records and fixtures are committed.
+Owner-accepted exceptions (a deferred step that can never pass on this station; the owner's file, never the agent's):
+[validation/hw/README.md](../validation/hw/README.md).
 
 What the hardware session settles, and where (each stage file names the steps that settle its own facts in a
 `TODO(verify)[<step ids>]` line):

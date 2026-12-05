@@ -70,6 +70,9 @@ session opens with R1-R4 and closes with E1-E5, which `bringup next` names. For 
 - **Ending a session** is possible after any finished step, with E1-E5; a healthy run is never stopped for it (E1
   waits until `get_run` shows the run ended). The session is done when E3's `uv run b1500 bringup check` shows no gap
   and E5 (review and transfer) is recorded; the next one starts where `bringup next` points.
+- **Owed end steps.** A session left without E1-E5 (a power cut, a closed window) owes them: `bringup check` lists
+  them as a gap, and the next session starts with them or with the human's waiver in their own words,
+  `uv run b1500 bringup done E<n> --waive --human "QUOTE" --by NAME` (nothing is verified).
 - **Throughout**, the human does every physical step, gives the station facts, consents to each plan in their own
   words in chat and reviews and moves every record; the agent probes read-only, proposes, runs validated plans after
   that consent, records the steps and drafts records and fixtures. A proposal from `work\bringup\` is adopted with
@@ -189,10 +192,14 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
 
 1. **A step fails.** `bringup done` records `fail` and `bringup next` prints the step's abort route: `safe_shutdown`
    with the reason, skill `b1500-debug` with the step's runbooks, then the human's physical checks. A station step
-   failed only by a running run waits for it instead (a healthy run is never stopped); a failed `doctor` step names
-   `uv run b1500 update` first. The agent annotates the run and drafts a case in `work\cases\` when it learned
-   something. The step runs again with a new plan and a new consent; its latest entry counts. No criterion,
-   tolerance or limit is relaxed to pass; a step that cannot pass now is deferred only as §"Steps and ledger" says.
+   failed only by a running run waits for it instead (a healthy run is never stopped). A failed `doctor` step makes
+   no instrument contact, so its route has no shutdown, physical check or fault clear: it quotes the doctor's FAIL
+   and WARN lines and their fix (a `harness versions` line: the human installs the validated version in their own
+   terminal, where `uv run b1500 update` runs the installer, or the maintainer qualifies the installed one with
+   `uv run b1500 dev harness qualify`; any other line: `uv run b1500 update`). The agent annotates the run and drafts
+   a case in `work\cases\`. The step runs again with a new plan and a new consent; its latest entry counts. No
+   criterion, tolerance or limit is relaxed to pass; a step that cannot pass now is deferred only as §"Steps and
+   ledger" says.
 2. **A latched fault** (`uv run b1500 status`, or a run's cleanup `unverified`): check the front panel and the DUT,
    `uv run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"` and runbook `cleanup-failed-fault`. The
    latch is cleared with `uv run b1500 fault clear --by NAME --reason TEXT`: it runs a safe shutdown first and
@@ -201,7 +208,7 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
 3. **A suspected code defect** (the instrument answers as the manual says, but the kernel refuses, misreads or fails,
    e.g. error `internal` or a parse error on a well-formed answer): the session ends here, without a workaround or a
    retry loop. `safe_shutdown`; the agent writes a case `work\cases\<YYYY-MM-DD>-<slug>.md` from the debug template
-   with "suspected code defect" in its cause section, the step id, the run ids, the raw exchange lines from the run's
+   with "suspected code defect" in its Result section, the step id, the run ids, the raw exchange lines from the run's
    audit and the run's `software_version`. E1-E5 close the session, and the transfer carries the case with its runs
    and the day's audit. On the Mac the maintainer turns the captured exchange into a regression test (visa loop or
    simulator), fixes, runs the gate, pushes `main` and names in the commit the steps to re-run. Next session at the

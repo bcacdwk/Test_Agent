@@ -40,12 +40,12 @@ The routine of a measurement day once the lab PC is set up. The first time:
 
 ## Updates
 
-Close every harness window, then type `uv run b1500 update` (the agent may run it too; if its sync fails inside the
-harness on Windows, close the harness and run it yourself). It pulls `main`, runs `uv sync --frozen`, re-renders
-drifted harness configs, brings each installed harness to the version in `config/harness/validated.yaml` (only in your
-own terminal: it asks first, then runs the one installer), runs the free checks and ends with `Ready.` or
-`Not ready. Do this:` and a numbered list (lines starting with `note:` block nothing). `uv run b1500 update --check`
-shows the same verdict and changes nothing.
+Close every harness window, then type `uv run b1500 update` (the agent may run it too; restart the harness after it;
+if its sync fails inside the harness on Windows, close the harness and run it yourself). It pulls `main`, runs
+`uv sync --frozen`, re-renders drifted harness configs, brings each installed harness to the version in
+`config/harness/validated.yaml` (only in your own terminal: it asks first, then runs the one installer), runs the
+free checks and ends with `Ready.` or `Not ready. Do this:` and a numbered list (lines starting with `note:` block
+nothing). `uv run b1500 update --check` shows the same verdict and changes nothing.
 
 - It waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the pull (let
   the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared). For a latch only a fix

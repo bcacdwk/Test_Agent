@@ -84,11 +84,10 @@ Every push to `main` reaches the lab PC at its next `uv run b1500 update`, so wh
   in a regression test (visa loop or simulator), fix, run the gate, push, and name the steps to re-run.
 
 M12 ends when every stage is signed or signed with exceptions, `$env:B1500_HW = "1"; uv run pytest -m hardware`
-passes on the lab PC and the records and fixtures are committed. A deferred step that can never pass on this station
-is an owner-accepted exception once the owner writes `validation/hw/exceptions/<step>.yaml` (`step`, `reason`,
-`accepted_by`, `accepted_on`; never the agent): its stage is `signed_with_exceptions`, never plain `signed`, L10's
-`stages_signed` names each exception, and its recipes stay `sim_validated`. After M12 a change of a recipe's definition
-means a new hardware run. The owner sets the release tag, after the per-module work packages.
+passes on the lab PC and the records and fixtures are committed. Owner-accepted exceptions (a deferred step that can
+never pass on this station; the owner's file, never the agent's): [validation/hw/README.md](../validation/hw/README.md).
+After M12 a change of a recipe's definition means a new hardware run. The owner sets the release tag, after the
+per-module work packages.
 
 ## Acceptance and qualification
 

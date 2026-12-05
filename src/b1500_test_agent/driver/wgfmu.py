@@ -103,9 +103,10 @@ class WgfmuBlock:
 
 @dataclass(frozen=True)
 class SafeStateReport:
-    """Result of ``WgfmuDriver.safe_state``: ``steps`` = ``(name, ok, detail)`` in order; ``ok`` = every step
-    succeeded; ``deferred`` = an interrupt (``KeyboardInterrupt``, ``SystemExit``) caught during it, which the caller
-    re-raises once its own cleanup is complete."""
+    """Result of ``WgfmuDriver.safe_state``: ``steps`` = ``(name, ok, detail)`` in order (an ok step may carry a
+    detail: an idle ``abort`` that failed and was covered by ``initialize``); ``ok`` = every step succeeded;
+    ``deferred`` = an interrupt (``KeyboardInterrupt``, ``SystemExit``) caught during it, which the caller re-raises
+    once its own cleanup is complete."""
 
     steps: tuple[tuple[str, bool, str], ...]
     deferred: BaseException | None = None
@@ -117,7 +118,7 @@ class SafeStateReport:
 
     @property
     def detail(self) -> str:
-        parts = [name if ok else f"{name} FAILED ({detail})" for name, ok, detail in self.steps]
+        parts = [(detail or name) if ok else f"{name} FAILED ({detail})" for name, ok, detail in self.steps]
         return ", ".join(parts) or "nothing to do"
 
 
@@ -172,6 +173,9 @@ class WgfmuDriver:
         self._wait = wait or time.sleep
         self._program: WaveformProgram | None = None
         self._tracked = _Tracked()
+        self._driven = False
+        """A ``connect`` or ``execute`` was attempted through this driver: a level may have reached the DUT or a
+        sequencer may run, so its ``safe_state`` follows a measurement and its ``abort`` is not idle."""
 
     # -- state ---------------------------------------------------------------------------------------------------------
 
@@ -317,6 +321,7 @@ class WgfmuDriver:
         guard.check_route(route)
         self._tracked.connected.add(ch)  # from the attempt on: the safe state disconnects it whatever happens
         self._tracked.rsu.pop(ch, None)
+        self._driven = True
         self.api.connect(ch)
         self._tracked.rsu[ch] = route.state
 
@@ -359,6 +364,7 @@ class WgfmuDriver:
         api.update()
         for ch in channels:
             self.connect(ch)
+        self._driven = True  # from the attempt on: a hung execute can leave the sequencer running
         api.execute()
         status, elapsed, total, polls = self._poll(check_abort, on_poll, poll_s)
         traces: dict[int, WgfmuTrace] = {}
@@ -482,10 +488,16 @@ class WgfmuDriver:
         self.api.abort()
 
     def safe_state(self, channels: Sequence[int] = ()) -> SafeStateReport:
-        """``abort`` -> ``initialize`` (every channel reset: SMU mode, disconnected, 0 V; WG p120 (4-50)) ->
-        ``disconnect`` each connected channel and each of ``channels``. Every step runs whatever happened before;
-        never raises (an interrupt caught meanwhile comes back in the report for the caller to re-raise once the
-        cleanup is complete)."""
+        """``abort`` -> ``initialize`` ("resets all WGFMU channels"; the library's software setup stays, WG p120
+        (4-50)) -> ``disconnect`` each connected channel and each of ``channels``. Every step runs whatever happened
+        before; never raises (an interrupt caught meanwhile comes back in the report for the caller to re-raise once
+        the cleanup is complete). TODO(verify)[L8.A10]: the state a reset channel is in (assumed SMU mode,
+        disconnected, 0 V) is not stated on WG p120; the explicit ``disconnect`` of each channel covers it.
+
+        An idle ``abort`` (no ``connect`` or ``execute`` through this driver: the shutdown's own library session)
+        that fails does not fail the report when ``initialize`` and every ``disconnect`` succeed: ``initialize``
+        resets every channel. Its step is then ok with the detail "abort failed (covered by initialize): ...". After a
+        measurement, or when ``initialize`` or a ``disconnect`` fails, a failed ``abort`` stays failed."""
         steps: list[tuple[str, bool, str]] = []
         deferred: list[BaseException] = []
 
@@ -500,9 +512,9 @@ class WgfmuDriver:
             steps.append((name, True, ""))
             return True
 
-        attempt("abort", self.api.abort)
+        aborted = attempt("abort", self.api.abort)
         if attempt("initialize", self.api.initialize):
-            self._tracked.setups.clear()  # every channel back in SMU mode (WG p120 (4-50)); the software setup stays
+            self._tracked.setups.clear()  # every channel reset (WG p120 (4-50)); the software setup stays
         done: list[int] = []
         for ch in sorted(self._tracked.connected | {int(c) for c in channels}):
             if attempt(f"disconnect {ch}", lambda ch=ch: self.api.disconnect(ch)):
@@ -513,6 +525,9 @@ class WgfmuDriver:
                     self._tracked.rsu[ch] = rsu_rest_path(rsu[0])
             else:
                 self._tracked.rsu.pop(ch, None)
+        if not aborted and not self._driven and all(ok for _, ok, _ in steps[1:]):
+            name, _, detail = steps[0]
+            steps[0] = (name, True, f"abort failed (covered by initialize): {detail}"[:_DETAIL_LIMIT])
         return SafeStateReport(steps=tuple(steps), deferred=deferred[0] if deferred else None, disconnected=tuple(done))
 
 

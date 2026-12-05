@@ -169,7 +169,8 @@ class WgfmuLink:
     def safe_state_step(self, *, all_channels: bool) -> StepOutcome:
         """``abort`` -> ``initialize`` -> disconnect -> ``close_session`` -> relock, each part whatever failed before.
         ``all_channels`` (cleanup): open a session if none is open and disconnect every channel the library lists, else
-        only what this phase connected. Never raises; sets ``pending`` from the result."""
+        only what this phase connected. A failed idle ``abort`` covered by ``initialize`` (``WgfmuDriver.safe_state``)
+        does not fail it; its text stays in the detail. Never raises; sets ``pending`` from the result."""
         parts: list[str] = []
         failures: list[str] = []
         deferred: list[BaseException] = []
@@ -206,7 +207,7 @@ class WgfmuLink:
                         deferred.append(report.deferred)
                     for name, ok, detail in report.steps:
                         if ok:
-                            parts.append(name)
+                            parts.append(detail or name)  # an idle abort covered by initialize keeps its text
                         else:
                             failures.append(f"{name} FAILED ({detail})")
                     if attempt("close_session", api.close_session):

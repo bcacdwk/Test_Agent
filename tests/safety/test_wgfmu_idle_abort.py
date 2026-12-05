@@ -1,0 +1,204 @@
+"""A failed idle WGFMU ``abort`` (no ``connect`` or ``execute`` in this transaction: the shutdown's own library
+session) is covered by ``initialize`` ("resets all WGFMU channels", WG p120 (4-50)) when ``initialize`` and every
+``disconnect`` succeed: the shutdown verifies, nothing latches and the abort's text stays in the step detail. A failed
+``initialize`` or ``disconnect`` still leaves the cleanup unverified and latches the fault; an ``abort`` after a
+measurement is never covered. The probe's library session reports a ``status`` failure alone as INFO and still checks
+the channels. Simulator, visa-loop and fake ABI only."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from b1500_test_agent.driver.guard import OutputGuard
+from b1500_test_agent.driver.wgfmu import WgfmuDriver, WgfmuSafeStateFailed
+from b1500_test_agent.models.bringup import ProbeReport
+from b1500_test_agent.models.sim import WgfmuDisconnectFails, WgfmuErrorFault
+from b1500_test_agent.models.sources import ChannelSetup
+from b1500_test_agent.service import B1500Admin, B1500Service
+from b1500_test_agent.service.probe import _Probe
+from b1500_test_agent.session.wgfmu_live import SessionCheck, check_session
+from b1500_test_agent.transport.wgfmu import api
+from b1500_test_agent.transport.wgfmu.api import WgfmuError
+from tests.support.fake_visa import DEFAULT_RESOURCE, LoopBus
+from tests.support.plans import lab_station
+from tests.support.visa_world import VisaWorld, make_visa_world
+from tests.support.wgfmu_harness import BOTTOM, ENVELOPE, TOP, FakeApi, body, make_wg_harness, wg_scenario
+
+pytestmark = pytest.mark.wgfmu
+
+COVERED = "abort failed (covered by initialize): "
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[VisaWorld]:
+    w = make_visa_world(tmp_path)
+    yield w
+    w.close()
+
+
+def always(fn: str, code: int = api.UNIDENTIFIED_ERROR, calls: int = 4) -> list[WgfmuErrorFault]:
+    """``fn`` fails on each of its first ``calls`` calls (``wgfmu_error`` is one-shot per fault)."""
+    return [WgfmuErrorFault(fn=fn, code=code, nth=n) for n in range(1, calls + 1)]
+
+
+def visa_service(world: VisaWorld, *faults: object) -> B1500Service:
+    bus = LoopBus(world.bus_dir, wg_scenario())
+    for fault in faults:
+        bus.inject(fault)  # type: ignore[arg-type]
+    return world.service(bus)
+
+
+def wgfmu_steps(steps) -> list:
+    return [s for s in steps if s.step == "wgfmu"]
+
+
+def driven() -> tuple[WgfmuDriver, FakeApi]:
+    """A guarded driver over ``FakeApi`` whose channel ``TOP`` was configured (DC mode) and connected."""
+    fake = FakeApi()
+    wg = WgfmuDriver(fake, OutputGuard(ENVELOPE, switches=lab_station().switches))  # type: ignore[arg-type]
+    wg.configure(TOP, ChannelSetup(mode="dc"))
+    wg.connect(TOP)
+    fake.calls.clear()
+    return wg, fake
+
+
+# -- the driver -------------------------------------------------------------------------------------------------------
+
+
+def test_an_idle_abort_failure_is_covered_by_initialize_and_keeps_its_text() -> None:
+    fake = FakeApi()
+    fake.fail["abort"] = WgfmuError(api.UNIDENTIFIED_ERROR, "abort: refused", function="abort")
+    report = WgfmuDriver(fake, None).safe_state([TOP, BOTTOM])  # type: ignore[arg-type]
+    assert fake.names() == ["abort", "initialize", "disconnect", "disconnect"]
+    assert report.ok and report.disconnected == (TOP, BOTTOM)
+    name, ok, detail = report.steps[0]
+    assert name == "abort" and ok and detail.startswith(COVERED) and "abort: refused" in detail
+    assert report.detail.startswith(COVERED) and "FAILED" not in report.detail
+
+
+def test_an_interrupt_during_the_idle_abort_is_still_handed_back() -> None:
+    fake = FakeApi()
+    fake.fail["abort"] = KeyboardInterrupt()
+    report = WgfmuDriver(fake, None).safe_state([TOP])  # type: ignore[arg-type]
+    assert isinstance(report.deferred, KeyboardInterrupt) and report.steps[0][2].startswith(COVERED)
+
+
+def test_an_abort_after_a_connect_is_not_covered() -> None:
+    """A DC measurement runs no sequencer, but its channels were connected: the abort is not idle."""
+    wg, fake = driven()
+    fake.fail["abort"] = WgfmuError(api.UNIDENTIFIED_ERROR, "abort: refused", function="abort")
+    report = wg.safe_state()
+    assert not report.ok and "abort FAILED" in report.detail and report.disconnected == (TOP,)
+
+
+@pytest.mark.parametrize("failing", ["initialize", "disconnect"])
+def test_the_abort_stays_failed_when_initialize_or_a_disconnect_fails(failing: str) -> None:
+    fake = FakeApi()
+    fake.fail["abort"] = WgfmuError(api.UNIDENTIFIED_ERROR, "abort: refused", function="abort")
+    fake.fail[failing] = WgfmuError(3002, f"{failing}: refused", function=failing)
+    report = WgfmuDriver(fake, None).safe_state([TOP, BOTTOM])  # type: ignore[arg-type]
+    assert not report.ok and "abort FAILED" in report.detail and COVERED not in report.detail
+    assert next(name for name, ok, _ in report.steps if not ok) == "abort"
+
+
+# -- the simulator ----------------------------------------------------------------------------------------------------
+
+
+def test_sim_shutdown_with_a_failing_idle_abort_verifies_without_a_latch(tmp_path: Path) -> None:
+    h = make_wg_harness(tmp_path)
+    for fault in always("abort"):
+        h.sim.inject(fault)
+    report = h.session.safe_shutdown(reason="operator stop")
+    assert report.verified == "sim_state" and not report.latched_fault
+    steps = wgfmu_steps(report.steps)
+    assert len(steps) == 1 and steps[0].ok and COVERED in steps[0].detail
+    assert "initialize" in steps[0].detail and steps[0].detail.endswith("close_session, flex relocked")
+
+
+def test_an_abort_after_a_measurement_is_not_covered(tmp_path: Path) -> None:
+    """The phase exit after a measurement: a failed ``abort`` fails the step whatever ``initialize`` did."""
+    h = make_wg_harness(tmp_path)
+    h.sim.inject(WgfmuErrorFault(fn="abort", code=api.UNIDENTIFIED_ERROR))
+    with pytest.raises(WgfmuSafeStateFailed, match="abort FAILED"), h.transaction() as tx:
+        body(tx, h)
+    assert tx.cleanup is not None and not tx.cleanup.latched_fault  # the cleanup's retry aborts
+
+
+# -- hardware verification (visa-loop) --------------------------------------------------------------------------------
+
+
+def test_visa_shutdown_with_a_failing_idle_abort_verifies_without_a_latch(world: VisaWorld) -> None:
+    result = visa_service(world, *always("abort")).safe_shutdown(reason="operator stop")
+    assert result.ok and result.cleanup is not None and result.cleanup.verified == "lop"
+    assert not result.cleanup.latched_fault
+    steps = wgfmu_steps(result.cleanup.steps)
+    assert len(steps) == 1 and steps[0].ok and COVERED in steps[0].detail
+    verify = next(s for s in result.cleanup.steps if s.step == "verify")
+    assert "every channel disconnected, session closed, FLEX relocked" in verify.detail
+
+
+def test_visa_shutdown_with_a_failing_initialize_is_unverified_and_latches(world: VisaWorld) -> None:
+    result = visa_service(world, *always("abort"), *always("initialize", 3002)).safe_shutdown(reason="x")
+    assert not result.ok and result.cleanup is not None and result.cleanup.verified == "unverified"
+    assert result.cleanup.latched_fault
+    steps = wgfmu_steps(result.cleanup.steps)
+    assert [s.ok for s in steps] == [False, False]
+    assert all("initialize FAILED" in s.detail and "abort FAILED" in s.detail for s in steps)
+
+
+def test_visa_shutdown_with_a_failing_disconnect_latches(world: VisaWorld) -> None:
+    result = visa_service(world, *always("abort"), WgfmuDisconnectFails(channels=[TOP])).safe_shutdown(reason="x")
+    assert not result.ok and result.cleanup is not None and result.cleanup.verified == "unverified"
+    assert result.cleanup.latched_fault
+    assert all(f"disconnect {TOP} FAILED" in s.detail and "abort FAILED" in s.detail
+               for s in wgfmu_steps(result.cleanup.steps))
+
+
+# -- the probe's library session --------------------------------------------------------------------------------------
+
+
+def test_check_session_keeps_a_status_failure_apart() -> None:
+    fake = FakeApi()
+    fake.fail["status"] = WgfmuError(3015, "status: refused", function="status")
+    result = check_session(fake, "R")  # type: ignore[arg-type]
+    assert result.channels == [TOP, BOTTOM] and result.status is None and result.ok
+    assert result.error is None and result.status_error is not None and result.status_error.function == "status"
+    assert fake.names() == ["open_session", "channel_ids", "status", "close_session"]
+
+
+def probe(world: VisaWorld, bus: LoopBus) -> ProbeReport:
+    return B1500Admin(world.service(bus)).probe(wgfmu_session=True)
+
+
+def test_the_probe_reports_a_status_failure_alone_as_info(world: VisaWorld) -> None:
+    bus = world.bus("lab_station")
+    bus.inject(WgfmuErrorFault(fn="status", code=3015))
+    report = probe(world, bus)
+    session = next(c for c in report.checks if c.name == "wgfmu session")
+    assert session.status == "INFO" and "status not read: " in session.detail and "3015" in session.detail
+    assert "channels 201, 202" in session.detail and report.ok
+    assert bus.instrument.wgfmu_unit.session is None  # closed after the failure
+
+
+ERR = WgfmuError(3015, "status: refused", function="status")
+
+
+@pytest.mark.parametrize(("result", "status", "fragment"), [
+    (SessionCheck(channels=[201, 202], status_error=ERR), "INFO", "status not read: "),
+    (SessionCheck(channels=[201], status_error=ERR), "FAIL", "declares 202 it does not"),
+    (SessionCheck(channels=[201, 202, 301, 302], status_error=ERR), "WARN", "installed but not in"),
+    (SessionCheck(channels=[201, 202], status_error=ERR,
+                  close_error=WgfmuError(api.UNIDENTIFIED_ERROR, "close_session: broken", function="close_session")),
+     "FAIL", "closing the session failed"),
+    (SessionCheck(error=WgfmuError(api.UNIDENTIFIED_ERROR, "channel_ids: broken", function="channel_ids")),
+     "FAIL", "channel_ids: broken"),
+])
+def test_session_verdicts_with_a_status_failure(world: VisaWorld, result: SessionCheck, status: str,
+                                                fragment: str) -> None:
+    service = world.service(world.bus("lab_station"))
+    checker = _Probe(service.config.get(), DEFAULT_RESOURCE)
+    got, detail, _ = checker._session_verdict(result, DEFAULT_RESOURCE)
+    assert got == status and fragment in detail, detail

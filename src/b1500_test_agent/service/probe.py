@@ -342,7 +342,8 @@ class _Probe:
 
     def session_check(self, svc: B1500Service, session: Session, flex_ok: bool) -> None:
         """The ``wgfmu session`` line: open, channel ids, status, close under the instrument lock; PASS when the
-        channels cover the station's WGFMU channels and no sequencer runs."""
+        channels cover the station's WGFMU channels and no sequencer runs; INFO when only the status was not read
+        (the channels are still checked)."""
         name = "wgfmu session"
         slots = self.wgfmu_slots()
         if not slots:
@@ -378,7 +379,9 @@ class _Probe:
         channels = result.channels or []
         listed = ", ".join(map(str, channels)) or "none"
         code, elapsed, total = result.status or (0, 0.0, 0.0)
-        state = STATUS_NAMES.get(code, f"code {code}")
+        # a status error alone is INFO: getStatus with no sequence run is unverified (bring-up L8 records it)
+        state = (f"not read: {result.status_error}" if result.status_error is not None else
+                 STATUS_NAMES.get(code, f"code {code}"))
         missing = sorted(set(expected) - set(channels))
         extra = sorted(set(channels) - set(expected))
         if missing:
@@ -387,7 +390,7 @@ class _Probe:
                             f"{', '.join(map(str, missing))} it does not (R-WG-01 blocks runs on them)"), (
                 "compare UNT? with the library: a module the mainframe lists but the library does not see "
                 "needs EasyEXPERT ended and the RSU connected")
-        if code == STATUS_RUNNING:
+        if result.status_error is None and code == STATUS_RUNNING:
             self.error_code = self.error_code or "instrument_error"
             return "FAIL", (f"channels {listed}; a WGFMU sequencer is running ({elapsed:.6g} of {total:.6g} s): "
                             "another program left a waveform running"), (
@@ -399,7 +402,7 @@ class _Probe:
                   f"status {state}")
         if extra:
             return "WARN", f"{detail}; installed but not in {self.station_path()}: {', '.join(map(str, extra))}", None
-        return "PASS", detail, None
+        return ("INFO" if result.status_error is not None else "PASS"), detail, None
 
 
 def _visa_lines(probe: _Probe, session: Session) -> list[str] | None:

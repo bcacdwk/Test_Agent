@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 
+from b1500_test_agent.catalog.blocks import spgu_poll_s
 from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
+from tests.support.safety_harness import HookTransport
 from tests.support.selector_wiring import recorded_station, selector_states
 from tests.support.spgu_pulse import ALWG, PULSE_TRAIN, compile_plan, pulse_harness
 from tests.support.world import REPO_ROOT, World
@@ -186,6 +188,56 @@ def test_fallback_sends_spp_and_the_cleanup_verifies(recipe_id: str, tmp_path: P
     marks = [e.data["label"] for e in h.events() if e.ev == "checkpoint" and e.data and "SPST? still 1" in str(e.data)]
     assert marks and "SPP" in marks[0]
     assert [r.mnemonic for r in h.log if r.outcome == "ok"].count("SPP") == 2  # the fallback, then the cleanup's
+
+
+class EarlyEndHook(HookTransport):
+    """The SPGU output ends at the first host wait after ``SRP`` without an instrument error: an ``SPP`` straight to
+    the simulator, below the driver and the audit (a count that stops short)."""
+
+    started = False
+
+    def write(self, cmd: str) -> None:
+        super().write(cmd)
+        self.started = self.started or cmd == "SRP"
+
+    def wait(self, seconds: float) -> None:
+        if self.started:
+            self.started = False
+            self.inner.write("SPP")
+        super().wait(seconds)
+
+
+def train_facts(tmp_path: Path, count: int, hook_type: type[HookTransport]) -> tuple[dict[str, Any], str]:
+    plan = compile_plan(tmp_path / "plan", SCENARIO, PULSE_TRAIN, count=count)
+    h = pulse_harness(tmp_path / "state", SCENARIO, hook_type=hook_type)
+    with h.transaction(envelope=plan.envelope, intent="spgu.pulse_train") as tx:
+        raw = SpguPulseKind().acquire(tx, plan)
+    assert raw.ok and tx.cleanup is not None and tx.cleanup.verified == "sim_state"
+    return raw.kind_result, raw.message
+
+
+@pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
+def test_a_train_ending_at_its_planned_time_is_not_early(recipe_id: str, tmp_path: Path) -> None:
+    """10000 x 100 us = 1 s, polled every 0.1 s: SPST? reads 0 at the end of the count (PG p512 (4-194))."""
+    facts, message = train_facts(tmp_path, 10_000, HookTransport)
+    assert facts["pulses_planned"] == 10_000 and facts["early_ends"] == 0 and facts["waited_s"] >= 1.0 - 1e-9
+    assert "early" not in message
+
+
+@pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
+def test_a_train_ending_early_is_reported_in_the_facts(recipe_id: str, tmp_path: Path) -> None:
+    """The 1 s output stops after one 0.1 s poll, well before 1 s - 2 polls: ``early_ends`` 1, named in the message."""
+    facts, message = train_facts(tmp_path, 10_000, EarlyEndHook)
+    assert facts["early_ends"] == 1 and facts["spp_fallbacks"] == 0
+    assert facts["waited_s"] == pytest.approx(spgu_poll_s(1.0)) and "output(s) 1 ended early" in message
+
+
+@pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
+def test_a_train_within_two_polls_is_never_early(recipe_id: str, tmp_path: Path) -> None:
+    """1000 x 100 us = 0.1 s is within two 0.1 s polls: the same early stop is inside the polling granularity."""
+    assert 1000 * 1e-4 <= 2 * spgu_poll_s(0.1)
+    facts, message = train_facts(tmp_path, 1000, EarlyEndHook)
+    assert facts["early_ends"] == 0 and "early" not in message
 
 
 # -- long trains: asynchronous, checkpointed, cancellable ------------------------------------------------------------

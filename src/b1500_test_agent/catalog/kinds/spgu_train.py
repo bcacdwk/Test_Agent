@@ -15,8 +15,10 @@ after ``SRP`` before a read).
 Acquire: ``SPST?`` must read 0; phase ``pulse``; the SMU read's ``FMT``/``TSC 0``/``AAD``/``AIT``, ``CN`` of every SMU
 and SPGU channel, ``ERRX?`` gate, ``LOP?`` positive control of the SMUs (hardware), the SMU levels and read setup,
 ``ERRX?`` gate; per point ``blocks.spgu_burst`` (with the reads during the train, a checkpoint every
-``WAIT_SEGMENT_S``); phase ``rest``. Table (SMU roles only): one row per reading: ``step``, ``freq_hz``,
-``<pgu role>_V`` (the programmed base or initial level), the SMU roles' measured columns and constant source columns.
+``WAIT_SEGMENT_S``); phase ``rest``. Facts: ``early_ends`` counts the outputs whose ``SPST?`` read 0 more than two polls
+before their planned time (``blocks.spgu_early_end``). Table (SMU roles only): one row per reading: ``step``,
+``freq_hz``, ``<pgu role>_V`` (the programmed base or initial level), the SMU roles' measured columns and constant
+source columns.
 """
 
 from __future__ import annotations
@@ -469,6 +471,7 @@ def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
     total, done = sum(program.chunks), 0
     waited = 0.0
     fallbacks = 0
+    early: list[int] = []
     for index, point in enumerate(program.points):
         spgu = programs[point.program]
         first = len(blocks)
@@ -486,6 +489,8 @@ def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
                             on_wait=on_wait, label=f"output {index + 1}/{len(program.points)}")
         waited += result.waited_s
         fallbacks += int(result.stopped_by_spp)
+        if result.early_end:
+            early.append(index + 1)
         done += program.chunks[index] - chunk
         rows: Callable[[], list[dict[str, object]]] | None = None
         if spot is not None:
@@ -494,13 +499,18 @@ def acquire_train(tx: Transaction, plan: PlanRecord) -> RawAcquisition:
     apply_routes(tx, program.rest, phase="rest")
     planned = sum(t.total_pulses for trains in SourcePlan.model_validate(plan.program[SOURCE_PLAN_KEY]).pulses.values()
                   for t in trains)
+    # early_ends: outputs whose SPST? read 0 well before count x period (PG p512 (4-194): SPRM 1 outputs "the number
+    # of pulses"), so fewer pulses than planned may have reached the DUT
     result_facts: dict[str, Any] = {
-        "mode": program.mode, "outputs": len(program.points), "pulses_planned": planned,
+        "mode": program.mode, "outputs": len(program.points), "pulses_planned": planned, "early_ends": len(early),
         "output_s_planned": round(sum(programs[p.program].output_time_s() for p in program.points), 9),
         "waited_s": round(waited, 6), "spp_fallbacks": fallbacks, "readings": len(blocks),
     }
     message = (f"{len(program.points)} SPGU output(s) ran to their end" if not fallbacks else
                f"{len(program.points)} SPGU output(s); {fallbacks} stopped by SPP after SPST? stayed 1")
+    if early:
+        message += (f"; output(s) {', '.join(map(str, early))} ended early (SPST? 0 more than two polls before the "
+                    "planned output time): fewer pulses than planned may have been output")
     return RawAcquisition(blocks=blocks, kind_result=result_facts, message=message)
 
 

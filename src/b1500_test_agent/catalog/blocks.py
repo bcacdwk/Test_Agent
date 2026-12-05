@@ -359,14 +359,24 @@ def spgu_stop_timeout_s(output_s: float) -> float:
     return output_s + max(SPGU_STOP_MARGIN_S, 0.05 * output_s)
 
 
+def spgu_early_end(output_s: float, waited_s: float, poll_s: float) -> bool:
+    """Whether an output planned for ``output_s`` ended early: it is longer than two polls and ``SPST?`` read 0 more
+    than two polls before its end (``waited_s < output_s - 2 poll_s``); a shorter output can end within the polling
+    granularity, so it never counts as early."""
+    margin = 2.0 * poll_s
+    return output_s > margin and waited_s < output_s - margin
+
+
 @dataclass
 class BurstResult:
     """What ``spgu_burst`` did: the host time waited for the end (s), whether the fallback stopped the output with
-    ``SPP``, and what ``during`` returned."""
+    ``SPP``, what ``during`` returned, and whether the output ended early (``spgu_early_end``; only judged without
+    ``during``, whose read time the wait does not count)."""
 
     waited_s: float = 0.0
     stopped_by_spp: bool = False
     during: object = None
+    early_end: bool = False
 
 
 def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], object] | None = None,
@@ -412,7 +422,9 @@ def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], ob
         if driver.pulse_output_active():
             raise DriverError(f"{label}: the SPGU output did not stop (SPST? 1 after SPP)") from exc
     drain_or_raise(tx, f"the {label} output")
-    tx.mark(f"{label}: SPGU output ended after {result.waited_s:g} s" + (" (SPP)" if result.stopped_by_spp else ""))
+    result.early_end = during is None and spgu_early_end(output, result.waited_s, poll)
+    tx.mark(f"{label}: SPGU output ended after {result.waited_s:g} s" + (" (SPP)" if result.stopped_by_spp else "")
+            + (f", early (planned {output:g} s)" if result.early_end else ""))
     return result
 
 

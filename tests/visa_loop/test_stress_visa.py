@@ -1,13 +1,17 @@
 """The stress-measure recipes on backend visa through the real ``VisaTransport``: one bus session around the whole
 composite run (reads and instrument-timed holds), the positive control right after ``CN``, cleanup verified, chunked
-reads, the same ``data.csv`` bytes as on backend sim."""
+reads, the same ``data.csv`` bytes as on backend sim. The exception is the time of a recovery read, measured on each
+link's own clock (the host's on VISA, the virtual one in the simulator): those rows' ``t_s`` are checked against each
+link's own measurements, every other cell byte for byte."""
 
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from b1500_test_agent.analysis.dataset import DATA_FILE
@@ -27,7 +31,7 @@ CHUNK = 256
 SHORT = {"stress_time": 30.0, "reads_per_decade": 1}
 BASE = {"pin_map": "mosfet-4t", "dut_profile": "nmos-generic"}
 STRESS_CASES: list[dict[str, Any]] = [
-    {"recipe_id": "reliability.bti_sms", "scenario": "nmos_bti", "reads": 6, "holds": 5,
+    {"recipe_id": "reliability.bti_sms", "scenario": "nmos_bti", "reads": 6, "holds": 5, "recovery_reads": 2,
      "request": {"params": {"vg_stress": 2.0, **SHORT, "recovery_time": 10.0}, **BASE}},
     {"recipe_id": "igzo.bias_stress", "scenario": "igzo_transient", "reads": 12, "holds": 11,
      "request": {"params": {"vg_stress": 3.0, "stress_time": 30.0}, **BASE}},
@@ -69,4 +73,45 @@ def test_stress_recipe_runs_on_backend_visa_with_cleanup_verified(case: dict[str
                                                                                              case["holds"])
     assert {a.outcome for a in result.analyses} == {"ok"}
 
-    assert (folder / DATA_FILE).read_bytes() == sim_data(case, tmp_path / "sim")
+    sim = sim_data(case, tmp_path / "sim")
+    if case.get("recovery_reads"):
+        assert_recovery_matches_sim(folder, next((tmp_path / "sim").rglob("manifest.json")).parent,
+                                    case["recovery_reads"])
+    else:
+        assert (folder / DATA_FILE).read_bytes() == sim
+
+
+def table_text(folder: Path) -> pd.DataFrame:
+    return pd.read_csv(folder / DATA_FILE, dtype=str, keep_default_na=False)
+
+
+def assert_recovery_matches_sim(visa: Path, sim: Path, reads: int) -> None:
+    """A stress-recovery run on VISA against the simulator. The holds stay as planned on both links, so the device
+    sees the same virtual times and every cell is text-identical but the ``t_s`` of the ``reads`` recovery reads: the
+    stress time plus the time since the stress ended, measured on each link's own clock (the host's on VISA, where the
+    loop's instrument-timed holds and reads take little host time; the virtual clock in the simulator). On each link
+    every row of recovery read k carries that link's own ``recovery_read_t_s[k]``, later than the end of the stress and
+    rising; in the simulator also no earlier than the recovery hold before it (its clock counts the hold)."""
+    visa_t, sim_t = table_text(visa), table_text(sim)
+    assert list(visa_t.columns) == list(sim_t.columns) and len(visa_t) == len(sim_t)
+    recovery_cycles = set(sim_t.loc[sim_t["phase"] == "recovery", "cycle"])
+    measured = (sim_t["phase"] == "read") & sim_t["cycle"].isin(recovery_cycles)
+    assert len(recovery_cycles) == reads and measured.equals(
+        (visa_t["phase"] == "read") & visa_t["cycle"].isin(recovery_cycles))
+    pd.testing.assert_frame_equal(visa_t.drop(columns="t_s"), sim_t.drop(columns="t_s"))
+    pd.testing.assert_series_equal(visa_t.loc[~measured, "t_s"], sim_t.loc[~measured, "t_s"])
+
+    stress_end = sim_t.loc[sim_t["phase"] == "stress", "t_s"].astype(float).max()
+    for table, folder in ((visa_t, visa), (sim_t, sim)):
+        facts = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["kind_result"]
+        times = [float(t) for t in facts["recovery_read_t_s"].split(",")]
+        rows = table[measured]
+        cycles = list(dict.fromkeys(rows["cycle"]))
+        assert len(times) == len(cycles) == reads
+        for cycle, t_s in zip(cycles, times, strict=True):
+            found = rows.loc[rows["cycle"] == cycle, "t_s"].astype(float)
+            assert len(found) > 0 and (found == t_s).all()
+        assert stress_end < times[0] and all(a < b for a, b in pairwise(times))
+    hold_ends = sim_t[sim_t["phase"] == "recovery"].groupby("cycle", sort=False)["t_s"].first().astype(float)
+    sim_times = sim_t[measured].groupby("cycle", sort=False)["t_s"].first().astype(float)
+    assert (sim_times >= hold_ends.loc[sim_times.index]).all()

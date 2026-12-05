@@ -1,6 +1,8 @@
 """The composite kind ``pulse_read``: ``fefet.pulse_write_read`` on ``fefet_lab`` (MW within 10 % of
 ``memory_window_truth``, the S12 grader's truth), ``spgu.program_smu_read``, the SMU pulse source, WGFMU roles
-refused at plan time, async runs and cancel with the selector back at rest."""
+refused at plan time, async runs and cancel with the selector back at rest. Tests whose truth is the switching model
+alone run on ``fefet_lab`` without retention loss (``without_retention``): its reads take seconds, which the
+simulator's device clock counts, so the state written last relaxes by a few per cent while it is read."""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from b1500_test_agent.analysis import load_run
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
@@ -24,7 +27,7 @@ from tests.support.pulse_read import (
     mw_truth,
     recipes_with_fixture,
 )
-from tests.support.world import World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.spgu
 
@@ -32,6 +35,19 @@ EXAMPLE_SUMMARY = ("fefet.pulse_write_read@1 | drain=SMU4(HRSMU) bias 0.05 V Ico
                    "pulse 0->-4..4 V 1 us x2 @100 kHz SER 1 MOhm Isc<=0.08 A residual; gate_read=SMU3(HRSMU) via "
                    "SEL1.OUT1 sweep -0.5..1.8 V Icomp 1 uA | DUT fefet-lab | pins fefet-sel | sim | ~8 s 141 pts | "
                    "R-PIN-02 unverified_pin_map, R-ROUTE-02 unverified_topology")
+NO_RETENTION = f"{SCENARIO}_no_retention"
+"""The simulator resource of ``without_retention``: its state file and command log."""
+
+
+def without_retention(world: World) -> str:
+    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0); returns its name."""
+    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
+        encoding="utf-8"))
+    for model in scenario["models"].values():
+        model["params"] = {**model["params"], "retention_rate": 0.0}
+    world.write_config(f"sim/scenarios/{NO_RETENTION}.yaml", scenario)
+    world.use_scenario(NO_RETENTION)
+    return NO_RETENTION
 
 
 def confirmed(world: World, request: dict[str, Any], **params: Any) -> tuple[Any, Any]:
@@ -49,14 +65,14 @@ def manifest(world: World, run_id: str) -> dict[str, Any]:
     return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
 
 
-def selector_ports(world: World) -> dict[int, int]:
-    state = load_state_file(sim_state_file(world.state_dir, SCENARIO))
+def selector_ports(world: World, scenario: str = SCENARIO) -> dict[int, int]:
+    state = load_state_file(sim_state_file(world.state_dir, scenario))
     assert state is not None
     return {port: state.selector_ports.get(port, 0) for port in range(4)}
 
 
-def fefet_p(world: World) -> float:
-    state = load_state_file(sim_state_file(world.state_dir, SCENARIO))
+def fefet_p(world: World, scenario: str = SCENARIO) -> float:
+    state = load_state_file(sim_state_file(world.state_dir, scenario))
     assert state is not None
     return float(state.devices["dut"]["p"])
 
@@ -96,8 +112,8 @@ def test_card_example_needs_confirmation_and_lists_routes_per_phase(recipe_id: s
 @pytest.mark.sim_truth("fefet.pulse_write_read")
 def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world: World) -> None:
     """MW +-10 % of memory_window_truth; manifest routes PGU -> SMU per operation, rest at the end;
-    selector at rest (verified)."""
-    world.use_scenario(SCENARIO)
+    selector at rest (verified). The truth is the switching model alone: ``fefet_lab`` without retention loss."""
+    scenario = without_retention(world)
     validation, result = confirmed(world, WRITE_READ)
     assert result.ok and result.outcome == "completed", result.message
     assert (result.backend, result.simulated, result.cleanup_verified) == ("sim", True, "sim_state")
@@ -116,7 +132,7 @@ def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world
         ("start", "read", "SEL1.OUT1->smu"), ("c1", "erase", "SEL1.OUT1->pgu"), ("c1", "read", "SEL1.OUT1->smu"),
         ("c1", "program", "SEL1.OUT1->pgu"), ("c1", "read", "SEL1.OUT1->smu"), ("end", "rest", "SEL1.OUT1->open")]
     assert {t: s for t, s in data["cleanup"]["switches_after"].items() if t.startswith("SEL")} == AT_REST
-    assert selector_ports(world) == {0: 0, 1: 0, 2: 0, 3: 0} and not data["cleanup"]["latched_fault"]
+    assert selector_ports(world, scenario) == {0: 0, 1: 0, 2: 0, 3: 0} and not data["cleanup"]["latched_fault"]
     assert data["confirmed_summary"] == validation.summary
     assert any("program/read" in line for line in data["assumptions"])
     audit = [(e.data["phase"], e.data["readback"]) for e in world.audit_events()
@@ -124,13 +140,13 @@ def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world
     assert [phase for phase, _ in audit] == ["read", "erase", "read", "program", "read", "rest"]
     assert all("SEL1.OUT1 " + ("pgu" if p in ("erase", "program") else "open" if p == "rest" else "smu") in rb
                for p, rb in audit)
-    assert fefet_p(world) > 0.9  # programmed last
+    assert fefet_p(world, scenario) > 0.9  # programmed last
     table = load_run(str(result.run_id), data_root=world.data).table
     assert list(table.columns) == ["step", "cycle", "phase", "gate_read_V", "gate_read_I", "gate_read_I_status",
                                    "drain_I", "drain_I_status", "drain_V", "trust"]
     assert table.groupby(["cycle", "phase"], sort=False).size().to_dict() == {
         (0, "read"): 47, (1, "erase"): 47, (1, "program"): 47}
-    sent = [r.command for r in world.sim_log(SCENARIO) if r.outcome == "ok"]
+    sent = [r.command for r in world.sim_log(scenario) if r.outcome == "ok"]
     first_pgu = sent.index("ERSSP 0,2")
     assert sent.index("ERSSP 0,1") < sent.index("CN 3,4,101") < first_pgu < sent.index("SRP")
     window = sent[sent.index("XE"):first_pgu]  # after the reference read, before the gate's relay moves to the PGU
@@ -139,7 +155,8 @@ def test_memory_window_from_pulses_matches_the_model_truth(recipe_id: str, world
 
 @pytest.mark.parametrize("recipe_id", ["fefet.pulse_write_read"])
 def test_every_cycle_routes_pgu_then_smu_and_reproduces_the_window(recipe_id: str, world: World) -> None:
-    world.use_scenario(SCENARIO)
+    """Three program/erase cycles reproduce the switching model's window (``fefet_lab`` without retention loss)."""
+    scenario = without_retention(world)
     _, result = confirmed(world, WRITE_READ, cycles=3, sequence="program_erase", initial_read=False)
     assert result.ok and result.outcome == "completed", result.message
     mw = by_quantity(result.analyses)["memory_window"]
@@ -149,7 +166,7 @@ def test_every_cycle_routes_pgu_then_smu_and_reproduces_the_window(recipe_id: st
         assert [(p, r) for w, p, r in log if w == f"c{cycle}"] == [
             ("program", "SEL1.OUT1->pgu"), ("read", "SEL1.OUT1->smu"), ("erase", "SEL1.OUT1->pgu"),
             ("read", "SEL1.OUT1->smu")]
-    assert log[-1] == ("end", "rest", "SEL1.OUT1->open") and fefet_p(world) < -0.9  # erased last
+    assert log[-1] == ("end", "rest", "SEL1.OUT1->open") and fefet_p(world, scenario) < -0.9  # erased last
 
 
 @pytest.mark.parametrize("recipe_id", ["fefet.pulse_write_read"])
@@ -183,7 +200,8 @@ def test_a_read_in_compliance_stops_the_run_and_still_rests(recipe_id: str, worl
 @pytest.mark.parametrize("recipe_id", ["spgu.program_smu_read"])
 @pytest.mark.sim_truth("spgu.program_smu_read")
 def test_program_smu_read_is_ad_hoc_and_reads_the_model_currents(recipe_id: str, world: World) -> None:
-    world.use_scenario(SCENARIO)
+    """The read currents of the switching model's states (``fefet_lab`` without retention loss)."""
+    without_retention(world)
     validation, result = confirmed(world, PROGRAM_READ)
     assert sorted(validation.confirm_reasons) == ["adhoc_recipe", "unverified_pin_map", "unverified_topology"]
     assert validation.resolved is not None and list(validation.resolved.routes) == ["program", "erase", "read", "rest"]

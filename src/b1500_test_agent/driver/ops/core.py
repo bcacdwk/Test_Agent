@@ -222,11 +222,6 @@ class CoreOps(DriverBase):
         self.transport.write(flex.AB)
         self._measurement_pending = False
 
-    def read_partial(self, *, timeout_s: float) -> str:
-        """Read what ``AB`` left in the output buffer (the data measured before the abort, PG PDF 352) before the
-        cleanup's first query; raises what the link raises."""
-        return self.transport.read(timeout_s=timeout_s)
-
     def device_clear(self) -> None:
         """Device clear on the transport (recovery path only); ends a pending measurement and initialises the
         instrument like ``*RST`` (PG p175 (2-87))."""

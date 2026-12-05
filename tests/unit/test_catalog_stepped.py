@@ -124,6 +124,29 @@ def test_values_and_range_are_exclusive() -> None:
         compile_stepped(recipe(data))
 
 
+def test_irange_gate_reaches_the_gate_channel_as_limited_auto() -> None:
+    """The step role keeps its ``irange`` when it becomes the per-step bias: ``RI`` on the gate channel, set once after
+    the sweep setup and before the first step (the step ``DV`` programs the output, not the measurement range)."""
+    compiled = compile_stepped(irange_gate="1na")
+    program = SteppedProgram.model_validate(json.loads(json.dumps(compiled.program)))
+    assert [(r.channel, r.role, r.code, r.label) for r in program.staircase.ranges] == [(5, "gate", 11, "1nA+")]
+    assert compiled.flex_preview[compiled.flex_preview.index("WM 2,1") + 1:][:2] == ["RI 5,11", "DV 5,0,0.5,1E-06"]
+
+
+def test_irange_gate_auto_sends_no_range_command() -> None:
+    compiled = compile_stepped(irange_gate="auto")
+    assert SteppedProgram.model_validate(compiled.program).staircase.ranges == []
+    assert not [line for line in compiled.flex_preview if line.startswith("RI ")]
+    assert compiled.flex_preview == compile_stepped().flex_preview
+
+
+def test_irange_gate_above_the_gate_compliance_range_is_refused() -> None:
+    """1 uA gate compliance: limited auto from 10 uA never leaves 10 uA, above the 1 uA compliance range."""
+    assert compile_stepped(irange_gate="1ua", icomp_gate=1e-6).program  # at the compliance range: accepted
+    with pytest.raises(CompileError, match="role gate: irange 10uA lies above the 1uA compliance range"):
+        compile_stepped(irange_gate="10ua", icomp_gate=1e-6)
+
+
 def test_registered_for_sim_and_visa() -> None:
     kind = default_kinds()["smu_stepped"]
     assert isinstance(kind, SmuSteppedKind)

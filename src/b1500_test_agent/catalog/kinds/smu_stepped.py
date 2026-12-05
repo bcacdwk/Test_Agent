@@ -6,8 +6,10 @@ Roles: everything ``smu_staircase`` accepts plus exactly one SMU step role, ``st
 Step values are rounded to 1 nV / 1 fA and must be distinct (each curve is named by its value); the step role may
 measure the other quantity only.
 
-Compile: the staircase with the step role as a bias at the first value, the step channel's envelope widened to every
-value, ``max_segment_s`` = one sweep + ``STEP_OVERHEAD_S`` (one checkpoint per step).
+Compile: the staircase with the step role as a bias at the first value (its other settings, such as ``irange`` or
+``asu_1pa``, kept: its limited auto range is set once before the first step, refused above its compliance range as on
+any role), the step channel's envelope widened to every value, ``max_segment_s`` = one sweep + ``STEP_OVERHEAD_S``
+(one checkpoint per step).
 
 Acquire (one transaction): ``configure_staircase``, then per step ``DV``/``DI``, ``ERRX?`` gate, ``XE`` and one read,
 ``tx.checkpoint`` with the curve's rows. Each sweep runs ``WM 2,1``; the loop also stops after a sweep that reported
@@ -71,6 +73,9 @@ STOP_STATUSES = frozenset("CTVX")
 (``V``), oscillation (``X``): the conditions that make ``WM 2`` abort a sweep."""
 
 STEP_FUNCTIONS: dict[str, Source] = {"step_v": "V", "step_i": "I"}
+
+STEP_LEVEL_SETTINGS = frozenset({"values", "start", "stop", "points"})
+"""Settings that define the step levels; the bias role built from the step role replaces them with one level."""
 
 STEP_DIGITS: dict[Source, int] = {"V": 9, "I": 15}
 """Step values are rounded to this many decimal places (1 nV, 1 fA)."""
@@ -150,8 +155,12 @@ class SmuSteppedKind(MeasurementKind):
         values = step_values(step_name, step_role, params, source)
         comp_name = COMP_SETTINGS[source]
         comp = finite_number(setting_value(step_role, comp_name, params), f"{step_name}.{comp_name}")
-        as_bias = step_role.model_copy(update={"function": "bias_v" if source == "V" else "bias_i",
-                                               "settings": {LEVEL_SETTINGS[source]: values[0], comp_name: comp}})
+        # The step levels become the bias level; every other setting (irange, asu_1pa, ...) stays, so its limited
+        # auto range and the compliance check of ``limited_range`` apply to the step role as to any other role.
+        kept = {key: value for key, value in step_role.settings.items() if key not in STEP_LEVEL_SETTINGS}
+        as_bias = step_role.model_copy(update={
+            "function": "bias_v" if source == "V" else "bias_i",
+            "settings": {**kept, LEVEL_SETTINGS[source]: values[0], comp_name: comp}})
         base_recipe = recipe.model_copy(update={"roles": {**recipe.roles, step_name: as_bias}})
         try:
             base = SmuStaircaseKind().compile(base_recipe, params, binding, station)

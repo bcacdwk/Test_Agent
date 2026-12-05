@@ -1,7 +1,9 @@
 """Recipe ``wgfmu.custom_waveform_2t`` (bring-up L8 on the 100 kOhm standard): its committed defaults (the
 ``lwp_sample_drain.csv`` waveform, the one-column events file) compile to one Fast IV channel on terminal ``a`` with
 ``b`` on the GNDU; the confirmed simulator run completes with a verified cleanup, the sampled current follows the
-forced voltage over the scenario's resistor, and the ``resistance`` method on the archived run reads that resistor."""
+forced voltage over the scenario's resistor, and the ``resistance`` method on the archived run reads that resistor.
+Its events file carries one range column for the one WGFMU role: none or one, two are refused (an ad hoc events file
+in the test's ``work/waveforms/``)."""
 
 from __future__ import annotations
 
@@ -9,6 +11,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.analysis import load_run, resistance
+from b1500_test_agent.catalog.kinds.wgfmu_waveform import stored
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from tests.support.world import REPO_ROOT, World
 
@@ -19,6 +22,11 @@ REQUEST = {"recipe_id": RECIPE, "pin_map": "resistor-wgfmu", "dut_profile": "res
 POINTS = 55200
 """One event over the 5.52 ms of ``lwp_sample_drain.csv``: 55,200 points every 100 ns, each averaged over 100 ns."""
 R_TRUE = 1.0e5  # scenario resistor_100k: the resistor on WGFMU 201 (RSU201.OUT), b on the GNDU
+EVENTS = "work/waveforms/range_events.csv"
+"""An ad hoc events file in the test's ``work/waveforms/`` (``work_events``)."""
+HEADER = "t_s,points,interval_s,average_s,range1\n"
+ONE_EVENT = "0,55200,1e-07,1e-07"
+"""The committed events row without its range code: one event over the whole waveform, every 100 ns."""
 
 
 def test_the_committed_defaults_compile_to_one_fast_iv_channel(world: World) -> None:
@@ -68,4 +76,44 @@ def test_the_run_reads_the_resistor_with_a_verified_cleanup(world: World) -> Non
     analysis = service.analyze_run(result.run_id or "", "resistance")  # through the method registry, as L8 asks
     assert analysis.ok, analysis.message
     assert [r.value for r in analysis.results if r.quantity == "resistance"] == [found["resistance"].value]
+    service.close()
+
+
+def work_events(world: World, text: str) -> dict[str, str]:
+    """Write ``text`` as the ad hoc events file ``EVENTS`` in the world's ``work/waveforms/`` on scenario
+    ``resistor_100k``; returns the ``events`` parameter."""
+    path = world.root.joinpath(*EVENTS.split("/"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    world.use_scenario("resistor_100k")
+    return {"events": EVENTS}
+
+
+@pytest.mark.parametrize(("codes", "irange", "expected"), [
+    ("", "10ua", "10ua"),        # no range column: the recipe's irange
+    ("", "100ua", "100ua"),
+    (",0", "1ma", "1ma"),        # code 0: no range set, irange stays
+    (",1", "10ua", "1ua"),       # a code at time 0 is the initial range, over irange
+    (",5", "10ua", "10ma"),
+])
+def test_one_range_column_sets_the_initial_range(codes: str, irange: str, expected: str, world: World) -> None:
+    """The events rows of the one-channel recipe take zero or one range column; a code at time 0 is the channel's
+    initial range, else the recipe's ``irange`` applies."""
+    params = work_events(world, f"{HEADER}{ONE_EVENT}{codes}\n")
+    service = world.service()
+    validation = service.validate_plan(**REQUEST, params={**params, "irange": irange})
+    assert validation.ok and validation.tier == "needs_confirmation", validation.message
+    _, waveform, _ = stored(world.stored_plan(validation.plan_id))
+    assert waveform.channels[201].current_range == expected
+    service.close()
+
+
+def test_a_second_range_column_is_refused_for_one_channel(world: World) -> None:
+    """The two-channel events layout of ``wgfmu.custom_waveform`` does not fit: two range columns for one WGFMU role
+    stop the plan, and no plan is stored."""
+    params = work_events(world, f"t_s,points,interval_s,average_s,range1,range2\n{ONE_EVENT},0,3\n")
+    service = world.service()
+    refused = service.validate_plan(**REQUEST, params=params)
+    assert not refused.ok and refused.plan_id is None
+    assert "2 range columns for 1 channels" in refused.message
     service.close()

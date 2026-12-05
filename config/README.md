@@ -1,10 +1,11 @@
 # Configuration
 
 The committed files here are examples and templates; the live configuration of a station is `config/local/`
-(gitignored, written by a human only: created by `uv run b1500 config init --visa`, files adopted with
-`uv run b1500 config adopt FILE --as KIND`). Each file resolves `B1500_CONFIG_DIR` (tests, the acceptance runner) →
-`config/local/<file>` → `config/<file>.example.yaml`; backend `visa` never reads an example. Never name a local file
-`*.example.yaml`.
+(gitignored, never edited by hand: created by `uv run b1500 config init --visa`, files adopted with
+`uv run b1500 config adopt FILE --as KIND`). The agent may run both with `--by NAME`; station facts come only from the
+human, and only a file the human reviewed is adopted (AGENTS.md rule 4). Each file resolves `B1500_CONFIG_DIR`
+(tests, the acceptance runner) → `config/local/<file>` → `config/<file>.example.yaml`; backend `visa` never reads an
+example. Never name a local file `*.example.yaml`.
 
 | File (example here) | Model (`src/b1500_test_agent/models/`) | Holds |
 |---|---|---|

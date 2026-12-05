@@ -22,7 +22,7 @@ records.
 | L4 | known-good MOSFET against EasyEXPERT, the approval prompt | [l4-mosfet](../.agents/skills/b1500-bringup/stages/l4-mosfet.md) | `mosfet.idvg`, `mosfet.idvd`, `mosfet.gate_leakage`, `mosfet.idvg_family`, `mosfet.idvg_sync`, `mosfet.body_effect` |
 | L5 | SMU advanced: pulsed vs DC, sampling time grid and log sampling, Vth by search | [l5-smu-advanced](../.agents/skills/b1500-bringup/stages/l5-smu-advanced.md) | `mosfet.idvg_pulsed`, `mosfet.idvd_pulsed`, `basic.pulsed_spot`, `generic.smu_multi_pulsed`, `mosfet.id_t_sampling`, `generic.smu_sampling`, `mosfet.vth_search` |
 | L7 | 16440A selector check, wiring record and `ERSSP?` negative control, SPGU pulses into 1 MOhm (scope), FeFET read window and program/read, switching kinetics, charge pumping | [l7-spgu-selector](../.agents/skills/b1500-bringup/stages/l7-spgu-selector.md) | `stage-l7`, `system.selector_check`, `spgu.pulse_train`, `spgu.alwg_sequence`, `fefet.dual_sweep_mw`, `fefet.pulse_write_read`, `spgu.program_smu_read`, `fefet.switching_kinetics`, `mosfet.charge_pumping` |
-| L8 | WGFMU + RSU (cabled since S0; L8 adds the From SMU cables and the DUT): library session, library self-test/cal, DC into 100 kOhm through the RSU (+-3 %), pulsed vs DC Id-Vg, fast ramp and pulse train, the lab's waveform files, RTN/LFN, an SMU bias held through the executions (`smu_bias_held`), FeCap PUND, fast FeFET program/read | [l8-wgfmu](../.agents/skills/b1500-bringup/stages/l8-wgfmu.md) | `stage-l8`, `system.wgfmu_self_test`, `system.wgfmu_self_cal`, `wgfmu.dc_spot`, `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train`, `wgfmu.custom_waveform`, `wgfmu.rtn`, `wgfmu.lfn`, `fecap.pund`, `fefet.fast_program_read` |
+| L8 | WGFMU + RSU (cabled since S0; L8 adds the From SMU cables and the DUT): library session, library self-test/cal, DC into 100 kOhm through the RSU (+-3 %), pulsed vs DC Id-Vg, fast ramp and pulse train, the lab's waveform files, RTN/LFN, an SMU bias held through the executions (`smu_bias_held`), FeCap PUND, fast FeFET program/read | [l8-wgfmu](../.agents/skills/b1500-bringup/stages/l8-wgfmu.md) | `stage-l8`, `system.wgfmu_self_test`, `system.wgfmu_self_cal`, `wgfmu.dc_spot`, `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train`, `wgfmu.custom_waveform`, `wgfmu.custom_waveform_2t`, `wgfmu.rtn`, `wgfmu.lfn`, `fecap.pund`, `fefet.fast_program_read` |
 | L6 | CMU: phase compensation and open/short (the human lifts and lands), known capacitor, MOS-C C-V and variants, QSCV and Dit (SCUU same landing), split C-V, FeCap butterfly | [l6-cmu](../.agents/skills/b1500-bringup/stages/l6-cmu.md) | `stage-l6`, `cmu.phase_compensation`, `cmu.correction_open`, `cmu.correction_short`, `cmu.correction_load`, `cmu.spot`, `moscap.cv`, `moscap.cv_ac_level`, `moscap.pulsed_cv`, `moscap.cf`, `moscap.ct`, `moscap.cv_multi_freq`, `moscap.qscv`, `mosfet.cgc_cv`, `mosfet.cgd_cv`, `fecap.cv_butterfly` |
 | L9 | long runs in two sessions: async runs, cancel and kill-recovery drills per bus, stress and breakdown recipes, FeFET endurance and retention, fast BTI, FeCap endurance, the timer over hours, the correction drift | [l9-long-runs](../.agents/skills/b1500-bringup/stages/l9-long-runs.md) | `stage-l9`, `reliability.bti_sms`, `igzo.bias_stress`, `reliability.hci`, `reliability.silc`, `reliability.tddb_cvs`, `dielectric.bdv`, `basic.breakdown_search`, `fefet.endurance`, `fefet.retention`, `wgfmu.fast_bti`, `fecap.endurance_pund` |
 | L10 | session end during an async run, acceptance prompts on hardware, records reviewed and transferred | [l10-harness-handoff](../.agents/skills/b1500-bringup/stages/l10-harness-handoff.md) | `stage-l10` |
@@ -38,11 +38,12 @@ b1500 bringup next` (read-only: the next step, its expected values, the exact `d
 b1500 bringup done STEP` (verifies that one step now and appends pass or fail to the step ledger `data\state\bringup\`
 that only it writes; human steps carry the owner's own words) and `uv run b1500 bringup check --all` (lists the ledger's
 gaps: a damaged line, end steps an earlier session owes, steps without a pass; exit 1 on a gap). Signed = every step
-passed and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). `uv run b1500 bringup
-capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the `*IDN?` serial replaced
-by 0; also the ASU/SCUU `*LRN?` answers, `CORRL?`/`DCORR?`/`CORRDT?` and the WGFMU library's strings); `uv run b1500
-bringup record L2 --run H... --reference r_dmm=99870 --operator NAME` drafts a record (with the audit's timings, the
-runs' `software_version` and the stage's steps) from hardware runs only; the owner reviews both, and a promotion
+passed and the records reviewed; signed with exceptions = every step passed or is an owner-accepted exception
+(§"After L10") and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). `uv run b1500
+bringup capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the `*IDN?` serial
+replaced by 0; also the ASU/SCUU `*LRN?` answers, `CORRL?`/`DCORR?`/`CORRDT?` and the WGFMU library's strings); `uv run
+b1500 bringup record L2 --run H... --reference r_dmm=99870 --operator NAME` drafts a record (with the audit's timings,
+the runs' `software_version` and the stage's steps) from hardware runs only; the owner reviews both, and a promotion
 edits the recipe and adds its record ([validation/hw/README.md](../validation/hw/README.md); `uv run b1500 dev
 recipe-check`).
 
@@ -52,7 +53,8 @@ to get past a symptom: `uv run b1500 bringup done STEP --defer --human "QUOTE" -
 kill drills and every step of S0, L0, L1, L10 and of D, R and E are never deferred. Nothing is verified: the order
 walks past the step, `bringup status` and `bringup next` list it, `bringup check STAGE` and `--all` count it as a gap
 (the session-end check E3 does not), and its stage stays unsigned and its recipes `sim_validated` until it passes. A
-later pass clears the deferral; a later fail blocks again.
+later pass clears the deferral; a later fail blocks again. A deferred step that can never pass on this station is
+closed only by the owner's own exception file (§"After L10"), never by the agent.
 
 ## Sessions
 
@@ -147,9 +149,10 @@ The agent deletes nothing. Paths are relative to the clone (`C:\b1500\test_agent
   (skill `b1500-debug`). Stays, travels; the maintainer moves reviewed cases into the skill
   ([maintainer.md](maintainer.md)).
 - `validation\hw\*.yaml`, `tests\fixtures\hw\`: the human moves reviewed drafts and accepted fixtures here at E5 (and
-  L10.P4). They travel and the maintainer commits them on `main`; the human deletes the lab copies once committed,
-  before the next `uv run b1500 update` (git refuses to overwrite them). Until then `doctor`'s `clone files` line
-  names them.
+  L10.P4); `validation\hw\exceptions\<step>.yaml` is the owner's own acceptance of a step that can never pass
+  (§"After L10"). They travel and the maintainer commits them on `main`; the human deletes the lab copies once
+  committed, before the next `uv run b1500 update` (git refuses to overwrite them). Until then `doctor`'s `clone
+  files` line names them.
 
 **Transfer** (E5; owner decision OD30-9: this PC never commits): copy the new files of `validation\hw\` and
 `tests\fixtures\hw\`, `work\bringup\`, `work\cases\`, the session's `data\runs\...\H...\` folders and the day's
@@ -160,7 +163,8 @@ committed, reviewed cases go into the debug skill, and the runs and the audit st
 ## Who does what
 
 - **The owner** does every physical step (cabling, probes, EasyEXPERT, external meters, power cycles), gives the
-  station facts, consents to each plan in their own words in chat, and reviews and moves every record.
+  station facts, consents to each plan in their own words in chat, reviews and moves every record, and writes every
+  accepted exception.
 - **The agent** probes read-only (`uv run b1500 doctor --probe`), proposes configuration
   (`uv run b1500 bringup propose-station`, files under `work/bringup/`), runs validated plans after the owner's
   consent in chat, records the steps, captures fixtures and drafts records. It never edits `config/local/` (only
@@ -215,12 +219,18 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
 
 ## After L10
 
-The hardware session (M12) ends when every stage is signed, `$env:B1500_HW = "1"; uv run pytest -m hardware` passes
-on the lab PC and the records and fixtures are committed on `main`. The one exception is a deferred step that can
-never pass on this station, and only the owner accepts it: its stage stays unsigned (L10's `stages_signed` names
-it), its recipes stay `sim_validated` (confirmation on every run), and an owner question in its stage file
-(`TODO(owner): <question ending with ?>`) names the step and its runs, so [open-questions.md](open-questions.md)
-lists it. Then the Mac takes one developer work package per module ([roadmap.md](roadmap.md)). While M12 runs,
+The hardware session (M12) ends when every stage is signed or signed with exceptions, `$env:B1500_HW = "1"; uv run
+pytest -m hardware` passes on the lab PC and the records and fixtures are committed on `main`.
+
+**Owner-accepted exceptions.** A deferred step that can never pass on this station becomes an exception only when the
+owner writes `validation/hw/exceptions/<step>.yaml` (fields `step`, `reason`, `accepted_by`, `accepted_on`; only
+the owner writes there, never the agent, [validation/hw/README.md](../validation/hw/README.md)). Its stage then has the
+state `signed_with_exceptions`, never plain `signed`: `bringup status` counts it as done and names each exception, and
+a recipe record that only excepted steps needed is no longer required. L10's stage check `stages_signed` accepts every
+stage signed or signed with exceptions, each exception named in the L10 record. An exception changes no recipe
+status: its recipes stay `sim_validated` (confirmation on every run).
+
+Then the Mac takes one developer work package per module ([roadmap.md](roadmap.md)). While M12 runs,
 `main` takes bring-up fixes only; after it a change of a recipe's definition means a new hardware run
 ([maintainer.md](maintainer.md) §"During M12"). The owner sets the release tag.
 

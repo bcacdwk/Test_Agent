@@ -80,6 +80,7 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
     assert reviewed == ["validation/hw/basic.contact_resistor.yaml", "validation/hw/generic.smu_multi_sweep.yaml",
                         "validation/hw/generic.smu_spot.yaml", "validation/hw/resistor.kelvin_4w.yaml",
                         "validation/hw/stage-l0.yaml", "validation/hw/stage-l1.yaml", "validation/hw/stage-s0.yaml",
-                        "validation/hw/system.self_cal.yaml", "validation/hw/system.self_test.yaml"]
+                        "validation/hw/system.self_cal.yaml", "validation/hw/system.self_test.yaml",
+                        "validation/hw/system.zero_check.yaml"]
     assert all((lab.root / r).is_file() for r in reviewed)
     assert snapshot(REPO_ROOT) == before

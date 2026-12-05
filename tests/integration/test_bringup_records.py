@@ -186,19 +186,7 @@ def test_the_l10_stage_record_lists_every_accepted_exception(visa: VisaWorld) ->
     assert all(n in draft.notes for n in listed)
 
 
-def _floor_checks_on_the_zero_check(world: VisaWorld) -> None:
-    """The copied L1 stage file with its floor checks keyed on ``system.zero_check`` (a recipe record of its own)."""
-    path = world.root.joinpath(*STAGE_FILES_DIR, "l1-smu-zero.md")
-    text = path.read_text(encoding="utf-8")
-    for check in FLOOR_CHECKS:
-        old = f"  - {{id: {check}, quantity:"
-        assert text.count(old) == 1
-        text = text.replace(old, f"  - {{id: {check}, recipe: system.zero_check, quantity:")
-    path.write_text(text, encoding="utf-8")
-
-
 def test_recipe_stage_drafts_the_l1_stage_record_from_zero_check_runs(visa: VisaWorld) -> None:
-    _floor_checks_on_the_zero_check(visa)
     service = visa.service(visa.bus(ZERO["scenario"]))
     result = run_case(service, ZERO)
     assert result.ok and result.run_id is not None and result.run_id.startswith("H"), result.message

@@ -57,20 +57,21 @@ propose; the human reviews the configuration and gives its facts (`config/local/
 
 ## 3. Agent steps
 
-Simulator rehearsal: the configuration already selects the simulator, so there is no init; do steps 2 and 4 in
+Simulator rehearsal: the configuration already selects the simulator, so there is no init; do steps 2 to 4 in
 one turn, give the human the adoption command in chat and stop (skill part 4).
 
 1. `uv run b1500 doctor` (installation; no FAIL), then `uv run b1500 config check` (the D7 configuration).
-2. `uv run b1500 doctor --probe --wgfmu-session` (read-only). Read every line; raw answers go to
-   `work/bringup/probe-<UTC>.json`.
-   The first probe after power-on may WARN about old error-queue entries (it drains them): probe again; the
-   second must show none, and its raw answers no timeout, stray CR or blank (`terminations`). Record the INFO line
-   `output switches` (the `*LRN? 0` answer and its form; capture stores it): `--observe lrn0_form=<the line>`.
-3. A FAIL line: stop (section 5), except `inventory` before the human adopted the station (physical step 2): the
-   station file is still the copied example, so that FAIL is expected and `bringup done` accepts it; step 5 checks
-   the adopted one. A `busy` bus: a program on this PC holds the instrument, a `b1500` run or call (`uv run b1500
-   lock status` names it) or another VISA program (the human closes it). EasyEXPERT on the B1500A takes neither
-   lock (PG p23 (1-3)); what a FLEX client sees while it runs is what step 8 records.
+2. `uv run b1500 doctor --probe --wgfmu-session` (read-only; the only probe with the WGFMU session). Read every line
+   of it and of `bringup next` (no `head`, `tail` or `grep`); raw answers go to `work/bringup/probe-<UTC>.json`. The
+   first probe after power-on may WARN about old error-queue entries (it drains them). Record the INFO line `output
+   switches` (the `*LRN? 0` answer and its form; capture stores it): `--observe lrn0_form=<the line>`.
+3. Always a second probe after step 2's `bringup done`: plain `uv run b1500 doctor --probe` (its own probe file),
+   read the same way: no error-queue entry, no timeout, stray CR or blank in its raw answers (`terminations`). A
+   FAIL line in either probe: stop (section 5), except `inventory` before the human adopted the station (physical
+   step 2): the station file is still the copied example, so that FAIL is expected and `bringup done` accepts it;
+   step 5 checks the adopted one. A `busy` bus: a program on this PC holds the instrument, a `b1500` run or call
+   (`uv run b1500 lock status` names it) or another VISA program (the human closes it). EasyEXPERT on the B1500A
+   takes neither lock (PG p23 (1-3)); what a FLEX client sees while it runs is what step 8 records.
 4. `uv run b1500 bringup propose-station` writes `work/bringup/station.proposed.yaml` from `*IDN?` and `UNT?`
    and prints the diff against the active station file. Show the human the path and that diff (quote the command's
    output; never run your own `diff` or redirect output next to a configuration file), hand step 2 of section 2 to
@@ -117,12 +118,11 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
 - Per-call open, lock, unlock and close below 100 ms (L1's `bus_overhead` reads the `bus_*` lines of the
   run audits). Fallback, an owner decision: `visa.session: process` in `config/local/settings.yaml`.
 - Line frequency of S0 equals the policy's `line_hz`; otherwise the human corrects the policy.
-- WGFMU library: a 32-bit DLL or a missing one FAILs with "install library >= A.03.00" (x64 since A.03.00:
-  Keysight release notes 9018-80226; not in the manual corpus); the human installs the B1530A
-  WGFMU Instrument Library A.04.00 (x64 into System32) or sets `wgfmu.library`; record the file version the line
-  shows. Session: opening it, listing the channels and the status must change no output (`LOP?`
-  of a second probe still all `00`). Fallback when only the session line fails: probe without `--wgfmu-session`
-  and leave the session check to L8.
+- WGFMU library: a 32-bit DLL or a missing one FAILs with "install library >= A.03.00" (x64 since A.03.00: Keysight
+  release notes 9018-80226; not in the manual corpus); the human installs the B1530A WGFMU Instrument Library
+  A.04.00 (x64 into System32) or sets `wgfmu.library`; record the file version the line shows. Session: opening it,
+  listing the channels and the status must change no output (`LOP?` of a second probe still all `00`). Fallback when
+  only the session line fails: probe without `--wgfmu-session` and leave the session check to L8.
 - TODO(verify)[L0.P1, L0.A2, L0.A3, L0.P2, L0.A6, L0.P4, L0.A7, L0.A8]: GPIB address, terminations, timeouts and the
   VISA vendor, per-call open cost; the real `UNT?` (slots 8-10, B1511A or B) and firmware; ASU, SCUU and selector
   presence; the `*LRN? 0` answer form (`lrn0_form`); the `ERRX?` success text (`0,` or `+0,`) and every raw probe

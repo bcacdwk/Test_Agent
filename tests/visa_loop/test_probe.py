@@ -54,8 +54,8 @@ def test_probe_passes_and_the_audit_contains_only_queries(world: VisaWorld) -> N
     # every instrument I/O of the probe is a single query; nothing else reached the instrument
     events = io_events(world)
     assert events and all(e.ev == "query" and e.cmd is not None and is_query(e.cmd) for e in events), events
-    assert {e.cmd for e in events} >= {"*IDN?", "UNT?", "ERRX?", "*STB?", "LOP?", "*LRN? 31", "ERMOD?", "SPST?",
-                                       "CORRST? 7,1", "CORRST? 7,2", "CORRST? 7,3", "ADJ? 7,0"}
+    assert {e.cmd for e in events} >= {"*IDN?", "UNT?", "ERRX?", "*STB?", "LOP?", "*LRN? 0", "*LRN? 31", "ERMOD?",
+                                       "SPST?", "CORRST? 7,1", "CORRST? 7,2", "CORRST? 7,3", "ADJ? 7,0"}
     assert all(r.command.split()[0].endswith("?") for r in bus.instrument.command_log)
     assert not bus.instrument.source_commands()
     # bus lifecycle: open -> lock -> queries -> unlock -> close, nothing held afterwards
@@ -153,6 +153,52 @@ def test_live_state_findings(world: VisaWorld, seed, check: str, status: str, fr
     assert all(e.ev == "query" for e in io_events(world))
 
 
+OUTPUT_SWITCH_QUERY = "*LRN? 0"
+
+
+def _answers_switches_as(bus: LoopBus, monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    """The instrument answers ``text`` to ``*LRN? 0`` while its outputs are off (the simulator's answer ``CL``)."""
+    wire = bus.quirks
+
+    def answer(message: str) -> str:
+        return text + "\r\n" if message == "CL\r\n" else wire(message)
+
+    monkeypatch.setattr(bus, "quirks", answer)
+
+
+@pytest.mark.parametrize(
+    ("seed", "answer", "form", "fragment"),
+    [
+        (None, "CL", "all_off", "no output switch ON"),
+        (lambda s: s.channels.__setitem__(3, s.channels[3].model_copy(update={"output_on": True})), "CN3",
+         "channels_on", "SMU/SPGU channel(s) 3 ON"),
+        ("CN 7", "CN 7", "channels_on", "only WGFMU/MFCMU channels listed"),
+        ("OUTPUTS OFF", "OUTPUTS OFF", "unrecognized", "not a documented form"),
+    ],
+)
+def test_output_switches_line_shows_the_raw_answer_and_its_form(world: VisaWorld, monkeypatch: pytest.MonkeyPatch,
+                                                                seed, answer: str, form: str, fragment: str) -> None:
+    """D-7, bring-up L0.A2: ``*LRN? 0`` (PG p447 (4-129)) is one INFO line with the answer as received and its form:
+    ``CL``, ``CN`` with a channel list (an SMU listed ON names the verified shutdown as the next step; an MFCMU
+    channel does not) and an answer outside the documented forms, which the line names and does not judge."""
+    bus = world.bus("lab_station")
+    if isinstance(seed, str):
+        _answers_switches_as(bus, monkeypatch, seed)
+    elif seed is not None:
+        seed(bus.instrument.state)
+    report = probe(world, bus)
+    names = [c.name for c in report.checks]
+    assert names.index("output switches") == names.index("outputs") + 1
+    line = next(c for c in report.checks if c.name == "output switches")
+    assert line.status == "INFO" and line.detail.startswith(f"{OUTPUT_SWITCH_QUERY} answered {answer!r}, form {form}")
+    assert fragment in line.detail, line
+    assert [e.resp for e in report.transcript if e.cmd == OUTPUT_SWITCH_QUERY] == [answer]
+    shutdown = [s for s in report.next_steps if s.startswith("b1500 shutdown")]
+    assert bool(shutdown) is (answer == "CN3")  # the LOP? line names the same step for slot 3
+    assert report.ok is (answer != "CN3")  # only the outputs line (LOP? slot 3 on) fails
+    assert all(e.ev == "query" for e in io_events(world))
+
+
 def test_status_byte_bit_3_is_the_refused_high_voltage_event(world: VisaWorld) -> None:
     """PG p76 (1-56): with the interlock open (lab_station) bit 3 stays clear and the line PASSes; a request above
     42 V refused earlier by another program sets it: WARN naming the event, nothing else sent; the probe's ``*STB?``
@@ -199,6 +245,8 @@ def test_a_latched_fault_fails_the_probe(world: VisaWorld) -> None:
     report = probe(world, world.bus("lab_station"))
     assert statuses(report)["fault latch"] == "FAIL" and not report.ok
     assert statuses(report)["identity"] == "PASS"  # read-only: the probe still reads the instrument
+    assert report.next_steps[-1] == ("clear the latch after a verified safe shutdown: "
+                                     "`uv run b1500 fault clear --by NAME --reason TEXT`")
 
 
 def test_proposed_station_validates_and_equals_the_lab_station_inventory(world: VisaWorld) -> None:

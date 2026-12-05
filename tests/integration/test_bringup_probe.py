@@ -44,6 +44,28 @@ def test_the_probe_sends_nothing_after_a_foreign_identity(world: World) -> None:
     assert not any(c.name == "inventory" for c in report.checks)
 
 
+def test_the_probe_shows_the_output_switches_as_one_info_line(world: World) -> None:
+    """D-7, bring-up L0.A2: the simulator's outputs are off, so ``*LRN? 0`` answers ``CL`` (PG p447 (4-129)); the
+    line quotes it with its form and changes no verdict."""
+    report = B1500Admin(world.service()).probe()
+    assert report.ok, report.checks
+    (line,) = [c for c in report.checks if c.name == "output switches"]
+    assert line.status == "INFO" and line.detail == "*LRN? 0 answered 'CL', form all_off; no output switch ON"
+    assert [e.resp for e in report.transcript if e.cmd == "*LRN? 0"] == ["CL"]
+    assert "*LRN? 0" in [r.command for r in world.sim_log()]
+
+
+def test_a_latched_fault_names_the_human_clear_command_after_a_verified_shutdown(world: World) -> None:
+    world.state_dir.mkdir(parents=True, exist_ok=True)
+    (world.state_dir / "fault.json").write_text('{"reason": "test", "set_at": "2026-11-17T00:00:00Z"}',
+                                                encoding="utf-8")
+    report = B1500Admin(world.service()).probe()
+    (line,) = [c for c in report.checks if c.name == "fault latch"]
+    assert line.status == "FAIL" and not report.ok
+    assert report.next_steps == [("clear the latch after a verified safe shutdown: "
+                                  "`uv run b1500 fault clear --by NAME --reason TEXT`")]
+
+
 def test_the_probe_on_an_invalid_configuration_answers_invalid_config(world: World) -> None:
     world.write_config("policy.yaml", {"hard_limits": {"max_abs_voltage_v": 100}})
     report = B1500Admin(world.service()).probe()

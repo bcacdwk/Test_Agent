@@ -43,6 +43,7 @@ from b1500_test_agent.driver.discovery import (
     parse_idn,
     parse_lop,
     parse_lrn_settings,
+    parse_output_switches,
     parse_spst,
     parse_unt,
 )
@@ -91,6 +92,14 @@ def _arguments(command: str) -> str:
 
 def _lrn(text: str) -> dict[str, Any]:
     return {"settings": parse_lrn_settings(text), "auto_calibration": parse_auto_calibration(text)}
+
+
+def _lrn0(text: str) -> dict[str, Any]:
+    """``*LRN? 0``: the output switches (PG p447 (4-129)) as the ``lrn0`` fixtures hold them: the answer stripped, its
+    form and the channels listed ON (``[]`` for ``CL``, a bare ``CN`` and an unrecognized answer, which the form
+    tells apart)."""
+    switches = parse_output_switches(text)
+    return {"answer": switches.raw.strip(), "form": switches.form, "channels": list(switches.channels or ())}
 
 
 def _ermod(text: str) -> dict[str, Any]:
@@ -152,14 +161,15 @@ _QUERIES: dict[str, tuple[FixtureKind, Parser]] = {
 """Query mnemonic -> (fixture kind, parser giving the fixture's ``expect``); mnemonics come from the FLEX builders.
 ``*LRN?`` and ``CORRL?`` depend on their arguments (``_LRN_KINDS``, ``_query_kind``)."""
 _LRN_KINDS: dict[int, tuple[FixtureKind, Parser]] = {
+    flex.LRN_OUTPUT_SWITCHES: ("lrn0", _lrn0),
     flex.LRN_SETTINGS: ("lrn", _lrn),
     flex.LRN_ASU_PATH: ("lrn62", lambda t: {str(ch): state for ch, state in parse_asu_paths(t).items()}),
     flex.LRN_ASU_1PA: ("lrn63", lambda t: {str(ch): on for ch, on in parse_asu_1pa(t).items()}),
     flex.LRN_SCUU_PATH: ("lrn81", _lrn81),
     flex.LRN_ADJ_MODE: ("lrn90", _lrn90),
 }
-"""``*LRN?`` type -> fixture kind (PG PDF 448, 451-452): the settings, the ASU and SCUU switch read-backs, the phase
-compensation mode."""
+"""``*LRN?`` type -> fixture kind (PG PDF 447-448, 451-452): the output switches, the settings, the ASU and SCUU
+switch read-backs, the phase compensation mode."""
 _LRN_HEAD = _head(flex.lrn_q(flex.LRN_SETTINGS))
 _CORRL_HEAD = _head(flex.corrl_q(1))
 _FORMAT_HEAD = _head(flex.fmt(1, 1))

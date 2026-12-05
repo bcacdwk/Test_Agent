@@ -4,6 +4,7 @@ Every FLEX command goes through ``Session.read_only`` (single queries, a device 
 or a setting). Lines in order: ``visa library``/``visa resources``, ``bus`` (open and exclusive lock; EasyEXPERT on
 the B1500A takes neither lock, PG p23 (1-3); what a FLEX client sees while it runs is TODO(verify)[L0.A8]),
 ``identity``, ``inventory``, ``error queue``, ``status byte`` (bit 3 is an event, PG p76 (1-56)), ``outputs``,
+``output switches`` (INFO: the raw ``*LRN? 0`` answer and its form, PG p447 (4-129), D-7; TODO(verify)[L0.A2]),
 ``settings`` (the settings that outlive a transaction, kept raw: TODO(verify)[L0.A7]), ``selectors``, ``spgu``, one
 ``cmu <alias>`` per MFCMU, ``release``, ``wgfmu library``, ``wgfmu session`` (the library's own session, FLEX link
 closed) and ``fault latch``. A transport failure stops the remaining queries, a parse failure fails its line. The
@@ -21,9 +22,9 @@ from typing import TYPE_CHECKING
 
 from b1500_test_agent.config import ConfigBundle
 from b1500_test_agent.driver.b1500 import B1500Driver
-from b1500_test_agent.driver.discovery import LOP_STATUS_CODES
+from b1500_test_agent.driver.discovery import LOP_STATUS_CODES, switched_on_sources
 from b1500_test_agent.driver.errors import DriverError, status_flags
-from b1500_test_agent.driver.flex import ADJ_RESULTS, ERMOD_SELECTOR
+from b1500_test_agent.driver.flex import ADJ_RESULTS, ERMOD_SELECTOR, LRN_OUTPUT_SWITCHES, lrn_q
 from b1500_test_agent.models.audit import AuditEvent
 from b1500_test_agent.models.bringup import InventoryReading, ProbeCheck, ProbeExchange, ProbeReport, ProbeStatus
 from b1500_test_agent.models.common import ErrorCode, ResultStatus
@@ -48,6 +49,9 @@ NEXT_AFTER_PASS = "b1500 bringup propose-station compares the live inventory wit
 WGFMU_TYPE = "WGFMU"
 INSTALL_LIBRARY = ("the human installs the B1530A WGFMU Instrument Library >= A.03.00 (x64 wgfmu.dll in System32) or "
                    "sets wgfmu.library in config/local/settings.yaml, then b1500 doctor")
+SHUTDOWN_STEP = "b1500 shutdown (zeroes and disconnects every output, verified), then probe again"
+CLEAR_LATCH_STEP = "clear the latch after a verified safe shutdown: `uv run b1500 fault clear --by NAME --reason TEXT`"
+"""The ``fault latch`` line's next step: a command for the human only (AGENTS.md hard rule 4)."""
 
 
 def library_status(probe: DllProbe, *, required: bool, windows: bool) -> ProbeStatus:
@@ -124,6 +128,7 @@ class _Probe:
         self.guarded("error queue", lambda: self.errors_check(driver))
         self.guarded("status byte", lambda: self.status_check(driver))
         self.guarded("outputs", lambda: self.outputs_check(driver))
+        self.guarded("output switches", lambda: self.switches_check(driver))
         self.guarded("settings", lambda: self.settings_check(driver))
         self.guarded("selectors", lambda: self.selectors_check(driver))
         self.guarded("spgu", lambda: self.spgu_check(driver))
@@ -213,10 +218,28 @@ class _Probe:
         if on:
             listed = "; ".join(f"slot {slot} code {code} ({LOP_STATUS_CODES.get(code, 'unknown code')})"
                                for slot, code in on.items())
-            self.add("outputs", "FAIL", f"output switch on: {listed}",
-                     step="b1500 shutdown (zeroes and disconnects every output, verified), then probe again")
+            self.add("outputs", "FAIL", f"output switch on: {listed}", step=SHUTDOWN_STEP)
         else:
             self.add("outputs", "PASS", f"all {len(outputs)} slots report output off")
+
+    def switches_check(self, driver: B1500Driver) -> None:
+        """``*LRN? 0`` as an INFO line: the answer as received and its form (``CL``, ``CN``, unrecognized); the
+        cleanup enforces a recognized answer, the probe only shows it (bring-up L0.A2 records the form)."""
+        switches = driver.output_switches()
+        detail = f"{lrn_q(LRN_OUTPUT_SWITCHES)} answered {switches.raw!r}, form {switches.form}"
+        if switches.channels is None:
+            detail += ("; not a documented form (CN[chnum,...] or CL, PG p447 (4-129)): the cleanup does not enforce "
+                       "it and relies on LOP? and SPST?")
+            self.add("output switches", "INFO", detail)
+            return
+        sources = switched_on_sources(switches.channels, self.inventory)
+        if sources:
+            listed = ", ".join(map(str, sources))
+            self.add("output switches", "INFO", f"{detail}; SMU/SPGU channel(s) {listed} ON", step=SHUTDOWN_STEP)
+        elif switches.channels:
+            self.add("output switches", "INFO", f"{detail}; only WGFMU/MFCMU channels listed")
+        else:
+            self.add("output switches", "INFO", f"{detail}; no output switch ON")
 
     def settings_check(self, driver: B1500Driver) -> None:
         try:
@@ -467,7 +490,7 @@ def probe(svc: B1500Service, bundle: ConfigBundle, *, wgfmu_session: bool = Fals
         probe_run.session_check(svc, session, flex_ok)
     if fault is not None:
         probe_run.add("fault latch", "FAIL", f"latched since {fault.set_at.isoformat()}: {fault.reason}",
-                      step="a human reviews the fault, then runs the fault clear command (human only)")
+                      step=CLEAR_LATCH_STEP)
     else:
         probe_run.add("fault latch", "PASS", "no fault latched")
     return _finish(svc, bundle, session, probe_run, taken_at, reader, visa_resources)

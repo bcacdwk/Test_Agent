@@ -146,7 +146,7 @@ CASES: list[Case] = [
     # R-FAULT-01
     Case("fault-ok", "R-FAULT-01", context),
     Case("fault-latched", "R-FAULT-01",
-         partial(context, fault=FaultRecord(reason="cleanup_unverified", set_at=T0)),
+         partial(context, fault=FaultRecord(reason="cleanup_unverified", set_at=T0, wgfmu_unconfirmed=False)),
          (F("block", "cleanup_unverified", "no latched fault", "data/state/fault.json"),)),
     Case("fault-inflight", "R-FAULT-01", partial(context, inflight_unrecovered=True),
          (F("block", True, False, "data/state/inflight-*.json"),)),

@@ -556,7 +556,8 @@ def test_run_models_roundtrip() -> None:
     assert_roundtrip(cleanup())
     assert_roundtrip(QualityReport(counts={"N": 99, "C": 2}, fractions={"ok": 0.98, "limited": 0.02, "untrusted": 0.0},
                                    verdict="limited"))
-    assert_roundtrip(FaultRecord(reason="cleanup_unverified", run_id="S20261117T063012Z-7f3a", set_at=T0))
+    assert_roundtrip(FaultRecord(reason="cleanup_unverified", run_id="S20261117T063012Z-7f3a", set_at=T0,
+                                 wgfmu_unconfirmed=True))
     assert_roundtrip(LockHolder(pid=4242, host="lab-pc", adapter="cli", plan_id="P-ABCDEFGH23", since=T0))
     summary = RunSummary(ok=True, status="ok", backend="sim", simulated=True, run_id="S20261117T063012Z-7f3a",
                          plan_id="P-ABCDEFGH23", outcome="completed", status_counts={"N": 101}, quality_verdict="ok",

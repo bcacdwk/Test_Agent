@@ -109,6 +109,11 @@ class FaultRecord(StrictModel):
     reason: str = Field(min_length=1)
     run_id: RunId | None = None
     set_at: AwareDatetime
+    wgfmu_unconfirmed: bool
+    """The cleanup that latched (or a later one while latched) left the WGFMU safe state unconfirmed, or none could
+    run on a station that may have a WGFMU: a sequencer may still run, so a later cleanup's failed WGFMU ``abort`` is
+    never covered as idle by ``initialize``. Required: every writer decides, and a record that cannot be read counts
+    as true."""
 
 
 FAULT_CLEAR_AFTER: Final = ("after runbook cleanup-failed-fault's checks (the human answers the physical ones) and a "

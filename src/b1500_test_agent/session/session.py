@@ -40,6 +40,7 @@ from b1500_test_agent.session.lock import InstrumentLock
 from b1500_test_agent.session.runner import RunControl
 from b1500_test_agent.session.transaction import RunHandle, Transaction, read_live_state
 from b1500_test_agent.session.wgfmu_live import SessionCheck, bound, check_session, library_probe
+from b1500_test_agent.session.wgfmu_phase import wgfmu_installed
 from b1500_test_agent.transport.audit import AuditingTransport, AuditSink, JsonlAuditSink
 from b1500_test_agent.transport.base import Bus, BusLocked, Transport, TransportError, state_hooks
 from b1500_test_agent.transport.readonly import ReadOnlyTransport
@@ -321,8 +322,9 @@ class Session:
         """The full cleanup (``session/cleanup.py``, ``AB`` when ``abort``) under the instrument lock, never gated (also
         with a latched fault), recovering this resource's stale marker only; corrupt state files do not stop it. An
         unverified result latches the fault, as does a transport that cannot open or a bus another client holds
-        (``BusLocked``); an unwritable ``fault.json`` leaves the latch held here (``latch_error``) and the marker in
-        place. ``InstrumentBusy`` after ``lock_timeout_s`` while another process's transaction still cleans up.
+        (``BusLocked``: no cleanup ran, so ``wgfmu_unconfirmed`` unless the last inventory shows no WGFMU); an
+        unwritable ``fault.json`` leaves the latch held here (``latch_error``) and the marker in place.
+        ``InstrumentBusy`` after ``lock_timeout_s`` while another process's transaction still cleans up.
         ``then`` gets the report while the lock is still held (the fault clear); it does not run when no cleanup ran.
         """
         tx = Transaction(self, intent=f"safe_shutdown: {reason}", envelope=None, run=None,
@@ -334,7 +336,9 @@ class Session:
             if tx.cleanup is not None:
                 raise
             detail = f"transport unavailable: {type(exc).__name__}: {exc}"
-            write = self.fault_latch.write(f"safe shutdown unverified ({reason}): {detail}", None)
+            inventory = self.last_live.inventory if self.last_live is not None else None
+            write = self.fault_latch.write(f"safe shutdown unverified ({reason}): {detail}", None,
+                                           wgfmu_unconfirmed=wgfmu_installed(inventory) is not False)
             report = CleanupReport(steps=[CleanupStep(step="verify", ok=False, detail=detail[:500])],
                                    verified="unverified", outputs_after={}, latched_fault=write.durable,
                                    latch_error=None if write.error_text is None else write.error_text[:500])

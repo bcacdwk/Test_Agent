@@ -245,7 +245,7 @@ def test_a_latched_fault_fails_the_station_step(steps_world: World) -> None:
         record(service, step_id)
     record(service, "R1")
     steps_world.state_dir.mkdir(parents=True, exist_ok=True)
-    fault = FaultRecord(reason="test fault", run_id=None, set_at=datetime.now(UTC))
+    fault = FaultRecord(reason="test fault", run_id=None, set_at=datetime.now(UTC), wgfmu_unconfirmed=False)
     (steps_world.state_dir / "fault.json").write_text(fault.model_dump_json(), encoding="utf-8")
     result = done(service, "R2")
     assert result.entry is not None and result.entry.verdict == "fail"
@@ -543,7 +543,7 @@ def test_a_station_step_failed_only_by_an_active_run_waits_for_it(steps_world: W
     assert shown.next_steps[0].startswith(ACTIVE_RUN_ROUTE) and shown.message.startswith(
         f"SIMULATED {ACTIVE_RUN_ROUTE}; then: stays on the failed step R2")
     steps_world.state_dir.mkdir(parents=True, exist_ok=True)  # a latched fault besides the run: the stop route
-    fault = FaultRecord(reason="test fault", run_id=None, set_at=datetime.now(UTC))
+    fault = FaultRecord(reason="test fault", run_id=None, set_at=datetime.now(UTC), wgfmu_unconfirmed=False)
     (steps_world.state_dir / "fault.json").write_text(fault.model_dump_json(), encoding="utf-8")
     faulted = done(service, "R2")
     assert faulted.entry is not None and faulted.entry.reason.startswith("fault latched: test fault; run ")

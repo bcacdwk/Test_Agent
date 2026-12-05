@@ -5,6 +5,8 @@ A cleanup that cannot verify the safe state sets the latch; while it is set ever
 Only ``FaultLatch.clear`` removes it, with the report of a verified safe shutdown (outputs off at 0 V, ``ERRX?`` read
 and empty) in the same hold of the instrument lock, and only the latch it read first. When ``fault.json`` cannot be
 written this process holds the latch (``held``: sourcing refused, ``flush`` retries) and the in-flight marker stays.
+A latch keeps its first record; only its ``wgfmu_unconfirmed`` flag can still turn true (a later latching cleanup that
+left the WGFMU safe state unconfirmed), never back.
 """
 
 from __future__ import annotations
@@ -114,11 +116,13 @@ def clear_refusals(shutdown: CleanupReport) -> list[str]:
 @dataclass(frozen=True)
 class LatchWrite:
     """What ``FaultLatch.write`` did: the fault to latch, whether one was latched already (that record stays, the
-    first cause) and the ``error`` that kept ``fault.json`` from being written (the latch is then held in memory)."""
+    first cause), the ``error`` that kept ``fault.json`` from being written (the latch is then held in memory) and,
+    for a latch already set, ``upgraded``: how its ``wgfmu_unconfirmed`` turned true (``None``: unchanged)."""
 
     record: FaultRecord
     already_latched: bool
     error: Exception | None = None
+    upgraded: str | None = None
 
     @property
     def durable(self) -> bool:
@@ -140,6 +144,10 @@ class FaultLatch:
         self.backend = backend
         self._held: FaultRecord | None = None
         self._held_error = ""
+        self._upgrade_held = False
+        """A ``wgfmu_unconfirmed`` upgrade of the latch on disk that could not be written yet: ``get`` applies it to
+        that latch (``_upgrade_set_at``; ``None``: to whatever latch it reads) and ``flush`` retries the rewrite."""
+        self._upgrade_set_at: datetime | None = None
 
     @property
     def held(self) -> FaultRecord | None:
@@ -159,17 +167,26 @@ class FaultLatch:
                                                            f"could not be written: {self._held_error})"})
         except OSError as exc:
             self._held = None
-            return FaultRecord(reason=f"fault.json unreadable: {exc}", set_at=self._stamp())
+            return FaultRecord(reason=f"fault.json unreadable: {exc}", set_at=self._stamp(), wgfmu_unconfirmed=True)
         except ValueError as exc:  # UnicodeDecodeError: the bytes are not UTF-8
             self._held = None
             return FaultRecord(reason=f"fault.json is corrupt (not UTF-8: {exc}); treated as latched",
-                               set_at=self._stamp())
+                               set_at=self._stamp(), wgfmu_unconfirmed=True)
         self._held = None
         try:
-            return FaultRecord.model_validate_json(text)
+            record = FaultRecord.model_validate_json(text)
         except (ValueError, ValidationError) as exc:
             first = str(exc).splitlines()[0]
-            return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=self._stamp())
+            return FaultRecord(reason=f"fault.json is corrupt ({first}); treated as latched", set_at=self._stamp(),
+                               wgfmu_unconfirmed=True)
+        return self._with_held_upgrade(record)
+
+    def _with_held_upgrade(self, record: FaultRecord) -> FaultRecord:
+        """``record`` with the upgrade this process could not write yet, when it is meant for that latch."""
+        if (not self._upgrade_held or record.wgfmu_unconfirmed
+                or (self._upgrade_set_at is not None and record.set_at != self._upgrade_set_at)):
+            return record
+        return record.model_copy(update={"wgfmu_unconfirmed": True})
 
     def _stamp(self) -> datetime:
         """``set_at`` of a ``fault.json`` that holds no readable record: its modification time (the same on every read
@@ -179,51 +196,94 @@ class FaultLatch:
         except OSError:
             return datetime.now(UTC)
 
-    def write(self, reason: str, run_id: str | None) -> LatchWrite:
+    def write(self, reason: str, run_id: str | None, *, wgfmu_unconfirmed: bool = True) -> LatchWrite:
         """Latch a fault without auditing it (``announce`` audits; ``set`` does both). A latched fault keeps its record
         (the first cause); a held latch is written first; an unwritable ``fault.json`` leaves the latch held and the
-        error in the result. Never raises an ``Exception``."""
-        record = FaultRecord(reason=reason.strip() or "unspecified fault", run_id=run_id, set_at=datetime.now(UTC))
+        error in the result. ``wgfmu_unconfirmed`` (``FaultRecord``; true unless the caller knows the WGFMU safe state
+        confirmed or no WGFMU) also upgrades a latch already set whose flag is false: ``fault.json`` is rewritten
+        atomically with its first record otherwise unchanged (callers hold the instrument lock, as ``clear`` does), and
+        a rewrite that fails is held by this process (``get`` applies it, ``flush`` retries). Never raises an
+        ``Exception``."""
+        record = FaultRecord(reason=reason.strip() or "unspecified fault", run_id=run_id, set_at=datetime.now(UTC),
+                             wgfmu_unconfirmed=wgfmu_unconfirmed)
         already = self._held is not None
         if os.path.lexists(self.path):  # whatever the file holds counts as latched (get)
             self._held = None
-            return LatchWrite(record, already_latched=True)
+            return LatchWrite(record, already_latched=True,
+                              upgraded=self._upgrade() if wgfmu_unconfirmed else None)
+        upgraded = None
+        if self._held is not None and wgfmu_unconfirmed and not self._held.wgfmu_unconfirmed:
+            self._held = self._held.model_copy(update={"wgfmu_unconfirmed": True})
+            upgraded = "the latch held by this process"
         first = self._held or record
         try:
             atomic_write_json(self.path, first.model_dump(mode="json"), exclusive=True)
         except FileExistsError:
             already = True  # another process latched meanwhile: its record is the first cause
+            upgraded = self._upgrade() if wgfmu_unconfirmed else None
         except Exception as exc:  # noqa: BLE001 - disk, permission or sharing error: held in memory and reported
             if self._held is None:
                 self._held = record
                 self._held_error = f"{type(exc).__name__}: {exc}"
-            return LatchWrite(record, already_latched=already, error=exc)
+            return LatchWrite(record, already_latched=already, error=exc, upgraded=upgraded)
         self._held = None
-        return LatchWrite(record, already_latched=already)
+        return LatchWrite(record, already_latched=already, upgraded=upgraded)
+
+    def _upgrade(self) -> str | None:
+        """Turn ``wgfmu_unconfirmed`` of the latch on disk true (its first record otherwise kept); ``None`` when it is
+        true already, also for a file without a readable record (``get`` reports that one as true). A rewrite that
+        fails is held by this process. Never raises an ``Exception``."""
+        try:
+            record = FaultRecord.model_validate_json(read_text(self.path))
+        except FileNotFoundError:
+            return None  # cleared meanwhile: nothing to upgrade
+        except (ValueError, ValidationError):
+            return None  # no readable record (not UTF-8, invalid): get reports it as unconfirmed
+        except OSError as exc:  # unreadable now (a sharing error may pass): held for whatever latch get reads
+            self._upgrade_held, self._upgrade_set_at = True, None
+            return f"held by this process: fault.json could not be read ({type(exc).__name__}: {exc})"
+        if record.wgfmu_unconfirmed:
+            return None
+        if self._rewrite(record):
+            return "fault.json rewritten"
+        self._upgrade_held, self._upgrade_set_at = True, record.set_at
+        return "held by this process: fault.json could not be rewritten"
+
+    def _rewrite(self, record: FaultRecord) -> bool:
+        """Write ``record`` with ``wgfmu_unconfirmed`` true over ``fault.json``; ``False`` when that fails."""
+        try:
+            atomic_write_json(self.path, record.model_copy(update={"wgfmu_unconfirmed": True}).model_dump(mode="json"))
+        except Exception:  # noqa: BLE001 - reported by the caller; the upgrade stays held
+            return False
+        self._upgrade_held, self._upgrade_set_at = False, None
+        return True
 
     def announce(self, write: LatchWrite) -> None:
         """Audit ``write`` as event ``fault``: the reason, whether a fault was latched already and, for a latch held by
         this process, the error that kept it off the disk."""
         error = None if write.durable else f"fault.json not written ({write.error_text}); latch held by this process"
         self.audit.emit(AuditEvent.now("fault", self.backend, run=write.record.run_id, error=error, data={
-            "reason": write.record.reason, "already_latched": write.already_latched}))
+            "reason": write.record.reason, "already_latched": write.already_latched,
+            "wgfmu_unconfirmed": write.record.wgfmu_unconfirmed, "upgraded": write.upgraded}))
 
-    def set(self, reason: str, run_id: str | None) -> None:
+    def set(self, reason: str, run_id: str | None, *, wgfmu_unconfirmed: bool = True) -> None:
         """Latch a fault and audit it (``write``, then ``announce``); a new reason for a latched fault is still audited.
 
         Raises:
             Exception: What kept ``fault.json`` from being written (the latch is then held by this process).
         """
-        write = self.write(reason, run_id)
+        write = self.write(reason, run_id, wgfmu_unconfirmed=wgfmu_unconfirmed)
         self.announce(write)
         if write.error is not None:
             raise write.error
 
     def flush(self) -> None:
         """Write the latch this process holds to ``fault.json`` if that works now (no-op without one; a failure leaves
-        it held). Never raises an ``Exception``."""
+        it held), or the ``wgfmu_unconfirmed`` upgrade it holds. Never raises an ``Exception``."""
         held = self._held
         if held is None:
+            if self._upgrade_held:
+                self._flush_upgrade()
             return
         try:
             atomic_write_json(self.path, held.model_dump(mode="json"), exclusive=True)
@@ -233,10 +293,30 @@ class FaultLatch:
             return
         self._held = None
 
+    def _flush_upgrade(self) -> None:
+        """Retry the held ``wgfmu_unconfirmed`` upgrade; dropped once no latch is on disk (``clear`` drops it too)."""
+        try:
+            record = FaultRecord.model_validate_json(read_text(self.path))
+        except FileNotFoundError:
+            self._upgrade_held, self._upgrade_set_at = False, None
+            return
+        except Exception:  # noqa: BLE001 - still unreadable (get reports a corrupt file as unconfirmed): kept
+            return
+        target = self._with_held_upgrade(record)
+        if record.wgfmu_unconfirmed or target is record:
+            self._upgrade_held, self._upgrade_set_at = False, None  # true already, or another latch now
+            return
+        self._rewrite(record)
+
     def adopt(self, other: FaultLatch) -> None:
-        """Take over the latch ``other`` holds for the same ``fault.json`` (a session rebuilt in this process)."""
-        if other.path == self.path and other.held is not None and self._held is None:
+        """Take over the latch (or the ``wgfmu_unconfirmed`` upgrade) ``other`` holds for the same ``fault.json`` (a
+        session rebuilt in this process)."""
+        if other.path != self.path:
+            return
+        if other.held is not None and self._held is None:
             self._held, self._held_error = other.held, other._held_error
+        if other._upgrade_held and not self._upgrade_held:
+            self._upgrade_held, self._upgrade_set_at = True, other._upgrade_set_at
 
     def clear(self, *, by: str, shutdown: CleanupReport, expected: FaultRecord | None = None,
               actor: str = "human", why: str | None = None) -> None:
@@ -263,6 +343,7 @@ class FaultLatch:
             raise FaultClearRefused(reasons)
         remove_file(self.path)
         self._held = None
+        self._upgrade_held, self._upgrade_set_at = False, None
         self.audit.emit(AuditEvent.now("fault_cleared", self.backend, run=record.run_id, data={
             "actor": actor, "by": by, "why": (why or "")[:CLEAR_WHY_MAX] or None, "reason": record.reason,
             "set_at": record.set_at.isoformat(), "verified": shutdown.verified,

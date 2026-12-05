@@ -54,7 +54,7 @@ from b1500_test_agent.session.fault import (
 from b1500_test_agent.session.inflight import InflightMarker, new_tx_id, read_inflight, write_inflight
 from b1500_test_agent.session.raw_capture import RawCapture
 from b1500_test_agent.session.routes import apply_phase, cleanup_scope, read_states
-from b1500_test_agent.session.wgfmu_phase import WgfmuLink, WgfmuPhase
+from b1500_test_agent.session.wgfmu_phase import WgfmuLink, WgfmuPhase, wgfmu_installed
 from b1500_test_agent.transport.audit import AuditingTransport, AuditSink, hold_audit
 from b1500_test_agent.transport.base import Transport, state_hooks
 
@@ -307,6 +307,9 @@ class Transaction:
             self.previous_marker = read_inflight(session.inflight_path)
             if self.previous_marker is not None:  # its run may have left a WGFMU sequencer running
                 self.wgfmu_link.assume_driven()
+            latched = session.fault_latch.get()
+            if latched is not None and latched.wgfmu_unconfirmed:  # a cleanup since left the WGFMU unconfirmed
+                self.wgfmu_link.assume_driven()
             self._write_marker(holder)
             if self.mode == "transaction":
                 if self.previous_marker is not None:
@@ -369,8 +372,8 @@ class Transaction:
             self._cleanup_done = True
             run = f", run {previous.run}" if previous.run else ""
             reason = f"inflight recovery unverified (stale transaction {previous.tx}{run})"
-            report = self.recovery = self.cleanup = self._defer(lambda: self._latch(report, reason, previous.run),
-                                                                report)
+            report = self.recovery = self.cleanup = self._defer(
+                lambda: self._latch(report, reason, previous.run, all_channels=True), report)
             report = self.recovery = self.cleanup = self._defer(
                 lambda: self._restore_previous_auto_calibration(previous, report), report)
             self._defer(lambda: self._notify_recovery(previous, report), None)
@@ -391,11 +394,14 @@ class Transaction:
             self._emit("checkpoint", {"label": "orphan_finalize_failed", "previous_run": previous.run[:80]},
                        error=f"{type(exc).__name__}: {exc}")
 
-    def _latch(self, report: CleanupReport, reason: str, run_id: str | None) -> CleanupReport:
-        """Latch the fault for an unverified cleanup. When ``fault.json`` cannot be written the latch is held by this
-        process, ``latch_error`` says why and the marker stays: the report never claims a latch that is not on disk."""
+    def _latch(self, report: CleanupReport, reason: str, run_id: str | None, *, all_channels: bool) -> CleanupReport:
+        """Latch the fault for an unverified cleanup (``all_channels``: a shutdown or recovery cleanup) with its
+        ``wgfmu_unconfirmed`` (``_wgfmu_unconfirmed``); a latch already set keeps its record and only gains that flag.
+        When ``fault.json`` cannot be written the latch is held by this process, ``latch_error`` says why and the
+        marker stays: the report never claims a latch that is not on disk."""
         latch = self._session.fault_latch
-        write = latch.write(reason, run_id)
+        unconfirmed = self._wgfmu_unconfirmed(report, all_channels=all_channels)
+        write = latch.write(reason, run_id, wgfmu_unconfirmed=unconfirmed)
         self._latch_durable = write.durable
         if write.durable:
             report = report.model_copy(update={"latched_fault": True})
@@ -412,6 +418,24 @@ class Transaction:
                 self._deferred.append(exc)
             self.audit_failures.append(f"fault: {type(exc).__name__}: {exc}")
         return report
+
+    def _wgfmu_unconfirmed(self, report: CleanupReport, *, all_channels: bool) -> bool:
+        """Whether ``report`` leaves the WGFMU safe state unconfirmed: its last ``wgfmu`` step failed, the link still
+        has a phase open or unconfirmed, or (``all_channels``) no ``wgfmu`` step ran although the mainframe may have a
+        WGFMU (unknown inventory: assumed; no loadable library: the step could not run). A transaction-mode cleanup
+        without a ``wgfmu`` step had nothing to confirm: no phase ran, or its exit confirmed the safe state."""
+        steps = [step for step in report.steps if step.step == "wgfmu"]
+        if steps:
+            return not steps[-1].ok
+        link = self._wgfmu
+        if link is not None and (link.pending or link.session_open or link.released is not None):
+            return True
+        if not all_channels:
+            return False
+        inventory = self.driver.last_inventory
+        if inventory is None and self._session.last_live is not None:
+            inventory = self._session.last_live.inventory
+        return wgfmu_installed(inventory) is not False
 
     # -- body helpers -----------------------------------------------------------------------------------------------
 
@@ -654,7 +678,8 @@ class Transaction:
                       else f"cleanup unverified after '{self.intent}' (transaction {self.tx_id})")
             if self.positive_control is not None and not self.positive_control.ok:
                 reason += f"; LOP? positive control failed: {self.positive_control.detail}"
-            report = self.cleanup = self._defer(lambda: self._latch(report, reason, self.run_id), report)
+            report = self.cleanup = self._defer(
+                lambda: self._latch(report, reason, self.run_id, all_channels=self.mode == "shutdown"), report)
         else:
             self._emit("cleanup_verified", {"method": report.verified, "errors": len(report.errors)})
         if self._auto_calibration_suspended:

@@ -8,7 +8,10 @@ refused. ``capture`` writes one anonymized fixture per distinct answer (``*IDN?`
 when a reference was given, the stage's ledger steps embedded, the recipe's definition digest pinned (runs of a
 changed definition are refused), each run's ``software_version`` copied, the serial kept only as its sha256 and
 ``reviewer`` empty. A miss of a check whose criterion says "(provisional)" leaves the result to the reviewer; a step
-the human deferred is listed, never counted as passed. Only a human moves a draft to ``validation/hw/``.
+the human deferred is listed, never counted as passed, and marked when the owner accepted it as an exception
+(``validation/hw/exceptions/<step>.yaml``); the L10 stage record lists every accepted exception. ``--recipe stage``
+drafts the stage record even from runs of one recipe with checks of its own (L1's zero-check runs feed both). Only a
+human moves a draft to ``validation/hw/``.
 """
 
 from __future__ import annotations
@@ -24,15 +27,17 @@ from typing import Any
 import yaml
 
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import load_stage
+from b1500_test_agent.bringup.ledger import accepted_exceptions, load_stage
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.station import Identity
 from b1500_test_agent.models.validation import (
     BRINGUP_WORK_DIR,
     DRAFTS_DIR,
+    EXCEPTIONS_DIR,
     FIXTURES_DIR,
     STAGE_ORDER,
     STAGES,
+    AcceptedException,
     CapturedExchange,
     CapturedFixture,
     CaptureReport,
@@ -245,7 +250,8 @@ def _capture(bundle: Any, sources: list[str]) -> CaptureReport:
 def record(service: B1500Service, stage: str, run_ids: Sequence[str] = (), *, recipe_id: str | None = None,
            probe: str | None = None, references: Sequence[str] = (), operator: str = "",
            dut_instance: str | None = None, notes: Sequence[str] = (), now: datetime | None = None) -> RecordDraft:
-    """Draft a validation record of ``stage`` from hardware runs."""
+    """Draft a validation record of ``stage`` from hardware runs (``recipe_id``: the recipe record to draft, or
+    ``STAGE_RECORD`` for the stage record; ``None``: chosen from the runs, ``_record_recipe``)."""
     args = {"stage": stage, "run_id": run_ids[0] if run_ids else None, "run_ids": list(run_ids),
             "recipe_id": recipe_id, "probe": probe}
     return B1500Admin(service).call(
@@ -253,6 +259,13 @@ def record(service: B1500Service, stage: str, run_ids: Sequence[str] = (), *, re
         lambda bundle: _record(service, bundle, stage, list(run_ids), recipe_id=recipe_id, probe=probe,
                                references=list(references), operator=operator, dut_instance=dut_instance,
                                notes=list(notes), now=_now(now)))
+
+
+STAGE_RECORD = "stage"
+"""``recipe_id`` value that asks for the stage record whatever the runs' recipes (never a recipe id: those are
+dotted). Without it, runs of a single recipe with checks of its own draft that recipe's record."""
+HANDOFF_STAGE = "L10"
+"""The stage whose record lists every owner-accepted exception."""
 
 
 def parse_references(items: Sequence[str]) -> dict[tuple[str, str | None], float]:
@@ -411,8 +424,12 @@ def _load_runs(bundle: Any, run_ids: list[str]) -> tuple[list[RunFacts], str | N
 
 def _record_recipe(front: StageFrontmatter, facts: list[RunFacts], recipe_id: str | None) -> tuple[str | None,
                                                                                                     str | None]:
-    """``(recipe id of the record or None for the stage record, refusal or None)``."""
+    """``(recipe id of the record or None for the stage record, refusal or None)``: ``recipe_id`` names the record
+    (``STAGE_RECORD``: the stage record from any runs); without it, the runs' recipe when they are all of one recipe
+    that has checks in the stage, else the stage record."""
     recipes = list(dict.fromkeys(f.manifest.recipe_id for f in facts))
+    if recipe_id == STAGE_RECORD:
+        return None, None
     if recipe_id is not None:
         if recipe_id not in front.recipes:
             return None, f"stage {front.stage} does not run {recipe_id} (its recipes: {', '.join(front.recipes)})"
@@ -424,6 +441,34 @@ def _record_recipe(front: StageFrontmatter, facts: list[RunFacts], recipe_id: st
     if len(recipes) == 1 and front.checks_for(recipes[0]):
         return recipes[0], None
     return None, None
+
+
+def _accepted(service: B1500Service, bundle: Any, notes: list[str]) -> dict[str, AcceptedException]:
+    """The owner-accepted exceptions that count (``ledger.accepted_exceptions`` against this backend's ledger); files
+    that do not count are added to ``notes``."""
+    try:
+        found = bringup_steps.progress(service, bundle)
+    except ValueError:
+        return {}
+    return accepted_exceptions(Path(bundle.paths.repo_root), found.steps, found.entries.values(), notes)
+
+
+def _exception_text(accepted: AcceptedException) -> str:
+    return (f"{'/'.join(EXCEPTIONS_DIR)}/{accepted.step}.yaml: {accepted.reason.strip()}; accepted by "
+            f"{accepted.accepted_by.strip()} on {accepted.accepted_on.isoformat()}")
+
+
+def _deferred_note(stage: str, deferred: list[str], accepted: Mapping[str, AcceptedException]) -> str:
+    """The stage record's note on the steps the human deferred, each owner-accepted exception marked."""
+    if not deferred:
+        return ""
+    shown = [f"{step} (owner-accepted exception, {_exception_text(accepted[step])})" if step in accepted else step
+             for step in deferred]
+    unsigned = ("the stage stays unsigned until each passes" if not any(s in accepted for s in deferred) else
+                "the stage stays unsigned until each step that is not an owner-accepted exception passes; with only "
+                "accepted exceptions left it is signed with exceptions, never plain signed")
+    return (f"steps of {stage} the human deferred (not verified, never counted as passed; {unsigned}): "
+            f"{', '.join(shown)}")
 
 
 def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], *, recipe_id: str | None,
@@ -477,8 +522,12 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
     steps, missing_steps = bringup_steps.record_steps(service, bundle, stage)
     deferred = [s.step for s in steps if s.verdict == "deferred"]
     missing_steps = [s for s in missing_steps if s not in deferred]
-    deferred_note = (f"steps of {stage} the human deferred (not verified, never counted as passed; the stage stays "
-                     f"unsigned until each passes): {', '.join(deferred)}") if key is None and deferred else ""
+    uncounted: list[str] = []
+    accepted = _accepted(service, bundle, uncounted) if key is None else {}
+    deferred_note = _deferred_note(stage, deferred, accepted) if key is None else ""
+    handoff = ([f"owner-accepted exception {step} (never passed; its stage is signed with exceptions): "
+                f"{_exception_text(item)}" for step, item in accepted.items()] or ["owner-accepted exceptions: none"]
+               ) if stage == HANDOFF_STAGE and key is None else []
     first = facts[0].manifest if facts else None
     identity = first.identity if first else (probe_facts.report.identity if probe_facts else None)
     started = first.started_at.astimezone(UTC) if first else now
@@ -493,7 +542,8 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
         runs=[f.manifest.run_id for f in facts], evidence=[_run_record(f) for f in facts],
         probe=probe_facts.path if probe_facts else None, measurements=measurements,
         result=_result(measurements, checks), operator=operator.strip(), date=started.date().isoformat(),
-        notes=[*notes, *auto, *([deferred_note] if deferred_note else [])], steps=steps)  # type: ignore[arg-type]
+        notes=[*notes, *auto, *([deferred_note] if deferred_note else []), *handoff],
+        steps=steps)  # type: ignore[arg-type]
     folder = _bringup_dir(bundle) / DRAFTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{stage}-{key or 'stage'}-{_stamp(now)}.yaml"
@@ -514,6 +564,7 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
                        "to the reviewer, who reports the miss to the owner; the owner decides)")
     if deferred_note:
         remarks.append(deferred_note)
+    remarks += handoff + uncounted
     if key is None and missing_steps:
         remarks.append(f"steps of {stage} not passed yet: {', '.join(missing_steps[:12])} (record them with `uv run "
                        f"b1500 bringup done`, then draft the stage record again: the record lists {len(steps)} "

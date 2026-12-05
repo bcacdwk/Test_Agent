@@ -464,5 +464,5 @@ def total_pulses(trains: Iterable[PulseTrain]) -> int:
 
 
 def total_on_time_s(trains: Iterable[PulseTrain]) -> float:
-    """Time at the pulse level over the whole plan for ``trains``."""
+    """Pulse time (programmed width) over the whole plan for ``trains``."""
     return math.fsum(t.total_on_time_s for t in trains)

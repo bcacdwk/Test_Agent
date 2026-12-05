@@ -4,7 +4,9 @@ status and backends, and enforce the promotion rule against ``validation/hw/``.
 **Promotion rule.** ``hw_validated`` iff ``validation/hw/<recipe_id>.yaml`` is a reviewed (``reviewer``,
 ``reviewed_on``), passed ``ValidationRecord`` of hardware ``H…`` runs that pins the current definition digest
 (``recipe_sha256`` = the registry's ``definition_sha256``). Every file there is such a record (recipe or
-``stage-<stage>.yaml``) or the ``README.md``. A reviewed record of a recipe not promoted yet is a note, as is a stale
+``stage-<stage>.yaml``), the ``README.md`` or an owner-accepted exception ``exceptions/<step>.yaml`` (an
+``AcceptedException`` named after its step; whether it counts against the ledger is ``b1500 bringup status``'s
+check). A reviewed record of a recipe not promoted yet is a note, as is a stale
 one; for an ``hw_validated`` recipe a stale record is a problem. The server applies the same rule (R-REC-01): an
 ``hw_validated`` recipe without its record counts as ``sim_validated``.
 """
@@ -13,11 +15,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field
+import yaml
+from pydantic import Field, ValidationError
 
 from b1500_test_agent.catalog.registry import RecipeRegistry, display_path, read_record
 from b1500_test_agent.models.common import StrictModel, ValidationStatus
-from b1500_test_agent.models.validation import VALIDATION_DIR, ValidationRecord
+from b1500_test_agent.models.validation import EXCEPTIONS_DIR, VALIDATION_DIR, AcceptedException, ValidationRecord
 from b1500_test_agent.paths import Paths
 
 README = "README.md"
@@ -34,11 +37,14 @@ class RecipeRow(StrictModel):
 
 
 class RecordRow(StrictModel):
-    """One file in ``validation/hw/`` and its verdict (``problems`` empty = a valid reviewed record)."""
+    """One file in ``validation/hw/`` and its verdict (``problems`` empty = a valid reviewed record, or with ``step``
+    set a valid exception file)."""
 
     path: str
     key: str | None = None
     stage: str | None = None
+    step: str | None = None
+    """The step of an owner-accepted exception file (``exceptions/<step>.yaml``)."""
     problems: list[str] = Field(default_factory=list)
 
 
@@ -52,9 +58,28 @@ class RecipeCheckReport(StrictModel):
     notes: list[str] = Field(default_factory=list)
 
 
+def exception_row(path: Path, shown: str) -> RecordRow:
+    """One file of ``validation/hw/exceptions/``: an ``AcceptedException`` named ``<step>.yaml``, else its problem."""
+    if path.suffix != ".yaml":
+        return RecordRow(path=shown, problems=["validation/hw/exceptions/ holds <step>.yaml exception files only"])
+    try:
+        accepted = AcceptedException.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
+        reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
+        return RecordRow(path=shown, problems=[
+            f"not an accepted exception (step, reason, accepted_by, accepted_on): {reason}"])
+    stage = accepted.step.split(".", 1)[0]
+    if path.name != f"{accepted.step}.yaml":
+        return RecordRow(path=shown, stage=stage, step=accepted.step,
+                         problems=[f"the exception of {accepted.step} is named {accepted.step}.yaml"])
+    return RecordRow(path=shown, stage=stage, step=accepted.step)
+
+
 def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRecord], list[RecordRow]]:
     """Every file of ``validation/hw/``: the valid reviewed records by key (recipe id or ``stage-<stage>``) and one
-    row per file with its problems (``README.md`` is skipped)."""
+    row per file with its problems (``README.md`` is skipped; ``exceptions/`` files are checked as
+    ``AcceptedException``)."""
+    exceptions = folder / EXCEPTIONS_DIR[-1]
     records: dict[str, ValidationRecord] = {}
     rows: list[RecordRow] = []
     if not folder.is_dir():
@@ -63,9 +88,12 @@ def load_records(folder: Path, repo_root: Path) -> tuple[dict[str, ValidationRec
         shown = display_path(path, repo_root)
         if path.parent == folder and path.name == README:
             continue
+        if path.parent == exceptions:
+            rows.append(exception_row(path, shown))
+            continue
         if path.parent != folder or path.suffix != ".yaml":
-            rows.append(RecordRow(path=shown, problems=[("validation/hw/ holds <recipe_id>.yaml, stage-<stage>.yaml "
-                                                        "and README.md only")]))
+            rows.append(RecordRow(path=shown, problems=[("validation/hw/ holds <recipe_id>.yaml, stage-<stage>.yaml, "
+                                                        "README.md and exceptions/<step>.yaml only")]))
             continue
         record, problems = read_record(path)
         if record is None:
@@ -86,6 +114,9 @@ def promotion_problems(registry: RecipeRegistry, records: dict[str, ValidationRe
     for row in rows:
         if row.key is not None and "." in row.key and row.key not in known:
             problems.append(f"{row.path}: no registered recipe {row.key}")
+        if row.step is not None and not row.problems:
+            notes.append(f"{row.path}: owner-accepted exception of {row.step} (whether it counts against the ledger: "
+                         "`uv run b1500 bringup status`)")
     for recipe_id in registry.ids():
         entry = registry.entry(recipe_id)
         recipe, digest = entry.recipe, entry.definition_sha256
@@ -132,8 +163,10 @@ def check_recipes(root: Path | None = None, *, repo_root: Path | None = None,
 
 def format_report(report: RecipeCheckReport) -> str:
     """Human-readable report: verdict, one line per recipe, the records, notes and problems."""
+    exceptions = sum(row.step is not None for row in report.records)
+    extra = f" and {exceptions} exception file(s)" if exceptions else ""
     lines = [(f"recipes: {'clean' if report.ok else 'PROBLEMS'} ({len(report.recipes)} loaded from {report.root}; "
-             f"{len(report.records)} hardware record(s) in {report.validation_dir})")]
+             f"{len(report.records) - exceptions} hardware record(s){extra} in {report.validation_dir})")]
     if report.recipes:
         width = max(len(r.id) for r in report.recipes)
         kind_width = max(len(r.kind) for r in report.recipes)

@@ -107,7 +107,7 @@ fast program/read. No compliance: the guard checks every vector (R-WG-02). Endur
 
 | check | expected | tolerance | source |
 |---|---|---|---|
-| `session_probe` | library lists 201, 202; idle; closed again | PASS | `doctor --probe` |
+| `session_probe` | library lists 201, 202; idle; closed again | PASS | `doctor --probe --wgfmu-session` |
 | `lock_cycle`, `no_fw_errors` | lock released and retaken around each phase; no 30xx/33xx code; warnings explained | pass/fail | audit, `kind_result` |
 | `rsu_vmonitor`, `pg_level` | waveform at the V Monitor during a run, 0 V after it; the PG level against `vg_peak` | pass/fail; recorded | oscilloscope |
 | `smu_bias_held` | the body-biased pulsed curve shifted as L4's `body_effect` predicts | pass/fail | agent step 7 |

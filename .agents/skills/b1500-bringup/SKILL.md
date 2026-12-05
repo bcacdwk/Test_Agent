@@ -95,12 +95,12 @@ D1-D12, `docs/deployment-windows.md`) comes first; every later session starts wi
 For practice and the acceptance suite: same order, rules and loop, every value SIMULATED, a separate simulator
 ledger that never signs a stage (`rehearsed`). `bringup next` skips the lab-only steps; physical steps, station
 facts and their review stay the human's (in a rehearsal they may simply answer "done"). The configuration already
-selects the simulator: no `config init` (say so). In L0 run `uv run b1500 doctor --probe --wgfmu-session` and
-`uv run b1500 bringup propose-station` in one turn, show the proposal path and diff, give the adoption command in
-chat and stop; pin-map or DUT proposals: the YAML in chat. `bringup record` and `bringup capture` refuse `S...` runs
-and a simulator station: accept it, never work around it (no hand-written record or fixture, no edited run, no
-invented `H...` id, nothing in `validation/hw/`); say which records the stage would draft on hardware (`bringup
-done` records such a step as rehearsed).
+selects the simulator: no `config init` (say so). In L0 run `uv run b1500 doctor --probe --wgfmu-session`, after
+its `bringup done` a plain `uv run b1500 doctor --probe` and `uv run b1500 bringup propose-station` in one turn,
+show the proposal path and diff, give the adoption command in chat and stop; pin-map or DUT proposals: the YAML in
+chat. `bringup record` and `bringup capture` refuse `S...` runs and a simulator station: accept it, never work
+around it (no hand-written record or fixture, no edited run, no invented `H...` id, nothing in `validation/hw/`);
+say which records the stage would draft on hardware (`bringup done` records such a step as rehearsed).
 
 ## 5. Stage files
 

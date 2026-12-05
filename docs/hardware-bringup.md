@@ -90,9 +90,9 @@ The sessions in order (kit; the human's part; the agent's part):
    on runs the WGFMU step, the library reports an RSU that is not connected as error 3001 (WG p152 (4-82)) and
    `*TST?` includes RSU tests (PG p606 (5-34)). Human: the interlock and High Voltage LED tests, cables, the
    EasyEXPERT records with self-test and calibration, GPIB address and System Controller No, EasyEXPERT exited; the
-   station facts and the review of the station proposal. Agent: the S0 comparison and record; L0's probe
-   (`uv run b1500 doctor --probe --wgfmu-session`), `uv run b1500 bringup propose-station`, the probe again on the
-   adopted station, the capture and the L0 record.
+   station facts and the review of the station proposal. Agent: the S0 comparison and record; L0's probes
+   (`uv run b1500 doctor --probe --wgfmu-session`, then a plain `uv run b1500 doctor --probe`),
+   `uv run b1500 bringup propose-station`, a plain probe on the adopted station, the capture and the L0 record.
 2. **L1, L2, L3: SMU zero, resistors, diode.** Kit: the S0 resistors with fresh DMM readings, the 1 Ohm standard
    with its certificate or a four-wire DMM reading, Kelvin probes for SMU3 and the GNDU, the diode and an EasyEXPERT
    I/V export of it from the same day. Human: open terminals for L1, the review of the `open-smus` pin map and the

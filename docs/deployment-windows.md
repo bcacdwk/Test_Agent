@@ -232,10 +232,11 @@ step 4 done (EasyEXPERT ended).
 ```powershell
 uv run b1500 doctor
 uv run b1500 doctor --probe --wgfmu-session
+uv run b1500 doctor --probe
 uv run b1500 bringup propose-station
 uv run b1500 config adopt work\bringup\station.proposed.yaml --as station
 uv run b1500 config check
-uv run b1500 doctor --probe --wgfmu-session
+uv run b1500 doctor --probe
 ```
 
 - `doctor`: no FAIL line. Its `wgfmu library` line locates `wgfmu.dll` (`wgfmu.library`, default
@@ -249,15 +250,16 @@ uv run b1500 doctor --probe --wgfmu-session
   MFCMU; then unlock and close; then `wgfmu library` (as in `doctor`) and, with `--wgfmu-session`, the library's own
   session with the GPIB link closed: open, channel ids (the WGFMU channels `UNT?` lists, e.g. 201 and 202), status
   (no sequencer running), close (ATV-16: no output changes). One PASS/INFO/WARN/FAIL line each (`--json` for the full
-  report), exit code 1 on any FAIL, and every raw answer in `work\bringup\probe-<UTC>.json`. The first run usually
-  FAILs `inventory` (the station file is still the example) and may WARN about old errors in the queue.
+  report), exit code 1 on any FAIL, and every raw answer in `work\bringup\probe-<UTC>.json` (one file per probe).
+  Only the first probe opens the WGFMU session. Before the adoption it usually FAILs `inventory` (the station file is
+  still the example); the first run may WARN about old errors in the queue.
 - `bringup propose-station` reads `*IDN?` and `UNT?` (read-only) and writes `work\bringup\station.proposed.yaml`: the
   live module list with the example's aliases and its switch wiring left `null`/`certainty: unverified`. It prints
   the diff against `config\local\station.yaml`. Fill in the selector and RSU inputs only once you know the cabling
   (bring-up L7), then adopt the file with `config adopt … --as station` (validates, shows the diff, keeps the old
   file as `station.yaml.bak`): you, or the agent with `--by YOUR_NAME` after your review.
-- The second `doctor --probe` must show no FAIL. [hardware-bringup.md](hardware-bringup.md) and the stage file L0
-  are the full version of this step.
+- The plain second `doctor --probe` must show an empty error queue, the one after the adoption no FAIL.
+  [hardware-bringup.md](hardware-bringup.md) and the stage file L0 are the full version of this step.
 
 ### Step 7 — Wire the harness
 

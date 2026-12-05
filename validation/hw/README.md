@@ -1,13 +1,14 @@
 # Hardware validation records (`validation/hw/`)
 
 Reviewed records of the hardware bring-up (blueprint v2 7.1, 7.2, 7.4; skill `b1500-bringup`). This folder holds
-human-reviewed records only. It is empty until the owner's hardware session: no record may exist without real
-hardware runs, and none is ever written by a coding agent.
+human-reviewed records and the owner's accepted exceptions only. It is empty until the owner's hardware session: no
+record may exist without real hardware runs, and no file here is ever written by a coding agent.
 
 | File | Content |
 |---|---|
 | `<recipe_id>.yaml` | recipe record: the promotion evidence of one recipe (e.g. `mosfet.idvg.yaml`) |
 | `stage-<stage>.yaml` | stage record: S0 checklist, L0 probe, L1 zero check, L10 handoff (e.g. `stage-l0.yaml`) |
+| `exceptions/<step>.yaml` | owner-accepted exception: a deferred step that can never pass on this station (e.g. `exceptions/L8.A2.yaml`); fields `step` (the step id, equal to the file name), `reason`, `accepted_by`, `accepted_on` (`YYYY-MM-DD`); written by the owner only, never by an agent |
 
 Schema: `ValidationRecord` in `src/b1500_test_agent/models/validation.py`; annotated template:
 `.agents/skills/b1500-bringup/records/_TEMPLATE.yaml`. Records are `schema_version: 2`: they carry `steps`, the
@@ -53,11 +54,22 @@ is not a pass).
    step and a passing latest entry for every required step of the stage), then `uv run b1500 bringup done <stage>.R
    --human "..." --by NAME` records the review step. `uv run b1500 bringup status` shows the stage `signed` only when
    every record of the stage is reviewed and every step passed (in the ledger of the lab PC, or in the step lists of
-   the stage's reviewed records on another machine); a simulator rehearsal ends `rehearsed`, never `signed`.
+   the stage's reviewed records on another machine), and `signed_with_exceptions` (never plain `signed`) when every
+   step that did not pass is an owner-accepted exception (item 4); a simulator rehearsal ends `rehearsed`, never
+   `signed`.
    Fixtures from `uv run b1500 bringup capture` go to `tests/fixtures/hw/` after the same review.
 4. A deferred step keeps its stage unsigned: `bringup check STAGE` lists it as a gap, its recipe has no hardware run
    to record, and the stage record is not set to `pass` while its `notes` list a deferred step (draft it again once
-   the step has passed). Review and move the stage's other records as usual.
+   the step has passed). Review and move the stage's other records as usual. A deferred step that can never pass on
+   this station becomes an owner-accepted exception only when the owner writes `exceptions/<step>.yaml` here
+   (`step`, `reason`, `accepted_by`, `accepted_on`); the agent never writes it or records the acceptance.
+   The file counts only for a step that may be deferred, whose latest ledger entry is `deferred` (or that
+   a reviewed record of its stage lists as deferred) and that has not passed since; otherwise `bringup status` lists
+   it as not counted. With the exception the step no longer keeps its stage open: `bringup check STAGE` and the
+   review step pass, the stage record may be `pass` with the step named in its `notes` as an owner-accepted
+   exception, the stage is `signed_with_exceptions`, a recipe record that only excepted steps needed is no longer
+   required, and the L10 record names every exception. An exception changes no recipe status: its recipes stay
+   `sim_validated`.
 5. Transfer (owner decision OD30-9): the lab PC never commits. What travels with the records and fixtures, and when
    the lab copies are deleted: [operator.md](../../docs/operator.md) §"End of the measurement day". The maintainer
    commits the records and fixtures on the Mac and pushes.
@@ -79,8 +91,8 @@ is not a pass).
   comments, formatting and key order do not. It is computed from the file, not from the code's recipe schema: a
   field added to the schema with a default leaves the digest of an unchanged recipe file, and so its record, valid.
   A schema default that a recipe file leaves out is code, not recipe content, and outside the digest.
-- Every file here must be such a reviewed record (or this README); a draft, a failing record, an unknown recipe
-  or a misnamed file is a problem.
+- Every file here must be such a reviewed record, an exception file under `exceptions/` that validates (its name
+  equals its `step`), or this README; a draft, a failing record, an unknown recipe or a misnamed file is a problem.
 - The hardware suite (`tests/hardware/test_records.py`) also needs every passing stage record of schema version 2 to
   list every step of its stage as passed (`tests/hardware/records.py` check 7).
 - A reviewed record whose recipe is not promoted yet is reported as a note (promotion pending).

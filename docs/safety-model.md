@@ -27,9 +27,10 @@ over every kind, fault and position (section "Cleanup and fault latch", end). Fa
 1. **Plan rules** (`validate_plan`, and again without I/O at the start of every run): recipe status, parameter
    ranges, pin map and DUT profile, module specs, hard and soft limits, compliance, run size. If a live snapshot
    is available at validation, the live-state rules run too and report problems early.
-2. **Pre-execute rules** under the instrument lock with fresh live state: no latched fault, instrument identity and
-   module inventory match the station profile, interlock state, pre-existing instrument errors, calibration state
-   (the auto-calibration switch is read with `*LRN? 31` before every run).
+2. **Pre-execute rules** under the instrument lock with fresh live state (the transaction has already refused a
+   latched fault before any I/O and recovered a stale in-flight marker): instrument identity and module inventory
+   match the station profile, interlock state, pre-existing instrument errors, calibration state (the
+   auto-calibration switch is read with `*LRN? 31` before every run).
 3. **`OutputGuard`** on every single source command: the channel must be in the plan's allowlist, the level and
    compliance inside the compiled envelope, the compliance non-zero. Each source family has its own check, each
    refusing before anything reaches a transport (FLEX bus or WGFMU library): `check_pulse` (SPGU and SMU pulse
@@ -54,7 +55,7 @@ Configuration is re-read (by digest) on every service call, so a rule change app
 | `hard_limits` | 42 V, 100 mA compliance | Above → `blocked`. Code ceiling `HARD_CEILING_V = 42.0`, `HARD_CEILING_A = 0.1`; a policy above it is invalid config |
 | `soft_limits` | 10 V, 10 mA compliance | Above → `needs_confirmation` (reason `soft_limit`) |
 | `interlock.required_above_v` | 42 V | Above → the interlock must be recorded as working and be closed |
-| `run_limits` | points per run: SMU 10,001, CMU 10,001, WGFMU 4,000,000 per channel (a single integer applies to all); 300 s per synchronous run; async above 300 s, confirmation above 600 s (`long_run`), block above 24 h; segments ≤ 30 s | Points above → `blocked` (R-RUN-01, R-WG-02); a synchronous plan above 300 s, an async plan above 24 h or with segments above 30 s → `blocked`; above 600 s → `needs_confirmation` (`long_run`, R-RUN-02; the planner sets `mode: async` above 300 s) |
+| `run_limits` | points per run: SMU 10,001, CMU 10,001, WGFMU 4,000,000 per channel (one value per family); 300 s per synchronous run; async above 300 s, confirmation above 600 s (`long_run`), block above 24 h; segments ≤ 30 s | Points above → `blocked` (R-RUN-01, R-WG-02); a synchronous plan above 300 s, an async plan above 24 h or with segments above 30 s → `blocked`; above 600 s → `needs_confirmation` (`long_run`, R-RUN-02; the planner sets `mode: async` above 300 s) |
 | `pulse` | 5 V at the DUT, 10,000 pulses, 60 s on-time, duty 0.5 | Above → `needs_confirmation` (`soft_pulse`, R-PULSE-03) |
 | `cmu` | 10 V DC bias, 50 mVrms AC | Above → `needs_confirmation` (`soft_cmu`, R-CMU-01) |
 | `corrections` | phase + open + short, at most 8 h old (a policy may add `load`, never drop one) | C-V without them → `blocked` (R-CORR-01) |
@@ -83,8 +84,8 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 
 | Id | Phase | Check | Outcome | Source key |
 |---|---|---|---|---|
-| R-CFG-01 | plan, pre | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`, no `B1500_DATA_DIR` and no `B1500_HOME` naming another clone (the state folder must be the clone's own); the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block; a pin map or DUT profile that does not load (or names an undeclared switch) is disabled by name instead: the configuration stays valid, no lower-layer file stands in, R-PIN-01/R-DUT-01 block the plans that name it | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
-| R-FAULT-01 | plan, pre | No latched fault; no unrecovered in-flight marker of the plan's resource | block | `data/state/fault.json`, `data/state/inflight-*.json` |
+| R-CFG-01 | plan | Policy hard limits within the code ceiling; backend `visa` only with `config/local/{settings,station,policy}.yaml` and no `B1500_CONFIG_DIR`, no `B1500_DATA_DIR` and no `B1500_HOME` naming another clone (the state folder must be the clone's own); the plan's backend is the configured one; the policy, station, pin map and DUT profile in the rule context are the loaded ones. Files that do not parse or validate never reach the engine: the loader reports `invalid_config`, and `config_findings()` turns each problem into an R-CFG-01 block; a pin map or DUT profile that does not load (or names an undeclared switch) is disabled by name instead: the configuration stays valid, no lower-layer file stands in, R-PIN-01/R-DUT-01 block the plans that name it | block | `policy.yaml#hard_limits.*`, `settings.yaml#backend`, the config file |
+| R-FAULT-01 | plan | No latched fault; no unrecovered in-flight marker of the plan's resource (under the lock the transaction itself refuses a latched fault and recovers the marker before any I/O) | block | `data/state/fault.json`, `data/state/inflight-*.json` |
 | R-REC-01 | plan | Recipe status for the backend: a recipe whose kind has no code path on this backend → block (every shipped kind runs on sim and visa); `hw_validated` counts only with its reviewed record (`validation/hw/<recipe_id>.yaml`: reviewer, `result: pass`, hardware runs, `recipe_sha256` = the recipe file's current definition digest; `RecipeRegistry.hw_record`), otherwise the recipe is treated as `sim_validated` with a warn naming the record (a status-only edit of a recipe file keeps `first_hw_run`); on visa `draft` → `draft_recipe`, `sim_validated` → `first_hw_run`, `generic.*` → `adhoc_recipe`; on sim `draft` → warn | block / confirm / warn | recipe `#status`, `#kind`, `#id` |
 | R-PARAM-01 | plan | Every requested parameter is declared, every declared one has a value, and type, choices, range and unit match the recipe's `ParamSpec`; resolved values equal the requested ones; a `file` parameter is a `recipes/waveforms/` or `work/waveforms/` CSV path the planner read (exists, inside its folder after links, at most 1 MiB; its sha256 is in the plan) | block | recipe `#params.<name>.{range,type,choices,unit}`, `plan:resolved_params.<name>`, `plan:files.<name>` |
 | R-PIN-01 | plan | Pin map exists (a disabled one blocks with the reason); every non-optional role is mapped to a channel, the GNDU, an MFCMU side (`7H`/`7L`, only for `cmu_high`/`cmu_low` roles, which need one; a role with `bind: cmu_side`, the correction recipes' `high`/`low`, uses the pin map's terminal on its side, whatever its name) or a switch output (`SEL1.OUT1`; an MFCMU role through an SCUU output takes that output's side: output 1 CMUH, output 2 CMUL); the plan binding agrees with the pin map and the station profile; channels exist and are used once; module type allowed by the role (default: the types of its function); `low_current` needs an HRSMU; the GNDU only for `ground` roles with `allow_gndu`; through a switch: the switch is declared and not absent, can connect the role's resource to that output, the channel on that input is recorded (not `null`) and the plan sets that route (`envelope.routes`; kinds without routing cannot use such a terminal); every envelope channel belongs to its bound role | block | `pinmaps/<name>.yaml#terminals.<role>`, `station.yaml#modules`, `station.yaml#switches[i].*`, recipe `#roles.<role>.*`, `plan:envelope.{channels.<ch>,routes}` |
@@ -93,11 +94,11 @@ plan (`plan:...`) or a state file (`data/state/fault.json`). "pre" = `pre_execut
 | R-LIM-01 | plan | Per envelope channel: an SMU's \|V\|, \|I\| and V-I corners (voltage forcing: \|V\| with \|Icomp\|; current forcing `sweep_i`/`bias_i`/`step_i`/`sync_i`: \|I\| with \|Vcomp\|, the I-source corners); an HV-SPGU's 40 V open load, a WGFMU's 10 V, an MFCMU's 25 V DC bias; a role function the module cannot serve refuses; summed compliance within the GNDU's 4.2 A when a role uses the GNDU | block | `code:b1500_test_agent.driver.modules.MODULE_SPECS[<type>] (<manual tables>)`, `…SPGU_SPEC.max_open_v`, `…WGFMU_SPEC.max_abs_v`, `…CMU_SPEC.max_dc_v` |
 | R-LIM-02 | plan | Per envelope channel: \|V\| ≤ `hard_limits.max_abs_voltage_v`, \|Icomp\| ≤ `hard_limits.max_abs_compliance_a`, never above the code ceiling; non-finite values block | block | `policy.yaml#hard_limits.*` (`code:...HARD_CEILING_*` if a policy object exceeds the ceiling) |
 | R-LIM-03 | plan | Per envelope channel above `soft_limits.voltage_v` / `soft_limits.compliance_a` | confirm `soft_limit` | `policy.yaml#soft_limits.*` |
-| R-DUT-01 | plan | A recipe with DUT roles needs a named, existing DUT profile that loads (a disabled one blocks with the reason) and describes every pad the plan reaches (else block; not for recipes whose roles all bind by `cmu_side`: the MFCMU corrections touch no DUT, a profile given anyway is checked): every bound role's terminal (GNDU and MFCMU Low ones included), every pad on a node an envelope channel drives and, when the plan drives anything, every pad on the GNDU. A pad reaches the channel or MFCMU side it names, through a switch output the inputs of the switch's `rest` state and of the plan's routes, and through an RSU output always the SMU on its From SMU input (WG p19 (1-7)); pads on one node are co-wired and each is held to what drives the node (`models/pads.py`; `config check` names co-wired pads). Confirm: a pad's \|V\| (MFCMU High: \|DC\| + √2·Vac; Low side and GNDU 0 V) or the channel's worst current above its envelope, the worst current being a voltage-forcing SMU's \|Icomp\| + 12 % of the lowest range covering it (opposite polarity, EX p354 (4-60)), a forced current, or the MFCMU's nominal AC current; the sum of those currents above the `max_abs_i` of a pad on the GNDU (all of it can return through one pad); a `pairs` limit below \|Va\|max + \|Vb\|max for two pads the plan reaches. DUT device type not among the recipe's → confirm `dut_type` | block / confirm `dut_envelope`, `dut_type` | `plan:request.dut_profile`, `duts/<name>.yaml#terminals.<t>.max_abs_{v,i}`, `duts/<name>.yaml#pairs.<a>-<b>`, `duts/<name>.yaml#device_type` |
+| R-DUT-01 | plan | A recipe with DUT roles needs a named, existing DUT profile that loads (a disabled one blocks with the reason) and describes every pad the plan reaches (else block; not for recipes whose roles all bind by `cmu_side`: the MFCMU corrections touch no DUT, a profile given anyway is checked): every bound role's terminal (GNDU and MFCMU Low ones included), every pad on a node an envelope channel drives and, when the plan drives anything, every pad on the GNDU. A pad reaches the channel or MFCMU side it names, through a switch output the inputs of the switch's `rest` state and of the plan's routes, and through an RSU output always the SMU on its From SMU input (WG p19 (1-7)); pads on one node are co-wired and each is held to what drives the node (`models/pads.py`; a finding on a co-wired pad names `the node of <role>`). Confirm: a pad's \|V\| (MFCMU High: \|DC\| + √2·Vac; Low side and GNDU 0 V) or the channel's worst current above its envelope, the worst current being a voltage-forcing SMU's \|Icomp\| + 12 % of the lowest range covering it (opposite polarity, EX p354 (4-60)), a forced current, or the MFCMU's nominal AC current; the sum of those currents above the `max_abs_i` of a pad on the GNDU (all of it can return through one pad); a `pairs` limit below \|Va\|max + \|Vb\|max for two pads the plan reaches. DUT device type not among the recipe's → confirm `dut_type` | block / confirm `dut_envelope`, `dut_type` | `plan:request.dut_profile`, `duts/<name>.yaml#terminals.<t>.max_abs_{v,i}`, `duts/<name>.yaml#pairs.<a>-<b>`, `duts/<name>.yaml#device_type` |
 | R-COMP-01 | plan | Every connected channel has an envelope with non-zero compliance; voltage-forcing roles (`sweep_v`, `bias_v`, `step_v`, `sync_v`, `pulse_v`) set `icomp`, current-forcing roles (`sweep_i`, `bias_i`, `step_i`, `sync_i`) set `vcomp` explicitly and non-zero; the envelope compliance is `max_abs_i` of a voltage-forcing channel and `max_abs_v` of a current-forcing one (whose `max_abs_i` is the forced current, 0 A for a voltmeter); `pgu`/`wgfmu` roles are exempt (R-PULSE-*, R-SPGU-01, R-WG-* bound them) | block | recipe `#roles.<role>.settings.{icomp,vcomp}`, `plan:envelope.channels.<ch>.{max_abs_i,max_abs_v}` |
 | R-IL-01 | plan, pre | When the envelope's max \|V\| exceeds `interlock.required_above_v`: the station records `interlock.available: true`; with live state, status-byte bit 3 is clear **and** no `ERRX?` 202/203 is pending (ATV-10 fallback); at pre a missing status byte blocks | block | `station.yaml#interlock.available`, `live:status_byte.bit3`, `live:errors` |
 | R-GNDU-01 | plan | When a role uses the GNDU or the pin map lands any pad on it: the compliances of the SMU channels plus the expected currents of the sources without compliance (a pulse channel's short-circuit bound; an HV-SPGU without one 40 V / 50 Ω, a WGFMU 100 mA) ≤ 4.2 A | block | `code:…MODULE_SPECS[GNDU] (UG GNDU, PDF 58)` |
-| R-RUN-01 | plan | Points ≤ `run_limits.max_points.<family>` (the smallest over the measuring families of the bound channels: `smu`, `cmu`; WGFMU points count per channel in R-WG-02; a single integer applies to every family) | block | `policy.yaml#run_limits.max_points.*` |
+| R-RUN-01 | plan | Points ≤ `run_limits.max_points.<family>` (the smallest over the measuring families of the bound channels: `smu`, `cmu`; WGFMU points count per channel in R-WG-02) | block | `policy.yaml#run_limits.max_points.*` |
 | R-RUN-02 | plan | Estimate above `max_sync_run_s`: an `async` plan (info; the planner sets `mode: async` there) or a blocked `sync` one; above `long_run_confirm_s` → confirm; above `max_async_run_s` → block; an async plan has checkpoints (`estimate.max_segment_s`, e.g. one sweep of a stepped run) at most `segment_max_s` apart, a kind without checkpoints cannot run asynchronously | info / confirm `long_run` / block | `policy.yaml#run_limits.*`, `plan:estimate.max_segment_s` |
 | R-ALWAYS-01 | plan | Recipe `always_confirm` reasons (`destructive`, `system_self_test`, `system_self_cal`, `physical_setup` ...); kind `cmu_correction` always `physical_setup` (declared or not), the message naming the probe state the human sets up (`program.setup`: lift the probes, land them on a short, connect the load standard), and so does any plan whose program carries such a prompt (the QSCV offset measurement, probes lifted); a `file` parameter from `work/waveforms/` (ad-hoc waveform) | confirm (that reason; `adhoc_recipe` for the file) | recipe `#always_confirm`, `code:…run.PHYSICAL_SETUP_KINDS`, `plan:files.<name>` |
 | R-ERRX-01 | pre (plan with a snapshot) | Pre-existing `ERRX?` entries drained by the snapshot are recorded | warn | `live:errors` |
@@ -416,29 +417,30 @@ or a latch written to `fault.json`. When the latch cannot be written (a file tha
 holds open past the write retry, a permission error), the report says so (`latched_fault: false` with `latch_error`;
 never "the latch is set"), the process holds the latch in memory and refuses sourcing until a clear, writing it to
 `fault.json` at its next transaction or `safe_shutdown` once the disk allows, and the marker stays, so every process
-runs the recovery first and refuses while that cannot verify (after an unverified recovery the crashed transaction's
-own marker goes back, with its run and auto-calibration state). The latch of an unverified recovery names the
-crashed run. The latch record also keeps the auto-calibration state an unverified cleanup could not restore (the
-recovery's or an asynchronous run's own; `CM 0` stays meanwhile): `b1500 fault clear` only hands it on (a state file,
-no instrument command), and the first transaction on that instrument whose cleanup is verified while no fault is
-latched restores it, once. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
+runs the recovery first and refuses while that cannot verify (after an unverified recovery the recovering
+transaction's own marker stays, so the next transaction runs the recovery cleanup again). The latch of an unverified
+recovery names the crashed run. The latch keeps no auto-calibration state: when an unverified cleanup could not
+restore it (the recovery's or an asynchronous run's own), `CM 0` stays, also after `b1500 fault clear`, unless the
+asynchronous run's own marker stayed (latch not written) for a later verified recovery to restore; R-CAL-01 reports
+`auto-calibration is off` before every run. An interrupt that arrives while a transaction ends (a second Ctrl-C during an audit write) waits until
 the cleanup, the latch and the release have run.
 A crash mid-run leaves an in-flight marker; the next transaction runs the recovery cleanup first. The instrument
 lock is an OS file lock, released automatically when its process dies. Marker, lock and abort file are per instrument
 resource, named by its canonical spelling (`GPIB0::17` and `GPIB0::17::INSTR` are one instrument;
 `data/state/inflight-<resource>.json`): a transaction or `safe_shutdown` on another resource that shares the data
-folder never recovers, archives or removes it (a legacy `inflight.json` only by the resource it names; `station_status`
-and `b1500 doctor` report the others), while the fault latch holds every resource of the folder; a crash during a
-recovery keeps the crashed run in the recovering transaction's marker. A run's archive is written after its
-transaction: before the marker goes, the transaction leaves a finalize record (`data/state/finalizing-<run id>.json`,
-with the cleanup report), removed only once the manifest and the index line exist. A process killed after its cleanup
-blocks nothing (the outputs are verified off); the next run, `safe_shutdown` or `list_runs` archives that run
-`aborted`, as does a recovery for a run killed inside its transaction, from the run's start record `run.json` (plan,
-tier, summary and consent as approved at its start; never from the plan store, which a later validation of the same
-request rewrites). After the verification an asynchronous run's
+folder never recovers, archives or removes it (`station_status` and `b1500 doctor` report the others), while the fault
+latch holds every resource of the folder. A crash during a recovery leaves the recovering transaction's own marker,
+so the next transaction runs the recovery cleanup again; the first crashed run's identity and auto-calibration state
+are not carried along (its folder stays without a manifest; R-CAL-01 reports the auto-calibration state). A run's
+archive (manifest and index line) is written by its own process after its transaction. A process killed after its
+verified cleanup blocks nothing (the outputs are verified off and the marker is gone), but nothing archives that run:
+its folder keeps the files written so far (`run.json`, `raw/`, any `partial.csv` rows), and `get_run` says it has no
+manifest and nothing will archive it. A recovery archives a run killed inside its transaction as `aborted`, from the
+run's start record `run.json` (plan, tier, summary and consent as approved at its start; never from the plan store,
+which a later validation of the same request rewrites). After the verification an asynchronous run's
 cleanup adds a `restore` step (the auto-calibration switch, R-CAL-02); a recovery adds it for the crashed run when
-its marker recorded a suspended state (a crash during the recovery keeps that state in the recovering transaction's
-marker). It never touches an output and is skipped when the cleanup could not verify the safe state.
+its marker recorded a suspended state. It never touches an output and is skipped when the cleanup could not verify
+the safe state.
 
 **MFCMU and SCUU.** Every MFCMU source command passes `OutputGuard.check_ac` with the channel's resulting
 frequency, AC level and DC bias (`FC`, `ACV`, `DCV`, both ends of every `WDCV`/`WFC`/`WACV` sweep, base and pulse of
@@ -476,9 +478,9 @@ pre-execute snapshot read (a transaction without one, e.g. `safe_shutdown` or an
 once; an unreadable inventory counts as an SPGU). `DZ` is not an SPGU stop condition (PG PDF 142), so `SPP` comes
 first; an `SPST?` that cannot be read still gets `SPP`. An SPGU that ignores `SPP` (simulated fault `spgu_no_stop`)
 fails the verification; the retry after the device clear sends `SPP` again, and only if that stops it is the cleanup
-verified, otherwise the fault latches. The guard checks every SPGU write that can raise a level (setup, apply, start,
-a `SER` change, the `CORRSER?` load measurement, which outputs a pulse) at the open-load level; the driver never lets
-the instrument set `SER` itself (`CORRSER?` mode 0 only) and never builds free run (`SPRM 0`, the `*RST` setting).
+verified, otherwise the fault latches. The guard checks every SPGU write that can raise a level (setup with its `SER`, apply,
+start) at the open-load level; the driver never sends `CORRSER?` (no load measurement, so the instrument never sets
+`SER` itself) and never builds free run (`SPRM 0`, the `*RST` setting).
 
 **WGFMU phase and cleanup step 3.** The WGFMU is reached only inside a
 transaction's WGFMU phase (`with tx.wgfmu_phase() as wg`, `session/wgfmu_phase.py`): the FLEX link releases its
@@ -519,9 +521,10 @@ pattern, stored values, output time: exactly the program's) are part of the hash
 the summary and the guard judge exactly what runs. A WGFMU channel's envelope is its largest |level| (no current
 limit); a pulse builder's gate also gets a pulse envelope (open-load level = set level, width, duty, pulses per start),
 so its DUT terminal needs a human-declared `pulse` envelope (R-PULSE-02). `file` parameters (builder `table`, the lab's
-CSV layout) are read at validation through `read_param_file` (sha256 re-verified) and their digests join the plan; a
-file from `work/waveforms/` always needs confirmation (`adhoc_recipe`); a file changed after validation makes the
-run `plan_stale`; `program.json` records the program and the file records before anything is sourced. A `table`
+CSV layout) are read once at validation (`catalog/files.py`), their sha256 joins the plan hash and the kind compiles
+the bytes read then; the run executes that hashed program and never reads the file again, so a file changed after
+validation changes nothing that runs (validate again to use it); a file from `work/waveforms/` always needs
+confirmation (`adhoc_recipe`); `program.json` records the program and the file records before anything is sourced. A `table`
 whose first (last) level is not 0 V gets a lead from (tail to) 0 V on every channel, ramped in 70 ns (WG5 p25 (1-15)),
 so the RSU relay never switches onto a pad at a level. SMU roles of the kind (`bias_v`, a grounded SMU) are switched
 on and set over FLEX inside the WGFMU phase after its `WGFMU_initialize` (WG Ex. 10's order, as the other WGFMU kinds;
@@ -813,8 +816,8 @@ argv-prefix match). Claude Code: `.claude/settings.json` allows the nine other t
 `uv run b1500 manual search|page|toc|status` queries (OD-5's `manual *`, narrowed by OD30-7: `manual build`
 rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
 record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
-CLI-written ledger under `data/state/bringup/`, which agents can never edit, accepts only probe records `doctor
---probe` registered there and records `human` only from an interactive terminal without a harness marker) and the
+CLI-written ledger under `data/state/bringup/`, which agents can never edit, reads probe records only from
+`work/bringup/`, where `doctor --probe` writes them (the entry pins each record's sha256), and records `human` only from an interactive terminal without a harness marker) and the
 read-only `doctor` and `doctor
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
 for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
@@ -847,8 +850,8 @@ profile disabled), writes nothing then, and keeps the replaced file as `<file>.b
 imports `ctypes` and loads `wgfmu.dll` (lint). It loads nothing until the first library call, and only after a probe
 that reads the DLL as a file in pure Python says this 64-bit Python can load it (x64 PE header, every export the
 binding needs); a 32-bit DLL is refused with "install library >= A.03.00" (no 32-bit bridge), so a wrong install is a
-clear error, never a crash. Every function's argument types come from the generated signature table (checked against
-the API extract and the manual's prototypes); strings that are not ASCII and numbers that are not finite C values are
+clear error, never a crash. Every function's argument types come from the signature table `C_SIGNATURES` (checked
+against the API extract and the manual's prototypes by a test); strings that are not ASCII and numbers that are not finite C values are
 refused before the library. `doctor` and `doctor --probe` only read the file; `--wgfmu-session` (and the pre-execute
 snapshot of a WGFMU plan, for R-WG-01) opens the library's own session only to read the channel ids (and the status),
 with the GPIB link closed or its exclusive lock released, and always closes it (ATV-16: `TODO(verify)[L0.A2]`,

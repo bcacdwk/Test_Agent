@@ -665,6 +665,10 @@ AGENT_NEEDS_BY = ("an agent runs it only with --by NAME (the person whose review
                   "the human); nothing was written")
 """The refusal of ``config init``/``adopt`` run by an agent without ``--by``."""
 
+AGENT_POLICY = ("the safety policy is the human's to adopt in their own terminal: it sets the limits and tiers that "
+                "decide when a plan needs their consent; nothing was written")
+"""The refusal of ``config adopt --as policy`` run by an agent, with or without ``--by``."""
+
 
 def init_local(paths: Paths | None = None, *, visa: bool = False, actor: AdminActor = "human",
                by: str | None = None) -> ConfigInitReport:
@@ -765,7 +769,8 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None, *, actor: 
     """``b1500 config adopt FILE --as KIND``: validate ``source``, refuse it when it would break the configuration
     (``_breaks``; nothing written), back the replaced file up as ``<file>.bak``, copy the exact text (LF line ends;
     CRLF compares equal) into ``bootstrap_dir`` and run the check. ``actor`` and ``by`` go into the report; an agent
-    without ``by`` is refused before the file is read."""
+    without ``by``, or adopting the policy (it decides which plans need the human's consent), is refused before the
+    file is read."""
     paths = paths if paths is not None else Paths.from_env()
     source = Path(source)
     shown = paths.display(source)
@@ -777,6 +782,8 @@ def adopt(source: Path, kind: ConfigKind, paths: Paths | None = None, *, actor: 
 
     if actor == "agent" and who is None:
         return refused(f"config adopt: {AGENT_NEEDS_BY}")
+    if actor == "agent" and kind == "policy":
+        return refused(f"config adopt: {AGENT_POLICY}")
     where, model = ADOPT_TARGETS[kind]
     try:
         raw = source.read_bytes()

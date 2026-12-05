@@ -646,6 +646,10 @@ both run them; each is guarded in code, whoever runs it (`AGENTS.md` rule 4: the
   file that would break the configuration (writing nothing) and keeps the replaced file as `<file>.bak`. An agent
   must give `--by` (station facts come from the human), else nothing is written. The report and a `tool_call` event
   in the day's audit name the actor and `--by`. Direct edits of `config/local/**` stay denied to the agents.
+  `adopt --as policy` is refused to an agent, `--by` or not, before anything is read or written: the policy sets the
+  soft limits and tiers that decide which plans need the human's consent, so the human adopts it in their own
+  terminal. Station, settings, pin-map and DUT files stay agent-adoptable with `--by`; `init` copies only the
+  committed example policy, never over an existing one.
 - **`update`** waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the
   pull. `--with-fault` lets a latched fault pass to pull a fix (the latch stays; the lock and the marker still stop
   it), and every mode but `--check` reads the latch again at the end (`Not ready.` while it is set). The guard step

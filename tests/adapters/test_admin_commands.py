@@ -235,6 +235,52 @@ def test_an_agent_adopts_with_by_and_the_audit_names_it(cli_world: World, monkey
     assert "backup" in data
 
 
+def loose_policy(tmp_path: Path) -> Path:
+    """The example policy with its soft voltage limit raised: plans that needed consent would pass as ``ok``."""
+    path = tmp_path / "policy.proposed.yaml"
+    policy = yaml.safe_load((REPO_ROOT / "config" / "policy.example.yaml").read_text(encoding="utf-8"))
+    policy["soft_limits"]["voltage_v"] = 20.0
+    path.write_text(yaml.safe_dump(policy, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def local_policy(world: World) -> str | None:
+    found = world.cfg / "policy.yaml"
+    return found.read_text(encoding="utf-8") if found.is_file() else None
+
+
+@pytest.mark.parametrize("how", AGENT)
+@pytest.mark.parametrize("given", [[], ["--by", "owner"]], ids=["no-by", "by"])
+def test_an_agent_cannot_adopt_the_policy(cli_world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                          how: str, given: list[str]) -> None:
+    """The policy decides which plans need the human's consent: an agent's adoption is refused, ``--by`` or not, and
+    nothing is written (no policy file, no ``.bak``)."""
+    source = loose_policy(tmp_path)
+    before = sorted(p.name for p in cli_world.cfg.rglob("*")), local_policy(cli_world)
+    as_agent(monkeypatch, how)
+    refused = invoke("config", "adopt", str(source), "--as", "policy", *given, "--json")
+    assert refused.exit_code == 1, refused.output
+    payload = json.loads(refused.stdout)
+    assert not payload["adopted"] and payload["actor"] == "agent" and len(payload["problems"]) == 1
+    if given:
+        assert "the human's to adopt in their own terminal" in payload["problems"][0]
+        assert "consent" in payload["problems"][0] and "nothing was written" in payload["problems"][0]
+    assert (sorted(p.name for p in cli_world.cfg.rglob("*")), local_policy(cli_world)) == before
+    assert [e.data["status"] for e in events(cli_world, "config_adopted") if e.data] == ["refused"]
+
+
+def test_the_human_adopts_the_policy_in_their_terminal(cli_world: World, monkeypatch: pytest.MonkeyPatch,
+                                                       tmp_path: Path) -> None:
+    source = loose_policy(tmp_path)
+    as_human(monkeypatch)
+    result = invoke("config", "adopt", str(source), "--as", "policy", "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["adopted"] and (payload["actor"], payload["kind"]) == ("human", "policy")
+    adopted = local_policy(cli_world)
+    assert adopted is not None and yaml.safe_load(adopted)["soft_limits"]["voltage_v"] == 20.0
+
+
 def test_an_agent_config_init_needs_by(cli_world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     as_agent(monkeypatch)
     before = sorted(p.name for p in cli_world.cfg.glob("*.yaml"))

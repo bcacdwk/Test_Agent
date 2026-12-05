@@ -75,7 +75,8 @@ from b1500_test_agent.service import B1500Admin, B1500Service
 RULES: dict[str, str] = {
     "run": "archived runs of {recipes} on this backend ({ids}): outcome {outcomes}, cleanup verified{lop}, files "
            "unchanged since the run, quality not untrusted",
-    "probe": "the newest probe record (`uv run b1500 doctor --probe`) of this backend without a FAIL line (an "
+    "probe": "a probe record (`uv run b1500 doctor --probe`) taken for this step: this backend and session, the "
+             "station file and VISA resource configured now, no other probe step's evidence; no FAIL line (an "
              "`inventory` FAIL alone passes before the station is adopted)",
     "config": "the human adopted {config}: `uv run b1500 config check` valid, the files in config/local equal to the "
               "file adopted",
@@ -456,7 +457,7 @@ def _done(service: B1500Service, bundle: Any, step_id: str, args: StepArgs, acto
         observe, references = _observations(args, spec, kind, front)
         human = _words(args, spec, takes_words(spec, kind))
         ctx = Ctx(service, bundle, steps, spec, kind, args, doctor, gaps=partial(_gaps, service, bundle, moment),
-                  entries=ledger.entries)
+                  entries=ledger.entries, since=state.session_began())
         verdict, reason = VERIFIERS[kind](ctx)
     except Refused as exc:
         return _refused(StepDone, backend, f"{step_id} not recorded: {exc}", ledger=shown)

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +17,12 @@ from b1500_test_agent.bringup import records as bringup_records
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup.ledger import append_entry, ledger_path, load_steps
-from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs
+from b1500_test_agent.bringup.verify import PROBE_AGAIN, VERIFIERS, Ctx, Refused, StepArgs
 from b1500_test_agent.models.validation import EvidenceItem, LedgerEntry, StepSpec, ValidationRecord
 from b1500_test_agent.service import B1500Admin, B1500Service
+from tests.support.fake_visa import DEFAULT_RESOURCE
 from tests.support.ledger import with_bringup_files
+from tests.support.rehearsal import VisaRehearsal
 from tests.support.visa_world import MEASUREMENT_CASES, REPO_ROOT, VisaWorld, run_case
 from tests.support.world import make_world
 
@@ -42,7 +44,9 @@ def spec(**fields: Any) -> StepSpec:
 
 
 def verify(service: B1500Service, step: StepSpec, args: StepArgs) -> tuple[str, str]:
-    ctx = Ctx(service, service.config.get(), STEPS, step, step.verify, args)
+    """A verification outside ``done``: the ledger session began an hour ago on the service's clock."""
+    ctx = Ctx(service, service.config.get(), STEPS, step, step.verify, args,
+              since=service.executor.now() - timedelta(hours=1))
     return VERIFIERS[step.verify](ctx)
 
 
@@ -137,6 +141,31 @@ def test_probe_and_station_verifiers_on_hardware(lab: VisaWorld, tmp_path: Path)
     station = spec(id="L1.A1", verify="station", recipes=[])
     verdict, reason = verify(service, station, StepArgs())
     assert verdict == "pass" and reason == "station_status clean"
+
+
+def test_a_probe_step_refuses_a_probe_of_another_resource_or_step(lab: VisaWorld) -> None:
+    walker = VisaRehearsal(lab)
+    walker.walk(until="L0.A2")
+    service = walker.service
+    ledger = ledger_path(service.config.get())
+
+    def refused(step_id: str, message: str) -> None:
+        before = ledger.read_bytes()
+        result = bringup_steps.done(service, step_id, walker.args(STEPS.get(step_id), probe="latest"))  # type: ignore[arg-type]
+        assert result.status == "refused" and not result.recorded and message in result.message, result.message
+        assert result.message.endswith(PROBE_AGAIN) and ledger.read_bytes() == before
+
+    report = B1500Admin(service).probe(wgfmu_session=True)
+    assert report.ok and report.resource == DEFAULT_RESOURCE and report.record is not None, report.message
+    lab.set_visa(resource="GPIB0::18::INSTR")  # the configured address changed after the probe
+    refused("L0.A2", f"{report.record} probed {DEFAULT_RESOURCE}, the configured VISA resource is GPIB0::18::INSTR")
+    lab.set_visa(resource=DEFAULT_RESOURCE)
+    a2 = walker.done("L0.A2", walker.args(STEPS.get("L0.A2"), probe="latest"))  # type: ignore[arg-type]
+    assert a2.entry is not None and a2.entry.evidence.probe is not None and a2.entry.evidence.probe.ref == report.record
+    refused("L0.A3", f"{report.record} is already the evidence of L0.A2: L0.A3 takes a probe of its own")
+    assert B1500Admin(service).probe().ok
+    a3 = walker.done("L0.A3", walker.args(STEPS.get("L0.A3"), probe="latest"))  # type: ignore[arg-type]
+    assert a3.entry is not None and "no FAIL" in a3.entry.reason
 
 
 # -- config, record, capture, review ----------------------------------------------------------------------------------

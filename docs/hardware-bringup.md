@@ -37,7 +37,10 @@ feeds), plus the deployment steps D1-D12 and each session's start (R1-R4) and en
 b1500 bringup next` (read-only: the next step, its expected values, the exact `done` line and the abort route), `uv run
 b1500 bringup done STEP` (verifies that one step now and appends pass or fail to the step ledger `data\state\bringup\`
 that only it writes; human steps carry the owner's own words) and `uv run b1500 bringup check --all` (lists the ledger's
-gaps: a damaged line, end steps an earlier session owes, steps without a pass; exit 1 on a gap). Signed = every step
+gaps: a damaged line, end steps an earlier session owes, steps without a pass; exit 1 on a gap). A probe step takes a
+probe of its own (`uv run b1500 doctor --probe`, then `--probe latest`): taken in the current session, with the station
+file and the VISA resource configured now, and no other probe step's evidence; else `done` refuses and records
+nothing (a probe before a station adoption evidences no later step). Signed = every step
 passed and the records reviewed; signed with exceptions = every step passed or is an owner-accepted exception
 (§"After L10") and the records reviewed (`uv run b1500 bringup status` shows `steps a/b` per stage). `uv run b1500
 bringup capture H... probe` writes anonymized golden fixtures (the `tests/fixtures/flex/` format, the `*IDN?` serial

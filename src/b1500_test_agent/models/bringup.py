@@ -47,10 +47,12 @@ class ProbeReport(ResultEnvelope):
     exchange in order, and where the raw record was written (``work/bringup/probe-<UTC>.json``). ``ok`` is false
     exactly when a line FAILs. ``wgfmu_library``: the WGFMU DLL probe (backend visa); ``wgfmu_channels``: the channel
     ids the library reported in the ``--wgfmu-session`` check (library calls go to the audit; ``transcript`` holds
-    FLEX exchanges only)."""
+    FLEX exchanges only). ``taken_at`` (the executor's clock) and ``station_sha256`` (the digest of the station file
+    the probe ran with) let ``bringup done`` take a record only as the probe of the current session and station."""
 
     resource: str = ""
     taken_at: AwareDatetime | None = None
+    station_sha256: str | None = None
     checks: list[ProbeCheck] = Field(default_factory=list)
     identity: Identity | None = None
     inventory: ModuleInventory | None = None

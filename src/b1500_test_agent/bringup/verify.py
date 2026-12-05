@@ -3,7 +3,8 @@
 Imports only ``service``, ``models`` and ``ledger``. A verifier returns ``(verdict, reason)`` and fills ``Ctx.ev`` with
 the evidence it read (file digests as stored, never a model dump); it raises ``Refused`` when there is nothing to
 verify (a missing option, a run that is not archived, a file that does not exist, a run that is already another
-step's evidence): then nothing is recorded. Evidence that exists but does not hold is a ``fail``.
+step's evidence, a probe record that is not the probe of this session, station and resource): then nothing is
+recorded. Evidence that exists but does not hold is a ``fail``.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 from xml.etree import ElementTree
@@ -40,6 +42,7 @@ from b1500_test_agent.models.validation import (
     EvidenceItem,
     LedgerEntry,
     LedgerGap,
+    ProbeFacts,
     StepsFile,
     StepSpec,
     reviewed_record_problems,
@@ -64,6 +67,9 @@ ACTIVE_RUN = "a run is active"
 """Start of a station step's reason when its only cause is a running run (no fault; the lock and the in-flight
 marker are the run's): the failure route then waits for the run instead of stopping it."""
 ACTIVE_RUN_ROUTE = "a run is active: poll get_run until it ends; never stop a healthy run to close a session"
+PROBE_AGAIN = ("probe again now (the step's `uv run b1500 doctor --probe` line), then record the step with --probe "
+               "latest")
+"""The end of every probe-record refusal: a probe step takes a probe of its own, taken for it."""
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,9 @@ class Ctx:
     gaps: Callable[[], list[LedgerGap]] | None = None
     entries: Sequence[LedgerEntry] = ()
     """The ledger before this step."""
+    since: datetime | None = None
+    """When the current ledger session began (its first entry; this step's time when it opens the session): a probe
+    record taken earlier or without a time is refused (``None``: every probe record is)."""
     ev: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -281,6 +290,9 @@ def verify_probe(ctx: Ctx) -> Verdict:
     failed = [c.name for c in report.checks if c.status == "FAIL"]
     if report.backend != ctx.backend:
         return "fail", f"{facts.path} is a probe on backend {report.backend}, not {ctx.backend}"
+    stale = _probe_refusal(ctx, facts)
+    if stale is not None:
+        raise Refused(f"{stale}; {PROBE_AGAIN}")
     warned = [c.name for c in report.checks if c.status == "WARN"]
     expected = _before_adoption(ctx) if failed == ["inventory"] else None
     if expected is not None:
@@ -290,6 +302,40 @@ def verify_probe(ctx: Ctx) -> Verdict:
         return "fail", f"{facts.path}: FAIL lines {', '.join(failed) or '(probe not ok)'}"
     return "pass", f"{facts.path}: no FAIL ({len(report.checks)} lines" + (
         f"; WARN {', '.join(warned)})" if warned else ")")
+
+
+def _probe_refusal(ctx: Ctx, facts: ProbeFacts) -> str | None:
+    """Why a probe record is not the probe of this step (``None``: it is): another probe step's evidence, taken before
+    the current ledger session began (or without a time), with another station file than the one configured now (a
+    probe before a station adoption evidences no later step) or, on backend visa, of another VISA resource."""
+    for entry in ctx.entries:
+        used = entry.evidence.probe
+        if (entry.verdict == "pass" and entry.verify == "probe" and entry.step != ctx.spec.id and used is not None
+                and (used.ref == facts.path or used.sha256 == facts.sha256)):
+            return f"{facts.path} is already the evidence of {entry.step}: {ctx.spec.id} takes a probe of its own"
+    report = facts.report
+    if report.taken_at is None:
+        return f"{facts.path} records no probe time"
+    if ctx.since is None or report.taken_at < ctx.since:
+        began = _utc(ctx.since) if ctx.since is not None else "unknown"
+        return f"{facts.path} was taken {_utc(report.taken_at)}, before this ledger session began ({began})"
+    try:
+        station: str | None = ctx.bundle.sha256("station")
+    except KeyError:
+        station = None
+    if report.station_sha256 is None:
+        return f"{facts.path} records no station file digest"
+    if report.station_sha256 != station:
+        return (f"{facts.path} probed station file {report.station_sha256[:12]}, the station file is now "
+                f"{(station or 'missing')[:12]} (changed or adopted since)")
+    configured = ctx.bundle.settings.visa.resource
+    if ctx.backend == "visa" and report.resource != configured:
+        return f"{facts.path} probed {report.resource}, the configured VISA resource is {configured}"
+    return None
+
+
+def _utc(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
 
 
 def _before_adoption(ctx: Ctx) -> str | None:

@@ -6,17 +6,27 @@ owner-accepted exceptions are in ``test_bringup_exceptions.py``."""
 
 from __future__ import annotations
 
+import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+import yaml
 
 from b1500_test_agent.bringup import ledger as bringup_ledger
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import effective_kind, read_ledger, stage_items
-from b1500_test_agent.bringup.verify import ACTIVE_RUN_ROUTE, VERIFIERS, Ctx, Refused, StepArgs, run_problems
+from b1500_test_agent.bringup.ledger import BREAK, effective_kind, read_ledger, stage_items
+from b1500_test_agent.bringup.verify import (
+    ACTIVE_RUN_ROUTE,
+    PROBE_AGAIN,
+    VERIFIERS,
+    Ctx,
+    Refused,
+    StepArgs,
+    run_problems,
+)
 from b1500_test_agent.catalog.running import ActiveRun
 from b1500_test_agent.models.run import FaultRecord
 from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, StepSpec
@@ -205,6 +215,79 @@ def test_s0_and_l0_rehearsed_with_probe_and_proposal_files(steps_world: World) -
     assert l0.state == "rehearsed" and l0.records[0].state == "missing"
 
 
+# -- probe records: a probe of the step's own, in this session, of the station configured now -------------------------
+
+
+def fresh_probe(service: B1500Service) -> str:
+    """A probe now (the record ``--probe latest`` names); it carries the current station file's digest."""
+    report = B1500Admin(service).probe()
+    assert report.ok and report.record is not None, report.message
+    assert report.station_sha256 == service.config.get().sha256("station")
+    return report.record
+
+
+def probe_refused(world: World, service: B1500Service, step_id: str, message: str) -> None:
+    """``done STEP --probe latest`` is refused with ``message`` and the ledger stays as it was."""
+    before = ledger_file(world).read_bytes()
+    result = done(service, step_id, probe="latest")
+    assert result.status == "refused" and not result.recorded and result.entry is None, result.message
+    assert message in result.message and result.message.endswith(PROBE_AGAIN), result.message
+    assert ledger_file(world).read_bytes() == before
+
+
+def test_a_probe_step_takes_a_fresh_probe_of_its_own_session_and_station(steps_world: World) -> None:
+    service = steps_world.service()
+    walk_deployment_and_start(service)
+    walk_s0(service)
+    record(service, "L0.P1")
+    record(service, "L0.A1")
+    stale = fresh_probe(service)
+    steps_world.clock.offset += BREAK + timedelta(minutes=1)  # the human comes back the next day: a new session
+    for step_id in rehearsable(STEPS.session_start):
+        record(service, step_id)
+    probe_refused(steps_world, service, "L0.A2", f"{stale} was taken ")
+    probe_refused(steps_world, service, "L0.A2", "before this ledger session began")
+    first = fresh_probe(service)
+    a2 = record(service, "L0.A2", probe="latest")
+    assert a2.entry is not None and a2.entry.evidence.probe is not None and a2.entry.evidence.probe.ref == first
+    probe_refused(steps_world, service, "L0.A3", f"{first} is already the evidence of L0.A2: L0.A3 takes a probe of "
+                                                 "its own")
+    fresh_probe(service)
+    record(service, "L0.A3", probe="latest")
+    before_adoption = fresh_probe(service)  # a probe of the committed example station
+    proposal = bringup_station.propose_station(service)
+    assert proposal.ok and proposal.path is not None, proposal.message
+    record(service, "L0.A4", drafts=(proposal.path,))
+    old = service.config.get().sha256("station")
+    steps_world.write_config("station.yaml", yaml.safe_load((steps_world.root / proposal.path).read_text("utf-8")))
+    new = service.config.get().sha256("station")
+    assert new != old
+    record(service, "L0.P2")  # the human's adoption (a confirm on the simulator)
+    probe_refused(steps_world, service, "L0.A5", f"{before_adoption} probed station file {old[:12]}, the station file "
+                                                 f"is now {new[:12]} (changed or adopted since)")
+    fresh_probe(service)
+    a5 = record(service, "L0.A5", probe="latest")
+    assert a5.entry is not None and a5.entry.station == new and "no FAIL" in a5.entry.reason
+
+
+def test_a_probe_record_without_its_time_or_station_digest_is_refused(steps_world: World) -> None:
+    service = steps_world.service()
+    probe_spec = spec(id="L0.A2", verify="probe")
+    path = steps_world.root / fresh_probe(service)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for key, message in [("station_sha256", "records no station file digest"), ("taken_at", "records no probe time")]:
+        path.write_text(json.dumps({**data, key: None}), encoding="utf-8")  # a record of an earlier version
+        with pytest.raises(Refused, match=message):
+            VERIFIERS["probe"](ctx_for(service, probe_spec, StepArgs(probe="latest")))
+    path.write_text(json.dumps(data), encoding="utf-8")
+    late = Ctx(service, service.config.get(), STEPS, probe_spec, "probe", StepArgs(probe="latest"),
+               since=service.executor.now() + timedelta(seconds=1))
+    with pytest.raises(Refused, match="before this ledger session began"):
+        VERIFIERS["probe"](late)
+    verdict, reason = VERIFIERS["probe"](ctx_for(service, probe_spec, StepArgs(probe="latest")))
+    assert verdict == "pass" and "no FAIL" in reason
+
+
 def test_runs_of_l1(steps_world: World) -> None:
     service = steps_world.service()
     walk_deployment_and_start(service)
@@ -257,8 +340,9 @@ def test_a_latched_fault_fails_the_station_step(steps_world: World) -> None:
 
 
 def ctx_for(service: B1500Service, spec: StepSpec, args: StepArgs) -> Ctx:
+    """A verification outside ``done``: the ledger session began an hour ago on the service's clock."""
     bundle = service.config.get()
-    return Ctx(service, bundle, STEPS, spec, spec.verify, args)
+    return Ctx(service, bundle, STEPS, spec, spec.verify, args, since=service.executor.now() - timedelta(hours=1))
 
 
 def spec(**fields: Any) -> StepSpec:

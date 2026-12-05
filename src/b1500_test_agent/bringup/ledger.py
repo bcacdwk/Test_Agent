@@ -433,6 +433,10 @@ class State:
     def required(self, spec: StepSpec) -> bool:
         return effective_kind(spec, self.backend) is not None
 
+    def session_began(self) -> datetime:
+        """When the current session began: its first entry, or ``now`` when the next entry opens it."""
+        return self.entries[self.session_start].ts if self.session_start < len(self.entries) else self.now
+
     def passed(self, spec: StepSpec) -> bool:
         """The latest entry of ``spec`` passed, or reviewed records stand for it."""
         entry = self.latest.get(spec.id)

@@ -102,6 +102,7 @@ def test_an_inventory_fail_is_expected_before_the_adoption_and_fails_the_check_a
     assert not admin.probe().ok
     a3 = walker.done("L0.A3", walker.args(STEPS.get("L0.A3"), probe="latest"))  # type: ignore[arg-type]
     assert a3.entry is not None and a3.entry.verdict == "pass"
+    assert not admin.probe().ok  # a probe of its own: L0.A3's record is the evidence of L0.A3 only
     early = bringup_steps.done(service, "L0.A5", StepArgs(probe="latest"))  # the inventory check before the adoption
     assert early.entry is not None and early.entry.verdict == "fail" and "FAIL lines inventory" in early.entry.reason
     proposal = bringup_station.propose_station(service)

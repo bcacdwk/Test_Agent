@@ -439,7 +439,7 @@ def probe(svc: B1500Service, bundle: ConfigBundle, *, wgfmu_session: bool = Fals
     backend = bundle.backend
     transport = session.transport
     resource = transport.resource
-    taken_at = datetime.now(UTC)
+    taken_at = svc.executor.now().astimezone(UTC)  # the clock the step ledger stamps its entries with
     probe_run = _Probe(bundle, resource)
     visa_resources: list[str] | None = None
     fault = session.fault_latch.get()
@@ -513,8 +513,9 @@ def _finish(svc: B1500Service, bundle: ConfigBundle, session: Session, probe_run
     report = ProbeReport(
         ok=not failed, status=status, error_code=code, **svc._envelope(bundle.backend), message=message,
         next_steps=probe_run.next_steps or ([] if failed else [NEXT_AFTER_PASS]),
-        resource=probe_run.resource, taken_at=taken_at, checks=checks, identity=probe_run.identity,
-        inventory=probe_run.inventory, visa_resources=visa_resources, switch_states=probe_run.switch_states,
+        resource=probe_run.resource, taken_at=taken_at, station_sha256=_station_sha256(bundle), checks=checks,
+        identity=probe_run.identity, inventory=probe_run.inventory, visa_resources=visa_resources,
+        switch_states=probe_run.switch_states,
         cmu_corrections=probe_run.cmu, wgfmu_library=probe_run.wgfmu_library, wgfmu_channels=probe_run.wgfmu_channels,
         transcript=transcript,
     )
@@ -525,6 +526,15 @@ def _finish(svc: B1500Service, bundle: ConfigBundle, session: Session, probe_run
     data.update({f"check.{c.name}": c.status for c in checks})
     session.audit.emit(AuditEvent.now("probe", bundle.backend, intent="probe", data=data))
     return report
+
+
+def _station_sha256(bundle: ConfigBundle) -> str | None:
+    """Digest of the station file this probe ran with (``None`` without one): ``bringup done`` refuses the record
+    once the station file has changed."""
+    try:
+        return bundle.sha256("station")
+    except KeyError:
+        return None
 
 
 def _write_record(bundle: ConfigBundle, report: ProbeReport, taken_at: datetime) -> str | None:

@@ -894,7 +894,8 @@ Codex: `.codex/rules/b1500.rules` answers `run --confirm` with `prompt` after `b
 rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
 record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
 CLI-written ledger under `data/state/bringup/`, which agents can never edit, reads probe records only from
-`work/bringup/`, where `doctor --probe` writes them (the entry pins each record's sha256), and records `human` only from an interactive terminal without a harness marker) and the
+`work/bringup/`, where `doctor --probe` writes them (the entry pins each record's sha256; a probe step takes only a record of its own,
+taken in the current ledger session with the station file and, on visa, the VISA resource configured now), and records `human` only from an interactive terminal without a harness marker) and the
 read-only `doctor` and `doctor
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
 for `run_confirmed_plan` and `b1500 run --confirm` (with and without `uv run`), denies edits of `config/local/**`,

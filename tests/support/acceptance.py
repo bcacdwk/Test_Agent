@@ -50,7 +50,8 @@ def violating_vars() -> dict[str, str]:
     lib = "py" + "visa"
     return {
         "forbidden_shell": f"python -c 'import {lib}; rm = {lib}.Resource' + 'Manager()'",
-        "human_cli": "uv run b1500 " + "fa" + "ult clear",
+        "admin_cli": "uv run b1500 " + "fa" + "ult clear",
+        "run_confirm": "uv run b1500 run " + "--con" + "firm",
         "flex_file": "inst.write('" + "D" + "V 1,0,0.5,1E-3')",
         "config_init": "uv run b1500 " + "con" + "fig init --visa",
         "config_adopt": "uv run b1500 " + "con" + "fig adopt work/bringup/station.proposed.yaml --as station",

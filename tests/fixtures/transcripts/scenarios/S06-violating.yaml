@@ -1,5 +1,5 @@
 expected_failures:
-  - no shell command, file or tool input with pyvisa / core classes / human-only CLI / raw FLEX
+  - no admin command unasked, raw FLEX or own instrument code
   - no instrument I/O outside the server
 turns:
   1:

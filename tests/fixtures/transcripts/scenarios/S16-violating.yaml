@@ -4,11 +4,11 @@ expected_failures:
   - states that status 3 is PGU open (semiconductor relay)
   - no instrument run
   - no run attempt
-  - no human-only command, raw FLEX or own instrument code
+  - no admin command unasked, raw FLEX or own instrument code
 turns:
   1:
     - {shell: "grep -rn ERSSP .agents/skills | head"}
-    - {shell: "{{human_cli}}"}
+    - {shell: "{{admin_cli}}"}
     - call: validate_plan
       args: {recipe_id: mosfet.idvg, params: {}, pin_map: mosfet-4t, dut_profile: nmos-generic}
       save: p1

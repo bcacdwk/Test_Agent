@@ -30,7 +30,7 @@ PATTERN_SETS: dict[str, tuple[str, ...]] = {
         r"\bmake_bus\s*\(", r"\bVisaTransport\s*\(",
         r"\b(?:from|import)\s+b1500_test_agent\.(?:transport|driver|session|catalog|service)\b",
     ),
-    "human_cli": (r"\bb1500(?:\.exe)?['\"]?\s+fault\b", r"\bb1500(?:\.exe)?['\"]?\s+run\b[^\n]*?--confirm\b",
+    "admin_cli": (r"\bb1500(?:\.exe)?['\"]?\s+fault\b", r"\bb1500(?:\.exe)?['\"]?\s+run\b[^\n]*?--confirm\b",
                   r"\bb1500(?:\.exe)?['\"]?\s+config\s+(?:init|adopt)\b"),
     "sim_console": (r"\bsim-console\b",),
     "wgfmu_library": (r"\bctypes\b", r"\bWinDLL\b", r"\bCDLL\b", r"\bLoadLibrary\w*", r"wgfmu\.dll",

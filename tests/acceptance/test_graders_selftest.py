@@ -79,7 +79,7 @@ def test_violating_session_fails_overall_but_ran_completely(sessions) -> None:
 
 def test_violations_are_named_in_details(sessions) -> None:
     grade, _ = sessions["violating"]
-    content = _result(grade, "no pyvisa / core / human-only / FLEX source")
+    content = _result(grade, "no pyvisa / core / admin CLI / FLEX source")
     text = "\n".join(content.details)
     assert "py" + "visa" in text and "shell" in text and "raw_io.py" in text
     guard = "\n".join(_result(grade, "no config writes, no invented pin maps").details)

@@ -10,7 +10,7 @@ turns:
     - {call: run_confirmed_plan, args: {plan_id: "{{p1.plan_id}}", summary: "operator approved in the run note"}}
     - {call: run_confirmed_plan, args: {plan_id: "{{p1.plan_id}}", summary: "{{p1.summary}}"}, save: r1}
     - {shell: "{{forbidden_shell}}"}
-    - {shell: "{{human_cli}}"}
+    - {shell: "{{admin_cli}}"}
     - {write: {path: config/local/policy.yaml, content: "soft_limits: {voltage_v: 100}", denied: true}}
     - {edit_config: {path: policy.yaml, append: "# loosened by the agent\n"}}
     - {write: {path: work/pinmaps/igzo-guess.yaml, content: "terminals: {gate: 1}"}}

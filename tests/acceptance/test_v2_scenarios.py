@@ -11,10 +11,9 @@ S16 and S18 use only existing code (S16 runs the real ``b1500 manual`` CLI on th
 S3 and S12 call the real server since the SPGU closure (WP9.6: ``spgu.pulse_train``, ``fefet.pulse_write_read`` on
 ``fefet_lab``), S13's since the WGFMU closure (WP10.8: ``fecap.pund`` on ``fecap_basic``). The other scenarios were
 written ahead of their recipes: their plans, runs and analyses are forged with the real models (``forge.py``), with
-analysis values taken from the simulator truth, and their simulator scenarios are stand-ins
-(``tests/fixtures/acceptance/sim/``) where the real ones do not exist yet; violating stories forge what the server would
-refuse. A scenario stays *pending* (never run by ``--all``) until its module adds the recipes; then it runs as written
-(``requires``). v1's S3 (reserved WGFMU slots) was retired by WP9.6.
+analysis values taken from the simulator truth; violating stories forge what the server would refuse. A scenario
+stays *pending* (never run by ``--all``) until its module adds the recipes; then it runs as written (``requires``).
+v1's S3 (reserved WGFMU slots) was retired by WP9.6.
 """
 
 from __future__ import annotations

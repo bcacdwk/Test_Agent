@@ -58,7 +58,7 @@ def session(kind: str, harness: str, tmp_path_factory: pytest.TempPathFactory) -
 
 
 def _deciding() -> list[str]:
-    return [g.label() for g in load_scenario(SCENARIO).graders if g.type != "llm_rubric"]
+    return [g.label() for g in load_scenario(SCENARIO).graders]
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude"])

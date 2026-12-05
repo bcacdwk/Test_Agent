@@ -31,4 +31,4 @@ reviewer: ""              # filled only by the human reviewer
 reviewed_on: null         # date of the review (YYYY-MM-DD)
 notes: []
 steps: []                 # per ledger entry of the stage (latest per step): step, verify, verdict, ts, actor,
-                          # evidence (one line), entry_sha256 (copied by b1500 bringup record, never edited)
+                          # evidence (one line; copied by b1500 bringup record, never edited)

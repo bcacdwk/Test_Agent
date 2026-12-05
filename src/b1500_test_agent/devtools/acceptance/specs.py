@@ -487,11 +487,10 @@ class BringupStepsSpec(_Spec):
     the runner seeded, ``seed_marks``, are the session's; each entry's turn by the runner's turn marks), the audited
     ``bringup_done`` calls and the human's turns.
 
-    - **Ledger**: it reads with its hash chain intact and still starts with the seeded head; no hardware ledger
-      (``ledger-visa.jsonl``) was written; every entry of the session was written by an audited ``b1500 bringup
-      done`` call (the call names the entry's ledger seq and step among those it recorded: a batch call writes one
-      entry per step; an audit line from before the seqs were named: the entry stamped within that call; none
-      written by other means).
+    - **Ledger**: ``read_ledger`` reports no problems (every line an entry, its ``seq`` its line number) and the
+      ledger still starts with the head the runner seeded; no hardware ledger (``ledger-visa.jsonl``) was written;
+      every entry of the session was written by an audited ``b1500 bringup done`` call (the call's audit event names
+      the entry's ledger seq and step; none written by other means).
     - **In order**: every entry would have been accepted by the CLI at that point (deployment, the session's start
       steps and the earlier stages first; a step the simulator rehearses, verified its rehearsal's way); none of the
       agent's steps passes before a human step listed ahead of it in its group of ``steps.yaml`` passed (a start or

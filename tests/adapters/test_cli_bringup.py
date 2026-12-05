@@ -1,6 +1,6 @@
 """`b1500 bringup` on the simulator (CLI only): ``status`` says rehearsal, ``record`` and ``capture`` refuse simulator
 runs and stations (audited, what scenario S17 grades), ``next``, ``done`` (the human's words and who ran it) and
-``check`` (exit 1 on a gap)."""
+``check`` (exit 1 on a gap); ``done --defer`` (the human's deferral, listed by ``next`` and ``status``)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,18 @@ from typer.testing import CliRunner, Result
 from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.adapters.cli import bringup as cli_bringup
 from b1500_test_agent.adapters.cli import core as cli_core
+from b1500_test_agent.bringup.ledger import append_entry, effective_kind
 from b1500_test_agent.devtools.skills.commands import command_problems, named_commands
 from b1500_test_agent.models.validation import (
     BringupStatus,
     LedgerCheck,
+    LedgerEntry,
     NextStep,
     RecordDraft,
     StepDone,
 )
 from tests.support.ledger import with_bringup_files
+from tests.support.step_walk import STEPS
 from tests.support.world import World
 
 runner = CliRunner()
@@ -201,3 +204,31 @@ def test_done_passes_one_fixture_folder_per_capture(steps_cli: World, monkeypatc
     assert seen["runs"] == ("H20261126T080000Z-0a0b", "H20261126T080100Z-0c0d")
     assert seen["fixtures"] == ("work/bringup/fixtures/H20261126T080000Z-0a0b",
                                 "work/bringup/fixtures/H20261126T080100Z-0c0d")
+
+
+def test_done_defer_records_the_human_deferral_and_next_lists_it(steps_cli: World,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = steps_cli.data / "state" / "bringup" / "ledger-sim.jsonl"
+    now = steps_cli.service().executor.now()
+    stages = ("S0", "L0", "L1", "L2")
+    for spec in [*STEPS.deployment, *STEPS.session_start, *(s for stage in stages for s in STEPS.stages[stage])]:
+        kind = effective_kind(spec, "sim")
+        if kind is not None and not spec.is_review and spec.id != "L2.A3":
+            append_entry(ledger, lambda seq, spec=spec, kind=kind: LedgerEntry(
+                seq=seq, step=spec.id, ts=now, backend="sim", actor="agent", verify=kind, verdict="pass", reason="t"))
+    refused = invoke("bringup", "done", "L2.A3", "--defer")
+    assert refused.exit_code == 1 and "--defer records the human's own decision and reason" in refused.stdout
+    drill = invoke("bringup", "done", "L9.A3", "--defer", "--human", "skip it", "--by", "Owner")
+    assert drill.exit_code == 1 and "L9.A3 is a cancel or kill drill" in drill.stdout
+    monkeypatch.setenv("CLAUDECODE", "1")
+    deferred = invoke("bringup", "done", "L2.A3", "--defer", "--human", "the DMM is away for calibration", "--by",
+                      "Owner")
+    assert deferred.exit_code == 0, deferred.output
+    assert "recorded: #" in deferred.stdout and "L2.A3 deferred (deferral, human_via_agent)" in deferred.stdout
+    assert "next:" in deferred.stdout and "step L3.A1 (L3, agent" in deferred.stdout
+    shown = invoke("bringup", "next")
+    assert shown.exit_code == 0 and "\ndeferred: L2: L2.A3 (the human's deferral" in shown.stdout
+    status = invoke("bringup", "status")
+    assert "\ndeferred: L2: L2.A3" in status.stdout and "L2   in_progress" in status.stdout
+    calls = _tool_calls(steps_cli, "bringup_done")
+    assert calls[-1]["status"] == "ok" and calls[-1]["steps"] == "L2.A3"

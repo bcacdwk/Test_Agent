@@ -176,13 +176,16 @@ RehearsalMode = Literal["run_sim", "refusal", "human_done", "skip"]
 """How the simulator ledger takes a step: verified like on hardware, ``refusal`` (records and fixtures are refused
 on the simulator by design), the human's ``done`` (kind ``confirm``) or ``skip`` (lab only)."""
 ConfigItemKind = Literal["settings", "station", "policy", "pinmap", "dut"]
-StepVerdict = Literal["pass", "fail"]
+StepVerdict = Literal["pass", "fail", "deferred"]
+"""``deferred``: the human deferred a stage step of L2..L9 in their own words (``done --defer``): nothing verified;
+the order walks past it, but it never counts as passed, so its stage stays unsigned."""
 LedgerActor = Literal["agent", "human_via_agent", "human"]
 """``human`` only in the human's own terminal; ``human_via_agent`` when an agent recorded the human's words."""
 EffectiveKind = Literal["run", "probe", "config", "proposal", "record", "capture", "observation", "hw_suite",
-                        "confirm", "review", "station", "doctor", "ledger", "refusal", "waiver"]
-"""A ``VerifyKind``, ``refusal`` (a record or capture rehearsed on the simulator) or ``waiver`` (an owed end step the
-human waived in their own words: nothing verified)."""
+                        "confirm", "review", "station", "doctor", "ledger", "refusal", "waiver", "deferral"]
+"""A ``VerifyKind``, ``refusal`` (a record or capture rehearsed on the simulator), ``waiver`` (an owed end step the
+human waived in their own words: nothing verified) or ``deferral`` (a stage step the human deferred in their own
+words: nothing verified, verdict ``deferred``)."""
 DEFAULT_STEP_OUTCOMES: Final[tuple[RunOutcome, ...]] = ("completed", "completed_with_flags")
 RunbookId = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
 GROUPS: Final[dict[str, str]] = {"deployment": "D", "session_start": "R", "session_end": "E"}
@@ -424,6 +427,8 @@ class RecordRun(StrictModel):
     cleanup: str
     quality_verdict: str | None = None
     status_counts: dict[str, int] = Field(default_factory=dict)
+    software_version: str | None = None
+    """The kernel version the run was made with (its manifest's ``software_version``)."""
 
 
 class RecordMeasurement(StrictModel):

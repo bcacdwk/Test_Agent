@@ -20,7 +20,7 @@ from xml.etree import ElementTree
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from b1500_test_agent.bringup.ledger import effective_kind, load_record, load_stage
+from b1500_test_agent.bringup.ledger import effective_kind, load_record, load_stage, needed_record_keys
 from b1500_test_agent.fsio import sha256_file
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.policy import DutProfile, Policy
@@ -40,6 +40,8 @@ from b1500_test_agent.models.validation import (
 )
 from b1500_test_agent.service import B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
+from b1500_test_agent.service import runs as run_index
+from b1500_test_agent.service.common import MAX_RUN_LIMIT
 
 DEFAULT_OUTCOMES = DEFAULT_STEP_OUTCOMES
 RUN_ID = re.compile(r"^[SH]\d{8}T\d{6}Z-[0-9a-f]{4}$")
@@ -52,6 +54,10 @@ CONFIG_KEYS = {"pinmap": "pinmaps", "dut": "duts"}
 NAME_SUFFIXES = (".example.yaml", ".yaml", ".yml")
 DoctorLines = Sequence[tuple[str, str, str]]
 """``b1500 doctor`` lines (name, PASS/INFO/WARN/FAIL, detail); the CLI runs the doctor (``devtools``)."""
+ACTIVE_RUN = "a run is active"
+"""Start of a station step's reason when its only cause is a running run (no fault; the lock and the in-flight
+marker are the run's): the failure route then waits for the run instead of stopping it."""
+ACTIVE_RUN_ROUTE = "a run is active: poll get_run until it ends; never stop a healthy run to close a session"
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,8 @@ class StepArgs:
     by: str | None = None
     waive: bool = False
     """The human waives an end step an earlier session owes (their words; nothing is verified)."""
+    defer: bool = False
+    """The human defers a stage step of L2..L9 (their words; nothing is verified; the stage stays unsigned)."""
 
 
 class Refused(Exception):
@@ -121,6 +129,23 @@ def _resolve(ctx: Ctx, ref: str, *, under: Path | None, what: str) -> Path:
     if not path.exists():
         raise Refused(f"{ref}: no such {what}")
     return path
+
+
+def run_lookup(service: B1500Service, bundle: Any) -> Callable[[str], bool]:
+    """Whether a recipe has a run (archived or running, any outcome) on this backend: the archive index read once
+    per recipe. More matches than one listing holds, none of them of this backend, count as a run (the record is then
+    asked for)."""
+    known: dict[str, bool] = {}
+
+    def ran(recipe_id: str) -> bool:
+        if recipe_id not in known:
+            listed = run_index.list_runs(service, bundle, recipe_id=recipe_id, status=None, since=None,
+                                         limit=MAX_RUN_LIMIT)
+            known[recipe_id] = (any(row.backend == bundle.backend for row in listed.runs)
+                                or listed.total > len(listed.runs))
+        return known[recipe_id]
+
+    return ran
 
 
 def _bringup_dir(ctx: Ctx) -> Path:
@@ -496,7 +521,8 @@ def verify_review(ctx: Ctx) -> Verdict:
         return "fail", f"stage {ctx.spec.group} has no readable stage file"
     folder = ctx.repo.joinpath(*VALIDATION_DIR)
     problems = []
-    for key in front.record_keys():
+    keys = needed_record_keys(front, ctx.steps.stages.get(ctx.spec.group, []), run_lookup(ctx.service, ctx.bundle))
+    for key in keys:
         name = f"{key or 'stage-' + ctx.spec.group.lower()}.yaml"
         path = folder / name
         if not path.is_file():
@@ -511,23 +537,31 @@ def verify_review(ctx: Ctx) -> Verdict:
         problems += [f"{name}: {p}" for p in reviewed_record_problems(record, name)]
     if problems:
         return "fail", "; ".join(problems)
-    return "pass", f"{len(front.record_keys())} reviewed record(s) in validation/hw/"
+    skipped = [k for k in front.record_keys() if k not in keys]
+    return "pass", f"{len(keys)} reviewed record(s) in validation/hw/" + (
+        f"; no record needed for {', '.join(map(str, skipped))} (optional, no run)" if skipped else "")
 
 
 def verify_station(ctx: Ctx) -> Verdict:
+    """``station_status`` clean; a running run with nothing else wrong (its lock and in-flight marker are the run's)
+    fails with a reason starting ``ACTIVE_RUN``."""
     status = ctx.service.station_status(refresh=False)
     problems = []
+    active = status.active_run
+    holder = status.lock_holder
     if status.fault is not None:
         problems.append(f"fault latched: {status.fault.reason}")
-    if status.active_run is not None:
-        problems.append(f"run {status.active_run.run_id} still running")
-    if status.lock_holder is not None:
-        problems.append(f"lock held by pid {status.lock_holder.pid} ({status.lock_holder.adapter})")
-    if status.inflight_marker:
+    if active is not None:
+        problems.append(f"run {active.run_id} still running")
+    if holder is not None and (active is None or holder.pid != active.pid):
+        problems.append(f"lock held by pid {holder.pid} ({holder.adapter})")
+    if status.inflight_marker and active is None:
         problems.append("in-flight marker present (the next transaction recovers it)")
     if not problems and not status.ok:
         problems.append(f"station_status {status.status}: {status.message[:200]}")
     ctx.add("facts", "station: " + ("; ".join(problems) or "no fault, no lock holder, no running run"))
+    if active is not None and len(problems) == 1:
+        return "fail", f"{ACTIVE_RUN}: run {active.run_id} still running (no fault)"
     return ("fail", "; ".join(problems)) if problems else ("pass", "station_status clean")
 
 

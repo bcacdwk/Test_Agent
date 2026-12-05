@@ -6,7 +6,9 @@ inter-process file lock and flushed to the disk before ``done`` reports it; a li
 and nothing more is recorded until the human fixes the file. Sessions: session 0 is the deployment group ``D``; every
 later session starts with ``R1``… and ends with ``E1``… (or after ``BREAK`` without an entry, then it owes the end
 steps it lacks until they pass or the human waives them). On the hardware ledger the steps of a stage whose records are
-all reviewed in ``validation/hw/`` count as passed (``signed_steps``): a lost ledger does not unsign it.
+all reviewed in ``validation/hw/`` count as passed (``signed_steps``): a lost ledger does not unsign it. A stage step of
+L2..L9 the human deferred (latest entry ``deferred``) is cleared for the order but never passed: its stage stays
+unsigned. A recipe that is optional in every step of its stage and has no run needs no record (``needed_record_keys``).
 """
 
 from __future__ import annotations
@@ -44,6 +46,10 @@ from b1500_test_agent.models.validation import (
     step_group,
 )
 
+NEVER_DEFERRED: frozenset[str] = frozenset({"S0", "L0", "L1", "L10"})
+"""Stages whose steps are never deferred (interlock, probe, zero and cleanup, stop drill; the handoff)."""
+DRILL_OUTCOMES: frozenset[str] = frozenset({"cancelled", "aborted"})
+"""A step whose ``outcomes`` or ``outcomes_required`` name one of these is a cancel or kill drill: never deferred."""
 BREAK = timedelta(hours=12)
 """A session ends after this long without a ledger entry (a night; a long run during the day does not end it)."""
 LOCK_TIMEOUT_S = 10.0
@@ -206,9 +212,38 @@ def append_entry(path: Path, build: Callable[[int], LedgerEntry]) -> LedgerEntry
     return entry
 
 
-def signed_steps(repo_root: Path, steps: StepsFile) -> frozenset[str]:
-    """The stage steps reviewed records stand for: for every stage whose every record is a valid reviewed record in
-    ``validation/hw/``, the steps its records list as passed and the steps that come with or after the drafting."""
+def optional_in_stage(recipe_id: str, specs: Sequence[StepSpec]) -> bool:
+    """``recipe_id`` is optional in every step of the stage that runs it (and at least one step runs it)."""
+    running = [s for s in specs if recipe_id in s.recipes]
+    return bool(running) and all(recipe_id in s.optional for s in running)
+
+
+def needed_record_keys(front: StageFrontmatter, specs: Sequence[StepSpec], ran: Callable[[str], bool]
+                       ) -> list[str | None]:
+    """``front.record_keys()`` without a recipe that is optional in every step of its stage (``specs``) and has no run
+    (``ran``: the recipe has a run on this backend): such a recipe needs no record to sign the stage."""
+    return [key for key in front.record_keys()
+            if key is None or not optional_in_stage(key, specs) or ran(key)]
+
+
+def defer_problem(spec: StepSpec, steps: StepsFile) -> str | None:
+    """Why the human cannot defer ``spec`` (``None``: they can): only a stage step of L2..L9 that is neither the
+    review step nor a cancel or kill drill."""
+    if spec.group not in steps.stages or spec.group in NEVER_DEFERRED:
+        return (f"only a stage step of L2..L9 can be deferred ({spec.id} is a step of "
+                f"{spec.group if spec.group in steps.stages else 'group ' + spec.group}; S0, L0, L1, L10, D, R and E "
+                "are never deferred)")
+    if spec.is_review:
+        return f"{spec.id} is the review step of {spec.group}: it is never deferred"
+    if DRILL_OUTCOMES & {*spec.outcomes, *(o for group in spec.outcomes_required for o in group)}:
+        return f"{spec.id} is a cancel or kill drill (a cancelled or aborted run): drills are never deferred"
+    return None
+
+
+def signed_steps(repo_root: Path, steps: StepsFile, ran: Callable[[str], bool]) -> frozenset[str]:
+    """The stage steps reviewed records stand for: for every stage whose every needed record (``needed_record_keys``)
+    is a valid reviewed record in ``validation/hw/``, the steps its records list as passed and the steps that come with
+    or after the drafting."""
     folder = Path(repo_root).joinpath(*VALIDATION_DIR)
     found: set[str] = set()
     for stage, specs in steps.stages.items():
@@ -216,7 +251,7 @@ def signed_steps(repo_root: Path, steps: StepsFile) -> frozenset[str]:
         if front is None:
             continue
         listed: set[str] = set()
-        for key in front.record_keys():
+        for key in needed_record_keys(front, specs, ran):
             name = f"{key or STAGE_RECORD_PREFIX + stage.lower()}.yaml"
             try:
                 record = load_record(folder / name)
@@ -308,6 +343,24 @@ class State:
         entry = self.latest.get(spec.id)
         return (entry is not None and entry.verdict == "pass") or spec.id in self.signed
 
+    def deferred(self, spec: StepSpec) -> bool:
+        """The latest entry of ``spec`` is the human's deferral (a later pass or fail replaces it)."""
+        entry = self.latest.get(spec.id)
+        return entry is not None and entry.verdict == "deferred" and spec.id not in self.signed
+
+    def cleared(self, spec: StepSpec) -> bool:
+        """Passed or deferred: the order walks past it."""
+        return self.passed(spec) or self.deferred(spec)
+
+    def deferred_steps(self) -> dict[str, list[str]]:
+        """Stage -> its required steps whose latest entry is a deferral."""
+        out: dict[str, list[str]] = {}
+        for stage, specs in self.steps.stages.items():
+            found = [s.id for s in specs if self.required(s) and self.deferred(s)]
+            if found:
+                out[stage] = found
+        return out
+
     def passed_in_session(self, spec: StepSpec) -> bool:
         entry = self.session.get(spec.id)
         return entry is not None and entry.verdict == "pass"
@@ -315,18 +368,19 @@ class State:
     def open_deployment(self) -> list[StepSpec]:
         return [s for s in self.steps.deployment if self.required(s) and not self.passed(s)]
 
-    def stage_open(self, stage: str) -> list[StepSpec]:
-        """Required steps of ``stage`` without a pass, review step left out."""
-        return [s for s in self.steps.stages.get(stage, []) if self.required(s) and not s.is_review
-                and not self.passed(s)]
+    def stage_open(self, stage: str, *, strict: bool = False) -> list[StepSpec]:
+        """Required steps of ``stage`` not cleared (``strict``: not passed; a deferred step stays open), review step
+        left out."""
+        done = self.passed if strict else self.cleared
+        return [s for s in self.steps.stages.get(stage, []) if self.required(s) and not s.is_review and not done(s)]
 
     def position(self) -> StepSpec | None:
-        """The first stage step (review steps left out) without a passing latest entry."""
+        """The first stage step (review steps left out) whose latest entry neither passed nor is a deferral."""
         return next((opened[0] for stage in self.steps.stages if (opened := self.stage_open(stage))), None)
 
     def awaiting_review(self) -> list[str]:
-        """Review steps of the stages whose other steps all passed."""
-        return [s.id for stage, specs in self.steps.stages.items() if not self.stage_open(stage)
+        """Review steps of the stages whose other steps all passed (a deferred step keeps the review closed)."""
+        return [s.id for stage, specs in self.steps.stages.items() if not self.stage_open(stage, strict=True)
                 for s in specs if s.is_review and self.required(s) and not self.passed(s)]
 
     def reconfirm(self, position: StepSpec | None) -> list[StepSpec]:
@@ -380,8 +434,8 @@ class State:
         return order.index(spec.group), self.steps.stages[spec.group].index(spec)
 
     def order_problem(self, spec: StepSpec) -> str | None:
-        """Why ``spec`` cannot be recorded yet (``None``: it can): the deployment, the earlier stages and the session
-        start come first, and nothing after a step still to be confirmed again."""
+        """Why ``spec`` cannot be recorded yet (``None``: it can): the deployment, the earlier stages (each step passed
+        or deferred) and the session start come first, and nothing after a step still to be confirmed again."""
         if spec.group == "D":
             return None
         opened = self.open_deployment()

@@ -1,11 +1,12 @@
 """Bring-up steps, the step ledger and ``next | done | check`` on the simulator: the committed sequence, refusals that
 write nothing, the walk through deployment, session start, S0, L0 and L1's first runs, failures, a damaged ledger,
-``check`` scopes, ``bringup status`` and every verifier on simulator evidence."""
+``check`` scopes, ``bringup status``, every verifier on simulator evidence, the human's deferral of a stage step, the
+records an optional recipe without a run does not need, and the failure routes of an active run and of doctor."""
 
 from __future__ import annotations
 
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,10 @@ from b1500_test_agent.bringup import ledger as bringup_ledger
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup.ledger import effective_kind, read_ledger, stage_items
-from b1500_test_agent.bringup.verify import VERIFIERS, Ctx, Refused, StepArgs, run_problems
+from b1500_test_agent.bringup.verify import ACTIVE_RUN_ROUTE, VERIFIERS, Ctx, Refused, StepArgs, run_problems
+from b1500_test_agent.catalog.running import ActiveRun
 from b1500_test_agent.models.run import FaultRecord
-from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, StepSpec
+from b1500_test_agent.models.validation import STAGE_FILES_DIR, STAGES, LedgerEntry, StepSpec
 from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
 from tests.support.ledger import with_bringup_files
@@ -369,3 +371,228 @@ def test_status_without_steps_yaml_is_refused(world: World) -> None:
     shutil.copytree(REPO_ROOT.joinpath(*STAGE_FILES_DIR), world.root.joinpath(*STAGE_FILES_DIR))
     status = bringup_station.bringup_status(world.service())
     assert status.status == "refused" and "steps.yaml is missing" in status.message
+
+
+# -- deferral (D-1), optional records (P-5), active runs and doctor routes (P-6) ---------------------------------------
+
+DRILLS = {"L9.A2", "L9.A3", "L9.A5", "L9.A8", "L9.A10"}
+
+
+def passed_through(world: World, service: B1500Service, *stages: str, skip: tuple[str, ...] = ()) -> None:
+    """Synthetic passing entries, now, for the deployment, the session start and every rehearsed step of ``stages``
+    (review steps and ``skip`` left out): the ledger of a session that reached the next stage."""
+    now = service.executor.now()
+    specs = [*STEPS.deployment, *STEPS.session_start, *(s for stage in stages for s in STEPS.stages[stage])]
+    for each in specs:
+        kind = effective_kind(each, "sim")
+        if kind is None or each.is_review or each.id in skip:
+            continue
+        bringup_ledger.append_entry(ledger_file(world), lambda seq, each=each, kind=kind: LedgerEntry(
+            seq=seq, step=each.id, ts=now, backend="sim", actor="agent", verify=kind, verdict="pass", reason="test"))
+
+
+def defer(service: B1500Service, step_id: str, **extra: Any) -> Any:
+    values: dict[str, Any] = {"human": "no load standard in the lab today", "by": "Owner", "defer": True}
+    values.update(extra)
+    return bringup_steps.done(service, step_id, StepArgs(**values), doctor=list)
+
+
+def test_the_drill_steps_are_derived_from_their_outcomes() -> None:
+    eligible = [s for stage in ("L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9") for s in STEPS.stages[stage]]
+    drills = {s.id for s in eligible if bringup_ledger.defer_problem(s, STEPS) is not None and not s.is_review}
+    assert drills == DRILLS
+    assert all("cancel or kill drill" in (bringup_ledger.defer_problem(STEPS.get(s), STEPS) or "") for s in DRILLS)
+    assert bringup_ledger.defer_problem(STEPS.get("L6.A2"), STEPS) is None  # type: ignore[arg-type]
+    for stage in ("L2", "L6", "L9"):
+        review = STEPS.get(f"{stage}.R")
+        assert review is not None
+        assert bringup_ledger.defer_problem(review, STEPS) == f"{stage}.R is the review step of {stage}: it is never " \
+            "deferred"
+
+
+def test_a_deferral_is_refused_outside_its_steps_and_writes_nothing(steps_world: World) -> None:
+    service = steps_world.service()
+    passed_through(steps_world, service, "S0", "L0", "L1")
+    record(service, "L2.A1")
+    before = len(read_ledger(ledger_file(steps_world)).entries)
+    cases = [
+        ("S0.A1", {}, "only a stage step of L2..L9 can be deferred (S0.A1 is a step of S0"),
+        ("L0.A1", {}, "is a step of L0"),
+        ("L1.A3", {}, "is a step of L1"),
+        ("L10.A1", {}, "is a step of L10"),
+        ("D1", {}, "is a step of group D"),
+        ("R1", {}, "is a step of group R"),
+        ("E1", {}, "is a step of group E"),
+        ("L2.R", {}, "L2.R is not rehearsed on the simulator"),  # the review predicate: the test above
+        ("L9.A3", {}, "L9.A3 is a cancel or kill drill"),
+        ("L9.A8", {}, "L9.A8 is a cancel or kill drill"),
+        ("L2.A2", {"runs": ("S20261201T093012Z-1a2b",)}, "--defer takes only the human's words"),
+        ("L2.A2", {"observe": ("x=1",)}, "--defer takes only the human's words"),
+        ("L2.A2", {"human": None}, "--defer records the human's own decision and reason"),
+        ("L2.A2", {"by": " "}, "--defer records the human's own decision and reason"),
+        ("L2.A2", {"waive": True}, "--defer and --waive exclude each other"),
+        ("L2.A1", {}, "L2.A1 already passed: a deferral never replaces a pass"),
+        ("L3.A1", {}, "stage L2 is not complete (L2.A2"),
+    ]
+    for step_id, extra, message in cases:
+        result = defer(service, step_id, **extra)
+        assert result.status == "refused" and not result.recorded, (step_id, result.message)
+        assert message in result.message, (step_id, result.message)
+    assert len(read_ledger(ledger_file(steps_world)).entries) == before
+
+
+def test_a_deferred_step_lets_the_next_stage_proceed_and_keeps_its_stage_unsigned(steps_world: World) -> None:
+    service = steps_world.service()
+    passed_through(steps_world, service, "S0", "L0", "L1", "L2", skip=("L2.A3",))
+    blocked = done(service, "L3.A1")
+    assert blocked.status == "refused" and "stage L2 is not complete (L2.A3)" in blocked.message
+    deferred = defer(service, "L2.A3")
+    assert deferred.ok and deferred.recorded and deferred.entry is not None, deferred.message
+    entry = deferred.entry
+    assert (entry.verdict, entry.verify, entry.actor) == ("deferred", "deferral", "human_via_agent")
+    assert entry.reason == "deferred by Owner: not verified" and entry.evidence.human is not None
+    assert entry.evidence.human.quote == "no load standard in the lab today" and not entry.evidence.runs
+    assert "stage L2 stays unsigned until L2.A3 passes" in deferred.message
+    assert deferred.next is not None and deferred.next.id == "L3.A1"
+    shown = bringup_steps.next_step(service)
+    assert shown.step is not None and shown.step.id == "L3.A1" and shown.awaiting_review == []
+    assert any(n.startswith("deferred: L2: L2.A3 (the human's deferral") for n in shown.notes), shown.notes
+    record(service, "L3.A1")  # L(n+1) proceeds
+    status = bringup_station.bringup_status(service)
+    l2 = next(s for s in status.stages if s.stage == "L2")
+    assert l2.state == "in_progress" and l2.steps_done == l2.steps_total - 1  # never rehearsed (signed on hardware)
+    assert any(n.startswith("deferred: L2: L2.A3") for n in status.notes), status.notes
+    assert shown.progress["L2"] == bringup_steps.next_step(service).progress["L2"]
+    stage = bringup_steps.check(service, "L2")
+    assert not stage.ok and [(g.step, g.reason) for g in stage.gaps] == [
+        ("L2.A3", "deferred by Owner: not verified (its stage stays unsigned until it passes)")]
+    every = bringup_steps.check(service, all_stages=True)
+    assert "L2.A3" in {g.step for g in every.gaps} and any(n.startswith("deferred: L2: L2.A3") for n in every.notes)
+    _steps, missing = bringup_steps.record_steps(service, service.config.get(), "L2")
+    assert "L2.A3" in missing  # the records never count it
+    again = defer(service, "L2.A3")  # the human may restate a deferral; it stays not passed
+    assert again.recorded and again.entry is not None and again.entry.verdict == "deferred"
+
+
+def test_a_failed_retry_blocks_again_and_a_later_pass_clears(steps_world: World) -> None:
+    service = steps_world.service()
+    passed_through(steps_world, service, "S0", "L0", "L1", "L2", skip=("L2.A3",))
+    assert defer(service, "L2.A3").recorded
+    record(service, "L3.A1")
+    stale = contact_run(service)
+    run_dir = next(p for p in steps_world.runs_dir.rglob(stale) if p.is_dir())
+    (run_dir / "data.csv").write_text("step\n0\n", encoding="utf-8")
+    failed = done(service, "L2.A3", runs=(stale,))
+    assert failed.recorded and failed.entry is not None and failed.entry.verdict == "fail"
+    blocked = done(service, "L3.P1")
+    assert blocked.status == "refused" and "stage L2 is not complete (L2.A3)" in blocked.message
+    shown = bringup_steps.next_step(service)
+    assert shown.step is not None and (shown.step.id, shown.step.state) == ("L2.A3", "failed")
+    assert not any(n.startswith("deferred:") for n in shown.notes)
+    record(service, "L2.A3", runs=(contact_run(service),))
+    record(service, "L3.P1")
+    assert bringup_steps.check(service, "L2").ok
+    l2 = next(s for s in bringup_station.bringup_status(service).stages if s.stage == "L2")
+    assert l2.state == "rehearsed" and l2.steps_done == l2.steps_total
+
+
+def test_the_session_end_check_passes_with_a_deferred_step(steps_world: World) -> None:
+    service = steps_world.service()
+    passed_through(steps_world, service, "S0", "L0", "L1", "L2", skip=("L2.A3",))
+    assert defer(service, "L2.A3").recorded
+    record(service, "E1")
+    ended = record(service, "E3")
+    assert ended.entry is not None and ended.entry.reason == "`uv run b1500 bringup check`: no gap"
+    assert any(n.startswith("deferred: L2: L2.A3") for n in bringup_steps.check(service).notes)
+
+
+def test_a_recipe_optional_in_its_stage_without_a_run_needs_no_record(steps_world: World) -> None:
+    front = bringup_ledger.load_stage(REPO_ROOT, "L6")[1]
+    assert front is not None
+    specs = STEPS.stages["L6"]
+    optional = {"cmu.correction_load", "fecap.cv_butterfly"}
+    assert optional <= set(front.record_keys())
+    none_ran = bringup_ledger.needed_record_keys(front, specs, lambda _recipe: False)
+    assert set(front.record_keys()) - set(none_ran) == optional  # cmu.phase_compensation is required in L6.A2
+    assert bringup_ledger.needed_record_keys(front, specs, lambda _recipe: True) == front.record_keys()
+    l9 = bringup_ledger.load_stage(REPO_ROOT, "L9")[1]
+    assert l9 is not None
+    assert set(l9.record_keys()) - set(bringup_ledger.needed_record_keys(l9, STEPS.stages["L9"], lambda _r: False)) \
+        == {"igzo.bias_stress"}
+    service = steps_world.service()
+    run_id = contact_run(service)
+    ran = bringup_steps.run_lookup(service, service.config.get())
+    assert ran("basic.contact_resistor") and not ran("cmu.correction_load")
+    assert run_id
+    review = STEPS.get("L6.R")
+    assert review is not None
+    verdict, reason = VERIFIERS["review"](Ctx(service, service.config.get(), STEPS, review, "review", StepArgs()))
+    assert verdict == "fail" and "validation/hw/cmu.phase_compensation.yaml missing" in reason
+    assert "cmu.correction_load" not in reason and "fecap.cv_butterfly" not in reason
+    status = bringup_station.bringup_status(service)
+    l6 = next(s for s in status.stages if s.stage == "L6")
+    assert not optional & {r.recipe_id for r in l6.records}
+    assert any(n.startswith("L6: no record needed for cmu.correction_load, fecap.cv_butterfly") for n in status.notes)
+    shown = bringup_steps.view(review, "review", "open", steps_world.root, "visa",
+                               ran=lambda _recipe: False)
+    assert "cmu.correction_load" not in shown.text and "cmu.phase_compensation" in shown.text
+
+
+def _active_run(service: B1500Service, monkeypatch: pytest.MonkeyPatch) -> str:
+    run_id = "S20261201T093012Z-1a2b"
+    active = ActiveRun(run_id=run_id, plan_id=None, recipe_id="reliability.bti_sms", mode="async", adapter="mcp",
+                       pid=4242, started_at=service.executor.now(), progress=None)
+    monkeypatch.setattr(service.executor, "active_run", lambda _bundle, **_kw: active)
+    return run_id
+
+
+def test_a_station_step_failed_only_by_an_active_run_waits_for_it(steps_world: World,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    service = steps_world.service()
+    for step_id in rehearsable(STEPS.deployment):
+        record(service, step_id)
+    record(service, "R1")
+    run_id = _active_run(service, monkeypatch)
+    result = done(service, "R2")
+    assert result.entry is not None and result.entry.verdict == "fail"
+    assert result.entry.reason == f"a run is active: run {run_id} still running (no fault)"
+    assert result.next_steps[0].startswith(ACTIVE_RUN_ROUTE) and len(result.next_steps) == 2
+    assert not any("safe_shutdown" in step for step in result.next_steps)
+    shown = bringup_steps.next_step(service)
+    assert shown.step is not None and (shown.step.id, shown.step.state) == ("R2", "failed")
+    assert shown.next_steps[0].startswith(ACTIVE_RUN_ROUTE) and shown.message.startswith(
+        f"SIMULATED {ACTIVE_RUN_ROUTE}; then: stays on the failed step R2")
+    steps_world.state_dir.mkdir(parents=True, exist_ok=True)  # a latched fault besides the run: the stop route
+    fault = FaultRecord(reason="test fault", run_id=None, set_at=datetime.now(UTC))
+    (steps_world.state_dir / "fault.json").write_text(fault.model_dump_json(), encoding="utf-8")
+    faulted = done(service, "R2")
+    assert faulted.entry is not None and faulted.entry.reason.startswith("fault latched: test fault; run ")
+    assert faulted.next_steps[0].startswith('stop: safe_shutdown("R2 failed')
+
+
+def test_next_names_the_active_run_before_an_owed_end_step(steps_world: World,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    service = steps_world.service()
+    passed_through(steps_world, service, "S0")
+    steps_world.clock.offset += timedelta(hours=13)
+    quiet = bringup_steps.next_step(service)
+    assert quiet.step is not None and (quiet.step.id, quiet.step.state) == ("E1", "owed")
+    assert not quiet.next_steps[0].startswith(ACTIVE_RUN_ROUTE)
+    _active_run(service, monkeypatch)
+    busy = bringup_steps.next_step(service)
+    assert busy.step is not None and busy.step.id == "E1"
+    assert busy.message.startswith(f"SIMULATED {ACTIVE_RUN_ROUTE}; then: the session of ")
+    assert busy.next_steps[0] == ACTIVE_RUN_ROUTE
+
+
+def test_a_doctor_failure_names_the_update_and_keeps_the_stop(steps_world: World) -> None:
+    service = steps_world.service()
+    for step_id in rehearsable(STEPS.deployment):
+        record(service, step_id)
+    failed = done(service, "R1", doctor=[("harness versions", "WARN", "2.1.336, validated 2.1.333")])
+    assert failed.entry is not None and failed.entry.verdict == "fail"
+    assert failed.next_steps[0].startswith('stop: safe_shutdown("R1 failed')
+    assert bringup_steps.UPDATE_ROUTE in failed.next_steps
+    assert bringup_steps.UPDATE_ROUTE.startswith("the human runs `uv run b1500 update` first")
+    shown = bringup_steps.next_step(service)
+    assert bringup_steps.UPDATE_ROUTE in shown.next_steps

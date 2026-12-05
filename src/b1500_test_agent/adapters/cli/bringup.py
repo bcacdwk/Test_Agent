@@ -2,7 +2,7 @@
 ``record``, ``next``, ``done`` and ``check`` over ``bringup.station``, ``bringup.records`` and ``bringup.steps``.
 ``done`` runs ``b1500 doctor`` itself for a doctor step and records who ran it: ``human`` only in an interactive
 terminal without a harness marker (``core.human_refusal``), else ``agent`` (``human_via_agent`` with the human's
-words)."""
+words). A ``deferred:`` note (the steps the human deferred) prints as its own line."""
 
 from __future__ import annotations
 
@@ -47,6 +47,11 @@ def actor_of(human: str | None) -> LedgerActor:
     return "human_via_agent" if human else "agent"
 
 
+def note_lines(notes: list[str]) -> list[str]:
+    """Notes as ``note: ...`` lines; the ``deferred:`` list as its own line."""
+    return [note if note.startswith("deferred: ") else f"note: {note}" for note in notes]
+
+
 def proposal_lines(result: StationProposal) -> list[str]:
     """The proposed modules, the notes and the diff against the local station file."""
     lines: list[str] = []
@@ -84,8 +89,7 @@ def status_lines(result: BringupStatus) -> list[str]:
         lines.append(f"next step: {result.next_step}" + (f" (ledger {result.ledger})" if result.ledger else ""))
     if result.owed:
         lines.append(f"owed by an earlier session (it ended with a break): {', '.join(result.owed)}")
-    lines += [f"note: {note}" for note in result.notes]
-    return lines
+    return lines + note_lines(result.notes)
 
 
 @bringup_app.command("status")
@@ -179,7 +183,7 @@ def next_lines(result: NextStep) -> list[str]:
         lines.append(f"owed by an earlier session (it ended with a break): {', '.join(result.owed)}")
     if result.awaiting_review:
         lines.append(f"awaiting review: {', '.join(result.awaiting_review)}")
-    return lines + progress_line(result.progress) + [f"note: {note}" for note in result.notes]
+    return lines + progress_line(result.progress) + note_lines(result.notes)
 
 
 @bringup_app.command("next")
@@ -228,13 +232,16 @@ def done_command(
     waive: Annotated[bool, typer.Option("--waive", help="The human waives this end step, which an earlier session "
                                                         "that ended with a break owes (their words; nothing is "
                                                         "verified).")] = False,
+    defer: Annotated[bool, typer.Option("--defer", help="The human defers this stage step of L2..L9 (not a review "
+                                                        "step or drill; their words and reason; nothing is verified; "
+                                                        "the stage stays unsigned).")] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Verify bring-up step STEP now and record pass or fail in the step ledger (data/state/bringup/, written only by
-    this command); a refused call records nothing. With --waive: the human's decision, in their words."""
+    this command); a refused call records nothing. With --waive or --defer: the human's decision, in their words."""
     args = bringup_steps.StepArgs(runs=tuple(run or ()), probe=probe, drafts=tuple(draft or ()),
                                   fixtures=tuple(fixtures or ()), observe=tuple(observe or ()),
-                                  references=tuple(reference or ()), human=human, by=by, waive=waive)
+                                  references=tuple(reference or ()), human=human, by=by, waive=waive, defer=defer)
     result = bringup_steps.done(core.make_service(), step, args, actor=actor_of(human), doctor=doctor_lines)
     emit(result, as_json, done_lines(result))
 
@@ -242,7 +249,7 @@ def done_command(
 def check_lines(result: LedgerCheck) -> list[str]:
     lines = [f"ledger: {result.ledger}"] if result.ledger else []
     lines += [f"gap: {gap.step}: {gap.reason}" for gap in result.gaps]
-    return lines + progress_line(result.progress) + [f"note: {note}" for note in result.notes]
+    return lines + progress_line(result.progress) + note_lines(result.notes)
 
 
 @bringup_app.command("check")

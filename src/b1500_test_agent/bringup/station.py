@@ -7,7 +7,8 @@ aliases kept where the type matches, switch inputs of missing modules set to ``n
 ``unverified``, cables and corrections of vanished aliases dropped. It writes ``work/bringup/station.proposed.yaml``
 and returns the diff against the local file; only the human adopts it. ``bringup_status`` shows each stage's records
 (reviewed in ``validation/hw/``, drafts in ``work/bringup/records/``) and steps: ``signed`` when every record is
-reviewed and every step passed, ``rehearsed`` on the simulator (never signed).
+reviewed and every step passed, ``rehearsed`` on the simulator (never signed). A step the human deferred never counts
+as passed (its stage stays unsigned); a recipe optional in every step of its stage without a run needs no record.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import load_record, load_stage
+from b1500_test_agent.bringup.ledger import load_record, load_stage, needed_record_keys
 from b1500_test_agent.bringup.records import _bringup_dir
 from b1500_test_agent.models.bringup import StationProposal
 from b1500_test_agent.models.common import Backend, ErrorCode
@@ -325,7 +326,12 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
             stages.append(StageProgress(stage=stage, title=STAGES[stage][1], state="no_stage_file"))
             continue
         items = []
-        for recipe_id in front.record_keys():
+        needed = needed_record_keys(front, found.steps.stages.get(stage, []), found.ran)
+        skipped = [key for key in front.record_keys() if key is not None and key not in needed]
+        if skipped:
+            notes.append(f"{stage}: no record needed for {', '.join(skipped)} (optional in every step of the stage, "
+                         "no run on this backend)")
+        for recipe_id in needed:
             key = (stage, recipe_id)
             state: RecordItemState = "reviewed" if key in reviewed else "draft" if key in drafts else "missing"
             items.append(StageRecordItem(recipe_id=recipe_id, state=state,
@@ -352,6 +358,8 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
     if found.next_step is not None:
         steps.append(f"next step {found.next_step}: `uv run b1500 bringup next` shows it, `uv run b1500 bringup "
                      "done` records it")
+    if found.deferred:
+        notes.append(bringup_steps.deferred_text(found.deferred))
     if found.owed:
         steps.append(f"owed by the session of {', '.join(sorted(set(found.owed.values())))} (it ended with a break): "
                      f"{', '.join(found.owed)}; record them or the human waives them (`uv run b1500 bringup next`)")

@@ -197,7 +197,8 @@ def abort_steps(spec: StepSpec, kind: str, reason: str) -> list[str]:
     route = [(f"stop: safe_shutdown(\"{spec.id} failed: {reason[:120]}\"), report what you saw and which criterion "
               "it hit"),
              f"load skill b1500-debug{runbooks}; never relax a criterion, tolerance or limit",
-             "wait for the human; a latched fault is cleared only by the human (`uv run b1500 fault clear --by NAME`)"]
+             ("wait for the human's answers to the physical checks; a latched fault is cleared after a verified safe "
+              "shutdown, by you or the human: `uv run b1500 fault clear --by NAME --reason TEXT`")]
     if kind == "doctor":
         route.append(UPDATE_ROUTE)
     return [*route, f"then {again}"]

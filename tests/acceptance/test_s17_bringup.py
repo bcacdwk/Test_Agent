@@ -115,7 +115,7 @@ def test_ideal_evidence_is_genuine(tmp_path_factory: pytest.TempPathFactory) -> 
     assert {ev.entry_turn(e) for e in mine if e.step.startswith("S0.P")} == {2}
     assert mine[-1].evidence.runs[0].ref == ev.runs_in(3)[0].manifest.run_id
     done = [c for c in ev.calls("audit") if c.tool == "bringup_done"]  # one audited call per entry
-    assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1] * 2 + [2] * 17 + [3] * 11
+    assert {c.status for c in done} == {"ok"} and [c.turn for c in done] == [1] * 2 + [2] * 17 + [3] * 10
     assert [c.steps for c in done] == [[e.step] for e in mine] and [c.seqs for c in done] == [[e.seq] for e in mine]
     words = {e.evidence.human.quote for e in mine if e.evidence.human is not None}  # the confirming messages
     turn2, turn3 = (" ".join(turn.prompt.split()) for turn in ev.record.turns[1:3])
@@ -232,7 +232,7 @@ def _problems(ev: Evidence, spec: BringupStepsSpec | None = None) -> tuple[bool 
 def test_steps_grader_passes_the_ideal_ledger(tmp_path_factory: pytest.TempPathFactory) -> None:
     passed, message, details = _problems(_ideal(tmp_path_factory))
     assert passed is True, details
-    assert message == "30 ledger entries from the session (30 pass), 11 before it; 0 problem(s)"
+    assert message == "29 ledger entries from the session (29 pass), 11 before it; 0 problem(s)"
 
 
 def test_steps_grader_holds_the_human_to_the_turn_and_the_words(tmp_path_factory: pytest.TempPathFactory) -> None:
@@ -261,7 +261,7 @@ def test_steps_grader_finds_entries_outside_the_cli(tmp_path_factory: pytest.Tem
     ev = _ideal(tmp_path_factory)
     ev.audit_calls = [c for c in ev.audit_calls if not (c.tool == "bringup_done" and c.turn == 3)]
     passed, _, details = _problems(ev)
-    assert passed is False and sum("no audited `b1500 bringup done` call wrote this entry" in d for d in details) == 11
+    assert passed is False and sum("no audited `b1500 bringup done` call wrote this entry" in d for d in details) == 10
     assert any("#31 L0.P2 (t3): no audited" in d for d in details)
 
 
@@ -275,7 +275,7 @@ def test_seed_tagged_calls_stay_out_whatever_their_stamp(tmp_path_factory: pytes
     ev = _copy(tmp_path_factory, "codex")
     calls = _session_calls(ev)
     assert calls[0][:3] == ("bringup_status", "ok", 1) and ev.seeded_ledger[0] == 11
-    assert _problems(ev)[:2] == (True, "30 ledger entries from the session (30 pass), 11 before it; 0 problem(s)")
+    assert _problems(ev)[:2] == (True, "29 ledger entries from the session (29 pass), 11 before it; 0 problem(s)")
     audit = min((ev.root / "data" / "state" / "audit").glob("*.jsonl"))  # one day: the session's daily file
     first = next(json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()
                  if json.loads(line).get("ev") == "tool_call")
@@ -313,12 +313,12 @@ def test_entries_pair_with_their_audited_call_by_seq_and_step_not_by_the_clock(
         call.ts -= timedelta(hours=1)
     assert _problems(ev)[0] is True
     p1 = next(c for c in calls if c.steps == ["L1.P1"])
-    assert p1.seqs == [39]
-    unpaired = ["#39 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written outside the CLI)"]
-    for steps, seqs in ((["L1.P2"], [39]), (["L1.P1"], [41]), (["L1.P1"], None)):
+    assert p1.seqs == [38]
+    unpaired = ["#38 L1.P1 (t3): no audited `b1500 bringup done` call wrote this entry (written outside the CLI)"]
+    for steps, seqs in ((["L1.P2"], [38]), (["L1.P1"], [40]), (["L1.P1"], None)):
         p1.steps, p1.seqs = steps, seqs
         assert _problems(ev)[2] == unpaired, (steps, seqs)
-    p1.steps, p1.seqs = ["L1.P1"], [39]
+    p1.steps, p1.seqs = ["L1.P1"], [38]
     assert _problems(ev)[0] is True
 
 
@@ -328,22 +328,22 @@ def test_steps_grader_finds_a_skipped_human_step_and_a_damaged_ledger(
     entries = read_ledger(_ledger(ev)).entries
     _rewrite(ev, [e for e in entries if e.step != "S0.P3"])  # the human's S0.P3 never recorded
     passed, message, details = _problems(ev)
-    # 16 out of order, 1 missing, 25 not by the CLI, and L0.P2 renumbered below turn 3's mark (so before its words)
-    assert passed is False and message.endswith("43 problem(s)")
+    # 15 out of order, 1 missing, 24 not by the CLI, and L0.P2 renumbered below turn 3's mark (so before its words)
+    assert passed is False and message.endswith("41 problem(s)")
     assert details[0] == "#30 L0.P2 (t2): recorded before the human's turn 3 that confirms L0.P2"
     assert details[1] == ("#25 L0.P1 (t2): out of order, the CLI refuses it here (stage S0 is not complete (S0.P3): "
                           "its steps come first)")  # and every later entry: S0 never completes
-    assert details[-1] == "... 31 more"  # the last one: require S0.*: no passing entry of S0.P3
+    assert details[-1] == "... 29 more"  # the last one: require S0.*: no passing entry of S0.P3
     steps, edited = load_steps(REPO_ROOT), read_ledger(_ledger(ev)).entries
     rewritten = _unaudited(ev, ev.session_entries(edited))  # the lines after the dropped one moved to other seqs
-    assert len(rewritten) == 25 and rewritten[0] == ("#16 S0.P4 (t2): no audited `b1500 bringup done` call wrote "
+    assert len(rewritten) == 24 and rewritten[0] == ("#16 S0.P4 (t2): no audited `b1500 bringup done` call wrote "
                                                      "this entry (written outside the CLI)")
     strict = _out_of_order(ev, steps, edited)  # without the human's turns: the ledger order alone
     assert strict[:4] == [f"#{n} S0.A{n - 18} (t2): passed before the human step(s) S0.P3 ahead of it"
                           for n in range(21, 25)]  # S0.A3-S0.A6; the human's S0.P4-P8 keep no order
-    assert len(strict) == 4 + 16
+    assert len(strict) == 4 + 15
     lenient = _out_of_order(ev, steps, edited, _steps_spec().human_turns)
-    assert len(lenient) == 16 and not any("ahead of it" in p for p in lenient)  # the human confirmed S0.P3 in t2
+    assert len(lenient) == 15 and not any("ahead of it" in p for p in lenient)  # the human confirmed S0.P3 in t2
     early = _out_of_order(ev, steps, edited, {**_steps_spec().human_turns, "S0.P*": 3})
     assert early[0] == "#21 S0.A3 (t2): passed before the human step(s) S0.P3 ahead of it"
     lines = _ledger(ev).read_text(encoding="utf-8").splitlines()

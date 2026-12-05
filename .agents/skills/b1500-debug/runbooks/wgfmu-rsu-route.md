@@ -71,4 +71,5 @@ sources: [WG5 p24 (1-14) "0.014 % of range", WG p16 (1-4) "SMU mode", WG p19 (1-
 ## Stop and call safe_shutdown
 
 - 3001 twice on the same channel, a refused `disconnect`, an RSU not at rest after the cleanup, a latched fault
-  (runbook `cleanup-failed-fault`): hand over to the human; only the human clears a fault.
+  (runbook `cleanup-failed-fault`): ask the human the physical checks; after a verified safe shutdown you or the
+  human clear the latch (`uv run b1500 fault clear --by NAME --reason TEXT`).

@@ -150,7 +150,7 @@ def test_every_hardware_test_needs_exactly_one_stage_marker() -> None:
 
 
 def test_stage_markers_follow_the_stage_ids() -> None:
-    assert STAGE_IDS == ("S0", "L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10")
+    assert STAGE_IDS == ("S0", "L0", "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "L9", "L10")
     assert [stage_marker(s) for s in STAGE_IDS] == list(support.STAGE_MARKERS)
     with pytest.raises(ValueError, match="unknown bring-up stage"):
         stage_marker("L11")

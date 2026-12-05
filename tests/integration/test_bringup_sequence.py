@@ -44,7 +44,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     walked = rehearsal.walk()
     stages = [s for specs in STEPS.stages.values() for s in rehearsable(specs)]
     assert walked == [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start), *stages]
-    assert len(walked) == 182 and len(stages) == 171
+    assert len(walked) == 181 and len(stages) == 170
     assert [r.entry.step for r in rehearsal.recorded if r.entry is not None] == walked  # one `done` call per step
     # the session ends: E1 (safe_shutdown, station clean) and E3 (no ledger gap); E2, E4, E5 are lab only
     assert rehearsal.walk() == []  # nothing left but the end steps (no review awaits on the simulator)
@@ -100,7 +100,8 @@ def test_a_failed_step_stays_next_with_its_runbook_until_the_human_cleared_the_f
     assert "cleanup verified 'unverified', fault latched True" in failed.entry.reason
     assert failed.next_steps[0].startswith('stop: safe_shutdown("L1.A4 failed: ')
     assert "load skill b1500-debug (runbooks cleanup-failed-fault, current-too-high)" in failed.next_steps[1]
-    assert "cleared only by the human" in failed.next_steps[2]
+    assert "cleared after a verified safe shutdown, by you or the human" in failed.next_steps[2]
+    assert "`uv run b1500 fault clear --by NAME --reason TEXT`" in failed.next_steps[2]
     stays = bringup_steps.next_step(service)
     assert stays.step is not None and (stays.step.id, stays.step.state) == ("L1.A4", "failed")
     assert stays.step.on_fail == ["cleanup-failed-fault", "current-too-high"]

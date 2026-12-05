@@ -30,7 +30,7 @@ def test_schema_constants_follow_the_models() -> None:
     assert tuple(STAGES) == get_args(StageId)
     assert [stem for stem, _goal in STAGES.values()] == [
         "s0-physical", "l0-probe-config", "l1-smu-zero", "l2-resistors", "l3-diode", "l4-mosfet", "l5-smu-advanced",
-        "l6-cmu", "l7-spgu-selector", "l8-wgfmu", "l9-long-runs", "l10-harness-handoff"]
+        "l7-spgu-selector", "l8-wgfmu", "l6-cmu", "l9-long-runs", "l10-harness-handoff"]
 
 
 def test_cardless_recipes_are_runnable_and_cardless(registry: RecipeRegistry) -> None:

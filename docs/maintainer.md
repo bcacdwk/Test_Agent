@@ -83,9 +83,9 @@ Every push to `main` reaches the lab PC at its next `uv run b1500 update`, so wh
   ([hardware-bringup.md](hardware-bringup.md) §"A failure, a fault or a code defect"): reproduce the captured exchange
   in a regression test (visa loop or simulator), fix, run the gate, push, and name the steps to re-run.
 
-M12 ends when every stage is signed, `pytest -m hardware` passes on the lab PC and the records and fixtures are
-committed. A deferred step that can never pass on this station is an owner-accepted exception: its stage stays
-unsigned, its recipes stay `sim_validated`, and an owner question in its stage file
+M12 ends when every stage is signed, `$env:B1500_HW = "1"; uv run pytest -m hardware` passes on the lab PC and the
+records and fixtures are committed. A deferred step that can never pass on this station is an owner-accepted
+exception: its stage stays unsigned, its recipes stay `sim_validated`, and an owner question in its stage file
 (`TODO(owner): <question ending with ?>`) names the step and its runs. After M12 a change of a recipe's definition
 means a new hardware run. The owner sets the release tag, after the per-module work packages.
 

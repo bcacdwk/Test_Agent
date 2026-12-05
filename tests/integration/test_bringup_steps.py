@@ -76,8 +76,8 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
         pending += [s.id for s in own]
         assert specs[-1].id == f"{stage}.R" and specs[-1].verify == "review"
     physical = sum(s.id.split(".")[1].startswith("P") for specs in STEPS.stages.values() for s in specs)
-    assert items == 179 and physical == 68 and pending == []
-    assert sum(len(v) for v in STEPS.stages.values()) == 191
+    assert items == 178 and physical == 67 and pending == []
+    assert sum(len(v) for v in STEPS.stages.values()) == 190
 
 
 def test_every_stage_check_is_fed_and_every_step_can_be_recorded_its_way() -> None:
@@ -190,7 +190,7 @@ def test_s0_and_l0_rehearsed_with_probe_and_proposal_files(steps_world: World) -
     s0 = next(s for s in status.stages if s.stage == "S0")
     assert (s0.state, s0.steps_done, s0.steps_total) == ("rehearsed", 14, 14)
     assert status.next_stage == "L0" and status.next_step == "L0.P1"
-    assert status.message.startswith("SIMULATED next stage L0:") and "(open, steps 0/11)" in status.message
+    assert status.message.startswith("SIMULATED next stage L0:") and "(open, steps 0/10)" in status.message
     walk_l0(service)
     entries = {e.step: e for e in read_ledger(ledger_file(steps_world)).entries}
     assert entries["L0.A2"].evidence.probe is not None and entries["L0.A2"].verify == "probe"

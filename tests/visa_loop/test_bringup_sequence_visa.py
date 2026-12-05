@@ -47,7 +47,7 @@ def test_s0_to_l2_on_the_visa_loop_signs_every_stage_inside_the_temporary_world(
     expected = [s.id for s in STEPS.deployment] + [s.id for s in STEPS.session_start]
     for stage in stages:  # the review step of a finished stage comes before the next stage's first step
         expected += [s.id for s in STEPS.stages[stage] if not s.is_review] + [f"{stage}.R"]
-    assert walked == expected and len(walked) == 12 + 4 + 15 + 14 + 13 + 20
+    assert walked == expected and len(walked) == 12 + 4 + 15 + 13 + 13 + 20
     assert [r.entry.step for r in rehearsal.recorded if r.entry is not None] == walked  # one `done` call per step
     s0 = [s.id for s in STEPS.stages["S0"] if not s.is_review]
     stage_draft = rehearsal.drafts[("S0", None)].record  # drafted at S0.A5: it lists the steps before it

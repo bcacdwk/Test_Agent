@@ -2,11 +2,12 @@
 installation and server commands, and the shared CLI plumbing.
 
 The actor (``actor``) is ``human`` only in the human's own terminal (interactive, no agent session marker:
-``human_refusal`` is ``None``), else ``agent``. ``run --confirm`` re-validates the plan, prints its summary and asks
-y/N in the human's own terminal; elsewhere it runs only with ``--summary TEXT``, through ``run_confirmed_plan``, whose
-own check compares it with the fresh validation's summary. ``fault clear`` (and ``config init|adopt``) take the actor;
-an agent names ``--by`` (and ``--reason``). An asynchronous run stays in the foreground: progress on stderr, Ctrl-C
-asks it to stop and waits for its verified cleanup. Tests replace ``make_service`` and ``is_interactive`` here."""
+``update.human_terminal_refusal`` is ``None``), else ``agent``. ``run --confirm`` re-validates the plan, prints its
+summary and asks y/N in the human's own terminal; elsewhere it runs only with ``--summary TEXT``, through
+``run_confirmed_plan``, whose own check compares it with the fresh validation's summary. ``fault clear`` (and
+``config init|adopt``) take the actor; an agent names ``--by`` (and ``--reason``). An asynchronous run stays in the
+foreground: progress on stderr, Ctrl-C asks it to stop and waits for its verified cleanup. Tests replace
+``make_service`` and ``is_interactive`` here."""
 
 from __future__ import annotations
 
@@ -96,16 +97,10 @@ def is_interactive() -> bool:
         return False
 
 
-def human_refusal() -> str | None:
-    """Why this is not the human's own terminal (an agent session marker in the environment, or no interactive
-    terminal: ``update.human_terminal_refusal``); decides the actor (``actor``); ``None`` in the human's own terminal.
-    Tests replace ``is_interactive`` and clear the markers."""
-    return update.human_terminal_refusal(os.environ, is_interactive())
-
-
 def actor() -> AdminActor:
-    """``human`` in the human's own terminal (``human_refusal`` is ``None``), else ``agent``."""
-    return "human" if human_refusal() is None else "agent"
+    """``human`` in the human's own terminal (interactive, no agent session marker: ``update.human_terminal_refusal``
+    is ``None``), else ``agent``. Tests replace ``is_interactive`` and clear the markers."""
+    return "human" if update.human_terminal_refusal(os.environ, is_interactive()) is None else "agent"
 
 
 def parse_value(text: str) -> Any:
@@ -453,7 +448,7 @@ def _confirm_and_run(service: B1500Service, plan_id: str, dut_instance: str | No
     to ``run_confirmed_plan``, which re-validates and refuses any summary but the fresh one (``summary_mismatch``);
     without it re-validate, print the summary and refuse, naming ``--summary``. The consent itself is the human's
     own chat message (hard rule 3), never this command."""
-    why = human_refusal()
+    why = update.human_terminal_refusal(os.environ, is_interactive())
     if why is not None and summary is not None:
         given = summary
         result = start_run(service, lambda: service.run_confirmed_plan(plan_id=plan_id, summary=given,

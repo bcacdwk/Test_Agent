@@ -39,9 +39,10 @@ CLI = ClientInfo(adapter="cli")
 
 
 def as_human(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The human's own terminal for the human-only CLI commands (``fault clear``, ``run --confirm``, ``config init``,
-    ``config adopt``): an interactive terminal through the ``is_interactive`` seam of ``adapters/cli/core.py`` and no
-    agent session marker in the environment (the suite may run inside a harness session, CI runs without one)."""
+    """The human's own terminal (actor ``human``) for the CLI commands that take the actor (``fault clear``,
+    ``run --confirm``, ``config init``, ``config adopt``): an interactive terminal through the ``is_interactive`` seam
+    of ``adapters/cli/core.py`` and no agent session marker in the environment (the suite may run inside a harness
+    session, CI runs without one)."""
     from b1500_test_agent.adapters.cli import core
     from b1500_test_agent.deploy.update import agent_markers
 

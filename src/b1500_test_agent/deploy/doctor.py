@@ -50,10 +50,11 @@ MIN_FREE_BYTES = 1 << 30
 CLONE_OWN_DIRS: Final = ("work/", "data/", "config/local/")
 """Folders of the clone that the station writes (agent scratch, run archive and state, the human's configuration):
 ``clone files`` does not list what changes there."""
-TRANSFER_RECORDS: Final = re.compile(r"^validation/hw/[^/]+\.yaml$")
+TRANSFER_RECORDS: Final = re.compile(r"^validation/hw/(?:exceptions/)?[^/]+\.yaml$")
 TRANSFER_FIXTURES: Final = "tests/fixtures/hw/"
-"""Untracked files the procedure itself puts in the lab clone: reviewed records (E5, L10.P4) and reviewed hardware
-fixtures, waiting for the transfer to the maintainer. ``clone files`` names them apart, still at the same level."""
+"""Untracked files the procedure itself puts in the lab clone: reviewed records (E5, L10.P4), the owner's accepted
+exceptions (``validation/hw/exceptions/``) and reviewed hardware fixtures, waiting for the transfer to the
+maintainer. ``clone files`` names them apart, still at the same level."""
 GIT_TIMEOUT_S: Final = 30.0
 SYNC_ROOT_VARS: Final = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 """Windows environment variables that hold the OneDrive root folders."""
@@ -226,7 +227,7 @@ def check_local_config(bundle: ConfigBundle | None) -> DoctorCheck:
     committed examples on the simulator), never from the instrument.
 
     - **Switch wiring**: a ``null`` input or ``present: null`` on a switch a pin map routes through blocks those
-      routes on hardware (R-PIN-01, R-ROUTE-01) until the human records it (stages L6-L8) or deletes a side that is
+      routes on hardware (R-PIN-01, R-ROUTE-01) until the human records it (stages L7 and L8) or deletes a side that is
       not cabled. On the simulator the scenario's cabling stands in for selector and RSU inputs
       (``planning_station``), so there the gaps are listed, never warned about. On hardware an RSU's unknown "From
       SMU" input also blocks every SMU plan above +-25 V or 100 mA (R-RSU-01): a note says so.
@@ -268,10 +269,11 @@ def check_local_config(bundle: ConfigBundle | None) -> DoctorCheck:
     if blocking and visa:
         warnings.append(f"switch wiring not recorded: {_listed(blocking)}; routes through them stay blocked "
                         "(R-PIN-01, R-ROUTE-01) until the human records each input or deletes a side that is not "
-                        "cabled (stages L6-L8)")
+                        "cabled (stages L7 and L8)")
     elif blocking:
         notes.append(f"switch wiring not recorded: {_listed(blocking)} (simulator: the scenario's cabling stands "
-                     "in for selector inputs; on hardware these routes stay blocked until stages L6-L8 record them)")
+                     "in for selector inputs; on hardware these routes stay blocked until stages L7 and L8 record "
+                     "them)")
     if idle:
         notes.append(f"unrecorded on switches no pin map uses: {_listed(idle)}")
     unknown_rsu = [item.target for item in rsu_smu_inputs(station.switches) if item.channel is None]

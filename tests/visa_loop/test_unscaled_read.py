@@ -71,7 +71,7 @@ def test_the_cleanup_reads_what_ab_left_unscaled() -> None:
 def test_the_link_clocks() -> None:
     sim = open_sim()
     audited = AuditingTransport(sim, MemoryAuditSink())
-    assert audited.now() == sim.instrument.clock == link_clock(audited)()
+    assert link_clock(audited)() == sim.instrument.clock  # the wrapper's clock is the inner link's
     audited.wait(1.5)
     assert link_clock(audited)() == pytest.approx(sim.instrument.clock) == pytest.approx(1.5)
     before = time.monotonic()

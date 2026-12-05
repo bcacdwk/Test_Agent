@@ -25,7 +25,7 @@ from typing import Protocol, TextIO, TypeVar, runtime_checkable
 from b1500_test_agent.fsio import append_line
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend
-from b1500_test_agent.transport.base import Transport, TransportError, link_clock
+from b1500_test_agent.transport.base import Transport, TransportError
 
 T = TypeVar("T")
 
@@ -260,10 +260,6 @@ class AuditingTransport:
             waiter(seconds)
         else:
             time.sleep(seconds)
-
-    def now(self) -> float:
-        """The link clock (``HostClock``; not an I/O, not audited): the inner link's, or the host's monotonic clock."""
-        return link_clock(self.inner)()
 
 
 def _block_writer(inner: Transport, cmd: str) -> Callable[[str, bytes], None]:

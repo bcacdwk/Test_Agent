@@ -10,7 +10,7 @@ import pytest
 
 from b1500_test_agent.models.station import VisaSettings
 from b1500_test_agent.transport.audit import AuditingTransport, MemoryAuditSink
-from b1500_test_agent.transport.base import BlockWriter, HostClock, TransportError
+from b1500_test_agent.transport.base import BlockWriter, TransportError
 from b1500_test_agent.transport.readonly import ReadOnlyTransport, ReadOnlyViolation
 from b1500_test_agent.transport.visa import VisaTransport
 from tests.support.spgu import open_sim
@@ -25,7 +25,7 @@ def test_the_audit_names_the_block_and_forwards_it() -> None:
     sim = open_sim()
     sink = MemoryAuditSink()
     audited = AuditingTransport(sim, sink)
-    assert isinstance(audited, BlockWriter) and isinstance(audited, HostClock)
+    assert isinstance(audited, BlockWriter) and callable(audited.wait)  # its clock is the inner link's (link_clock)
     audited.write("SIM 1")
     audited.write_block("ALW 101,42", BLOCK)
     event = sink.events[-1]

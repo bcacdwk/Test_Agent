@@ -190,7 +190,7 @@ def test_safe_shutdown_without_any_valid_config_recovers_a_crashed_run(world: Wo
 
 
 def test_fault_clear_refuses_while_cleanup_is_unverified(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    as_human(monkeypatch)  # the human-only fault clear runs only in the human's own terminal
+    as_human(monkeypatch)  # the fault clear runs as the human, in their own terminal (no --by)
     world.use_faults("stuck_gate", [{"kind": "ignore_dz", "channels": [4]}])
     env = world.env()
     planned = runner.invoke(app, ["plan", "mosfet.idvg", "--pin-map", "mosfet-4t", "--dut", "nmos-generic",

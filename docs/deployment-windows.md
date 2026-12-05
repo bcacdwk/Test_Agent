@@ -220,7 +220,7 @@ allowed to edit `config\local\`):
 `uv run b1500 config check` must say `config: valid` with backend `visa` because of `config\local\settings.yaml`.
 From now on `doctor`'s `local config` line lists what only you can record and WARNs while a plan would stay blocked
 without it: no pin map or DUT profile in `config\local\` yet; a `null` input or unknown presence on a switch a local
-pin map routes through (record the cabling at L6–L8, or delete an input side that is not cabled); a pin-map terminal
+pin map routes through (record the cabling at L7 and L8, or delete an input side that is not cabled); a pin-map terminal
 the SPGU, the WGFMU or the MFCMU can reach without a `pulse` or `ac` envelope in a DUT profile that fits the
 landing. It is the checklist of the configuration work of the bring-up; at the end of L8 it should PASS.
 

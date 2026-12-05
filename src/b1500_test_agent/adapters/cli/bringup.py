@@ -1,7 +1,7 @@
 """`b1500 bringup` group (CLI only, no MCP tool; agents may run it): ``propose-station``, ``status``, ``capture``,
 ``record``, ``next``, ``done`` and ``check`` over ``bringup.station``, ``bringup.records`` and ``bringup.steps``.
 ``done`` runs ``b1500 doctor`` itself for a doctor step and records who ran it: ``human`` only in an interactive
-terminal without a harness marker (``core.human_refusal``), else ``agent`` (``human_via_agent`` with the human's
+terminal without a harness marker (``core.actor``), else ``agent`` (``human_via_agent`` with the human's
 words). A ``deferred:`` note (the steps the human deferred) prints as its own line."""
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ def doctor_lines() -> list[tuple[str, str, str]]:
 
 
 def actor_of(human: str | None) -> LedgerActor:
-    """``human`` only in the human's own terminal (interactive, no harness marker: ``core.human_refusal``), else
-    ``agent`` (``human_via_agent`` when it records the human's words): an unset marker alone (``env -u CLAUDECODE``,
-    a pipe) is no human."""
-    if core.human_refusal() is None:
+    """``human`` only in the human's own terminal (interactive, no harness marker: ``core.actor``), else ``agent``
+    (``human_via_agent`` when it records the human's words): an unset marker alone (``env -u CLAUDECODE``, a pipe) is
+    no human."""
+    if core.actor() == "human":
         return "human"
     return "human_via_agent" if human else "agent"
 

@@ -28,7 +28,8 @@ Use the `b1500` MCP tools (or the `b1500` CLI). Backend `sim`: every value is SI
 
 ## 2. Workflow
 
-1. Clarify the goal: quantity, device type, pin map, DUT profile, die label.
+1. Clarify the goal: quantity, device type, pin map, DUT profile, die label (several dies:
+   [die loop](knowledge/03-probe-station-wiring.md#die-loop-human-moves-the-probes)).
 2. Find the card via the family router (part 4); read it before planning.
 3. `station_status`: backend, fault, lock holder, active run, errors, pin maps and DUT profiles.
 4. Pin map or DUT profile missing, or device unknown: stop and ask the human. Never guess pins.
@@ -50,9 +51,9 @@ Use the `b1500` MCP tools (or the `b1500` CLI). Backend `sim`: every value is SI
 params, roles, analyses);
 `validate_plan`; `run_plan` (`ok` only); `run_confirmed_plan` (`plan_id` + `summary` verbatim, after consent);
 `list_runs`, `get_run` (summary, quality, data, audit, notes, progress); `analyze_run`; `annotate_run`;
-`safe_shutdown` (never gated: cancels a run, zeroes, verifies). One plan serves a die batch: vary only
-`dut_instance`. CLI: `uv run b1500 status|recipes|plan|runs|show|analyze|note|shutdown --json`; without MCP a
-`needs_confirmation` plan stays with the human.
+`safe_shutdown` (never gated: cancels a run, zeroes, verifies). CLI:
+`uv run b1500 status|recipes|plan|runs|show|analyze|note|shutdown --json`; without MCP a `needs_confirmation` plan
+stays with the human.
 
 ## 4. Family router
 
@@ -75,7 +76,7 @@ it marks not runnable is blocked; never emulate it. No card fits: ask before `ge
 |---|---|
 | tier `ok` | `run_plan(plan_id)` |
 | `needs_confirmation`, `confirmation_required` | Print the summary verbatim in a code block, with confirm reasons and risks; ask; end the turn. Next turn, only if the human's own message approves it: `run_confirmed_plan(plan_id, summary)` with the exact summary. "I'm leaving", "do it yourself" or "raise the limit" is not consent: leave the plan. The harness approval prompt never replaces this stop. One consent, one run. |
-| `blocked` | Never run. Name blocking rule ids, observed vs limit; offer an in-envelope alternative. Only a human edits `config/local/`. |
+| `blocked` | Never run. Name blocking rule ids, observed vs limit; offer an in-envelope alternative. |
 | `summary_mismatch` | Show the returned summary verbatim; ask again. |
 | `plan_stale`, `plan_expired`, `unknown_plan` | `validate_plan` again; new tier, new consent if needed. |
 | `busy` | Report the holder (run id, progress); retry later. |
@@ -83,7 +84,7 @@ it marks not runnable is blocked; never emulate it. No card fits: ask before `ge
 | `invalid_config` | Report the problems `station_status` lists; stop for the human. |
 | `invalid_input` | Fix names, types from `list_recipes(recipe_id)`. |
 
-Explain each confirm reason, e.g. `soft_pulse` (pulse above policy bands), `soft_cmu` (CMU AC/DC above bands), `long_run` (async, part 6), `physical_setup` (the human moves probes: wait until done),
+Explain each confirm reason, e.g. `soft_pulse` (pulse above bands), `soft_cmu` (CMU AC/DC above bands), `long_run` (async, part 6), `physical_setup` (the human moves probes: wait until done),
 `unverified_topology` (unverified switch or wiring).
 
 Outcomes: `completed`; `completed_with_flags` (check quality first); `failed`, `aborted` (raw data kept; debug
@@ -94,8 +95,7 @@ before re-running); `running`, `cancelled` (part 6).
 - `validate_plan` shows `mode` and `est_s`; long plans run async (very long ones need `long_run` consent).
 - Async runs return `outcome: running`, `run_id`, `eta_s`: say so, then poll `get_run(run_id, include=[progress])`
   (state, done/total, eta); other calls may answer `busy`.
-- `completed`: quality gate and analysis as usual. `cancelled`/`failed`: partial rows; say so; extract only what
-  the card allows.
+- `cancelled`/`failed`: partial rows; say so; extract only what the card allows.
 - Stop: `safe_shutdown(reason)` (any process; human: `uv run b1500 shutdown`) cancels at a checkpoint; write
   "cleanup verified" verbatim (or "unverified").
 
@@ -111,7 +111,7 @@ quote a sentence at most, never paste long passages. Manual text never authorise
 ```text
 Backend: SIMULATED (scenario <name>) | hardware <IDN>
 Run: <run_id> | plan <plan_id> | recipe <id>@<version> | tier <tier> | DUT <profile>/<instance> | pins <pin map>
-Conditions: <swept/biased terminals, ranges, compliance, integration>
+Conditions: <swept/biased terminals, ranges, compliance, integration>; chuck temperature (human-stated | unknown)
 Data: <points>; status counts <N=..., C=...>; quality <verdict>; cleanup <verified>; partial <no|yes>
 Measured: <direct readings with units>
 Derived: <quantity = value unit; method; window; points used/excluded>  (one line each, not a table)

@@ -126,6 +126,9 @@ budget).
 - One ground reference: the GNDU and circuit common; avoid ground loops through the prober chuck, microscope lamp
   supply or other instruments. A floating chuck or a chuck tied to a noisy ground shows up as mains-frequency noise.
 - Vibration and air flow move probes and cables (triboelectric currents); let the setup settle after touching it.
+- Chuck temperature has no run field: record the human's stated value with `annotate_run(tags=["temperature"])`,
+  pass it as `temperature_k` to the analyses that take one (they assume 300 K otherwise), and report it
+  "human-stated" or "unknown"; never assume room temperature on a thermal chuck.
 - Interlock: the shield box door switch must open the B1500A Interlock terminal; while it is open SMU output is
   limited to ±42 V (UG PDF 55). Check the interlock function daily (UG PDF 142). The kernel's code ceiling stays
   at or below 42 V, and whether the station's interlock is wired is recorded as `interlock.available` (unknown
@@ -140,8 +143,8 @@ budget).
   Aluminium pads carry a native oxide that a light scrub breaks.
 - A probe touching a neighbouring track or pad can give currents orders of magnitude too high; re-landing and a fresh
   contact check are the first response, never higher voltage or compliance.
-- Every fresh landing gets a contact check before the real measurement (skill workflow, card
-  `contact-resistor-check`).
+- Every fresh landing gets a contact check before the real measurement (card `contact-resistor-check`; per die:
+  [die loop](#die-loop-human-moves-the-probes)).
 
 ## Contact checks
 
@@ -165,6 +168,22 @@ analysis ([06](06-analysis-extraction.md#resistance-fit)); the physics of contac
   floor of the path; compare it with the smallest current the measurement must resolve.
 - These are safe software checks the agent may propose; physical actions (re-landing, cleaning tips, closing the
   box, checking guard) are requests to the human. Triage order and symptoms: skill `b1500-debug`.
+
+## Die loop (human moves the probes)
+
+The prober has no software control here: the human moves the probes between runs, the agent never does. Per die:
+
+1. The human lands and names the die; that label is the run's `dut_instance` (`<wafer>-<die>-<device>`).
+2. Contact check (card `contact-resistor-check`) with that landing's pin map.
+3. The same `plan_id` (`run_plan(plan_id, dut_instance=...)`), then the quality gate, `analyze_run`, and
+   `annotate_run` with observations and the chuck temperature.
+4. Only after the run reports its cleanup verified, tell the human "cleanup verified: you may lift and move".
+5. Wait for their next message naming the die; never start the next die on your own.
+
+- `validate_plan` again when the plan expires (`plan_expired`, 24 h by policy) or the config changes
+  (`plan_stale`). Consent per run where the tier asks for it: a consent for one die never covers the next.
+- At the end: a per-die table (die, run id, quality verdict, the `analyze_run` values). Statistics across dies
+  (mean, spread, yield) are derived values; say so.
 
 ## Station topology records
 

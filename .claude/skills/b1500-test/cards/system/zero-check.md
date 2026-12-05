@@ -48,9 +48,9 @@ gives per SMU the noise floor (standard deviation) of every range and the offset
 
 | param | default | recommended | recipe range | why | effect |
 |---|---|---|---|---|---|
-| `ranges` | [10 pA, 1 nA, 100 nA, 10 uA, 1 mA] | 1 pA..100 mA | 1 pA..100 mA | ranges to read; each SMU uses its smallest range at or above | an MPSMU reads 10 pA on its 1 nA range (MPSMU minimum range 1 nA without ASU: UG p63 (2-23)) |
+| `ranges` | [10 pA, 1 nA, 100 nA, 10 uA] | 1 pA..100 mA | 1 pA..100 mA | ranges to read; each SMU uses its smallest range at or above; none above the compliance range of `icomp` | an MPSMU reads 10 pA on its 1 nA range (MPSMU minimum range 1 nA without ASU: UG p63 (2-23)); a range above the compliance range is refused at planning (the SMU would use the compliance range: PG p337 (4-19) Table 4-3 note b) |
 | `samples` | 100 | 50..200 | 10..1000 | readings per range | floor uncertainty about 1/sqrt(2 x samples) |
-| `icomp` | 100 uA | 1 uA..100 uA | 1 nA..1 mA | compliance at 0 V | a hit means the terminal is not open |
+| `icomp` | 100 uA | 1 uA..100 uA | 1 nA..1 mA | compliance at 0 V | a hit means the terminal is not open; its range caps `ranges` (to read 1 mA, set 1 mA) |
 | `integration` | `medium` | `medium`, `long` | `short`, `medium`, `long` | floor vs time | `long`: lower floor, 16x longer |
 
 Example plan:

@@ -90,8 +90,12 @@ budget).
 
 ## SMU output conditioning
 
-No recipe changes `RM`, `AV`, `AZ`, `FL`, `SSR` or `WNCC`: every run keeps the initial settings below
-(`apply_settings` writes `AZ 0`, `RM ch,1`, `FL 0` and, on channels with a series resistor, `SSR ch,0` at its start).
+No recipe changes `TM`, `RM`, `AV`, `AZ`, `FL`, `SSR`, `PAD`, `HSS`, `WAT` or `WNCC`: at the start of every run
+`apply_settings` (`driver/ops/smu.py`) writes their initial values (PG p180 (2-92) Table 2-13), the first lines of
+every plan's FLEX preview, in this order: `TM 1` (PG p536 (4-218), measurements start on `XE`), `AZ 0`, `PAD 0`
+(PG p482 (4-164), no parallel measurement), `HSS 0` (PG p438 (4-120), normal response; only with an HP/MP/HRSMU),
+`WAT 1,1,0` and `WAT 2,1,0` (PG p548 (4-230), SMU source and measurement wait time N = 1, offset 0; `WAT 3,1,0`
+with an MFCMU), `SSR ch,0` on channels with a series resistor, `RM ch,1` and `FL 0` on the SMUs.
 
 - `FL mode[,ch...]` (PG p436 (4-118) "FL"): SMU output filter, initial **disconnected** (0) on the B1500; connected it
   removes spikes and overshoot but slows the source. Never sent to "all channels" by the driver.
@@ -104,9 +108,9 @@ No recipe changes `RM`, `AV`, `AZ`, `FL`, `SSR` or `WNCC`: every run keeps the i
   set the same ADC with `AIT` presets instead.
 - `RM ch,mode[,rate]` (PG p502 (4-184) "RM"): auto-range operation of a current measurement: 1 (initial), 2 (range up
   after a reading above range x rate/100), 3 (also down below range x rate/1000); rate 11-100, default 50.
-- Out of scope: high-speed spot (`TI`/`TV`), timer-start sources (`TDV`/`TDI`), signal monitor (`DSMPL*`), parallel
-  measurement (`PAD`), the HRSMU PLC operation type (`AITM`), the wait-time factor (`WAT`), HV/HC units and
-  expanders.
+- Never changed from the initial value: parallel measurement (`PAD`), response mode (`HSS`), the wait-time factor
+  (`WAT`), trigger mode (`TM`). Out of scope: high-speed spot (`TI`/`TV`), timer-start sources (`TDV`/`TDI`),
+  signal monitor (`DSMPL*`), the HRSMU PLC operation type (`AITM`), HV/HC units and expanders.
 
 ## Long SMU runs
 

@@ -17,7 +17,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from b1500_test_agent.driver import flex
-from b1500_test_agent.driver.discovery import parse_auto_calibration, parse_idn, parse_lop, parse_unt
+from b1500_test_agent.driver.discovery import (
+    OutputSwitches,
+    parse_auto_calibration,
+    parse_idn,
+    parse_lop,
+    parse_output_switches,
+    parse_unt,
+)
 from b1500_test_agent.driver.errors import (
     ERRX_QUEUE_SIZE,
     DriverError,
@@ -185,6 +192,12 @@ class CoreOps(DriverBase):
     def output_state(self) -> dict[int, ChannelOutput]:
         """``LOP?`` -> ``{slot: ChannelOutput}`` (PG PDF 446-447)."""
         return parse_lop(self._query(flex.LOP_Q))
+
+    def output_switches(self) -> OutputSwitches:
+        """``*LRN? 0`` -> the output switches reported ON (PG p447 (4-129)): form ``all_off`` (``CL``) or
+        ``channels_on`` with the listed channels; an answer outside the documented forms comes back ``unrecognized``
+        (``channels`` ``None``), never as an error. A query."""
+        return parse_output_switches(self._query(flex.lrn_q(flex.LRN_OUTPUT_SWITCHES)))
 
     def auto_calibration(self) -> bool:
         """Auto-calibration switch from ``*LRN? 31`` (``CM 0|1``; PG PDF 379, 448): ``True`` when ON. A query.

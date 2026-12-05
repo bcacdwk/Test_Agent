@@ -17,11 +17,12 @@ from typing import Any
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "flex"
 DATA_KINDS = frozenset({"fmt1", "fmt5"})
-QUERY_KINDS = frozenset({"idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst", "corrst", "adj",
-                         "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
+QUERY_KINDS = frozenset({"idn", "unt", "errx", "lop", "stb", "tst", "lrn", "lrn0", "ermod", "erssp", "spst", "corrst",
+                         "adj", "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
                          "wgfmu_warnings", "wgfmu_version"})
-"""Instrument queries, the probe's state queries (``ermod`` ... ``adj``) and what ``b1500 bringup capture`` writes from
-hardware runs (``lrn62`` ... ``corrdt`` and the WGFMU library's strings)."""
+"""Instrument queries (``lrn`` is ``*LRN? 31``, ``lrn0`` the output switches of ``*LRN? 0``), the probe's state queries
+(``ermod`` ... ``adj``) and what ``b1500 bringup capture`` writes from hardware runs (``lrn62`` ... ``corrdt`` and the
+WGFMU library's strings)."""
 _PDF_PAGE = re.compile(r"\bPDF \d+")
 
 

@@ -1,0 +1,6 @@
+# source: Keysight B1500 Series Programming Guide, Edition 15, PDF 447 (printed 4-129, *LRN? type 0 response: CN[chnum[,chnum ...]] for the channels whose output switch is ON, or CL when none is ON)
+# kind: lrn0
+# command: *LRN? 0
+# expect: {"answer": "CN1,2", "form": "channels_on", "channels": [1, 2]}
+# note: the manual prints the syntax without an example; written without a blank after the mnemonic as in the LOP? example (PDF 447), the form the simulator answers (decision D-7). The parser also accepts CL, a bare CN and blanks; the firmware's raw answer is TODO(verify)[L0.A2, L1.A4].
+CN1,2

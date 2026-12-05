@@ -13,6 +13,11 @@ Formats from the B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF 
 - ``*LRN? 31`` (PDF 448, printed 4-130): ``;``-separated items, each a mnemonic and its comma-separated parameters,
   with or without the blank the syntax prints. TODO(verify)[L0.A7]: the exact response text (the probe capture holds
   ``*LRN? 31``).
+- ``*LRN? 0`` (PDF 447, printed 4-129): the output switches, ``CN[chnum[,chnum ...]]`` (the channels whose switch is ON)
+  or ``CL`` (none ON). ``parse_output_switches`` accepts exactly these forms (surrounding whitespace and terminators
+  stripped, an optional ``+`` per number, an optional blank after the mnemonic and around each comma); anything else
+  is "unrecognized" and enforces nothing (decision D-7: only the documented forms enforce). The simulator answers
+  ``CN1,2`` (no blank). TODO(verify)[L0.A2, L1.A4]: the firmware's raw answer.
 - One-integer state queries of the bring-up probe: ``ERMOD?`` (PDF 420-421), ``ERSSP? port`` (PDF 434), ``SPST?``
   (PDF 513-514), ``CORRST? chnum,corr`` (PDF 388) and ``ADJ? chnum,mode`` (PDF 356). A leading ``+`` is accepted (the
   lab firmware signs ``ERRX?`` codes, so it may sign these too). TODO(verify)[L0.A7, L7.A13]: raw captures.
@@ -25,7 +30,11 @@ Formats from the B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Literal
 
+from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.errors import FlexParseError
 from b1500_test_agent.driver.flex import (
     ADJ_RESULTS,
@@ -37,6 +46,8 @@ from b1500_test_agent.driver.flex import (
     LRN_ASU_1PA,
     LRN_ASU_PATH,
     LRN_AUTO_CALIBRATION,
+    LRN_OUTPUTS_ALL_OFF,
+    LRN_OUTPUTS_ON_PREFIX,
     LRN_SETTINGS,
     SAP_RESPONSE,
     SAR_DISABLE_1PA,
@@ -47,7 +58,15 @@ from b1500_test_agent.driver.flex import (
     lrn_q,
 )
 from b1500_test_agent.models.routing import SwitchState
-from b1500_test_agent.models.station import ChannelOutput, Identity, InstalledModule, ModuleInventory
+from b1500_test_agent.models.station import (
+    MODULE_TYPE_BY_MODEL,
+    SMU_TYPES,
+    ChannelOutput,
+    Identity,
+    InstalledModule,
+    ModuleInventory,
+    channel_slot,
+)
 
 SLOTS = 10
 """Number of module slots reported by ``UNT?`` and ``LOP?``."""
@@ -76,6 +95,19 @@ OUTPUT_OFF_CODE = "00"
 
 _LOP_RE = re.compile(rf"^{LOP_RESPONSE_PREFIX}\s?(?P<codes>\d{{2}}(?:,\d{{2}}){{{SLOTS - 1}}})$")
 _LRN_ITEM_RE = re.compile(r"^(?P<mnemonic>\*?[A-Z]+)\s?(?P<params>[-+0-9.,Ee\s]*)$")
+
+ENFORCED_SWITCH_TYPES: frozenset[str] = SMU_TYPES | {"HVSPGU"}
+"""Module types whose ON output switch in a recognized ``*LRN? 0`` answer makes a cleanup unverified (D-7); WGFMU and
+MFCMU channels are not judged by it."""
+
+OutputSwitchForm = Literal["all_off", "channels_on", "unrecognized"]
+"""What a ``*LRN? 0`` answer says: ``all_off`` (``CL``), ``channels_on`` (``CN`` with its list, possibly empty for a
+bare ``CN``) or ``unrecognized`` (any other text)."""
+
+LRN_OUTPUT_SWITCHES = flex.LRN_OUTPUT_SWITCHES
+"""``*LRN?`` type 0, the output switches (PG p447 (4-129)); kept here for the callers that import it from discovery."""
+
+_LRN0_RE = re.compile(rf"^{LRN_OUTPUTS_ON_PREFIX}\s?(?P<chans>\+?\d{{1,4}}(?:\s?,\s?\+?\d{{1,4}})*)?$")
 _SMALL_INT_RE = re.compile(r"^\+?(?P<value>\d{1,3})$")
 _ASU_ITEM_RE = re.compile(r"^(?P<mnemonic>[A-Z]+)\s?\+?(?P<channel>\d{1,4}),\+?(?P<value>\d)$")
 
@@ -141,6 +173,58 @@ def parse_lop(text: str) -> dict[int, ChannelOutput]:
 def all_outputs_off(outputs: dict[int, ChannelOutput]) -> bool:
     """True when every reported slot is ``00`` (no module, or output switch OFF)."""
     return bool(outputs) and not any(output.output_on for output in outputs.values())
+
+
+@dataclass(frozen=True)
+class OutputSwitches:
+    """A parsed ``*LRN? 0`` answer (PG p447 (4-129)).
+
+    ``raw`` is the text exactly as given to the parser (the driver's query has already stripped it); ``form`` says
+    which documented form it is; ``channels`` lists the channels whose output switch is ON in answer order: ``()`` for
+    ``all_off`` and a bare ``CN``, ``None`` exactly when ``form`` is ``unrecognized``.
+    """
+
+    raw: str
+    form: OutputSwitchForm
+    channels: tuple[int, ...] | None
+
+    def __post_init__(self) -> None:
+        if (self.form == "unrecognized") != (self.channels is None) or (self.form == "all_off" and self.channels):
+            raise ValueError(f"inconsistent output switch answer: form {self.form}, channels {self.channels}")
+
+    @property
+    def recognized(self) -> bool:
+        """``True`` for ``all_off`` and ``channels_on``: only these forms enforce anything (D-7)."""
+        return self.channels is not None
+
+
+def parse_output_switches(text: str) -> OutputSwitches:
+    """Parse a ``*LRN? 0`` answer (PG p447 (4-129)): ``CL`` (all off) or ``CN`` with an optional comma list of channel
+    numbers (the channels whose output switch is ON), after stripping surrounding whitespace and terminators. Never
+    raises: any other text is returned with form ``unrecognized`` and ``channels=None``, and the caller falls back to
+    its other checks (D-7)."""
+    stripped = text.strip()
+    if stripped == LRN_OUTPUTS_ALL_OFF:
+        return OutputSwitches(raw=text, form="all_off", channels=())
+    match = _LRN0_RE.match(stripped)
+    if match is None:
+        return OutputSwitches(raw=text, form="unrecognized", channels=None)
+    listed = match.group("chans")
+    channels = tuple(int(part.strip().lstrip("+")) for part in listed.split(",")) if listed else ()
+    return OutputSwitches(raw=text, form="channels_on", channels=channels)
+
+
+def switched_on_sources(channels: Iterable[int], inventory: ModuleInventory | None) -> list[int]:
+    """The channels of ``channels`` (ON per ``*LRN? 0``) that sit on an SMU or an HV-SPGU (``ENFORCED_SWITCH_TYPES``).
+    WGFMU and MFCMU channels are left out; a channel whose slot the inventory does not list (no inventory, the
+    upper slot of a two-slot SMU, an unknown model) is kept, so that the check fails safe."""
+    types = {} if inventory is None else {m.slot: MODULE_TYPE_BY_MODEL.get(m.model) for m in inventory.modules}
+    kept = []
+    for channel in channels:
+        module_type = types.get(channel_slot(channel))
+        if module_type is None or module_type in ENFORCED_SWITCH_TYPES:
+            kept.append(channel)
+    return kept
 
 
 def parse_lrn_settings(text: str) -> dict[str, list[str]]:

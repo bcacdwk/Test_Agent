@@ -81,6 +81,16 @@ NO_CHANNEL_MODES = frozenset({14, 15})
 LRN_TYPES = range(111)
 """``*LRN?`` type parameter: 0 to 110 (some numbers unused; PG PDF 447, printed 4-129)."""
 
+LRN_OUTPUT_SWITCHES = 0
+"""``*LRN? 0``: the output switch ON/OFF status (PG PDF 447, printed 4-129)."""
+
+LRN_OUTPUTS_ALL_OFF = "CL"
+"""The whole ``*LRN? 0`` answer when no output switch is ON (PG PDF 447, printed 4-129)."""
+
+LRN_OUTPUTS_ON_PREFIX = "CN"
+"""Header of the ``*LRN? 0`` answer ``CN[chnum[,chnum ...]]`` that lists the channels whose output switch is ON (PG PDF
+447, printed 4-129)."""
+
 LRN_SETTINGS = 31
 """``*LRN? 31``: ``TM``, ``AV``, ``CM``, ``FMT`` and ``MM`` settings (PG PDF 448, printed 4-130)."""
 

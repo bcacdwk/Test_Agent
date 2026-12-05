@@ -1,4 +1,4 @@
-"""Query-response parsers: *IDN?, UNT?, LOP?, ERRX?, *STB?, *TST?/*CAL?, *LRN? 31 and the probe's state queries
+"""Query-response parsers: *IDN?, UNT?, LOP?, ERRX?, *STB?, *TST?/*CAL?, *LRN? 31, *LRN? 0 and the probe's state queries
 ERMOD?, ERSSP?, SPST?, CORRST?, ADJ? against the golden fixtures and the manual."""
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from b1500_test_agent.driver.discovery import (
     parse_idn,
     parse_lop,
     parse_lrn_settings,
+    parse_output_switches,
     parse_spst,
     parse_unt,
 )
@@ -30,7 +31,7 @@ from b1500_test_agent.driver.errors import (
 from b1500_test_agent.models.station import StatusByte
 from tests.support.flex_fixtures import FIXTURE_DIR, FlexFixture, all_fixtures, load_fixture
 
-QUERY_KINDS = ("idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst", "corrst", "adj")
+QUERY_KINDS = ("idn", "unt", "errx", "lop", "stb", "tst", "lrn", "lrn0", "ermod", "erssp", "spst", "corrst", "adj")
 QUERY_FIXTURES = all_fixtures(*QUERY_KINDS)
 
 
@@ -78,6 +79,10 @@ def test_query_fixture(fixture: FlexFixture) -> None:
     elif fixture.kind == "lrn":
         assert parse_lrn_settings(text) == expect["settings"]
         assert parse_auto_calibration(text) is expect["auto_calibration"]
+    elif fixture.kind == "lrn0":
+        switches = parse_output_switches(text)
+        assert switches.raw == text and switches.raw.strip() == expect["answer"]
+        assert switches.form == expect["form"] and list(switches.channels or ()) == expect["channels"]
     elif fixture.kind == "ermod":
         value = parse_ermod(text)
         assert value == expect["value"] and bool(value & flex.ERMOD_SELECTOR) is expect["selector"]
@@ -184,6 +189,36 @@ def test_lrn_31_auto_calibration_forms(text: str, on: bool) -> None:
 def test_lrn_31_without_a_valid_cm_item_is_refused(text: str) -> None:
     with pytest.raises(FlexParseError):
         parse_auto_calibration(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "form", "channels"),
+    [
+        ("CL", "all_off", ()),  # no output switch ON (PG p447 (4-129))
+        ("CN", "channels_on", ()),  # bare CN: the list is optional in the syntax
+        ("CN1,2", "channels_on", (1, 2)),
+        ("CN 101,302,+5", "channels_on", (101, 302, 5)),
+        ("  CL\r\n", "all_off", ()),
+        ("\tCN 1 , 2\r\n", "channels_on", (1, 2)),
+        ("CN7\n", "channels_on", (7,)),
+    ],
+)
+def test_lrn_0_documented_forms(text: str, form: str, channels: tuple[int, ...]) -> None:
+    switches = parse_output_switches(text)
+    assert (switches.form, switches.channels, switches.recognized) == (form, channels, True)
+    assert switches.raw == text  # the raw text is kept as given
+
+
+@pytest.mark.parametrize("text", ["CN1,", "LOP00,00,00,00,00,00,00,00,00,00", "CL1", "CN1;CL", "", "+0"])
+def test_lrn_0_other_answers_are_unrecognized_not_errors(text: str) -> None:
+    switches = parse_output_switches(text)
+    assert (switches.form, switches.channels, switches.recognized) == ("unrecognized", None, False)
+    assert switches.raw == text
+
+
+def test_lrn_0_result_is_consistent() -> None:
+    with pytest.raises(ValueError):
+        type(parse_output_switches("CL"))(raw="CL", form="unrecognized", channels=())
 
 
 @pytest.mark.parametrize(

@@ -46,7 +46,8 @@ params:
              PG p591 (5-19) error 2111). SPT width: start of the leading edge to start of the trailing edge
              (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width -
              lead/0.8, where lead (t_edge) is the 10-90 % time (error 2111, PG p591 (5-19)). At width = t_edge/0.8 the
-             pulse is a triangle with no time at the full level; the table's flat_top_s gives that time."}
+             pulse is a triangle with no time at the full level; kind_result flat_top_s@<width>s (from the plan's
+             grid_flat_top_s) gives that time."}
   grid_mode: {type: enum, choices: [reset, ispp], default: reset,
               doc: "reset: reset before every point; ispp: one reset per width, amplitudes cumulatively in order."}
   reset_read: {type: bool, default: true, doc: A read after every reset (checks that the reset is complete).}

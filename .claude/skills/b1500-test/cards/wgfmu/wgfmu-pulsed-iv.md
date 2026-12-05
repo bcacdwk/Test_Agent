@@ -96,7 +96,7 @@ sim_scenario: nmos_wgfmu
   WG5 p24 (1-14)), levels outside the force range, an event outside its pattern (R-WG-02), a WGFMU role not on an
   RSU (R-WG-01).
 - Confirm: `unverified_topology` (the example RSUs are unverified), `dut_envelope`, `soft_pulse` (above 5 V, 10,000
-  pulses, 60 s at the pulse level, duty 0.5); on hardware `first_hw_run`. Runs are short (sync).
+  pulses, 60 s of pulse time (programmed width), duty 0.5); on hardware `first_hw_run`. Runs are short (sync).
 
 ## 6. Quality criteria
 

@@ -74,7 +74,7 @@ sources: [lwp/1530 LFN_noise_meas.cpp]
 | `irange` (wgfmu.dc_spot) | 10ua | - | 1ua, 10ua, 100ua, 1ma, 10ma | DC current range | 1 uA reads at 10 % of 10 uA |
 | `a_levels` | [-0.1, -0.05, 0, 0.05, 0.1] V | - | -10..10 V | DC steps of a | resistance line |
 | `c_v` | 0 V | - | -10..10 V | constant level of c | - |
-| `samples` | 1 | 1..10 | 1..100 | readings per level | each a row; keep 1 for the default `resistance` fit |
+| `samples` | 1 | 1..10 | 1..100 | readings per level | each a row; the default `resistance` fit uses every row (bring-up L8 runs 10) |
 | `settle` | 1 ms | 0.1..10 ms | 0..1 s | wait after each step | settling |
 
 Example plan:

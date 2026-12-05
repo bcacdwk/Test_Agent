@@ -89,7 +89,8 @@ the pad depends on the declared load, and what bounds every output. Routing thro
   pulses and on-time per start inside the channel's pulse envelope (built from the plan's trains).
 - R-PULSE-01: every stored SPGU program inside the module spec (timing, levels, counts, ALWG vectors); R-PULSE-02:
   the DUT terminal declares a `pulse` envelope (missing -> blocked; outside -> `dut_envelope`); R-PULSE-03: above the
-  policy soft bands (5 V at the DUT, 10,000 pulses per run, 60 s at the pulse level, duty 0.5) -> `soft_pulse`.
+  policy soft bands (5 V at the DUT, 10,000 pulses per run, 60 s of pulse time (programmed width), duty 0.5) ->
+  `soft_pulse`.
 - R-SPGU-01: `SER` = the recipe's `load_ohm`; open-load level within 40 V, the hard limit and the DUT's pulse
   `max_abs_v`; **a `high_z` terminal with `load_ohm` below 1 kOhm is blocked** (50 Ohm would double the level);
   short-circuit current within the hard limit unless `high_z` (then the residual in the summary).

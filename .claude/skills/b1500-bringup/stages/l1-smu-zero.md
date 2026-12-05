@@ -4,10 +4,10 @@ title: SMU zero - outputs safe at 0 V, cleanup verified, one mid-run stop, CLI a
 recipes: [system.zero_check, system.self_test, system.self_cal]
 checks:
   - {id: cleanup_lop, quantity: cleanup, reference: run manifests, text: 'verified: lop on every run'}
-  - {id: floor_smu3, quantity: smu3_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 1 pA: about 15x the lab HRSMU open-circuit 0.07 pA rms at 1 PLC (lwp/matlab_B1500/IdVg_test_20251004_*.csv, open probes); offset bound EX p339 (4-45)', text: recorded (lowest range)}
-  - {id: floor_smu4, quantity: smu4_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 1 pA: about 15x the lab HRSMU open-circuit 0.07 pA rms at 1 PLC (lwp/matlab_B1500/IdVg_test_20251004_*.csv, open probes); offset bound EX p339 (4-45)', text: recorded (lowest range)}
-  - {id: floor_smu5, quantity: smu5_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 100 pA (basis: none, no MPSMU floor on record); offset bound EX p339 (4-45)', text: recorded (lowest range)}
-  - {id: floor_smu6, quantity: smu6_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 100 pA (basis: none, no MPSMU floor on record); offset bound EX p339 (4-45)', text: recorded (lowest range)}
+  - {id: floor_smu3, recipe: system.zero_check, quantity: smu3_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 1 pA: about 15x the lab HRSMU open-circuit 0.07 pA rms at 1 PLC (lwp/matlab_B1500/IdVg_test_20251004_*.csv, open probes); offset bound EX p339 (4-45)', text: recorded (lowest range)}
+  - {id: floor_smu4, recipe: system.zero_check, quantity: smu4_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 1 pA: about 15x the lab HRSMU open-circuit 0.07 pA rms at 1 PLC (lwp/matlab_B1500/IdVg_test_20251004_*.csv, open probes); offset bound EX p339 (4-45)', text: recorded (lowest range)}
+  - {id: floor_smu5, recipe: system.zero_check, quantity: smu5_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 100 pA (basis: none, no MPSMU floor on record); offset bound EX p339 (4-45)', text: recorded (lowest range)}
+  - {id: floor_smu6, recipe: system.zero_check, quantity: smu6_floor, method: zero_floor, unit: A, reference: 'provisional sanity bound 100 pA (basis: none, no MPSMU floor on record); offset bound EX p339 (4-45)', text: recorded (lowest range)}
   - {id: shutdown_drill, quantity: shutdown_drill, reference: human observation, text: 'run stopped, cleanup verified, lock free, no fault'}
   - {id: coexistence, quantity: coexistence, reference: human observation, text: CLI status answers while the agent is idle}
   - {id: lop_positive_control, quantity: positive_control, reference: run manifest cleanup.positive_control, text: 'every connected slot non-00 right after CN'}
@@ -129,7 +129,7 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 ## 6. Record
 
 - Hardware: the stage record from the zero-check and drill runs
-  (`uv run b1500 bringup record L1 --run H... --run H... --operator NAME`; the human adds the drill and
+  (`uv run b1500 bringup record L1 --run H... --run H... --recipe stage --operator NAME`; the human adds the drill and
   coexistence observations while reviewing), the recipe record of `system.zero_check`
   (`uv run b1500 bringup record L1 --run H... --recipe system.zero_check`) and one each for `system.self_test` and
   `system.self_cal` (`--recipe system.self_test`). The human reviews them and moves them to

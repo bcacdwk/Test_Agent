@@ -196,20 +196,18 @@ def test_record_rules_for_recipe_and_stage_records(stages: VisaWorld) -> None:
 
 
 def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) -> None:
-    """L1 runs ``system.zero_check``; its hardware run drafts the stage record (cleanup, one floor per SMU)
-    and, asked for, the recipe record of ``system.zero_check``."""
+    """L1 runs ``system.zero_check``; its hardware run drafts the stage record (``--recipe stage``: cleanup, idle
+    output codes, bus overhead) and the recipe record of ``system.zero_check`` (one floor per SMU)."""
     world = stages
     zero = world.service(world.bus(ZERO["scenario"]))
     result = run_case(zero, ZERO)
     assert result.ok and result.run_id is not None and result.run_id.startswith("H"), result.message
-    stage = bringup_records.record(zero, "L1", [result.run_id])  # the zero-check runs of L1 form the stage record
+    stage = bringup_records.record(zero, "L1", [result.run_id], recipe_id="stage")  # the zero-check runs of L1
     assert stage.ok and stage.record is not None and stage.record.recipe_id is None
     assert stage.record.key == "stage-l1" and stage.path is not None and "L1-stage-" in stage.path
     checks = {m.check: m for m in stage.record.measurements if m.check}
     assert checks["cleanup_lop"].passed is True
-    floors = {slot: checks[f"floor_smu{slot}"] for slot in (3, 4, 5, 6)}
-    assert all(m.value is not None and m.method.startswith("zero_floor") for m in floors.values())
-    assert floors[3].value < 1e-12 and floors[5].value < 1e-10  # HRSMU / MPSMU sanity bounds of the stage
+    assert not any(check.startswith("floor_smu") for check in checks)  # the floors belong to the recipe record
     assert checks["shutdown_drill"].observed == "not measured in the given runs"
     # facts that live only in the audit or the manifest are record fields
     assert checks["idle_lop"].observed and all(code.split(": ")[1] == "00"
@@ -218,6 +216,11 @@ def test_l1_stage_and_recipe_records_from_a_zero_check_run(stages: VisaWorld) ->
     assert stage.record.result == "pass"  # the judged check (cleanup) passed; observations are the reviewer's
     recipe = bringup_records.record(zero, "L1", [result.run_id], recipe_id="system.zero_check")
     assert recipe.ok and recipe.record is not None and recipe.record.key == "system.zero_check"
+    assert recipe.record.recipe_id == "system.zero_check" and "L1-system.zero_check-" in (recipe.path or "")
+    floor_checks = {m.check: m for m in recipe.record.measurements if m.check}
+    floors = {slot: floor_checks[f"floor_smu{slot}"] for slot in (3, 4, 5, 6)}
+    assert all(m.value is not None and m.method.startswith("zero_floor") for m in floors.values())
+    assert floors[3].value < 1e-12 and floors[5].value < 1e-10  # HRSMU / MPSMU sanity bounds of the stage
     assert {m.quantity for m in recipe.record.measurements} >= {"smu3_floor", "smu6_floor"}
 
 

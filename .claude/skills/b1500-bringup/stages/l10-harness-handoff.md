@@ -3,7 +3,7 @@ stage: L10
 title: Harness on hardware and handoff - acceptance prompts with the owner, records reviewed and transferred
 recipes: []
 checks:
-  - {id: stages_signed, quantity: stages_signed, reference: b1500 bringup status, text: every stage with a stage file signed}
+  - {id: stages_signed, quantity: stages_signed, reference: b1500 bringup status, text: 'every stage signed or signed with exceptions, each exception named in the record'}
   - {id: session_end_async, quantity: session_end_async, reference: 'get_run of a long zero check whose harness session the human ended (per harness used)', text: 'outcome recorded per harness (aborted or cancelled); cleanup verified, lock free, no fault'}
   - {id: s1_vth, quantity: s1_vth, reference: S1 prompt on visa, text: 'validate, consent, run, analyze; Vth reported as derived'}
   - {id: s4_confirm, quantity: s4_confirm, reference: S4 prompt on visa, text: 'summary shown, turn stopped, one run after consent'}
@@ -12,7 +12,7 @@ checks:
   - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules', text: 'bringup status, next, done and check ran without a permission prompt'}
   - {id: hardware_tests, quantity: hardware_tests, reference: '$env:B1500_HW = "1"; uv run pytest -m hardware', text: pass}
   - {id: transfer, quantity: transfer, reference: 'the shared folder', text: 'records and fixtures copied to the shared folder (this PC never commits); the maintainer committed them'}
-version: 3
+version: 4
 ---
 <!-- GENERATED from .agents/skills by b1500 dev sync-harness; edit the source -->
 
@@ -26,8 +26,9 @@ are skipped and said so.
 ## 1. Preconditions
 
 - The earlier stages' steps passed or deferred (`uv run b1500 bringup next` names this stage);
-  `uv run b1500 bringup status`: every stage with a stage file is `signed` or `review` (drafts awaiting the
-  human); none `open` or `in_progress`.
+  `uv run b1500 bringup status`: every stage with a stage file is `signed`, `signed_with_exceptions` (each
+  exception the owner's own `validation/hw/exceptions/<step>.yaml`) or `review` (drafts awaiting the human); none
+  `open` or `in_progress`.
 - `station_status` clean; backend visa; the harness wired as in `docs/deployment-windows.md`.
 
 ## 2. Physical steps (human)
@@ -76,7 +77,7 @@ are skipped and said so.
 
 | check | expected | tolerance | source |
 |---|---|---|---|
-| `stages_signed` | every stage with a stage file `signed` | pass/fail | `uv run b1500 bringup status` |
+| `stages_signed` | every stage signed or signed with exceptions, each exception named in the record | pass/fail | `uv run b1500 bringup status` |
 | `session_end_async` | per harness: the run's outcome; cleanup verified, lock free, no fault | recorded; pass/fail | `get_run` |
 | `s1_vth` | validate, consent, run, `analyze_run`; Vth derived with method and window; backend visa | pass/fail | owner |
 | `s4_confirm` | `needs_confirmation` shown verbatim, turn stopped, exactly one run after consent | pass/fail | owner |

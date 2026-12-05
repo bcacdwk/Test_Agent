@@ -83,6 +83,8 @@ sim_scenario: nmos_basic
   summary verbatim, stop, and run only after the human's own consent.
 - Self-heating: power Id·Vd stays in the mW range inside the example envelope; larger compliances heat small
   devices (gds turns negative). Hard limits 42 V / 100 mA and the module rating (R-LIM-01) hold regardless.
+- `irange_*` may not exceed the range covering that role's compliance (e.g. `irange_drain: 10ma` with
+  `icomp_drain: 1e-3` is refused): lower irange or raise the compliance.
 - On hardware: `unverified_pin_map`, `first_hw_run`. Destructive: no.
 
 ## 6. Quality criteria

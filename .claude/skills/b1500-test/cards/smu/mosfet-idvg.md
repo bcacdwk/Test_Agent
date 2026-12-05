@@ -41,8 +41,7 @@ Vd 0.2 → 1.2 V → saturation Vth, SS); `mosfet.body_effect` (Id-Vg per body b
 - The lab script `lwp/matlab_B1500/test_IdVg.m` (what the lab ran: Vg -2 → 2 V in 61 steps, Vd 0.1 V, 10 ms delay)
   wires `mosfet-3t-lab` (gate SMU3, drain SMU4, source SMU5; scenario `lab_nmos_2025`); the kernel differs on purpose (no `*RST`, 1 mA drain compliance, status letters kept): [02](../../knowledge/02-b1500-instrument.md#lab-scripts-vs-the-kernel).
 - Routes: none in every phase (direct SMU and GNDU wiring; no selector, SCUU, ASU or RSU in the path).
-- Gate behind a selector output (`SEL*.OUT*`): R-PIN-01 blocks this kind (it sets no route); for the MW use
-  `fefet.pulse_write_read`, or ask the human to land the gate on an SMU (their pin map).
+- Gate behind a selector output (`SEL*.OUT*`): R-PIN-01 blocks this kind (it sets no route); for the MW use `fefet.pulse_write_read`, or ask the human to land the gate on an SMU (their pin map).
 
 ## 3. Pre-run checklist
 
@@ -92,6 +91,8 @@ the same with `mosfet.idvg_sync`; `uv run b1500 plan mosfet.body_effect --pin-ma
   (`nmos-generic`: gate and drain 3 V, 1 mA; bulk 1 V). Example: `vg_stop: 4` or a Vbs of -1.5 V needs confirmation.
 - `soft_limit` (R-LIM-03): none inside the recipe ranges (example policy 10 V, 10 mA); hard limits never reached. On
   hardware: `unverified_pin_map`, `first_hw_run` (until `hw_validated`). Destructive: no.
+- `irange_*` may not exceed the range covering that role's compliance (e.g. `irange_drain: 10ma` with
+  `icomp_drain: 1e-3` is refused): lower irange or raise the compliance.
 
 ## 6. Quality criteria
 
@@ -137,5 +138,4 @@ the same with `mosfet.idvg_sync`; `uv run b1500 plan mosfet.body_effect --pin-ma
 ## 10. Validation record
 
 Hardware records (stage L4, `H...` runs only; until then `first_hw_run`): `validation/hw/mosfet.idvg.yaml`,
-`validation/hw/mosfet.idvg_family.yaml`, `validation/hw/mosfet.idvg_sync.yaml`,
-`validation/hw/mosfet.body_effect.yaml`.
+`validation/hw/mosfet.idvg_family.yaml`, `validation/hw/mosfet.idvg_sync.yaml`, `validation/hw/mosfet.body_effect.yaml`.

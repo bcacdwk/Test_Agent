@@ -437,12 +437,6 @@ def clone_status(repo_root: Path) -> tuple[list[tuple[str, str]] | None, str]:
     return found, ""
 
 
-def changed_clone_files(repo_root: Path) -> tuple[list[str] | None, str]:
-    """``(paths, "")`` of ``clone_status``; ``(None, why)`` when git cannot tell."""
-    found, why = clone_status(repo_root)
-    return (None, why) if found is None else ([path for _, path in found], "")
-
-
 def awaits_transfer(status: str, path: str) -> bool:
     """An untracked reviewed record (``validation/hw/<file>.yaml``) or hardware fixture (``tests/fixtures/hw/...``):
     the files E5 and L10.P4 ask the human to put there before the maintainer commits them."""

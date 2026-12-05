@@ -11,7 +11,7 @@ page) into the linked file in place of the marker, then run `uv run b1500 dev ge
 
 ## [.agents/skills/b1500-bringup/stages/l1-smu-zero.md](../.agents/skills/b1500-bringup/stages/l1-smu-zero.md)
 
-- Which floor and offset bounds per SMU type and range does the lab accept at L1? (line 102)
+- Which floor and offset bounds per SMU type and range does the lab accept at L1? (line 105)
 
 ## [.agents/skills/b1500-bringup/stages/l2-resistors.md](../.agents/skills/b1500-bringup/stages/l2-resistors.md)
 

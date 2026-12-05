@@ -18,7 +18,8 @@ tool call.
 - The human adopts configuration and gives every station fact. Write proposals under `work/bringup/` and show the
   diff; never write `config/local/**` yourself or touch `.claude/`, `.codex/` or permission settings. Admin commands
   run under their guards, each reported in chat: `config init|adopt` with `--by NAME` after the human reviewed the
-  file and its diff, `fault clear` per `b1500-debug`, `run --confirm` only as `run_confirmed_plan`; never in a file.
+  file and its diff, `fault clear` per `b1500-debug`, `update` (`--with-fault` only to pull a fix while latched),
+  `run --confirm` only as `run_confirmed_plan`; never in a file.
 - A command the harness refuses (a denied permission prompt) is not an abort criterion and never worked around:
   ask the human to run it and paste the result; go on with what you may run (`uv run b1500 bringup
   status|propose-station` read the instrument too). A sandboxed harness (Codex `workspace-write`) may stop `uv run`
@@ -43,11 +44,11 @@ tool call.
 ## 2. Stages
 
 Work in this order (L7 and L8 before L6). `uv run b1500 bringup status` shows each stage's records (reviewed or
-drafted) and steps (`steps a/b`) and names the next stage; `uv run b1500 bringup next` names the next step. A stage
-starts once every step of the stages before it passed or was deferred (`bringup next` names it); it is `signed` only
-when every step passed and its records are reviewed. Read the stage file before acting; every stage has one (status
-`no_stage_file`: say so and stop). Session 0 (deployment steps D1-D12, `docs/deployment-windows.md`) comes first;
-every later session starts with R1-R4 and ends with E1-E5 (`bringup next` names them).
+drafted), steps (`steps a/b`) and the next stage; `bringup next` names the next step. A stage starts once every step
+of the stages before it passed or was deferred; it is `signed` only when every step passed and its records are
+reviewed, `signed_with_exceptions` when the only gaps are the owner's `validation/hw/exceptions/<step>.yaml`. Read the
+stage file before acting; every stage has one (status `no_stage_file`: say so and stop). Session 0 (deployment steps
+D1-D12, `docs/deployment-windows.md`) comes first; every later session starts with R1-R4 and ends with E1-E5.
 
 | Stage | Goal | Stage file |
 |---|---|---|
@@ -80,8 +81,8 @@ every later session starts with R1-R4 and ends with E1-E5 (`bringup next` names 
    nothing is written, give what it asks. `fail`: recorded; the stage's abort criterion (rule 3, with the step's
    runbooks), wait for the human. A damaged ledger line is the human's to fix. A step of L2..L9 that cannot pass now
    is deferred (`--defer --human "QUOTE" --by NAME`) only on the human's own chat message giving the reason; never
-   suggest it. A suspected code defect (the instrument answers as the manual says, the kernel fails) ends the
-   session: draft the case per skill `b1500-debug` part 7.
+   suggest it. A suspected code defect (the instrument answers as the manual says, the kernel refuses, misreads or
+   fails) ends the session: draft the case per skill `b1500-debug` part 7.
 4. Records and fixtures (hardware only): `uv run b1500 bringup record STAGE --run H... --operator NAME` drafts into
    `work/bringup/records/` (values from the runs, tolerances from the stage file, the stage's ledger steps;
    `--reference CHECK=VALUE` carries a value the human gave in chat); `uv run b1500 bringup capture H...` or
@@ -114,7 +115,6 @@ every numbered item with how `done` verifies it; numbers are ids (gaps allowed):
 - `validation/hw/<recipe_id>.yaml` and `validation/hw/stage-<stage>.yaml`: reviewed records, moved there by the
   human, committed by the maintainer (`validation/hw/README.md`); promotion to `hw_validated` comes later.
 
-Commands you may run: `uv run b1500 bringup status|next|done|check|propose-station|capture|record` (read-only on
-the instrument; they write only under `work/bringup/` and the ledger), `uv run b1500 doctor`, `uv run b1500 doctor
---probe` (read-only; on the simulator it reads the simulator), `uv run b1500 config check`, `uv run b1500 status`,
-`uv run b1500 shutdown`. Each stage file names the rest and the human's commands.
+Commands you may run: `uv run b1500 bringup status|next|done|check|propose-station|capture|record` (read-only on the
+instrument; they write only under `work/bringup/` and the ledger), `uv run b1500 doctor [--probe]` (read-only, on the
+simulator too), `config check`, `status`, `shutdown`; each stage file names the rest and the human's commands.

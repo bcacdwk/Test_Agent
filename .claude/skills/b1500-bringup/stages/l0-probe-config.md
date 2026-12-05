@@ -41,9 +41,9 @@ propose; the human reviews the configuration and gives its facts (`config/local/
 
 ## 2. Physical steps (human)
 
-1. Check the local configuration of deployment step D7 (`uv run b1500 config init --visa`; run it now if D7 did
-   not): `config/local/settings.yaml` says `backend: visa` and resource `GPIB0::17::INSTR`; change
-   `visa.resource` if S0 recorded another address or resource string (S0 physical step 6).
+1. Check the local configuration of deployment step D7 (lab PC only, never in a rehearsal: run `uv run b1500 config
+   init --visa` now if D7 did not): `config/local/settings.yaml` says `backend: visa`, resource `GPIB0::17::INSTR`;
+   change `visa.resource` if S0 recorded another address or resource string (S0 physical step 6).
 2. After your proposal (agent step 4): review `work/bringup/station.proposed.yaml` and its diff, fill the cable
    records from S0, `present: true` or `false` of ASU3 and ASU4 (an ASU box on the SMU cable) and of SCUU1 (on the
    MFCMU front) as you see them, never `null`; SEL1 and SEL2 `present: false` unless you saw that selector powered

@@ -43,7 +43,7 @@ deployment:
 # Start of every session after session 0 (a new session begins after the end steps or after a 12 h break).
 session_start:
   - {id: R1, who: agent, verify: doctor, rehearsal: run_sim, must_pass: [harness versions],
-     text: "`uv run b1500 doctor`: no FAIL and `harness versions` PASS (else run `uv run b1500 update` first, from a terminal with the harness closed: Windows keeps the server's files open)."}
+     text: "`uv run b1500 doctor`: no FAIL and `harness versions` PASS. On a `harness versions` WARN or FAIL the human installs the validated harness version in their own terminal (`uv run b1500 update` names the installer) or the maintainer qualifies the installed one (`uv run b1500 dev harness qualify`); any other FAIL: the fix the doctor prints, else `uv run b1500 update` first, from a terminal with the harness closed (Windows keeps the server's files open)."}
   - {id: R2, who: agent, verify: station, rehearsal: run_sim,
      text: "`station_status` clean: no fault latched, no lock holder, no running run."}
   - {id: R3, who: human, verify: confirm, rehearsal: human_done,

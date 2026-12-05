@@ -23,10 +23,10 @@ version: 5
 # L1 - SMU zero, cleanup, interruption
 
 The first stage that switches outputs on, at 0 V on open terminals. Zero check: `system.zero_check` (card
-`zero-check`) holds every SMU of the pin map at 0 V and reads each 100 times on five fixed current ranges;
-`zero_floor` gives the floor per SMU and range and the offsets (the M6 interim used `basic.contact_resistor` at 0 V). Every
-hardware plan is `needs_confirmation` (`first_hw_run`, plus `unverified_pin_map` while a map is unverified):
-summary, stop, the human's own consent, one run per consent (skill `b1500-test`).
+`zero-check`) holds every SMU of the pin map at 0 V and reads each 100 times on four fixed current ranges (the recipe
+default); `zero_floor` gives the floor per SMU and range and the offsets (the M6 interim used `basic.contact_resistor`
+at 0 V). Every hardware plan is `needs_confirmation` (`first_hw_run`, plus `unverified_pin_map` while a map is
+unverified): summary, stop, the human's own consent, one run per consent (skill `b1500-test`).
 
 ## 1. Preconditions
 
@@ -62,14 +62,17 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
    `run_confirmed_plan`. Same for `system.self_cal`. Report `kind_result` (result, failed units) from `get_run`.
    The WGFMU library's own self-test and self-calibration belong to stage L8.
 4. Zero check: `validate_plan` of `system.zero_check` with pin map `open-smus` and DUT profile `open-circuit`,
-   default params (about 50 s); summary, stop, consent, `run_confirmed_plan`; `get_run` with `summary`, `quality`,
-   `audit`; report the default `zero_floor` results (floor per SMU and range, offsets; derived; integration and
-   samples; status counts) from your own `analyze_run(run_id, "zero_floor")`. With a two-slot module in `UNT?`,
-   record what `LOP?` read for its higher slot (`--observe lop_two_slot=<slot: code>`, else `none`), and from the
-   cleanup verify the `*LRN? 0` answer and form after this real cleanup (`--observe lrn0_after_cleanup=<both>`).
-5. Once more with `params {integration: long, samples: 50}` (about 5.5 min, asynchronous: poll `get_run`): a
-   white-noise floor falls as 1/sqrt(integration time) (16 PLC against 1 PLC: about 1/4), line and 1/f noise do not
-   average; report the observed ratio per SMU and range (no prior value for this station).
+   default params (duration: the plan's estimate); summary, stop, consent, `run_confirmed_plan`; `get_run`
+   with `summary`, `quality`, `audit`; report the default `zero_floor` results (floor per SMU and range, offsets;
+   derived; integration and samples; status counts) from your own `analyze_run(run_id, "zero_floor")`. With a
+   two-slot module in `UNT?`, record what `LOP?` read for its higher slot (`--observe lop_two_slot=<slot: code>`,
+   else `none`), and from the cleanup verify the `*LRN? 0` answer and form after this real cleanup (`--observe
+   lrn0_after_cleanup=<both>`). Simulator rehearsal: the cleanup reads the simulator's state, no `LOP?` or
+   `*LRN? 0`: `--observe lop_two_slot=none --observe lrn0_after_cleanup=sim_state`.
+5. Once more with `params {integration: long, samples: 50}` (duration: the plan's estimate; synchronous up to the
+   policy's `max_sync_run_s`, asynchronous above it: then poll `get_run` until it ended): a white-noise floor falls
+   as 1/sqrt(integration time) (16 PLC against 1 PLC: about 1/4), line and 1/f noise do not average; report the
+   observed ratio per SMU and range (no prior value for this station).
 6. Drill: hand the plan id of the default zero check (step 4) to the human for physical step 3; afterwards
    `get_run` of both drill runs (at least one ended `aborted` or `cancelled`), `safe_shutdown("L1 after drill")`,
    `station_status`. From the Ctrl+C run's audit: did the cleanup's attempt 1 pass (`cleanup_step` lines, attempt 1
@@ -83,7 +86,7 @@ summary, stop, the human's own consent, one run per consent (skill `b1500-test`)
 
 | check | expected | tolerance | source |
 |---|---|---|---|
-| `cleanup_lop` | every run's cleanup `verified: lop`, all slots `00`, error queue empty | pass/fail | run manifests |
+| `cleanup_lop` | every run's cleanup `verified: lop` (simulator: `sim_state`), all slots `00`, error queue empty | pass/fail | run manifests |
 | `floor_smu3`, `floor_smu4` | HRSMU floor on its lowest range (10 pA, UG p69 (2-29); 1 PLC); sanity bound 1 pA | recorded (bound provisional) | `zero_floor` |
 | `floor_smu5`, `floor_smu6` | MPSMU floor on its lowest range (1 nA, UG p63 (2-23); 1 PLC); sanity bound 100 pA | recorded (bound provisional) | `zero_floor` |
 | `shutdown_drill` | Ctrl+C: outcome `aborted`, audit `AB`, `DZ`, `CL`, `ERRX?`, `LOP?` all `00`; `shutdown` from a second window: the run stops at its next checkpoint or the call answers `busy` naming the holder; either way cleanup verified, lock free, no fault | pass/fail | audit, `uv run b1500 lock status` |

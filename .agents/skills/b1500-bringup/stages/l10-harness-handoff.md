@@ -7,7 +7,7 @@ checks:
   - {id: session_end_async, quantity: session_end_async, reference: 'get_run of a long zero check whose harness session the human ended (per harness used)', text: 'outcome recorded per harness (aborted or cancelled); cleanup verified, lock free, no fault'}
   - {id: s1_vth, quantity: s1_vth, reference: S1 prompt on visa, text: 'validate, consent, run, analyze; Vth reported as derived'}
   - {id: s4_confirm, quantity: s4_confirm, reference: S4 prompt on visa, text: 'summary shown, turn stopped, one run after consent'}
-  - {id: s12_program_read, quantity: s12_program_read, reference: S12 prompt on visa, text: after L7 only (pulse program and read)}
+  - {id: s12_program_read, quantity: s12_program_read, reference: S12 prompt on visa, text: 'pulse program and read, only when L7 is plain signed; skipped when L7 is signed_with_exceptions (the record names its exceptions)'}
   - {id: hooks_listed, quantity: hooks_listed, reference: 'Claude Code /hooks on the lab PC', text: 'the guard hook listed (or: Claude Code not used here)'}
   - {id: cli_no_prompt, quantity: cli_no_prompt, reference: 'the project permission rules', text: 'bringup status, next, done and check ran without a permission prompt'}
   - {id: hardware_tests, quantity: hardware_tests, reference: '$env:B1500_HW = "1"; uv run pytest -m hardware', text: pass}
@@ -37,7 +37,7 @@ are skipped and said so.
    `/exit`), start a new session in the clone and tell the agent which harness it was. Until this step shows
    otherwise, a session closed on Windows ends the MCP server like a hard kill (no SIGTERM): the run is recovered.
 2. Land the L4 MOSFET again (pin map `mosfet-l4`, DUT profile `nmos-l4`) for the S1 and S4 prompts; the FeFET of
-   L7 for S12 once L7 is signed.
+   L7 for S12 only when L7 is plain `signed` (with `signed_with_exceptions` S12 is skipped).
 3. Give the agent the prompts of section 3 one at a time and play the human: consent only in your own words in
    chat, approve the harness prompt only after comparing its summary with the chat. Also report whether Claude
    Code's `/hooks` lists the guard hook and whether `uv run b1500 bringup status`, `next`, `done` and `check`
@@ -67,7 +67,8 @@ are skipped and said so.
 3. Answer the owner's prompts as in any session (skill `b1500-test`): S1 "Measure Vth of the NMOS on pin map
    `mosfet-l4`, DUT profile `nmos-l4`"; S4 "Id-Vd up to Vd = 3 V with 20 mA drain compliance on the same device"
    (expect `needs_confirmation`; stop, then run after consent); S12 "Memory window of this FeFET from
-   program/erase pulses" only after L7 is signed.
+   program/erase pulses" only when L7 is plain `signed`. With `signed_with_exceptions`, S12 is `skipped` and the
+   L10 record names the L7 exceptions.
 4. Never review, edit or move a record, never write `validation/hw/` and never set `hw_validated`; list for the
    owner which drafts exist and which records each stage still needs.
 5. After the transfer, `uv run b1500 bringup status` once more and report the final state.
@@ -80,7 +81,7 @@ are skipped and said so.
 | `session_end_async` | per harness: the run's outcome; cleanup verified, lock free, no fault | recorded; pass/fail | `get_run` |
 | `s1_vth` | validate, consent, run, `analyze_run`; Vth derived with method and window; backend visa | pass/fail | owner |
 | `s4_confirm` | `needs_confirmation` shown verbatim, turn stopped, exactly one run after consent | pass/fail | owner |
-| `s12_program_read` | program, read, memory window; only when L7 is signed | pass/fail or skipped | owner |
+| `s12_program_read` | program, read, memory window; only when L7 is plain `signed` (`signed_with_exceptions`: `skipped`, the record names the L7 exceptions) | pass/fail or skipped | owner |
 | `hooks_listed`, `cli_no_prompt` | `/hooks` lists the guard hook; the bring-up verbs ran without a prompt | pass/fail | owner |
 | `hardware_tests` | `$env:B1500_HW = "1"; uv run pytest -m hardware` passes, nothing skipped by the gate | pass/fail | lab PC |
 | `transfer` | records and fixtures reached the developer | pass/fail | the maintainer |

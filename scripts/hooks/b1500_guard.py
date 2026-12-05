@@ -8,7 +8,7 @@ are not a boundary):
 - shell commands (``Bash``, ``PowerShell``): blocked when the command matches
   ``import\\s+pyvisa|from\\s+pyvisa|ResourceManager\\(`` (case-insensitive, also after removing quotes and
   backslashes): the instrument is reached only through the MCP tools. The admin commands (``fault clear``,
-  ``run --confirm``, ``config init|adopt``, ``update``) pass since owner decision D-12 (v3.3): the CLI guards them
+  ``run --confirm``, ``config init|adopt``, ``update``) pass since v3.3, by the owner's decision: the CLI guards them
   (a verified shutdown, the exact summary, validation, the audit actor), and the harness asks before
   ``run --confirm``;
 - file edits (``Write``, ``Edit``, ``MultiEdit``, ``NotebookEdit``): blocked when the new text or the resulting file

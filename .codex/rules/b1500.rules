@@ -1,6 +1,6 @@
 # Codex execution-policy rules of the B1500A test agent (Codex rules are experimental).
 # Loaded from <repo>/.codex/rules/ when the project is trusted. Matching is by argv prefix only, hence `--confirm`
-# directly after `run`. Owner decision D-12 (v3.3): the admin commands `b1500 fault clear`, `b1500 config
+# directly after `run`. Since v3.3, by the owner's decision, the admin commands `b1500 fault clear`, `b1500 config
 # init|adopt` and `b1500 update` run under the CLI's own guards (verified shutdown, --by/--reason, validation, the
 # audit actor), so no rule names them. `b1500 run --confirm` is `run_confirmed_plan` in another form: Codex asks
 # before it runs (`prompt`), and the CLI's agent path runs only with the exact summary of a fresh validation. The

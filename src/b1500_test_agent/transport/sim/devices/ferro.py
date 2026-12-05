@@ -83,8 +83,11 @@ class FefetDevice(_Endurance, MosfetEkv):
     ``P`` towards that DC target with nucleation-limited switching, the switched fraction after a pulse of width
     ``w`` being ``1 - exp(-(w/τ(V))^beta_sw)``, ``τ(V) = tau0_s·exp((va_v/|V|)^alpha)`` (effective time from the
     opposite saturation, so a pulse from the saturated state is exact). Between switching events ``P`` relaxes as
-    ``P_w·(1 - retention_rate·log10(1 + t/retention_t0_s))``. Wake-up/fatigue scale both branches by ``s(N)``.
-    State keys: ``p``; ``p_w``, ``t_ret`` with retention; ``cycles`` with wake-up/fatigue.
+    ``P_w·(1 - retention_rate·log10(1 + t/retention_t0_s))``, ``t`` the virtual time since the last switching event:
+    it advances in ``advance`` (holds, SPGU outputs), in ``sweep_stress`` (the duration of every DC measurement step,
+    so reads age the state in ``timing: instant`` scenarios too) and in ``rest`` (host waits between measurements, from
+    the instrument). Wake-up/fatigue scale both branches by ``s(N)``. State keys: ``p``; ``p_w``, ``t_ret`` with
+    retention; ``cycles`` with wake-up/fatigue.
     """
 
     def __init__(self, name: str, params: FefetParams) -> None:
@@ -181,10 +184,21 @@ class FefetDevice(_Endurance, MosfetEkv):
                 if p_new != self.p:
                     self._switch_to(p_new)
                     switched = True
-        if not switched and self.retention_on and dt > 0.0:
+        if not switched:
+            self.rest(dt)
+        return self._currents(v, vth=self.vth)
+
+    def sweep_stress(self, dt: float, v: Voltages) -> None:
+        """A DC measurement step (a read) took ``dt`` seconds (``SweepStressDevice``): the state written last keeps
+        relaxing (``rest``); the step's own switching is the quasi-static ``commit`` before it."""
+        self.rest(dt)
+
+    def rest(self, dt: float) -> None:
+        """``dt`` seconds (>= 0) pass without a switching event: the retention clock ``t_ret`` moves on and ``P``
+        relaxes from ``P_w`` (no effect without retention loss)."""
+        if self.retention_on and dt > 0.0:
             self.t_ret += dt
             self.p = log_decay(self.p_w, self.t_ret, self.params.retention_rate, self.params.retention_t0_s)
-        return self._currents(v, vth=self.vth)
 
     def add_cycles(self, count: float) -> None:
         super().add_cycles(count)

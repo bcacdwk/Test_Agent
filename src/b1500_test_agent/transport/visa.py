@@ -6,8 +6,9 @@ responses decode as latin-1, so raw data archive losslessly. A lock held by anot
 refused because of it, raises ``BusLocked`` (``instrument_busy``, nothing sent); EasyEXPERT runs on the B1500A itself
 and must be ended there before FLEX control (PG p23 (1-3); what a FLEX client sees while it runs is
 TODO(verify)[L0.A8]). A timeout raises ``TransportTimeout``; the cleanup then sends a device clear. A read with a
-computed timeout (the post-trigger read) waits it times ``read_timeout_scale``; a query, ``timeout_ms`` and lock waits
-are never scaled, and a timed-out read names its effective timeout (it lands in the audit event's ``error``).
+computed timeout (the post-trigger read) waits it times ``read_timeout_scale``; a query, a read with ``scaled=False``
+(the cleanup's partial read after ``AB``), ``timeout_ms`` and lock waits are never scaled, and a timed-out read names
+its effective timeout (it lands in the audit event's ``error``). ``now`` is the host's ``time.monotonic()``.
 ``block_write`` frames an ``ALW``/``ALS`` block (``write_block``). ``rm_factory``
 injects the resource manager (the visa-loop tests run this class against the simulator). TODO(verify)[L0.P4, L1.A4]:
 open + lock + unlock + close per transaction stays below 100 ms over GPIB (``bus_*`` audit events carry ``dur_ms``).
@@ -221,10 +222,10 @@ class VisaTransport:
     def write(self, cmd: str) -> None:
         self._io(f"write {cmd!r}", self._require_open().write, cmd)
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
         """One message. ``timeout_s`` (the computed timeout of a read after a measurement trigger) is multiplied by
-        ``read_timeout_scale``; without it the session's ``timeout_ms`` applies unscaled."""
-        return self._read(timeout_s, scale=self.cfg.read_timeout_scale)
+        ``read_timeout_scale`` unless ``scaled`` is false; without it the session's ``timeout_ms`` applies unscaled."""
+        return self._read(timeout_s, scale=self.cfg.read_timeout_scale if scaled else 1.0)
 
     def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
         """``cmd`` then its answer; a query's ``timeout_s`` is never scaled."""
@@ -278,3 +279,7 @@ class VisaTransport:
             waiter(seconds)
         else:
             time.sleep(seconds)
+
+    def now(self) -> float:
+        """The link clock (``HostClock``): the host's ``time.monotonic()``, the clock of ``RawBlock.xe_monotonic``."""
+        return time.monotonic()

@@ -12,6 +12,13 @@ Switching kinetics time axis: the programmed grid ``width``. For the HV-SPGU tha
 leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31), the FWHM with equal edges; the method record
 names it (``time_axis``), and the time at the full level per width, ``width - lead/0.8`` with ``lead`` the 10-90 % time
 (error 2111, PG p591 (5-19)), stands next to the fit as ``flat_top_s@<width>s`` (from the plan's ``grid_flat_top_s``).
+
+Retention time axis (``time_axis``): ``t_s``, the measured time since the end of the write (each read's trigger on
+the host's monotonic clock minus the write's end, ``SRP`` return plus the planned output time; the bus latency is
+unverified; ``catalog/kinds/pulse_read.py``); the planned times stay in the plan (``read_times``). A memory-window pair
+(the program and erase reads of one index) sits at the geometric mean of its two times. Reads that started after the
+next read's planned time (``kind_result.late_reads``) are a warning: the early decades are sampled sparser than
+planned.
 """
 
 from __future__ import annotations
@@ -48,6 +55,9 @@ SPGU_TIME_AXIS = "SPT width (FWHM with equal edges)"
 
 PULSE_TIME_AXIS = "programmed pulse width"
 """``time_axis`` of a switching-kinetics fit of another source's grid."""
+
+RETENTION_TIME_AXIS = "measured time since the write's end (t_s)"
+"""``time_axis`` of ``retention_fit`` (module docstring)."""
 
 READ_LEVEL_PARAM = "vg_read"
 """Plan parameter of the spot read level (the default ``at_v`` of ``current`` on sweep reads)."""
@@ -536,7 +546,8 @@ def retention_fit(
         raise InvalidInputError(f"retention_fit: run {d.run_id} has no t_s column")
     out = _base("retention_fit", policy, vth_method=vth_method, i_crit_a=i_crit_a, w_over_l=w_over_l,
                 target_time_s=target_time_s, t_min=t_min, fail_fraction=fail_fraction, mw_min=mw_min, y=y,
-                force=force)
+                force=force, time_axis=RETENTION_TIME_AXIS)
+    out.warnings.extend(_late_reads(d))
     reads = pulse_reads(d, "retention_fit")
     values = _vths(d, reads, out, vth_method=vth_method, i_crit_a=i_crit_a, w_over_l=w_over_l, x=x, y=y,
                    force=force, policy=policy)
@@ -550,13 +561,26 @@ def retention_fit(
         if state in series:
             results.append(_log_fit(out, f"retention_slope_{state}", series[state], target_time_s))
     if "program" in series and "erase" in series:
-        pairs = {k: (t, e - p) for k, (t, e) in series["erase"].items() if e is not None and k in series["program"]
-                 and (p := series["program"][k][1]) is not None}
+        pairs = {k: (math.sqrt(t * series["program"][k][0]), e - p) for k, (t, e) in series["erase"].items()
+                 if e is not None and k in series["program"] and (p := series["program"][k][1]) is not None}
         results += _mw_retention(out, pairs, target_time_s, mw_min, fail_fraction)
     if not results:
         results.append(out.failed("retention_slope_program", "V/dec", "no read after a write at t_s > 0",
                                   excluded={}))
     return results
+
+
+def _late_reads(d: RunData) -> list[str]:
+    """The warning for reads that started after the next read's planned time (``kind_result``), if any."""
+    facts = d.manifest.kind_result
+    late = facts.get("late_reads")
+    if not isinstance(late, int) or late <= 0:
+        return []
+    worst = facts.get("read_lateness_max_s")
+    lateness = f" (largest lateness {worst:g} s)" if isinstance(worst, int | float) else ""
+    text = (f"{late} read(s) started after the next read's planned time{lateness}: the schedule could not be kept, "
+            "so the early decades are sampled sparser than planned")
+    return [text]
 
 
 def _log_fit(out: Results, name: str, points: dict[int, tuple[float, float | None]],

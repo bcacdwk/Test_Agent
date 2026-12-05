@@ -17,6 +17,10 @@ Acquire: ``program.json``; inside ``tx.wgfmu_phase``: the whole catalog guard-ch
 values archived, a checkpoint per step (a read's rows with it) and per ``settle`` segment. A saturated read (status
 ``V``) stops the run; the phase exit runs the WGFMU safe state. Table: ``step``, ``t_s`` (retention, PUND), ``cycle``,
 ``phase``, ``event`` (PUND), per WGFMU role ``<role>_V`` and its reading + ``_status``, per SMU role ``<role>_V``.
+
+Retention here keeps the planned holds and times (``t_s`` = the plan's read time): each hold is a catalog entry built
+and guard-checked before the run, so it cannot shrink at run time, and the measured timing of the SMU-read path
+(``pulse_read.py``, retention timing) does not apply.
 """
 
 from __future__ import annotations

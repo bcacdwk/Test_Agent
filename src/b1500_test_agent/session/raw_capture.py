@@ -51,8 +51,8 @@ class RawCapture:
     def write(self, cmd: str) -> None:
         self.inner.write(cmd)
 
-    def read(self, *, timeout_s: float | None = None) -> str:
-        text = self.inner.read(timeout_s=timeout_s)
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
+        text = self.inner.read(timeout_s=timeout_s, scaled=scaled)
         index = self.blocks
         self.blocks += 1
         where = self._run.save_raw(text)

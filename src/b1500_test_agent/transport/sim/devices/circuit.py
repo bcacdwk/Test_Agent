@@ -33,6 +33,7 @@ from b1500_test_agent.transport.sim.devices.base import (
     DynamicDevice,
     PeriodicDrive,
     PumpedDevice,
+    RestingDevice,
     StatefulDevice,
     SweepStressDevice,
 )
@@ -147,6 +148,9 @@ class Circuit:
         }
         self.swept: dict[str, SweepStressDevice] = {
             name: device for name, device in self.devices.items() if isinstance(device, SweepStressDevice)
+        }
+        self.resting: dict[str, RestingDevice] = {
+            name: device for name, device in self.devices.items() if isinstance(device, RestingDevice)
         }
         self.noise: dict[str, NoiseSource] = {
             name: device for name, device in self.devices.items() if isinstance(device, NoiseSource)
@@ -339,6 +343,14 @@ class Circuit:
         routes = self.routes()
         for name, device in self.swept.items():
             device.sweep_stress(dt, self.terminal_voltages(name, levels, routes))
+
+    def rest(self, dt: float) -> None:
+        """``dt`` seconds (≥ 0) pass that no measurement, SPGU output or WGFMU run accounts for: every
+        ``RestingDevice`` relaxes for it (the instrument calls this for host waits)."""
+        if dt < 0.0:
+            raise ValueError(f"rest needs dt >= 0, got {dt}")
+        for device in self.resting.values():
+            device.rest(dt)
 
     def advance(self, dt: float, levels: Mapping[Node, float]) -> dict[Node, float]:
         """Hold ``levels`` for ``dt`` seconds (≥ 0): every dynamic device evolves; returns the current (A) of each

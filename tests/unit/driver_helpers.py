@@ -27,6 +27,8 @@ class SpyTransport:
         self.sent: list[str] = []
         self.log: list[tuple[str, str]] = []
         self.timeouts: list[float | None] = []
+        self.scaled: list[bool] = []
+        """``scaled`` of every ``read`` (a read's read-timeout-scale flag), in order."""
         self._fixed: dict[str, str] = {}
         self._queued: dict[str, deque[str | Exception]] = defaultdict(deque)
         for cmd, answer in (answers or {}).items():
@@ -55,9 +57,10 @@ class SpyTransport:
         self.sent.append(cmd)
         self.log.append(("write", cmd))
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
         self.log.append(("read", ""))
         self.timeouts.append(timeout_s)
+        self.scaled.append(scaled)
         item = self._reads.popleft()
         if isinstance(item, Exception):
             raise item

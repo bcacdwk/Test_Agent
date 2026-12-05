@@ -426,9 +426,9 @@ class FlexHook:
         self.inner.write_block(cmd, data)
         self.tracker.after("flex", "write", name, cmd)
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
         self.tracker.before("flex", "read", "", "")
-        return self.inner.read(timeout_s=timeout_s)
+        return self.inner.read(timeout_s=timeout_s, scaled=scaled)
 
     def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
         name = _mnemonic(cmd)

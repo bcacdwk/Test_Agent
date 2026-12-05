@@ -14,14 +14,22 @@ Acquire: ``apply_routes`` (ASU or selector routes, phase ``setup``), ``open_outp
 sample of every measured role each) and the read; one checkpoint per hold block and per read. A ``STOP_STATUSES`` letter
 stops the run (``kind_result.stop_reason``); the outputs never return to 0 V between phases.
 
-Table: ``step``, ``t_s`` (the cumulative hold time: stress, then stress plus recovery), ``cycle`` (the read index; hold
-rows carry the cycle they lead to), ``phase`` (``read``, ``stress``, ``recovery``), ``<role>_V`` (read or hold levels),
-``<role>_range`` labels and every ``<role>_<I|V>`` + ``_status``.
+Table: ``step``, ``t_s`` (stress reads and hold rows: the cumulative hold time, stress, then stress plus recovery;
+recovery reads: the stress time plus the measured time since the stress ended, see below), ``cycle`` (the read index;
+hold rows carry the cycle they lead to), ``phase`` (``read``, ``stress``, ``recovery``), ``<role>_V`` (read or hold
+levels), ``<role>_range`` labels and every ``<role>_<I|V>`` + ``_status``.
+
+Measured read times (``ReadTimer``, shared with the retention reads of ``pulse_read``): the stress ends when the last
+stress hold returns (link clock); a recovery read's time is its trigger (``XE``) on the link clock minus that end, so
+the read durations, which the device spends recovering, count (``kind_result.recovery_read_t_s``, comma-separated, in
+read order; the holds stay as planned). The latency between the host's ``XE`` and the instrument's trigger is not
+measured (unverified on the bus).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal
@@ -76,6 +84,7 @@ from b1500_test_agent.models.recipe import Recipe, RoleSpec
 from b1500_test_agent.models.sources import DcStress, SourcePlan, StressSchedule
 from b1500_test_agent.models.station import StationProfile
 from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING
+from b1500_test_agent.transport.base import link_clock
 
 if TYPE_CHECKING:
     from b1500_test_agent.session.transaction import Transaction
@@ -147,6 +156,15 @@ class StressProgram(StrictModel):
     def outputs(self, phase: Phase) -> list[BiasOutput]:
         return self.stress if phase == "stress" else self.recovery
 
+    @property
+    def stress_s(self) -> float:
+        """The cumulative stress time (s): the sum of the stress holds as the timeline counts them."""
+        return max((op.t_s for op in self.timeline() if op.kind == "hold" and op.phase == "stress"), default=0.0)
+
+    def recovery_read(self, op: Op) -> bool:
+        """Whether ``op`` is a read after a recovery hold (its time is measured, module docstring)."""
+        return op.kind == "read" and op.cycle > 0 and self.segments[op.cycle - 1].phase == "recovery"
+
     def timeline(self) -> list[Op]:
         """Every checkpoint of the run in order: the reference read, then per segment its hold blocks and its read,
         with the cumulative hold time ``t_s`` at the end of each."""
@@ -171,6 +189,71 @@ class Op:
     phase: Literal["read", "stress", "recovery"]
     h_bias: float = 0.0
     t_s: float = 0.0
+
+
+# -- measured read times ---------------------------------------------------------------------------------------------
+
+RECOVERY_TIMES_KEY = "recovery_read_t_s"
+"""``kind_result`` key: the measured ``t_s`` of every recovery read done (``join_times``)."""
+
+
+class ReadTimer:
+    """Read times measured on the link clock (``transport.base.link_clock``: the host's ``time.monotonic()`` on VISA,
+    the virtual clock in the simulator) from an origin (``start``): ``elapsed`` now, and per read (``read``) the time of
+    its trigger, the ``RawBlock.xe_monotonic`` of its first block (the host's monotonic clock at ``XE``) moved onto the
+    link clock by the offset between the two clocks sampled just before the read (zero on VISA; the virtual clock
+    moves only while the host waits or a measurement runs, and neither happens between that sample and ``XE``)."""
+
+    def __init__(self, transport: object) -> None:
+        self._now = link_clock(transport)
+        self.origin: float | None = None
+
+    def now(self) -> float:
+        """The link clock (s)."""
+        return self._now()
+
+    def start(self, origin: float) -> None:
+        """Set the origin (a link-clock time) the following times count from."""
+        self.origin = origin
+
+    def elapsed(self) -> float | None:
+        """Seconds since the origin (``None`` before ``start``)."""
+        return None if self.origin is None else self._now() - self.origin
+
+    def read(self, take: Callable[[], list[RawBlock]]) -> tuple[list[RawBlock], float | None]:
+        """Run one read (``take``) and return its blocks and the time of its trigger since the origin (s, rounded to
+        1 us; ``None`` before ``start``; the link clock after the read for a block without ``xe_monotonic``)."""
+        offset = self._now() - time.monotonic()
+        blocks = take()
+        if self.origin is None:
+            return blocks, None
+        xe = blocks[0].xe_monotonic if blocks else None
+        at = self._now() if xe is None else xe + offset
+        return blocks, round(at - self.origin, 6)
+
+
+def join_times(times: Sequence[float]) -> str:
+    """Times (s) as one ``kind_result`` text (comma-separated, 1 us resolution): ``kind_result`` holds scalars only."""
+    return ",".join(f"{t:.6f}" for t in times)
+
+
+class MeasuredTimes:
+    """The times ``join_times`` wrote, handed out in read order (``take``). Without the text (an acquisition that
+    stored none) every read has an empty ``t_s``; a stored text with fewer times than reads is a ``ValueError``."""
+
+    def __init__(self, text: object, what: str) -> None:
+        self.what = what
+        self._times: Iterator[float] | None = None if text is None else iter(
+            [float(t) for t in str(text).split(",")] if text else [])
+
+    def take(self, read: str) -> float | None:
+        """The next time (s), or ``None`` when none were stored."""
+        if self._times is None:
+            return None
+        found = next(self._times, None)
+        if found is None:
+            raise ValueError(f"no measured time for {read} in kind_result {self.what}")
+        return found
 
 
 # -- helpers ---------------------------------------------------------------------------------------------------------
@@ -276,10 +359,13 @@ class _Rows:
             raise ValueError(f"row {row.get('step')} lacks {missing}")
         return {c: row.get(c, "") for c in self.program.columns}
 
-    def read(self, op: Op, blocks: Sequence[RawBlock]) -> list[dict[str, object]]:
-        """Rows of one read (``read_blocks``) with the context columns."""
+    def read(self, op: Op, blocks: Sequence[RawBlock], t_s: float | None = None, *,
+             measured: bool = False) -> list[dict[str, object]]:
+        """Rows of one read (``read_blocks``) with the context columns; ``t_s`` the cumulative hold time ``op.t_s``,
+        or with ``measured`` the measured time of a recovery read (empty when none was stored)."""
         rows = read_blocks(self.program.read, blocks, first_step=self.step)
-        out = [self._uniform({**row, "t_s": op.t_s, "cycle": op.cycle, "phase": "read"}) for row in rows]
+        t = t_s if measured else op.t_s
+        out = [self._uniform({**row, "t_s": t, "cycle": op.cycle, "phase": "read"}) for row in rows]
         self.step += len(out)
         return out
 
@@ -458,13 +544,21 @@ class StressMeasureKind(MeasurementKind):
         blocks: list[RawBlock] = []
         position = 0
         stop_reason = ""
+        timer = ReadTimer(tx.driver.transport)
+        stress_s = program.stress_s
+        recovery_times: list[float] = []
         apply_routes(tx, program.routes)
         open_outputs(tx, program.integration, program.read.measure, program.enable)
 
         def do_read(op: Op, previous: dict[int, float] | None) -> list[RawBlock]:
-            taken = read(tx, program.read, previous)
+            taken, since = timer.read(lambda: read(tx, program.read, previous))
+            recovery = program.recovery_read(op)
+            t_s = None
+            if recovery and since is not None:
+                t_s = round(stress_s + since, 6)
+                recovery_times.append(t_s)
             blocks.extend(taken)
-            tx.checkpoint(op.index + 1, total, "read", rows=lambda: rows.read(op, taken))
+            tx.checkpoint(op.index + 1, total, "read", rows=lambda: rows.read(op, taken, t_s, measured=recovery))
             return taken
 
         reference = do_read(ops[0], None)
@@ -487,6 +581,8 @@ class StressMeasureKind(MeasurementKind):
             if held.stopped:
                 stop_reason = held.reason
                 break
+            if segment.phase == "stress":
+                timer.start(timer.now())  # the stress ends when its hold returns: recovery times count from here
             taken = do_read(ops[position + len(held.blocks)], {o.channel: o.level for o in outputs})
             flagged = flagged_statuses(taken)
             if flagged:
@@ -495,7 +591,10 @@ class StressMeasureKind(MeasurementKind):
         if stop_reason:
             tx.mark("stopped: " + stop_reason)
         tx.mark("data read")
-        return RawAcquisition(blocks=blocks, kind_result=self._result(program, ops, len(blocks), stop_reason))
+        result = self._result(program, ops, len(blocks), stop_reason)
+        if any(program.recovery_read(op) for op in ops):
+            result[RECOVERY_TIMES_KEY] = join_times(recovery_times)
+        return RawAcquisition(blocks=blocks, kind_result=result)
 
     @staticmethod
     def _result(program: StressProgram, ops: list[Op], read_blocks_done: int, stop_reason: str) -> dict[str, Any]:
@@ -523,11 +622,19 @@ class StressMeasureKind(MeasurementKind):
         rows = _Rows(program)
         table: list[dict[str, object]] = []
         cursor = 0
-        for op in _replay(program, ops, len(raw.blocks)):
+        done = _replay(program, ops, len(raw.blocks))
+        measured = MeasuredTimes(raw.kind_result.get(RECOVERY_TIMES_KEY), RECOVERY_TIMES_KEY)
+        for op in done:
             width = program.read.blocks if op.kind == "read" else 1
             chunk = raw.blocks[cursor:cursor + width]
             cursor += width
-            table += rows.read(op, chunk) if op.kind == "read" else rows.hold(op, chunk[0])
+            if op.kind == "hold":
+                table += rows.hold(op, chunk[0])
+                continue
+            if program.recovery_read(op):
+                table += rows.read(op, chunk, measured.take(f"recovery read {op.cycle}"), measured=True)
+            else:
+                table += rows.read(op, chunk)
         if not table:
             raise ValueError(f"{self.kind_id}: no data block")
         return pd.DataFrame(table)

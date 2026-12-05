@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 
 from b1500_test_agent.analysis import load_run, pulse_reads, vth_constant_current
 from b1500_test_agent.catalog.kinds.pulse_read import spgu_flat_top_s, stored_program
@@ -19,7 +20,7 @@ from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.support.async_runs import abort_at, assert_async_invariant, manifest_of, partial_rows, progress_of
 from tests.support.pulse_read import AT_REST, BASE, SCENARIO, fresh_fefet
-from tests.support.world import World
+from tests.support.world import REPO_ROOT, World
 
 pytestmark = pytest.mark.spgu
 
@@ -57,6 +58,16 @@ def count_terminal_accounting(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]
     monkeypatch.setattr(Circuit, "note_applied", counting_note)
     monkeypatch.setattr(Circuit, "_keep_in_full", counting_full)
     return counts
+
+
+def without_retention(world: World) -> None:
+    """Select a copy of ``fefet_lab`` whose FeFETs keep their polarization (``retention_rate`` 0)."""
+    scenario = yaml.safe_load((REPO_ROOT / "config" / "sim" / "scenarios" / f"{SCENARIO}.yaml").read_text(
+        encoding="utf-8"))
+    for model in scenario["models"].values():
+        model["params"] = {**model["params"], "retention_rate": 0.0}
+    world.write_config(f"sim/scenarios/{SCENARIO}_no_retention.yaml", scenario)
+    world.use_scenario(f"{SCENARIO}_no_retention")
 
 
 def manifest(world: World, run_id: str) -> dict[str, Any]:
@@ -151,8 +162,9 @@ def test_ispp_steps_follow_the_cumulative_switching_model(recipe_id: str, world:
     read equals the model's cumulative NLS step (same device, same pulses, the reads' disturb at their sweep ends)
     within 5 mV; the first step of a row within 15 mV (the reset read measures the saturated state at its Vth crossing
     and then nudges it at the 1.8 V end of its sweep: about 10 mV of read disturb); ``v50`` lies inside the amplitude
-    range."""
-    world.use_scenario(SCENARIO)
+    range. The scenario is ``fefet_lab`` without retention loss (``without_retention``): its reads take seconds, which
+    the simulator's device clock counts, and this truth is the switching model alone."""
+    without_retention(world)
     amps, widths = [3.0, 3.3, 3.6, 3.9, 4.2], [1e-7, 1e-6]
     _, result = confirmed(world, KINETICS, grid_mode="ispp", amplitudes=amps, widths=widths, precycles=0,
                           initial_read=False)
@@ -362,11 +374,17 @@ def test_retention_slopes_match_the_log_decay_truth(recipe_id: str, world: World
     planned = manifest_of(world, str(result.run_id))
     assert planned is not None
     holds = [s for s in stored_program(planned.plan)[0].steps() if s.action == "hold"]
-    assert facts["held_s"] == pytest.approx(2e4) and facts["hold_blocks"] == sum(s.chunks for s in holds) == 816
+    assert sum(s.chunks for s in holds) == 816 and sum(s.seconds for s in holds) == pytest.approx(2e4)
+    # the holds shrink by the reads' durations (each read lands on schedule where it can, none after the next one)
+    assert facts["held_s"] < 2e4 - 26 * 1.0 and facts["hold_blocks"] <= 816
+    assert facts["late_reads"] == 0 and 0.0 < facts["read_lateness_max_s"] < 5.0
     assert data["plan"]["mode"] == "async" and any("retention" in line for line in data["assumptions"])
     table = load_run(str(result.run_id), data_root=world.data).table
     assert list(table.columns[:4]) == ["step", "t_s", "cycle", "phase"]
-    assert math.isnan(table["t_s"].iloc[0]) and table.loc[table["phase"] == "erase", "t_s"].max() == 1e4
+    assert math.isnan(table["t_s"].iloc[0])
+    assert table.loc[table["phase"] == "erase", "t_s"].max() == pytest.approx(1e4, abs=0.05)
+    measured = table[table["cycle"] > 0].groupby(["cycle", "phase"], sort=False)["t_s"].first()
+    assert facts["read_t_s"] == ",".join(f"{t:.6f}" for t in measured)
     assert selector_ports(world) == {0: 0, 1: 0, 2: 0, 3: 0}
 
 

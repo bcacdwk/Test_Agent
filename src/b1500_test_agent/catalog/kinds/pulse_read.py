@@ -15,10 +15,22 @@ Acquire: with an HV-SPGU ``SPST?`` must read 0; phase ``read``; ``TSC 0``, ``AAD
 (falling first), its route phase, the source's ``run``, phase ``read``, ``settle``; a read sets the read levels and runs
 ``blocks.read``; a retention hold runs ``blocks.hold_bias``; finally phase ``rest``. A ``STOP_STATUSES`` letter in a
 read, pulse reading or hold block stops the run (the rest phase still runs). Table: per read point ``step``, ``t_s``
-(retention), ``cycle`` (0 = reference read), ``phase``, range labels, the read's source columns and ``<role>_<I|V>`` +
-``_status``; pulse readings and hold samples go to ``kind_result``. With an HV-SPGU, ``early_ends`` counts the outputs
-whose ``SPST?`` read 0 more than two polls before their planned time (``blocks.spgu_early_end``), which the message
-names as ``cycle <N> <phase>``.
+(retention: measured, below), ``cycle`` (0 = reference read), ``phase``, range labels, the read's source columns and
+``<role>_<I|V>`` + ``_status``; pulse readings and hold samples go to ``kind_result``. With an HV-SPGU,
+``early_ends`` counts the outputs whose ``SPST?`` read 0 more than two polls before their planned time
+(``blocks.spgu_early_end``), which the message names as ``cycle <N> <phase>``.
+
+Retention timing (``stress_measure.ReadTimer``, on the link clock: the host's ``time.monotonic()`` on VISA, the
+virtual clock in the simulator): ``t0``, the estimated end of a write, is the time after ``SRP`` returns plus the
+planned output time (the link clock when the operation returns, less its measured wait for the output's end, which
+starts right after ``SRP``; on hardware this also includes the ``ERRX?`` check after the output; SMU pulses: the link
+clock when the operation returns). A read's ``t_s`` is its trigger (``XE``) minus ``t0``; the latency between the host's
+``XE`` and the instrument's trigger is not measured (unverified on the bus). Read ``k``'s planned time stays in the
+plan (``read_times[k-1]``) and the hold before it lasts ``max(one hold block, planned - elapsed)`` on the 10 ms grid,
+never longer than planned, so reads land on schedule where they can. ``kind_result``: ``read_t_s`` (the measured times,
+comma-separated, in read order), ``read_lateness_max_s`` (the largest ``t_s - planned``) and ``late_reads`` (reads
+that started after the next read's planned time: the schedule could not be kept; the message names them). The WGFMU
+path keeps its planned holds and times (``pulse_wgfmu.py``).
 
 Pulse ``width`` per source: HV-SPGU, the ``SPT`` width from the start of the leading edge to the start of the trailing
 edge (PG p145 (2-57), Fig. 2-31; with equal edges the FWHM), ``lead`` the 10-90 % time (error 2111 "Leading/0.8 must be
@@ -45,6 +57,7 @@ from b1500_test_agent.catalog.blocks import (
     flagged_statuses,
     hold_bias,
     hold_chunks,
+    hold_grid,
     hold_lines,
     ordered,
     read,
@@ -68,6 +81,7 @@ from b1500_test_agent.catalog.kinds.base import MeasurementKind
 from b1500_test_agent.catalog.kinds.pulse_schedules import (
     CYCLING_PHASE,
     MAX_STRESS_CYCLES,
+    MIN_READ_S,
     RETENTION_PHASE,
     GridPoint,
     ReadStep,
@@ -91,6 +105,7 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
 )
 from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind
 from b1500_test_agent.catalog.kinds.smu_staircase import SmuStaircaseKind
+from b1500_test_agent.catalog.kinds.stress_measure import MeasuredTimes, ReadTimer, join_times
 from b1500_test_agent.catalog.schema import (
     CompiledKindPlan,
     CompileError,
@@ -136,6 +151,12 @@ LEVEL_OVERHEAD_S: Final = 0.05
 """Allowance per operation for setting the SMU outputs to their pulse levels."""
 
 PHASE_READ, PHASE_PULSE, PHASE_REST = "read", "pulse", "rest"
+
+READ_TIMES_KEY: Final = "read_t_s"
+"""``kind_result`` key of the measured ``t_s`` of every retention read done (``stress_measure.join_times``)."""
+
+LATE_LISTED: Final = 5
+"""Late reads the run message names (``late_reads`` counts them all)."""
 
 FLAT_TOP_KEY: Final = "flat_top_s"
 """``kind_result`` key prefix of the HV-SPGU time at the full level per grid width (``flat_top_s@<width>s``)."""
@@ -280,9 +301,10 @@ class _Rows:
         self.program = program
         self.step = 0
 
-    def of(self, step: ReadStep, blocks: Sequence[RawBlock]) -> list[dict[str, object]]:
+    def of(self, step: ReadStep, blocks: Sequence[RawBlock], t_s: float | None = None) -> list[dict[str, object]]:
+        """Rows of one read; ``t_s`` its measured time (retention reads; empty for the reference read)."""
         rows = read_blocks(self.program.read, blocks, first_step=self.step)
-        timed = {"t_s": step.t_s} if self.program.schedule == "retention" else {}
+        timed = {"t_s": t_s} if self.program.schedule == "retention" else {}
         out = [{"step": row["step"], **timed, "cycle": step.cycle, "phase": step.phase,
                 **{k: v for k, v in row.items() if k != "step"}} for row in rows]
         self.step += len(out)
@@ -564,11 +586,11 @@ class PulseReadKind(MeasurementKind):
         rows = _Rows(program)
         for step in steps:
             if step.action == "read":
-                taken = read(tx, program.read, run.previous)
+                taken, t_s = run.take_read(step)
                 run.blocks.extend(taken)
                 run.reads_done += 1
                 run.done += 1
-                tx.checkpoint(run.done, run.total, step.phase, rows=lambda s=step, t=taken: rows.of(s, t))
+                tx.checkpoint(run.done, run.total, step.phase, rows=lambda s=step, t=taken, ts=t_s: rows.of(s, t, ts))
                 run.previous = program.read.levels_after()
                 flagged = flagged_statuses(taken)
                 if flagged:
@@ -603,8 +625,10 @@ class PulseReadKind(MeasurementKind):
             return None
         rows = _Rows(program)
         table: list[dict[str, object]] = []
+        measured = MeasuredTimes(raw.kind_result.get(READ_TIMES_KEY), READ_TIMES_KEY)
         for index, step in enumerate(reads[:len(raw.blocks) // width]):
-            table += rows.of(step, raw.blocks[index * width:(index + 1) * width])
+            t_s = None if step.t_s is None else measured.take(f"retention read {step.cycle} ({step.phase})")
+            table += rows.of(step, raw.blocks[index * width:(index + 1) * width], t_s)
         return pd.DataFrame(table)
 
 
@@ -635,6 +659,10 @@ class _Run:
         self.holds = 0
         self.held_s = 0.0
         self.monitor_max = 0.0
+        self.timer = ReadTimer(tx.driver.transport)
+        self.read_times: list[float] = []
+        self.lateness: list[float] = []
+        self.late: list[str] = []
         self.stop_reason = ""
 
     def route(self, phase: str, when: str, label: str | None = None) -> None:
@@ -668,6 +696,8 @@ class _Run:
 
         result = program.pulse_source.run(tx, op, self.programs, on_chunk=on_chunk,
                                           label=f"cycle {step.cycle} {step.phase}")
+        if program.schedule == "retention" and not burst:
+            self.timer.start(self.write_end(op, result))
         self.record(result, burst=burst, count=op.count, pre=burst and step.cycle == 0)
         if result.early_end:
             self.early.append(f"cycle {step.cycle} {step.phase}")
@@ -683,13 +713,47 @@ class _Run:
         if result.stopped:
             self.stop_reason = result.reason
 
+    def write_end(self, op: PulseOp, result: OpResult) -> float:
+        """``t0`` of the retention reads after a write (module docstring): HV-SPGU, the link clock now less the measured
+        wait for the output's end plus the planned output time; SMU pulses, the link clock now."""
+        now = self.timer.now()
+        if isinstance(op, SpguOp):
+            return now - result.waited_s + self.programs[op.program].output_time_s()
+        return now
+
+    def hold_seconds(self, step: ReadStep) -> float:
+        """The hold before retention read ``step.cycle``: ``max(one hold block, planned - elapsed)`` on the 10 ms grid,
+        at most the planned ``step.seconds`` (holds only shrink)."""
+        elapsed = self.timer.elapsed()
+        if elapsed is None:
+            return step.seconds
+        planned = self.program.read_times[step.cycle - 1]
+        return min(step.seconds, max(MIN_READ_S, hold_grid(planned - elapsed)))
+
+    def take_read(self, step: ReadStep) -> tuple[list[RawBlock], float | None]:
+        """One read and, for a retention read, its measured ``t_s`` (``ReadTimer``), its lateness against the planned
+        time and whether it started after the next read's planned time."""
+        program = self.program
+        taken, since = self.timer.read(lambda: read(self.tx, program.read, self.previous))
+        if step.t_s is None or since is None:
+            return taken, None
+        self.read_times.append(since)
+        self.lateness.append(since - step.t_s)
+        following = program.read_times[step.cycle] if step.cycle < len(program.read_times) else None
+        if following is not None and since > following:
+            self.late.append(f"read {step.cycle} ({step.phase}) at {since:g} s, after read {step.cycle + 1}'s planned "
+                             f"{following:g} s")
+        return taken, since
+
     def hold(self, step: ReadStep) -> None:
-        """One retention hold: the read SMUs at their pulse levels for ``step.seconds`` in ``MM 10`` blocks, one
-        checkpoint per block; a flagged block stops the run."""
+        """One retention hold (``hold_seconds``): the read SMUs at their pulse levels in ``MM 10`` blocks, one
+        checkpoint per block (the blocks a shortened hold leaves out count when it ends); a flagged block stops the
+        run."""
         tx, program = self.tx, self.program
         assert program.monitor is not None
         monitor = program.monitor
-        tx.mark(f"retention: hold {step.seconds:g} s before read {step.cycle}")
+        seconds = self.hold_seconds(step)
+        tx.mark(f"retention: hold {seconds:g} s before read {step.cycle} (planned {step.seconds:g} s)")
 
         def on_block(_index: int, h_bias: float, block: RawBlock) -> None:
             self.holds += 1
@@ -698,11 +762,14 @@ class _Run:
             self.done += 1
             tx.checkpoint(self.done, self.total, RETENTION_PHASE)
 
-        held = hold_bias(tx, program.pulse_levels, step.seconds, monitor, on_block=on_block,
+        held = hold_bias(tx, program.pulse_levels, seconds, monitor, on_block=on_block,
                          label=f"retention hold {step.cycle}", previous=self.previous)
         self.previous = {o.channel: o.level for o in program.pulse_levels}
         if held.stopped:
             self.stop_reason = held.reason
+        elif len(held.blocks) < step.chunks:
+            self.done += step.chunks - len(held.blocks)
+            tx.checkpoint(self.done, self.total, RETENTION_PHASE)
 
     def record(self, result: OpResult, *, burst: bool, count: int, pre: bool) -> None:
         if burst:
@@ -745,6 +812,9 @@ class _Run:
         if program.schedule == "retention":
             facts.update(hold_blocks=self.holds, held_s=round(self.held_s, 6), hold_i_max_a=self.monitor_max,
                          retention_s_planned=program.read_times[-1])
+            facts[READ_TIMES_KEY] = join_times(self.read_times)
+            facts.update(read_lateness_max_s=round(max(self.lateness), 6) if self.lateness else None,
+                         late_reads=len(self.late))
         if program.source == "spgu":
             facts.update(waited_s=round(self.waited_s, 6), spp_fallbacks=self.spp, early_ends=len(self.early))
         else:
@@ -778,6 +848,10 @@ class _Run:
             text += f"; {self.holds} retention hold block(s), {self.held_s:g} s"
         if self.spp:
             text += f"; {self.spp} output(s) stopped by SPP after SPST? stayed 1"
+        if self.late:
+            more = f" and {len(self.late) - LATE_LISTED} more" if len(self.late) > LATE_LISTED else ""
+            text += (f"; {len(self.late)} retention read(s) started after the next read's planned time (the schedule "
+                     f"could not be kept): {'; '.join(self.late[:LATE_LISTED])}{more}")
         if self.early:
             text += (f"; output(s) {', '.join(self.early)} ended early (SPST? 0 more than two polls before the planned "
                      "output time): fewer pulses than planned may have been output")

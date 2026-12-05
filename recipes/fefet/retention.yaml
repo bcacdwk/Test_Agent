@@ -3,10 +3,15 @@
 # the erased state), then the selector hands the gate to its SMU (-> SMU) and Id-Vg reads follow at log-spaced times
 # after the write (`first_read` x 10^(k/reads_per_decade) up to `retention_time`). Between the reads the SMUs hold the
 # gate and drain at 0 V in instrument-timed MM 10 blocks of at most 25 s (the device rests unbiased; one checkpoint per
-# block), so the run is long (async, cancel via safe_shutdown). `precycles` wake the film up first. Kind pulse_read,
-# schedule retention. Default analysis retention_fit: Vth of each state and MW versus log10(t), slopes (V/decade),
-# extrapolation to `target_time_s` (10 years by default: an industry convention for NVM retention) and the time at
-# which the MW fit reaches half its first value.
+# block), so the run is long (async, cancel via safe_shutdown). Column t_s is measured: the host's monotonic clock at
+# the read's XE minus t0, the estimated end of the write (the time after SRP returns plus the planned output time);
+# the latency between the host's XE and the instrument's trigger is unverified (TODO(verify)[L9.A8]: the record's
+# audit timings). Each hold lasts max(one hold block, planned time - elapsed), never longer than planned, so reads
+# land on their planned times (the plan's read_times) where they can; a read that starts after the next read's
+# planned time is warned (kind_result late_reads, read_lateness_max_s). `precycles` wake the film up first. Kind
+# pulse_read, schedule retention. Default analysis retention_fit: Vth of each state and MW versus log10(t), slopes
+# (V/decade), extrapolation to `target_time_s` (10 years by default: an industry convention for NVM retention) and the
+# time at which the MW fit reaches half its first value.
 id: fefet.retention
 version: 1
 title: FeFET retention - write program/erase states, Id-Vg reads at log-spaced times, Vth and MW versus log t

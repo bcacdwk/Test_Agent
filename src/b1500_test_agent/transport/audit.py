@@ -25,7 +25,7 @@ from typing import Protocol, TextIO, TypeVar, runtime_checkable
 from b1500_test_agent.fsio import append_line
 from b1500_test_agent.models.audit import AuditEvent, AuditEventName
 from b1500_test_agent.models.common import Backend
-from b1500_test_agent.transport.base import Transport, TransportError
+from b1500_test_agent.transport.base import Transport, TransportError, link_clock
 
 T = TypeVar("T")
 
@@ -235,8 +235,8 @@ class AuditingTransport:
     def write(self, cmd: str) -> None:
         self._call("write", cmd, lambda: self.inner.write(cmd), lambda _: None)
 
-    def read(self, *, timeout_s: float | None = None) -> str:
-        return self._call("read", None, lambda: self.inner.read(timeout_s=timeout_s), lambda text: text)
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
+        return self._call("read", None, lambda: self.inner.read(timeout_s=timeout_s, scaled=scaled), lambda text: text)
 
     def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
         return self._call("query", cmd, lambda: self.inner.query(cmd, timeout_s=timeout_s), lambda text: text)
@@ -260,6 +260,10 @@ class AuditingTransport:
             waiter(seconds)
         else:
             time.sleep(seconds)
+
+    def now(self) -> float:
+        """The link clock (``HostClock``; not an I/O, not audited): the inner link's, or the host's monotonic clock."""
+        return link_clock(self.inner)()
 
 
 def _block_writer(inner: Transport, cmd: str) -> Callable[[str, bytes], None]:

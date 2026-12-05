@@ -65,6 +65,7 @@ from b1500_test_agent.transport.sim.units.sampling import SamplingUnit
 from b1500_test_agent.transport.sim.units.search import SearchUnit
 from b1500_test_agent.transport.sim.units.smu import SmuUnit, force_source
 from b1500_test_agent.transport.sim.units.spgu import SpguUnit
+from b1500_test_agent.transport.sim.units.spgu_output import Run
 from b1500_test_agent.transport.sim.units.switch import SwitchUnit
 from b1500_test_agent.transport.sim.wgfmu_checks import static_drive
 from b1500_test_agent.transport.sim.wgfmu_engine import DrivenCircuit
@@ -421,8 +422,25 @@ class SimInstrument(CoreUnit, SmuUnit, SamplingUnit, PulsedUnit, SearchUnit, Qsc
         """The host waits ``seconds`` (>= 0) without bus traffic: the virtual clock moves on (``SimTransport.wait``)."""
         if not (math.isfinite(seconds) and seconds >= 0):
             raise ValueError(f"advance needs a non-negative number of seconds, got {seconds!r}")
+        start, measurement, run = self.clock, self._measurement, self._spgu_active_run
         self.clock += seconds
         self._settle()
+        self._rest(start, measurement, run)
+
+    def _rest(self, start: float, measurement: Measurement | None, run: Run | None) -> None:
+        """The devices that relax with time alone (``Circuit.rest``) age for the part of a host wait from ``start`` to
+        the clock that no measurement (its span ends at ``end``), SPGU output (driven up to ``applied_until``) or
+        WGFMU run (any sequencer still marked running) accounts for, so the device clock follows the virtual clock."""
+        if not self.circuit.resting or any(ch.running for ch in self.state.wgfmu.values()):
+            return
+        covered = start
+        if measurement is not None:
+            covered = max(covered, measurement.end)
+        if run is not None:
+            covered = max(covered, run.applied_until)
+        if self.clock > covered:
+            self.circuit.rest(self.clock - covered)
+            self._sync_devices()
 
     def receive_block(self, data: bytes) -> None:
         """The binary data block that follows an ``ALW``/``ALS`` header (logged as ``<block>``); errors are queued
@@ -812,7 +830,9 @@ class SimTransport:
         self.instrument.handle(cmd)
         self.instrument.faults.count_write()
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
+        """One message within ``timeout_s`` of virtual time (default ``timeout_s`` of the link); the simulator has no
+        read-timeout scale, so ``scaled`` changes nothing."""
         self._require_open()
         self._check_link("read")
         timeout = self.timeout_s if timeout_s is None else timeout_s
@@ -857,6 +877,10 @@ class SimTransport:
         start = self.instrument.clock
         self.instrument.advance(seconds)
         self._waited(start)
+
+    def now(self) -> float:
+        """The link clock (``HostClock``): the instrument's virtual clock."""
+        return self.instrument.clock
 
     # -- simulator extras ----------------------------------------------------------------------------------------------
 

@@ -89,10 +89,10 @@ class ReadOnlyTransport:
             raise
         self._pending = exchange
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
         exchange, self._pending = self._pending, None
         try:
-            text = self.inner.read(timeout_s=timeout_s)
+            text = self.inner.read(timeout_s=timeout_s, scaled=scaled)
         except TransportError as exc:
             if exchange is not None:
                 exchange.error = f"{type(exc).__name__}: {exc}"

@@ -86,12 +86,12 @@ class CountingHook(HookTransport):
             if self.xe == self.nth:
                 self.fire("after_xe")
 
-    def read(self, *, timeout_s: float | None = None) -> str:
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
         self._armed()
         self.reads += 1
         if self.reads == self.nth:
             self.fire("during_read")
-        return self.inner.read(timeout_s=timeout_s)
+        return self.inner.read(timeout_s=timeout_s, scaled=scaled)
 
 
 def counting_hook(prefix: str, nth: int = 1) -> Callable[[SimTransport], HookTransport]:

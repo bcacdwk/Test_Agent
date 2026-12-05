@@ -146,7 +146,7 @@ def run_cleanup(driver: B1500Driver, *, always_abort: bool, emit: Emit,
         if not pending:
             return True, "sent alone"
         try:
-            left = driver.read_partial(timeout_s=PARTIAL_READ_TIMEOUT_S)
+            left = driver.transport.read(timeout_s=PARTIAL_READ_TIMEOUT_S, scaled=False)  # a fixed wait
         except TransportTimeout:
             return True, f"sent alone; no data left in the output buffer within {PARTIAL_READ_TIMEOUT_S:g} s"
         return True, f"sent alone; the {len(left)} characters measured before it read from the output buffer"

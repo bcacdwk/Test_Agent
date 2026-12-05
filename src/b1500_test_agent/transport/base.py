@@ -11,6 +11,8 @@ read termination and any trailing ``\\r`` removed.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, Protocol, runtime_checkable
 
 from b1500_test_agent.errors import B1500Error
@@ -70,8 +72,10 @@ class Transport(Protocol):
         """Send one command line (the write termination is added by the transport)."""
         ...
 
-    def read(self, *, timeout_s: float | None = None) -> str:
-        """Read one message; ``timeout_s`` overrides the default I/O timeout for this call."""
+    def read(self, *, timeout_s: float | None = None, scaled: bool = True) -> str:
+        """Read one message; ``timeout_s`` overrides the default I/O timeout for this call. A link with a read-timeout
+        scale (VISA ``read_timeout_scale``) applies it to ``timeout_s`` when ``scaled`` (the computed post-trigger
+        reads); ``scaled=False`` waits exactly ``timeout_s`` (the cleanup's short read of what ``AB`` left)."""
         ...
 
     def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
@@ -106,6 +110,11 @@ class HostClock(Protocol):
         """Let ``seconds`` (>= 0) pass."""
         ...
 
+    def now(self) -> float:
+        """The link's monotonic clock (s; only differences within one process mean anything): the host's
+        ``time.monotonic()`` on VISA (the clock of ``RawBlock.xe_monotonic``), the virtual clock in the simulator."""
+        ...
+
 
 class Bus(NamedTuple):
     """The instrument links of one station (``make_bus``): ``flex`` carries FLEX text (VISA or simulator); ``wgfmu``
@@ -129,6 +138,13 @@ class StatefulTransport(Protocol):
     def save_state(self) -> None:
         """Store the persistent part of the instrument state (atomic write)."""
         ...
+
+
+def link_clock(transport: object) -> Callable[[], float]:
+    """``HostClock.now`` of the innermost link behind ``transport`` (``unwrap``), else the host's ``time.monotonic``
+    (a link without its own clock lets real time pass)."""
+    now = getattr(unwrap(transport), "now", None)
+    return now if callable(now) else time.monotonic
 
 
 def unwrap(transport: object) -> object:

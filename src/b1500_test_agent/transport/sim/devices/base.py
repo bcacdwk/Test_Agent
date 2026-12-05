@@ -102,6 +102,18 @@ class SweepStressDevice(Protocol):
 
 
 @runtime_checkable
+class RestingDevice(Protocol):
+    """A device whose state relaxes with time alone (the FeFET's retention loss): ``rest`` lets virtual time pass that
+    no measurement, SPGU output or WGFMU run accounts for (a host wait between them)."""
+
+    name: str
+
+    def rest(self, dt: float) -> None:
+        """Let ``dt`` seconds (>= 0) pass without a switching drive."""
+        ...
+
+
+@runtime_checkable
 class AcDevice(Protocol):
     """A two-terminal device with a small-signal admittance (CMU measurements)."""
 

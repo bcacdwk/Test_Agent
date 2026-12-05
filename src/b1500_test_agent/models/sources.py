@@ -143,17 +143,20 @@ class PulseTrain(StrictModel):
 
     @property
     def duty(self) -> float:
-        """``width / period``."""
+        """``width / period``. HV-SPGU ``width``: the SPT width, start of the leading edge to start of the trailing
+        edge (PG p145 (2-57), Fig. 2-31); with equal edges it equals the FWHM; time at the full level = width -
+        lead/0.8, where lead is the 10-90 % time (error 2111, PG p591 (5-19)). WGFMU ``width``: the flat top."""
         return self.width_s / self.period_s
 
     @property
     def on_time_s(self) -> float:
-        """Time at the pulse level per start (``pulses x width``)."""
+        """Pulse time per start (``pulses x width``), with ``width`` as in ``duty``: for the HV-SPGU the SPT width
+        (the FWHM with equal edges); the time at the full level is ``pulses x (width - lead/0.8)``."""
         return self.pulses * self.width_s
 
     @property
     def total_on_time_s(self) -> float:
-        """Time at the pulse level over the whole plan."""
+        """Pulse time over the whole plan (``on_time_s x repeat``)."""
         return self.on_time_s * self.repeat
 
     def open_load_v(self, *, source_ohm: float | None) -> float:

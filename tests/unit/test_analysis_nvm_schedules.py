@@ -172,6 +172,27 @@ def test_kinetics_fit_on_a_reset_grid_recovers_tau0_beta_va() -> None:
     assert tau0.method_record.params["grid_mode"] == "reset" and tau0.method_record.params["x"] == "gate_read_V"
 
 
+def test_kinetics_fit_names_the_spgu_time_axis_and_reports_the_flat_tops() -> None:
+    """An HV-SPGU grid: the time axis stays the programmed SPT width and is named so; the plan's per-point flat tops
+    (width - lead/0.8, here lead 8 ns: 0 s at 10 ns, a triangle) stand next to the fit; another source's grid stores
+    none and names the axis the programmed pulse width."""
+    run = kinetics_run()
+    program = dict(run.manifest.plan.program)
+    tops = [max(0.0, round(float(p["width"]) - 8e-9 / 0.8, 12)) for p in program["grid"]]
+    program.update(source="spgu", grid_flat_top_s=tops)
+    spgu = run_with(run.table, "fefet.switching_kinetics", program)
+    results = found(switching_kinetics_fit(spgu))
+    tau0 = results["tau0"]
+    assert tau0.method_record.params["time_axis"] == "SPT width (FWHM with equal edges)"
+    assert tau0.window is not None and tau0.window.low == 1e-8  # the axis is the programmed width, not the flat top
+    assert tau0.fit["flat_top_s@1e-08s"] == 0.0 and tau0.fit["flat_top_s@1e-06s"] == pytest.approx(9.9e-7, abs=1e-15)
+    assert len([k for k in tau0.fit if k.startswith("flat_top_s@")]) == len(WIDTHS)
+    assert tau0.value == pytest.approx(TAU0, rel=0.02)
+    plain = found(switching_kinetics_fit(run))["tau0"]
+    assert plain.method_record.params["time_axis"] == "programmed pulse width"
+    assert not any(k.startswith("flat_top_s@") for k in plain.fit)
+
+
 def test_kinetics_fit_frees_alpha_as_an_option() -> None:
     results = found(run_method("switching_kinetics_fit", kinetics_run(), {"alpha": None}))  # type: ignore[arg-type]
     assert list(results) == ["tau0", "beta", "va", "alpha", "vth_reset"]

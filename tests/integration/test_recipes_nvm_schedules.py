@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from b1500_test_agent.analysis import load_run, pulse_reads, vth_constant_current
-from b1500_test_agent.catalog.kinds.pulse_read import stored_program
+from b1500_test_agent.catalog.kinds.pulse_read import spgu_flat_top_s, stored_program
 from b1500_test_agent.transport.sim.devices import Circuit
 from b1500_test_agent.transport.sim.devices.ferro import FefetDevice
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
@@ -160,6 +160,16 @@ def test_ispp_steps_follow_the_cumulative_switching_model(recipe_id: str, world:
     found = by_quantity(result.analyses)
     assert list(found) == ["v50", "ispp_slope", "vth_reset"] and 3.0 <= found["v50"].value <= 4.2
     assert found["v50"].fit["rows"] == 2 and found["ispp_slope"].value > 0
+    # D-3: SPT width axis; time at the full level = width - t_edge/0.8 (t_edge 8 ns) per grid point
+    tops = {"flat_top_s@1e-07s": pytest.approx(9e-8, abs=1e-15), "flat_top_s@1e-06s": pytest.approx(9.9e-7, abs=1e-15)}
+    assert found["v50"].method_record.params["time_axis"] == "SPT width (FWHM with equal edges)"
+    assert {k: v for k, v in found["v50"].fit.items() if k.startswith("flat_top_s@")} == tops
+    data = manifest(world, str(result.run_id))
+    assert {k: v for k, v in data["kind_result"].items() if k.startswith("flat_top_s@")} == tops
+    program = data["plan"]["program"]
+    assert len(program["grid_flat_top_s"]) == len(program["grid"]) == 10
+    assert [(p["width"], t) for p, t in zip(program["grid"], program["grid_flat_top_s"], strict=True)][4:6] == [
+        (1e-7, pytest.approx(9e-8, abs=1e-15)), (1e-6, pytest.approx(9.9e-7, abs=1e-15))]
     vth = read_vths(world, str(result.run_id))
     device = fresh_fefet()
     k_v, p = device.params.k_v, device.p
@@ -177,6 +187,14 @@ def test_ispp_steps_follow_the_cumulative_switching_model(recipe_id: str, world:
             tolerance = 0.015 if step == 0 else 0.005
             assert measured - before == pytest.approx(-k_v * (p - previous), abs=tolerance), (row, amp)
             previous, before = p, measured
+
+
+@pytest.mark.parametrize(("width", "lead", "flat_top"), [(2.5e-8, 2e-8, 0.0), (1e-6, 2e-8, 9.75e-7),
+                                                      (1e-7, 8e-9, 9e-8)])
+def test_spgu_flat_top_is_the_spt_width_less_the_full_ramp(width: float, lead: float, flat_top: float) -> None:
+    """``lead`` is the 10-90 % time (error 2111, PG p591 (5-19)), so the full ramp takes lead/0.8; at width =
+    lead/0.8 (the shortest width 2111 allows) the pulse is a triangle."""
+    assert spgu_flat_top_s(width, lead) == pytest.approx(flat_top, abs=1e-15)
 
 
 @pytest.mark.parametrize("k", [1, 4, 9])

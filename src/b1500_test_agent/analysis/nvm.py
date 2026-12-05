@@ -7,6 +7,11 @@ reads sweep ``x``, else ``current``; the kinetics, endurance and retention metho
 refused). When every read of a state drops out its results are refused (or failed). Refusals and failures are
 results; ``InvalidInputError`` only for unusable calls (not a ``pulse_read`` table, another schedule, an unknown
 column, a sweep read without ``at_v``).
+
+Switching kinetics time axis: the programmed grid ``width``. For the HV-SPGU that is the ``SPT`` width, start of the
+leading edge to start of the trailing edge (PG p145 (2-57), Fig. 2-31), the FWHM with equal edges; the method record
+names it (``time_axis``), and the time at the full level per width, ``width - lead/0.8`` with ``lead`` the 10-90 % time
+(error 2111, PG p591 (5-19)), stands next to the fit as ``flat_top_s@<width>s`` (from the plan's ``grid_flat_top_s``).
 """
 
 from __future__ import annotations
@@ -37,6 +42,12 @@ _CALL_CONFIG = ConfigDict(arbitrary_types_allowed=True)
 
 PulseQuantity = Literal["auto", "vth", "current"]
 State = Literal["initial", "program", "erase"]
+
+SPGU_TIME_AXIS = "SPT width (FWHM with equal edges)"
+"""``time_axis`` of a switching-kinetics fit of an HV-SPGU grid (module docstring)."""
+
+PULSE_TIME_AXIS = "programmed pulse width"
+"""``time_axis`` of a switching-kinetics fit of another source's grid."""
 
 READ_LEVEL_PARAM = "vg_read"
 """Plan parameter of the spot read level (the default ``at_v`` of ``current`` on sweep reads)."""
@@ -281,8 +292,10 @@ def switching_kinetics_fit(
         raise InvalidInputError(f"switching_kinetics_fit: run {d.run_id} stores no grid (program grid/sequence)")
     reset_op, grid_op = sequence
     mode = str(program.get("grid_mode", "reset"))
+    axis = SPGU_TIME_AXIS if program.get("source") == "spgu" else PULSE_TIME_AXIS
     out = _base("switching_kinetics_fit", policy, vth_method=vth_method, i_crit_a=i_crit_a, w_over_l=w_over_l,
-                alpha=alpha, y=y, force=force, grid_mode=mode)
+                alpha=alpha, y=y, force=force, grid_mode=mode, time_axis=axis)
+    tops = _flat_tops(program)
     reads = pulse_reads(d, "switching_kinetics_fit")
     values = _vths(d, reads, out, vth_method=vth_method, i_crit_a=i_crit_a, w_over_l=w_over_l, x=x, y=y,
                    force=force, policy=policy)
@@ -291,9 +304,9 @@ def switching_kinetics_fit(
     initial = next((values[i].value for i, r in enumerate(reads) if r.state == "initial"), None)
     results: list[ExtractionResult] = []
     if mode == "ispp":
-        results += _ispp(out, points, resets, initial)
+        results += _ispp(out, points, resets, initial, tops)
     else:
-        results += _nls(out, points, alpha)
+        results += _nls(out, points, alpha, tops)
     usable = [v.value for _, v in resets if v.value is not None]
     if usable:
         fit = {"reads": float(len(usable)), "min": min(usable), "max": max(usable)}
@@ -306,7 +319,17 @@ def switching_kinetics_fit(
     return results
 
 
-def _nls(out: Results, points: list[tuple[dict[str, Any], ReadValue]], alpha: float | None) -> list[ExtractionResult]:
+def _flat_tops(program: dict[str, Any]) -> dict[str, float]:
+    """``flat_top_s@<width>s`` per grid width from the plan's ``grid_flat_top_s`` (in ``grid`` order; empty when the
+    plan stores none, as for a source other than the HV-SPGU)."""
+    grid, tops = list(program.get("grid", [])), list(program.get("grid_flat_top_s", []))
+    if len(tops) != len(grid):
+        return {}
+    return {f"flat_top_s@{float(p['width']):g}s": float(top) for p, top in zip(grid, tops, strict=True)}
+
+
+def _nls(out: Results, points: list[tuple[dict[str, Any], ReadValue]], alpha: float | None,
+         tops: dict[str, float]) -> list[ExtractionResult]:
     names = [("tau0", "s"), ("beta", "1"), ("va", "V")] + ([("alpha", "1")] if alpha is None else [])
     usable = [(p, v) for p, v in points if v.value is not None]
     if not usable:
@@ -320,7 +343,7 @@ def _nls(out: Results, points: list[tuple[dict[str, Any], ReadValue]], alpha: fl
     out.warnings.extend(fit.warnings)
     window = window_of(widths, "s")
     common = {"points": float(len(usable)), "rms": fit.rms, "r2": fit.r2, "v0": fit.v0}
-    tau_fit = {**common, "va": fit.va, "alpha": fit.alpha, "beta": fit.beta, "tau0_rel_se": fit.tau0_rel_se}
+    tau_fit = {**common, "va": fit.va, "alpha": fit.alpha, "beta": fit.beta, "tau0_rel_se": fit.tau0_rel_se, **tops}
     for level, (tau, amplitude) in sorted(fit.per_level.items()):
         tau_fit[f"tau@{level:g}V"] = tau
         tau_fit[f"window@{level:g}V"] = amplitude
@@ -337,7 +360,7 @@ def _nls(out: Results, points: list[tuple[dict[str, Any], ReadValue]], alpha: fl
 
 
 def _ispp(out: Results, points: list[tuple[dict[str, Any], ReadValue]], resets: list[tuple[int, ReadValue]],
-          initial: float | None) -> list[ExtractionResult]:
+          initial: float | None, tops: dict[str, float]) -> list[ExtractionResult]:
     out.warnings.append("grid_mode ispp: cumulative steps; the NLS parameters (tau0, beta, va) need grid_mode reset")
     start_of = {cycle: v.value for cycle, v in resets}
     rows: dict[int, list[tuple[float, float, int]]] = {}
@@ -372,7 +395,7 @@ def _ispp(out: Results, points: list[tuple[dict[str, Any], ReadValue]], resets: 
                 out.failed("ispp_slope", "1", "no width row with a start read and two usable steps", excluded={})]
     best = max(slopes)
     return [out.ok("v50", float(np.mean(list(v50s.values()))), "V", excluded={}, points_used=used,
-                   fit={**v50s, "rows": float(len(v50s))}),
+                   fit={**v50s, "rows": float(len(v50s)), **tops}),
             out.ok("ispp_slope", best[0], "1", excluded={}, points_used=used, fit={"at_level": best[1]})]
 
 

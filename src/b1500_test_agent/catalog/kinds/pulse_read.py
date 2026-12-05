@@ -17,6 +17,13 @@ Acquire: with an HV-SPGU ``SPST?`` must read 0; phase ``read``; ``TSC 0``, ``AAD
 read, pulse reading or hold block stops the run (the rest phase still runs). Table: per read point ``step``, ``t_s``
 (retention), ``cycle`` (0 = reference read), ``phase``, range labels, the read's source columns and ``<role>_<I|V>`` +
 ``_status``; pulse readings and hold samples go to ``kind_result``.
+
+Pulse ``width`` per source: HV-SPGU, the ``SPT`` width from the start of the leading edge to the start of the trailing
+edge (PG p145 (2-57), Fig. 2-31; with equal edges the FWHM), ``lead`` the 10-90 % time (error 2111 "Leading/0.8 must be
+within Width value", PG p591 (5-19)), so the time at the full level is ``width - lead/0.8`` (``spgu_flat_top_s``); a
+grid plan stores it per grid point (``PulseReadProgram.grid_flat_top_s``; the run table's columns are fixed by the
+run-table contract) and reports it in ``kind_result`` as ``flat_top_s@<width>s``. SMU pulses: ``PT`` width; WGFMU:
+the flat top (``pulse_wgfmu.py``).
 """
 
 from __future__ import annotations
@@ -77,6 +84,7 @@ from b1500_test_agent.catalog.kinds.pulse_sources import (
     OpResult,
     PulseOp,
     SourceRequest,
+    SpguOp,
     source_for,
 )
 from b1500_test_agent.catalog.kinds.smu_spot import SmuSpotKind
@@ -93,6 +101,7 @@ from b1500_test_agent.catalog.schema import (
 from b1500_test_agent.driver import flex
 from b1500_test_agent.driver.b1500 import ADC_MODE_CODES, ADC_TYPE_CODES, RawBlock
 from b1500_test_agent.driver.errors import DriverError
+from b1500_test_agent.driver.modules import SPGU_SPEC
 from b1500_test_agent.models.analysis import Quantity
 from b1500_test_agent.models.common import StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
@@ -100,7 +109,7 @@ from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, Compil
 from b1500_test_agent.models.recipe import Recipe, RoleSpec
 from b1500_test_agent.models.routing import SELECTOR_SETTLE_S, Route
 from b1500_test_agent.models.sources import SOURCE_PLAN_KEY, SourcePlan
-from b1500_test_agent.models.spgu import SpguProgram, spgu_programs
+from b1500_test_agent.models.spgu import SpguProgram, SpguPulseProgram, spgu_programs
 from b1500_test_agent.models.station import StationProfile
 
 if TYPE_CHECKING:
@@ -125,6 +134,17 @@ LEVEL_OVERHEAD_S: Final = 0.05
 """Allowance per operation for setting the SMU outputs to their pulse levels."""
 
 PHASE_READ, PHASE_PULSE, PHASE_REST = "read", "pulse", "rest"
+
+FLAT_TOP_KEY: Final = "flat_top_s"
+"""``kind_result`` key prefix of the HV-SPGU time at the full level per grid width (``flat_top_s@<width>s``)."""
+
+
+def spgu_flat_top_s(width_s: float, lead_s: float) -> float:
+    """Time an HV-SPGU pulse spends at the full level: ``width - lead/0.8``. ``width`` is the ``SPT`` width (start of
+    the leading edge to start of the trailing edge, PG p145 (2-57), Fig. 2-31), ``lead`` the 10-90 % time, so the full
+    ramp takes ``lead/0.8`` (error 2111, PG p591 (5-19)); 0 at ``width = lead/0.8`` (a triangle, which 2111 still
+    allows), rounded to 1 ps."""
+    return max(0.0, round(width_s - lead_s / SPGU_SPEC.edge_fraction, 12))
 
 
 class PulseReadProgram(StrictModel):
@@ -160,6 +180,8 @@ class PulseReadProgram(StrictModel):
     """Period of one bipolar cycle of the cycling bursts (s)."""
     grid: list[GridPoint] = Field(default_factory=list)
     grid_mode: Literal["reset", "ispp"] = "reset"
+    grid_flat_top_s: list[float] = Field(default_factory=list)
+    """HV-SPGU grid: ``spgu_flat_top_s`` of each grid point, in ``grid`` order (empty for other sources)."""
     reset_read: bool = True
     read_times: list[float] = Field(default_factory=list)
     """Retention: the read times after each write (s, on the 10 ms grid)."""
@@ -196,6 +218,25 @@ class PulseReadProgram(StrictModel):
     def enable(self) -> list[Channel]:
         """``CN`` channels: the SMUs and, for the HV-SPGU source, the pulse channel."""
         return [*self.smu, *([self.pulse_channel] if self.source == "spgu" else [])]
+
+    def flat_top_facts(self) -> dict[str, float]:
+        """``kind_result`` entries ``flat_top_s@<width>s`` of the grid (one per width: every grid point of a width
+        shares the role's ``lead``)."""
+        return {f"{FLAT_TOP_KEY}@{p.width:g}s": top for p, top in zip(self.grid, self.grid_flat_top_s, strict=True)}
+
+
+def grid_flat_tops(grid: Sequence[GridPoint], ops: dict[str, PulseOp], programs: Sequence[SpguProgram],
+                   channel: Channel) -> list[float]:
+    """``spgu_flat_top_s`` of every grid point: its width and the leading time of its stored SPGU program (empty when
+    the operations are not HV-SPGU ones)."""
+    tops: list[float] = []
+    for point in grid:
+        op = ops[point.op]
+        stored = programs[op.program] if isinstance(op, SpguOp) else None
+        if not isinstance(stored, SpguPulseProgram):
+            return []
+        tops.append(spgu_flat_top_s(op.width, stored.channels[channel].sources[1].lead_s))
+    return tops
 
 
 def stored_program(plan: PlanRecord) -> tuple[PulseReadProgram, list[SpguProgram]]:
@@ -307,6 +348,7 @@ class PulseReadKind(MeasurementKind):
                                   smu_source)
         smu = [b.channel for name in recipe.roles if name in read_names and (b := binding.roles.get(name)) is not None
                and b.channel is not None]
+        programs = spgu_programs(compiled.extra)
         program = PulseReadProgram(
             source=source.family, pulse_role=pulse_role, pulse_channel=bound.channel,  # type: ignore[arg-type]
             ops=compiled.ops, sequence=plan.sequence, cycles=plan.cycles, initial_read=plan.initial_read,
@@ -314,8 +356,8 @@ class PulseReadKind(MeasurementKind):
             pulse_levels=self._pulse_levels(recipe, params, spec, pulse_role, smu_source, compiled),
             routes={phase: steps for phase, steps in ((PHASE_READ, read_routes), (PHASE_PULSE, pulse_routes),
                                                       (PHASE_REST, _rest_steps(all_steps, station))) if steps},
-            settle_s=settle, read_estimate_s=round(read_s, 6), **_schedule_fields(plan, spec, integration))
-        programs = spgu_programs(compiled.extra)
+            settle_s=settle, read_estimate_s=round(read_s, 6), **_schedule_fields(plan, spec, integration),
+            grid_flat_top_s=grid_flat_tops(plan.grid, compiled.ops, programs, bound.channel))  # type: ignore[arg-type]
         stored: dict[str, Any] = program.model_dump(mode="json")
         stored.update(compiled.extra)
         stored[SOURCE_PLAN_KEY] = SourcePlan(pulses={bound.channel: compiled.trains}).model_dump(mode="json")
@@ -693,6 +735,8 @@ class _Run:
             facts.update(grid_mode=program.grid_mode, grid_points_planned=len(program.grid),
                          grid_points_done=len({s.cycle for s in read_steps
                                                if s.cycle > 0 and s.phase == program.sequence[1]}))
+            if program.grid_flat_top_s:
+                facts.update(program.flat_top_facts())
         if program.schedule == "retention":
             facts.update(hold_blocks=self.holds, held_s=round(self.held_s, 6), hold_i_max_a=self.monitor_max,
                          retention_s_planned=program.read_times[-1])

@@ -417,12 +417,13 @@ a latch when the rewrite fails), never back. While it is true every cleanup trea
 cover of step 3 (below) does not apply, so `safe_shutdown`, and with it `b1500 fault clear`, needs a WGFMU `abort`
 that works. A latch whose cleanup confirmed the WGFMU safe state (an SMU failure, a station without a WGFMU) keeps the
 cover. A `fault.json` that cannot be read (an I/O error, bytes that are not UTF-8, invalid JSON) counts as latched,
-with the WGFMU unconfirmed, and a corrupt in-flight marker as an unfinished transaction (the recovery runs); neither stops `safe_shutdown`,
-`b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only after a verified cleanup
-or a latch written to `fault.json`. When the latch cannot be written (a file that a sync client or virus scanner
-holds open past the write retry, a permission error), the report says so (`latched_fault: false` with `latch_error`;
-never "the latch is set"), the process holds the latch in memory and refuses sourcing until a clear, writing it to
-`fault.json` at its next transaction or `safe_shutdown` once the disk allows, and the marker stays, so every process
+with the WGFMU unconfirmed, and a corrupt in-flight marker as an unfinished transaction (the recovery runs); neither
+stops `safe_shutdown`, `b1500 fault clear` or `b1500 lock status`. A transaction removes its in-flight marker only
+after a verified cleanup or a latch written to `fault.json`. When the latch cannot be written (a file that a sync
+client or virus scanner holds open past the write retry, a permission error), the report says so
+(`latched_fault: false` with `latch_error`; never "the latch is set"), the process holds the latch in memory and
+refuses sourcing until a clear, writing it to `fault.json` at its next transaction or `safe_shutdown` once the disk
+allows, and the marker stays, so every process
 runs the recovery first and refuses while that cannot verify (after an unverified recovery the recovering
 transaction's own marker stays, so the next transaction runs the recovery cleanup again). The latch of an unverified
 recovery names the crashed run. The latch keeps no auto-calibration state: when an unverified cleanup could not

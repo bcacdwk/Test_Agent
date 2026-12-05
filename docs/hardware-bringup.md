@@ -21,9 +21,9 @@ records.
 | L3 | known diode, voltage and current forcing | [l3-diode](../.agents/skills/b1500-bringup/stages/l3-diode.md) | `basic.diode_iv`, `basic.iv_force_i` |
 | L4 | known-good MOSFET against EasyEXPERT, the approval prompt | [l4-mosfet](../.agents/skills/b1500-bringup/stages/l4-mosfet.md) | `mosfet.idvg`, `mosfet.idvd`, `mosfet.gate_leakage`, `mosfet.idvg_family`, `mosfet.idvg_sync`, `mosfet.body_effect` |
 | L5 | SMU advanced: pulsed vs DC, sampling time grid and log sampling, Vth by search | [l5-smu-advanced](../.agents/skills/b1500-bringup/stages/l5-smu-advanced.md) | `mosfet.idvg_pulsed`, `mosfet.idvd_pulsed`, `basic.pulsed_spot`, `generic.smu_multi_pulsed`, `mosfet.id_t_sampling`, `generic.smu_sampling`, `mosfet.vth_search` |
-| L6 | CMU: phase compensation and open/short (the human lifts and lands), known capacitor, MOS-C C-V and variants, QSCV and Dit (SCUU same landing), split C-V, FeCap butterfly | [l6-cmu](../.agents/skills/b1500-bringup/stages/l6-cmu.md) | `stage-l6`, `cmu.phase_compensation`, `cmu.correction_open`, `cmu.correction_short`, `cmu.correction_load`, `cmu.spot`, `moscap.cv`, `moscap.cv_ac_level`, `moscap.pulsed_cv`, `moscap.cf`, `moscap.ct`, `moscap.cv_multi_freq`, `moscap.qscv`, `mosfet.cgc_cv`, `mosfet.cgd_cv`, `fecap.cv_butterfly` |
 | L7 | 16440A selector check, wiring record and `ERSSP?` negative control, SPGU pulses into 1 MOhm (scope), FeFET read window and program/read, switching kinetics, charge pumping | [l7-spgu-selector](../.agents/skills/b1500-bringup/stages/l7-spgu-selector.md) | `stage-l7`, `system.selector_check`, `spgu.pulse_train`, `spgu.alwg_sequence`, `fefet.dual_sweep_mw`, `fefet.pulse_write_read`, `spgu.program_smu_read`, `fefet.switching_kinetics`, `mosfet.charge_pumping` |
 | L8 | WGFMU + RSU (cabled since S0; L8 adds the From SMU cables and the DUT): library session, library self-test/cal, DC into 100 kOhm through the RSU (+-3 %), pulsed vs DC Id-Vg, fast ramp and pulse train, the lab's waveform files, RTN/LFN, an SMU bias held through the executions (`smu_bias_held`), FeCap PUND, fast FeFET program/read | [l8-wgfmu](../.agents/skills/b1500-bringup/stages/l8-wgfmu.md) | `stage-l8`, `system.wgfmu_self_test`, `system.wgfmu_self_cal`, `wgfmu.dc_spot`, `wgfmu.pulsed_iv`, `wgfmu.fast_iv`, `wgfmu.pulse_train`, `wgfmu.custom_waveform`, `wgfmu.rtn`, `wgfmu.lfn`, `fecap.pund`, `fefet.fast_program_read` |
+| L6 | CMU: phase compensation and open/short (the human lifts and lands), known capacitor, MOS-C C-V and variants, QSCV and Dit (SCUU same landing), split C-V, FeCap butterfly | [l6-cmu](../.agents/skills/b1500-bringup/stages/l6-cmu.md) | `stage-l6`, `cmu.phase_compensation`, `cmu.correction_open`, `cmu.correction_short`, `cmu.correction_load`, `cmu.spot`, `moscap.cv`, `moscap.cv_ac_level`, `moscap.pulsed_cv`, `moscap.cf`, `moscap.ct`, `moscap.cv_multi_freq`, `moscap.qscv`, `mosfet.cgc_cv`, `mosfet.cgd_cv`, `fecap.cv_butterfly` |
 | L9 | long runs in two sessions: async runs, cancel and kill-recovery drills per bus, stress and breakdown recipes, FeFET endurance and retention, fast BTI, FeCap endurance, the timer over hours, the correction drift | [l9-long-runs](../.agents/skills/b1500-bringup/stages/l9-long-runs.md) | `stage-l9`, `reliability.bti_sms`, `igzo.bias_stress`, `reliability.hci`, `reliability.silc`, `reliability.tddb_cvs`, `dielectric.bdv`, `basic.breakdown_search`, `fefet.endurance`, `fefet.retention`, `wgfmu.fast_bti`, `fecap.endurance_pund` |
 | L10 | session end during an async run, acceptance prompts on hardware, records reviewed and transferred | [l10-harness-handoff](../.agents/skills/b1500-bringup/stages/l10-harness-handoff.md) | `stage-l10` |
 
@@ -71,7 +71,8 @@ session opens with R1-R4 and closes with E1-E5, which `bringup next` names. For 
 - **Throughout**, the human does every physical step, gives the station facts, consents to each plan in their own
   words in chat and reviews and moves every record; the agent probes read-only, proposes, runs validated plans after
   that consent, records the steps and drafts records and fixtures. A proposal from `work\bringup\` is adopted with
-  `uv run b1500 config adopt FILE --as station|pinmap|dut` only after the human reviewed it and its diff.
+  `uv run b1500 config adopt FILE --as station|pinmap|dut` (by either; the agent adds `--by NAME`) only after the
+  human reviewed it and its diff.
 
 The sessions in order (kit; the human's part; the agent's part):
 
@@ -158,14 +159,20 @@ committed, reviewed cases go into the debug skill, and the runs and the audit st
 
 ## Who does what
 
-- **The owner** does every physical step (cabling, probes, EasyEXPERT, external meters, power cycles) and runs the
-  human-only commands in their own PowerShell window: `uv run b1500 config init --visa` (D7),
-  `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station` (and `--as pinmap|dut` for the
-  agent's proposals), `uv run b1500 run --confirm PLAN_ID` (L1 drill) and `uv run b1500 fault clear --by NAME`.
+- **The owner** does every physical step (cabling, probes, EasyEXPERT, external meters, power cycles), gives the
+  station facts, consents to each plan in their own words in chat, and reviews and moves every record.
 - **The agent** probes read-only (`uv run b1500 doctor --probe`), proposes configuration
   (`uv run b1500 bringup propose-station`, files under `work/bringup/`), runs validated plans after the owner's
-  consent in chat, records the steps, captures fixtures and drafts records. It never writes `config/local/` or
-  `validation/hw/`. Start it with: "Use skill b1500-bringup and continue the hardware bring-up from the current stage."
+  consent in chat, records the steps, captures fixtures and drafts records. It never edits `config/local/` (only
+  `config adopt` writes there) and never writes `validation/hw/`.
+  Start it with: "Use skill b1500-bringup and continue the hardware bring-up from the current stage."
+- **Either of them** runs the admin commands, each under its guard ([safety-model.md](safety-model.md) §"Admin
+  commands"; the agent reports each in chat): `uv run b1500 config init --visa` (D7, the owner's in session 0),
+  `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station` (and `--as pinmap|dut`; after the
+  owner's review, the agent with `--by NAME`), `uv run b1500 run --confirm PLAN_ID` (the agent only with the exact
+  summary after the owner's consent; the L1 stop drill is the owner's, in their own window),
+  `uv run b1500 fault clear` (the agent with `--by NAME --reason TEXT`) and `uv run b1500 update` (`--with-fault`
+  only to pull a fix while latched).
 
 ## CLI and harness coexist
 

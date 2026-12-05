@@ -2,8 +2,7 @@
 
 The routine of a measurement day once the lab PC is set up. The first time:
 [deployment-windows.md](deployment-windows.md) (installation, session 0), then [hardware-bringup.md](hardware-bringup.md)
-(the bring-up stages). Commands run in PowerShell in the clone folder (`C:\b1500\test_agent`); the human-only ones
-(below) work only in your own terminal.
+(the bring-up stages). Commands run in PowerShell in the clone folder (`C:\b1500\test_agent`).
 
 ## Start of the day
 
@@ -33,19 +32,20 @@ The routine of a measurement day once the lab PC is set up. The first time:
   run counts as a hard kill until bring-up L10 shows otherwise: the run stops without its cleanup, the outputs stay on
   until the next `safe_shutdown`, which recovers the run as `aborted`. Headless `codex exec` ends the server at every
   turn end. End every session with `safe_shutdown`.
-- **Your commands, never the agent's:** `uv run b1500 run --confirm PLAN_ID`, `uv run b1500 fault clear --by NAME`
-  (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`, `uv run b1500 config adopt` and
-  `uv run b1500 update`. Inside a Codex or Claude Code session, or
-  without a terminal, they refuse and change nothing.
+- **Admin commands: who may run them.** You or the agent (it reports each in chat; the audit's actor is `human` only
+  in your own terminal): `uv run b1500 run --confirm PLAN_ID` (the agent only with the exact summary, after your
+  consent), `uv run b1500 fault clear` (its safe shutdown must verify; the agent gives `--by`, `--reason`),
+  `uv run b1500 config init|adopt` (the agent gives `--by`; the station facts are yours), `uv run b1500 update`.
 - **A failure, a fault or a bug:** [hardware-bringup.md](hardware-bringup.md) §"A failure, a fault or a code defect".
 
 ## Updates
 
-Close every harness window, then type `uv run b1500 update` yourself. It pulls `main`, runs `uv sync --frozen`,
-re-renders drifted harness configs, brings each installed harness to the version in `config/harness/validated.yaml`
-(it asks first, then runs the one installer), runs the free checks and ends with `Ready.` or `Not ready. Do this:`
-and a numbered list (lines starting with `note:` block nothing). `uv run b1500 update --check` shows the same verdict
-and changes nothing.
+Close every harness window, then type `uv run b1500 update` (the agent may run it too; if its sync fails inside the
+harness on Windows, close the harness and run it yourself). It pulls `main`, runs `uv sync --frozen`, re-renders
+drifted harness configs, brings each installed harness to the version in `config/harness/validated.yaml` (only in your
+own terminal: it asks first, then runs the one installer), runs the free checks and ends with `Ready.` or
+`Not ready. Do this:` and a numbered list (lines starting with `note:` block nothing). `uv run b1500 update --check`
+shows the same verdict and changes nothing.
 
 - It waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the pull (let
   the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared). For a latch only a fix

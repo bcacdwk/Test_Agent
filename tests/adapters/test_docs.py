@@ -152,6 +152,25 @@ def test_the_residual_risk_section_names_every_handed_over_residual() -> None:
         assert needle in residuals, needle
 
 
+def test_the_admin_commands_are_guarded_and_their_residuals_named() -> None:
+    """``fault clear``, ``run --confirm``, ``config init|adopt`` and ``update`` run under code guards, whoever runs
+    them: hard rule 4 hands them to the agent with their guards, the safety model names each guard, the harness rules
+    and the residual risks, and no current doc calls them human-only or names the retired forbid list."""
+    rule4 = " ".join(_read("AGENTS.md").split("\n4. ", 1)[1].split("\n5. ", 1)[0].split())
+    for needle in ("`b1500 fault clear`", "`--by`", "`--reason`", "`config init|adopt`", "`update`",
+                   "`--with-fault`", "report each in chat", "`run --confirm`: rule 3"):
+        assert needle in rule4, needle
+    admin = " ".join(section("docs/safety-model.md", "Admin commands").split())
+    for needle in ("`b1500 fault clear`", "`b1500 run --confirm`", "`b1500 config init|adopt`", "`b1500 update`",
+                   "`--summary`", "`<file>.bak`", "`harness.PROMPT_PREFIXES`", "Neither prompt is the consent",
+                   "An agent clears a fault the human has not seen", "An agent adopts wrong facts",
+                   "that no prefix rule names"):
+        assert needle in admin, needle
+    for rel in ("AGENTS.md", "CLAUDE.md", *current_docs()):
+        text = " ".join(_read(rel).split()).lower()
+        assert not [stale for stale in ("human-only", "forbidden_prefixes") if stale in text], rel
+
+
 def test_the_kinds_without_a_cancel_point_are_the_matrix_kinds_without_a_boundary() -> None:
     """The table of one-segment kinds lists exactly the kinds none of whose safety-matrix bodies honours a cancel
     request inside the body, each with a bound."""
@@ -250,7 +269,7 @@ def test_bringup_overview_points_to_every_stage_file() -> None:
 
 REQUIRED_FACTS = ("GPIB adapter", "VISA vendor", "Internet", "wheelhouse", "EasyEXPERT", "versions", "Backup")
 PROCEDURE_ORDER = (  # Python + uv + VISA -> clone -> sync -> config init -> probe -> proposal -> adoption ->
-    # harness -> Codex (the bootstrap commands are the human's)
+    # harness -> Codex (session 0: the human runs them)
     "uv python install", "VISA stack", "git clone", "uv sync --frozen", "uv run b1500 config init --visa",
     "uv run b1500 doctor --probe", "uv run b1500 bringup propose-station",
     "uv run b1500 config adopt work\\bringup\\station.proposed.yaml --as station", "b1500 harness init --codex",

@@ -21,7 +21,7 @@ its summary in the chat and waits for your own words, then the harness asks you 
 Session 0 of the bring-up = the deployment steps D1-D12 of the step sequence
 (`.agents/skills/b1500-bringup/steps.yaml`), then the bring-up sessions. Each line points to the step of
 §"Procedure" that explains it; commands run in PowerShell in the clone folder from D6 on. Lines marked *human* are
-yours alone: the harness rules and the guard hook stop a coding agent from running them. Each D step goes into the
+yours: session 0 runs before the harness is wired, and only your own terminal installs a harness version. Each D step goes into the
 step ledger, but record none before D7's `config init --visa`: until `config\local\` exists the clone runs on the
 simulator, and a `done` lands in the simulator's ledger (`ledger-sim.jsonl`), which never counts for the hardware and
 must be redone. From D7 on, `uv run b1500 bringup next` names the next step, and you record it in your own terminal
@@ -57,7 +57,8 @@ agent records it from your words in chat later.
     continue the hardware bring-up from the current stage." The agent works the loop `uv run b1500 bringup next`,
     the step, `uv run b1500 bringup done`: S0 (B1500A: File > Exit EasyEXPERT and leave the "Start EasyEXPERT"
     button on screen; in its Connection Expert GPIB address 17 and System Controller "No"; step 4), L0
-    (`uv run b1500 doctor --probe --wgfmu-session`, `uv run b1500 bringup propose-station`; *human:*
+    (`uv run b1500 doctor --probe --wgfmu-session`, `uv run b1500 bringup propose-station`; *human:* review the
+    proposal and its diff, then you or the agent (with `--by`)
     `uv run b1500 config adopt work\bringup\station.proposed.yaml --as station`; pin maps and DUT profiles adopted
     the same way; `uv run b1500 config check`; step 6), then L1-L10. Do the physical steps; consent in chat in your
     own words; approve the harness prompt after comparing its summary.
@@ -190,8 +191,9 @@ time); in the B1500A's Keysight Connection Expert set GPIB address **17** and Sy
 
 ### Step 5 — Create the local configuration (human)
 
-Deployment step D7 (session 0: no instrument contact yet; bring-up L0 checks the result). These commands are yours alone: the harness rules and the guard hook stop a coding agent
-from running `config init` and `config adopt` (§"Harness permissions" below).
+Deployment step D7 (session 0: no instrument contact yet; bring-up L0 checks the result). You run these commands:
+the harness is wired only at step 7. Later the agent may run `config adopt` too, with `--by` and after your review
+([safety-model.md](safety-model.md) §"Admin commands").
 
 ```powershell
 uv run b1500 config init --visa
@@ -224,8 +226,8 @@ landing. It is the checklist of the configuration work of the bring-up; at the e
 
 ### Step 6 — Probe the instrument and adopt the station
 
-Bring-up stage L0 (session 1: the agent probes and proposes, you adopt); prerequisite: step 4 done (EasyEXPERT
-ended).
+Bring-up stage L0 (session 1: the agent probes and proposes, you review, you or the agent adopts); prerequisite:
+step 4 done (EasyEXPERT ended).
 
 ```powershell
 uv run b1500 doctor
@@ -252,8 +254,8 @@ uv run b1500 doctor --probe --wgfmu-session
 - `bringup propose-station` reads `*IDN?` and `UNT?` (read-only) and writes `work\bringup\station.proposed.yaml`: the
   live module list with the example's aliases and its switch wiring left `null`/`certainty: unverified`. It prints
   the diff against `config\local\station.yaml`. Fill in the selector and RSU inputs only once you know the cabling
-  (bring-up L7), then adopt the file yourself with `config adopt … --as station` (validates, shows the diff, keeps
-  the old file as `station.yaml.bak`).
+  (bring-up L7), then adopt the file with `config adopt … --as station` (validates, shows the diff, keeps the old
+  file as `station.yaml.bak`): you, or the agent with `--by YOUR_NAME` after your review.
 - The second `doctor --probe` must show no FAIL. [hardware-bringup.md](hardware-bringup.md) and the stage file L0
   are the full version of this step.
 
@@ -302,7 +304,7 @@ Start it from the clone root, with no extra flags.
    the server checks. Whether an interactive Codex session then runs or refuses that call is not verified (headless
    `codex exec` refuses it under approval `never`, ATV-6); if it refuses, run the plan yourself with
    `uv run b1500 run --confirm PLAN_ID`, or start Codex with approvals on (`codex -a on-request -s workspace-write`).
-   In both modes the `forbidden` rules of `.codex\rules\b1500.rules`, the human-only commands' own terminal check,
+   In both modes the admin commands' code guards (`run --confirm` from an agent runs only with the exact summary),
    the kernel's limits and the agent rules hold.
 3. Choose the mode before you start Codex. The agent never switches a running session to another mode, asks for one
    or suggests one (`AGENTS.md` rule 5); in whichever mode you picked it works under the same rules.
@@ -339,8 +341,8 @@ Start it from the clone root, with no extra flags.
    and stays that way (`harness init --check` checks it): the choice lives in your own files or flags. How to see
    it: `uv run b1500 update` names the mode of your settings on its `checks` line (`Claude Code approvals on (default
    mode)`, or `Claude Code approvals off (noted)` with a `note:`; never a `Not ready`); a start flag is not visible to
-   `update`. What holds in each mode: the deny rules (human-only commands, edits of `config\local\`, `data\`, the
-   hook folder and the hardware evidence), the human-only commands' own terminal check and the kernel's limits; the
+   `update`. What holds in each mode: the deny rules (edits of `config\local\`, `data\`, the hook folder and the
+   hardware evidence), the admin commands' code guards and the kernel's limits; the
    server flags `run_confirmed_plan` to need you (`requiresUserInteraction`), which forces its prompt with bypass
    permissions too (check it in step 5 in the mode you use); the agent never switches to, asks for or suggests a mode
    (`AGENTS.md` rule 5). With approvals off, the other tools and commands run without a prompt. Claude Code has no
@@ -395,7 +397,7 @@ committed (owner decision OD30-9). The commands and the details:
 
 ### Step 12 — Daily use and updates
 
-The routine of a measurement day (start of the day, consent, long runs, the human-only commands, `uv run b1500
+The routine of a measurement day (start of the day, consent, long runs, the admin commands, `uv run b1500
 update`) is [operator.md](operator.md).
 
 ## Offline wheelhouse
@@ -447,33 +449,35 @@ uv run b1500 manual status
 
 ## Harness permissions
 
-Owner decision OD-5 (decided 2026-11-18): the configuration bootstrap is the human's, read-only manual and bring-up
-commands need no approval. Owner decision OD21-6 (decided 2026-11-26): the three step-ledger commands
-`bringup next|done|check` need no approval either. Owner decision of 2026-11-27: the read-only `doctor` checks need
-no approval in Claude Code. Owner decision OD30-7 (decided 2026-12-02): the guard hook runs isolated, the hook's
-folder and the hardware evidence are edit-denied, the manual allow line is narrowed to the read-only queries, and
-Codex forbids the other spellings of the human-only commands.
+Owner decision OD-5 (decided 2026-11-18): read-only manual and bring-up commands need no approval. Owner decision
+OD21-6 (decided 2026-11-26): the three step-ledger commands `bringup next|done|check` need no approval either. Owner
+decision of 2026-11-27: the read-only `doctor` checks need no approval in Claude Code. Owner decision OD30-7 (decided
+2026-12-02): the guard hook runs isolated, the hook's folder and the hardware evidence are edit-denied, the manual
+allow line is narrowed to the read-only queries, and Codex names the other launcher spellings. Owner decision of
+2026-12-05: the admin commands (`fault clear`, `config init|adopt`, `update`) run under the CLI's own guards and no
+rule or hook names them; only `run --confirm`, `run_confirmed_plan` from the CLI, is asked for
+([safety-model.md](safety-model.md) §"Admin commands").
 Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change set was
 applied once by the maintainer, exactly as written here (the applied diffs are in the work-package logs that
 [design/](design/README.md) points to). `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check
-that the files carry these lines (`deploy/harness.py`), and `tests/adapters/test_harness_permissions.py` asserts the
-applied state. Nobody adds other lines without a new owner decision.
+that the files carry these lines (`deploy/harness.py`), and `tests/adapters/test_harness.py` asserts the applied
+state. Nobody adds other lines without a new owner decision.
 
-The rules are the first line, matched against the text of a command: they stop the spellings written here, not every
-spelling a shell allows. The hard check is in the CLI itself: `b1500 fault clear`, `b1500 run --confirm`,
-`b1500 config init` and `b1500 config adopt` refuse to do anything without an interactive terminal or when an agent
-session marker is in the environment (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `AI_AGENT`, `CODEX_SANDBOX*`,
-`CODEX_MANAGED_BY_*`), the same check `uv run b1500 update` makes.
+The rules are matched against the text of a command: they name the spellings written here, not every spelling a
+shell allows. A spelling they miss still meets the CLI: outside the human's own terminal (an agent session marker in
+the environment or no interactive terminal) `b1500 run --confirm` runs only with `--summary`, the exact summary of a
+fresh validation, and every admin command keeps its guard.
 
-**Claude Code, `.claude/settings.json`.** `permissions.deny` gains (the human-only bootstrap, with and without
-`uv run`):
+**Claude Code, `.claude/settings.json`.** `permissions.ask` holds `mcp__b1500__run_confirmed_plan` and its CLI form
+(with and without `uv run`):
 
 ```json
-"Bash(b1500 config init*)",
-"Bash(uv run b1500 config init*)",
-"Bash(b1500 config adopt*)",
-"Bash(uv run b1500 config adopt*)"
+"Bash(b1500 run --confirm *)",
+"Bash(uv run b1500 run --confirm *)"
 ```
+
+`permissions.deny` names no `b1500` command. The other admin commands are on no list, so in its default mode Claude
+Code asks before them as before any command it does not allow.
 
 `permissions.allow` gains (read-only commands of the manual corpus and the bring-up helpers; nothing else is
 allowed without asking; the four manual lines are OD-5's `"Bash(uv run b1500 manual *)"` as OD30-7 narrowed it,
@@ -529,45 +533,35 @@ module is not imported, so no `.pth` file in an environment's `site-packages` ru
 "args": ["run", "--no-project", "python", "-I", "-B", "-S", "${CLAUDE_PROJECT_DIR}/scripts/hooks/b1500_guard.py"]
 ```
 
-**Codex, `.codex/rules/b1500.rules`.** Four `forbidden` prefix rules, each with `match`/`not_match` examples that
-Codex verifies when it loads the file, like the existing rules:
+**Codex, `.codex/rules/b1500.rules`.** Six `prompt` prefix rules name `run --confirm` after the twelve launcher
+spellings (`harness.PROMPT_PREFIXES`; a list in a pattern matches any of its words), each with `match`/`not_match`
+examples that Codex verifies when it loads the file; no rule names another command:
 
-| `pattern` | `match` | `not_match` |
+| launcher `pattern` (then `"run", "--confirm"`) | `match` | `not_match` |
 |---|---|---|
-| `["b1500", "config", "init"]` | `b1500 config init --visa` | `b1500 config check` |
-| `["uv", "run", "b1500", "config", "init"]` | `uv run b1500 config init --visa` | `uv run b1500 config check` |
-| `["b1500", "config", "adopt"]` | `b1500 config adopt work/bringup/station.proposed.yaml --as station` | `b1500 bringup propose-station` |
-| `["uv", "run", "b1500", "config", "adopt"]` | the same with `uv run` | `uv run b1500 bringup propose-station` |
+| `["b1500"]` | `b1500 run --confirm P-EXAMPLE` | `b1500 run P-EXAMPLE` |
+| `["uv", "run", "b1500"]` | the same with `uv run` | `uv run b1500 run P-EXAMPLE` |
+| `[["b1500", "b1500.exe"]]` | `b1500.exe run --confirm P-EXAMPLE` (and the plain `b1500` again) | `b1500.exe run P-EXAMPLE` |
+| `[["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"]]` | `uv run --frozen b1500 run --confirm P-EXAMPLE`, the project's own launch form | the same without `--confirm` |
+| `[["uv", "uv.exe"], "run", ["b1500", "b1500.exe"]]` | `uv.exe run b1500.exe run --confirm P-EXAMPLE` | the same without `--confirm` |
+| `["env", ["b1500", "b1500.exe"]]` | `env b1500 run --confirm P-EXAMPLE` | `env b1500 run P-EXAMPLE` |
 
-Justifications: creating `config/local/` is the human's act (the agent proposes with
-`b1500 bringup propose-station`); adopting a file into `config/local/` is the human's act after reviewing the
-proposal and its diff.
-
-By OD30-7, sixteen more `forbidden` rules name the other spellings of all four human-only commands (`fault`,
-`run --confirm`, `config init`, `config adopt`), one rule per command and launcher; a list in a pattern matches any
-of its words:
-
-| launcher `pattern` (then the command words) | spellings it forbids |
-|---|---|
-| `[["b1500", "b1500.exe"], ...]` | `b1500.exe fault clear` (and the plain `b1500` again) |
-| `[["uv", "uv.exe"], "run", "--frozen", ["b1500", "b1500.exe"], ...]` | `uv run --frozen b1500 config adopt …`, the project's own launch form |
-| `[["uv", "uv.exe"], "run", ["b1500", "b1500.exe"], ...]` | `uv.exe run b1500.exe run --confirm …` |
-| `["env", ["b1500", "b1500.exe"], ...]` | `env b1500 config init` |
-
-Spellings with a variable word in between (`uv run --project DIR …`, `env VAR=x …`) cannot be written as a prefix;
-the CLI's own terminal check stops them.
+Justification: confirming a plan needs the human's own consent in chat (`AGENTS.md` rule 3); Codex asks as for
+`run_confirmed_plan`, and its prompt is not the consent. Spellings with a variable word in between
+(`uv run --project DIR …`, `env VAR=x …`) cannot be written as a prefix and are not asked for; the CLI's summary
+check holds for them.
 Codex runs `uv run b1500 manual …` and `uv run b1500 bringup …` in its default `workspace-write` sandbox without a
 rule (ATV-25).
 
 **Templates.** `config/harness/` holds only the MCP server launch templates (`codex.config.toml`, `mcp.json`); they
-carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` also blocks
-shell commands that run `b1500 config init` or `b1500 config adopt`, with or without `uv run`, for Claude Code in
-every permission mode the hook runs in, and a file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record
+carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` blocks shell
+commands that contain `import pyvisa`, `from pyvisa` or `ResourceManager(` (raw instrument code; the admin commands pass
+it), for Claude Code in every permission mode the hook runs in, and a file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record
 in `validation/hw/` that has or would get a reviewer. Its integrity is checked, not assumed: `harness init --check`, `doctor` and `update` compare the hook with
 the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and flag any other file in `scripts/hooks/`.
 
 `uv run b1500 update` checks both after every pull (the wiring, the hook against the commit, and `codex execpolicy
-check` of every forbidden spelling, `harness.FORBIDDEN_PREFIXES`). By hand: `uv run b1500 harness init --codex
+check` of every asked spelling, `harness.PROMPT_PREFIXES`). By hand: `uv run b1500 harness init --codex
 --check` (and `--claude`) and `codex execpolicy check --rules .codex/rules/b1500.rules uv run b1500 manual search x`
 (no decision = not matched).
 
@@ -587,13 +581,17 @@ Every run records what was approved and the fingerprints (sha256) of the configu
   calls. Codex then asks for nothing, `run_confirmed_plan` included (whether it then runs or refuses that call is not
   verified, step 8.2); Claude Code still asks for `run_confirmed_plan` because the tool is flagged to always need
   you. What remains in that mode: the agent's stop rule (it shows the summary and waits for your own reply), the
-  summary the server checks, the deny and `forbidden` rules, the human-only commands' terminal check and every
-  limit of the kernel; whether Claude Code's guard hook runs in bypass mode is not verified (ATV-8). Which mode is
+  summary the server checks, the deny rules, the admin commands' code guards and every limit of the kernel; whether Claude Code's guard hook runs in bypass mode is not verified (ATV-8). Which mode is
   active and what holds in each: steps 8.2 and 9.3.
 - **The agent's own code.** An agent with a shell can write and run its own Python, even a raw PyVISA script, or
-  type into a terminal it controls (it could answer the `y/N` of the human-only command itself). Such code bypasses
-  every software limit; then only the open interlock (±42 V in hardware) still holds. The project rules, Codex's
-  forbidden rules, Claude Code's deny rules and its hook make this unlikely, not impossible.
+  type into a terminal it controls (it could answer the `y/N` of `run --confirm` itself). Such code bypasses
+  every software limit; then only the open interlock (±42 V in hardware) still holds. The project rules, Claude
+  Code's deny rules and its hook make this unlikely, not impossible.
+- **Admin commands run by the agent.** The agent may clear a fault, adopt a configuration file or update the clone
+  (owner decision of 2026-12-05). Each runs under its guard (a verified shutdown; validation, the diff and a `.bak`;
+  an idle instrument) and the audit names the agent as actor with `--by`; the agent reports each in chat. Read those
+  reports and the day's audit; the station facts and the review stay yours ([safety-model.md](safety-model.md)
+  §"Admin commands").
 - **Configuration edits.** Codex's normal sandbox may write inside the clone, including `config\local\` and
   `data\` (where the fault latch lives). A misbehaving agent could loosen soft limits, DUT profiles or pin maps, or
   clear the latch. You would see it: each run's manifest lists the hash of every configuration file, and

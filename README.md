@@ -53,7 +53,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.11–3.13. From the repos
 uv sync                                                        # creates .venv/ in the clone from uv.lock
 uv run b1500 doctor                                            # installation and config checks (PASS/WARN/FAIL)
 uv run b1500 dev gate                                          # the developer gate, as CI runs it on a push
-uv run b1500 --help                                            # operator, human-only and developer commands
+uv run b1500 --help                                            # operator, admin and developer commands
 ```
 
 A first measurement on the simulator (every value is marked SIMULATED):
@@ -88,12 +88,13 @@ uv run b1500 harness init --codex --claude --check    # drift and approval wirin
 uv run b1500 dev mcp-smoke --config .mcp.json         # starts the server as configured: 10 tools, backend sim
 ```
 
-Committed alongside: `.codex/rules/b1500.rules` (Codex `forbidden` rules), `.claude/settings.json` (Claude Code
-allow/ask/deny rules and the `scripts/hooks/b1500_guard.py` hook). `run_confirmed_plan` asks the human (Codex
-`prompt`, Claude Code `ask`); `run_plan` and `safe_shutdown` never do. Running a harness with approvals on or off is
+Committed alongside: `.codex/rules/b1500.rules` (Codex `prompt` rules), `.claude/settings.json` (Claude Code
+allow/ask/deny rules and the `scripts/hooks/b1500_guard.py` hook). `run_confirmed_plan` and its CLI form
+`b1500 run --confirm` ask the human (Codex `prompt`, Claude Code `ask`); `run_plan` and `safe_shutdown` never do. Running a harness with approvals on or off is
 the human's choice, both supported (what holds in each: [deployment steps 8.2 and 9.3](docs/deployment-windows.md));
-the agent never switches the mode. The human-only commands (`b1500 fault clear`, `b1500 run --confirm`, `b1500 config init|adopt`) are denied to
-the agents and refuse to run outside the human's own terminal.
+the agent never switches the mode. The admin commands (`b1500 fault clear`, `b1500 run --confirm`,
+`b1500 config init|adopt`, `b1500 update`) run under code guards, whether the human or the agent runs them
+([safety-model.md](docs/safety-model.md) §"Admin commands").
 
 ## How a measurement runs
 
@@ -124,7 +125,7 @@ typed by the operator, keeps it current ([docs/operator.md](docs/operator.md)). 
 
 | For | Document | Content |
 |---|---|---|
-| Operator | [docs/operator.md](docs/operator.md) | Daily use at the lab PC: start of the day, consent, long runs, human-only commands, `uv run b1500 update`, end of the day (backup, review, transfer) |
+| Operator | [docs/operator.md](docs/operator.md) | Daily use at the lab PC: start of the day, consent, long runs, admin commands, `uv run b1500 update`, end of the day (backup, review, transfer) |
 | Operator | [docs/deployment-windows.md](docs/deployment-windows.md) | Windows lab PC, once: first session, procedure, offline wheelhouse, harness permissions, residual risks |
 | Operator | [docs/hardware-bringup.md](docs/hardware-bringup.md) | Bring-up overview: stages S0–L10, who does what, records |
 | Operator | [docs/manuals.md](docs/manuals.md) | Manual corpus: `b1500 manual search\|page\|toc`, catalog, citations |

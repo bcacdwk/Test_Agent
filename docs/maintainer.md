@@ -57,7 +57,7 @@ machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are gitigno
 - **One fact, one home.** Derive and generate; tests assert rules and invariants, not inventories (a restated fact
   only where a lint checks both sides, as card ↔ recipe). A pure move never shares a commit with a behaviour change.
 - **The safety core is never weakened** to make something pass: rules, limits (42 V / 100 mA ceiling, soft ≤ hard ≤
-  ceiling), tiers, `OutputGuard`, cleanup, latch, audit, the ten tools, the human-only commands, the permission files
+  ceiling), tiers, `OutputGuard`, cleanup, latch, audit, the ten tools, the admin commands' guards, the permission files
   and the hook (owner decisions only), tests and graders. A deleted test assertion names the check that covers it.
 - **Code**: data objects are Pydantic models in `models/`; layering, file size, FLEX, `pyvisa`, `ctypes` and
   encoding rules are tests (architecture §"Dependency direction"); Windows-safe (`pathlib`, `encoding="utf-8"` on
@@ -203,7 +203,7 @@ What a harness must offer before it can drive the instrument, and where each par
 | Start a stdio MCP server from a project config and pass its environment | a template in `config/harness/`, rendered by `uv run b1500 harness init` |
 | Load a project instruction file and project skills every session | `HarnessProfile.instruction_file`, `skills_dir` (`deploy/harness_versions.py`; `sync_harness` copies the skills when its folder differs) |
 | Ask the human before `run_confirmed_plan`, showing its arguments, in its default mode | the permission file's rule, checked by `deploy/harness.py` |
-| Refuse the human-only commands by rule or hook; the committed permission file sets no bypass default (approvals off stays each user's own choice, supported either way: `update` notes it) | the permission file (`HarnessProfile.permission_file`), its check in `deploy/harness.py`, `FORBIDDEN_PREFIXES`; the user-mode note in `deploy/update.py` |
+| Ask the human before `b1500 run --confirm` (the CLI form of `run_confirmed_plan`) by a prefix rule; the committed permission file sets no bypass default (approvals off stays each user's own choice, supported either way: `update` notes it) | the permission file (`HarnessProfile.permission_file`), its check in `deploy/harness.py`, `PROMPT_PREFIXES`; the user-mode note in `deploy/update.py` |
 | Report its version, sign-in state, one versioned install method per OS | `HarnessProfile` fields; the installer in `deploy/harness_versions.py`, used by `update` |
 | Run headless in a mode the runner pins on every turn (never a bypass mode, whatever the user's default) with a machine-readable transcript: a session id, every tool call with its input, a completion event and token usage | `devtools/acceptance/harnesses.py` (launch), `transcripts.py` (parser), `contract.py` and `vocabulary.py` (the contract grader) |
 

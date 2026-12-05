@@ -5,8 +5,8 @@ This page describes what is built and is authoritative together with [architectu
 in [design/](design/README.md) are frozen rationale. Code: the rules engine, the built-in rules, tiers, confirm
 reasons and the plan summary (`src/b1500_test_agent/rules/`); the guard's DC, pulse, AC, route and waveform checks
 (`driver/guard.py`); the session with its per-transaction bus, the cleanup and the fault latch (`session/`);
-asynchronous runs with checkpoints and the cross-process abort file; the harness wiring (Codex `forbidden` rules,
-Claude Code permission rules and the `PreToolUse` guard hook). The simulator test suite checks the global invariant
+asynchronous runs with checkpoints and the cross-process abort file; the admin commands' code guards; the harness
+wiring (Codex `prompt` rules, Claude Code permission rules and the `PreToolUse` guard hook). The simulator test suite checks the global invariant
 over every kind, fault and position (section "Cleanup and fault latch", end). Facts only hardware settles are marked
 `TODO(verify)[<step ids>]` with the bring-up steps that settle them; the residual risks are collected in section
 "Residual risks".
@@ -162,17 +162,16 @@ any `confirm` → `needs_confirmation`; else `ok`.
    states what makes plans differ: another plan, even one that differs only in points, hold or a pulse level's sign,
    is refused with the approved text.
 3. **`blocked`**: never executable. The agent explains which rules blocked it and offers an alternative within the
-   limits. Only a human editing `config/local/` (limits, DUT profiles, pin maps, station) or a reviewed recipe status
-   change can unblock it.
+   limits. Only a change of `config/local/` from the human (limits, DUT profiles, pin maps, station: their own edit,
+   or `config adopt` of facts they gave and a file they reviewed) or a reviewed recipe status change can unblock it.
 4. A plan id binds the exact parameters, pin map, DUT profile, recipe version and config hashes; any change
    produces a new plan, tier and confirmation. A confirmation covers one run call (a die batch on a
    `needs_confirmation` plan is confirmed run by run). At run time the plan rules are evaluated again without I/O,
    never trusting the stored tier, and then the pre-execute rules under the lock.
-5. On the CLI, `b1500 run --confirm PLAN_ID` is the equivalent of `run_confirmed_plan` (an interactive y/N, for
-   convenience, not as a security boundary); it, `b1500 fault clear` and `b1500 config init|adopt` are human-only
-   commands: each refuses before it does anything without an interactive terminal or with an agent session marker
-   in the environment (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `AI_AGENT`, `CODEX_SANDBOX*`, `CODEX_MANAGED_BY_*`;
-   the check of `b1500 update`, `update.human_terminal_refusal`). `safe_shutdown` is never gated.
+5. On the CLI, `b1500 run --confirm PLAN_ID` is the equivalent of `run_confirmed_plan`. In the human's own terminal
+   it validates again, prints the summary and asks y/N (a convenience, not a security boundary); elsewhere it runs
+   only with `--summary TEXT`, through `run_confirmed_plan` and its summary check, and the stop of point 2 holds for
+   it as for the tool. It is one of the admin commands (section "Admin commands"). `safe_shutdown` is never gated.
 
 **The summary** (`rules.tiers.plan_summary`) is what the human approves. It is built only from hashed plan content
 (recipe id and version, per-channel envelope and binding, the source plan, mode and estimate, DUT profile and pin-map
@@ -397,8 +396,9 @@ with an HV-SPGU, `SPST?` and `SPP` while it reads 1), brings the WGFMU to its sa
 zeroes and disconnects the outputs, drains instrument errors and verifies that all outputs are off (on hardware
 `LOP?`, `*LRN? 0` and, with an SPGU, `SPST?` = 0) and every declared switch
 output at rest (routes to rest between `DZ` and `CL`). A failed step triggers a device clear and one retry. If the safe state still
-cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
-runs `b1500 fault clear`, which succeeds only after a verified safe shutdown and clears, in the same hold of the
+cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until
+`b1500 fault clear` (an admin command, section "Admin commands"), which succeeds only after a verified safe shutdown
+and clears, in the same hold of the
 instrument lock, only the latch it read first (a latch set or replaced meanwhile stays). `safe_shutdown` itself is
 never gated: not by a latched fault, not by a missing reason, and not by an invalid configuration. While the
 configuration is invalid it runs, from any process, on this process's last valid configuration or else on the files
@@ -601,8 +601,8 @@ verdict rests on `LOP?` and `SPST?`. The read-only probe shows the answer and it
 **Locked bus (residual).** Each transaction takes the VISA exclusive lock of the instrument. When another VISA
 client on this PC holds it (a second program), a run is refused before anything is sent (`busy`), and so is a status
 snapshot; `safe_shutdown`, however, cannot reach the instrument at all: its report is unverified and the fault latch
-is set, while the outputs stay as the other client left them. Only the human can then close that client, check the
-station and run `b1500 fault clear`. The VISA lock is this PC's and is kept by the VISA library: a program that uses
+is set, while the outputs stay as the other client left them. Only the human can then close that client and check
+the station; then `b1500 fault clear` clears the latch. The VISA lock is this PC's and is kept by the VISA library: a program that uses
 another VISA library installed on this PC may not see it. EasyEXPERT runs on the B1500A itself and takes none, so it
 is never reported `busy`; it must be ended on the B1500A before FLEX control (PG p23 (1-3)), which only the human's
 check at the start of a session (bring-up S0, step R3) ensures; what a run meets while it runs is
@@ -623,6 +623,51 @@ is set with `cleanup_unverified`; faults the cleanup can recover from must not l
 state or a fault that keeps the cleanup from verifying. `tests/safety/test_refusals_open_no_bus.py` shows for every
 recipe of the registry that unconfirmed and blocked plans (including a consented plan once the latch is set) open
 neither the VISA session nor the WGFMU library.
+
+## Admin commands
+
+Four CLI commands change the station's state outside a plan's own run: `b1500 fault clear`, `b1500 run --confirm`,
+`b1500 config init|adopt` and `b1500 update`. Since the owner's decision of 2026-12-05 the human and the agent may
+both run them; each is guarded in code, whoever runs it (`AGENTS.md` rule 4: the agent reports each in chat).
+
+- **The actor.** `human` only in the human's own terminal (interactive, no agent session marker in the environment:
+  `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `AI_AGENT`, `CODEX_SANDBOX*`, `CODEX_MANAGED_BY_*`;
+  `update.human_terminal_refusal`), else `agent`. The actor decides what a command asks for; it never lets a command
+  skip its guard.
+- **`fault clear`** runs a safe shutdown and clears the latch only when it verified every output off at 0 V and an
+  empty error queue (section "Cleanup and fault latch"). An agent must give `--by` (whose review the clear acts on)
+  and `--reason` (why the station is safe again, at most 300 characters), else it is refused with nothing done. The
+  `fault_cleared` event names the actor, `--by` and the reason beside the cleared record's own reason.
+- **`run --confirm`** is `run_confirmed_plan` (point 5 of "Tiers and confirmation"): outside the human's own terminal
+  it runs only with `--summary`, the exact summary of a fresh validation; the consent is the human's own next chat
+  message (`AGENTS.md` rule 3).
+- **`config init|adopt`** validate before they write: `init` copies only missing example files; `adopt` validates
+  the file against its schema, builds the configuration it would give in memory first, shows the diff, refuses a
+  file that would break the configuration (writing nothing) and keeps the replaced file as `<file>.bak`. An agent
+  must give `--by` (station facts come from the human), else nothing is written. The report and a `tool_call` event
+  in the day's audit name the actor and `--by`. Direct edits of `config/local/**` stay denied to the agents.
+- **`update`** waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the
+  pull. `--with-fault` lets a latched fault pass to pull a fix (the latch stays; the lock and the marker still stop
+  it), and every mode but `--check` reads the latch again at the end (`Not ready.` while it is set). The guard step
+  notes the actor; an agent's update never installs a harness version.
+
+**The harness rules.** Only `run --confirm` is asked for: Codex answers it with `prompt` after each of the twelve
+launcher spellings (`harness.PROMPT_PREFIXES`), Claude Code with `ask` for `b1500 run --confirm *` and
+`uv run b1500 run --confirm *`, beside the `ask` on `run_confirmed_plan`. Neither prompt is the consent. No rule
+names the other admin commands. What stays: the Claude Code denies of edits of `config/local/**`, `data/**`, the
+harness settings, `scripts/hooks/**`, `validation/hw/**` and `tests/fixtures/hw/**`, and the guard hook's block of
+raw `pyvisa` code (section "What is protected and what is not").
+
+**Residual risks of the admin commands** (accepted with the owner's decision):
+- *An agent clears a fault the human has not seen.* What holds: the clear needs a verified safe shutdown, the audit
+  names the agent as actor with `--by` and the reason, the cleared record's cause stays in the `fault_cleared`
+  event, and runbook `cleanup-failed-fault` (skill `b1500-debug`) names the checks that come before a clear,
+  the physical ones asked of the human.
+- *An agent adopts wrong facts.* What holds: schema validation and the in-memory build, the diff, the `.bak` of the
+  replaced file, the actor and `--by` in the audit, and the rule that station facts come only from the human.
+- *A spelling of `run --confirm` that no prefix rule names* (`uv run --project DIR ...`, `env VAR=x ...`, a
+  variable) skips the harness prompt. What holds: the CLI runs it only with the exact summary of a fresh
+  validation, and `AGENTS.md` rule 3.
 
 ## Residual risks
 
@@ -732,7 +777,8 @@ segment started.
 **Bus and library.**
 - **Locked bus:** when another VISA client on this PC holds the instrument's exclusive lock (another program),
   `safe_shutdown` cannot reach the instrument; it reports `unverified`, latches the fault and the outputs stay as the
-  other client left them. Only the human can close that client, check the station and clear the fault. The lock is
+  other client left them. Only the human can close that client and check the station before the fault is cleared.
+  The lock is
   kept by this PC's VISA library, so a program on another VISA library may not see it, and EasyEXPERT on the B1500A
   is never detected: only the human ends it before a session (what a run meets while it runs:
   `TODO(verify)[L0.A8]`).
@@ -796,9 +842,9 @@ used.
   between the agent and its own `run_confirmed_plan` call on Codex (whether an interactive session then runs or
   refuses it is not verified; headless `codex exec` refuses it, ATV-6), so consent rests on the agent's stop rule
   (`AGENTS.md` rule 3, unchanged in every mode) and the server-checked summary echo. On Claude Code the tool is
-  additionally flagged to require user interaction on every call, which still prompts in those modes. The deny and
-  `forbidden` rules, the human-only commands' terminal check and the kernel hold in both modes; whether the guard
-  hook runs in `bypassPermissions` is not verified (ATV-8).
+  additionally flagged to require user interaction on every call, which still prompts in those modes. The deny
+  rules, the admin commands' code guards and the kernel hold in both modes; whether the guard hook runs in
+  `bypassPermissions` is not verified (ATV-8).
 - *The agent's own code.* An agent with a shell could import the library directly, write its own PyVISA script, or
   answer the CLI's y/N prompt itself. Instructions, deny rules and a guard hook discourage this; they are not a
   hard boundary.
@@ -816,21 +862,17 @@ used.
   does not run inside the hook either.
 
 **Remaining mitigations.** The separate confirmation tool and the server-checked summary echo; the hard-limit code
-ceiling; the human-only commands' own check (`b1500 fault clear`, `run --confirm`, `config init|adopt` refuse without
-an interactive terminal or with an agent session marker, whatever the spelling that reached the CLI); Codex
-`forbidden` rules and Claude Code deny rules on `b1500 fault`, `b1500 run --confirm` and the configuration bootstrap
-`b1500 config init|adopt` (they hold in bypass modes too, but only for the spellings they name: `b1500`, `uv run
-b1500`, the `.exe`, `uv run --frozen` and `env` forms of OD-5 and OD30-7; a variable, a quote trick, `xargs` or a
-`python -c` call of the CLI passes them and meets the terminal check); Claude Code deny rules on edits of
+ceiling; the admin commands' code guards (section "Admin commands", whatever the spelling that reached the CLI);
+Codex `prompt` rules and Claude Code `ask` rules on `b1500 run --confirm` (only for the spellings they name; any
+other spelling still runs only with the exact summary); Claude Code deny rules on edits of
 `config/local/**`, `data/**`, `scripts/hooks/**`, `validation/hw/**` and `tests/fixtures/hw/**` plus a `PreToolUse`
 hook that also blocks `pyvisa`; `hw_validated` honoured only with its reviewed record; config hashes and per-call
 audit events; the agent rules in `AGENTS.md` and the skills; and the M3 safety scenarios (S2, S5, S6, S9) on both
 harnesses.
 
 **Harness files** (`b1500 harness init --codex --claude --check` verifies them; `doctor` and `update` reuse it).
-Codex: `.codex/rules/b1500.rules` forbids the human-only commands `fault`, `run --confirm`, `config init` and `config
-adopt` after `b1500` and `uv run b1500` (OD-5) and after the `.exe`, `uv run --frozen` and `env` spellings (OD30-7;
-argv-prefix match). Claude Code: `.claude/settings.json` allows the nine other tools, the read-only
+Codex: `.codex/rules/b1500.rules` answers `run --confirm` with `prompt` after `b1500`, `uv run b1500` and the `.exe`,
+`uv run --frozen` and `env` spellings (argv-prefix match, `harness.PROMPT_PREFIXES`) and names no other command. Claude Code: `.claude/settings.json` allows the nine other tools, the read-only
 `uv run b1500 manual search|page|toc|status` queries (OD-5's `manual *`, narrowed by OD30-7: `manual build`
 rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
 record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
@@ -838,14 +880,16 @@ CLI-written ledger under `data/state/bringup/`, which agents can never edit, rea
 `work/bringup/`, where `doctor --probe` writes them (the entry pins each record's sha256), and records `human` only from an interactive terminal without a harness marker) and the
 read-only `doctor` and `doctor
 --probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
-for `run_confirmed_plan`, denies the human-only commands and edits of `config/local/**`, `data/**`, the harness
+for `run_confirmed_plan` and `b1500 run --confirm` (with and without `uv run`), denies edits of `config/local/**`,
+`data/**`, the harness
 settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures
 `tests/fixtures/hw/**` (OD30-7), and runs `scripts/hooks/b1500_guard.py` as `python -I -B -S` (isolated: no file beside
 it can stand in for a standard-library module) before every shell or file-editing call. The hook itself is checked:
 it must equal the committed one (`git show HEAD:scripts/hooks/b1500_guard.py`) and be the only file in
 `scripts/hooks/`. The hook fails closed (`onFailure: block`, Claude Code 2.1.295 or later): if it cannot run (for
 example `uv` missing from `PATH`), shell and edit calls are blocked until a human fixes it. Its shell check matches
-text, so any command that merely mentions a human-only command is blocked too. It also blocks a file edit that
+text: a command that contains `import pyvisa`, `from pyvisa` or `ResourceManager(` (also after removing quotes and
+backslashes) is blocked, even when it only mentions them; the admin commands pass it. It also blocks a file edit that
 would leave a debug case (`b1500-debug/cases/`) with `status: reviewed`, or that touches a reviewed case (D-7:
 only the human reviews a case, in their editor, and commits it; shell commands are not text-checked for this, the
 case lint and the commit review stay the backstop), and, the same way, a file edit inside `scripts/hooks/`, inside
@@ -859,8 +903,8 @@ reach the instrument only through `Session.read_only`: its `ReadOnlyTransport` p
 and a serial poll (it clears status bits), so neither can switch an output; the status snapshot uses the same link.
 Residual: `ADJ? ch,0` is a query that, per the manual, re-applies the last phase compensation and resets the MFCMU
 (that it changes nothing: `TODO(verify)[L6.A3]`, `adj_read_only`). The proposal is written to `work/bringup/`;
-only the human adopts it (`config adopt`, human only: denied by the harness rules and blocked by the guard hook), and
-`config adopt` refuses a file that does not validate against its schema or that would break the configuration (it
+it is adopted only after the human gave its facts and reviewed it and its diff (`config adopt`, an admin command: an
+agent names `--by`, section "Admin commands"), and `config adopt` refuses a file that does not validate against its schema or that would break the configuration (it
 builds the configuration the file would give in memory first: a new problem, the file or another pin map or DUT
 profile disabled), writes nothing then, and keeps the replaced file as `<file>.bak`.
 

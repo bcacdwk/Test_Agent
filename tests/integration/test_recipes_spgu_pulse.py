@@ -5,16 +5,22 @@ high_z gate blocked, three-level and duration-bounded trains, ALWG, and the ``SP
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.blocks import spgu_poll_s
+from b1500_test_agent.catalog import blocks
+from b1500_test_agent.catalog.blocks import spgu_early_end, spgu_poll_s
+from b1500_test_agent.catalog.kinds.pulse_read import PulseReadKind
+from b1500_test_agent.catalog.kinds.pulse_sources import OpResult, SpguOp, SpguSourceKind
 from b1500_test_agent.catalog.kinds.spgu_pulse import SpguPulseKind
 from b1500_test_agent.models.spgu import spgu_programs
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
-from tests.support.safety_harness import HookTransport
+from tests.support.pulse_read import BASE, pr_harness, pr_plan
+from tests.support.safety_harness import Harness, HookTransport
 from tests.support.selector_wiring import recorded_station, selector_states
 from tests.support.spgu_pulse import ALWG, PULSE_TRAIN, compile_plan, pulse_harness
 from tests.support.world import REPO_ROOT, World
@@ -207,9 +213,24 @@ class EarlyEndHook(HookTransport):
         super().wait(seconds)
 
 
-def train_facts(tmp_path: Path, count: int, hook_type: type[HookTransport]) -> tuple[dict[str, Any], str]:
+class QueryTimeHook(HookTransport):
+    """Hardware timing: every ``SPST?`` query takes ``QUERY_S`` of instrument time (the bus round trip), which the
+    driver's summed poll waits leave out."""
+
+    QUERY_S = 0.05
+
+    def query(self, cmd: str, *, timeout_s: float | None = None) -> str:
+        if cmd == "SPST?":
+            self.inner.wait(self.QUERY_S)
+        return super().query(cmd, timeout_s=timeout_s)
+
+
+def train_facts(tmp_path: Path, count: int, hook_type: type[HookTransport],
+                prepare: Callable[[Harness], None] | None = None) -> tuple[dict[str, Any], str]:
     plan = compile_plan(tmp_path / "plan", SCENARIO, PULSE_TRAIN, count=count)
     h = pulse_harness(tmp_path / "state", SCENARIO, hook_type=hook_type)
+    if prepare is not None:
+        prepare(h)
     with h.transaction(envelope=plan.envelope, intent="spgu.pulse_train") as tx:
         raw = SpguPulseKind().acquire(tx, plan)
     assert raw.ok and tx.cleanup is not None and tx.cleanup.verified == "sim_state"
@@ -238,6 +259,50 @@ def test_a_train_within_two_polls_is_never_early(recipe_id: str, tmp_path: Path)
     assert 1000 * 1e-4 <= 2 * spgu_poll_s(0.1)
     facts, message = train_facts(tmp_path, 1000, EarlyEndHook)
     assert facts["early_ends"] == 0 and "early" not in message
+
+
+@pytest.mark.parametrize("recipe_id", ["spgu.pulse_train"])
+def test_query_time_counts_in_the_wait_so_a_full_output_is_not_early(recipe_id: str, tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """The 1 s output with 0.05 s per SPST? query: SPST? reads 0 after seven 0.1 s polls (0.7 s, below 1 s - 2 polls),
+    but the host clock (here the virtual clock, which the queries advance as on hardware) measures the full output."""
+
+    def host_clock(h: Harness) -> None:
+        monkeypatch.setattr(blocks, "time", SimpleNamespace(monotonic=lambda: h.sim.instrument.clock))
+
+    facts, message = train_facts(tmp_path, 10_000, QueryTimeHook, host_clock)
+    slept = 7 * spgu_poll_s(1.0)
+    assert spgu_early_end(1.0, slept, spgu_poll_s(1.0))  # the summed poll waits alone would flag it
+    assert facts["early_ends"] == 0 and "early" not in message
+    assert facts["waited_s"] == pytest.approx(slept + 8 * QueryTimeHook.QUERY_S)
+
+
+# -- pulse_read: the HV-SPGU source reports an early end -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("recipe_id", ["fefet.endurance"])
+def test_an_endurance_burst_ending_early_is_flagged_by_the_spgu_source(recipe_id: str, tmp_path: Path,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every output stops after its first poll: only the 900-cycle burst (0.9 s, longer than three 0.1 s polls) is
+    early; the single pulses and the 9- and 90-cycle bursts end within the polling granularity."""
+    runs: list[tuple[SpguOp, OpResult]] = []
+    run = SpguSourceKind.run
+
+    def spy(self: SpguSourceKind, tx: Any, op: Any, programs: Any, **kwargs: Any) -> OpResult:
+        result = run(self, tx, op, programs, **kwargs)
+        runs.append((op, result))
+        return result
+
+    monkeypatch.setattr(SpguSourceKind, "run", spy)
+    plan = pr_plan(tmp_path / "plan", {"recipe_id": recipe_id, **BASE}, cycles=1000, reads_per_decade=1,
+                   cycle_period=1e-3, read_kind="spot")
+    h = pr_harness(tmp_path / "state", hook_type=EarlyEndHook)
+    with h.transaction(envelope=plan.envelope, intent=recipe_id) as tx:
+        raw = PulseReadKind().acquire(tx, plan)
+    assert raw.ok and tx.cleanup is not None and tx.cleanup.verified == "sim_state"
+    early = [op.output_s for op, result in runs if result.early_end]
+    assert early == [pytest.approx(0.9, abs=0.01)]
+    assert all(r.early_end == (op.output_s > 3 * spgu_poll_s(op.output_s)) for op, r in runs)
 
 
 # -- long trains: asynchronous, checkpointed, cancellable ------------------------------------------------------------

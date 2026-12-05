@@ -13,6 +13,7 @@ TODO(verify)[L9.A2, L9.A4], the time stamps of a long run).
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -369,8 +370,10 @@ def spgu_early_end(output_s: float, waited_s: float, poll_s: float) -> bool:
 
 @dataclass
 class BurstResult:
-    """What ``spgu_burst`` did: the host time waited for the end (s), whether the fallback stopped the output with
-    ``SPP``, what ``during`` returned, and whether the output ended early (``spgu_early_end``; only judged without
+    """What ``spgu_burst`` did: the host time waited for the end (s; the larger of the summed poll waits and the
+    host's monotonic clock over the same span, so the ``SPST?`` query times count on hardware while the virtual
+    clock of the simulator and the visa-loop links stays the measure there), whether the fallback stopped the output
+    with ``SPP``, what ``during`` returned, and whether the output ended early (``spgu_early_end``; only judged without
     ``during``, whose read time the wait does not count)."""
 
     waited_s: float = 0.0
@@ -405,6 +408,12 @@ def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], ob
     output = program.output_time_s()
     poll = spgu_poll_s(output)
     elapsed = 0.0
+    started = time.monotonic()
+
+    def waited(slept: float) -> float:
+        # The poll waits leave out every SPST? query; a sleep never ends early, so on hardware the monotonic span is
+        # the larger, while on a virtual-time link the host clock barely moves and the waits are the measure.
+        return max(slept, time.monotonic() - started)
 
     def check() -> None:
         nonlocal elapsed
@@ -414,11 +423,12 @@ def spgu_burst(tx: Transaction, program: SpguProgram, *, during: Callable[[], ob
             on_wait(elapsed)
 
     try:
-        result.waited_s = driver.wait_pulses_stopped(timeout_s=spgu_stop_timeout_s(output), poll_s=poll, check=check)
+        result.waited_s = waited(driver.wait_pulses_stopped(timeout_s=spgu_stop_timeout_s(output), poll_s=poll,
+                                                            check=check))
     except SpguStillActive as exc:
-        tx.mark(f"{label}: SPST? still 1 after {exc.waited_s:g} s (planned {output:g} s); fallback: SPP")
+        result.waited_s, result.stopped_by_spp = waited(exc.waited_s), True
+        tx.mark(f"{label}: SPST? still 1 after {result.waited_s:g} s (planned {output:g} s); fallback: SPP")
         driver.stop_pulses()
-        result.waited_s, result.stopped_by_spp = exc.waited_s, True
         if driver.pulse_output_active():
             raise DriverError(f"{label}: the SPGU output did not stop (SPST? 1 after SPP)") from exc
     drain_or_raise(tx, f"the {label} output")

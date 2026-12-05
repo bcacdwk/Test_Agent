@@ -182,12 +182,15 @@ class CompiledSource:
 @dataclass
 class OpResult:
     """What one operation did: pulses applied, the SMU readings (one block per pulse), the host time waited, the
-    ``SPP`` fallback, the checkpoint units reported, and whether a reading stopped it (``reason``)."""
+    ``SPP`` fallback, whether the HV-SPGU output ended early (``blocks.spgu_early_end``: ``SPST?`` read 0 more than two
+    polls before the planned time, so fewer pulses than planned may have reached the DUT), the checkpoint units
+    reported, and whether a reading stopped it (``reason``)."""
 
     pulses: int = 0
     blocks: list[RawBlock] = field(default_factory=list)
     waited_s: float = 0.0
     stopped_by_spp: bool = False
+    early_end: bool = False
     chunks_reported: int = 0
     stopped: bool = False
     reason: str = ""
@@ -360,7 +363,7 @@ class SpguSourceKind:
                 on_chunk()
 
         burst = spgu_burst(tx, programs[op.program], on_wait=on_wait, label=label)
-        result.waited_s, result.stopped_by_spp = burst.waited_s, burst.stopped_by_spp
+        result.waited_s, result.stopped_by_spp, result.early_end = burst.waited_s, burst.stopped_by_spp, burst.early_end
         return result
 
 

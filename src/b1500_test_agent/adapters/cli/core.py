@@ -39,7 +39,7 @@ from b1500_test_agent.models.results import (
     ShutdownResult,
     StationStatus,
 )
-from b1500_test_agent.models.run import RunSummary
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP, RunSummary
 from b1500_test_agent.paths import find_repo_root
 from b1500_test_agent.service import DEFAULT_MAX_POINTS, DEFAULT_RUN_LIMIT, B1500Admin, B1500Service
 
@@ -65,8 +65,7 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
-fault_app = typer.Typer(help="Fault latch: clear it after a verified safe shutdown (audited with the actor).",
-                        no_args_is_help=True)
+fault_app = typer.Typer(help=f"Fault latch: {FAULT_CLEAR_STEP} (audited with the actor).", no_args_is_help=True)
 app.add_typer(fault_app, name="fault")
 lock_app = typer.Typer(help="Instrument lock.", no_args_is_help=True)
 app.add_typer(lock_app, name="lock")

@@ -154,7 +154,9 @@ def test_done_records_the_human_words_and_who_ran_it(steps_cli: World, monkeypat
     failed = invoke("bringup", "done", "D7")
     assert failed.exit_code == 1 and "D7 FAIL recorded: doctor: FAIL config" in failed.stdout
     assert "recorded: #4 D7 fail (doctor, agent)" in failed.stdout
-    assert 'next: stop: safe_shutdown("D7 failed' in failed.stdout
+    assert "next: stop: quote the doctor's FAIL and WARN lines (doctor: FAIL config)" in failed.stdout
+    assert "no safe_shutdown, no physical check, no fault clear" in failed.stdout
+    assert "next: run `uv run b1500 update` first" in failed.stdout and "safe_shutdown(" not in failed.stdout
     monkeypatch.setattr(cli_bringup, "doctor_lines", lambda: [("config", "PASS", "valid")])
     passed = invoke("bringup", "done", "D7")
     assert passed.exit_code == 0 and "recorded: #5 D7 pass (doctor, agent)" in passed.stdout

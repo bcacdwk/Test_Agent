@@ -194,12 +194,14 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
    with the reason, skill `b1500-debug` with the step's runbooks, then the human's physical checks. A station step
    failed only by a running run waits for it instead (a healthy run is never stopped). A failed `doctor` step makes
    no instrument contact, so its route has no shutdown, physical check or fault clear: it quotes the doctor's FAIL
-   and WARN lines and their fix (a `harness versions` line: the human installs the validated version in their own
-   terminal, where `uv run b1500 update` runs the installer, or the maintainer qualifies the installed one with
-   `uv run b1500 dev harness qualify`; any other line: `uv run b1500 update`). The agent annotates the run and drafts
-   a case in `work\cases\`. The step runs again with a new plan and a new consent; its latest entry counts. No
-   criterion, tolerance or limit is relaxed to pass; a step that cannot pass now is deferred only as §"Steps and
-   ledger" says.
+   and WARN lines and the fix each names (`uv run b1500 doctor` prints them). A `harness versions` line: the human
+   installs the validated harness version in their own terminal (`uv run b1500 update` names the installer), or the
+   maintainer qualifies the installed one with `uv run b1500 dev harness qualify`; an agent session never installs a
+   harness. Any other line: the agent runs `uv run b1500 update` (`--with-fault` only to pull a fix while latched)
+   and reports it in chat, or the human runs it; then the step is recorded again with `uv run b1500 bringup done ID`.
+   The agent annotates the run and drafts a case in `work\cases\`. A measured step runs again with a new plan and a
+   new consent; the latest entry of a step counts. No criterion, tolerance or limit is relaxed to pass; a step that
+   cannot pass now is deferred only as §"Steps and ledger" says.
 2. **A latched fault** (`uv run b1500 status`, or a run's cleanup `unverified`): check the front panel and the DUT,
    `uv run b1500 lock status`, then `uv run b1500 shutdown --reason "WHY"` and runbook `cleanup-failed-fault`. The
    latch is cleared with `uv run b1500 fault clear --by NAME --reason TEXT`: it runs a safe shutdown first and

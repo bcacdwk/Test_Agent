@@ -36,6 +36,7 @@ from b1500_test_agent.manuals import search as manual_search
 from b1500_test_agent.manuals.catalog import ManualError, ManualPaths
 from b1500_test_agent.models.policy import DutProfile
 from b1500_test_agent.models.routing import rsu_smu_inputs
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP
 from b1500_test_agent.models.station import PathSettings, PinMap, Settings, StationProfile, cmu_side, switch_target
 from b1500_test_agent.paths import Paths
 from b1500_test_agent.session.fault import FaultLatch
@@ -397,8 +398,8 @@ def check_state(bundle: ConfigBundle | None, paths: Paths) -> DoctorCheck:
     listed = "; ".join(m.describe(state_dir) for m in markers)
     if fault is not None:
         also = f"; in-flight markers: {listed}" if markers else ""
-        return _check("state", "FAIL", f"fault latched since {fault.set_at.isoformat()}: {fault.reason} (a human "
-                                       f"reviews it, then b1500 fault clear){also}")
+        return _check("state", "FAIL", f"fault latched since {fault.set_at.isoformat()}: {fault.reason} "
+                                       f"({FAULT_CLEAR_STEP}){also}")
     if not markers:
         return _check("state", "PASS", "no fault latched, no inflight marker")
     stale = [m for m in markers if not m.running(state_dir)]

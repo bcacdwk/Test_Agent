@@ -6,13 +6,15 @@ next step: its text, expected values, pass rule, exact ``done`` line and abort r
 (nothing written) for an unknown step, one the simulator does not rehearse, one out of order, missing evidence or
 missing human words; otherwise the step is verified now and appended as ``pass`` or ``fail``. ``done STEP --waive``
 records the human's waiver of an owed end step, ``done STEP --defer`` the human's deferral of a stage step of L2..L9
-(verdict ``deferred``: the order walks past it, its stage stays unsigned). ``check`` lists the gaps: a damaged ledger,
-owed end steps and the required steps of its scope without a pass (a deferred step included).
+(verdict ``deferred``: the order walks past it, its stage stays unsigned). A deferred step the owner accepted as an
+exception (``validation/hw/exceptions/<step>.yaml``, the human's file; ``accepted_exceptions``) closes its stage's
+review and never counts as passed. ``check`` lists the gaps: a damaged ledger, owed end steps and the required steps of
+its scope without a pass (a deferred step included, an owner-accepted exception not).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -21,6 +23,7 @@ from typing import Any
 
 from b1500_test_agent.bringup.ledger import (
     State,
+    accepted_exceptions,
     append_entry,
     defer_problem,
     effective_kind,
@@ -153,9 +156,10 @@ def rule_text(spec: StepSpec, kind: str, backend: Backend) -> str:
 
 
 def view(spec: StepSpec, kind: str, state: str, repo_root: Path, backend: Backend, *,
-         last_reason: str | None = None, ran: Callable[[str], bool] | None = None) -> StepView:
+         last_reason: str | None = None, ran: Callable[[str], bool] | None = None,
+         excepted: Collection[str] = frozenset()) -> StepView:
     """The step as ``next`` and ``done`` show it (``ran``: whether a recipe has a run on this backend; a review step
-    then leaves out the records ``needed_record_keys`` skips)."""
+    then leaves out the records ``needed_record_keys`` skips, with the owner-accepted exceptions ``excepted``)."""
     expected: list[str] = []
     abort: list[str] = []
     text = spec.text or ""
@@ -169,7 +173,7 @@ def view(spec: StepSpec, kind: str, state: str, repo_root: Path, backend: Backen
         item = spec.id.split(".", 1)[1]
         if item == "R":
             needed = [] if front is None else front.record_keys() if ran is None else needed_record_keys(
-                front, _specs_of(repo_root, spec.group), ran)
+                front, _specs_of(repo_root, spec.group), ran, excepted)
             keys = ", ".join(f"{k or 'stage-' + spec.group.lower()}" for k in needed)
             text = REVIEW_TEXT.format(stage=spec.group, keys=keys or "see the stage file, part 6")
         else:
@@ -224,20 +228,43 @@ def end_line(steps: StepsFile, backend: Backend) -> str:
     return done_line(first, effective_kind(first, backend) or "") if first is not None else ""
 
 
-def signed_of(service: B1500Service, bundle: Any, steps: StepsFile) -> frozenset[str]:
-    """The steps reviewed records stand for on this ledger: the hardware ledger only."""
+def excepted_of(bundle: Any, steps: StepsFile, entries: Sequence[LedgerEntry],
+                notes: list[str] | None = None) -> frozenset[str]:
+    """The steps whose owner-accepted exception counts (``accepted_exceptions`` against the ledger ``entries``; the
+    files that do not count go to ``notes``). Read only: only the human writes an exception file."""
+    return frozenset(accepted_exceptions(Path(bundle.paths.repo_root), steps, entries, notes))
+
+
+def signed_of(service: B1500Service, bundle: Any, steps: StepsFile,
+              excepted: Collection[str] = frozenset()) -> frozenset[str]:
+    """The steps reviewed records stand for on this ledger (``excepted``: the owner-accepted exceptions, whose
+    recipes need no record when only they need it): the hardware ledger only."""
     if bundle.backend != "visa":
         return frozenset()
-    return signed_steps(Path(bundle.paths.repo_root), steps, run_lookup(service, bundle))
+    return signed_steps(Path(bundle.paths.repo_root), steps, run_lookup(service, bundle), excepted)
 
 
-def deferred_text(found: dict[str, list[str]]) -> str:
-    """One ``deferred:`` line listing the deferred steps per stage (``State.deferred_steps``; empty: none)."""
+def ledger_state(service: B1500Service, bundle: Any, steps: StepsFile, entries: list[LedgerEntry], moment: datetime,
+                 notes: list[str] | None = None) -> State:
+    """The ledger ``entries`` read against the sequence at ``moment``, with the steps reviewed records stand for and
+    the owner-accepted exceptions (``notes``: the exception files that do not count)."""
+    excepted = excepted_of(bundle, steps, entries, notes)
+    return State(steps, bundle.backend, entries, moment, signed_of(service, bundle, steps, excepted), excepted)
+
+
+def deferred_text(found: dict[str, list[str]], accepted: Collection[str] = frozenset()) -> str:
+    """One ``deferred:`` line listing the deferred steps per stage (``State.deferred_steps``; empty: none), each step
+    in ``accepted`` (``State.excepted``) marked as an owner-accepted exception."""
     if not found:
         return ""
-    listed = "; ".join(f"{stage}: {', '.join(ids)}" for stage, ids in found.items())
-    return (f"deferred: {listed} (the human's deferral, not verified: each keeps its stage unsigned until it passes; "
-            "a later fail blocks again)")
+    mark = " (owner-accepted exception)"
+    listed = "; ".join(f"{stage}: {', '.join(i + mark * (i in accepted) for i in ids)}" for stage, ids in found.items())
+    if not any(i in accepted for ids in found.values() for i in ids):
+        return (f"deferred: {listed} (the human's deferral, not verified: each keeps its stage unsigned until it "
+                "passes; a later fail blocks again)")
+    return (f"deferred: {listed} (the human's deferral, not verified: a step without an exception keeps its stage "
+            "unsigned until it passes; an owner-accepted exception (validation/hw/exceptions/<step>.yaml, the human's "
+            "file) closes its stage's review and never counts as passed; a later fail blocks again)")
 
 
 def owed_text(state: State) -> str:
@@ -268,7 +295,7 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
         return _refused(NextStep, backend, f"no step sequence: {exc}")
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = State(steps, backend, ledger.entries, _now(service, now), signed_of(service, bundle, steps))
+    state = ledger_state(service, bundle, steps, ledger.entries, _now(service, now))
     notes = [SIM_NOTE] if backend == "sim" else []
     shown = bundle.paths.display(path)
     common = {"backend": backend, "simulated": backend == "sim", "ledger": shown, "progress": state.progress()}
@@ -282,7 +309,7 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
                      + "the start steps first, then the steps to confirm again")
     if state.owed:
         notes.append(owed_text(state))
-    deferred = deferred_text(state.deferred_steps())
+    deferred = deferred_text(state.deferred_steps(), state.excepted)
     if deferred:
         notes.append(deferred)
     ending = end_line(steps, backend)
@@ -297,7 +324,7 @@ def _next(service: B1500Service, bundle: Any, now: datetime | None) -> NextStep:
     last = state.latest.get(spec.id)
     shown_step = view(spec, kind, why, repo, backend,
                       last_reason=last.reason if last is not None and last.verdict == "fail" else None,
-                      ran=run_lookup(service, bundle))
+                      ran=run_lookup(service, bundle), excepted=state.excepted)
     head = {"failed": "stays on the failed step", "reconfirm": "confirm again after the break", "open": "next step",
             "owed": f"the session of {state.owed.get(spec.id, '?')} owes the end step"}
     message = f"{_flag(backend)}{head[why]} {spec.id} ({spec.group}, {spec.who}, verify {kind}): {shown_step.text}"
@@ -393,7 +420,7 @@ def _done(service: B1500Service, bundle: Any, step_id: str, args: StepArgs, acto
         return _refused(StepDone, backend, f"{step_id} is not rehearsed on the simulator (lab only); "
                                            "`uv run b1500 bringup next` skips it", ledger=shown)
     moment = _now(service, now)
-    state = State(steps, backend, ledger.entries, moment, signed_of(service, bundle, steps))
+    state = ledger_state(service, bundle, steps, ledger.entries, moment)
     if args.defer:
         return _defer(service, bundle, state, spec, args, actor, shown)
     if args.waive:
@@ -491,13 +518,14 @@ def _append(service: B1500Service, state: State, bundle: Any, path: Path, shown:
         entry = append_entry(path, lambda seq: LedgerEntry(seq=seq, **fields))
     except (ValueError, TimeoutError) as exc:
         return _refused(StepDone, backend, f"{fields['step']} not recorded: {exc}", ledger=shown)
-    after = State(state.steps, backend, [*state.entries, entry], state.now, state.signed)
+    after = State(state.steps, backend, [*state.entries, entry], state.now, state.signed, state.excepted)
     following, why = after.next()
     next_view = None
     if following is not None:
         kind = effective_kind(following, backend)
         assert kind is not None
-        next_view = view(following, kind, why, Path(bundle.paths.repo_root), backend, ran=run_lookup(service, bundle))
+        next_view = view(following, kind, why, Path(bundle.paths.repo_root), backend, ran=run_lookup(service, bundle),
+                         excepted=after.excepted)
     flag = _flag(backend)
     ok = entry.verdict != "fail"
     if not ok:
@@ -543,10 +571,11 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
         return _refused(LedgerCheck, backend, f"unknown stage {stage!r}: {', '.join(steps.stages)}")
     path = ledger_path(bundle)
     ledger = read_ledger(path)
-    state = State(steps, backend, ledger.entries, _now(service, now), signed_of(service, bundle, steps))
+    unlisted: list[str] = []
+    state = ledger_state(service, bundle, steps, ledger.entries, _now(service, now), unlisted)
     gaps = [LedgerGap(step="-", reason=f"damaged: {p}: {DAMAGED}") for p in ledger.problems]
     notes = [f"{step_id}: no longer a step of steps.yaml (entry kept)" for step_id in state.latest
-             if steps.get(step_id) is None]
+             if steps.get(step_id) is None] + unlisted
     gaps += [LedgerGap(step=step, owed=True, reason=(
         f"owed by the session of {day} (it ended with a break, without this end step): record it (`uv run b1500 "
         f"bringup next` names it) or the human waives it (`{WAIVE_LINE.format(step=step)}`)"))
@@ -559,11 +588,13 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
                     if state.required(s)]
     else:  # everything before the next step passed by construction
         scope, required = "recorded", []
-    signed_only = []
+    signed_only, accepted = [], []
     for spec in required:
         entry = state.latest.get(spec.id)
         if (entry is None or entry.verdict != "pass") and spec.id in state.signed:
             signed_only.append(spec.id)
+        elif state.accepted(spec):
+            accepted.append(spec.id)
         elif entry is None:
             gaps.append(LedgerGap(step=spec.id, reason="no entry"))
         elif entry.verdict == "deferred":
@@ -574,7 +605,10 @@ def _check(service: B1500Service, bundle: Any, stage: str | None, *, all_stages:
     if signed_only:
         notes.append(f"passed by reviewed records in validation/hw/ (no entry in this ledger): "
                      f"{', '.join(signed_only[:8])}{' ...' if len(signed_only) > 8 else ''}")
-    deferred = deferred_text(state.deferred_steps())
+    if accepted:
+        notes.append(f"owner-accepted exceptions, no gap (never passed; the human's files in "
+                     f"validation/hw/exceptions/): {', '.join(accepted)}")
+    deferred = deferred_text(state.deferred_steps(), state.excepted)
     if deferred:
         notes.append(deferred)
     position = state.position()
@@ -613,6 +647,8 @@ class Progress:
     """Stage -> its steps the human deferred (latest entry ``deferred``)."""
     ran: Callable[[str], bool] = field(default=lambda _recipe: True)
     """Whether a recipe has a run on this backend (``needed_record_keys``)."""
+    excepted: frozenset[str] = frozenset()
+    """The steps whose owner-accepted exception counts (``accepted_exceptions``; for ``deferred_text``)."""
 
 
 def progress(service: B1500Service, bundle: Any, *, now: datetime | None = None) -> Progress:
@@ -621,14 +657,14 @@ def progress(service: B1500Service, bundle: Any, *, now: datetime | None = None)
     path = ledger_path(bundle)
     ledger = read_ledger(path)
     ran = run_lookup(service, bundle)
-    state = State(steps, bundle.backend, ledger.entries, _now(service, now), signed_of(service, bundle, steps))
+    state = ledger_state(service, bundle, steps, ledger.entries, _now(service, now))
     required = {stage: [s for s in specs if state.required(s)] for stage, specs in steps.stages.items()}
     passed = {step for step, e in state.latest.items() if e.verdict == "pass"}
     following, _why = state.next()
     return Progress(steps, bundle.paths.display(path) if path.is_file() else None, passed, required,
                     following.id if following else None,
                     [f"step ledger damaged: {p} (`uv run b1500 bringup check`)" for p in ledger.problems],
-                    dict(state.latest), dict(state.owed), state.deferred_steps(), ran)
+                    dict(state.latest), dict(state.owed), state.deferred_steps(), ran, state.excepted)
 
 
 def record_steps(service: B1500Service, bundle: Any, stage: str) -> tuple[list[RecordStep], list[str]]:

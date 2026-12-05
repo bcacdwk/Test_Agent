@@ -181,7 +181,7 @@ def test_status_shows_the_steps_per_stage(steps_cli: World) -> None:
     assert invoke("bringup", "done", "D1", "--human", "done", "--by", "Owner").exit_code == 0
     result = invoke("bringup", "status")
     assert result.exit_code == 0
-    assert "-> S0   open          steps 0/14   Physical prerequisites" in result.stdout
+    assert "-> S0   open                   steps 0/14   Physical prerequisites" in result.stdout
     assert "next step: D4 (ledger " in result.stdout
     status = BringupStatus.model_validate(as_json(invoke("bringup", "status", "--json")))
     assert status.next_step == "D4" and status.ledger is not None and status.ledger.endswith("ledger-sim.jsonl")

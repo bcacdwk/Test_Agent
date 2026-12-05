@@ -3,11 +3,12 @@ write nothing, the walk through deployment, session start, S0, L0 and L1's first
 ``check`` scopes, ``bringup status``, every verifier on simulator evidence, the human's deferral of a stage step, the
 records an optional recipe without a run does not need, the failure routes of an active run and of doctor, and the
 owner-accepted exceptions (a stage signed with exceptions, files that are not counted, the records they no longer
-need)."""
+need, ``check``, ``next`` and the review step honouring them)."""
 
 from __future__ import annotations
 
 import shutil
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from b1500_test_agent.service import B1500Admin, B1500Service
 from b1500_test_agent.service import evidence as evidence_reader
 from tests.support.ledger import with_bringup_files
 from tests.support.step_walk import STEPS, done, record, rehearsable, walk_deployment_and_start, walk_l0, walk_s0
+from tests.support.visa_world import VisaWorld, make_visa_world
 from tests.support.world import REPO_ROOT, World
 
 
@@ -785,3 +787,121 @@ def test_status_needs_no_record_of_a_recipe_only_accepted_steps_need(steps_world
     assert "resistor.kelvin_4w" not in {r.recipe_id for r in l2.records} and l2.exceptions == ["L2.A7", "L2.A8"]
     assert ("L2: no record needed for resistor.kelvin_4w (only steps the owner accepted as exceptions need it, no run "
             "on this backend)") in both.notes
+
+
+def write_reviewed(root: Path, stage: str, keys: list[str | None]) -> None:
+    """Reviewed records of ``keys`` (``None``: the stage record) of ``stage`` in the test's own tree."""
+    folder = root.joinpath(*VALIDATION_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    for number, key in enumerate(keys):
+        record_ = ValidationRecord(stage=stage, recipe_id=key, recipe_version=1 if key else None,
+                                   recipe_sha256="0" * 64 if key else None,
+                                   runs=[f"H20261203T09301{number}Z-1a2b"] if key else [], result="pass",
+                                   reviewer="Owner", reviewed_on=date(2026, 12, 4))
+        (folder / record_.file_name()).write_text(yaml.safe_dump(record_.model_dump(mode="json")), encoding="utf-8")
+
+
+def review_l2(service: B1500Service, world: World) -> tuple[str, str]:
+    review = STEPS.get("L2.R")
+    assert review is not None
+    entries = read_ledger(ledger_file(world)).entries
+    return VERIFIERS["review"](Ctx(service, service.config.get(), STEPS, review, "review", StepArgs(),
+                                   entries=entries))
+
+
+def test_check_next_and_the_review_honour_an_accepted_exception(steps_world: World) -> None:
+    service = steps_world.service()
+    root = steps_world.root
+    passed_through(steps_world, service, "S0", "L0", "L1", "L2", skip=("L2.A7", "L2.A8"))
+    assert defer(service, "L2.A7").recorded and defer(service, "L2.A8").recorded
+    before = bringup_steps.check(service, "L2")
+    assert not before.ok and [g.step for g in before.gaps] == ["L2.A7", "L2.A8"]
+    front = bringup_ledger.load_stage(root, "L2")[1]
+    assert front is not None
+    write_reviewed(root, "L2", [k for k in front.record_keys() if k != "resistor.kelvin_4w"])
+    verdict, reason = review_l2(service, steps_world)
+    assert verdict == "fail" and reason == "validation/hw/resistor.kelvin_4w.yaml missing"
+
+    write_exception(root, "L2.A7")
+    write_exception(root, "L2.A8")
+    checked = bringup_steps.check(service, "L2")
+    assert checked.ok and checked.gaps == [], checked.gaps
+    assert ("owner-accepted exceptions, no gap (never passed; the human's files in validation/hw/exceptions/): "
+            "L2.A7, L2.A8") in checked.notes
+    deferred = next(n for n in checked.notes if n.startswith("deferred: "))
+    assert deferred.startswith("deferred: L2: L2.A7 (owner-accepted exception), L2.A8 (owner-accepted exception) ")
+    assert "closes its stage's review and never counts as passed" in deferred
+    assert not {"L2.A7", "L2.A8"} & {g.step for g in bringup_steps.check(service, all_stages=True).gaps}
+    assert checked.progress["L2"] == before.progress["L2"]  # never counted as passed
+    shown = bringup_steps.next_step(service)
+    assert shown.step is not None and shown.step.id == "L3.A1"
+    assert any(n.startswith("deferred: L2: L2.A7 (owner-accepted exception)") for n in shown.notes), shown.notes
+    verdict, reason = review_l2(service, steps_world)
+    assert verdict == "pass", reason
+    assert reason.endswith("; no record needed for resistor.kelvin_4w (only owner-accepted exceptions need it, no "
+                           "run)")
+    review = STEPS.get("L2.R")
+    assert review is not None
+    text = bringup_steps.view(review, "review", "open", root, "visa", ran=lambda _recipe: False,
+                              excepted=frozenset({"L2.A7", "L2.A8"})).text
+    assert "resistor.kelvin_4w" not in text and "basic.contact_resistor" in text
+    _steps, missing = bringup_steps.record_steps(service, service.config.get(), "L2")
+    assert {"L2.A7", "L2.A8"} <= set(missing)  # the records never count an accepted step as passed
+
+
+def test_an_invalid_exception_file_changes_nothing_in_check_next_or_the_review(steps_world: World) -> None:
+    service = steps_world.service()
+    root = steps_world.root
+    passed_through(steps_world, service, "S0", "L0", "L1", "L2", skip=("L2.A7", "L2.A8"))
+    assert defer(service, "L2.A7").recorded and defer(service, "L2.A8").recorded
+    front = bringup_ledger.load_stage(root, "L2")[1]
+    assert front is not None
+    write_reviewed(root, "L2", [k for k in front.record_keys() if k != "resistor.kelvin_4w"])
+    before = bringup_steps.check(service, "L2")
+    shown_before = bringup_steps.next_step(service)
+    review_before = review_l2(service, steps_world)
+    write_exception(root, "L2.A7", accepted_by=None)  # a field missing
+    write_exception(root, "L2.A7", name="L2.A8.yaml")  # named after another step
+    write_exception(root, "L3.A2")  # never deferred
+    checked = bringup_steps.check(service, "L2")
+    assert (checked.ok, checked.gaps) == (before.ok, before.gaps) and len(checked.gaps) == 2
+    unlisted = [n for n in checked.notes if n.endswith("(not counted)")]
+    assert len(unlisted) == 3 and all(n.startswith("validation/hw/exceptions/") for n in unlisted), unlisted
+    assert [n for n in checked.notes if n not in unlisted] == before.notes
+    assert not any("owner-accepted" in n for n in checked.notes)
+    shown = bringup_steps.next_step(service)
+    assert (shown.step, shown.notes, shown.awaiting_review) == (shown_before.step, shown_before.notes,
+                                                                 shown_before.awaiting_review)
+    assert review_l2(service, steps_world) == review_before and review_before[0] == "fail"
+
+
+@pytest.fixture
+def lab(tmp_path: Path) -> Iterator[VisaWorld]:
+    world = make_visa_world(tmp_path)
+    with_bringup_files(world.root)
+    yield world
+    world.close()
+
+
+def test_on_the_hardware_ledger_an_accepted_exception_opens_the_review(lab: VisaWorld) -> None:
+    service = lab.service(lab.bus("lab_station"))
+    path = bringup_ledger.ledger_path(service.config.get())
+    now = service.executor.now()
+    specs = [*STEPS.deployment, *STEPS.session_start, *(s for stage in ("S0", "L0", "L1", "L2")
+                                                        for s in STEPS.stages[stage])]
+    for each in specs:
+        if each.is_review:
+            continue
+        verdict = "deferred" if each.id == "L2.A3" else "pass"
+        kind = "deferral" if verdict == "deferred" else each.verify
+        bringup_ledger.append_entry(path, lambda seq, each=each, kind=kind, verdict=verdict: LedgerEntry(
+            seq=seq, step=each.id, ts=now, backend="visa", actor="agent", verify=kind, verdict=verdict,
+            reason="test"))
+    plain = bringup_steps.next_step(service)
+    assert plain.step is not None and plain.step.id == "L3.A1" and "L2.R" not in plain.awaiting_review
+    assert "L2.A3" in {g.step for g in bringup_steps.check(service, "L2").gaps}
+    write_exception(lab.root, "L2.A3")
+    accepted = bringup_steps.next_step(service)
+    assert accepted.step is not None and accepted.step.id == "L3.A1" and "L2.R" in accepted.awaiting_review
+    gaps = {g.step for g in bringup_steps.check(service, "L2").gaps}
+    assert "L2.A3" not in gaps and "L2.R" in gaps  # the review step itself is still to do

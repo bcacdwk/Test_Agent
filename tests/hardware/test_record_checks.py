@@ -16,9 +16,11 @@ import yaml
 
 from b1500_test_agent.analysis.dataset import find_run
 from b1500_test_agent.bringup import records as bringup_records
+from b1500_test_agent.bringup.ledger import append_entry
 from b1500_test_agent.catalog.registry import RecipeEntry, RecipeRegistry
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.run import RunManifest
+from b1500_test_agent.models.validation import EXCEPTIONS_DIR, LEDGER_DIR, HumanWords, LedgerEntry, StepEvidence
 from b1500_test_agent.service import B1500Admin, B1500Service
 from tests.hardware.records import (
     RecordFile,
@@ -38,6 +40,7 @@ from tests.hardware.records import (
 from tests.hardware.rehearsal import REPO_ROOT, run_on_loop
 from tests.hardware.support import STAGE_IDS
 from tests.support.fake_visa import LoopBus
+from tests.support.ledger import with_bringup_files
 from tests.support.scenarios import load_scenario
 from tests.support.visa_world import MEASUREMENT_CASES, VisaWorld, make_visa_world, run_case
 
@@ -236,6 +239,51 @@ def test_a_stage_record_that_claims_pass_lists_every_step(station: Station) -> N
     for exempt in (replace(complete, steps=gaps, result=""), replace(recipe_record(station), steps={})):
         assert record_problems(exempt, file, archive=station.archive, recipes=recipes(), digest=digest,
                                repo_root=REPO_ROOT, stage_steps=required) == []
+
+
+def test_check_7_allows_an_owner_accepted_exception_the_notes_name(tmp_path: Path) -> None:
+    """Check 7 lets a passing stage record leave a step unpassed only when its owner-accepted exception counts (the
+    bring-up loader, against the hardware ledger) and the record's notes name it; any other unpassed step still fails
+    and an invalid exception file changes nothing. Exception files and the ledger live in the test's own tree."""
+    root, data = tmp_path / "repo", tmp_path / "data"
+    with_bringup_files(root)
+    append_entry(data / "state" / LEDGER_DIR / "ledger-visa.jsonl", lambda seq: LedgerEntry(
+        seq=seq, step="L2.A3", ts=dt.datetime(2026, 12, 3, 9, tzinfo=dt.UTC), backend="visa", actor="human",
+        verify="deferral", verdict="deferred", reason="deferred by Owner: not verified",
+        evidence=StepEvidence(human=HumanWords(quote="no 1 Ohm standard on this station", by="Owner"))))
+    required = required_steps(REPO_ROOT)
+    archive, file = RunArchive(data), draft("L2-stage.yaml")
+    note = "steps of L2 the owner accepted as exceptions (never passed): L2.A3"
+    record_ = replace(stage_record("L2"), steps={**dict.fromkeys(required["L2"], "pass"), "L2.A3": "deferred"},
+                      notes=(note,))
+
+    def found(view: RecordView) -> list[str]:
+        return record_problems(view, file, archive=archive, recipes=recipes(), digest=digest, repo_root=root,
+                               stage_steps=required)
+
+    unpassed = ("a stage record that claims pass lists every step of stage L2 as passed; 1 not: L2.A3 (record them "
+                "with `uv run b1500 bringup done`, then draft the stage record again)")
+    assert found(record_) == [unpassed]  # deferred, no exception
+    folder = root.joinpath(*EXCEPTIONS_DIR)
+    folder.mkdir(parents=True)
+    exception = folder / "L2.A3.yaml"
+    exception.write_text("step: L2.A3\nreason: no 1 Ohm standard on this station\naccepted_by: Owner\n"
+                         "accepted_on: 2026-12-04\n", encoding="utf-8")
+    assert found(record_) == []
+    unnamed = ("a stage record that claims pass names each owner-accepted exception of stage L2 in its notes; not "
+               "named: L2.A3")
+    assert found(replace(record_, notes=())) == [unnamed]
+    assert found(replace(record_, notes=("deferred: L2.A31",))) == [unnamed]  # another id is not this one
+    other = replace(record_, steps={**record_.steps, "L2.A4": "fail"})
+    assert found(other) == [("a stage record that claims pass lists every step of stage L2 as passed; 1 not: L2.A4 "
+                            "(record them with `uv run b1500 bringup done`, then draft the stage record again)")]
+    exception.write_text("step: L2.A3\nreason: no 1 Ohm standard on this station\naccepted_on: 2026-12-04\n",
+                         encoding="utf-8")  # accepted_by missing: not counted
+    assert found(record_) == [unpassed]
+    (folder / "L2.A4.yaml").write_text("step: L2.A4\nreason: r\naccepted_by: Owner\naccepted_on: 2026-12-04\n",
+                                       encoding="utf-8")  # never deferred: not counted
+    assert found(other) == [("a stage record that claims pass lists every step of stage L2 as passed; 2 not: L2.A3, "
+                            "L2.A4 (record them with `uv run b1500 bringup done`, then draft the stage record again)")]
 
 
 def test_a_probe_record_must_be_a_passing_visa_probe(station: Station, tmp_path: Path) -> None:

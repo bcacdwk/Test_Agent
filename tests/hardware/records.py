@@ -7,14 +7,17 @@ backend visa of the record's recipe with its files' sha256 intact and the recipe
 recipe record pins the current definition digest; (4) a passing record's cleanups were verified with ``LOP?`` without
 a fault and every positive control passed (L1's stage record needs one); (5) a named probe record is a passing visa
 probe; (6) a reviewed record is filled in and named as the review rules say; (7) a passing stage record lists every
-required step of its stage as passed.
+required step of its stage as passed, except a step whose owner-accepted exception counts
+(``validation/hw/exceptions/<step>.yaml``, the human's file, read by the bring-up loader) and that the record's notes
+name.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -28,7 +31,12 @@ from b1500_test_agent.config import load_yaml
 from b1500_test_agent.errors import B1500Error
 from b1500_test_agent.models.bringup import ProbeReport
 from b1500_test_agent.models.run import RunManifest
-from b1500_test_agent.models.validation import ValidationRecord, recipe_definition_sha256, reviewed_record_problems
+from b1500_test_agent.models.validation import (
+    LEDGER_DIR,
+    ValidationRecord,
+    recipe_definition_sha256,
+    reviewed_record_problems,
+)
 
 VALIDATION_DIR = ("validation", "hw")
 """Reviewed records, relative to the repository root."""
@@ -120,7 +128,7 @@ def stage_of(path: Path) -> str | None:
 class RecordView:
     """What the checks read from one validated record. ``evidence``: run id -> recipe file sha256 the record copied
     from that run's manifest; ``review_problems``: the review rules' verdict on a reviewed record (empty for a
-    draft); ``steps``: step id -> verdict of the ledger entries the record embeds."""
+    draft); ``steps``: step id -> verdict of the ledger entries the record embeds; ``notes``: the record's notes."""
 
     stage: str
     recipe_id: str | None
@@ -132,6 +140,7 @@ class RecordView:
     probe: str | None = None
     review_problems: tuple[str, ...] = ()
     steps: Mapping[str, str] = field(default_factory=dict)
+    notes: tuple[str, ...] = ()
 
     @property
     def claims_pass(self) -> bool:
@@ -150,7 +159,7 @@ def view_of(data: Any, file: RecordFile) -> RecordView:
                       runs=tuple(record.runs), result=record.result, reviewer=record.reviewer,
                       evidence={item.run_id: item.recipe_file_sha256 for item in record.evidence},
                       probe=record.probe, review_problems=review,
-                      steps={item.step: item.verdict for item in record.steps})
+                      steps={item.step: item.verdict for item in record.steps}, notes=tuple(record.notes))
 
 
 def recipe_digest(entry: RecipeEntry) -> str:
@@ -168,6 +177,20 @@ def required_steps(repo_root: Path) -> dict[str, tuple[str, ...]]:
     except ValueError:
         return {}
     return {stage: tuple(s.id for s in specs if not s.after_drafting) for stage, specs in steps.stages.items()}
+
+
+def accepted_steps(repo_root: Path, data_root: Path) -> frozenset[str]:
+    """The steps whose owner-accepted exception counts (check 7): the bring-up loader ``accepted_exceptions`` reads
+    ``validation/hw/exceptions/*.yaml`` against the hardware ledger (``<data_root>/state/bringup/ledger-visa.jsonl``)
+    and the reviewed records. Empty without a readable ``steps.yaml``; read only."""
+    from b1500_test_agent.bringup.ledger import accepted_exceptions, load_steps, read_ledger
+
+    try:
+        steps = load_steps(repo_root)
+    except ValueError:
+        return frozenset()
+    entries = read_ledger(data_root / "state" / LEDGER_DIR / "ledger-visa.jsonl").entries
+    return frozenset(accepted_exceptions(repo_root, steps, entries))
 
 
 # -- the run archive ---------------------------------------------------------------------------------------------------
@@ -305,17 +328,34 @@ def _probe_problems(view: RecordView, file: RecordFile, repo_root: Path) -> list
     return problems
 
 
-def _step_problems(view: RecordView, stage_steps: Mapping[str, Sequence[str]]) -> list[str]:
-    """Check 7: a passing stage record lists every required step of its stage as passed."""
+def _named(step: str, notes: Sequence[str]) -> bool:
+    pattern = re.compile(rf"(?<![\w.]){re.escape(step)}(?!\w)")
+    return any(pattern.search(note) for note in notes)
+
+
+def _step_problems(view: RecordView, stage_steps: Mapping[str, Sequence[str]],
+                   accepted: Callable[[], Collection[str]] = frozenset) -> list[str]:
+    """Check 7: a passing stage record lists every required step of its stage as passed; a step whose owner-accepted
+    exception counts (``accepted``, read only when a step is not passed) may be unpassed when the notes name it."""
     required = stage_steps.get(view.stage)
     if view.recipe_id is not None or not view.claims_pass or required is None:
         return []
     missing = [step for step in required if view.steps.get(step) != "pass"]
     if not missing:
         return []
-    return [(f"a stage record that claims pass lists every step of stage {view.stage} as passed; "
-            f"{len(missing)} not: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''} (record them with "
-            "`uv run b1500 bringup done`, then draft the stage record again)")]
+    excepted = accepted()
+    allowed = [step for step in missing if step in excepted]
+    missing = [step for step in missing if step not in excepted]
+    unnamed = [step for step in allowed if not _named(step, view.notes)]
+    problems = []
+    if missing:
+        problems.append(f"a stage record that claims pass lists every step of stage {view.stage} as passed; "
+                        f"{len(missing)} not: {', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''} (record "
+                        "them with `uv run b1500 bringup done`, then draft the stage record again)")
+    if unnamed:
+        problems.append(f"a stage record that claims pass names each owner-accepted exception of stage {view.stage} "
+                        f"in its notes; not named: {', '.join(unnamed)}")
+    return problems
 
 
 def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, recipes: Mapping[str, RecipeEntry],
@@ -339,7 +379,7 @@ def record_problems(view: RecordView, file: RecordFile, *, archive: RunArchive, 
         problems += _zero_check_problems(view, archive)
     if view.probe is not None:
         problems += _probe_problems(view, file, repo_root)
-    problems += _step_problems(view, stage_steps or {})
+    problems += _step_problems(view, stage_steps or {}, lambda: accepted_steps(repo_root, archive.data_root))
     if file.committed:
         unreviewed = not view.reviewer.strip()
         if unreviewed:

@@ -82,7 +82,7 @@ def status_lines(result: BringupStatus) -> list[str]:
     for stage in result.stages:
         marker = "->" if stage.stage == result.next_stage else "  "
         steps = f"steps {stage.steps_done}/{stage.steps_total}"
-        lines.append(f"{marker} {stage.stage:<4} {stage.state:<13} {steps:<12} {stage.title}")
+        lines.append(f"{marker} {stage.stage:<4} {stage.state:<22} {steps:<12} {stage.title}")
         lines += [f"        {item.recipe_id or 'stage record'}: {item.state}"
                   + (f" ({item.path})" if item.path else "") for item in stage.records]
         if stage.exceptions:
@@ -136,9 +136,10 @@ def record_lines(result: RecordDraft) -> list[str]:
 def record_command(
     stage: Annotated[str, typer.Argument(help="Bring-up stage id: S0, L0 .. L10.", show_default=False)],
     run: Annotated[list[str] | None, typer.Option("--run", help="Hardware run id H... (repeatable).")] = None,
-    recipe: Annotated[str | None, typer.Option("--recipe", help="Draft the record of this recipe (default: the "
-                                                                "runs' recipe when it has checks in the stage, "
-                                                                "else the stage record).")] = None,
+    recipe: Annotated[str | None, typer.Option("--recipe", help="Draft the record of this recipe, or 'stage' for "
+                                                                "the stage record whatever the runs' recipes "
+                                                                "(default: the runs' recipe when it has checks in "
+                                                                "the stage, else the stage record).")] = None,
     probe: Annotated[str | None, typer.Option("--probe", help="Attach a probe record: 'latest' or a "
                                                               "probe-<UTC>.json name (stage L0).")] = None,
     reference: Annotated[list[str] | None, typer.Option("--reference", help="Reference value of a stage check: "

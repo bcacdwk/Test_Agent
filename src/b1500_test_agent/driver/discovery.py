@@ -16,7 +16,7 @@ Formats from the B1500 Series Programming Guide, Edition 15 ("PG"; physical PDF 
 - ``*LRN? 0`` (PDF 447, printed 4-129): the output switches, ``CN[chnum[,chnum ...]]`` (the channels whose switch is ON)
   or ``CL`` (none ON). ``parse_output_switches`` accepts exactly these forms (surrounding whitespace and terminators
   stripped, an optional ``+`` per number, an optional blank after the mnemonic and around each comma); anything else
-  is "unrecognized" and enforces nothing (decision D-7: only the documented forms enforce). The simulator answers
+  is "unrecognized" and enforces nothing (only the documented forms enforce). The simulator answers
   ``CN1,2`` (no blank). TODO(verify)[L0.A2, L1.A4]: the firmware's raw answer.
 - One-integer state queries of the bring-up probe: ``ERMOD?`` (PDF 420-421), ``ERSSP? port`` (PDF 434), ``SPST?``
   (PDF 513-514), ``CORRST? chnum,corr`` (PDF 388) and ``ADJ? chnum,mode`` (PDF 356). A leading ``+`` is accepted (the
@@ -97,7 +97,7 @@ _LOP_RE = re.compile(rf"^{LOP_RESPONSE_PREFIX}\s?(?P<codes>\d{{2}}(?:,\d{{2}}){{
 _LRN_ITEM_RE = re.compile(r"^(?P<mnemonic>\*?[A-Z]+)\s?(?P<params>[-+0-9.,Ee\s]*)$")
 
 ENFORCED_SWITCH_TYPES: frozenset[str] = SMU_TYPES | {"HVSPGU"}
-"""Module types whose ON output switch in a recognized ``*LRN? 0`` answer makes a cleanup unverified (D-7); WGFMU and
+"""Module types whose ON output switch in a recognized ``*LRN? 0`` answer makes a cleanup unverified; WGFMU and
 MFCMU channels are not judged by it."""
 
 OutputSwitchForm = Literal["all_off", "channels_on", "unrecognized"]
@@ -194,7 +194,7 @@ class OutputSwitches:
 
     @property
     def recognized(self) -> bool:
-        """``True`` for ``all_off`` and ``channels_on``: only these forms enforce anything (D-7)."""
+        """``True`` for ``all_off`` and ``channels_on``: only these forms enforce anything."""
         return self.channels is not None
 
 
@@ -202,7 +202,7 @@ def parse_output_switches(text: str) -> OutputSwitches:
     """Parse a ``*LRN? 0`` answer (PG p447 (4-129)): ``CL`` (all off) or ``CN`` with an optional comma list of channel
     numbers (the channels whose output switch is ON), after stripping surrounding whitespace and terminators. Never
     raises: any other text is returned with form ``unrecognized`` and ``channels=None``, and the caller falls back to
-    its other checks (D-7)."""
+    its other checks."""
     stripped = text.strip()
     if stripped == LRN_OUTPUTS_ALL_OFF:
         return OutputSwitches(raw=text, form="all_off", channels=())

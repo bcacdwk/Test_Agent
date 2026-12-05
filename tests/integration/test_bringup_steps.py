@@ -373,7 +373,7 @@ def test_status_without_steps_yaml_is_refused(world: World) -> None:
     assert status.status == "refused" and "steps.yaml is missing" in status.message
 
 
-# -- deferral (D-1), optional records (P-5), active runs and doctor routes (P-6) ---------------------------------------
+# -- deferral, optional records, active runs and doctor routes --------------------------------------------------------
 
 DRILLS = {"L9.A2", "L9.A3", "L9.A5", "L9.A8", "L9.A10"}
 

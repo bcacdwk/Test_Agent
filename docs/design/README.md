@@ -59,7 +59,10 @@ ABI. v1 was built on branch `rearch/v1` and v2 on `rearch/v2`, both merged into 
 Namespaces: owner decisions `D1`–`D3` (v1, 2026-11-17), `OD-n` (v2, 2026-11-18), `OD21-n` (v2.1, 2026-11-26) and
 `OD30-n` (v3, 2026-11-27); plan decisions `D-n` (v2.1) and `D30-n` (v3); knowledge decisions `KD-n` (v2.1);
 assumptions to verify on the instrument `ATV-n` (1–12 from v1, 13–32 from v2, 33–40 from v2.1). Only the ids still
-cited outside this folder have a row; the complete register is in `archive/v3.1-history`.
+cited outside this folder have a row; the complete register is in `archive/v3.1-history`. The v3.3 commit
+subjects (2026-12-05) name that round's working decisions `D-1`–`D-13` and its items `P-n`: maintainer scratch, not
+the v2.1 `D-n` (their `D-7` is not the row below), with no rows; each commit message says what it settled, and no
+current file cites them.
 
 Same-looking ids that are not plan ids: the deployment steps `D1`–`D12` and the bring-up steps (`S0.P7`, `L6.A2`)
 of `steps.yaml` — in v1-era text "owner decision D1–D3" means the v1 decisions, everywhere else `D<n>` is a

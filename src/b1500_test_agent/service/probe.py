@@ -4,7 +4,7 @@ Every FLEX command goes through ``Session.read_only`` (single queries, a device 
 or a setting). Lines in order: ``visa library``/``visa resources``, ``bus`` (open and exclusive lock; EasyEXPERT on
 the B1500A takes neither lock, PG p23 (1-3); what a FLEX client sees while it runs is TODO(verify)[L0.A8]),
 ``identity``, ``inventory``, ``error queue``, ``status byte`` (bit 3 is an event, PG p76 (1-56)), ``outputs``,
-``output switches`` (INFO: the raw ``*LRN? 0`` answer and its form, PG p447 (4-129), D-7; TODO(verify)[L0.A2]),
+``output switches`` (INFO: the raw ``*LRN? 0`` answer and its form, PG p447 (4-129); TODO(verify)[L0.A2]),
 ``settings`` (the settings that outlive a transaction, kept raw: TODO(verify)[L0.A7]), ``selectors``, ``spgu``, one
 ``cmu <alias>`` per MFCMU, ``release``, ``wgfmu library``, ``wgfmu session`` (the library's own session, FLEX link
 closed) and ``fault latch``. A transport failure stops the remaining queries, a parse failure fails its line. The

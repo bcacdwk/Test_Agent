@@ -9,8 +9,8 @@ p154 (2-66); parameter ``pgu_open``), all open, then back to rest: one phase per
 R-ROUTE-01). Each step goes through ``Transaction.apply_routes`` (guarded ``ERMOD 1`` + ``ERSSP``, settle time,
 ``ERSSP?`` read-back: a mismatch stops the run), then holds ``dwell_s`` (the human at bring-up L7 hears the relays and
 sees the LEDs) and records a checkpoint. Before the first route ``LOP?`` must report every output switch off, with an
-HV-SPGU ``SPST?`` no active output, and a recognized ``*LRN? 0`` answer no SMU or SPGU output switch on (decision D-7,
-PG p447 (4-129); an answer outside the documented forms falls back to the first two): a route-only check never
+HV-SPGU ``SPST?`` no active output, and a recognized ``*LRN? 0`` answer no SMU or SPGU output switch on
+(PG p447 (4-129); an answer outside the documented forms falls back to the first two): a route-only check never
 connects a live source. The cleanup returns every declared output to rest and verifies it. No data; ``kind_result``
 names the outputs, the states verified and the sequence. It works without recorded selector inputs (nothing is
 sourced), which is how the human records the wiring at L7.
@@ -173,7 +173,7 @@ class SpguPulseKind(MeasurementKind):
     def _require_outputs_off(tx: Transaction, *, spgu: bool) -> None:
         """``LOP?`` all off, with an SPGU ``SPST?`` 0, and no SMU or SPGU channel in a recognized ``*LRN? 0`` answer,
         before the first route (``DriverError`` otherwise: the run is refused, no latch). An unrecognized ``*LRN? 0``
-        answer is marked and the first two checks decide (D-7)."""
+        answer is marked and the first two checks decide."""
         driver = tx.driver
         on = {slot: out.state for slot, out in sorted(driver.output_state().items()) if out.output_on}
         if on:

@@ -8,8 +8,8 @@ switches to rest) -> ``disconnect`` (``CL``) -> ``drain_errors`` (``ERRX?``) -> 
 at rest); after any failed step a device clear and one retry of the whole sequence. The caller latches the fault
 when the result is unverified.
 
-The hardware verification reads ``LOP?`` (every slot ``00``), with an HV-SPGU ``SPST?`` (0), and ``*LRN? 0`` (decision
-D-7, PG p447 (4-129)): ``LOP?`` has no SPGU code, so the output switch list is what shows an SPGU channel left ON. A
+The hardware verification reads ``LOP?`` (every slot ``00``), with an HV-SPGU ``SPST?`` (0), and ``*LRN? 0``
+(PG p447 (4-129)): ``LOP?`` has no SPGU code, so the output switch list is what shows an SPGU channel left ON. A
 recognized answer (``CL``, or ``CN`` with channels) that lists an SMU or SPGU channel makes the cleanup unverified;
 WGFMU and MFCMU channels are not judged. An answer outside the documented forms is quoted as INFO in the step detail
 (audited with the step) and enforces nothing (the residual that ``docs/safety-model.md`` states); a transport error
@@ -218,7 +218,7 @@ def run_cleanup(driver: B1500Driver, *, always_abort: bool, emit: Emit,
         return all_outputs_off(states), "all slots report 00" + spst + f"; {switches}" + evidence
 
     def switch_list() -> tuple[bool, str]:
-        """``*LRN? 0`` (D-7): ``(False, reason)`` when a recognized answer lists an SMU or SPGU channel, else
+        """``*LRN? 0``: ``(False, reason)`` when a recognized answer lists an SMU or SPGU channel, else
         ``(True, what was read)``; an unrecognized answer is only quoted as INFO (shortened to
         ``_QUOTE_LIMIT`` characters, so that it cannot push the rest of the detail out)."""
         answer = driver.output_switches()

@@ -169,7 +169,7 @@ def _git(folder: Path, *args: str) -> None:
 
 
 def test_software_version_describes_against_release_tags_only(tmp_path: Path) -> None:
-    """``--match 'v*'`` (D-9): a newer ``archive/*`` or ``plan-v1`` tag never names the version a run reads."""
+    """``--match 'v*'``: a newer ``archive/*`` or ``plan-v1`` tag never names the version a run reads."""
     _git(tmp_path, "init", "-q")
     (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
     _git(tmp_path, "add", "a.txt")

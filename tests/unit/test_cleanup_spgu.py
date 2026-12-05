@@ -115,7 +115,7 @@ def test_a_transaction_uses_the_inventory_it_already_read(tmp_path: Path) -> Non
     assert "UNT?" not in spy.sent and spy.sent[1] == "SPST?"
 
 
-# -- the output switches of *LRN? 0 (decision D-7, PG p447 (4-129)) --------------------------------------------------
+# -- the output switches of *LRN? 0 (PG p447 (4-129)) -----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("answer", ["CN101", "CN 3,201", "CN102,701"])

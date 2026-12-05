@@ -1,5 +1,5 @@
 """The admin commands (``fault clear``, ``run --confirm``, ``config init|adopt``) under their code guards (owner
-decision D-12): outside the human's own terminal (an agent session marker, or no interactive terminal) the actor is
+decision): outside the human's own terminal (an agent session marker, or no interactive terminal) the actor is
 ``agent`` and each command runs only with its guard's input: ``fault clear`` with ``--by`` and ``--reason`` after a
 verified safe shutdown, ``run --confirm`` with the exact plan summary (``run_confirmed_plan``'s own check),
 ``config init|adopt`` with ``--by``; a refusal does nothing. The audit names the actor. In the human's own terminal the

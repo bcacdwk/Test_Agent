@@ -45,7 +45,7 @@ def test_the_probe_sends_nothing_after_a_foreign_identity(world: World) -> None:
 
 
 def test_the_probe_shows_the_output_switches_as_one_info_line(world: World) -> None:
-    """D-7, bring-up L0.A2: the simulator's outputs are off, so ``*LRN? 0`` answers ``CL`` (PG p447 (4-129)); the
+    """Bring-up L0.A2: the simulator's outputs are off, so ``*LRN? 0`` answers ``CL`` (PG p447 (4-129)); the
     line quotes it with its form and changes no verdict."""
     report = B1500Admin(world.service()).probe()
     assert report.ok, report.checks

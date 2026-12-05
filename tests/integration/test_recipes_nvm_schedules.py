@@ -160,7 +160,7 @@ def test_ispp_steps_follow_the_cumulative_switching_model(recipe_id: str, world:
     found = by_quantity(result.analyses)
     assert list(found) == ["v50", "ispp_slope", "vth_reset"] and 3.0 <= found["v50"].value <= 4.2
     assert found["v50"].fit["rows"] == 2 and found["ispp_slope"].value > 0
-    # D-3: SPT width axis; time at the full level = width - t_edge/0.8 (t_edge 8 ns) per grid point
+    # SPT width axis; time at the full level = width - t_edge/0.8 (t_edge 8 ns) per grid point
     tops = {"flat_top_s@1e-07s": pytest.approx(9e-8, abs=1e-15), "flat_top_s@1e-06s": pytest.approx(9.9e-7, abs=1e-15)}
     assert found["v50"].method_record.params["time_axis"] == "SPT width (FWHM with equal edges)"
     assert {k: v for k, v in found["v50"].fit.items() if k.startswith("flat_top_s@")} == tops

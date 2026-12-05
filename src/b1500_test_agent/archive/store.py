@@ -88,7 +88,7 @@ def run_backend(run_id: str) -> Backend:
 
 SOFTWARE_TAGS = "v*"
 """Release tags ``software_version`` describes against (``v3.3``); other tags (``archive/*``, ``plan-v1``) are left
-out, so a hardware run reads ``3.3.0+v3.3-N-g<hash>`` (decision D-9)."""
+out, so a hardware run reads ``3.3.0+v3.3-N-g<hash>``."""
 
 
 def software_version(checkout: Path | None = None) -> str:

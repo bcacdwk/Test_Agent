@@ -391,7 +391,7 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
         steps.append(f"next step {found.next_step}: `uv run b1500 bringup next` shows it, `uv run b1500 bringup "
                      "done` records it")
     if found.deferred:
-        notes.append(bringup_steps.deferred_text(found.deferred))
+        notes.append(bringup_steps.deferred_text(found.deferred, found.excepted))
     if found.owed:
         steps.append(f"owed by the session of {', '.join(sorted(set(found.owed.values())))} (it ended with a break): "
                      f"{', '.join(found.owed)}; record them or the human waives them (`uv run b1500 bringup next`)")

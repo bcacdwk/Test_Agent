@@ -65,4 +65,7 @@ def test_the_run_reads_the_resistor_with_a_verified_cleanup(world: World) -> Non
     assert found["resistance"].value == pytest.approx(R_TRUE, rel=0.03)
     assert found["resistance"].classification == "in_range"
     assert np.isfinite(found["offset_current"].value)
+    analysis = service.analyze_run(result.run_id or "", "resistance")  # through the method registry, as L8 asks
+    assert analysis.ok, analysis.message
+    assert [r.value for r in analysis.results if r.quantity == "resistance"] == [found["resistance"].value]
     service.close()

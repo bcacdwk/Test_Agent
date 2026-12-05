@@ -103,6 +103,7 @@ OVERRIDES: dict[tuple[str, str], Override] = {
     ("L5.A7", "generic.smu_sampling"): Override(extra=({"sampling_mode": "log25", "points": 101,
                                                         "interval": 0.002},)),
     ("L7.A7", "fefet.dual_sweep_mw"): Override(repeat=2),
+    ("L8.A3", "wgfmu.dc_spot"): Override(params={"samples": 10}),
     ("L9.A2", "reliability.bti_sms"): Override(params=BTI_10_MIN),
     ("L9.A3", "reliability.bti_sms"): Override(params=BTI_10_MIN, abort_at=1),
     ("L9.A4", "reliability.bti_sms"): Override(params=BTI_10_MIN),

@@ -13,9 +13,10 @@ test signal, so the envelope allows 0 V rms. **open/short/load**: the frequency 
 for a data correction in effect the ``CORRDT?`` medians (``correction_data_summary``: the plausibility check of the
 human's physical state) and the ``rest`` routes. The FLEX preview lists the worst case (set-up rewritten).
 
-Hardware-bound TODO(verify)[L6.A2, L6.A5, L6.A8, L7.A12, L9.A12]: the ``CORR?`` duration per frequency, the power-on
-``DCORR?`` values, how long the corrections persist and drift (the live ``CORRST?``/``ADJ?`` check of R-CORR-01 catches
-every loss), the instrument's longest frequency list (``MAX_CORRECTION_FREQS``).
+Hardware-bound TODO(verify)[L6.A2, L6.A5, L6.A8, L9.A12]: the ``CORR?`` duration per frequency, the power-on
+``DCORR?`` values, how long the corrections persist and drift over days (L9 ``correction_drift``; power-off clears
+them, PG p388 (4-70); the live ``CORRST?``/``ADJ?`` check of R-CORR-01 catches every loss), the instrument's longest
+frequency list (``MAX_CORRECTION_FREQS``).
 """
 
 from __future__ import annotations

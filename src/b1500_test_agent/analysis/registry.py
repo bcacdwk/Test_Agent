@@ -105,10 +105,10 @@ _QSCV_KINDS = ("smu_qscv",)
 _NOT_CMU = ("[!cs]*", "s[!m]*", "smu_[!q]*")
 """Every kind but the MFCMU kinds ``cmu_*`` and the QSCV kind ``smu_qscv`` (``fnmatch``): capacitance runs plot with
 ``plot_cv``, not ``plot_iv``."""
-_NOISE = ("wgfmu.rtn", "wgfmu.lfn", "wgfmu.custom_waveform", "generic.smu_sampling", "mosfet.id_t_sampling",
-          "generic.*")
-"""Sampled current/voltage records the noise methods read: the WGFMU noise and custom-waveform recipes and
-the SMU sampling recipes."""
+_NOISE = ("wgfmu.rtn", "wgfmu.lfn", "wgfmu.custom_waveform", "wgfmu.custom_waveform_2t", "generic.smu_sampling",
+          "mosfet.id_t_sampling", "generic.*")
+"""Sampled current/voltage records the noise methods read: the WGFMU noise and custom-waveform recipes (four- and
+two-terminal) and the SMU sampling recipes."""
 _NOISE_KINDS = ("wgfmu_waveform", "smu_sampling")
 
 
@@ -218,7 +218,7 @@ _METHODS = [
             ("mosfet.idvd", "mosfet.idvd_pulsed", "generic.*"), (*_SWEEPS, *_PULSED)),
     _method("resistance", "extraction", resistance,
             "Resistance, linearity and offset of an I-V line; classification open|short|in_range.",
-            ("basic.contact_resistor", "basic.pulsed_spot", "wgfmu.dc_spot", "generic.*"),
+            ("basic.contact_resistor", "basic.pulsed_spot", "wgfmu.dc_spot", "wgfmu.custom_waveform_2t", "generic.*"),
             (*_STAIRCASE, *_SPOT, *_PULSED, *_WGFMU)),
     _method("kelvin_resistance", "extraction", kelvin_resistance,
             "Four-wire R = slope of sensed V vs forced I, offset voltage, linearity; open|short|in_range.",

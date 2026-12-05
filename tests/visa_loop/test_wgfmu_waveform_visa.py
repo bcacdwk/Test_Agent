@@ -32,6 +32,8 @@ WAVEFORM_CASES: list[dict[str, Any]] = [
      "request": {"params": {"count": 20, "samples": 3, "gate_mode": "pg"}, **MOSFET}, "rows": 60},
     {"recipe_id": "wgfmu.custom_waveform", "scenario": "nmos_rtn", "request": {"params": {}, **MOSFET},
      "rows": 55200},
+    {"recipe_id": "wgfmu.custom_waveform_2t", "scenario": "resistor_100k",
+     "request": {"params": {}, "pin_map": "resistor-wgfmu", "dut_profile": "resistor-generic"}, "rows": 55200},
     {"recipe_id": "wgfmu.dc_spot", "scenario": "resistor_100k",
      "request": {"params": {}, "pin_map": "resistor-wgfmu", "dut_profile": "resistor-generic"}, "rows": 5},
     {"recipe_id": "wgfmu.rtn", "scenario": "nmos_rtn", "request": {"params": {"points": 20000}, **MOSFET},

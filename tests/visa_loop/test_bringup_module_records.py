@@ -49,6 +49,9 @@ CASES: dict[str, list[dict[str, Any]]] = {
         {"recipe_id": "wgfmu.pulse_train", "scenario": "nmos_wgfmu",
          "request": {"params": {"count": 20, "samples": 3}, **MOSFET}},
         {"recipe_id": "wgfmu.custom_waveform", "scenario": "nmos_rtn", "request": {"params": {}, **MOSFET}},
+        {"recipe_id": "wgfmu.custom_waveform_2t", "scenario": "resistor_100k",
+         "request": {"params": {}, "pin_map": "resistor-wgfmu", "dut_profile": "resistor-generic"},
+         "references": ["r_2t=1e5"]},
         {"recipe_id": "wgfmu.rtn", "scenario": "nmos_rtn", "request": {"params": {"points": 20000}, **MOSFET}},
         {"recipe_id": "wgfmu.lfn", "scenario": "nmos_rtn", "request": {"params": {"points": 150000}, **MOSFET}},
         {"recipe_id": "fecap.pund", "scenario": "fecap_basic",
@@ -107,6 +110,8 @@ def test_every_check_of_a_recipe_finds_its_value_in_a_hardware_run(stage: str, c
     service, run_id = _hardware_run(lab, stage, case)
     if recipe_id == "wgfmu.pulsed_iv":  # agent step 4: the agent's own comparison with the DC reference
         assert service.analyze_run(run_id, "pulsed_vs_dc", {"reference_run": dc_run}).ok
+    if recipe_id == "wgfmu.custom_waveform_2t":  # agent step 13: the agent's own resistance analysis of the run
+        assert service.analyze_run(run_id, "resistance").ok
     front = bringup_ledger.load_stage(lab.root, stage)[1]
     assert front is not None
     draft = bringup_records.record(service, stage, [run_id], references=case.get("references", []), operator="owner")
@@ -132,6 +137,8 @@ def test_every_check_of_a_recipe_finds_its_value_in_a_hardware_run(stage: str, c
         assert _measured(record, "pulsed_vs_dc").value == pytest.approx(1.0, abs=0.02)
     if recipe_id == "wgfmu.custom_waveform":  # the committed lwp sample: 2 x 55,200 event values
         assert _measured(record, "lwp_values").value == 110400
+    if recipe_id == "wgfmu.custom_waveform_2t":  # I(R) of the default waveform's plateau: the 100 kOhm standard
+        assert _measured(record, "r_2t").value == pytest.approx(1e5, rel=0.03)
     if recipe_id.startswith("system.wgfmu"):
         assert _measured(record, recipe_id.removeprefix("system.") + "_result").value == 0
 

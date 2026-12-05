@@ -91,8 +91,8 @@ def test_the_committed_sequence_covers_every_numbered_stage_item_once() -> None:
         pending += [s.id for s in own]
         assert specs[-1].id == f"{stage}.R" and specs[-1].verify == "review"
     physical = sum(s.id.split(".")[1].startswith("P") for specs in STEPS.stages.values() for s in specs)
-    assert items == 178 and physical == 67 and pending == []
-    assert sum(len(v) for v in STEPS.stages.values()) == 190
+    assert items == 179 and physical == 67 and pending == []
+    assert sum(len(v) for v in STEPS.stages.values()) == 191
 
 
 def test_every_stage_check_is_fed_and_every_step_can_be_recorded_its_way() -> None:

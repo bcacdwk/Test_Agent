@@ -53,7 +53,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     walked = rehearsal.walk()
     stages = [s for specs in STEPS.stages.values() for s in rehearsable(specs)]
     assert walked == [*rehearsable(STEPS.deployment), *rehearsable(STEPS.session_start), *stages]
-    assert len(walked) == 181 and len(stages) == 170
+    assert len(walked) == 182 and len(stages) == 171
     assert [r.entry.step for r in rehearsal.recorded if r.entry is not None] == walked  # one `done` call per step
     # the session ends: E1 (safe_shutdown, station clean) and E3 (no ledger gap); E2, E4, E5 are lab only
     assert rehearsal.walk() == []  # nothing left but the end steps (no review awaits on the simulator)
@@ -68,7 +68,7 @@ def test_the_whole_sequence_is_rehearsed_on_the_simulator(rehearsal: SimRehearsa
     runs = [r.ref for e in entries for r in e.evidence.runs]
     assert runs and all(r.startswith("S") for r in runs)
     run_steps = [s for s in walked if (spec := STEPS.get(s)) is not None and effective_kind(spec, "sim") == "run"]
-    assert len(run_steps) == 57 and all(rehearsal.runs[s] for s in run_steps)
+    assert len(run_steps) == 58 and all(rehearsal.runs[s] for s in run_steps)
     outcomes = {s: [rehearsal.facts[r][1] for r in rehearsal.runs[s]] for s in ("L1.A6", "L9.A3", "L9.A5")}
     assert outcomes == {"L1.A6": ["cancelled"], "L9.A3": ["cancelled"], "L9.A5": ["aborted"]}
     for step in ("L9.A8", "L9.A10"):  # the SPGU and WGFMU drills: a cancelled and a killed run besides the measurement
@@ -188,6 +188,9 @@ def test_status_counts_an_accepted_exception_as_done_and_names_it_at_the_end(reh
     passed(*(s for st in stages[stages.index("L2") + 1:] for s in STEPS.stages[st]))
     status = bringup_station.bringup_status(service)
     assert status.next_stage == "L2" and status.message.startswith("SIMULATED next stage L2:")
+    assert [n for n in status.notes if n.startswith("deferred: ")] == [
+        ("deferred: L2: L2.A3 (the human's deferral, not verified: each keeps its stage unsigned until it passes; a "
+         "later fail blocks again)")]
 
     exceptions = world.root.joinpath(*EXCEPTIONS_DIR)
     exceptions.mkdir(parents=True)
@@ -197,6 +200,9 @@ def test_status_counts_an_accepted_exception_as_done_and_names_it_at_the_end(reh
     assert rehearsed.next_stage is None and {s.state for s in rehearsed.stages} == {"rehearsed"}
     assert rehearsed.message == ("SIMULATED every bring-up stage is rehearsed (a rehearsal signs nothing); "
                                  "owner-accepted exceptions: L2.A3")
+    deferred_notes = [n for n in rehearsed.notes if n.startswith("deferred: ")]  # the accepted step is not unsigned
+    assert len(deferred_notes) == 1 and deferred_notes[0].startswith("deferred: L2: L2.A3 (owner-accepted exception)")
+    assert "each keeps its stage unsigned" not in deferred_notes[0]
 
     folder = world.root.joinpath(*VALIDATION_DIR)  # every record reviewed (the test's own tree)
     for stage in stages:

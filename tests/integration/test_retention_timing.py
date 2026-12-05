@@ -1,6 +1,7 @@
-"""Measured read times: the retention reads of ``pulse_read`` (``t0`` = the time after ``SRP`` returns plus the planned
-output time; ``t_s`` = the read's ``XE`` minus ``t0``; holds shortened so reads land on schedule; reads that start
-after the next read's planned time warned and the largest lateness reported), the simulator's device clock following
+"""Measured read times: the retention reads of ``pulse_read`` (``t0`` = the time after ``SRP`` returns plus the end of
+the last pulse, which a long period does not move; ``t_s`` = the read's ``XE`` minus ``t0``; each read's duration
+beside it; holds shortened so reads land on schedule; reads that start after the next read's planned time warned and
+the largest lateness reported), the simulator's device clock following
 its virtual clock, the slope on measured times against the model truth, and the measured recovery reads of
 ``stress_measure``. The WGFMU retention path keeps its planned holds and times
 (``test_recipes_pund.py::test_wgfmu_retention_reads_follow_the_log_decay``)."""
@@ -16,12 +17,14 @@ import pytest
 
 from b1500_test_agent.analysis import load_run, pulse_reads, vth_constant_current
 from b1500_test_agent.analysis.common import line_fit
-from b1500_test_agent.catalog.kinds.pulse_read import READ_TIMES_KEY, PulseReadKind, stored_program
+from b1500_test_agent.catalog.kinds.pulse_read import READ_DURATIONS_KEY, READ_TIMES_KEY, PulseReadKind, stored_program
 from b1500_test_agent.catalog.kinds.stress_measure import RECOVERY_TIMES_KEY, StressMeasureKind, StressProgram
 from b1500_test_agent.catalog.planner import Planner
 from b1500_test_agent.catalog.registry import RecipeRegistry
 from b1500_test_agent.driver import flex
+from b1500_test_agent.driver.modules import SPGU_SPEC
 from b1500_test_agent.models.plan import PlanRecord, PlanRequest
+from b1500_test_agent.models.spgu import SpguPulseProgram
 from b1500_test_agent.transport.sim.instrument import SimTransport
 from b1500_test_agent.transport.sim.state import load_state_file, sim_state_file
 from tests.support.async_runs import manifest_of
@@ -45,13 +48,15 @@ virtual clock) and for the 10 ms hold grid."""
 
 class Clocked(HookTransport):
     """Records the simulator's virtual clock when ``SRP`` and each read's ``XE`` are written (a read: an ``XE`` outside
-    ``MM 10``) and when each hold block's data have been read (inside ``MM 10``)."""
+    ``MM 10``), when each read's data have been read and when each hold block's data have been read (inside
+    ``MM 10``)."""
 
     def __init__(self, inner: SimTransport) -> None:
         super().__init__(inner)
         self.mode = ""
         self.srp: list[float] = []
         self.reads: list[float] = []
+        self.reads_done: list[float] = []
         self.holds_read: list[float] = []
 
     @property
@@ -71,6 +76,8 @@ class Clocked(HookTransport):
         text = super().read(timeout_s=timeout_s, scaled=scaled)
         if self.mode.startswith("MM 10"):
             self.holds_read.append(self.clock)
+        elif len(self.reads_done) < len(self.reads):
+            self.reads_done.append(self.clock)
         return text
 
 
@@ -96,6 +103,14 @@ def retention_times(raw: Any, plan: PlanRecord) -> tuple[list[float], list[float
     return measured, planned
 
 
+def write_end(plan: PlanRecord) -> float:
+    """The end of the last pulse of the plan's first write, from the output start (``last_pulse_end_s``)."""
+    _, programs = stored_program(plan)
+    program = programs[0]
+    assert isinstance(program, SpguPulseProgram)
+    return program.last_pulse_end_s(SPGU_SPEC.edge_fraction)
+
+
 # -- t0, t_s and the holds -------------------------------------------------------------------------------------------
 
 
@@ -105,13 +120,42 @@ def test_t_s_is_the_read_trigger_minus_the_write_end_not_the_planned_time(tmp_pa
     raw, plan, hook = harness_run(tmp_path, retention_time=10.0, first_read=0.02, reads_per_decade=5,
                                   sequence="program")
     measured, planned = retention_times(raw, plan)
-    _, programs = stored_program(plan)
-    t0 = hook.srp[0] + programs[0].output_time_s()
+    t0 = hook.srp[0] + write_end(plan)
     triggers = hook.reads[1:]  # the reference read comes before the write
     assert len(measured) == len(triggers) == len(planned) == 15
     assert measured == pytest.approx([xe - t0 for xe in triggers], abs=HOST_S)
     assert sum(abs(m - p) > 1.0 for m, p in zip(measured, planned, strict=True)) >= 10
     assert raw.kind_result[READ_TIMES_KEY] == ",".join(f"{t:.6f}" for t in measured)
+
+
+def test_a_long_period_does_not_move_t0_past_the_single_pulse(tmp_path: Path) -> None:
+    """One 1 us pulse in a 1 s period: the output runs for the period (``SPST?`` 1 that long), but ``t0`` is the end of
+    the pulse (``delay + width + trailing/0.8`` after ``SRP``), so the first ``t_s`` stays near ``first_read`` instead
+    of losing the period."""
+    raw, plan, hook = harness_run(tmp_path, retention_time=4.0, first_read=2.0, reads_per_decade=1, period=1.0,
+                                  count=1, sequence="program")
+    _, programs = stored_program(plan)
+    assert programs[0].output_time_s() == pytest.approx(1.0)
+    assert write_end(plan) == pytest.approx(1e-6 + 2e-8 / 0.8)
+    measured, _ = retention_times(raw, plan)
+    t0 = hook.srp[0] + write_end(plan)
+    assert measured == pytest.approx([xe - t0 for xe in hook.reads[1:]], abs=HOST_S)
+    assert measured[0] == pytest.approx(2.0, abs=HOST_S)
+
+
+def test_each_read_reports_its_duration_beside_its_time(tmp_path: Path) -> None:
+    """``read_duration_s`` holds one duration per ``read_t_s`` time, in the same order: the virtual clock when the
+    read's data arrived less its ``XE``; the staircase reads last over a second, and each ends before the next one
+    starts."""
+    raw, plan, hook = harness_run(tmp_path, retention_time=40.0, first_read=10.0, reads_per_decade=3,
+                                  sequence="program")
+    measured, _ = retention_times(raw, plan)
+    durations = [float(t) for t in raw.kind_result[READ_DURATIONS_KEY].split(",")]
+    expected = [done - xe for xe, done in zip(hook.reads[1:], hook.reads_done[1:], strict=True)]
+    assert len(durations) == len(measured) == 3
+    assert durations == pytest.approx(expected, abs=HOST_S)
+    assert all(d > 1.0 for d in durations)
+    assert all(t + d < following for t, d, following in zip(measured, durations, measured[1:], strict=False))
 
 
 def test_holds_shrink_so_the_reads_land_on_schedule(tmp_path: Path) -> None:

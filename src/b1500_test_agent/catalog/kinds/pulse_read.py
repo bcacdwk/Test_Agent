@@ -21,16 +21,20 @@ read, pulse reading or hold block stops the run (the rest phase still runs). Tab
 (``blocks.spgu_early_end``), which the message names as ``cycle <N> <phase>``.
 
 Retention timing (``stress_measure.ReadTimer``, on the link clock: the host's ``time.monotonic()`` on VISA, the
-virtual clock in the simulator): ``t0``, the estimated end of a write, is the time after ``SRP`` returns plus the
-planned output time (the link clock when the operation returns, less its measured wait for the output's end, which
+virtual clock in the simulator): ``t0``, the estimated end of a write, is the time after ``SRP`` returns plus the end
+of the last pulse (``SpguPulseProgram.last_pulse_end_s``: ``(count - 1) x period + delay + width + trailing/0.8``, PG
+p145 (2-57) Fig. 2-31; the link clock when the operation returns, less its measured wait for the output's end, which
 starts right after ``SRP``; on hardware this also includes the ``ERRX?`` check after the output; SMU pulses: the link
-clock when the operation returns). A read's ``t_s`` is its trigger (``XE``) minus ``t0``; the latency between the host's
-``XE`` and the instrument's trigger is not measured (unverified on the bus). Read ``k``'s planned time stays in the
-plan (``read_times[k-1]``) and the hold before it lasts ``max(one hold block, planned - elapsed)`` on the 10 ms grid,
-never longer than planned, so reads land on schedule where they can. ``kind_result``: ``read_t_s`` (the measured times,
-comma-separated, in read order), ``read_lateness_max_s`` (the largest ``t_s - planned``) and ``late_reads`` (reads
-that started after the next read's planned time: the schedule could not be kept; the message names them). The WGFMU
-path keeps its planned holds and times (``pulse_wgfmu.py``).
+clock when the operation returns). A read's ``t_s`` is its trigger (``XE``) minus ``t0``. Two latencies are not
+measured (unverified on the bus, TODO(verify)[L9.A8]): from ``SRP`` returning to the output's start, and from the
+host's ``XE`` to the instrument's trigger. A read lasts ``read_duration_s`` (its ``XE`` to its data on the link
+clock), so a quantity it extracts (Vth) belongs somewhere in ``[t_s, t_s + read_duration_s]``. Read ``k``'s planned
+time stays in the plan (``read_times[k-1]``) and the hold before it lasts ``max(one hold block, planned - elapsed)`` on
+the 10 ms grid, never longer than planned, so reads land on schedule where they can. ``kind_result``: ``read_t_s``
+(the measured times, comma-separated, in read order), ``read_duration_s`` (each read's duration, in the same order),
+``read_lateness_max_s`` (the largest ``t_s - planned``) and ``late_reads`` (reads that started after the next read's
+planned time: the schedule could not be kept; the message names them). The WGFMU path keeps its planned holds and
+times (``pulse_wgfmu.py``).
 
 Pulse ``width`` per source: HV-SPGU, the ``SPT`` width from the start of the leading edge to the start of the trailing
 edge (PG p145 (2-57), Fig. 2-31; with equal edges the FWHM), ``lead`` the 10-90 % time (error 2111 "Leading/0.8 must be
@@ -154,6 +158,10 @@ PHASE_READ, PHASE_PULSE, PHASE_REST = "read", "pulse", "rest"
 
 READ_TIMES_KEY: Final = "read_t_s"
 """``kind_result`` key of the measured ``t_s`` of every retention read done (``stress_measure.join_times``)."""
+
+READ_DURATIONS_KEY: Final = "read_duration_s"
+"""``kind_result`` key of the duration of every retention read done, in the order of ``read_t_s``: the link clock
+after its data less its trigger (``join_times``)."""
 
 LATE_LISTED: Final = 5
 """Late reads the run message names (``late_reads`` counts them all)."""
@@ -661,6 +669,7 @@ class _Run:
         self.monitor_max = 0.0
         self.timer = ReadTimer(tx.driver.transport)
         self.read_times: list[float] = []
+        self.read_durations: list[float] = []
         self.lateness: list[float] = []
         self.late: list[str] = []
         self.stop_reason = ""
@@ -715,10 +724,14 @@ class _Run:
 
     def write_end(self, op: PulseOp, result: OpResult) -> float:
         """``t0`` of the retention reads after a write (module docstring): HV-SPGU, the link clock now less the measured
-        wait for the output's end plus the planned output time; SMU pulses, the link clock now."""
+        wait for the output's end plus the end of the last pulse (an ALWG program: its output time); SMU pulses, the
+        link clock now."""
         now = self.timer.now()
         if isinstance(op, SpguOp):
-            return now - result.waited_s + self.programs[op.program].output_time_s()
+            stored = self.programs[op.program]
+            end = stored.last_pulse_end_s(SPGU_SPEC.edge_fraction) if isinstance(stored, SpguPulseProgram) \
+                else stored.output_time_s()
+            return now - result.waited_s + end
         return now
 
     def hold_seconds(self, step: ReadStep) -> float:
@@ -731,13 +744,16 @@ class _Run:
         return min(step.seconds, max(MIN_READ_S, hold_grid(planned - elapsed)))
 
     def take_read(self, step: ReadStep) -> tuple[list[RawBlock], float | None]:
-        """One read and, for a retention read, its measured ``t_s`` (``ReadTimer``), its lateness against the planned
-        time and whether it started after the next read's planned time."""
+        """One read and, for a retention read, its measured ``t_s`` (``ReadTimer``), its duration (the link clock after
+        its data less ``t_s``), its lateness against the planned time and whether it started after the next read's
+        planned time."""
         program = self.program
         taken, since = self.timer.read(lambda: read(self.tx, program.read, self.previous))
-        if step.t_s is None or since is None:
+        elapsed = self.timer.elapsed()
+        if step.t_s is None or since is None or elapsed is None:
             return taken, None
         self.read_times.append(since)
+        self.read_durations.append(max(0.0, elapsed - since))
         self.lateness.append(since - step.t_s)
         following = program.read_times[step.cycle] if step.cycle < len(program.read_times) else None
         if following is not None and since > following:
@@ -813,6 +829,7 @@ class _Run:
             facts.update(hold_blocks=self.holds, held_s=round(self.held_s, 6), hold_i_max_a=self.monitor_max,
                          retention_s_planned=program.read_times[-1])
             facts[READ_TIMES_KEY] = join_times(self.read_times)
+            facts[READ_DURATIONS_KEY] = join_times(self.read_durations)
             facts.update(read_lateness_max_s=round(max(self.lateness), 6) if self.lateness else None,
                          late_reads=len(self.late))
         if program.source == "spgu":

@@ -6,7 +6,7 @@ two pulse sources (three-level: their sum, PG p146 (2-58)). ``AlwgProgram`` (ALW
 channel up to 512 vector patterns, one shared sequence. ``guard_train`` reduces a channel to the single ``PulseTrain``
 ``OutputGuard.check_pulse`` checks (base, largest peak including overlaps, time away from base, period, bound,
 load); ``source_trains`` gives one train per source for the module-spec checks; ``output_time_s`` is what ``SPST?``
-reads 1 for.
+reads 1 for; ``last_pulse_end_s`` is when the last pulse has returned to its base (the retention reads' ``t0``).
 """
 
 from __future__ import annotations
@@ -154,6 +154,19 @@ class SpguPulseProgram(_Bounded):
     def output_time_s(self) -> float:
         """How long the output runs (``SPST?`` 1): ``count x period`` or the duration."""
         return self.count * self.period_s if self.count is not None else float(self.duration_s or 0.0)
+
+    def last_pulse_end_s(self, edge_fraction: float) -> float:
+        """When the last pulse has fully returned to its base, counted from the output start: ``(count - 1) x period``
+        plus the latest ``delay + width + trailing / edge_fraction`` over every channel's sources (PG p145 (2-57)
+        Fig. 2-31: each period starts with the delay; the trailing time is the 10-90 % time, so the full trailing
+        edge takes ``trailing / edge_fraction``, the module's 0.8). Within the period, unlike ``output_time_s``, so a
+        long period does not move it. A ``duration_s`` bound gives the duration (which pulse is the last one is not
+        known)."""
+        if self.count is None:
+            return self.output_time_s()
+        pulse = max(s.end_s + s.trailing_s / edge_fraction
+                    for channel in self.channels.values() for s in channel.sources.values())
+        return (self.count - 1) * self.period_s + pulse
 
     def source_trains(self, ch: int) -> list[PulseTrain]:
         """One train per pulse source of channel ``ch`` with its own timing (module-spec checks); raises

@@ -242,6 +242,10 @@ class SmuPulsedKind(MeasurementKind):
         envelope = CompiledEnvelope(channels=channels)
         enable = [bound[name] for name in recipe.roles if name in bound]
         measured = {f"{m.role}_{m.quantity}" for m in measure}
+        compliance = {b.role: b.comp for b in biases if b.source == "V"}  # current compliance of V-forcing roles
+        compliance.update({name: f.comp for name, f in followers if f.source == "V"})
+        compliance.update({name: p.comp for name, p in zip([n for n in pulse_names if n in pulses], pulse_sources,
+                                                           strict=True) if p.source == "V"})
         trigger_s = timing.hold + setup.steps * timing.average * timing.period + TRIGGER_OVERHEAD_S
         program = PulsedProgram(
             data_format=(1, setup.format_mode), enable=enable, biases=biases, setup=setup,
@@ -249,7 +253,8 @@ class SmuPulsedKind(MeasurementKind):
             measure=measure, host_role=host, host_values=host_values,
             source_columns={b.column: b.level for b in biases
                             if recipe.roles[b.role].function in BIAS_FUNCTIONS and b.column not in measured},
-            ranges=current_ranges(recipe, params, binding, measure), trigger_estimate_s=round(trigger_s, 6),
+            ranges=current_ranges(recipe, params, binding, station, measure, compliance),
+            trigger_estimate_s=round(trigger_s, 6),
             sources=SourcePlan(pulses=trains))
         estimate = Estimate(points=triggers * setup.steps, duration_s=round(SETUP_OVERHEAD_S + triggers * trigger_s, 6),
                             max_segment_s=round(trigger_s, 6), checkpoints=triggers)

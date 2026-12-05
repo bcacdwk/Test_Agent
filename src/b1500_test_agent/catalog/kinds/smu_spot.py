@@ -292,7 +292,7 @@ class SmuSpotKind(MeasurementKind):
                  measure: list[MeasureColumn], compliance: dict[str, float],
                  ) -> tuple[list[RangeSetting], list[list[RangeSetting]]]:
         """Limited ranges and survey groups; ``compliance`` = the current compliance (A) of each role that forces a
-        voltage (a survey range above its compliance range is refused, ``ranging.survey_ranges``)."""
+        voltage (an ``irange`` or survey range above its compliance range is refused, ``ranging``)."""
         measures_i = {m.role for m in measure if m.quantity == "I"}
         ranges: list[RangeSetting] = []
         surveys: list[list[RangeSetting]] = []
@@ -300,7 +300,7 @@ class SmuSpotKind(MeasurementKind):
             bound = binding.roles.get(name)
             if bound is None or bound.channel is None:
                 continue
-            limited = limited_range(name, role, params, bound)
+            limited = limited_range(name, role, params, bound, station, icomp=compliance.get(name))
             survey = survey_ranges(name, role, params, bound, station, icomp=compliance.get(name))
             if limited is None and survey is None:
                 continue

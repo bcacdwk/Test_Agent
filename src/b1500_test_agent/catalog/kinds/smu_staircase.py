@@ -288,6 +288,10 @@ class SmuStaircaseKind(MeasurementKind):
         except ValueError as exc:
             raise CompileError(f"invalid sweep: {exc}") from None
         measured = {f"{m.role}_{m.quantity}" for m in measure}
+        compliance = {b.role: b.comp for b in biases if b.source == "V"}  # current compliance of V-forcing roles
+        compliance.update({name: f.comp for name, f in followers if f.source == "V"})
+        if sweep_setup.source == "V":
+            compliance[primary] = sweep_setup.comp
         program = StaircaseProgram(
             integration=integration,
             enable=enable,
@@ -298,7 +302,7 @@ class SmuStaircaseKind(MeasurementKind):
             measure=measure,
             source_columns={b.column: b.level for b in biases
                             if recipe.roles[b.role].function in BIAS_FUNCTIONS and b.column not in measured},
-            ranges=current_ranges(recipe, params, binding, measure),
+            ranges=current_ranges(recipe, params, binding, station, measure, compliance),
         )
         estimate = Estimate(points=program.steps, duration_s=self._duration(program))
         return CompiledKindPlan(envelope=envelope, estimate=estimate, flex_preview=self.preview(program),

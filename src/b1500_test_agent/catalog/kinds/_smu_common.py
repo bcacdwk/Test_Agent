@@ -19,7 +19,7 @@ from b1500_test_agent.models.common import ErrorCode, StrictModel
 from b1500_test_agent.models.measurement import Channel, Integration
 from b1500_test_agent.models.plan import ChannelBinding, ChannelEnvelope, PlanRecord
 from b1500_test_agent.models.recipe import Recipe, RoleFunction, RoleSpec
-from b1500_test_agent.models.station import InstrumentError
+from b1500_test_agent.models.station import InstrumentError, StationProfile
 from b1500_test_agent.rules.builtin import COMPLIANCE_SETTING, VOLTAGE_COMPLIANCE_SETTING, interlock_errors
 
 if TYPE_CHECKING:
@@ -139,16 +139,18 @@ def source_drive(source: Source, levels: list[float], comp: float) -> float:
     return abs(comp) if source == "V" else max(abs(v) for v in levels)
 
 
-def current_ranges(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding,
-                   measure: list[MeasureColumn]) -> list[RangeSetting]:
-    """``RI`` limited auto ranging of the current-measuring roles with ``irange``/``asu_1pa`` (``ranging.py``)."""
+def current_ranges(recipe: Recipe, params: dict[str, Quantity], binding: ChannelBinding, station: StationProfile,
+                   measure: list[MeasureColumn], compliance: Mapping[str, float]) -> list[RangeSetting]:
+    """``RI`` limited auto ranging of the current-measuring roles with ``irange``/``asu_1pa`` (``ranging.py``);
+    ``compliance`` = the current compliance (A) of each role that forces a voltage (``irange`` above its compliance
+    range is refused, ``ranging.limited_range``)."""
     measures_i = {m.role for m in measure if m.quantity == "I"}
     found: list[RangeSetting] = []
     for name, role in recipe.roles.items():
         bound = binding.roles.get(name)
         if bound is None or bound.channel is None:
             continue
-        ranged = limited_range(name, role, params, bound)
+        ranged = limited_range(name, role, params, bound, station, icomp=compliance.get(name))
         if ranged is None:
             continue
         if name not in measures_i:

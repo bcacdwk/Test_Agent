@@ -305,6 +305,30 @@ def test_an_endurance_burst_ending_early_is_flagged_by_the_spgu_source(recipe_id
     assert all(r.early_end == (op.output_s > 3 * spgu_poll_s(op.output_s)) for op, r in runs)
 
 
+
+def endurance_facts(tmp_path: Path, hook_type: type[HookTransport]) -> tuple[dict[str, Any], str]:
+    plan = pr_plan(tmp_path / "plan", {"recipe_id": "fefet.endurance", **BASE}, cycles=1000, reads_per_decade=1,
+                   cycle_period=1e-3, read_kind="spot")
+    h = pr_harness(tmp_path / "state", hook_type=hook_type)
+    with h.transaction(envelope=plan.envelope, intent="fefet.endurance") as tx:
+        raw = PulseReadKind().acquire(tx, plan)
+    assert raw.ok and tx.cleanup is not None and tx.cleanup.verified == "sim_state"
+    return raw.kind_result, raw.message
+
+
+def test_an_endurance_run_counts_and_names_its_early_output(tmp_path: Path) -> None:
+    """The same early stop on every output: only the 900-cycle burst (cycles 101-1000) ends early; the facts count it
+    and the message names it by the cycle it reaches and its phase."""
+    facts, message = endurance_facts(tmp_path, EarlyEndHook)
+    assert facts["early_ends"] == 1 and facts["spp_fallbacks"] == 0
+    assert "output(s) cycle 1000 cycling ended early" in message
+
+
+def test_an_endurance_run_ending_on_time_has_no_early_ends(tmp_path: Path) -> None:
+    facts, message = endurance_facts(tmp_path, HookTransport)
+    assert facts["early_ends"] == 0 and "ended early" not in message
+
+
 # -- long trains: asynchronous, checkpointed, cancellable ------------------------------------------------------------
 
 

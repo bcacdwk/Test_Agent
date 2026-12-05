@@ -16,7 +16,9 @@ Acquire: with an HV-SPGU ``SPST?`` must read 0; phase ``read``; ``TSC 0``, ``AAD
 ``blocks.read``; a retention hold runs ``blocks.hold_bias``; finally phase ``rest``. A ``STOP_STATUSES`` letter in a
 read, pulse reading or hold block stops the run (the rest phase still runs). Table: per read point ``step``, ``t_s``
 (retention), ``cycle`` (0 = reference read), ``phase``, range labels, the read's source columns and ``<role>_<I|V>`` +
-``_status``; pulse readings and hold samples go to ``kind_result``.
+``_status``; pulse readings and hold samples go to ``kind_result``. With an HV-SPGU, ``early_ends`` counts the outputs
+whose ``SPST?`` read 0 more than two polls before their planned time (``blocks.spgu_early_end``), which the message
+names as ``cycle <N> <phase>``.
 
 Pulse ``width`` per source: HV-SPGU, the ``SPT`` width from the start of the leading edge to the start of the trailing
 edge (PG p145 (2-57), Fig. 2-31; with equal edges the FWHM), ``lead`` the 10-90 % time (error 2111 "Leading/0.8 must be
@@ -628,6 +630,7 @@ class _Run:
         self.pulses = 0
         self.waited_s = 0.0
         self.spp = 0
+        self.early: list[str] = []
         self.readings: list[tuple[float, str]] = []
         self.holds = 0
         self.held_s = 0.0
@@ -666,6 +669,8 @@ class _Run:
         result = program.pulse_source.run(tx, op, self.programs, on_chunk=on_chunk,
                                           label=f"cycle {step.cycle} {step.phase}")
         self.record(result, burst=burst, count=op.count, pre=burst and step.cycle == 0)
+        if result.early_end:
+            self.early.append(f"cycle {step.cycle} {step.phase}")
         if program.routes.get(PHASE_PULSE):
             self.route(PHASE_READ, f"c{step.cycle}")
         settle = [] if burst or result.stopped else program.settle_segments()
@@ -741,7 +746,7 @@ class _Run:
             facts.update(hold_blocks=self.holds, held_s=round(self.held_s, 6), hold_i_max_a=self.monitor_max,
                          retention_s_planned=program.read_times[-1])
         if program.source == "spgu":
-            facts.update(waited_s=round(self.waited_s, 6), spp_fallbacks=self.spp)
+            facts.update(waited_s=round(self.waited_s, 6), spp_fallbacks=self.spp, early_ends=len(self.early))
         else:
             facts.update(pulse_readings=len(self.readings),
                          pulse_i_max_a=max((v for v, _ in self.readings), default=None),
@@ -773,4 +778,7 @@ class _Run:
             text += f"; {self.holds} retention hold block(s), {self.held_s:g} s"
         if self.spp:
             text += f"; {self.spp} output(s) stopped by SPP after SPST? stayed 1"
+        if self.early:
+            text += (f"; output(s) {', '.join(self.early)} ended early (SPST? 0 more than two polls before the planned "
+                     "output time): fewer pulses than planned may have been output")
         return text + (f"; stopped: {self.stop_reason}" if self.stop_reason else "")

@@ -25,9 +25,8 @@ reads; long runs (asynchronous: `running`, poll `get_run`, cancel with `safe_shu
   `retention_time` (gate and drain held at 0 V between reads). Vth and MW versus log t, slopes, 10-year extrapolation.
 - Not for: one MW measurement ([fefet-pulse-write-read](fefet-pulse-write-read.md)), kinetics
   ([fefet-switching-kinetics](fefet-switching-kinetics.md)); FeCap endurance by PUND ([fecap-pund](fecap-pund.md)).
-- A wake-up test is `fefet.endurance` with a small `cycles` (its first decades are the wake-up). A wake-up before
-  another measurement is `precycles` where the recipe has it. A wake-up at other levels than the cycling is a separate
-  run whose cycles the next run does not count: note it in the run notes.
+- Wake-up test: `fefet.endurance` with a small `cycles` (its first decades); before another measurement: `precycles`
+  where the recipe has it; at other levels: a separate run whose cycles the next run does not count (run notes).
 
 ## 2. Wiring, pin map, modules
 
@@ -108,6 +107,7 @@ sim_scenario: fefet_lab
 - Reads: `N` ok; `C`/`T` limited; `V X F D G S U` untrusted (the read drops out). A compliance in a read or hold
   stops the run (`stop_reason`); cancelled rows are PARTIAL. `kind_result`: `cycles_done`, `burst_cycles_done`
   (endurance), `hold_blocks`, `held_s`, `hold_i_max_a` (retention); `spp_fallbacks` 0; cleanup verified.
+- Retention: Vth lies in [`t_s`, `t_s` + `read_duration_s`]; `first_read` above a previous run's `read_duration_s`.
 
 ## 7. Analysis method
 

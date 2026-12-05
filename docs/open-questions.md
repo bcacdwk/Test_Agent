@@ -41,7 +41,7 @@ page) into the linked file in place of the marker, then run `uv run b1500 dev ge
 
 ## [.agents/skills/b1500-bringup/stages/l9-long-runs.md](../.agents/skills/b1500-bringup/stages/l9-long-runs.md)
 
-- Which tolerances does the lab accept for `bti_n`, `fast_bti_n`, `rsu_smu_path`, `bdv` and `breakdown_search`? (line 130)
+- Which tolerances does the lab accept for `bti_n`, `fast_bti_n`, `rsu_smu_path`, `bdv` and `breakdown_search`? (line 131)
 
 ## [.agents/skills/b1500-test/knowledge/01-device-physics.md](../.agents/skills/b1500-test/knowledge/01-device-physics.md)
 

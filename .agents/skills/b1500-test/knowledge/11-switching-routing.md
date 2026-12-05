@@ -62,9 +62,11 @@ through declared outputs and never claims a wiring it cannot read back.
 - Ratings: SMU input 200 V / 1 A, PGU input 40 V / 0.4 A peak to peak into 50 Ohm (SEL p27 (21) "Maximum Voltage");
   residual resistance 0.2 Ohm (SMU path) and 3.4 Ohm (PGU path), leakage below 100 fA at 100 V (SEL p29 (23)
   "Residual resistance"). The SPGU has no compliance, so the PGU input's rating can be reached: R-SPGU-01 blocks a
-  plan whose short at the pad would draw more than 0.4 A through the PGU input, `V_open / (50 + 3.4 + series) Ohm`
-  (SEL p27 (21), p29 (23)), whatever the terminal's declared impedance (`high_z` included); the remedy is a lower
-  SPGU level.
+  plan whose short at the pad would swing more than 0.4 A peak to peak through the PGU input, `V_pp / (50 + 3.4 +
+  series) Ohm` (SEL p27 (21), p29 (23)), whatever the terminal's declared impedance (`high_z` included). `V_pp` is
+  the channel's open-load swing: the largest minus the smallest open-load level `V (SER + 50) / SER` over every base
+  and pulse level of its trains and stored SPGU programs, 0 V included, so a train that crosses 0 V counts both
+  polarities. The remedy is lower SPGU levels or a smaller span.
 - Power-on: control mode off and every output open are the initial settings (PG p419 (4-101), PG p433 (4-115));
   no tool sends `*RST`. The kernel never relies on them: every route and every cleanup sends `ERMOD 1` and reads
   `ERSSP?` back (the hardware states: bring-up L7, `TODO(verify)[L7.A2]`).
@@ -137,7 +139,8 @@ through declared outputs and never claims a wiring it cannot read back.
   declared output reads a rest state**: `ERSSP?` per port, `*LRN? 81`, `*LRN? 62`). The manifest's
   `cleanup.switches_after` lists what was read; `safe_shutdown` runs the same list.
 - A switch that will not return (stuck relay, lost control: sim fault `selector_stuck`) fails the verification after
-  the retry: the fault latches (`cleanup_unverified`). Only a human clears it, after looking at the hardware.
+  the retry: the fault latches (`cleanup_unverified`). It is cleared with `fault clear --by --reason` (the human or
+  the agent) only after the human checked the hardware (runbook `cleanup-failed-fault`).
 - `station_status` shows each declared output as its state (at rest) or `off rest: <state> (rest <rest>)`; a selector
   whose control mode is off reads `not read` (the status snapshot sends no setting).
 
@@ -152,9 +155,10 @@ through declared outputs and never claims a wiring it cannot read back.
   blocked on hardware (R-PIN-01).
 - Recording (stage L7): the human gives the wiring in chat; the agent runs `uv run b1500 bringup propose-station`,
   writes the inputs into `work/bringup/station.proposed.yaml` (`switches[].ports.OUTn.inputs: {smu: <ch>, pgu:
-  <ch>}`), shows the diff and stops; only the human adopts it into `config/local/station.yaml`. The selectors stay
+  <ch>}`), shows the diff and stops; the human adopts it into `config/local/station.yaml`, or the agent does on
+  their word (`config adopt --as station --by NAME`, after they reviewed the file and its diff). The selectors stay
   `certainty: unverified` (every routed plan confirms `unverified_topology`) until the human has seen pulses on the
-  right pad at L7 and marks them `verified` in a second adoption. The agent never writes `config/local/`.
+  right pad at L7 and marks them `verified` in a second adoption. The agent never edits `config/local/` directly.
 - The 16440A is driven only by `ERMOD 1` + `ERSSP` and read by `ERSSP?`; the raw digital I/O commands (`ERM`, `ERC`,
   `ERS?`) are out of scope.
 

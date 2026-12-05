@@ -130,5 +130,5 @@ with an MFCMU), `SSR ch,0` on channels with a series resistor, `RM ch,1` and `FL
   that instrument: it finds the instrument's in-flight marker (`station_status`: `interrupted_run`), runs the
   recovery cleanup (`AB`, `DZ`, `CL`, verify), restores auto-calibration from the marker and finalizes the run
   `aborted` (bring-up drill: L9; skill `b1500-debug`, runbook `async-run-interrupted`). An unverified cleanup or
-  recovery latches the fault and leaves `CM 0`; after the human clears the latch, the next verified run restores
+  recovery latches the fault and leaves `CM 0`; after the latch is cleared, the next verified run restores
   auto-calibration.

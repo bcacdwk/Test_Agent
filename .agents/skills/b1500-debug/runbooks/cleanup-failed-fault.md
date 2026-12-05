@@ -65,6 +65,12 @@ it refuses and lists instrument errors, review them with the human before runnin
 its refusal) in chat. The clear itself sends no further command: the first later run on that instrument whose
 cleanup is verified restores the auto-calibration setting the latch kept.
 
+Refused because the safe shutdown itself fails through a suspected code defect (the instrument answers as the
+manual says, the kernel refuses, misreads or fails): draft the case (SKILL part 7) and end the session. The fix
+comes by `uv run b1500 update --with-fault` (it pulls while the latch stays; a held lock or an in-flight marker
+stops it) and a harness restart, then the clear on the new code and bring-up R1-R4 (`docs/hardware-bringup.md`
+"A failure, a fault or a code defect", item 5).
+
 ## Do not
 
 - Clear the latch before the checks above, without the human's answers to the physical checks, or with a reason

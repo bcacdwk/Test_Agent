@@ -162,11 +162,15 @@ Implemented (`endurance_summary`; `fefet.endurance`, schedule `cycles` with chec
 Implemented (`retention_fit`; `fefet.retention`, schedule `retention`).
 
 - Time axis `t_s`: the measured time from the end of the write. `t0` (the write's end) is the host's monotonic clock
-  after `SRP` returns plus the planned output time (SMU pulses: when the pulse returns); a read's `t_s` is its `XE`
-  minus `t0`; the latency between the host's `XE` and the instrument's trigger is unverified. The planned times stay
-  in the plan (`read_times`); holds only shrink to keep the schedule. `kind_result`: `read_t_s`, `read_lateness_max_s`,
-  `late_reads` (reads that started after the next read's planned time: warned, the early decades are sampled sparser
-  than planned). The WGFMU path keeps its planned times.
+  after `SRP` returns plus the end of the last pulse, `(count - 1) x period + delay + width + trailing/0.8` (PG p145
+  (2-57) Fig. 2-31; SMU pulses: when the pulse returns); a read's `t_s` is its `XE` minus `t0`. Two latencies are
+  unverified (bring-up L9): from `SRP` returning to the output's start, and from the host's `XE` to the instrument's
+  trigger. A read lasts `read_duration_s`, so its Vth belongs somewhere in [`t_s`, `t_s` + `read_duration_s`], a
+  large share of t in the first decade when the read is long: pick `first_read` above one read's duration (the plan
+  shows no per-read time; take a previous run's `read_duration_s`). The planned times stay in the plan
+  (`read_times`); holds only shrink to keep the schedule. `kind_result`: `read_t_s`, `read_duration_s` (same order),
+  `read_lateness_max_s`, `late_reads` (reads that started after the next read's planned time: warned, the early
+  decades are sampled sparser than planned). The WGFMU path keeps its planned times.
 - Per state the reads at `t_s` > 0 (option `t_min`): Vth = a + b log10(t / 1 s) by least squares:
   `retention_slope_program`, `retention_slope_erase` (V/dec; `fit`: `vth_1s`, `r2`, `vth_target`).
 - MW(t) of the read pairs with the same index, timed at the geometric mean of their two `t_s`, fitted the same way:

@@ -554,10 +554,11 @@ def reviewed_record_problems(record: ValidationRecord, file_name: str) -> list[s
 # == Service evidence (input of capture and record) ===================================================================
 
 
-FixtureKind = Literal["fmt1", "fmt5", "idn", "unt", "errx", "lop", "stb", "tst", "lrn", "ermod", "erssp", "spst",
-                      "corrst", "adj", "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt", "wgfmu_error",
-                      "wgfmu_warnings", "wgfmu_version"]
-"""Kinds of the golden fixture format (``tests/support/flex_fixtures.py``)."""
+FixtureKind = Literal["fmt1", "fmt5", "idn", "unt", "errx", "lop", "stb", "tst", "lrn", "lrn0", "ermod", "erssp",
+                      "spst", "corrst", "adj", "lrn62", "lrn63", "lrn81", "lrn90", "corrl", "dcorr", "corrdt",
+                      "wgfmu_error", "wgfmu_warnings", "wgfmu_version"]
+"""Kinds of the golden fixture format (``tests/support/flex_fixtures.py``); ``lrn`` is the type 31 settings answer,
+``lrn0`` the type 0 output switch answer (``CN[chnum[,chnum ...]]`` or ``CL``, PG p447 (4-129))."""
 
 
 class CapturedExchange(StrictModel):

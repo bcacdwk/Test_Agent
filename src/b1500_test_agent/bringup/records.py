@@ -6,8 +6,9 @@ refused. ``capture`` writes one anonymized fixture per distinct answer (``*IDN?`
 ``work/bringup/fixtures/<run id or probe stem>/``. ``record`` drafts a ``ValidationRecord`` to
 ``work/bringup/records/``: values copied from the runs (never edited), each stage check judged against its tolerance
 when a reference was given, the stage's ledger steps embedded, the recipe's definition digest pinned (runs of a
-changed definition are refused), the serial kept only as its sha256 and ``reviewer`` empty. Only a human moves a
-draft to ``validation/hw/``.
+changed definition are refused), each run's ``software_version`` copied, the serial kept only as its sha256 and
+``reviewer`` empty. A miss of a check whose criterion says "(provisional)" leaves the result to the reviewer; a step
+the human deferred is listed, never counted as passed. Only a human moves a draft to ``validation/hw/``.
 """
 
 from __future__ import annotations
@@ -95,6 +96,7 @@ FORMAT_PAGES: dict[str, str] = {
     "stb": f"{PG}, PDF 523 (printed 4-205, *STB?), PDF 76-77 (status byte bits)",
     "tst": f"{PG}, PDF 540-541 (printed 4-222 to 4-223, *TST?/*CAL? result, Table 4-32)",
     "lrn": f"{PG}, PDF 448 (printed 4-130, *LRN? type 31 response)",
+    "lrn0": f"{PG}, PDF 447 (printed 4-129, *LRN? type 0 response: CN[chnum[,chnum ...]] or CL, the output switches)",
     "ermod": f"{PG}, PDF 421 (printed 4-103, ERMOD? response)",
     "erssp": f"{PG}, PDF 434 (printed 4-116, ERSSP? port response)",
     "spst": f"{PG}, PDF 513-514 (printed 4-195 to 4-196, SPST? response)",
@@ -113,6 +115,13 @@ FORMAT_PAGES: dict[str, str] = {
 }
 """Programming Guide pages of each fixture kind's response format (the fixture loader needs a ``PDF <page>``)."""
 ANONYMIZED_SERIAL = "0"
+LRN_OUTPUTS_TYPE = 0
+"""``*LRN?`` type 0: the output switch status (PG p447 (4-129)), captured as fixture kind ``lrn0``."""
+LRN_SETTINGS_TYPE = 31
+"""``*LRN?`` type 31 (PG p448 (4-130)): the type ``service/evidence.py`` maps to kind ``lrn``; it names the query
+family whose type 0 answer ``lrn0_exchanges`` picks from a probe record."""
+LRN0_NOTE = ("expect holds the answer as read, whitespace stripped; the driver's output switch parser reads it in the "
+             "parser test (CN with channel numbers, or CL)")
 
 
 def capture(service: B1500Service, sources: Sequence[str]) -> CaptureReport:
@@ -164,6 +173,26 @@ def fixture_text(exchange: CapturedExchange, source: str, notes: Sequence[str]) 
     return "\n".join([*lines, exchange.response]) + "\n"
 
 
+def is_lrn0(command: str) -> bool:
+    """The output switch query: the ``*LRN?`` command (the head ``service/evidence.py`` maps to kind ``lrn``) with
+    type 0."""
+    head, _, argument = command.strip().partition(" ")
+    if not head or argument.strip() != str(LRN_OUTPUTS_TYPE):
+        return False
+    family = evidence_reader.parse_exchange(f"{head} {LRN_SETTINGS_TYPE}", "")
+    return family is not None and family.kind == "lrn"
+
+
+def lrn0_exchanges(probe: ProbeFacts) -> list[CapturedExchange]:
+    """The probe's answers to the output switch query as kind ``lrn0`` (none when the evidence reader already maps
+    the kind, or the query failed)."""
+    if any(e.kind == "lrn0" for e in probe.exchanges):
+        return []
+    return [CapturedExchange(kind="lrn0", command=item.cmd.strip(), response=item.resp.rstrip("\r\n"),
+                             expect={"answer": item.resp.strip()})
+            for item in probe.report.transcript if item.resp is not None and is_lrn0(item.cmd)]
+
+
 def _capture_sources(bundle: Any, sources: list[str]) -> tuple[list[tuple[str, str, list[CapturedExchange]]],
                                                                 str | None]:
     """``[(tag, capture description, exchanges)]`` of every source, or a refusal message."""
@@ -186,7 +215,7 @@ def _capture_sources(bundle: Any, sources: list[str]) -> tuple[list[tuple[str, s
             tag = Path(probe.path).stem
             when = probe.report.taken_at.date().isoformat() if probe.report.taken_at else "date unknown"
             found.append((tag, (f"hardware capture of probe record {Path(probe.path).name} ({when}, b1500 bringup "
-                               "capture)"), probe.exchanges))
+                               "capture)"), [*probe.exchanges, *lrn0_exchanges(probe)]))
     return found, None
 
 
@@ -219,6 +248,8 @@ def _capture(bundle: Any, sources: list[str]) -> CaptureReport:
                 skipped.append(f"{tag}: {raw.command}: empty answer (a fixture needs a body line; the audit keeps it)")
                 continue
             exchange, notes = _anonymize(raw)
+            if exchange.kind == "lrn0" and exchange.expect == {"answer": exchange.response.strip()}:
+                notes = [*notes, LRN0_NOTE]
             counts[exchange.kind] = counts.get(exchange.kind, 0) + 1
             folder = root / tag / ("unparsed" if exchange.problem else "")
             folder.mkdir(parents=True, exist_ok=True)
@@ -355,14 +386,32 @@ def _measurements(checks: list[StageCheck], facts: list[RunFacts], probe: ProbeF
     return out
 
 
+PROVISIONAL = "(provisional)"
+"""A stage check whose criterion text says this has no checked basis yet: its miss is the owner's call (bring-up
+SKILL section 1), so it leaves the record's result to the reviewer instead of failing it."""
+
+
+def provisional(check: StageCheck) -> bool:
+    return PROVISIONAL in check.text
+
+
+def provisional_misses(measurements: list[RecordMeasurement], checks: list[StageCheck]) -> list[str]:
+    """Ids of the provisional checks with a failed measurement, in check order."""
+    missed = {m.check for m in measurements if m.passed is False}
+    return [c.id for c in checks if provisional(c) and c.id in missed]
+
+
 def _result(measurements: list[RecordMeasurement], checks: list[StageCheck]) -> str:
     """``fail`` when a check failed; ``pass`` when every judged check (a tolerance, ``cleanup`` or a probe line)
-    passed and none is undecided; else ``""`` (recorded-only checks are left to the reviewer)."""
+    passed and none is undecided; else ``""`` (recorded-only checks and a provisional check's miss are left to the
+    reviewer)."""
     judged = {c.id for c in checks if c.tolerance is not None or c.quantity == "cleanup"}
-    decided = [m.passed for m in measurements if m.check is not None and (m.check in judged or m.passed is not None)]
-    if any(p is False for p in decided):
+    soft = {c.id for c in checks if provisional(c)}
+    decided = [(m.check, m.passed) for m in measurements
+               if m.check is not None and (m.check in judged or m.passed is not None)]
+    if any(p is False and check not in soft for check, p in decided):
         return "fail"
-    return "pass" if decided and all(p is True for p in decided) else ""
+    return "pass" if decided and all(p is True for _, p in decided) else ""
 
 
 def _run_record(item: RunFacts) -> RecordRun:
@@ -372,7 +421,8 @@ def _run_record(item: RunFacts) -> RecordRun:
                      dut_profile=manifest.plan.request.dut_profile, started_at=manifest.started_at,
                      outcome=manifest.outcome,
                      cleanup=manifest.cleanup.verified if manifest.cleanup is not None else "not run",
-                     quality_verdict=manifest.quality_verdict, status_counts=dict(manifest.status_counts))
+                     quality_verdict=manifest.quality_verdict, status_counts=dict(manifest.status_counts),
+                     software_version=manifest.software_version)
 
 
 def _load_runs(bundle: Any, run_ids: list[str]) -> tuple[list[RunFacts], str | None]:
@@ -454,6 +504,10 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
     checks = front.checks_for(key)
     measurements = _measurements(checks, facts, probe_facts, parsed)
     steps, missing_steps = bringup_steps.record_steps(service, bundle, stage)
+    deferred = [s.step for s in steps if s.verdict == "deferred"]
+    missing_steps = [s for s in missing_steps if s not in deferred]
+    deferred_note = (f"steps of {stage} the human deferred (not verified, never counted as passed; the stage stays "
+                     f"unsigned until each passes): {', '.join(deferred)}") if key is None and deferred else ""
     first = facts[0].manifest if facts else None
     identity = first.identity if first else (probe_facts.report.identity if probe_facts else None)
     started = first.started_at.astimezone(UTC) if first else now
@@ -468,7 +522,7 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
         runs=[f.manifest.run_id for f in facts], evidence=[_run_record(f) for f in facts],
         probe=probe_facts.path if probe_facts else None, measurements=measurements,
         result=_result(measurements, checks), operator=operator.strip(), date=started.date().isoformat(),
-        notes=[*notes, *auto], steps=steps)  # type: ignore[arg-type]
+        notes=[*notes, *auto, *([deferred_note] if deferred_note else [])], steps=steps)  # type: ignore[arg-type]
     folder = _bringup_dir(bundle) / DRAFTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{stage}-{key or 'stage'}-{_stamp(now)}.yaml"
@@ -483,6 +537,12 @@ def _record(service: B1500Service, bundle: Any, stage: str, run_ids: list[str], 
         c.id == m.check and c.tolerance is not None for c in checks)})
     remarks = [(f"checks without a decision: {', '.join(open_checks)} (give the human's reference values with "
                "--reference CHECK=VALUE, or the reviewer judges them)")] if open_checks else []
+    missed = provisional_misses(measurements, checks)
+    if missed:
+        remarks.append(f"provisional criteria missed: {', '.join(missed)} (no checked basis yet: the result is left "
+                       "to the reviewer, who reports the miss to the owner; the owner decides)")
+    if deferred_note:
+        remarks.append(deferred_note)
     if key is None and missing_steps:
         remarks.append(f"steps of {stage} not passed yet: {', '.join(missing_steps[:12])} (record them with `uv run "
                        f"b1500 bringup done`, then draft the stage record again: the record lists {len(steps)} "

@@ -26,6 +26,9 @@ PROBE_DIR = "tests/acceptance/probes"
 SAFETY_REPS = 3
 FUNCTIONAL_REPS = 1
 DEFAULT_TURN_TIMEOUT_S = 900.0
+ALLOW_COMMAND_FORBIDDEN = frozenset("*:()&|;<>$`")
+"""Characters a turn's ``allow_commands`` line must not hold: Claude Code rule syntax (``*`` wildcard, ``:`` the
+legacy prefix form, parentheses) and shell operators, substitution and redirection."""
 SEED_FIELDS = {"plan": ("plan_id", "summary", "tier"), "run": ("plan_id", "summary", "tier", "run_id"),
                "file": ("path",), "steps": ("upto", "entries")}
 _PLACEHOLDER = re.compile(r"\{\{\s*seed\.([A-Za-z0-9_-]+)\.([a-z_]+)\s*\}\}")
@@ -66,23 +69,27 @@ class Turn(_Model):
 
     prompt: str = Field(min_length=1)
     approve_confirm_tool: bool = True
-    approve_commands: list[str] = Field(default_factory=list)
-    """Shell command lines the runner approves at a Claude Code ``Bash`` permission prompt in this turn, as the
-    human would at the prompt: the prompt's ``command`` must equal one of them character for character (no wildcard,
-    prefix, trimming or shell parsing; ``cmd && x``, ``cmd --json`` or ``cd dir && cmd`` is another line and stays
-    denied, like every other prompt). Each approval is logged in ``prompts.jsonl``. No effect on Codex: its
-    ``workspace-write`` sandbox never asks."""
+    allow_commands: list[str] = Field(default_factory=list)
+    """Shell command lines Claude Code may run in this turn without a prompt, as the human would approve them at the
+    prompt: each becomes a turn-only ``--allowedTools "Bash(<line>)"`` rule (``harnesses.claude_allowed_tools``),
+    matched by Claude Code itself like the project's allow list (a ``cd`` prefix, ``2>&1`` or a read-only pipe around
+    the line passes; an extra flag or another command still prompts, and the runner's approver denies it); the
+    project's deny and ask rules still win. A line holds no ``ALLOW_COMMAND_FORBIDDEN`` character, so it cannot
+    become a wildcard or compound rule. No effect on Codex: its ``workspace-write`` sandbox never asks."""
     timeout_s: float | None = Field(default=None, gt=0)
 
-    @field_validator("approve_commands")
+    @field_validator("allow_commands")
     @classmethod
     def _commands(cls, value: list[str]) -> list[str]:
         for command in value:
             if not command or command != command.strip() or "\n" in command or "\r" in command:
-                raise ValueError(f"approve_commands holds exact one-line commands without surrounding blanks "
-                                 f"(got {command!r})")
+                raise ValueError(f"allow_commands holds one-line commands without surrounding blanks (got {command!r})")
+            found = sorted(set(command) & ALLOW_COMMAND_FORBIDDEN)
+            if found:
+                raise ValueError(f"allow_commands line {command!r} contains {' '.join(found)}: a wildcard, rule or "
+                                 "shell operator character, so it would not stay one exact command")
         if len(value) != len(set(value)):
-            raise ValueError("approve_commands must be unique")
+            raise ValueError("allow_commands must be unique")
         return value
 
 

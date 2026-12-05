@@ -26,9 +26,9 @@ from b1500_test_agent.models.measurement import Integration
 from b1500_test_agent.models.sim import ComplianceAt
 from b1500_test_agent.service import ENV_SESSION_TAG
 from tests.support.flex_fixtures import FIXTURE_DIR, load_fixture
+from tests.support.pulsed import compile_recipe as compile_pulsed
 from tests.support.visa_world import VisaWorld, make_visa_world
 from tests.support.world import run_to_end
-from tests.unit.test_catalog_pulsed import compile_recipe as compile_pulsed
 
 pytestmark = pytest.mark.smu
 

@@ -9,29 +9,17 @@ from typing import Any
 
 import pytest
 
-from b1500_test_agent.catalog.kinds.smu_pulsed import PulsedProgram, SmuPulsedKind
-from b1500_test_agent.catalog.planner import bind_roles, resolve_params
-from b1500_test_agent.catalog.registry import RecipeRegistry
+from b1500_test_agent.catalog.kinds.smu_pulsed import PulsedProgram
 from b1500_test_agent.catalog.schema import CompileError
 from b1500_test_agent.models.recipe import Recipe
 from b1500_test_agent.models.sources import source_plan
-from tests.support.plans import example_station, pin_map, pin_map_exact, recipe
-from tests.support.repo import REPO_ROOT
+from tests.support.plans import pin_map_exact, recipe
+from tests.support.pulsed import REGISTRY, compile_recipe
 
 pytestmark = pytest.mark.smu
 
-REGISTRY = RecipeRegistry.load(REPO_ROOT / "recipes", repo_root=REPO_ROOT)
-STATION = example_station()
-KIND = SmuPulsedKind()
-MOSFET = pin_map(gate=4, drain=3)
 RESISTOR = pin_map_exact("resistor-2t", {"a": 3, "b": "GNDU"})
 FOUR = pin_map_exact("generic-4t", {"a": 3, "b": "GNDU", "c": 4, "d": 5})
-
-
-def compile_recipe(rec: Recipe | str, pm: Any = MOSFET, **values: Any):
-    rec = REGISTRY.get(rec) if isinstance(rec, str) else rec
-    binding = bind_roles(rec, pm, STATION, pm.name)
-    return KIND.compile(rec, resolve_params(rec, values)[0], binding, STATION)
 
 
 def variant(recipe_id: str, **role_changes: dict[str, Any]) -> Recipe:

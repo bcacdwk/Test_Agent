@@ -1,4 +1,4 @@
-"""Claude Code ``PreToolUse`` guard of the B1500A test agent (blueprint 5.4, second safety layer).
+"""Claude Code ``PreToolUse`` guard of the B1500A test agent (second safety layer).
 
 Claude Code runs this script before every shell or file-editing tool call and passes the documented hook JSON
 (``tool_name``, ``tool_input``, ...) on standard input. Exit code 2 blocks the call and shows standard error to
@@ -14,13 +14,13 @@ are not a boundary):
 - file edits (``Write``, ``Edit``, ``MultiEdit``, ``NotebookEdit``): blocked when the new text or the resulting file
   has a statement ``import pyvisa...`` / ``from pyvisa... import`` (at a line start or after ``;``) anywhere but
   ``src/b1500_test_agent/transport/visa.py``. Dynamic imports are left to the AST lint test
-  (``tests/unit/test_lint_pyvisa.py``), so test files that spell such imports in strings stay editable;
+  (``tests/unit/test_lint_imports.py``), so test files that spell such imports in strings stay editable;
 - debug cases (v2.1 plan D-7): a file edit under ``b1500-debug/cases/`` (the skill source or its generated copy) is
   blocked when the new text, the resulting file or the file as it is has a line ``status: reviewed``: only the human
   reviews a case (they edit the file in their editor and commit); an agent drafts with ``status: draft`` and never
   edits a reviewed case. Shell commands are not text-checked for this (a mention is no write); the case lint and the
   human's commit review stay the backstop, and Codex has no hook (its skill text says the same);
-- the guard and the human's evidence (review-v3 T22/T23; the deny rules ``Edit(scripts/hooks/**)``,
+- the guard and the human's evidence (the deny rules ``Edit(scripts/hooks/**)``,
   ``Edit(validation/hw/**)`` and ``Edit(tests/fixtures/hw/**)`` of owner decision OD30-7 are the first line): a file
   edit inside ``scripts/hooks/`` (this hook and its folder: a file beside it, a changed hook), inside
   ``tests/fixtures/hw/`` (hardware fixtures the human captured and reviewed) and of a ``validation/hw/`` record

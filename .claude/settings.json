@@ -44,9 +44,7 @@
       "Edit(.codex/**)",
       "Edit(scripts/hooks/**)",
       "Edit(validation/hw/**)",
-      "Edit(tests/fixtures/hw/**)",
-      "Bash(b1500 bringup check --repair-tail*)",
-      "Bash(uv run b1500 bringup check --repair-tail*)"
+      "Edit(tests/fixtures/hw/**)"
     ]
   },
   "hooks": {

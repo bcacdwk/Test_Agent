@@ -1,5 +1,5 @@
 # {{NOTE}}
-# Template: config/harness/codex.config.toml (blueprint 5.4); b1500 harness init --codex --check detects drift.
+# Template: config/harness/codex.config.toml; b1500 harness init --codex --check detects drift.
 # Codex loads a project's .codex/ config and rules only when the project is trusted; launch it from the repo root.
 [mcp_servers.b1500]
 command = "uv"

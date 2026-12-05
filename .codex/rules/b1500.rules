@@ -1,4 +1,4 @@
-# Codex execution-policy rules of the B1500A test agent (blueprint 5.4; Codex rules are experimental).
+# Codex execution-policy rules of the B1500A test agent (Codex rules are experimental).
 # Loaded from <repo>/.codex/rules/ when the project is trusted. `forbidden` holds even under --yolo/full access.
 # Matching is by argv prefix only, hence `--confirm` directly after `run`. `b1500 fault clear`,
 # `b1500 run --confirm` and the configuration bootstrap `b1500 config init|adopt` (blueprint v2 7.1, owner decision

@@ -10,38 +10,35 @@ hardware runs, and none is ever written by a coding agent.
 | `stage-<stage>.yaml` | stage record: S0 checklist, L0 probe, L1 zero check, L10 handoff (e.g. `stage-l0.yaml`) |
 
 Schema: `ValidationRecord` in `src/b1500_test_agent/models/validation.py`; annotated template:
-`.agents/skills/b1500-bringup/records/_TEMPLATE.yaml`. Drafts are `schema_version: 2` (v2.1): they carry `steps`,
-the step ledger's entries of the stage when the draft was made (step, how it was verified, verdict, time, who, the
-evidence in one line, the entry's sha256). The ledger itself (`data/state/bringup/ledger-visa.jsonl`, written only by
-`uv run b1500 bringup done`) stays on the lab PC; the step list travels with the record. Records without the key
-(v2) are version 1 and still load. The station block keeps the instrument's serial number only as `serial_sha256`
-(sha256 of the `*IDN?` serial field); `idn` has the serial replaced by 0, model and firmware stay in clear
-(records are committed and pushed).
+`.agents/skills/b1500-bringup/records/_TEMPLATE.yaml`. Records are `schema_version: 2`: they carry `steps`, the
+step ledger's entries of the stage when the draft was made (step, how it was verified, verdict, time, who, the
+evidence in one line). The ledger itself (`data/state/bringup/ledger-visa.jsonl`, written only by `uv run b1500
+bringup done`) stays on the lab PC; the step list travels with the record. The station block keeps the instrument's
+serial number only as `serial_sha256` (sha256 of the `*IDN?` serial field); `idn` has the serial replaced by 0, model
+and firmware stay in clear (records are committed and pushed).
 
-An entry's sha256 is computed from its ledger line as written (the canonical JSON of the line's object without the
-`sha256` key) and covers the previous entry's sha256, and the evidence an entry pins is pinned by file bytes: each
-run's `manifest.json`, the probe record, drafts, JUnit reports and fixture folders. None of these depends on the
-code's data model, so a later code change that adds a field with a default to the ledger entry, the run manifest or
-the probe report leaves the ledger, the evidence it pins and the `entry_sha256` values in records valid. A changed
-value, a removed or added key, or a changed evidence file still breaks the chain or shows as a gap in
-`uv run b1500 bringup check`.
+Each ledger entry records the sha256 of the evidence it was verified against, as the files were when `done` ran:
+each run's `manifest.json`, the probe record, drafts, JUnit reports, fixture folders and adopted configuration.
+`uv run b1500 bringup check` does not verify that evidence again: it reads the ledger as written and lists its gaps
+(a line that does not parse, end steps owed by a session that ended with a break, required steps whose latest entry
+is not a pass).
 
 ## Review flow
 
 1. On the lab PC the agent works a stage step by step (`uv run b1500 bringup next`, then `uv run b1500 bringup done
-   STEP [STEP ...]`, which verifies each step's evidence and records it in the step ledger, one entry per step also
-   when one call records a batch), runs the stage's plans (each confirmed by the human) and drafts the record with
-   `uv run b1500 bringup record STAGE --run H... --operator NAME` into `work/bringup/records/`. The command refuses
-   simulator runs (`S...`), a station on backend sim, runs whose files or recipe changed since the run, and runs of
-   another backend. Measured values are copied from the run archive; references the human gave are added with
+   STEP`, which verifies the step's evidence now and records pass or fail in the step ledger, one entry per call),
+   runs the stage's plans (each confirmed by the human) and drafts the record with `uv run b1500 bringup record
+   STAGE --run H... --operator NAME` into `work/bringup/records/`. The command refuses simulator runs (`S...`), a
+   station on backend sim, runs whose files or recipe changed since the run, and runs of another backend. Measured
+   values are copied from the run archive; references the human gave are added with
    `--reference CHECK=VALUE`; the ledger's steps of the stage are copied into `steps`; `reviewer` stays empty. Draft
    the stage record last: a stage record lists every step of the stage except the ones that come with or after the
    draft (record and review steps, `after_record` in `steps.yaml`), and the draft names any step still missing.
 2. The human reviewer opens the draft next to the raw runs (`data/runs/.../<run_id>/`: `manifest.json`,
    `audit.jsonl`, `raw/`, `data.csv`, `analysis/`) and checks every value, reference, tolerance and run id, and the
-   step list against `uv run b1500 bringup check STAGE` (exit 0: every step of the stage passed and still
-   verifies). Items the stage leaves to observation (S0 checklist, L1 drill) are filled in from the reviewer's own
-   observations.
+   step list against `uv run b1500 bringup check STAGE` (exit 0: no damaged ledger line, no owed end step and a
+   passing latest entry for every required step of the stage). Items the stage leaves to observation (S0 checklist,
+   L1 drill) are filled in from the reviewer's own observations.
 3. The reviewer sets `result` (`pass` or `fail`), fills `reviewer` and `reviewed_on` and moves the file to the
    name its header gives: `validation/hw/<recipe_id>.yaml` or `validation/hw/stage-<stage>.yaml`. A failing
    record is not moved; the stage is repeated.
@@ -52,14 +49,14 @@ value, a removed or added key, or a changed evidence file still breaks the chain
    `tests/fixtures/hw/` after the same review.
 5. Transfer (owner decision OD30-9): the lab PC never commits. Copy `validation/hw/` and `tests/fixtures/hw/` to
    the shared folder; the maintainer commits them on the Mac and pushes. Before the next `uv run b1500 update` on
-   the lab PC, delete the copies there: `update` names untracked files that an incoming commit adds and says
-   whether their bytes are identical.
-6. Promotion is a later developer change on the Mac: `status: hw_validated` in the recipe file (and the run ids in
-   `provenance.validation_runs`) and its reviewed record here; the generated files follow (`uv run b1500 dev gen-index`,
-   `uv run b1500 dev coverage --write`, `uv run b1500 dev sync-harness`). No test pins a recipe's status (the commit
-   with the first record also deletes the empty-folder tripwire in `tests/unit/test_recipe_check_promotion.py`). The
-   recipes of one card are promoted one at a time, each on its own record; the card's `status` is the lowest status of
-   its recipes (`uv run b1500 dev lint-skills`), so it becomes `hw_validated` with its last recipe.
+   the lab PC, delete the copies there: `git pull` refuses to overwrite untracked files that an incoming commit
+   adds, and `update` then stops with "git pull failed".
+6. Promotion is a later developer change on the Mac: `status: hw_validated` in the recipe file and its reviewed record
+   here (the record lists the hardware runs); the generated files follow (`uv run b1500 dev gen-index`,
+   `uv run b1500 dev sync-harness`). No test pins a recipe's status (the commit with the first record also deletes
+   the empty-folder tripwire in `tests/unit/test_recipe_check_promotion.py`). The recipes of one card are promoted
+   one at a time, each on its own record; the card's `status` is the lowest status of its recipes (`uv run b1500 dev
+   lint-skills`), so it becomes `hw_validated` with its last recipe.
 
 ## Promotion rule (`uv run b1500 dev recipe-check`)
 

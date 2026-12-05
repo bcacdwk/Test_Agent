@@ -66,8 +66,7 @@ CLAUDE_DENY = frozenset({
     "Bash(uv run b1500 run --confirm *)", "Bash(b1500 config init*)", "Bash(uv run b1500 config init*)",
     "Bash(b1500 config adopt*)", "Bash(uv run b1500 config adopt*)", "Edit(config/local/**)", "Edit(data/**)",
     "Edit(.claude/settings*.json)", "Edit(.codex/**)", "Edit(scripts/hooks/**)", "Edit(validation/hw/**)",
-    "Edit(tests/fixtures/hw/**)", "Bash(b1500 bringup check --repair-tail*)",
-    "Bash(uv run b1500 bringup check --repair-tail*)",
+    "Edit(tests/fixtures/hw/**)",
 })  # fmt: skip
 HOOK_TOOLS = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
 HUMAN_ONLY_COMMANDS: tuple[tuple[str, ...], ...] = (

@@ -6,7 +6,9 @@ envelope (a WGFMU pulse builder). The rules read its ``PulseEnvelope`` (what ``O
 the ``SourcePlan`` in ``plan.program["sources"]`` (nominal trains, WGFMU program). SPGU arithmetic: a 50 Ohm source
 without compliance, level adjusted to the declared load ``SER``, so an open load sees ``|V| (SER + 50) / SER`` and a
 short behind ``min_series_ohm`` draws ``V_open / (50 + min_series_ohm)``, within the hard compliance limit unless the
-human declared the terminal ``high_z`` (an accepted residual, shown as ``Isc<=X A residual``).
+human declared the terminal ``high_z`` (an accepted residual, shown as ``Isc<=X A residual``). Through a 16440A
+selector the same short also loads the selector's PGU input, rated 0.4 A peak to peak (SEL p27 (21)), behind its
+3.4 Ohm PGU path (SEL p29 (23)): that bound holds whatever the terminal's impedance.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import itertools
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Final
 
 from pydantic import ValidationError
 
@@ -53,6 +56,13 @@ from b1500_test_agent.rules.engine import Finding, RuleContext, RuleEnv, block, 
 
 _TOL = 1e-12
 """Absolute slack (s) for 'ends within its pattern' comparisons of floating-point sums."""
+
+SELECTOR_PGU_MAX_A: Final = 0.4
+"""16440A selector PGU input: maximum current 0.4 A peak to peak, for a 50 Ohm load; below 50 Ohm "SPGU output
+voltage should be decreased for preventing the selector from over current" (SEL p27 (21))."""
+SELECTOR_PGU_RESIDUAL_OHM: Final = 3.4
+"""Residual resistance of the 16440A PGU channel (SEL p29 (23))."""
+SELECTOR_PGU_SYMBOL: Final = "b1500_test_agent.rules.builtin.pulse.SELECTOR_PGU_MAX_A (SEL p27 (21))"
 
 
 @dataclass(frozen=True)
@@ -308,7 +318,10 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
     pulse ``max_abs_v``; a ``high_z`` terminal needs ``SER`` >= 1 kOhm; the short-circuit current ``V_open / (50 +
     min_series_ohm)`` (0 Ohm unless the terminal is ``resistive``) stays within the hard compliance limit unless the
     terminal is ``high_z``. The short-circuit bound of every channel is recorded as an info finding (``limit`` None
-    = an accepted ``high_z`` residual), which the plan summary shows."""
+    = an accepted ``high_z`` residual), which the plan summary shows. A channel on the PGU input of a 16440A selector
+    (``selector_feeding``) also keeps ``V_open / (50 + 3.4 + series)`` within the input's 0.4 A, whatever the
+    terminal's impedance (a high_z residual included); a short the hard-limit check already blocks gets no second
+    block."""
     sources, _ = source_plan_of(ctx)
     hard_v, hard_v_source = hard_limit_v(ctx, env)
     hard_a, hard_a_source = hard_limit_a(ctx, env)
@@ -350,6 +363,17 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
                         limit=SPGU_SPEC.high_z_min_load_ohm)
         series = (limits.min_series_ohm or 0.0) if limits is not None and impedance == "resistive" else 0.0
         isc = short_circuit_current(v_open, source_ohm=SPGU_SPEC.output_ohm, series_ohm=series)
+        selector = selector_feeding(ctx, pc.channel)
+        if selector is not None and (impedance == "high_z" or isc <= hard_a):  # else the hard limit blocks it already
+            isel = short_circuit_current(v_open, source_ohm=SPGU_SPEC.output_ohm,
+                                         series_ohm=SELECTOR_PGU_RESIDUAL_OHM + series)
+            if isel > SELECTOR_PGU_MAX_A:
+                yield block(f"{pc.name}: a short at terminal {terminal} would draw {isel:g} A = {v_open:g} V / (50 + "
+                            f"{SELECTOR_PGU_RESIDUAL_OHM:g} + {series:g}) Ohm through the PGU input of selector "
+                            f"{selector}, above its {SELECTOR_PGU_MAX_A:g} A rating (SEL p27 (21); SPGU output 50 Ohm, "
+                            f"UG p76 (2-36); PGU path {SELECTOR_PGU_RESIDUAL_OHM:g} Ohm, SEL p29 (23)); lower the "
+                            "SPGU level", subject=pc.role, source=env.code(SELECTOR_PGU_SYMBOL), observed=isel,
+                            limit=SELECTOR_PGU_MAX_A)
         if impedance == "high_z":
             yield info(f"{pc.name}: a short at terminal {terminal} would draw up to {isc:g} A; accepted residual "
                        "(the terminal is declared high_z)", subject=pc.role,
@@ -362,6 +386,20 @@ def spgu_load_and_short_circuit(ctx: RuleContext, env: RuleEnv) -> Iterator[Find
         else:
             yield info(f"{pc.name}: a short at terminal {terminal} would draw at most {isc:g} A", subject=pc.role,
                        source=hard_a_source, observed=isc, limit=hard_a)
+
+
+def selector_feeding(ctx: RuleContext, channel: int) -> str | None:
+    """The id of the first 16440A selector (not declared absent) whose PGU input is cabled to ``channel``, else
+    ``None``. A channel on a selector input is cabled there only, so every pad it reaches is behind the selector."""
+    want = node(channel)
+    for switch in ctx.station.switches:
+        if switch.kind != "selector_16440a" or switch.present is False:
+            continue
+        for port in switch.ports.values():
+            pgu = port.inputs.get("pgu")
+            if pgu is not None and node(pgu) == want:
+                return switch.id
+    return None
 
 
 def _weakest_pad(pads: list[tuple[str, DutTerminal | None]]) -> tuple[str, DutTerminal | None]:

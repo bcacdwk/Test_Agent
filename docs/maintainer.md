@@ -69,6 +69,26 @@ machine-specific harness configs (`.codex/config.toml`, `.mcp.json`) are gitigno
 - **Agent-read text** (`AGENTS.md`, `CLAUDE.md`, the skills, the harness files) changes once per release, in one
   batch, followed by the acceptance that batch needs.
 
+## During M12 (the hardware bring-up)
+
+Every push to `main` reaches the lab PC at its next `uv run b1500 update`, so while the bring-up runs:
+
+- `main` takes bring-up fixes only; other work waits on branches.
+- Each fix commit names the steps to re-run (ids of `.agents/skills/b1500-bringup/steps.yaml`), or says that none is.
+- The steps and checks of a stage that has started do not change (their wording may); new steps go only into stages
+  not started, since a step added to a started stage reopens it and breaks its stage record.
+- A change of a recipe's definition (the digest of [validation/hw/README.md](../validation/hw/README.md)) voids that
+  recipe's records: the commit names the stage to re-run.
+- A code defect found at the lab arrives as a case under `work/cases/` with its runs and the day's audit
+  ([hardware-bringup.md](hardware-bringup.md) §"A failure, a fault or a code defect"): reproduce the captured exchange
+  in a regression test (visa loop or simulator), fix, run the gate, push, and name the steps to re-run.
+
+M12 ends when every stage is signed, `pytest -m hardware` passes on the lab PC and the records and fixtures are
+committed. A deferred step that can never pass on this station is an owner-accepted exception: its stage stays
+unsigned, its recipes stay `sim_validated`, and an owner question in its stage file
+(`TODO(owner): <question ending with ?>`) names the step and its runs. After M12 a change of a recipe's definition
+means a new hardware run. The owner sets the release tag, after the per-module work packages.
+
 ## Acceptance and qualification
 
 Live harness sessions on the simulator are evidence, not ritual, and they cost real tokens: how to run and select
@@ -142,10 +162,12 @@ or reused; `who`, a `verify` kind of `bringup/verify.py`, its `keys`, `rehearsal
 release batch), the hardware markers it settles (§"Provenance"); `uv run pytest -q -m rehearsal`,
 `tests/acceptance/test_s17_bringup.py`, lint-skills.
 
-**A debug case**: copy `.agents/skills/b1500-debug/cases/_TEMPLATE.md` into that folder as
-`<YYYY-MM-DD>-<slug>.md`; an agent writes `status: draft` with `reviewed_by: null`, and only the owner reviews it and
-sets `status: reviewed`. `uv run b1500 dev lint-skills` checks the frontmatter, the sections, the runbook id and the
-count of open questions.
+**A debug case**: an agent drafts it from `.agents/skills/b1500-debug/cases/_TEMPLATE.md` as
+`work/cases/<YYYY-MM-DD>-<slug>.md` with `status: draft` and `reviewed_by: null` (a suspected code defect says so
+in its cause section and carries the step id, the run ids, the raw exchange lines of the run's audit and the
+`software_version`); from the lab PC it arrives with the transfer. Only the owner reviews it and sets
+`status: reviewed`; the maintainer then moves it into `.agents/skills/b1500-debug/cases/`, runs
+`uv run b1500 dev lint-skills` (frontmatter, sections, runbook id, the count of open questions) and commits it.
 
 **A harness**: §"Supporting a coding harness" below.
 

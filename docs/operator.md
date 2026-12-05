@@ -37,7 +37,7 @@ The routine of a measurement day once the lab PC is set up. The first time:
   (only after a verified `uv run b1500 shutdown`), `uv run b1500 config init`, `uv run b1500 config adopt` and
   `uv run b1500 update`. Inside a Codex or Claude Code session, or
   without a terminal, they refuse and change nothing.
-- **A failed cleanup or a latched fault:** [hardware-bringup.md](hardware-bringup.md) §"If cleanup fails".
+- **A failure, a fault or a bug:** [hardware-bringup.md](hardware-bringup.md) §"A failure, a fault or a code defect".
 
 ## Updates
 
@@ -48,7 +48,8 @@ and a numbered list (lines starting with `note:` block nothing). `uv run b1500 u
 and changes nothing.
 
 - It waits for an idle instrument: a held lock, an in-flight marker or a latched fault stops it before the pull (let
-  the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared).
+  the run end or run `uv run b1500 shutdown`; have a latched fault reviewed and cleared). For a latch only a fix
+  can clear, `uv run b1500 update --with-fault` pulls the fix and keeps the latch: `Not ready.` until it is cleared.
 - It changes nothing it cannot finish: a changed tracked file, another branch (`git switch main`), local commits, no
   network, or an untracked copy of a file the incoming commits add (git refuses to overwrite it; below) stop it with
   one plain message. `git pull` never touches `config\local\` or `data\`.
@@ -82,6 +83,8 @@ robocopy work\bringup D:\b1500-backup\work-bringup /E
    header under `validation\hw\`; move the fixtures you accept from `work\bringup\fixtures\` to `tests\fixtures\hw\`
    ([validation/hw/README.md](../validation/hw/README.md)). Nothing there ever comes from a simulator run.
 4. **Transfer** (owner decision OD30-9): this PC never commits. Copy the new files of `validation\hw\` and
-   `tests\fixtures\hw\` (with `work\bringup\`) to the shared folder; the maintainer commits them on `main` and
-   promotes the recipes. Delete your copies once the maintainer has committed them: while such a copy is still here,
-   the incoming commit cannot overwrite it, so `uv run b1500 update` pulls nothing and reports git's refusal.
+   `tests\fixtures\hw\`, `work\bringup\`, `work\cases\` (the agent's case drafts), the session's run folders
+   (`data\runs\...\H...`) and the day's audit (`data\state\audit\`) to the shared folder (deployment facts
+   table). The maintainer commits the records and fixtures on `main`, promotes the recipes and keeps the runs and
+   the audit outside git. Delete your copies of records and fixtures once committed: while such a copy is still
+   here, the incoming commit cannot overwrite it, so `uv run b1500 update` pulls nothing and reports git's refusal.

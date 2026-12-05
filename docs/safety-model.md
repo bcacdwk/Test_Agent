@@ -394,8 +394,8 @@ cycles 10^9 times holds the instrument for hours; R-RUN-02 blocks plans beyond `
 Every instrument action runs inside one transaction. On any exit, including errors, interrupts and guard
 violations, it: aborts a pending measurement, stops an active SPGU output (step 2: on a mainframe
 with an HV-SPGU, `SPST?` and `SPP` while it reads 1), brings the WGFMU to its safe state when needed (step 3, below),
-zeroes and disconnects the outputs, drains instrument errors and
-verifies that all outputs are off (on hardware `LOP?` and, with an SPGU, `SPST?` = 0) and every declared switch
+zeroes and disconnects the outputs, drains instrument errors and verifies that all outputs are off (on hardware
+`LOP?`, `*LRN? 0` and, with an SPGU, `SPST?` = 0) and every declared switch
 output at rest (routes to rest between `DZ` and `CL`). A failed step triggers a device clear and one retry. If the safe state still
 cannot be verified, a persistent **fault latch** is set: every sourcing path then refuses (R-FAULT-01) until a human
 runs `b1500 fault clear`, which succeeds only after a verified safe shutdown and clears, in the same hold of the
@@ -511,8 +511,10 @@ the cleanup's step 3 (after a failed phase, in `safe_shutdown`, in the recovery)
 pre-execute snapshot of a WGFMU plan reads the RSU states the same way: `disconnect` of each declared RSU's channel (its rest path) accepted by the
 library, else the output stays unread and R-ROUTE-01 blocks. Residuals: while the lock is released another VISA client
 could send commands (EasyEXPERT must be closed, deployment step); without a loadable library `safe_shutdown` cannot
-reach a WGFMU another program left connected; ATV-17 (`initialize` resets the WGFMU only, an SMU bias stays) holds in
-the simulator and is `TODO(verify)[L8.A7]` (`smu_bias_held`).
+reach a WGFMU another program left connected. The kinds set an SMU bias after the phase's `initialize` (WG Ex. 10),
+so ATV-17 (`initialize` resets the WGFMU only, an SMU bias stays) bears only on the phase exit, whose `initialize`
+meets a bias that stays on until the cleanup's `DZ`/`CL`; it holds in the simulator and is `TODO(verify)[L8.A7]`
+(`smu_bias_held`: the bias held through the executions).
 
 **WGFMU waveform kind.** Kind `wgfmu_waveform` compiles one
 `WaveformProgram` from the recipe's builder (`catalog/waveforms.py`: `pulsed_iv`, `pulse_train`, `fast_iv_ramp`,
@@ -543,7 +545,7 @@ WGFMU executions of at most 25 s of sequencer time (the reference read alone fir
 run before any stress). The WGFMU holds the stress level between executions; no execution starts after one whose
 WGFMU reading saturated (`V`, the WGFMU has no compliance) or whose SMU monitor reading reported a limit. The summary
 names the stress level of each WGFMU channel and the schedule; every plan is `destructive`. SMU bias roles are switched
-on and set inside the WGFMU phase after `WGFMU_initialize` (WG Ex. 10's order, the ATV-17 fallback order), `ERRX?` is
+on and set inside the WGFMU phase after `WGFMU_initialize` (WG Ex. 10's order), `ERRX?` is
 drained after every execution and the bulk is read between executions (WG Ex. 11). Cancel: within one 1 s status poll
 (the abort ends the execution; the phase exit aborts, initializes and disconnects). Residuals: a run boundary adds the
 host's readback and setup time (milliseconds) at the stress level, unrecorded in `t_s`; on hardware
@@ -584,9 +586,17 @@ reading is audited (`checkpoint`
 answer; together they are the evidence behind `verified: lop`. A slot that reads `00` there stops the run before any
 level (`PositiveControlFailed`, result `cleanup_unverified`), and the cleanup then refuses to call its own all-`00`
 answer verified: the fault latches with the reason, and every later run stays refused until a human checks the
-front panel and clears the fault (the ATV-1 fallback, `*LRN? 0`, is a code change at M12 if the bring-up shows
-`LOP?` blind). `system.*` and `safe_shutdown` switch nothing on and have no control; the simulator verifies its own
+front panel and clears the fault (if the bring-up shows `LOP?` blind, verifying by `*LRN? 0` alone, below, is a code
+change at M12). `system.*` and `safe_shutdown` switch nothing on and have no control; the simulator verifies its own
 state instead (`verified: sim_state`).
+
+**`*LRN? 0` output switches (hardware).** `LOP?` has no code for the HV-SPGU, so the hardware verification also
+reads `*LRN? 0`, which answers `CN` followed by the channels whose output switch is on, or `CL` when none is
+(PG p447 (4-129)). Only these documented forms count (whitespace and terminators stripped): an answer that names an
+SMU or SPGU channel of the inventory leaves the cleanup unverified (reason `output switch on per *LRN? 0: <answer>`;
+the fault latches) and refuses the route-only selector check before its first route (no latch); WGFMU and MFCMU
+channels in it are not judged. Any other answer is quoted in the cleanup's step detail and enforces nothing: the
+verdict rests on `LOP?` and `SPST?`. The read-only probe shows the answer and its form (L0.A2).
 
 **Locked bus (residual).** Each transaction takes the VISA exclusive lock of the instrument. When another VISA
 client on this PC holds it (a second program), a run is refused before anything is sent (`busy`), and so is a status
@@ -728,8 +738,12 @@ segment started.
   `TODO(verify)[L0.A8]`).
 - During a WGFMU phase the FLEX exclusive lock is released (the library opens its own VISA session, ATV-14): another
   VISA client could send commands meanwhile (EasyEXPERT must be closed). Without a loadable library `safe_shutdown`
-  cannot reach a WGFMU another program left connected. `initialize` resetting the WGFMU only (ATV-17) holds in the
-  simulator and is `TODO(verify)[L8.A7]`.
+  cannot reach a WGFMU another program left connected. ATV-17 (`initialize` resets the WGFMU only) bears only on the
+  phase exit, since the kinds set an SMU bias after the phase's `initialize`; it holds in the simulator and is
+  `TODO(verify)[L8.A7]`.
+- `*LRN? 0` enforces only its documented answer forms (`CL`, `CN` with channel numbers): an answer in any other form
+  is only quoted and leaves the verdict to `LOP?` and `SPST?`, so an SPGU output switch left on behind such an
+  answer goes unseen (L0.A2 shows the form the firmware gives, L1.A4 the form after a real cleanup).
 - `LOP?` reading `00` proves the outputs off only with its positive control (ATV-1, ATV-23: L1); `ADJ? ch,0` in
   the read-only probe re-applies the last phase compensation (L0 reads the outputs off; L6 checks that two probes
   after the corrections read the same, `adj_read_only`).

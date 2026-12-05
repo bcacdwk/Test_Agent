@@ -53,7 +53,7 @@ agent records it from your words in chat later.
     before the L1 files exist); Claude Code's `/hooks` lists the guard hook.
 13. **D12**: the versions, the WGFMU library version and DLL path and the install route into the ledger, each as the
     `--observe KEY=VALUE` of the step (`uv run b1500 bringup next` names the keys).
-14. **Sessions 1-8** (step 10; [hardware-bringup.md](hardware-bringup.md)): prompt "Use skill b1500-bringup and
+14. **Sessions 1-9** (step 10; [hardware-bringup.md](hardware-bringup.md)): prompt "Use skill b1500-bringup and
     continue the hardware bring-up from the current stage." The agent works the loop `uv run b1500 bringup next`,
     the step, `uv run b1500 bringup done`: S0 (B1500A: File > Exit EasyEXPERT and leave the "Start EasyEXPERT"
     button on screen; in its Connection Expert GPIB address 17 and System Controller "No"; step 4), L0
@@ -64,7 +64,8 @@ agent records it from your words in chat later.
 15. End of each session (step 11; steps E1-E5): `$env:B1500_HW = "1"; uv run pytest -m hardware -rs` with the
     session's stage markers; back up `data\runs\`, `config\local\`, `data\state\bringup\`, `data\state\audit\`
     and `work\bringup\`; review `work\bringup\records\` into `validation\hw\` and `work\bringup\fixtures\` into
-    `tests\fixtures\hw\`; copy them to the shared folder for the maintainer, who commits them (OD30-9).
+    `tests\fixtures\hw\`; copy them, with `work\bringup\`, `work\cases\`, the session's runs and the day's audit, to
+    the shared folder for the maintainer, who commits the records and fixtures (OD30-9).
 16. **Mac (developer):** one developer work package per module: fixture tests, simulator recalibration,
     `hw_validated` promotions from the reviewed records.
 
@@ -85,6 +86,7 @@ Fill in the last column before step 1. Where a fact is unknown, the default appl
 | Node.js LTS | npm is the one install method of Codex | `node --version` | Node.js LTS from WinGet (`OpenJS.NodeJS.LTS`), per user | |
 | Manuals folder | Figures and `manual build` need the PDFs; search and page text come from the committed corpus | Copy of the developer's `1500A` folder | `C:\b1500\` (the clone's parent), or set `B1500_MANUALS_DIR` | |
 | Backup of `data\runs\`, `data\state\bringup\` and `work\bringup\` | Runs, the step ledger, probe records and drafts exist only in the clone | Ask the owner: target folder and rhythm | No automatic backup; copy them and `config\local\` at the end of each measurement day (step 11) | |
+| Shared folder | The transfer at each session's end (step 11, OD30-9) carries the reviewed records and fixtures, `work\bringup\`, `work\cases\`, the session's runs and the day's audit to the maintainer | The owner | A OneDrive folder outside both clones (the clone itself stays outside synced folders); only the records and fixtures get committed, the rest stays outside git on the Mac | |
 | Clone folder | Long or non-ASCII paths cause Windows path problems; `doctor` warns above 80 characters. Keep it outside OneDrive, Dropbox and iCloud folders: their sync and antivirus handles can hold the state files longer than the write retry (`doctor` warns inside one) | Choose | `C:\b1500\test_agent` | |
 | Windows account and admin rights | The VISA and WGFMU installers need admin rights once | Lab IT | Lab IT installs both; everything else installs per user without admin rights | |
 | Power-line frequency | Run-time estimates and integration assume 50 Hz (ATV-31) | EasyEXPERT Configuration window, Main Frame tab | 50 Hz | |
@@ -367,7 +369,7 @@ verifies and records it in the step ledger with your own words for your steps (t
 confirmed and the agent's finished steps next to them go in one call, each still verified and recorded on its own).
 It tells you the physical steps, probes and proposes, and runs validated plans only after your consent in chat; you
 do the physical steps, consent in your own words and approve the harness prompt after comparing its summary with the
-chat. The stages, the nine sessions and who does what: [hardware-bringup.md](hardware-bringup.md).
+chat. The stages, the sessions, the files and what to do on a failure: [hardware-bringup.md](hardware-bringup.md).
 
 **Long runs and the harness.** A plan longer than 5 min runs asynchronously in the b1500 server; the agent polls
 `get_run` and stops it with `safe_shutdown`. The server lives as long as the harness keeps it: in the interactive
@@ -386,8 +388,9 @@ risks").
 The end of every measurement day, also of each bring-up session (steps E1-E5): the hardware suite with
 `$env:B1500_HW = "1"` and the session's stage markers, the backup of `data\runs\`, `config\local\`,
 `data\state\bringup\` (the step ledger), `data\state\audit\` and `work\bringup\`, the review of the drafts into
-`validation\hw\` and `tests\fixtures\hw\`, and their transfer: this PC never commits; the records go to the maintainer
-as copies, which you delete once they are committed (owner decision OD30-9). The commands and the details:
+`validation\hw\` and `tests\fixtures\hw\`, and their transfer with the session's runs, the day's audit and
+`work\cases\`: this PC never commits; the records go to the maintainer as copies, which you delete once they are
+committed (owner decision OD30-9). The commands and the details:
 [operator.md](operator.md) §"End of the measurement day".
 
 ### Step 12 — Daily use and updates

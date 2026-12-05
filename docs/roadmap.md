@@ -14,12 +14,19 @@ can be done or faked without the hardware.
    §"First session"): install the prerequisites (WGFMU library A.03.00 or later, x64), clone, `uv sync --frozen`,
    the local configuration (`config init --visa`, no instrument contact), wire the harness, `uv run b1500 update`
    until `Ready.`, the interactive checks; recorded in the step ledger.
-2. **Bring-up S0–L10** with the coding agent in eight more sessions ("Use skill b1500-bringup and continue the
-   hardware bring-up from the current stage."; [hardware-bringup.md](hardware-bringup.md)): every step through
-   `uv run b1500 bringup next` and `bringup done` (the ledger), every stage signed off, draft records reviewed into
-   `validation/hw/`, fixtures into `tests/fixtures/hw/`, transferred (OD-7).
+2. **Bring-up S0–L10** with the coding agent in nine more sessions ("Use skill b1500-bringup and continue the
+   hardware bring-up from the current stage."; [hardware-bringup.md](hardware-bringup.md) §"Sessions": L7 and L8
+   before L6, L9 in two sessions): every step through `uv run b1500 bringup next` and `bringup done` (the ledger),
+   draft records reviewed into `validation/hw/`, fixtures into `tests/fixtures/hw/`, transferred with the session's
+   runs, the day's audit and the case drafts (OD30-9). A code defect found there ends its session; the fix comes from
+   the Mac, and `main` takes bring-up fixes only until M12 ends ([maintainer.md](maintainer.md) §"During M12").
 3. **Developer work packages per module** on the Mac: fixture parser tests, simulator recalibration from the
    measured floors and devices, the recorded outcomes, recipe promotions to `hw_validated`.
+
+M12 ends when every stage is signed, `pytest -m hardware` passes on the lab PC and the records and fixtures are
+committed. A deferred step that can never pass on this station is an owner-accepted exception: its stage stays
+unsigned, its recipes stay `sim_validated` and an owner question names it ([hardware-bringup.md](hardware-bringup.md)
+§"After L10").
 
 What the hardware session settles, and where (each stage file names the steps that settle its own facts in a
 `TODO(verify)[<step ids>]` line):

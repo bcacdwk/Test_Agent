@@ -116,7 +116,7 @@ the `TODO(verify)[<step ids>]` marker).
 | ATV-14 | Releasing the pyvisa exclusive lock lets the WGFMU library's own session work, and the relock is clean | visa-loop pass; L8 |
 | ATV-15 | The lab PC has WGFMU library A.03.00 or later whose x64 DLL loads via `ctypes.WinDLL`, with the signatures of the API extract | fake ABI passes; D3, D12, L0 |
 | ATV-16 | Opening a WGFMU session, reading the channel ids and closing it change no output (probe-safe) | simulator and visa loop pass; L0, L8 |
-| ATV-17 | The library's initialize resets the WGFMU only, so an SMU bias survives it | simulator pass; L8 |
+| ATV-17 | The library's initialize resets the WGFMU only, so an SMU bias survives it; the kinds set a bias after the phase's initialize (WG Ex. 10), so it bears only on the phase exit (a bias on until the cleanup's DZ/CL) | simulator pass; L8 (`smu_bias_held`: the bias held through the executions) |
 | ATV-18 | `*RST` and power-on leave ERSSP all open and need `ERMOD 1` before `ERSSP` | designed around: `ERMOD 1` before every route and an `ERSSP?` verify; L7 |
 | ATV-19 | `SPST?` reads 1 while running and 0 after the count or duration | simulated per the manual; fallback built (`SPP`, cleanup verify); L7 |
 | ATV-20 | SER auto-levelling delivers the set voltage into the declared load (about twice that into an open load at 50 Ω) | R-SPGU-01 and the guard keep the worst case; L7 |

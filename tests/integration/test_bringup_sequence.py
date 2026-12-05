@@ -5,25 +5,23 @@ of the sequence with an owner-accepted exception (counted as done, named, never 
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
-import yaml
 
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
 from b1500_test_agent.bringup.ledger import append_entry, effective_kind, ledger_path, load_stage, read_ledger
 from b1500_test_agent.bringup.verify import StepArgs
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP
 from b1500_test_agent.models.validation import (
-    EXCEPTIONS_DIR,
     STAGES,
-    VALIDATION_DIR,
     LedgerEntry,
     StepSpec,
-    ValidationRecord,
 )
 from b1500_test_agent.service import B1500Admin
+from tests.support.bringup import write_exception, write_reviewed
 from tests.support.ledger import with_bringup_files
 from tests.support.rehearsal import OWNER, STEPS, SimRehearsal, _stuck_cleanup
 from tests.support.world import World
@@ -109,7 +107,7 @@ def test_a_failed_step_stays_next_with_its_runbook_until_the_human_cleared_the_f
     assert "cleanup verified 'unverified', fault latched True" in failed.entry.reason
     assert failed.next_steps[0].startswith('stop: safe_shutdown("L1.A4 failed: ')
     assert "load skill b1500-debug (runbooks cleanup-failed-fault, current-too-high)" in failed.next_steps[1]
-    assert "cleared after a verified safe shutdown, by you or the human" in failed.next_steps[2]
+    assert f"a latched fault, by you or the human: {FAULT_CLEAR_STEP}" in failed.next_steps[2]
     assert "`uv run b1500 fault clear --by NAME --reason TEXT`" in failed.next_steps[2]
     stays = bringup_steps.next_step(service)
     assert stays.step is not None and (stays.step.id, stays.step.state) == ("L1.A4", "failed")
@@ -120,7 +118,7 @@ def test_a_failed_step_stays_next_with_its_runbook_until_the_human_cleared_the_f
     assert blocked.tier == "blocked" and "R-FAULT-01" in blocked.message
     # the human: the stuck writes fixed (a clean landing), then the fault cleared after a verified shutdown
     rehearsal.land("lab_station")
-    cleared = B1500Admin(service).fault_clear(by=OWNER)
+    cleared = B1500Admin(service).fault_clear(by=OWNER, actor="human")
     assert cleared.ok and cleared.cleared, cleared.message
     retried = rehearsal.step("L1.A4")
     assert retried.entry is not None and retried.entry.verdict == "pass"
@@ -192,10 +190,7 @@ def test_status_counts_an_accepted_exception_as_done_and_names_it_at_the_end(reh
         ("deferred: L2: L2.A3 (the human's deferral, not verified: each keeps its stage unsigned until it passes; a "
          "later fail blocks again)")]
 
-    exceptions = world.root.joinpath(*EXCEPTIONS_DIR)
-    exceptions.mkdir(parents=True)
-    (exceptions / "L2.A3.yaml").write_text("step: L2.A3\nreason: no 1 Ohm standard on this station\n"
-                                           "accepted_by: Owner\naccepted_on: 2026-12-04\n", encoding="utf-8")
+    write_exception(world.root, "L2.A3")
     rehearsed = bringup_station.bringup_status(service)
     assert rehearsed.next_stage is None and {s.state for s in rehearsed.stages} == {"rehearsed"}
     assert rehearsed.message == ("SIMULATED every bring-up stage is rehearsed (a rehearsal signs nothing); "
@@ -204,16 +199,10 @@ def test_status_counts_an_accepted_exception_as_done_and_names_it_at_the_end(reh
     assert len(deferred_notes) == 1 and deferred_notes[0].startswith("deferred: L2: L2.A3 (owner-accepted exception)")
     assert "each keeps its stage unsigned" not in deferred_notes[0]
 
-    folder = world.root.joinpath(*VALIDATION_DIR)  # every record reviewed (the test's own tree)
-    for stage in stages:
+    for stage in stages:  # every record reviewed (the test's own tree)
         front = load_stage(world.root, stage)[1]
         assert front is not None
-        for key in front.record_keys():
-            record = ValidationRecord(stage=stage, recipe_id=key, recipe_version=1 if key else None,
-                                      recipe_sha256="0" * 64 if key else None,
-                                      runs=["H20261203T093012Z-1a2b"] if key else [], result="pass",
-                                      reviewer="Owner", reviewed_on=date(2026, 12, 4))
-            (folder / record.file_name()).write_text(yaml.safe_dump(record.model_dump(mode="json")), encoding="utf-8")
+        write_reviewed(world.root, stage, front.record_keys())
     signed = bringup_station.bringup_status(service)
     states = {s.stage: s.state for s in signed.stages}
     assert states == {**dict.fromkeys(STAGES, "signed"), "L2": "signed_with_exceptions"}

@@ -50,6 +50,7 @@ from b1500_test_agent.bringup.verify import (
     run_lookup,
 )
 from b1500_test_agent.models.common import Backend
+from b1500_test_agent.models.run import FAULT_CLEAR_STEP
 from b1500_test_agent.models.validation import (
     STAGES,
     HumanWords,
@@ -226,8 +227,8 @@ def abort_steps(spec: StepSpec, kind: str, reason: str) -> list[str]:
     route = [(f"stop: safe_shutdown(\"{spec.id} failed: {reason[:120]}\"), report what you saw and which criterion "
               "it hit"),
              f"load skill b1500-debug{runbooks}; never relax a criterion, tolerance or limit",
-             ("wait for the human's answers to the physical checks; a latched fault is cleared after a verified safe "
-              "shutdown, by you or the human: `uv run b1500 fault clear --by NAME --reason TEXT`")]
+             ("wait for the human's answers to the physical checks; a latched fault, by you or the human: "
+              f"{FAULT_CLEAR_STEP}")]
     return [*route, f"then {again}"]
 
 

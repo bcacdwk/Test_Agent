@@ -59,6 +59,9 @@ STAGE_RECORD_PREFIX: Final = "stage-"
 STEPS_FILE: Final[tuple[str, ...]] = (".agents", "skills", BRINGUP_SKILL, "steps.yaml")
 LEDGER_DIR: Final = "bringup"
 """Folder under ``<data>/state/`` of the step ledgers ``ledger-<backend>.jsonl``."""
+EXCEPTIONS_DIR: Final[tuple[str, ...]] = (*VALIDATION_DIR, "exceptions")
+"""``validation/hw/exceptions/<step>.yaml``: one ``AcceptedException`` per deferred step the owner accepted (written
+by the human only, like the reviewed records)."""
 
 DEFINITION_EXCLUDED: Final[frozenset[str]] = frozenset({"status", "provenance", "card", "sha256"})
 
@@ -66,6 +69,8 @@ QuantityName = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")]
 """An extraction quantity, ``noise_<column>``, a ``kind_result`` key, ``cleanup`` or a probe line."""
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
+NonBlankStr = Annotated[str, Field(pattern=r"\S")]
+"""Text with at least one character that is not white space."""
 
 
 def stage_file_name(stage: str) -> str:
@@ -615,7 +620,8 @@ class RecipeFacts(StrictModel):
 
 
 RecordItemState = Literal["reviewed", "draft", "missing"]
-StageStateName = Literal["signed", "rehearsed", "review", "in_progress", "open", "no_stage_file"]
+StageStateName = Literal["signed", "signed_with_exceptions", "rehearsed", "review", "in_progress", "open",
+                         "no_stage_file"]
 
 
 class StageRecordItem(StrictModel):
@@ -628,8 +634,10 @@ class StageRecordItem(StrictModel):
 
 class StageProgress(StrictModel):
     """One stage of ``b1500 bringup status``: ``signed`` (every record reviewed and every step passed),
-    ``rehearsed`` (the simulator: every rehearsable step passed; never signs), ``review`` (every record drafted),
-    ``in_progress``, ``open`` or ``no_stage_file``; the passed and required steps of the stage."""
+    ``signed_with_exceptions`` (every record reviewed, every step passed but the owner-accepted exceptions named in
+    ``exceptions``), ``rehearsed`` (the simulator: every rehearsable step passed or accepted; never signs), ``review``
+    (every record drafted), ``in_progress``, ``open`` or ``no_stage_file``; the passed and required steps of the stage
+    (an accepted exception is required and never passed)."""
 
     stage: StageId
     title: str
@@ -638,11 +646,13 @@ class StageProgress(StrictModel):
     records: list[StageRecordItem] = Field(default_factory=list)
     steps_done: int = 0
     steps_total: int = 0
+    exceptions: list[StepId] = Field(default_factory=list)
 
 
 class BringupStatus(ResultEnvelope):
-    """Result of ``b1500 bringup status``: every stage in order, the next stage (``None`` when all are signed or
-    rehearsed), the ledger's next step, the end steps an earlier session owes, records found and notes."""
+    """Result of ``b1500 bringup status``: every stage in order, the next stage (``None`` when all are signed, signed
+    with exceptions or rehearsed), the ledger's next step, the end steps an earlier session owes, records found and
+    notes."""
 
     stages: list[StageProgress] = Field(default_factory=list)
     next_stage: StageId | None = None
@@ -679,6 +689,19 @@ class RecordDraft(ResultEnvelope):
     path: str | None = None
     record: ValidationRecord | None = None
     notes: list[str] = Field(default_factory=list)
+
+
+class AcceptedException(StrictModel):
+    """A deferred stage step that can never pass and that the owner accepted (``validation/hw/exceptions/<step>.yaml``,
+    written by the human only). It counts only while the file is named after ``step``, the step can be deferred, its
+    latest ledger entry is the deferral (or a reviewed record of its stage lists it as deferred) and it has not passed
+    since. The step never counts as passed: its stage is ``signed_with_exceptions``, never ``signed``, and its recipes
+    keep their status."""
+
+    step: StepId
+    reason: NonBlankStr
+    accepted_by: NonBlankStr
+    accepted_on: dt.date
 
 
 # == Results of b1500 bringup next | done | check ======================================================================

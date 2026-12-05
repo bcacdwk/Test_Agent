@@ -8,7 +8,10 @@ later session starts with ``R1``… and ends with ``E1``… (or after ``BREAK`` 
 steps it lacks until they pass or the human waives them). On the hardware ledger the steps of a stage whose records are
 all reviewed in ``validation/hw/`` count as passed (``signed_steps``): a lost ledger does not unsign it. A stage step of
 L2..L9 the human deferred (latest entry ``deferred``) is cleared for the order but never passed: its stage stays
-unsigned. A recipe that is optional in every step of its stage and has no run needs no record (``needed_record_keys``).
+unsigned unless the owner accepted it as an exception (``accepted_exceptions``: a file ``validation/hw/exceptions/
+<step>.yaml`` only the human writes); an accepted step closes its stage's review and stays never passed. A recipe that
+has no run and that every step of its stage running it has optional or is accepted needs no record
+(``needed_record_keys``).
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,11 +33,13 @@ from pydantic import ValidationError
 from b1500_test_agent.fsio import read_bytes
 from b1500_test_agent.models.common import Backend
 from b1500_test_agent.models.validation import (
+    EXCEPTIONS_DIR,
     LEDGER_DIR,
     STAGE_FILES_DIR,
     STAGE_RECORD_PREFIX,
     STEPS_FILE,
     VALIDATION_DIR,
+    AcceptedException,
     EffectiveKind,
     LedgerEntry,
     StageFrontmatter,
@@ -212,18 +217,20 @@ def append_entry(path: Path, build: Callable[[int], LedgerEntry]) -> LedgerEntry
     return entry
 
 
-def optional_in_stage(recipe_id: str, specs: Sequence[StepSpec]) -> bool:
-    """``recipe_id`` is optional in every step of the stage that runs it (and at least one step runs it)."""
+def unneeded_in_stage(recipe_id: str, specs: Sequence[StepSpec], excepted: Collection[str] = frozenset()) -> bool:
+    """No step of the stage needs ``recipe_id``: every step that runs it (at least one) has it optional or is an
+    owner-accepted exception (``excepted``: step ids)."""
     running = [s for s in specs if recipe_id in s.recipes]
-    return bool(running) and all(recipe_id in s.optional for s in running)
+    return bool(running) and all(recipe_id in s.optional or s.id in excepted for s in running)
 
 
-def needed_record_keys(front: StageFrontmatter, specs: Sequence[StepSpec], ran: Callable[[str], bool]
-                       ) -> list[str | None]:
-    """``front.record_keys()`` without a recipe that is optional in every step of its stage (``specs``) and has no run
-    (``ran``: the recipe has a run on this backend): such a recipe needs no record to sign the stage."""
+def needed_record_keys(front: StageFrontmatter, specs: Sequence[StepSpec], ran: Callable[[str], bool],
+                       excepted: Collection[str] = frozenset()) -> list[str | None]:
+    """``front.record_keys()`` without a recipe that has no run (``ran``: the recipe has a run on this backend) and that
+    no step of its stage (``specs``) needs (``unneeded_in_stage``; ``excepted``: the accepted exceptions): such a
+    recipe needs no record to sign the stage. A recipe with a run always needs its record."""
     return [key for key in front.record_keys()
-            if key is None or not optional_in_stage(key, specs) or ran(key)]
+            if key is None or ran(key) or not unneeded_in_stage(key, specs, excepted)]
 
 
 def defer_problem(spec: StepSpec, steps: StepsFile) -> str | None:
@@ -240,10 +247,11 @@ def defer_problem(spec: StepSpec, steps: StepsFile) -> str | None:
     return None
 
 
-def signed_steps(repo_root: Path, steps: StepsFile, ran: Callable[[str], bool]) -> frozenset[str]:
-    """The stage steps reviewed records stand for: for every stage whose every needed record (``needed_record_keys``)
-    is a valid reviewed record in ``validation/hw/``, the steps its records list as passed and the steps that come with
-    or after the drafting."""
+def signed_steps(repo_root: Path, steps: StepsFile, ran: Callable[[str], bool],
+                 excepted: Collection[str] = frozenset()) -> frozenset[str]:
+    """The stage steps reviewed records stand for: for every stage whose every needed record (``needed_record_keys``
+    with the accepted exceptions ``excepted``) is a valid reviewed record in ``validation/hw/``, the steps its records
+    list as passed and the steps that come with or after the drafting."""
     folder = Path(repo_root).joinpath(*VALIDATION_DIR)
     found: set[str] = set()
     for stage, specs in steps.stages.items():
@@ -251,7 +259,7 @@ def signed_steps(repo_root: Path, steps: StepsFile, ran: Callable[[str], bool]) 
         if front is None:
             continue
         listed: set[str] = set()
-        for key in needed_record_keys(front, specs, ran):
+        for key in needed_record_keys(front, specs, ran, excepted):
             name = f"{key or STAGE_RECORD_PREFIX + stage.lower()}.yaml"
             try:
                 record = load_record(folder / name)
@@ -263,6 +271,72 @@ def signed_steps(repo_root: Path, steps: StepsFile, ran: Callable[[str], bool]) 
         else:
             found |= listed | {s.id for s in specs if s.after_drafting}
     return frozenset(found)
+
+
+def _reviewed_verdicts(repo_root: Path) -> dict[str, set[str]]:
+    """Step id -> the verdicts the valid reviewed records in ``validation/hw/`` list for it."""
+    folder = Path(repo_root).joinpath(*VALIDATION_DIR)
+    verdicts: dict[str, set[str]] = {}
+    for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        try:
+            record = load_record(path)
+        except ValueError:
+            continue
+        if not reviewed_record_problems(record, path.name):
+            for step in record.steps:
+                verdicts.setdefault(step.step, set()).add(step.verdict)
+    return verdicts
+
+
+def accepted_exceptions(repo_root: Path, steps: StepsFile, entries: Iterable[LedgerEntry],
+                        notes: list[str] | None = None) -> dict[str, AcceptedException]:
+    """The owner-accepted exceptions that count (step id -> exception), from ``validation/hw/exceptions/*.yaml``
+    against the ledger ``entries`` (the latest per step counts) and the reviewed records. A file counts when it is an
+    ``AcceptedException`` named ``<step>.yaml``, the step can be deferred (``defer_problem``), its latest entry is the
+    deferral or a reviewed record of its stage lists it as deferred, and it has not passed since. Every other file is
+    added to ``notes`` with "(not counted)". Read only: nothing here writes an exception (the human does)."""
+    folder = Path(repo_root).joinpath(*EXCEPTIONS_DIR)
+    shown = "/".join(EXCEPTIONS_DIR)
+    out: dict[str, AcceptedException] = {}
+    if not folder.is_dir():
+        return out
+    sink = notes if notes is not None else []
+    latest = {e.step: e for e in entries}
+    recorded = _reviewed_verdicts(repo_root)
+    for path in sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")):
+        where = f"{shown}/{path.name}"
+        if path.suffix != ".yaml":
+            sink.append(f"{where}: an exception file is <step>.yaml (not counted)")
+            continue
+        try:
+            accepted = AcceptedException.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
+            reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else type(exc).__name__
+            sink.append(f"{where}: not an accepted exception (step, reason, accepted_by, accepted_on): {reason} "
+                        "(not counted)")
+            continue
+        step = accepted.step
+        spec = steps.get(step)
+        entry = latest.get(step)
+        verdicts = recorded.get(step, set())
+        if path.name != f"{step}.yaml":
+            problem = f"the exception of {step} is named {step}.yaml"
+        elif spec is None:
+            problem = f"{step} is not a step of steps.yaml"
+        elif (why := defer_problem(spec, steps)) is not None:
+            problem = why
+        elif (entry is not None and entry.verdict == "pass") or (
+                "pass" in verdicts and (entry is None or entry.verdict != "deferred")):
+            problem = f"{step} has passed since: the exception is moot"
+        elif not ((entry is not None and entry.verdict == "deferred") or "deferred" in verdicts):
+            problem = (f"{step} is not deferred (its latest ledger entry is "
+                       f"{entry.verdict if entry is not None else 'missing'} and no reviewed record lists it as "
+                       "deferred): only a deferred step can be accepted")
+        else:
+            out[step] = accepted
+            continue
+        sink.append(f"{where}: {problem} (not counted)")
+    return out
 
 
 # == the sequence =====================================================================================================
@@ -285,6 +359,9 @@ class State:
     entries: list[LedgerEntry]
     now: datetime
     signed: frozenset[str] = frozenset()
+    excepted: frozenset[str] = frozenset()
+    """Steps whose owner-accepted exception counts (``accepted_exceptions``): closed for the order and the review, never
+    passed."""
     session_start: int = 0
     latest: dict[str, LedgerEntry] = field(default_factory=dict)
     session: dict[str, LedgerEntry] = field(default_factory=dict)
@@ -348,9 +425,17 @@ class State:
         entry = self.latest.get(spec.id)
         return entry is not None and entry.verdict == "deferred" and spec.id not in self.signed
 
+    def accepted(self, spec: StepSpec) -> bool:
+        """Not passed and the owner accepted it as an exception (``excepted``)."""
+        return spec.id in self.excepted and not self.passed(spec)
+
+    def closed(self, spec: StepSpec) -> bool:
+        """Passed or accepted: its stage's review can begin."""
+        return self.passed(spec) or self.accepted(spec)
+
     def cleared(self, spec: StepSpec) -> bool:
-        """Passed or deferred: the order walks past it."""
-        return self.passed(spec) or self.deferred(spec)
+        """Passed, deferred or accepted: the order walks past it."""
+        return self.closed(spec) or self.deferred(spec)
 
     def deferred_steps(self) -> dict[str, list[str]]:
         """Stage -> its required steps whose latest entry is a deferral."""
@@ -369,9 +454,9 @@ class State:
         return [s for s in self.steps.deployment if self.required(s) and not self.passed(s)]
 
     def stage_open(self, stage: str, *, strict: bool = False) -> list[StepSpec]:
-        """Required steps of ``stage`` not cleared (``strict``: not passed; a deferred step stays open), review step
-        left out."""
-        done = self.passed if strict else self.cleared
+        """Required steps of ``stage`` not cleared (``strict``: neither passed nor accepted; a deferred step the owner
+        has not accepted stays open), review step left out."""
+        done = self.closed if strict else self.cleared
         return [s for s in self.steps.stages.get(stage, []) if self.required(s) and not s.is_review and not done(s)]
 
     def position(self) -> StepSpec | None:
@@ -379,7 +464,8 @@ class State:
         return next((opened[0] for stage in self.steps.stages if (opened := self.stage_open(stage))), None)
 
     def awaiting_review(self) -> list[str]:
-        """Review steps of the stages whose other steps all passed (a deferred step keeps the review closed)."""
+        """Review steps of the stages whose other steps all passed or are accepted exceptions (a deferred step the
+        owner has not accepted keeps the review closed)."""
         return [s.id for stage, specs in self.steps.stages.items() if not self.stage_open(stage, strict=True)
                 for s in specs if s.is_review and self.required(s) and not self.passed(s)]
 

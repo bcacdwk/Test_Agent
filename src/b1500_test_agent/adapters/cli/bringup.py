@@ -77,7 +77,7 @@ def propose_station_command(as_json: JsonOption = False) -> None:
 
 
 def status_lines(result: BringupStatus) -> list[str]:
-    """One line per stage (state, file) and its records, then the notes."""
+    """One line per stage (state, file), its records and its owner-accepted exceptions, then the notes."""
     lines = []
     for stage in result.stages:
         marker = "->" if stage.stage == result.next_stage else "  "
@@ -85,6 +85,8 @@ def status_lines(result: BringupStatus) -> list[str]:
         lines.append(f"{marker} {stage.stage:<4} {stage.state:<13} {steps:<12} {stage.title}")
         lines += [f"        {item.recipe_id or 'stage record'}: {item.state}"
                   + (f" ({item.path})" if item.path else "") for item in stage.records]
+        if stage.exceptions:
+            lines.append(f"        exceptions (owner-accepted, never passed): {', '.join(stage.exceptions)}")
     if result.next_step:
         lines.append(f"next step: {result.next_step}" + (f" (ledger {result.ledger})" if result.ledger else ""))
     if result.owed:

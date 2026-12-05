@@ -1,19 +1,28 @@
 """The bring-up rehearsal on the simulator (``tests/support/rehearsal.py``, marker ``rehearsal``): the whole step
 sequence D1 through L10 recorded ``pass`` with real ``S...`` runs and the refusals of every record and capture step,
-the failure routing of a latched fault, and the resume a day later (owed end steps, start steps, reconfirm)."""
+the failure routing of a latched fault, the resume a day later (owed end steps, start steps, reconfirm), and the end
+of the sequence with an owner-accepted exception (counted as done, named, never plainly signed)."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 
 from b1500_test_agent.bringup import station as bringup_station
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import effective_kind, ledger_path, read_ledger
+from b1500_test_agent.bringup.ledger import append_entry, effective_kind, ledger_path, load_stage, read_ledger
 from b1500_test_agent.bringup.verify import StepArgs
-from b1500_test_agent.models.validation import STAGES
+from b1500_test_agent.models.validation import (
+    EXCEPTIONS_DIR,
+    STAGES,
+    VALIDATION_DIR,
+    LedgerEntry,
+    StepSpec,
+    ValidationRecord,
+)
 from b1500_test_agent.service import B1500Admin
 from tests.support.ledger import with_bringup_files
 from tests.support.rehearsal import OWNER, STEPS, SimRehearsal, _stuck_cleanup
@@ -151,3 +160,59 @@ def test_a_new_process_a_day_later_starts_a_session_and_asks_to_confirm_again(re
     assert [e.step for e in entries[-8:]] == ["E1", "E3", "R1", "R2", "R3", "R4", "L1.P1", "L1.A4"]
     assert entries[-8].ts - entries[-9].ts > timedelta(hours=23)
 
+
+
+# -- an owner-accepted exception at the end ----------------------------------------------------------------------------
+
+
+def test_status_counts_an_accepted_exception_as_done_and_names_it_at_the_end(rehearsal: SimRehearsal,
+                                                                            world: World) -> None:
+    service = rehearsal.service
+    path = ledger_path(service.config.get())
+
+    def passed(*specs: StepSpec) -> None:
+        for spec in specs:
+            kind = effective_kind(spec, "sim")
+            if kind is not None and not spec.is_review:
+                append_entry(path, lambda seq, spec=spec, kind=kind: LedgerEntry(
+                    seq=seq, step=spec.id, ts=service.executor.now(), backend="sim", actor="agent", verify=kind,
+                    verdict="pass", reason="test"))
+
+    stages = list(STEPS.stages)
+    passed(*STEPS.deployment, *STEPS.session_start, *(s for st in stages[:stages.index("L2")]
+                                                       for s in STEPS.stages[st]))
+    passed(*(s for s in STEPS.stages["L2"] if s.id != "L2.A3"))
+    deferred = bringup_steps.done(service, "L2.A3", StepArgs(human="no 1 Ohm standard", by=OWNER, defer=True),
+                                  doctor=list)
+    assert deferred.recorded, deferred.message
+    passed(*(s for st in stages[stages.index("L2") + 1:] for s in STEPS.stages[st]))
+    status = bringup_station.bringup_status(service)
+    assert status.next_stage == "L2" and status.message.startswith("SIMULATED next stage L2:")
+
+    exceptions = world.root.joinpath(*EXCEPTIONS_DIR)
+    exceptions.mkdir(parents=True)
+    (exceptions / "L2.A3.yaml").write_text("step: L2.A3\nreason: no 1 Ohm standard on this station\n"
+                                           "accepted_by: Owner\naccepted_on: 2026-12-04\n", encoding="utf-8")
+    rehearsed = bringup_station.bringup_status(service)
+    assert rehearsed.next_stage is None and {s.state for s in rehearsed.stages} == {"rehearsed"}
+    assert rehearsed.message == ("SIMULATED every bring-up stage is rehearsed (a rehearsal signs nothing); "
+                                 "owner-accepted exceptions: L2.A3")
+
+    folder = world.root.joinpath(*VALIDATION_DIR)  # every record reviewed (the test's own tree)
+    for stage in stages:
+        front = load_stage(world.root, stage)[1]
+        assert front is not None
+        for key in front.record_keys():
+            record = ValidationRecord(stage=stage, recipe_id=key, recipe_version=1 if key else None,
+                                      recipe_sha256="0" * 64 if key else None,
+                                      runs=["H20261203T093012Z-1a2b"] if key else [], result="pass",
+                                      reviewer="Owner", reviewed_on=date(2026, 12, 4))
+            (folder / record.file_name()).write_text(yaml.safe_dump(record.model_dump(mode="json")), encoding="utf-8")
+    signed = bringup_station.bringup_status(service)
+    states = {s.stage: s.state for s in signed.stages}
+    assert states == {**dict.fromkeys(STAGES, "signed"), "L2": "signed_with_exceptions"}
+    assert [(s.stage, s.exceptions) for s in signed.stages if s.exceptions] == [("L2", ["L2.A3"])]
+    assert signed.next_stage is None and signed.message == (
+        "SIMULATED every bring-up stage is signed or signed with exceptions; owner-accepted exceptions: L2.A3")
+    assert any(n.startswith("owner-accepted exceptions (never passed; ") and "L2.A3 accepted by Owner on 2026-12-04"
+               in n for n in signed.notes)

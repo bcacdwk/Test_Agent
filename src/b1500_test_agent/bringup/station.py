@@ -9,12 +9,16 @@ and returns the diff against the local file; after the human's review it is adop
 NAME``. ``bringup_status`` shows each stage's records
 (reviewed in ``validation/hw/``, drafts in ``work/bringup/records/``) and steps: ``signed`` when every record is
 reviewed and every step passed, ``rehearsed`` on the simulator (never signed). A step the human deferred never counts
-as passed (its stage stays unsigned); a recipe optional in every step of its stage without a run needs no record.
+as passed (its stage stays unsigned); when the owner accepted it as an exception
+(``validation/hw/exceptions/<step>.yaml``, human only) and every other step passed, the stage is
+``signed_with_exceptions``, done but never ``signed``, and each exception is named. A recipe without a run that every
+step of its stage running it has optional or accepted needs no record.
 """
 
 from __future__ import annotations
 
 import difflib
+from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,7 +27,7 @@ import yaml
 from pydantic import ValidationError
 
 from b1500_test_agent.bringup import steps as bringup_steps
-from b1500_test_agent.bringup.ledger import load_record, load_stage, needed_record_keys
+from b1500_test_agent.bringup.ledger import accepted_exceptions, load_record, load_stage, needed_record_keys
 from b1500_test_agent.bringup.records import _bringup_dir
 from b1500_test_agent.models.bringup import StationProposal
 from b1500_test_agent.models.common import Backend, ErrorCode
@@ -43,6 +47,7 @@ from b1500_test_agent.models.validation import (
     STAGE_ORDER,
     STAGES,
     VALIDATION_DIR,
+    AcceptedException,
     BringupStatus,
     RecordItemState,
     StageProgress,
@@ -283,26 +288,38 @@ def _draft_records(bundle: Any, notes: list[str]) -> dict[tuple[str, str | None]
     return found
 
 
-def _stage_steps(stage: str, items: list[StageRecordItem], found: bringup_steps.Progress,
-                 signed_steps: set[str]) -> tuple[int, int]:
-    """``(passed, required)`` steps of ``stage``: passed in the ledger or in the stage's reviewed records; the steps
-    after the drafting also count once every record of the stage is reviewed."""
+def _stage_steps(stage: str, items: list[StageRecordItem], found: bringup_steps.Progress, signed_steps: set[str],
+                 excepted: Collection[str]) -> tuple[int, list[str], int]:
+    """``(passed, accepted, required)`` steps of ``stage``: passed in the ledger or in the stage's reviewed records (the
+    steps after the drafting also count once every record of the stage is reviewed); accepted: the other steps whose
+    owner-accepted exception counts (never passed)."""
     specs = found.required.get(stage, [])
     reviewed = bool(items) and all(item.state == "reviewed" for item in items)
-    done = sum(s.id in found.passed or s.id in signed_steps or (reviewed and s.after_drafting) for s in specs)
-    return done, len(specs)
+    passed = {s.id for s in specs if s.id in found.passed or s.id in signed_steps or (reviewed and s.after_drafting)}
+    accepted = [s.id for s in specs if s.id not in passed and s.id in excepted]
+    return len(passed), accepted, len(specs)
 
 
-def _stage_state(items: list[StageRecordItem], done: int, total: int, backend: Backend) -> StageStateName:
+def _stage_state(items: list[StageRecordItem], done: int, accepted: int, total: int,
+                 backend: Backend) -> StageStateName:
     states = {item.state for item in items}
-    complete = done == total
+    complete = done + accepted == total
     if states == {"reviewed"} and complete:
-        return "signed"
+        return "signed_with_exceptions" if accepted else "signed"
     if backend == "sim" and complete:
         return "rehearsed"
     if "missing" not in states:
         return "review"
     return "in_progress" if states - {"missing"} or done else "open"
+
+
+DONE_STATES: frozenset[StageStateName] = frozenset({"signed", "signed_with_exceptions", "rehearsed"})
+"""The stage states ``status`` counts as done (it moves on to the next stage)."""
+
+
+def _exception_text(accepted: AcceptedException) -> str:
+    return (f"{accepted.step} accepted by {accepted.accepted_by} on {accepted.accepted_on.isoformat()} "
+            f"({accepted.reason.strip()})")
 
 
 def _status(service: B1500Service, bundle: Any) -> BringupStatus:
@@ -315,6 +332,7 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
     notes: list[str] = list(found.problems)
     reviewed = _reviewed_records(bundle, notes)
     drafts = _draft_records(bundle, notes)
+    exceptions = accepted_exceptions(Path(bundle.paths.repo_root), found.steps, found.entries.values(), notes)
     signed_steps: dict[str, set[str]] = {}
     for (stage, _recipe), (_path, record) in reviewed.items():
         signed_steps.setdefault(stage, set()).update(s.step for s in record.steps if s.verdict == "pass")
@@ -327,25 +345,38 @@ def _status(service: B1500Service, bundle: Any) -> BringupStatus:
             stages.append(StageProgress(stage=stage, title=STAGES[stage][1], state="no_stage_file"))
             continue
         items = []
-        needed = needed_record_keys(front, found.steps.stages.get(stage, []), found.ran)
+        specs = found.steps.stages.get(stage, [])
+        needed = needed_record_keys(front, specs, found.ran, exceptions)
         skipped = [key for key in front.record_keys() if key is not None and key not in needed]
-        if skipped:
-            notes.append(f"{stage}: no record needed for {', '.join(skipped)} (optional in every step of the stage, "
+        without = needed_record_keys(front, specs, found.ran)
+        optional = [key for key in skipped if key not in without]
+        if optional:
+            notes.append(f"{stage}: no record needed for {', '.join(optional)} (optional in every step of the stage, "
                          "no run on this backend)")
+        if len(optional) < len(skipped):
+            notes.append(f"{stage}: no record needed for {', '.join(k for k in skipped if k not in optional)} (only "
+                         "steps the owner accepted as exceptions need it, no run on this backend)")
         for recipe_id in needed:
             key = (stage, recipe_id)
             state: RecordItemState = "reviewed" if key in reviewed else "draft" if key in drafts else "missing"
             items.append(StageRecordItem(recipe_id=recipe_id, state=state,
                                          path=reviewed[key][0] if key in reviewed else drafts.get(key)))
-        done, total = _stage_steps(stage, items, found, signed_steps.get(stage, set()))
+        done, accepted, total = _stage_steps(stage, items, found, signed_steps.get(stage, set()), exceptions)
         stages.append(StageProgress(stage=stage, title=front.title, file=bundle.paths.display(path),
-                                    state=_stage_state(items, done, total, backend), records=items, steps_done=done,
-                                    steps_total=total))
-    current = next((s for s in stages if s.state not in ("signed", "rehearsed")), None)
+                                    state=_stage_state(items, done, len(accepted), total, backend), records=items,
+                                    steps_done=done, steps_total=total, exceptions=accepted))
+    named = [_exception_text(exceptions[step]) for stage in stages for step in stage.exceptions]
+    if named:
+        notes.append(f"owner-accepted exceptions (never passed; their stage counts as done, never plain signed): "
+                     f"{'; '.join(named)}")
+    current = next((s for s in stages if s.state not in DONE_STATES), None)
     flag = "SIMULATED " if backend == "sim" else ""
     if current is None:
-        final = "rehearsed (a rehearsal signs nothing)" if any(s.state == "rehearsed" for s in stages) else "signed"
+        final = "rehearsed (a rehearsal signs nothing)" if any(s.state == "rehearsed" for s in stages) else \
+            "signed or signed with exceptions" if named else "signed"
         message, steps = f"{flag}every bring-up stage is {final}", ["L10: hand the reviewed records over"]
+        if named:
+            message += f"; owner-accepted exceptions: {', '.join(s for stage in stages for s in stage.exceptions)}"
     elif current.state == "no_stage_file":
         message = f"{flag}next stage {current.stage} ({current.title}) has no stage file: not ready"
         steps = [(f"stop here: the stage file of {current.stage} is missing or unreadable (it is committed with "

@@ -103,7 +103,8 @@ def test_wgfmu_system_recipe_runs_confirmed_on_backend_visa(case: dict[str, Any]
     names = [name for name, _ in lock_state]
     assert names.count(call) == 1 and names.index("WGFMU_initialize") < names.index(call)
     assert manifest["kind_result"] == {"operation": case["recipe_id"].split(".")[1], "result": 0,
-                                       "failed_units": "", "via": "WGFMU instrument library"}
+                                       "failed_units": "", "via": "WGFMU instrument library",
+                                       "detail": "PASS"}  # the fake library's detail string (W-7)
     sent = without_switch_traffic(bus.instrument.command_log)
     assert "CN" not in sent and "*TST?" not in sent and "*CAL?" not in sent
     assert manifest["cleanup"]["positive_control"] is None

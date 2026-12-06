@@ -67,7 +67,7 @@ one turn, name the adoption you run on the human's review word and stop (skill p
    switches` (the `*LRN? 0` answer and its form; capture stores it): `--observe lrn0_form=<the line>`.
 3. Always a second probe after step 2's `bringup done`: plain `uv run b1500 doctor --probe` (its own probe file),
    read the same way: no error-queue entry, no timeout, stray CR or blank in its raw answers (`terminations`). A
-   FAIL line in either probe: stop (section 5), except `inventory` before the human adopted the station (physical
+   FAIL line in either probe: stop (section 5), except `inventory` before the station is adopted (physical
    step 2): the station file is still the copied example, so that FAIL is expected and `bringup done` accepts it;
    step 5 checks the adopted one. A `busy` bus: a program on this PC holds the instrument, a `b1500` run or call
    (`uv run b1500 lock status` names it) or another VISA program (the human closes it). EasyEXPERT on the B1500A

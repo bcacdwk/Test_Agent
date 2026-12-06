@@ -54,7 +54,7 @@ D1-D12, `docs/deployment-windows.md`) comes first; every later session starts wi
 | Stage | Goal | Stage file |
 |---|---|---|
 | S0 | prerequisites: EasyEXPERT exited, its start button left shown; GPIB 17, System Controller No; shield box; DUT set at hand | `stages/s0-physical.md` |
-| L0 | bus, identity, inventory, errors, WGFMU library; configuration adopted by the human | `stages/l0-probe-config.md` |
+| L0 | bus, identity, inventory, errors, WGFMU library; configuration adopted after the human's review | `stages/l0-probe-config.md` |
 | L1 | outputs safe at 0 V, cleanup verified, one mid-run `safe_shutdown`, CLI and MCP coexist | `stages/l1-smu-zero.md` |
 | L2 | DC accuracy on known resistors (100 kOhm, 1 MOhm; 1 Ohm Kelvin) | `stages/l2-resistors.md` |
 | L3 | diode: voltage and current forcing, compliance flags | `stages/l3-diode.md` |

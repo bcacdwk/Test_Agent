@@ -78,8 +78,8 @@ RULES: dict[str, str] = {
     "probe": "a probe record (`uv run b1500 doctor --probe`) taken for this step: this backend and session, the "
              "station file and VISA resource configured now, no other probe step's evidence; no FAIL line (an "
              "`inventory` FAIL alone passes before the station is adopted)",
-    "config": "the human adopted {config}: `uv run b1500 config check` valid, the files in config/local equal to the "
-              "file adopted",
+    "config": "{config} adopted after the human's review: `uv run b1500 config check` valid, the files in config/local "
+              "equal to the file adopted",
     "proposal": "schema-valid {config} proposal file(s) under work/bringup/",
     "record": "draft records of this stage in work/bringup/records/ (`uv run b1500 bringup record`), result not fail",
     "capture": "fixture folders written by `uv run b1500 bringup capture` (work/bringup/fixtures/<run id or probe>), "

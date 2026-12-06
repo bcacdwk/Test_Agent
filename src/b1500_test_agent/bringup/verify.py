@@ -416,8 +416,8 @@ def verify_config(ctx: Ctx) -> Verdict:
     named = {kind for _path, kind, _key in adopted}
     missing = [k for k in ctx.spec.config if k in CONFIG_KEYS and k not in named]
     if missing and not problems:
-        raise Refused(f"name the adopted {' and '.join(missing)} file(s): --draft FILE (the proposal or example the "
-                      "human adopted)")
+        raise Refused(f"name the adopted {' and '.join(missing)} file(s): --draft FILE (the proposal or example "
+                      "adopted after the human's review)")
     report = ctx.service.config.check()
     if not report.ok:
         problems.append("config check: " + "; ".join(p.message for p in report.problems[:3]))
@@ -438,8 +438,8 @@ def _adopted_problems(ctx: Ctx, key: str, used: Any, source: Path | None) -> lis
         return [f"{key} is not in the configuration (not adopted)"]
     ctx.add("config", EvidenceItem(ref=key, sha256=used.sha256))
     if ctx.backend == "visa" and used.source not in ("local", "override"):
-        return [(f"{key} comes from {used.source} ({used.path}), not config/local: the human adopts it "
-                "(`uv run b1500 config adopt FILE --as KIND`)")]
+        return [(f"{key} comes from {used.source} ({used.path}), not config/local: adopt it after the human's "
+                "review (`uv run b1500 config adopt FILE --as KIND`; an agent adds --by NAME)")]
     if source is None:
         return []
     local = Path(used.path) if Path(used.path).is_absolute() else ctx.repo / used.path

@@ -71,7 +71,7 @@ def proposal_lines(result: StationProposal) -> list[str]:
 @bringup_app.command("propose-station")
 def propose_station_command(as_json: JsonOption = False) -> None:
     """Read *IDN? and UNT? (queries only) and write work/bringup/station.proposed.yaml plus the diff against
-    config/local/station.yaml. The human reviews and adopts it."""
+    config/local/station.yaml. It is adopted only after the human's review."""
     result = bringup_station.propose_station(core.make_service())
     emit(result, as_json, proposal_lines(result))
 

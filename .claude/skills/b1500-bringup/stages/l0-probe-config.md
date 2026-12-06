@@ -36,8 +36,8 @@ propose; the human reviews the configuration and gives its facts (`config/local/
 - S0's steps passed (S0 is never deferred); `uv run b1500 bringup status` names L0.
 - DUT disconnected; EasyEXPERT exited, Start EasyEXPERT button shown or minimized; `config/local/` from deployment
   step D7 (backend visa, no instrument contact yet).
-- `config init --visa` and `config adopt` run only after the human reviewed the proposal and its diff, by them or
-  by you with `--by NAME`; station facts come only from the human; you never write `config/local/**` yourself.
+- `config init --visa` and `config adopt` run only after the human reviewed the proposal and its diff, by you with
+  `--by NAME` on their word (or by them); station facts come only from the human; never write `config/local/**`.
 
 ## 2. Physical steps (human)
 
@@ -48,9 +48,9 @@ propose; the human reviews the configuration and gives its facts (`config/local/
    records from S0, `present: true` or `false` of ASU3 and ASU4 (an ASU box on the SMU cable) and of SCUU1 (on the
    MFCMU front) as you see them, never `null`; SEL1 and SEL2 `present: false` unless you saw that selector powered
    through the 16445A (S0 `selector_io`); where known, the selector and RSU inputs (unknown wiring stays `null`
-   until L7/L8). Then adopt it: `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station`, you or
-   the agent on your word with `--by NAME` (it validates, shows the diff, keeps the old file as `.bak`). The step
-   stays yours. Pin maps and DUT profiles come at L1.
+   until L7/L8). Then give the agent your word to adopt it: it runs `uv run b1500 config adopt
+   work/bringup/station.proposed.yaml --as station` with `--by NAME` (validates, shows the diff, keeps the old file
+   as `.bak`; you may run it yourself). The step stays yours. Pin maps and DUT profiles come at L1.
 4. One-process check: with the coding agent open and idle, run `uv run b1500 status` in a second
    window ten times; it must answer each time (no session is held between calls). Say whether the FlexGUI window on
    the B1500A shows `RMT`.
@@ -59,7 +59,7 @@ propose; the human reviews the configuration and gives its facts (`config/local/
 ## 3. Agent steps
 
 Simulator rehearsal: the configuration already selects the simulator, so there is no init; do steps 2 to 4 in
-one turn, give the human the adoption command in chat and stop (skill part 4).
+one turn, name the adoption you run on the human's review word and stop (skill part 4).
 
 1. `uv run b1500 doctor` (installation; no FAIL), then `uv run b1500 config check` (the D7 configuration).
 2. `uv run b1500 doctor --probe --wgfmu-session` (read-only; the only probe with the WGFMU session). Read every line
@@ -75,9 +75,9 @@ one turn, give the human the adoption command in chat and stop (skill part 4).
    takes neither lock (PG p23 (1-3)); what a FLEX client sees while it runs is what step 8 records.
 4. `uv run b1500 bringup propose-station` writes `work/bringup/station.proposed.yaml` from `*IDN?` and `UNT?`
    and prints the diff against the active station file. Show the human the path and that diff (quote the command's
-   output; never run your own `diff` or redirect output next to a configuration file), hand step 2 of section 2 to
-   them and stop the turn.
-5. After the human's "adopted": `uv run b1500 config check` (valid, backend visa), then
+   output; never run your own `diff` or redirect output next to a configuration file), ask for their review, then
+   stop the turn; on their review word adopt it (section 2, step 2, `--by NAME`) and record that step in their words.
+5. After the adoption: `uv run b1500 config check` (valid, backend visa), then
    `uv run b1500 doctor --probe` again: `inventory` must now PASS against the adopted station.
 6. `station_status`: backend visa, the same identity and modules as the CLI (`server_visa`: the server opens VISA
    inside the harness); ask the human for step 4 of section 2.

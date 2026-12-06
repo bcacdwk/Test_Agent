@@ -92,7 +92,8 @@ The sessions in order (kit; the human's part; the agent's part):
    EasyEXPERT records with self-test and calibration, GPIB address and System Controller No, EasyEXPERT exited; the
    station facts and the review of the station proposal. Agent: the S0 comparison and record; L0's probes
    (`uv run b1500 doctor --probe --wgfmu-session`, then a plain `uv run b1500 doctor --probe`),
-   `uv run b1500 bringup propose-station`, a plain probe on the adopted station, the capture and the L0 record.
+   `uv run b1500 bringup propose-station`, the adoption on the human's word (`--by`), a plain probe on the adopted
+   station, the capture and the L0 record.
 2. **L1, L2, L3: SMU zero, resistors, diode.** Kit: the S0 resistors with fresh DMM readings, the 1 Ohm standard
    with its certificate or a four-wire DMM reading, Kelvin probes for SMU3 and the GNDU, the diode and an EasyEXPERT
    I/V export of it from the same day. Human: open terminals for L1, the review of the `open-smus` pin map and the
@@ -173,13 +174,15 @@ committed, reviewed cases go into the debug skill, and the runs and the audit st
   accepted exception.
 - **The agent** probes read-only (`uv run b1500 doctor --probe`), proposes configuration
   (`uv run b1500 bringup propose-station`, files under `work/bringup/`), runs validated plans after the owner's
-  consent in chat, records the steps, captures fixtures and drafts records. It never edits `config/local/` (only
-  `config adopt` writes there) and never writes `validation/hw/`.
+  consent in chat, records the steps, captures fixtures and drafts records. It runs its own `b1500` commands itself
+  (the project's permission rules allow them, [deployment-windows.md](deployment-windows.md) §"Harness permissions";
+  `config adopt` and `fault clear` ask once at the harness prompt) instead of handing them to the owner. It never
+  edits `config/local/` (only `config adopt` writes there) and never writes `validation/hw/`.
   Start it with: "Use skill b1500-bringup and continue the hardware bring-up from the current stage."
 - **Either of them** runs the admin commands, each under its guard ([safety-model.md](safety-model.md) §"Admin
   commands"; the agent reports each in chat): `uv run b1500 config init --visa` (D7, the owner's in session 0),
-  `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station` (and `--as pinmap|dut`; after the
-  owner's review, the agent with `--by NAME`), `uv run b1500 run --confirm PLAN_ID` (the agent only with the exact
+  `uv run b1500 config adopt work/bringup/station.proposed.yaml --as station` (and `--as pinmap|dut`; the agent
+  with `--by NAME` on the owner's word after their review), `uv run b1500 run --confirm PLAN_ID` (the agent only with the exact
   summary after the owner's consent; the L1 stop drill is the owner's, in their own window),
   `uv run b1500 fault clear` (the agent with `--by NAME --reason TEXT`) and `uv run b1500 update` (`--with-fault`
   only to pull a fix while latched).
@@ -201,7 +204,8 @@ hand (S0, R3; L0.A8 records what a probe sees while it runs).
    installs the validated harness version in their own terminal (`uv run b1500 update` names the installer), or the
    maintainer qualifies the installed one with `uv run b1500 dev harness qualify`; an agent session never installs a
    harness. Any other line: the agent runs `uv run b1500 update` (`--with-fault` only to pull a fix while latched)
-   and reports it in chat, or the human runs it; then the step is recorded again with `uv run b1500 bringup done ID`.
+   and reports it in chat (when its sync asks to close every harness window, the human runs it in their terminal);
+   then the step is recorded again with `uv run b1500 bringup done ID`.
    The agent annotates the run and drafts a case in `work\cases\`. A measured step runs again with a new plan and a
    new consent; the latest entry of a step counts. No criterion, tolerance or limit is relaxed to pass; a step that
    cannot pass now is deferred only as §"Steps and ledger" says.

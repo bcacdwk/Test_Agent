@@ -42,7 +42,7 @@ Vf at 1 mA. Every hardware plan needs consent (`first_hw_run`).
 ## 3. Agent steps
 
 1. `uv run b1500 bringup status`; `station_status` clean; propose the pin map and DUT profile of physical step 2
-   under `work/bringup/` and hand the adoption over.
+   under `work/bringup/` and ask for the review (on their word you adopt them, `--by NAME`).
 2. `validate_plan` of `basic.diode_iv` with pin map `diode-l3`, DUT profile `diode-l3` and the defaults (adapt
    `v_rev`/`v_fwd` to the data sheet with `params`, inside the recipe ranges, and keep the EasyEXPERT sweep
    identical); tier `needs_confirmation` (`first_hw_run`); summary, stop, consent, `run_confirmed_plan`.

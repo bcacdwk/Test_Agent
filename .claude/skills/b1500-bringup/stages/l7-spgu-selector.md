@@ -75,7 +75,7 @@ SPGU has no compliance: every pulse plan is bounded and checked (R-SPGU-01, R-PU
 2. `system.selector_check` (`fefet-sel`, `params {dwell_s: 1.0}`): validate (`unverified_topology`, `first_hw_run`),
    summary, stop, consent, run; `kind_result`, audit `routes`, per output the human's observation; a mismatch: abort.
 3. Wiring: `uv run b1500 bringup propose-station`; write the human's inputs into `work/bringup/station.proposed.yaml`
-   (`switches[].ports.OUTn.inputs`), show the diff, hand over the adoption, stop. Propose `sel1-load`, `r1m-pulse` (gate
+   (`switches[].ports.OUTn.inputs`), show the diff, ask for the review, stop. Propose `sel1-load`, `r1m-pulse` (gate
    `impedance: resistive`, `min_series_ohm: 1.0e+6`, pulse envelope 5 V), `fefet-direct` (gate 3, drain 4, source GNDU).
 4. `spgu.pulse_train` on `sel1-load`, one consent per run, the human at the scope (physical step 3): the default train
    (4 V, 1 us, 1000 pulses, 1 MOhm), `{v_peak: 2.0, load_ohm: 50}`, the fast trains `{width: 1.0e-8, t_edge: 8.0e-9}`

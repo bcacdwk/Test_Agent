@@ -71,7 +71,7 @@ fast program/read. No compliance: the guard checks every vector (R-WG-02). Endur
 1. `uv run b1500 bringup status`; `station_status`; `uv run b1500 doctor --probe --wgfmu-session` (`session_probe`).
    Wiring of step 1: `uv run b1500 bringup propose-station`; in `work/bringup/station.proposed.yaml` give each RSU its
    `smu` input and `rest: smu` (WG p19 (1-7)), or delete the `smu` side of one with no SMU (a `null` makes R-RSU-01
-   block SMU plans above +-25 V); show the diff, hand the adoption over, stop.
+   block SMU plans above +-25 V); show the diff, ask for the review, stop.
 2. Open terminals (`open-smus`): validate `system.wgfmu_self_test`, then `system.wgfmu_self_cal` (`system_self_test`,
    `system_self_cal`, `first_hw_run`), summary and the open-terminal question, stop; run after consent: failed units.
 3. `wgfmu.dc_spot` on `resistor-wgfmu`, DUT `resistor-generic`, card params, `samples: 10`: `resistance` vs the DMM.

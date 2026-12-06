@@ -56,8 +56,8 @@ approval prompt.
 
 ## 3. Agent steps
 
-1. `uv run b1500 bringup status`; propose the pin map and DUT profile under `work/bringup/`; hand the adoption
-   over and stop.
+1. `uv run b1500 bringup status`; propose the pin map and DUT profile under `work/bringup/`; ask for the
+   review and stop (on their word you adopt them, `--by NAME`).
 2. `mosfet.idvg` with pin map `mosfet-l4`, DUT profile `nmos-l4` and the export's sweep
    (`params {vg_start: -1, vg_stop: 3, vg_points: 101, vd: 0.05}`): `validate_plan`, summary, stop, consent,
    `run_confirmed_plan`; `analyze_run` with `vth_linear_extrapolation` (max-gm window, Vd/2 subtracted) and

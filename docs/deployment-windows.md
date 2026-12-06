@@ -58,7 +58,7 @@ agent records it from your words in chat later.
     the step, `uv run b1500 bringup done`: S0 (B1500A: File > Exit EasyEXPERT and leave the "Start EasyEXPERT"
     button on screen; in its Connection Expert GPIB address 17 and System Controller "No"; step 4), L0
     (`uv run b1500 doctor --probe --wgfmu-session`, `uv run b1500 bringup propose-station`; *human:* review the
-    proposal and its diff, then you or the agent (with `--by`)
+    proposal and its diff, then on your word the agent (with `--by`, or you)
     `uv run b1500 config adopt work\bringup\station.proposed.yaml --as station`; pin maps and DUT profiles adopted
     the same way; `uv run b1500 config check`; step 6), then L1-L10. Do the physical steps; consent in chat in your
     own words; approve the harness prompt after comparing its summary.
@@ -226,7 +226,7 @@ landing. It is the checklist of the configuration work of the bring-up; at the e
 
 ### Step 6 — Probe the instrument and adopt the station
 
-Bring-up stage L0 (session 1: the agent probes and proposes, you review, you or the agent adopts); prerequisite:
+Bring-up stage L0 (session 1: the agent probes and proposes, you review, the agent adopts on your word); prerequisite:
 step 4 done (EasyEXPERT ended).
 
 ```powershell
@@ -257,7 +257,7 @@ uv run b1500 doctor --probe
   live module list with the example's aliases and its switch wiring left `null`/`certainty: unverified`. It prints
   the diff against `config\local\station.yaml`. Fill in the selector and RSU inputs only once you know the cabling
   (bring-up L7), then adopt the file with `config adopt … --as station` (validates, shows the diff, keeps the old
-  file as `station.yaml.bak`): you, or the agent with `--by YOUR_NAME` after your review.
+  file as `station.yaml.bak`): the agent with `--by YOUR_NAME` on your word after your review, or you.
 - The plain second `doctor --probe` must show an empty error queue, the one after the adoption no FAIL.
   [hardware-bringup.md](hardware-bringup.md) and the stage file L0 are the full version of this step.
 
@@ -451,14 +451,14 @@ uv run b1500 manual status
 
 ## Harness permissions
 
-Owner decision OD-5 (decided 2026-11-18): read-only manual and bring-up commands need no approval. Owner decision
-OD21-6 (decided 2026-11-26): the three step-ledger commands `bringup next|done|check` need no approval either. Owner
-decision of 2026-11-27: the read-only `doctor` checks need no approval in Claude Code. Owner decision OD30-7 (decided
-2026-12-02): the guard hook runs isolated, the hook's folder and the hardware evidence are edit-denied, the manual
-allow line is narrowed to the read-only queries, and Codex names the other launcher spellings. Owner decision of
-2026-12-05: the admin commands (`fault clear`, `config init|adopt`, `update`) run under the CLI's own guards and no
-rule or hook names them; only `run --confirm`, `run_confirmed_plan` from the CLI, is asked for
-([safety-model.md](safety-model.md) §"Admin commands").
+Owner decision of 2026-12-06: the agent holds every permission whose skipped human step cannot do serious harm, and
+the human approves only where it can; the allow lists of owner decisions OD-5 (2026-11-18), OD21-6 (2026-11-26) and
+2026-11-27 (read-only manual, bring-up and `doctor` commands) grew into the list below. Owner decision OD30-7
+(decided 2026-12-02): the guard hook runs isolated, the hook's folder and the hardware evidence are edit-denied, the
+manual allow line is narrowed to the read-only queries, and Codex names the other launcher spellings. Owner decision
+of 2026-12-05: the admin commands (`fault clear`, `config init|adopt`, `update`) run under the CLI's own guards,
+whoever runs them, and no ask or deny rule names them; only `run --confirm`, `run_confirmed_plan` from the CLI, is
+asked for ([safety-model.md](safety-model.md) §"Admin commands").
 Coding agents may never edit `.claude/settings*.json` or `.codex/**` (both are edit-denied), so each change set was
 applied once by the maintainer, exactly as written here (the applied diffs are in the work-package logs that
 [design/](design/README.md) points to). `b1500 harness init --codex --claude --check`, `b1500 doctor` and `b1500 update` check
@@ -470,6 +470,17 @@ shell allows. A spelling they miss still meets the CLI: outside the human's own 
 the environment or no interactive terminal) `b1500 run --confirm` runs only with `--summary`, the exact summary of a
 fresh validation, and every admin command keeps its guard.
 
+**What stays with the human, and why.** Three things could do serious harm if the agent skipped the human, so they
+keep a human step: a plan that needs confirmation (`run_confirmed_plan`, `run --confirm`: asked for, and the consent
+is the human's own chat message, `AGENTS.md` rule 3); the configuration's facts and the fault latch (`config adopt`
+and `fault clear` are on no list, so the default mode asks once, where the human is present anyway for the review or
+the physical checks; `config adopt --as policy` is refused to an agent in code); and the evidence and the rules
+themselves (the edit denies and the guard hook below). Installing a harness version stays the human's too: `update`
+installs only in the human's own terminal, and the installers are on no list. So do the bring-up's human steps (the
+stage files): the physical steps, a waiver or deferral only in the human's own words, the coexistence checks and the
+L1 and L9 drills in the human's own window. Everything else the agent runs without a prompt, each command still under
+its own guard in the CLI.
+
 **Claude Code, `.claude/settings.json`.** `permissions.ask` holds `mcp__b1500__run_confirmed_plan` and its CLI form
 (with and without `uv run`):
 
@@ -478,50 +489,61 @@ fresh validation, and every admin command keeps its guard.
 "Bash(uv run b1500 run --confirm *)"
 ```
 
-`permissions.deny` names no `b1500` command. The other admin commands are on no list, so in its default mode Claude
-Code asks before them as before any command it does not allow.
-
-`permissions.allow` gains (read-only commands of the manual corpus and the bring-up helpers; nothing else is
-allowed without asking; the four manual lines are OD-5's `"Bash(uv run b1500 manual *)"` as OD30-7 narrowed it,
-because that line also allowed `manual build`, which rewrites the committed corpus the agent cites):
+`permissions.allow` holds the nine other MCP tools and these commands (a `*` stands for any text, the words before it
+are matched as written, and a compound command runs unasked only when each part is allowed; each prefix names one
+command path, and no other `b1500` command starts with it):
 
 ```json
 "Bash(uv run b1500 manual search *)",
 "Bash(uv run b1500 manual page *)",
 "Bash(uv run b1500 manual toc*)",
 "Bash(uv run b1500 manual status*)",
-"Bash(uv run b1500 bringup status*)",
-"Bash(uv run b1500 bringup propose-station*)",
-"Bash(uv run b1500 bringup capture*)",
-"Bash(uv run b1500 bringup record*)"
+"Bash(uv run b1500 bringup *)",
+"Bash(uv run b1500 doctor*)",
+"Bash(uv run b1500 status*)",
+"Bash(uv run b1500 recipes*)",
+"Bash(uv run b1500 plan *)",
+"Bash(uv run b1500 runs*)",
+"Bash(uv run b1500 show *)",
+"Bash(uv run b1500 analyze *)",
+"Bash(uv run b1500 note *)",
+"Bash(uv run b1500 shutdown*)",
+"Bash(uv run b1500 lock status*)",
+"Bash(uv run b1500 config check*)",
+"Bash(uv run b1500 config init*)",
+"Bash(uv run b1500 update*)",
+"Bash(uv run b1500 harness init*)"
 ```
 
-and, by OD21-6, the step-ledger commands (`next` reads, `done` verifies the evidence and appends to the CLI-written
-ledger under `data/state/bringup/`, `check` lists its gaps; none of them sends anything to the instrument):
+- The four manual lines are the read-only queries (`manual *` would also allow `manual build`, which rewrites the
+  committed corpus the agent cites; OD30-7).
+- `bringup *`: every bring-up command is read-only on the instrument and writes only under `work/bringup/` and the
+  CLI-written step ledger (`data/state/bringup/`, which agents can never edit); the ledger records the actor, and a
+  waiver or a deferral needs the human's own words, quoted with `--human`.
+- `doctor*`: `doctor` reads the installation and the configuration; `--probe` sends queries only and writes the raw
+  answers under `work/bringup/`; `--wgfmu-session` opens the WGFMU library's own communication session
+  (WG p122 (4-52)) only to list the channels and the status, initializes no channel and closes it again.
+- `status`, `recipes`, `plan`, `runs`, `show`, `analyze`, `note`, `shutdown`: the CLI forms of MCP tools that are
+  allowed already (`shutdown` is never gated, like `safe_shutdown`); `lock status` reads the lock.
+- `config check` reads; `config init` copies only missing example files, never over an existing one, and an agent
+  must give `--by` (the audit names it).
+- `update` never installs a harness version for an agent; `harness init` renders the per-machine MCP configurations
+  (`--check` changes nothing).
+
+On no list, so Claude Code asks before them in its default mode as before any command it does not allow: CLI `run`
+(the MCP tool `run_plan` covers it, and a `run *` line would also pass a `run PLAN --confirm` that the ask rules do
+not name), `config adopt`, `fault clear`, `manual build`, `mcp` and `dev`. No rule asks for or denies a `b1500`
+command besides `run --confirm`.
+
+`permissions.deny` keeps the live configuration, the run archive and state (a loosened limit, a deleted fault
+latch), the harness rules, the guard hook's folder (OD30-7) and the human's hardware evidence (OD30-7: an agent drafts
+records in `work/bringup/records/`, the human reviews and moves them) out of the agent's file edits:
 
 ```json
-"Bash(uv run b1500 bringup next*)",
-"Bash(uv run b1500 bringup done*)",
-"Bash(uv run b1500 bringup check*)"
-```
-
-and, by the owner decision of 2026-11-27, four exact lines without a wildcard for the read-only checks (`doctor`
-reads the installation and the configuration; `doctor --probe` sends queries only and writes the raw answers under
-`work/bringup/`). `--wgfmu-session` still asks, because it opens the WGFMU library's session, and so does any other
-option or argument:
-
-```json
-"Bash(uv run b1500 doctor)",
-"Bash(uv run b1500 doctor --json)",
-"Bash(uv run b1500 doctor --probe)",
-"Bash(uv run b1500 doctor --probe --json)"
-```
-
-and, by OD30-7, `permissions.deny` gains the guard hook's folder, the reviewed hardware records and the hardware
-fixtures (the human's evidence: an agent drafts records in `work/bringup/records/`, the human reviews and moves
-them):
-
-```json
+"Edit(config/local/**)",
+"Edit(data/**)",
+"Edit(.claude/settings*.json)",
+"Edit(.codex/**)",
 "Edit(scripts/hooks/**)",
 "Edit(validation/hw/**)",
 "Edit(tests/fixtures/hw/**)"
@@ -552,11 +574,14 @@ Justification: confirming a plan needs the human's own consent in chat (`AGENTS.
 `run_confirmed_plan`, and its prompt is not the consent. Spellings with a variable word in between
 (`uv run --project DIR …`, `env VAR=x …`) cannot be written as a prefix and are not asked for; the CLI's summary
 check holds for them.
-Codex runs `uv run b1500 manual …` and `uv run b1500 bringup …` in its default `workspace-write` sandbox without a
-rule (ATV-25).
+Codex runs the agent's other commands (`uv run b1500 manual …`, `bringup …`, `doctor …`, …) in its default
+`workspace-write` sandbox without a rule (ATV-25 for `manual` and `bringup`; whether that sandbox lets a probe reach
+VISA is a lab check at L0, the probe's fallback is the human's terminal).
 
-**Templates.** `config/harness/` holds only the MCP server launch templates (`codex.config.toml`, `mcp.json`); they
-carry no permission rules, so nothing changes there. **Guard hook.** `scripts/hooks/b1500_guard.py` blocks shell
+**Templates.** `config/harness/` holds the MCP server launch templates (`codex.config.toml`, `mcp.json`). The Codex
+template names every tool's approval mode: `prompt` for `run_confirmed_plan` (Codex asks, the plan summary as the
+argument), `approve` for the nine others (the server gates them itself: `run_plan` runs plans of tier `ok` only,
+`safe_shutdown` is never gated); `mcp.json` carries no permission rules. **Guard hook.** `scripts/hooks/b1500_guard.py` blocks shell
 commands that contain `import pyvisa`, `from pyvisa` or `ResourceManager(` (raw instrument code; the admin commands pass
 it), for Claude Code in every permission mode the hook runs in, and a file edit of `scripts/hooks/`, of `tests/fixtures/hw/` and of a record
 in `validation/hw/` that has or would get a reviewer. Its integrity is checked, not assumed: `harness init --check`, `doctor` and `update` compare the hook with
@@ -590,7 +615,8 @@ Every run records what was approved and the fingerprints (sha256) of the configu
   every software limit; then only the open interlock (±42 V in hardware) still holds. The project rules, Claude
   Code's deny rules and its hook make this unlikely, not impossible.
 - **Admin commands run by the agent.** The agent may clear a fault, adopt a configuration file or update the clone
-  (owner decision of 2026-12-05). Each runs under its guard (a verified shutdown; validation, the diff and a `.bak`;
+  (owner decision of 2026-12-05; in Claude Code `config init` and `update` run without a prompt, `config adopt` and
+  `fault clear` ask once, owner decision of 2026-12-06). Each runs under its guard (a verified shutdown; validation, the diff and a `.bak`;
   an idle instrument) and the audit names the agent as actor with `--by`; the agent reports each in chat. Read those
   reports and the day's audit; the station facts and the review stay yours ([safety-model.md](safety-model.md)
   §"Admin commands").

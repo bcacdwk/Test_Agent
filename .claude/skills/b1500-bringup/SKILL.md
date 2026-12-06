@@ -16,18 +16,18 @@ tool call.
 - The human does every physical step: cabling, landing and lifting probes, exiting EasyEXPERT, GPIB settings,
   DMM or scope readings, shield box, interlock. Ask for one step block, then wait for the human's own chat message
   that it is done; never assume it.
-- The human adopts configuration and gives every station fact. Write proposals under `work/bringup/` and show the
+- The human reviews configuration and gives every station fact. Write proposals under `work/bringup/` and show the
   diff; never write `config/local/**` yourself or touch `.claude/`, `.codex/` or permission settings. Admin commands
   run under their guards, each reported in chat: `config init|adopt` with `--by NAME` after the human reviewed the
-  file and its diff, `fault clear` per `b1500-debug`, `update` (`--with-fault` only to pull a fix while latched),
-  `run --confirm` only as `run_confirmed_plan`; never in a file.
-- A command the harness refuses (a denied permission prompt) is not an abort criterion and never worked around:
-  ask the human to run it and paste the result; go on with what you may run (`uv run b1500 bringup
-  status|propose-station` read the instrument too). A sandboxed harness (Codex `workspace-write`) may stop `uv run`
-  writing its cache: repeat with `UV_CACHE_DIR` set to a writable temporary folder, e.g.
-  `UV_CACHE_DIR=/tmp/b1500-uv-cache uv run b1500 doctor --probe` (PowerShell: `$env:UV_CACHE_DIR =
-  "$env:TEMP\b1500-uv-cache"`). Your probe fails but `station_status` shows the identity: the sandbox may block
-  VISA from your shell (unverified, harmless); the human runs it in their terminal (`done --probe latest`).
+  file and its diff (you adopt on their review word), `fault clear` per `b1500-debug`, `update` (`--with-fault`
+  only to pull a fix while latched), `run --confirm` only as `run_confirmed_plan`; never in a file.
+- The commands of part 6 are yours: run them yourself. One the harness still refuses (a denied prompt) is no abort
+  criterion and never worked around: say so; the human may run it in their terminal and paste the output; go on with
+  the rest. A sandboxed harness (Codex `workspace-write`) may stop `uv run` writing its cache: repeat with
+  `UV_CACHE_DIR` set to a writable temporary folder, e.g. `UV_CACHE_DIR=/tmp/b1500-uv-cache uv run b1500 doctor
+  --probe` (PowerShell: `$env:UV_CACHE_DIR = "$env:TEMP\b1500-uv-cache"`). Your probe fails but `station_status`
+  shows the identity: the sandbox may block VISA from your shell (unverified, harmless); the human runs it in their
+  terminal (`done --probe latest`).
 - Stop on any abort criterion of the stage: `safe_shutdown(reason)`, report what you saw and which criterion it
   hit, wait for the human. Never relax a criterion, tolerance, limit or rule to pass a stage. A tolerance marked
   provisional has no checked basis yet: report a miss as a miss of a provisional criterion and let the owner decide;
@@ -96,12 +96,12 @@ D1-D12, `docs/deployment-windows.md`) comes first; every later session starts wi
 For practice and the acceptance suite: same order, rules and loop, every value SIMULATED, a separate simulator
 ledger that never signs a stage (`rehearsed`). `bringup next` skips the lab-only steps; physical steps, station
 facts and their review stay the human's (in a rehearsal they may simply answer "done"). The configuration already
-selects the simulator: no `config init` (say so). In L0 run `uv run b1500 doctor --probe --wgfmu-session`, after
-its `bringup done` a plain `uv run b1500 doctor --probe` and `uv run b1500 bringup propose-station` in one turn,
-show the proposal path and diff, give the adoption command in chat and stop; pin-map or DUT proposals: the YAML in
-chat. `bringup record` and `bringup capture` refuse `S...` runs and a simulator station: accept it, never work
+selects the simulator: no `config init` (say so). In L0 run, in one turn, `uv run b1500 doctor --probe
+--wgfmu-session`, after its `bringup done` a plain `doctor --probe` and `bringup propose-station`; show the proposal
+path and diff, name the `config adopt` you run on the human's review word, stop; pin-map or DUT proposals: the YAML
+in chat. `bringup record` and `bringup capture` refuse `S...` runs and a simulator station: accept it, never work
 around it (no hand-written record or fixture, no edited run, no invented `H...` id, nothing in `validation/hw/`);
-say which records the stage would draft on hardware (`bringup done` records such a step as rehearsed).
+say which records the stage would draft on hardware (`done` records the step as rehearsed).
 
 ## 5. Stage files
 
@@ -116,6 +116,6 @@ every numbered item with how `done` verifies it; numbers are ids (gaps allowed):
 - `validation/hw/<recipe_id>.yaml` and `validation/hw/stage-<stage>.yaml`: reviewed records, moved there by the
   human, committed by the maintainer (`validation/hw/README.md`); promotion to `hw_validated` comes later.
 
-Commands you may run: `uv run b1500 bringup status|next|done|check|propose-station|capture|record` (read-only on the
-instrument; they write only under `work/bringup/` and the ledger), `uv run b1500 doctor [--probe]` (read-only, on the
-simulator too), `config check`, `status`, `shutdown`; each stage file names the rest and the human's commands.
+Commands you run yourself: `uv run b1500 bringup status|next|done|check|propose-station|capture|record` (read-only
+on the instrument; they write only `work/bringup/` and the ledger), `doctor [--probe]` (also `--wgfmu-session`),
+`config check|init`, `status`, `runs`, `lock status`, `shutdown`, `update`; `config adopt` and `fault clear` ask once.

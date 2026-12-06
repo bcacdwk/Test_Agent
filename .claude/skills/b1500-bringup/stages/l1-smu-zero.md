@@ -38,10 +38,10 @@ unverified): summary, stop, the human's own consent, one run per consent (skill 
 ## 2. Physical steps (human)
 
 1. DUT disconnected (probes lifted or socket empty) with the production cabling; shield box closed; interlock open.
-2. Adopt the agent's proposals from `work/bringup/` (agent step 2): the pin map `open-smus` (terminal `smuN` = the SMU
+2. Review the agent's proposals in `work/bringup/` (agent step 2): the pin map `open-smus` (terminal `smuN` = the SMU
    in slot N, every SMU of the station, `certainty: unverified`) and the DUT profile `open-circuit` (terminals
-   `smu1`..`smu10` at 0.1 V, 1 mA) after your review: `uv run b1500 config adopt FILE --as pinmap` and `--as dut`
-   (or the agent runs them on your word with `--by NAME`).
+   `smu1`..`smu10` at 0.1 V, 1 mA); on your word the agent adopts them with `--by NAME`: `uv run b1500 config adopt
+   FILE --as pinmap` and `--as dut` (or you run them).
 3. Shutdown drill (agent step 6), in your own PowerShell window: `uv run b1500 run --confirm PLAN_ID` with the
    zero-check plan the agent validated; you press Ctrl+C about 10 s after it starts measuring. Repeat
    once and, instead of Ctrl+C, run `uv run b1500 shutdown --reason "L1 drill"` in a second window.
@@ -53,8 +53,8 @@ unverified): summary, stop, the human's own consent, one run per consent (skill 
 1. `uv run b1500 bringup status`; `station_status`.
 2. Write the proposals of physical step 2 as files under `work/bringup/` (copies of
    `config/pinmaps/open-smus.example.yaml` listing exactly the station's SMU slots, and
-   `config/duts/open-circuit.example.yaml`; YAML only, the adoption command never goes into a file); give the
-   adoption command in chat, hand the adoption to the human and stop. Simulator rehearsal, or a write the harness
+   `config/duts/open-circuit.example.yaml`; YAML only, the adoption command never goes into a file); ask for the
+   human's review and stop; on their word adopt both (`--by NAME`). Simulator rehearsal, or a write the harness
    refuses: show the YAML in chat instead, without a shell workaround. Then stop in a rehearsal too: no L1 plan,
    not even `validate_plan`, before the human reports the L1 physical steps done.
 3. After that report: self-test, then self-calibration, with open terminals: `validate_plan` of `system.self_test`

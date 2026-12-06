@@ -90,8 +90,8 @@ are skipped and said so.
 
 - Harness facts on the lab PC: the server opens VISA from inside the
   harness, the approval prompt appears and shows the summary, the guard hook is listed (Claude Code `/hooks`),
-  `uv run b1500 bringup status` runs without a permission prompt under the project rules. Fallback for the prompt: the
-  human runs the bring-up CLI commands themselves.
+  `uv run b1500 bringup status` runs without a permission prompt under the project rules. Fallback when an allowed
+  command still prompts (another shell tool): the owner approves it at the prompt, or runs it in their terminal.
 - TODO(verify)[L10.A2, L10.P3]: the harness facts above (`hooks_listed`, `cli_no_prompt`), and how each harness ends the
   MCP server when its session closes during an asynchronous run (`session_end_async`; on the simulator, acceptance
   scenario S15: codex-cli `exec` ends it at every turn end, recovered as `aborted`; Claude Code sends SIGTERM on macOS

@@ -37,7 +37,7 @@ def test_rules_hand_physical_steps_and_config_to_the_human() -> None:
     span = doc.section("1. Rules")
     assert span is not None
     rules = " ".join(" ".join(doc.lines[span[0]:span[1] - 1]).split())
-    for needle in ("The human does every physical step", "The human adopts configuration", "`config/local/**`",
+    for needle in ("The human does every physical step", "The human reviews configuration", "`config/local/**`",
                    "Stop on any abort criterion", "`safe_shutdown(reason)`", "Never relax",
                    "Records only from hardware runs", "`S...`", "never become validation records",
                    "Never write `validation/hw/`", "never set `hw_validated`", "`first_hw_run`",

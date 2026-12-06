@@ -59,8 +59,8 @@ Every hardware plan needs the human's consent (`first_hw_run`; generic recipes a
 ## 3. Agent steps
 
 1. `uv run b1500 bringup status`; `station_status` clean.
-2. Propose the pin maps and DUT profiles of physical steps 2, 4 and 6 under `work/bringup/`; hand the adoption
-   over; stop.
+2. Propose the pin maps and DUT profiles of physical steps 2, 4 and 6 under `work/bringup/`; ask for the
+   review; stop (on their word you adopt them, `--by NAME`).
 3. Per SMU, on the 100 kOhm: `validate_plan` of `basic.contact_resistor` with pin map `res-smuN` and DUT profile
    `r100k`, default params; tier `needs_confirmation` (`first_hw_run`, `unverified_pin_map` while unverified);
    summary, stop, consent, `run_confirmed_plan`. `sweep_time_ratio`: the sweep's measured time (from `XE` to its

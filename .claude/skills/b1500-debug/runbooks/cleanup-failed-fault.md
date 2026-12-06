@@ -53,8 +53,8 @@ setting, so an asynchronous run's `CM 0` can stay, also after the clear.
   before anything else.
 - Cables, GPIB link and instrument power, if the link dropped.
 
-After these checks, and only once the human answered the physical ones, you may clear the latch yourself or hand
-the command to the human (in their own terminal `--by` defaults to their login name and `--reason` is optional):
+After these checks, and only once the human answered the physical ones, clear the latch yourself (the harness may
+ask once; or the human runs it in their own terminal, where `--by` defaults to their login name, `--reason` optional):
 
 ```text
 uv run b1500 fault clear --by NAME --reason TEXT

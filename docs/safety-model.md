@@ -670,8 +670,11 @@ both run them; each is guarded in code, whoever runs it (`AGENTS.md` rule 4: the
 
 **The harness rules.** Only `run --confirm` is asked for: Codex answers it with `prompt` after each of the twelve
 launcher spellings (`harness.PROMPT_PREFIXES`), Claude Code with `ask` for `b1500 run --confirm *` and
-`uv run b1500 run --confirm *`, beside the `ask` on `run_confirmed_plan`. Neither prompt is the consent. No rule
-names the other admin commands. What stays: the Claude Code denies of edits of `config/local/**`, `data/**`, the
+`uv run b1500 run --confirm *`, beside the `ask` on `run_confirmed_plan`. Neither prompt is the consent. No ask or
+deny rule names the other admin commands: since the owner's decision of 2026-12-06 Claude Code's allow list lets the
+agent run `config init` and `update` without a prompt (their guards hold either way), while `config adopt` and
+`fault clear` stay on no list, so its default mode asks once before them, where the human is present anyway for the
+review or the physical checks. What stays: the Claude Code denies of edits of `config/local/**`, `data/**`, the
 harness settings, `scripts/hooks/**`, `validation/hw/**` and `tests/fixtures/hw/**`, and the guard hook's block of
 raw `pyvisa` code (section "What is protected and what is not").
 
@@ -889,15 +892,21 @@ harnesses.
 
 **Harness files** (`b1500 harness init --codex --claude --check` verifies them; `doctor` and `update` reuse it).
 Codex: `.codex/rules/b1500.rules` answers `run --confirm` with `prompt` after `b1500`, `uv run b1500` and the `.exe`,
-`uv run --frozen` and `env` spellings (argv-prefix match, `harness.PROMPT_PREFIXES`) and names no other command. Claude Code: `.claude/settings.json` allows the nine other tools, the read-only
+`uv run --frozen` and `env` spellings (argv-prefix match, `harness.PROMPT_PREFIXES`) and names no other command; its
+MCP template approves the nine other tools explicitly and sets `prompt` for `run_confirmed_plan`. Claude Code (owner
+decision of 2026-12-06: the agent holds every permission whose skipped human step cannot do serious harm):
+`.claude/settings.json` allows the nine other tools and the agent's commands: the read-only
 `uv run b1500 manual search|page|toc|status` queries (OD-5's `manual *`, narrowed by OD30-7: `manual build`
-rewrites the committed corpus and asks) and the read-only `bringup` helpers (status, propose-station, capture,
-record; OD-5), the step-ledger commands (next, done, check; OD21-6: no instrument I/O, `done` appends to the
+rewrites the committed corpus and asks), every `bringup` command (read-only on the instrument; the step-ledger
+commands next, done, check have no instrument I/O, `done` appends to the
 CLI-written ledger under `data/state/bringup/`, which agents can never edit, reads probe records only from
 `work/bringup/`, where `doctor --probe` writes them (the entry pins each record's sha256; a probe step takes only a record of its own,
-taken in the current ledger session with the station file and, on visa, the VISA resource configured now), and records `human` only from an interactive terminal without a harness marker) and the
-read-only `doctor` and `doctor
---probe` (each also with `--json`; four exact lines, owner decision 2026-11-27; `--wgfmu-session` still asks), asks
+taken in the current ledger session with the station file and, on visa, the VISA resource configured now), and records `human` only from an interactive terminal without a harness marker; a waiver or a deferral needs the human's own words), `doctor` with any option (`--probe` sends queries only; `--wgfmu-session` opens and
+closes the WGFMU library's session without initializing a channel), the CLI forms of the allowed tools
+(`status`, `recipes`, `plan`, `runs`, `show`, `analyze`, `note`, `shutdown`), `lock status`, `config check|init`
+(`init` never overwrites and records `--by`), `update` (it installs no harness version for an agent) and
+`harness init`; CLI `run`, `config adopt`, `fault clear`, `manual build`, `mcp` and `dev` are on no list, so the
+default mode asks before them (a `run *` line would also pass a `run PLAN --confirm` the ask rules miss), asks
 for `run_confirmed_plan` and `b1500 run --confirm` (with and without `uv run`), denies edits of `config/local/**`,
 `data/**`, the harness
 settings, the hook's folder `scripts/hooks/**`, the reviewed records `validation/hw/**` and the hardware fixtures

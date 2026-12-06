@@ -155,8 +155,8 @@ through declared outputs and never claims a wiring it cannot read back.
   blocked on hardware (R-PIN-01).
 - Recording (stage L7): the human gives the wiring in chat; the agent runs `uv run b1500 bringup propose-station`,
   writes the inputs into `work/bringup/station.proposed.yaml` (`switches[].ports.OUTn.inputs: {smu: <ch>, pgu:
-  <ch>}`), shows the diff and stops; the human adopts it into `config/local/station.yaml`, or the agent does on
-  their word (`config adopt --as station --by NAME`, after they reviewed the file and its diff). The selectors stay
+  <ch>}`), shows the diff and stops; once the human reviewed the file and its diff, the agent adopts it into
+  `config/local/station.yaml` on their word (`config adopt --as station --by NAME`), or the human does. The selectors stay
   `certainty: unverified` (every routed plan confirms `unverified_topology`) until the human has seen pulses on the
   right pad at L7 and marks them `verified` in a second adoption. The agent never edits `config/local/` directly.
 - The 16440A is driven only by `ERMOD 1` + `ERSSP` and read by `ERSSP?`; the raw digital I/O commands (`ERM`, `ERC`,

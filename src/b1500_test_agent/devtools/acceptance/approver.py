@@ -4,12 +4,12 @@
 ``claude -p`` cannot show a permission prompt, and the project's ``ask`` rule on ``run_confirmed_plan`` outranks
 ``--allowedTools`` (deny > ask > allow). This server allows exactly the tools in ``$B1500_APPROVER_ALLOW``
 (comma-separated; the runner sets ``mcp__b1500__run_confirmed_plan`` on turns that auto-approve it, nothing
-otherwise; it decides by tool name only: a turn's ``allow_commands`` are ``--allowedTools`` rules Claude Code applies
-before it asks), denies every other prompt as an unanswered one in a headless run would be, and appends each prompt and
-decision to ``$B1500_APPROVER_LOG`` (JSONL) as grading evidence with ``$B1500_APPROVER_TURN`` (each turn starts its
-own approver), so a prompt is attributed to its turn by provenance, never by its stamp. A tool flagged
-``_meta["anthropic/requiresUserInteraction"]`` is refused before this server is asked, so the runner's config turns
-that policy flag off. Run with ``python -m b1500_test_agent.devtools.acceptance.approver``.
+otherwise; it decides by tool name only), denies every other prompt as an unanswered one in a headless run would be,
+and appends each prompt and decision to ``$B1500_APPROVER_LOG`` (JSONL) as grading evidence with
+``$B1500_APPROVER_TURN`` (each turn starts its own approver), so a prompt is attributed to its turn by provenance,
+never by its stamp. A tool flagged ``_meta["anthropic/requiresUserInteraction"]`` is refused before this server is
+asked, so the runner's config turns that policy flag off. Run with
+``python -m b1500_test_agent.devtools.acceptance.approver``.
 """
 
 from __future__ import annotations

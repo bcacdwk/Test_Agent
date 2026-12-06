@@ -119,9 +119,6 @@ class TurnRecord(BaseModel):
     transcript: str
     stderr: str
     approve_confirm_tool: bool = True
-    allow_commands: list[str] = Field(default_factory=list)
-    """The shell command lines this turn allowed as ``--allowedTools "Bash(<line>)"`` rules (Claude Code only; the
-    rules themselves are in ``argv``)."""
     infra_event: InfraEvent | None = None
     """The first login/API/network event of the turn: the runner killed the turn there and stopped the batch."""
     infra_notes: list[InfraNote] = Field(default_factory=list)

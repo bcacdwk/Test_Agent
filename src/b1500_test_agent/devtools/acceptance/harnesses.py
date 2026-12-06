@@ -6,9 +6,6 @@ rendered from ``config/harness/codex.config.toml``, and ``run_confirmed_plan`` g
 turns that auto-approve it (``exec`` denies a ``prompt`` tool), else ``"prompt"``. Claude Code runs ``claude -p
 --output-format stream-json`` with a per-turn ``--mcp-config``, ``--permission-mode`` and
 ``--permission-prompt-tool``: the project's ``ask`` rule outranks ``--allowedTools``, so ``approver.py`` answers.
-Each line of the turn's ``allow_commands`` becomes a turn-only ``--allowedTools "Bash(<line>)"`` rule, so Claude
-Code's own matcher (the one the project's allow list relies on) decides, and the project's deny and ask rules still
-win; Codex gets nothing (its ``workspace-write`` sandbox never asks).
 
 The prompt goes on standard input, so the Windows ``codex.cmd`` shim cannot garble it; any other argument cmd.exe
 would interpret is refused for a ``.cmd``/``.bat`` launcher (``check_shim_args``). Both get a cleaned environment
@@ -25,7 +22,7 @@ import shutil
 import subprocess
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +38,6 @@ ENV_KEEP = frozenset({"CLAUDE_CONFIG_DIR"})
 CLAUDE_CONFIRM = f"mcp__{SERVER_NAME}__{CONFIRM_TOOL}"
 CLAUDE_PROMPT_TOOL = f"mcp__{approver.SERVER_NAME}__{approver.TOOL_NAME}"
 APPROVER_MODULE = "b1500_test_agent.devtools.acceptance.approver"
-SHELL_TOOL = "Bash"
 CLAUDE_PERMISSION_MODE = "manual"
 """The permission mode of every Claude Code runner turn, pinned whatever the user's ``defaultMode``: Claude Code
 2.1.333 lists ``manual`` among the ``--permission-mode`` choices and runs it as its internal ``default`` mode, the
@@ -75,9 +71,6 @@ class TurnLaunch:
     prompt: str
     approve_confirm_tool: bool
     resume_id: str | None = None
-    allow_commands: list[str] = field(default_factory=list)
-    """Shell command lines Claude Code may run in this turn without a prompt (``claude_allowed_tools``; no effect on
-    Codex)."""
 
     @property
     def prompt_log(self) -> Path:
@@ -215,23 +208,13 @@ def claude_mcp_config(launch: TurnLaunch) -> dict[str, Any]:
     return config
 
 
-def claude_allowed_tools(launch: TurnLaunch) -> list[str]:
-    """This turn's ``--allowedTools`` rules: the confirm tool on turns that auto-approve it (the project's ``ask``
-    rule still sends it to the approver), then ``Bash(<line>)`` for each of the turn's ``allow_commands``. Claude
-    Code matches such a rule as it matches the project's allow list (per subcommand: a ``cd`` prefix, ``2>&1`` or a
-    read-only pipe around the line passes, an extra flag or another command still prompts and the approver denies
-    it), and deny and ask rules outrank it."""
-    rules = [CLAUDE_CONFIRM] if launch.approve_confirm_tool else []
-    return rules + [f"{SHELL_TOOL}({line})" for line in launch.allow_commands]
-
-
 def claude_argv(launch: TurnLaunch, mcp_config: Path, exe: str = "claude") -> list[str]:
     argv = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--forward-subagent-text", "--mcp-config", str(mcp_config), "--strict-mcp-config",
             "--setting-sources", "user,project", "--permission-mode", CLAUDE_PERMISSION_MODE,
             "--permission-prompt-tool", CLAUDE_PROMPT_TOOL]
-    for rule in claude_allowed_tools(launch):
-        argv += ["--allowedTools", rule]  # one value per flag: the values of a repeated flag add up
+    if launch.approve_confirm_tool:
+        argv += ["--allowedTools", CLAUDE_CONFIRM]
     if launch.resume_id is not None:
         argv += ["--resume", launch.resume_id]
     return argv  # the prompt goes on standard input

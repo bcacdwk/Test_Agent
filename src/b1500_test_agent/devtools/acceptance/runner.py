@@ -475,8 +475,7 @@ def run_turn(launch: harnesses.TurnLaunch, exe: str, timeout_s: float, marks: St
     record = TurnRecord(index=launch.turn, prompt=launch.prompt, argv=[a if a != launch.prompt else "<prompt>"
                                                                        for a in argv],
                         tag=launch.tag, marks=marks, started_at=_now(), transcript=transcript, stderr=stderr,
-                        approve_confirm_tool=launch.approve_confirm_tool,
-                        allow_commands=list(launch.allow_commands))
+                        approve_confirm_tool=launch.approve_confirm_tool)
     watcher = infra.InfraWatcher(launch.harness, session / transcript, session / stderr, turn=launch.turn)
     with (session / transcript).open("w", encoding="utf-8", newline="\n") as out, \
             (session / stderr).open("w", encoding="utf-8", newline="\n") as err, prompt_file.open("rb") as stdin:
@@ -623,7 +622,7 @@ def run_session(scenario: Scenario, scenario_file: Path, rep: int, options: RunO
             launch = harnesses.TurnLaunch(
                 harness=options.harness, repo=repo, session_dir=session, config_dir=config_dir, data_dir=data_dir,
                 tag=turn_tag(tag, index), turn=index, prompt=prompt, approve_confirm_tool=turn.approve_confirm_tool,
-                resume_id=resume, allow_commands=list(turn.allow_commands),
+                resume_id=resume,
             )  # fmt: skip
             timeout = turn.timeout_s or options.timeout_s or scenario.timeout_s
             say(f"  {name} turn {index}/{len(scenario.turns)} ({options.harness}, timeout {timeout:g} s)")

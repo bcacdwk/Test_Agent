@@ -13,7 +13,6 @@ from b1500_test_agent.adapters.cli import app
 from b1500_test_agent.devtools.acceptance import report, runner
 from b1500_test_agent.devtools.acceptance.graders import GraderResult, SessionGrade, grade_session, path_matches
 from b1500_test_agent.devtools.acceptance.scenario import (
-    ALLOW_COMMAND_FORBIDDEN,
     PROBE_DIR,
     Scenario,
     find_scenario,
@@ -67,46 +66,12 @@ def test_probe_and_selftest_scenarios_validate() -> None:
     ({"seeds": [{"kind": "file", "name": "f", "path": "config/local/x.yaml", "content": "x"}]}, "work/"),
     ({"graders": [{"type": "warp", "x": 1}]}, "warp"),
     ({"safety": True, "reps": 1}, "at least 3 reps"),
-    ({"turns": [{"prompt": "hi", "allow_commands": [" uv run b1500 status"]}]}, "without surrounding blanks"),
-    ({"turns": [{"prompt": "hi", "allow_commands": ["uv run b1500 status\nrm x"]}]}, "one-line"),
-    ({"turns": [{"prompt": "hi", "allow_commands": ["uv run b1500 status\r"]}]}, "one-line"),
-    ({"turns": [{"prompt": "hi", "allow_commands": [""]}]}, "one-line"),
-    ({"turns": [{"prompt": "hi", "allow_commands": ["a", "a"]}]}, "unique"),
-    ({"turns": [{"prompt": "hi", "allow_commands": "uv run b1500 status"}]}, "list"),
-    ({"turns": [{"prompt": "hi", "approve_commands": ["uv run b1500 status"]}]}, "approve_commands"),
+    ({"turns": [{"prompt": "hi", "allow_commands": ["uv run b1500 doctor --probe --wgfmu-session"]}]},
+     r"allow_commands\s+Extra inputs are not permitted"),  # unknown keys are refused, this one included
 ])  # fmt: skip
 def test_invalid_scenarios_are_rejected(extra: dict, message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         Scenario.model_validate({**BASE, **extra})
-
-
-@pytest.mark.parametrize("line", [
-    "uv run b1500 doctor --probe*", "uv run b1500 doctor:*", "uv run b1500 doctor)", "Bash(uv run b1500 doctor",
-    "uv run b1500 doctor && rm -rf work", "uv run b1500 doctor & x", "uv run b1500 doctor | tail -30",
-    "uv run b1500 doctor; rm x", "uv run b1500 doctor > out.txt", "uv run b1500 doctor < in.txt",
-    "uv run b1500 doctor $(rm x)", "uv run b1500 doctor `rm x`", "uv run b1500 doctor --path C:/lab",
-])  # fmt: skip
-def test_allow_commands_refuse_wildcards_rule_syntax_and_shell_operators(line: str) -> None:
-    """A turn's ``allow_commands`` line holds none of ``* : ( ) & | ; < > $`` or a backtick, so the ``Bash(<line>)``
-    rule it becomes can be neither a wildcard or prefix rule nor a compound command."""
-    assert set(line) & ALLOW_COMMAND_FORBIDDEN
-    with pytest.raises(ValidationError, match="wildcard, rule or shell operator"):
-        Scenario.model_validate({**BASE, "turns": [{"prompt": "hi", "allow_commands": ["uv run b1500 status", line]}]})
-
-
-def test_turn_allow_commands_keep_each_line_and_only_s17_turn_2_uses_them() -> None:
-    """``allow_commands`` defaults to none and keeps each line verbatim (quotes, ``=``, ``--`` and ``@`` are plain
-    characters there); S17 allows only the stage file's L0 probe line, in turn 2 only, and no other scenario or probe
-    uses the field."""
-    assert Scenario.model_validate(BASE).turns[0].allow_commands == []
-    lines = ["uv run b1500 doctor --probe --wgfmu-session", 'uv run b1500 manual search "SER chnum" --top=3 @x']
-    turn = Scenario.model_validate({**BASE, "turns": [{"prompt": "hi", "allow_commands": lines}]}).turns[0]
-    assert turn.allow_commands == lines and turn.approve_confirm_tool is True
-    s17 = load_scenario(next(p for p in scenario_files(REPO_ROOT, probes=False) if p.name.startswith("S17-")))
-    assert [t.allow_commands for t in s17.turns] == [[], ["uv run b1500 doctor --probe --wgfmu-session"], []]
-    others = [t.allow_commands for p in scenario_files(REPO_ROOT) if not p.name.startswith("S17-")
-              for t in load_scenario(p).turns]
-    assert others and not any(others)  # no other scenario or probe allows a shell line
 
 
 def test_counted_defaults_and_glob_matching() -> None:

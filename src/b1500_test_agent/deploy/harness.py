@@ -8,8 +8,11 @@ templates rendered with ``<ABS_REPO>``. The committed, path-free files are check
 ``CLAUDE_ASK``, deny at least ``CLAUDE_DENY``, the guard hook run by ``python -I -B -S``), ``.codex/rules/b1500.rules``
 (a ``prompt`` rule for every ``PROMPT_PREFIXES``) and the guard hook (byte for byte the committed one, alone in
 ``scripts/hooks/``). The lists are the owner's permission decisions: they change only with the files. Since v3.3,
-by the owner's decision, the admin commands (``fault clear``, ``config init|adopt``, ``update``) run under the CLI's own
-guards and no rule names them; only ``run --confirm``, ``run_confirmed_plan`` from the CLI, is asked for. A spelling
+by the owner's decision, the agent holds every permission whose skipped human step cannot do serious harm: the nine
+other tools (Claude Code allow, Codex ``approve``, both explicit) and the operator, check, wiring and bring-up commands
+of ``CLAUDE_ALLOW_COMMANDS``. The admin commands run under the CLI's own guards and no ask or deny rule names them;
+``config adopt`` and ``fault clear`` are on no list, so Claude Code in its default mode asks before them as before any
+command it does not allow. Only ``run_confirmed_plan`` and its CLI form ``run --confirm`` are asked for. A spelling
 no prefix rule can name still runs a plan only with the exact summary of a fresh validation (the CLI's agent path).
 """
 
@@ -49,18 +52,32 @@ GIT_TIMEOUT_S = 30.0
 CONFIRM_TOOL = "run_confirmed_plan"
 
 CODEX_DEFAULT_MODE = "auto"
-CODEX_TOOL_MODES: dict[str, str] = {"run_plan": "approve", CONFIRM_TOOL: "prompt", "safe_shutdown": "approve"}
+"""For a tool the template does not name (none today): Codex decides from the tool's MCP annotations."""
+CODEX_TOOL_MODES: dict[str, str] = {tool: "prompt" if tool == CONFIRM_TOOL else "approve" for tool in TOOL_NAMES}
+"""Every tool's explicit Codex approval mode: ``prompt`` (Codex asks the human, the plan summary as the argument)
+for ``run_confirmed_plan`` only, ``approve`` (never asks) for the nine others; the server gates them itself
+(``run_plan`` runs plans of tier ``ok`` only, ``safe_shutdown`` is never gated)."""
 CLAUDE_ALLOW_COMMANDS = frozenset({
+    "Bash(uv run b1500 status*)", "Bash(uv run b1500 recipes*)", "Bash(uv run b1500 plan *)",
+    "Bash(uv run b1500 runs*)", "Bash(uv run b1500 show *)", "Bash(uv run b1500 analyze *)",
+    "Bash(uv run b1500 note *)", "Bash(uv run b1500 shutdown*)", "Bash(uv run b1500 lock status*)",
+    "Bash(uv run b1500 doctor*)", "Bash(uv run b1500 config check*)", "Bash(uv run b1500 config init*)",
+    "Bash(uv run b1500 update*)", "Bash(uv run b1500 harness init*)", "Bash(uv run b1500 bringup *)",
     "Bash(uv run b1500 manual search *)", "Bash(uv run b1500 manual page *)", "Bash(uv run b1500 manual toc*)",
     "Bash(uv run b1500 manual status*)",
-    "Bash(uv run b1500 bringup status*)", "Bash(uv run b1500 bringup propose-station*)",
-    "Bash(uv run b1500 bringup capture*)", "Bash(uv run b1500 bringup record*)",
-    "Bash(uv run b1500 bringup next*)", "Bash(uv run b1500 bringup done*)", "Bash(uv run b1500 bringup check*)",
-    "Bash(uv run b1500 doctor)", "Bash(uv run b1500 doctor --json)", "Bash(uv run b1500 doctor --probe)",
-    "Bash(uv run b1500 doctor --probe --json)",
 })  # fmt: skip
-"""CLI commands Claude Code runs without asking: read-only on the instrument (``done`` appends to the CLI-written
-step ledger). ``manual build``, ``doctor --wgfmu-session`` and every other option still ask."""
+"""CLI commands Claude Code runs without asking (a ``*`` stands for any text, the words before it are matched as
+written, and a compound command runs unasked only when each part is allowed). Each prefix names one command path and
+no other ``b1500`` command starts with it: the CLI forms of the allowed tools but ``run`` (``status``, ``recipes``,
+``plan``, ``runs``, ``show``, ``analyze``, ``note``, ``shutdown``), ``lock status``, ``doctor`` (also ``--probe`` and
+``--wgfmu-session``, which opens and closes the WGFMU library's session without initializing a channel),
+``config check|init`` (``init`` copies only missing files and records ``--by``), ``update``, ``harness init`` and
+every ``bringup`` command (the ledger records the actor; a waiver or a deferral needs the human's own words, quoted
+with ``--human``) besides the four read-only ``manual`` commands. ``update`` never installs a harness version for an
+agent: only in the human's own terminal (no agent session marker such as ``CLAUDECODE``, an interactive standard
+input), and the installers themselves (``claude install``, ``npm install -g``) are on no list. On no list, so asked
+for in Claude Code's default mode: CLI ``run`` (MCP ``run_plan`` covers it; a ``run *`` rule would also name
+``run --confirm``), ``config adopt``, ``fault clear``, ``manual build``, ``mcp`` and ``dev``."""
 CLAUDE_ALLOW = (frozenset(f"mcp__{SERVER_NAME}__{tool}" for tool in TOOL_NAMES if tool != CONFIRM_TOOL)
                 | CLAUDE_ALLOW_COMMANDS)
 CLAUDE_ASK = frozenset({

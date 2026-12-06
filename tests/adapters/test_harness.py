@@ -4,13 +4,16 @@ doctor check; generated configs are rendered into clones whose path has spaces a
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from b1500_test_agent.adapters.cli import app
@@ -24,6 +27,13 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMITTED = ("config/harness", ".codex/config.example.toml", ".codex/rules", ".mcp.example.json",
              ".claude/settings.json", "scripts/hooks", "pyproject.toml")
 runner = CliRunner()
+ALLOWED_CLI = frozenset({
+    "status", "recipes", "plan", "runs", "show", "analyze", "note", "shutdown", "lock status", "doctor", "config check",
+    "config init", "update", "harness init", "bringup propose-station", "bringup status", "bringup capture",
+    "bringup record", "bringup next", "bringup done", "bringup check", "manual search", "manual page", "manual toc",
+    "manual status",
+})  # fmt: skip
+"""The ``b1500`` command paths Claude Code runs without asking (the owner's decision); every other path asks."""
 
 
 def make_clone(tmp_path: Path) -> Path:
@@ -70,9 +80,63 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
         "Bash(b1500 run --confirm *)", "Bash(uv run b1500 run --confirm *)", "mcp__b1500__run_confirmed_plan"]
     tools = sorted(f"mcp__b1500__{t}" for t in TOOL_NAMES if t != "run_confirmed_plan")
     assert sorted(perms["allow"]) == sorted([*tools, *harness.CLAUDE_ALLOW_COMMANDS])
+    assert sorted(harness.CLAUDE_ALLOW_COMMANDS) == sorted(f"Bash(uv run b1500 {rule})" for rule in (
+        "status*", "recipes*", "plan *", "runs*", "show *", "analyze *", "note *", "shutdown*", "lock status*",
+        "doctor*", "config check*", "config init*", "update*", "harness init*", "bringup *", "manual search *",
+        "manual page *", "manual toc*", "manual status*"))
+    assert "defaultMode" not in perms
     assert set(perms["deny"]) == harness.CLAUDE_DENY
     assert all(rule.startswith("Edit(") for rule in perms["deny"])  # the admin commands are not denied
     assert all("run_confirmed_plan" not in rule and "--confirm" not in rule for rule in perms["allow"] + perms["deny"])
+
+
+def claude_bash_rule(rule: str) -> re.Pattern[str]:
+    """Claude Code's matching of a ``Bash(...)`` rule against one command (after it splits compound commands and
+    strips wrappers): a ``*`` stands for any text, the rest is literal; a trailing `` *`` that is the rule's only
+    wildcard also matches the bare command."""
+    body = rule.removeprefix("Bash(").removesuffix(")")
+    if body.endswith(" *") and body.count("*") == 1:
+        return re.compile(re.escape(body[:-2]) + "(?: .*)?", re.DOTALL)
+    return re.compile(".*".join(re.escape(part) for part in body.split("*")), re.DOTALL)
+
+
+def cli_paths() -> list[str]:
+    """Every ``b1500`` command path (``config adopt``), asked through ``get_command`` as the CLI does (the lazy
+    ``dev`` group loads its commands)."""
+    def walk(command: Any, path: list[str]) -> list[str]:
+        if not isinstance(getattr(command, "commands", None), dict):
+            return [" ".join(path)]
+        ctx = typer.Context(command)
+        return [found for name in command.list_commands(ctx)
+                for found in walk(command.get_command(ctx, name), [*path, name])]
+    return walk(typer.main.get_command(app), [])
+
+
+def test_allow_rules_reach_only_their_commands() -> None:
+    """No allow rule matches ``run`` (with or without ``--confirm``), ``config adopt``, ``fault clear`` or any other
+    command path than its own: no other ``b1500`` command starts with an allowed prefix; ask still wins for
+    ``run --confirm``."""
+    rules = {rule: claude_bash_rule(rule) for rule in harness.CLAUDE_ALLOW_COMMANDS}
+    assert all(rule.startswith("Bash(uv run b1500 ") for rule in rules)
+
+    def allowed(command: str) -> list[str]:
+        return sorted(rule for rule, pattern in rules.items() if pattern.fullmatch(command))
+
+    paths = cli_paths()
+    assert ALLOWED_CLI <= set(paths) and {"run", "config adopt", "fault clear", "manual build", "mcp"} <= set(paths)
+    for path in paths:
+        for command in (f"uv run b1500 {path}", f"uv run b1500 {path} --json", f"uv run b1500 {path} X --by Alex"):
+            assert bool(allowed(command)) == (path in ALLOWED_CLI), (command, allowed(command))
+    for command in ("uv run b1500 run P-X", "uv run b1500 run P-X --confirm", "uv run b1500 run --confirm P-X",
+                    "uv run b1500 run --confirm P-X --summary 'S' --json", "b1500 run --confirm P-X",
+                    "uv run b1500 config adopt work/bringup/station.proposed.yaml --as station --by Alex",
+                    "uv run b1500 config adopt x --as policy --by Alex",
+                    "uv run b1500 fault clear --by Alex --reason checked", "uv run b1500 manual build",
+                    "uv run b1500 dev gate", "claude install 2.1.0", "npm install -g @openai/codex@0.170.0"):
+        assert allowed(command) == [], (command, allowed(command))
+    asked = [claude_bash_rule(rule) for rule in harness.CLAUDE_ASK if rule.startswith("Bash(")]
+    for command in ("uv run b1500 run --confirm P-X --summary 'S'", "b1500 run --confirm P-X"):
+        assert any(pattern.fullmatch(command) for pattern in asked), command
 
 
 @pytest.mark.parametrize(
@@ -91,6 +155,9 @@ def test_claude_settings_have_confirm_tool_in_ask_only_and_the_deny_rules() -> N
         (lambda s: s["permissions"]["deny"].remove("Edit(scripts/hooks/**)"), "deny lacks"),
         (lambda s: s["permissions"]["deny"].remove("Edit(validation/hw/**)"), "deny lacks"),
         (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 manual *)"), "allow must be exactly"),
+        (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 run *)"), "allow must be exactly"),
+        (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 config *)"), "allow must be exactly"),
+        (lambda s: s["permissions"]["allow"].append("Bash(uv run b1500 fault clear *)"), "allow must be exactly"),
         (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-I"), "must run as python -I -B -S"),
         (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-B"), "must run as python -I -B -S"),
         (lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0]["args"].remove("-S"), "must run as python -I -B -S"),
@@ -200,7 +267,11 @@ def test_rendered_codex_config_has_the_per_tool_approval_modes() -> None:
     server = tomllib.loads(text)["mcp_servers"]["b1500"]
     assert server["default_tools_approval_mode"] == "auto"
     assert {tool: cfg["approval_mode"] for tool, cfg in server["tools"].items()} == {
-        "run_plan": "approve", "run_confirmed_plan": "prompt", "safe_shutdown": "approve"}
+        "station_status": "approve", "list_recipes": "approve", "validate_plan": "approve", "run_plan": "approve",
+        "run_confirmed_plan": "prompt", "list_runs": "approve", "get_run": "approve", "analyze_run": "approve",
+        "annotate_run": "approve", "safe_shutdown": "approve"}
+    assert harness.CODEX_TOOL_MODES == {tool: "prompt" if tool == "run_confirmed_plan" else "approve"
+                                        for tool in TOOL_NAMES}
     assert (server["command"], server["startup_timeout_sec"], server["tool_timeout_sec"]) == ("uv", 30, 600)
     assert server["env"] == {"PYTHONUTF8": "1"}
     assert harness.codex_config_problems(text, "/lab/test_agent") == []

@@ -8,13 +8,36 @@ cwd = "<ABS_REPO>"
 startup_timeout_sec = 30
 tool_timeout_sec = 600                       # Codex default 60 s is too short; above policy max_sync_run_s (300 s)
 env = { PYTHONUTF8 = "1" }
-default_tools_approval_mode = "auto"         # auto decides from the tools' MCP annotations
+default_tools_approval_mode = "auto"         # only for a tool not named below (every tool is named)
+
+# Every tool but run_confirmed_plan runs without asking: the server gates each one itself.
+
+[mcp_servers.b1500.tools.station_status]
+approval_mode = "approve"                    # read-only
+
+[mcp_servers.b1500.tools.list_recipes]
+approval_mode = "approve"                    # read-only
+
+[mcp_servers.b1500.tools.validate_plan]
+approval_mode = "approve"                    # read-only: checks a plan against the rules and limits
 
 [mcp_servers.b1500.tools.run_plan]
 approval_mode = "approve"                    # never asks; the server runs plans of tier ok only
 
 [mcp_servers.b1500.tools.run_confirmed_plan]
 approval_mode = "prompt"                     # always asks the human, with the plan summary as the argument
+
+[mcp_servers.b1500.tools.list_runs]
+approval_mode = "approve"                    # read-only
+
+[mcp_servers.b1500.tools.get_run]
+approval_mode = "approve"                    # read-only
+
+[mcp_servers.b1500.tools.analyze_run]
+approval_mode = "approve"                    # offline analysis of an archived run, written into its folder
+
+[mcp_servers.b1500.tools.annotate_run]
+approval_mode = "approve"                    # appends a note to a run
 
 [mcp_servers.b1500.tools.safe_shutdown]
 approval_mode = "approve"                    # never asks; a safe shutdown is never gated
